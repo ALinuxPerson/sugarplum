@@ -105,6 +105,7 @@ typedef struct {
     int32_t backing_type;
     int32_t level;
     uint8_t opaque;
+    void *ca_context;
 } SLWindowEntry;
 
 #define SL_MAX_WINDOWS 64
@@ -684,14 +685,48 @@ int32_t SLSGetWindowBounds(uint32_t cid, uint32_t wid, SLRect *bounds) {
     return 0;
 }
 
+static void *sl_objc_retain(void *obj) {
+    if (!obj) {
+        return NULL;
+    }
+    typedef void *(*retain_fn)(void *);
+    static retain_fn p_retain = NULL;
+    static int looked_up = 0;
+    if (!looked_up) {
+        looked_up = 1;
+        p_retain = (retain_fn)dlsym(RTLD_DEFAULT, "objc_retain");
+    }
+    return p_retain ? p_retain(obj) : obj;
+}
+
+static void sl_objc_release(void *obj) {
+    if (!obj) {
+        return;
+    }
+    typedef void (*release_fn)(void *);
+    static release_fn p_release = NULL;
+    static int looked_up = 0;
+    if (!looked_up) {
+        looked_up = 1;
+        p_release = (release_fn)dlsym(RTLD_DEFAULT, "objc_release");
+    }
+    if (p_release) {
+        p_release(obj);
+    }
+}
+
 int32_t SLSReleaseWindow(uint32_t cid, uint32_t wid) {
+    void *ca_ctx = NULL;
     pthread_mutex_lock(&g_sl_lock);
     SLWindowEntry *win = sl_find_window_locked(wid);
     if (win) {
+        ca_ctx = win->ca_context;
+        win->ca_context = NULL;
         sl_release_window_backing_locked(win);
         memset(win, 0, sizeof(*win));
     }
     pthread_mutex_unlock(&g_sl_lock);
+    sl_objc_release(ca_ctx);
     fprintf(stderr, "[skylight] SLSReleaseWindow cid=0x%x wid=%u\n", cid, wid);
     return 0;
 }
@@ -911,29 +946,100 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     return ctx;
 }
 
-static int sl_dump_ppm_locked(uint32_t wid, int bw, int bh, const uint32_t *px,
-                              char *out_path, size_t out_path_sz) {
-    snprintf(out_path, out_path_sz, "/tmp/aqua-win-%u.ppm", wid);
+static void sl_render_ca_layer_if_present(uint32_t cid, uint32_t wid) {
+    static __thread int tl_in_ca_render = 0;
+    if (tl_in_ca_render) {
+        return;
+    }
+
+    typedef void *(*sel_reg_fn)(const char *);
+    typedef void (*cg_void_fn)(void *);
+    static void *p_objc_msgSend = NULL;
+    static sel_reg_fn p_sel_registerName = NULL;
+    static cg_void_fn p_save = NULL;
+    static cg_void_fn p_restore = NULL;
+    static cg_void_fn p_flush = NULL;
+    static void *sel_layer = NULL;
+    static void *sel_is_flipped = NULL;
+    static void *sel_render = NULL;
+    static int looked_up = 0;
+    if (!looked_up) {
+        looked_up = 1;
+        p_objc_msgSend = dlsym(RTLD_DEFAULT, "objc_msgSend");
+        p_sel_registerName = (sel_reg_fn)dlsym(RTLD_DEFAULT, "sel_registerName");
+        p_save = (cg_void_fn)dlsym(RTLD_DEFAULT, "CGContextSaveGState");
+        p_restore = (cg_void_fn)dlsym(RTLD_DEFAULT, "CGContextRestoreGState");
+        p_flush = (cg_void_fn)dlsym(RTLD_DEFAULT, "CGContextFlush");
+        if (p_sel_registerName) {
+            sel_layer = p_sel_registerName("layer");
+            sel_is_flipped = p_sel_registerName("isGeometryFlipped");
+            sel_render = p_sel_registerName("renderInContext:");
+        }
+    }
+    if (!p_objc_msgSend || !sel_layer || !sel_render) {
+        return;
+    }
+
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    void *ca_ctx = win ? win->ca_context : NULL;
+    int w = win ? (int)win->bounds.size.width : 0;
+    int h = win ? (int)win->bounds.size.height : 0;
+    pthread_mutex_unlock(&g_sl_lock);
+    if (!ca_ctx || w < 1 || h < 1) {
+        return;
+    }
+
+    void *cg_ctx = SLWindowContextCreate(cid, wid, NULL);
+    if (!cg_ctx) {
+        return;
+    }
+
+    pthread_mutex_lock(&g_sl_lock);
+    win = sl_find_window_locked(wid);
+    if (win && win->pixels && win->buf_h > 0 && win->stride > 0U) {
+        memset(win->pixels, 0, win->stride * (size_t)win->buf_h);
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+
+    tl_in_ca_render = 1;
+    void *root_layer = ((void *(*)(void *, void *))p_objc_msgSend)(ca_ctx, sel_layer);
+    if (root_layer) {
+        uint8_t flipped = sel_is_flipped
+            ? ((uint8_t (*)(void *, void *))p_objc_msgSend)(root_layer, sel_is_flipped)
+            : 0U;
+        fprintf(stderr,
+                "[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=%p flipped=%u size=%dx%d\n",
+                wid, ca_ctx, root_layer, (unsigned int)flipped, w, h);
+        if (p_save) {
+            p_save(cg_ctx);
+        }
+        ((void (*)(void *, void *, void *))p_objc_msgSend)(root_layer, sel_render, cg_ctx);
+        if (p_restore) {
+            p_restore(cg_ctx);
+        }
+        if (p_flush) {
+            p_flush(cg_ctx);
+        }
+    } else {
+        fprintf(stderr,
+                "[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=NULL size=%dx%d\n",
+                wid, ca_ctx, w, h);
+    }
+    tl_in_ca_render = 0;
+    CFRelease((CFTypeRef)cg_ctx);
+}
+
+static int sl_dump_bgra_locked(uint32_t wid, int bw, int bh, const uint8_t *pixels,
+                               char *out_path, size_t out_path_sz) {
+    snprintf(out_path, out_path_sz, "/tmp/aqua-win-%u.bgra", wid);
     FILE *fp = fopen(out_path, "wb");
     if (!fp) {
         return 0;
     }
-    fprintf(fp, "P6\n%d %d\n255\n", bw, bh);
-    size_t row_bytes = (size_t)bw * 3U;
-    uint8_t *row = (uint8_t *)malloc(row_bytes);
-    if (row) {
-        for (int y = 0; y < bh; ++y) {
-            const uint32_t *src = px + ((size_t)y * (size_t)bw);
-            for (int x = 0; x < bw; ++x) {
-                uint32_t v = src[x];
-                row[x * 3 + 0] = (uint8_t)((v >> 16) & 0xffU);
-                row[x * 3 + 1] = (uint8_t)((v >> 8) & 0xffU);
-                row[x * 3 + 2] = (uint8_t)(v & 0xffU);
-            }
-            fwrite(row, 1U, row_bytes, fp);
-        }
-        free(row);
-    }
+    uint32_t hdr[2] = {(uint32_t)bw, (uint32_t)bh};
+    fwrite(hdr, sizeof(uint32_t), 2U, fp);
+    fwrite(pixels, 1U, (size_t)bw * (size_t)bh * 4U, fp);
     fclose(fp);
     return 1;
 }
@@ -942,12 +1048,14 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
                                     uint32_t wid, void *dirtyRegion) {
     (void)dirtyRegion;
     skylight_ensure_display();
+    sl_render_ca_layer_if_present(cid, wid);
+
     int bw = 0;
     int bh = 0;
     size_t total = 0U;
     size_t nonzero = 0U;
     uint32_t sample = 0U;
-    char ppm_path[128];
+    char bgra_path[128];
     int dumped = 0;
 
     pthread_mutex_lock(&g_sl_lock);
@@ -967,7 +1075,8 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
             }
         }
         if (nonzero > 0U) {
-            dumped = sl_dump_ppm_locked(wid, bw, bh, px, ppm_path, sizeof(ppm_path));
+            dumped = sl_dump_bgra_locked(wid, bw, bh, win->pixels, bgra_path,
+                                         sizeof(bgra_path));
         }
     }
     pthread_mutex_unlock(&g_sl_lock);
@@ -976,7 +1085,7 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
             "[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",
             caller, cid, wid, bw, bh, nonzero, total, sample);
     if (dumped) {
-        fprintf(stderr, "[skylight] dumped %s (%dx%d)\n", ppm_path, bw, bh);
+        fprintf(stderr, "[skylight] dumped %s (%dx%d)\n", bgra_path, bw, bh);
     }
     return 0;
 }
@@ -989,10 +1098,46 @@ int32_t SLSFlushWindow(uint32_t cid, uint32_t wid, void *dirtyRegion) {
     return sl_flush_window_impl("SLSFlushWindow", cid, wid, dirtyRegion);
 }
 
-int32_t SLSSetWindowLayerContext(uint32_t cid, uint32_t wid, uint32_t context_id) {
+int32_t SLSSetWindowLayerContext(uint32_t cid, uint32_t wid, void *ca_context) {
     skylight_ensure_display();
-    fprintf(stderr, "[skylight] SLSSetWindowLayerContext cid=0x%x wid=%u ctx=0x%x\n",
-            cid, wid, context_id);
+    void *retained = sl_objc_retain(ca_context);
+    void *old_ctx = NULL;
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (win) {
+        old_ctx = win->ca_context;
+        win->ca_context = retained;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    if (!win && retained) {
+        sl_objc_release(retained);
+    }
+    sl_objc_release(old_ctx);
+    fprintf(stderr, "[skylight] SLSSetWindowLayerContext cid=0x%x wid=%u ca_ctx=%p\n",
+            cid, wid, ca_context);
+    return 0;
+}
+
+int32_t SLSReenableUpdateTokenWithSeed(uint32_t cid, uint32_t token,
+                                       uint32_t *outSeed) {
+    skylight_ensure_display();
+    if (outSeed) {
+        *outSeed = 1U;
+    }
+    fprintf(stderr, "[skylight] SLSReenableUpdateTokenWithSeed cid=0x%x token=%u\n",
+            cid, token);
+    uint32_t wids[SL_MAX_WINDOWS];
+    int count = 0;
+    pthread_mutex_lock(&g_sl_lock);
+    for (int i = 0; i < SL_MAX_WINDOWS; ++i) {
+        if (g_windows[i].in_use && g_windows[i].ca_context) {
+            wids[count++] = g_windows[i].wid;
+        }
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    for (int i = 0; i < count; ++i) {
+        sl_flush_window_impl("SLSReenableUpdateTokenWithSeed", cid, wids[i], NULL);
+    }
     return 0;
 }
 

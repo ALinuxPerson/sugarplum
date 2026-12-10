@@ -1,0 +1,178 @@
+24865bfc2675469af58f894c72dc68db4a6c2bd1
+Selected cache images /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap:/usr/lib/libspindump.dylib
+60cc7651bf17d6ddc7d1ab68267ec30767e1da3def615f8bf9d3fa38046ae682  /home/alp/aqua4darling/dist/experiments/big-sur-cache/dyld-cache-probe
+23bfd8888a122973cdc769e43d814146f73c56c53286abe1546c1f70455cc9ae  /usr/local/libexec/darling/usr/lib/dyld
+
+Initialising /home/alp/aqua4darling-work/prefix-intel-cache-20261210-122844
+Setting up a new Darling prefix at /home/alp/aqua4darling-work/prefix-intel-cache-20261210-122844
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+
+Control with the probe dyld and no cache options
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+
+Xephyr :2 on XWayland
+Launch trace /home/alp/aqua4darling-work/logs/intel-cache-launch-20261210-122844-1.log
+
+== Big Sur Calculator, Apple Calculate, OAuth, AppKit and RemoteViewServices ==
+Darling Intel cache probe: checking pinned SHA-256
+Darling Intel cache probe: pinned SHA-256 matched
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+
+exit=134
+Launch trace /home/alp/aqua4darling-work/logs/intel-cache-launch-20261210-122844-2.log
+
+== Big Sur Calculator, Apple Calculate, OAuth, AppKit and RemoteViewServices ==
+Darling Intel cache probe: checking pinned SHA-256
+Darling Intel cache probe: pinned SHA-256 matched
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+Darling Intel cache probe: mapped cache segments, preparing rebase
+Darling Intel cache probe: rebasing mapping 1 (slide-info v2)
+mapped dyld cache file private to process (/Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/dyld/dyld_shared_cache_x86_64):
+        0x7FFF20000000->0x7FFF7FC9FFFF init=5, max=5 read execute 
+        0x7FFF80000000->0x7FFF8E267FFF init=3, max=3 read write data
+        0x7FFFC0000000->0x7FFFE2EDBFFF init=1, max=1 read 
+Darling Intel cache probe: mapped /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/dyld/dyld_shared_cache_x86_64, selecting /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap:/usr/lib/libspindump.dylib
+dyld: Main executable mapped /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
+        __PAGEZERO at 0x00000000->0x100000000
+            __TEXT at 0x100000000->0x100024000
+      __DATA_CONST at 0x100024000->0x100028000
+            __DATA at 0x100028000->0x100034000
+        __LINKEDIT at 0x100034000->0x100040000
+dyld: loaded: <A9A3A27F-98A9-3811-8000-6453301014B8> /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
+dyld: Using shared cached for /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+            __TEXT at 0x7FFF22AFA000->0x7FFF23846000
+      __DATA_CONST at 0x7FFF87205B00->0x7FFF873EB428
+            __DATA at 0x7FFF809E8950->0x7FFF80A59528
+      __DATA_DIRTY at 0x7FFF8000DA10->0x7FFF80032809
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <FA68A033-FD64-3F0B-8869-5C42CB9C6BE4> /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+dyld: Mapping /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+dyld: Speculatively read offset=0x00000000, len=0x00002180, path=/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+            __TEXT at 0x7F41D51B3000->0x7F41D51B3FFF with permissions r.x
+            __DATA at 0x7F41D51B4000->0x7F41D51B4FFF with permissions rw.
+        __LINKEDIT at 0x7F41D51B5000->0x7F41D51B517F with permissions r..
+dyld: loaded: <BA0CF250-6A1A-3AC9-A029-94909679FD7A> /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+dyld: Mapping /System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+dyld: Speculatively read offset=0x00000000, len=0x00002330, path=/System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+            __TEXT at 0x7F41D51B0000->0x7F41D51B0FFF with permissions r.x
+            __DATA at 0x7F41D51B1000->0x7F41D51B1FFF with permissions rw.
+        __LINKEDIT at 0x7F41D51B2000->0x7F41D51B232F with permissions r..
+dyld: loaded: <3675C2C0-89FA-3B47-8813-031559F5E3AE> /System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+dyld: Mapping /System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+dyld: Speculatively read offset=0x00000000, len=0x00002300, path=/System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+            __TEXT at 0x7F41D51AD000->0x7F41D51ADFFF with permissions r.x
+            __DATA at 0x7F41D51AE000->0x7F41D51AEFFF with permissions rw.
+        __LINKEDIT at 0x7F41D51AF000->0x7F41D51AF2FF with permissions r..
+dyld: loaded: <A7AB8051-1AA5-30D3-A9C3-0E7BDCE7B491> /System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+dyld: Using shared cached for /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate
+            __TEXT at 0x7FFF390A1000->0x7FFF39214000
+      __DATA_CONST at 0x7FFF88AF29C0->0x7FFF88AF4B00
+            __DATA at 0x7FFF81FC35E0->0x7FFF81FC4588
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <24BC88FF-2324-34C2-B63F-80C09B4FED3A> /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+dyld: Speculatively read offset=0x00000000, len=0x00002390, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+            __TEXT at 0x7F41D51AA000->0x7F41D51AAFFF with permissions r.x
+            __DATA at 0x7F41D51AB000->0x7F41D51ABFFF with permissions rw.
+        __LINKEDIT at 0x7F41D51AC000->0x7F41D51AC38F with permissions r..
+dyld: loaded: <62078AE6-30DA-33FB-8E55-93F0DE1031C4> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+dyld: Mapping /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+dyld: Speculatively read offset=0x00000000, len=0x000C8400, path=/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+            __TEXT at 0x7F41D4BA8000->0x7F41D4BEFFFF with permissions r.x
+            __DATA at 0x7F41D4BF0000->0x7F41D4C05FFF with permissions rw.
+        __LINKEDIT at 0x7F41D4C06000->0x7F41D4C703FF with permissions r..
+dyld: loaded: <1D7CFBB1-F3AA-326C-9ABA-5EDFA6882AC3> /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+dyld: Mapping /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x0040AF10, path=/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+            __TEXT at 0x7F41D479B000->0x7F41D4908FFF with permissions r.x
+            __DATA at 0x7F41D4909000->0x7F41D497AFFF with permissions rw.
+        __LINKEDIT at 0x7F41D497D000->0x7F41D4BA7F0F with permissions r..
+dyld: loaded: <70AFBC18-B858-3A0A-B236-FF221931CED3> /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+dyld: Mapping /usr/lib/libobjc.A.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00097E50, path=/usr/lib/libobjc.A.dylib
+            __TEXT at 0x7F41D46FD000->0x7F41D4750FFF with permissions r.x
+            __DATA at 0x7F41D4751000->0x7F41D4754FFF with permissions rw.
+        __LINKEDIT at 0x7F41D475B000->0x7F41D479AE4F with permissions r..
+dyld: loaded: <DC68098D-EC5F-3CB0-AF42-60058846EBEA> /usr/lib/libobjc.A.dylib
+dyld: Mapping /usr/lib/libSystem.B.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005950, path=/usr/lib/libSystem.B.dylib
+            __TEXT at 0x7F41D51A4000->0x7F41D51A5FFF with permissions r.x
+            __DATA at 0x7F41D51A6000->0x7F41D51A6FFF with permissions rw.
+        __LINKEDIT at 0x7F41D51A7000->0x7F41D51A994F with permissions r..
+dyld: loaded: <73490ED6-819D-3309-B788-CE86A735D6B8> /usr/lib/libSystem.B.dylib
+dyld: Mapping /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x002DD7F0, path=/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+            __TEXT at 0x7F41D4417000->0x7F41D4545FFF with permissions r.x
+            __DATA at 0x7F41D4546000->0x7F41D456DFFF with permissions rw.
+         __UNICODE at 0x7F41D4576000->0x7F41D45FFFFF with permissions r..
+        __LINKEDIT at 0x7F41D4600000->0x7F41D46FC7EF with permissions r..
+dyld: loaded: <E4C398D6-53E6-3D0E-95B6-55038E8BD9FF> /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+dyld: Mapping /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x000ABA80, path=/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+            __TEXT at 0x7F41D436B000->0x7F41D43ACFFF with permissions r.x
+            __DATA at 0x7F41D43AD000->0x7F41D43B7FFF with permissions rw.
+        __LINKEDIT at 0x7F41D43B8000->0x7F41D4416A7F with permissions r..
+dyld: loaded: <F9B83508-F07D-3B5D-9ADD-7F39C62F8B35> /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+dyld: Mapping /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+dyld: Speculatively read offset=0x00000000, len=0x000CB050, path=/System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+            __TEXT at 0x7F41D429F000->0x7F41D42E1FFF with permissions r.x
+            __DATA at 0x7F41D42E2000->0x7F41D42F9FFF with permissions rw.
+        __LINKEDIT at 0x7F41D42FA000->0x7F41D436A04F with permissions r..
+dyld: loaded: <22DF37DC-3D09-3D59-8ABF-A93B401CD952> /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+dyld: Using shared cached for /System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
+            __TEXT at 0x7FFF2FDEF000->0x7FFF2FE17000
+            __DATA at 0x7FFF81750870->0x7FFF81759AB8
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <960463A4-6F65-3E89-8918-FA77BF9F6ADC> /System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
+dyld: Using shared cached for /System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap
+            __TEXT at 0x7FFF28B90000->0x7FFF28B94000
+      __DATA_CONST at 0x7FFF80FD1970->0x7FFF80FD2AD0
+            __DATA at 0x7FFF80FD2AD0->0x7FFF80FD2FD8
+      __DATA_DIRTY at 0x7FFF804550A8->0x7FFF80455160
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <41D5117E-E262-3638-B01E-494487E7DB39> /System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap
+dyld: Using shared cached for /usr/lib/libspindump.dylib
+            __TEXT at 0x7FFF2B8E6000->0x7FFF2B8E9000
+            __DATA at 0x7FFF813E9818->0x7FFF813E9C70
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <E090FDF1-6C64-39B9-A750-63EC6AB7E0C1> /usr/lib/libspindump.dylib
+dyld: Mapping /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+dyld: Speculatively read offset=0x00000000, len=0x00014020, path=/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+            __TEXT at 0x7F41D428A000->0x7F41D428FFFF with permissions r.x
+            __DATA at 0x7F41D4290000->0x7F41D4292FFF with permissions rw.
+        __LINKEDIT at 0x7F41D4293000->0x7F41D429E01F with permissions r..
+dyld: loaded: <D80BB597-AB08-37A8-A826-F0773DC8CB34> /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+dyld: Mapping /System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+dyld: Speculatively read offset=0x00000000, len=0x0000C110, path=/System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+            __TEXT at 0x7F41D427D000->0x7F41D4281FFF with permissions r.x
+            __DATA at 0x7F41D4282000->0x7F41D4283FFF with permissions rw.
+        __LINKEDIT at 0x7F41D4284000->0x7F41D428910F with permissions r..
+dyld: loaded: <1D98D2E0-7F26-3847-AD8C-012CCCEBCBF7> /System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+dyld: Mapping /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+dyld: Speculatively read offset=0x00000000, len=0x00122C80, path=/System/Library/Frameworks/Metal.framework/Versions/A/Metal
+            __TEXT at 0x7F41D415A000->0x7F41D41B0FFF with permissions r.x
+            __DATA at 0x7F41D41B1000->0x7F41D41D5FFF with permissions rw.
+        __LINKEDIT at 0x7F41D41D6000->0x7F41D427CC7F with permissions r..
+dyld: loaded: <FB63D8E0-48CE-37D1-861D-CE8309FFDCE4> /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+dyld: Library not loaded: /usr/lib/liblangid.dylib
+  Referenced from: /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+  Reason: image not found
+abort_with_payload: reason: dyld: Using shared cache: 189A6052-C484-3FD5-80EF-60E6747735C8
+Library not loaded: /usr/lib/liblangid.dylib
+  Referenced from: /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+  Reason: image not found; code: 1
+
+exit=134
+
+xwininfo: Window id: 0x480 (the root window) (has no name)
+
+  Root window id: 0x480 (the root window) (has no name)
+  Parent window id: 0x0 (none)
+     0 children.
+
+
+Probe evidence /home/alp/aqua4darling-work/logs/intel-cache-probe-20261210-122844.log

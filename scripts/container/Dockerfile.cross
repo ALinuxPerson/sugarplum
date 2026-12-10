@@ -1,0 +1,48 @@
+# Cross-compile Darling for x86_64 Linux inside a native arm64 Debian 13 container.
+FROM --platform=linux/arm64 debian:13
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+# Native (arm64) build tools (libssl-dev is for the build-machine tools Darling builds
+# at configure time: ld64, elfdep, ...), then amd64 multiarch cross toolchain and target libraries.
+RUN dpkg --add-architecture amd64 \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends \
+      cmake clang bison flex pkg-config libwayland-bin wayland-protocols \
+      libcap2-bin ruby perl gperf unifdef python3 python3-fonttools llvm-dev \
+      git git-lfs ccache file zstd xz-utils ca-certificates curl make \
+      crossbuild-essential-amd64 \
+      libssl-dev \
+ && apt-get install -y --no-install-recommends \
+      libfuse-dev:amd64 libudev-dev:amd64 libcairo2-dev:amd64 \
+      libgl1-mesa-dev:amd64 libtiff-dev:amd64 libfreetype-dev:amd64 \
+      libelf-dev:amd64 libxml2-dev:amd64 libegl1-mesa-dev:amd64 \
+      libglu1-mesa-dev:amd64 libfontconfig1-dev:amd64 libwayland-dev:amd64 \
+      libxkbcommon-dev:amd64 libbsd-dev:amd64 libxrandr-dev:amd64 \
+      libxi-dev:amd64 libxcursor-dev:amd64 libgif-dev:amd64 \
+      libavcodec-dev:amd64 libavformat-dev:amd64 libswresample-dev:amd64 \
+      libswscale-dev:amd64 libavutil-dev:amd64 libpulse-dev:amd64 \
+      libdbus-1-dev:amd64 libxkbfile-dev:amd64 libssl-dev:amd64 \
+      libedit-dev:amd64 libcurl4-openssl-dev:amd64 libcap-dev:amd64 \
+      libvulkan-dev:amd64 \
+      libc6-dev-i386:amd64 \
+ && rm -rf /var/lib/apt/lists/*
+
+# Native x86 Darling builds install libc6-dev-i386 and gcc-multilib, which add bi-arch
+# symlinks to /usr/include: bits, gnu and fpu_control.h (and a sys/ dir of per-file links)
+# pointing into x86_64-linux-gnu/, and asm -> x86_64-linux-gnu/asm (gcc-multilib). Darling
+# compiles Darwin code with -nostdinc plus a bare -I/usr/include (from pkg-config), so
+# host headers such as <endian.h> -> <bits/wordsize.h> are only found through those
+# links. libc6-dev-i386:amd64 installs fine as a foreign package here; gcc-multilib:amd64
+# would drag in gcc:amd64, so only its asm symlink is created by hand.
+RUN ln -s x86_64-linux-gnu/asm /usr/include/asm
+
+# Darling's cmake/compiler_include.cmake runs the C compiler directly (outside CMake's
+# target handling), so the compiler itself must default to the x86_64 target; a plain
+# clang would pick the arm64 host and fail on <cpuid.h>.
+RUN for t in clang clang++; do \
+      printf '#!/bin/sh\nexec %s --target=x86_64-linux-gnu "$@"\n' "$t" > "/usr/local/bin/x86_64-darling-$t"; \
+      chmod +x "/usr/local/bin/x86_64-darling-$t"; \
+    done
+
+WORKDIR /work

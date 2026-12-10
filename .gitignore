@@ -1,0 +1,14 @@
+.DS_Store
+media/
+*.pkg
+*.dmg
+*.ota.zip
+*.xwd
+*.shm
+*.sock
+**/target/
+dist/*.tar.zst
+dist/full-build-console.log
+dist/logs/cross-build-*.log
+dist/experiments/big-sur-cache/dyld-cache-probe
+dist/experiments/big-sur-cache/overlays/

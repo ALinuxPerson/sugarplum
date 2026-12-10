@@ -1,0 +1,1005 @@
+Darling Intel cache probe: checking pinned SHA-256
+Darling Intel cache probe: pinned SHA-256 matched
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+Darling Intel cache probe: mapped cache segments, preparing rebase
+Darling Intel cache probe: rebasing mapping 1 (slide-info v2)
+mapped dyld cache file private to process (/Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/dyld/dyld_shared_cache_x86_64):
+        0x7FFF20000000->0x7FFF7FC9FFFF init=5, max=5 read execute 
+        0x7FFF80000000->0x7FFF8E267FFF init=3, max=3 read write data
+        0x7FFFC0000000->0x7FFFE2EDBFFF init=1, max=1 read 
+Darling Intel cache probe: mapped /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/dyld/dyld_shared_cache_x86_64, selecting /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth
+dyld: Main executable mapped /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
+        __PAGEZERO at 0x00000000->0x100000000
+            __TEXT at 0x100000000->0x100024000
+      __DATA_CONST at 0x100024000->0x100028000
+            __DATA at 0x100028000->0x100034000
+        __LINKEDIT at 0x100034000->0x100040000
+dyld: loaded: <A9A3A27F-98A9-3811-8000-6453301014B8> /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
+dyld: Mapping /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x00643BE0, path=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+            __TEXT at 0x7F8A0BC45000->0x7F8A0BEB0FFF with permissions r.x
+            __DATA at 0x7F8A0BEB1000->0x7F8A0BF67FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0BF69000->0x7F8A0C289BDF with permissions r..
+dyld: loaded: <20C42198-CB12-3339-B9A2-84750F1D69CA> /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit
+dyld: Mapping /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+dyld: Speculatively read offset=0x00000000, len=0x00002180, path=/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+            __TEXT at 0x7F8A0C7CC000->0x7F8A0C7CCFFF with permissions r.x
+            __DATA at 0x7F8A0C7CD000->0x7F8A0C7CDFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7CE000->0x7F8A0C7CE17F with permissions r..
+dyld: loaded: <BA0CF250-6A1A-3AC9-A029-94909679FD7A> /System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa
+dyld: Mapping /System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+dyld: Speculatively read offset=0x00000000, len=0x00002330, path=/System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+            __TEXT at 0x7F8A0C7C9000->0x7F8A0C7C9FFF with permissions r.x
+            __DATA at 0x7F8A0C7CA000->0x7F8A0C7CAFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7CB000->0x7F8A0C7CB32F with permissions r..
+dyld: loaded: <3675C2C0-89FA-3B47-8813-031559F5E3AE> /System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary
+dyld: Mapping /System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+dyld: Speculatively read offset=0x00000000, len=0x00002300, path=/System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+            __TEXT at 0x7F8A0C7C6000->0x7F8A0C7C6FFF with permissions r.x
+            __DATA at 0x7F8A0C7C7000->0x7F8A0C7C7FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7C8000->0x7F8A0C7C82FF with permissions r..
+dyld: loaded: <A7AB8051-1AA5-30D3-A9C3-0E7BDCE7B491> /System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects
+dyld: Using shared cached for /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate
+            __TEXT at 0x7FFF390A1000->0x7FFF39214000
+      __DATA_CONST at 0x7FFF88AF29C0->0x7FFF88AF4B00
+            __DATA at 0x7FFF81FC35E0->0x7FFF81FC4588
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <24BC88FF-2324-34C2-B63F-80C09B4FED3A> /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+dyld: Speculatively read offset=0x00000000, len=0x00002390, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+            __TEXT at 0x7F8A0C7C3000->0x7F8A0C7C3FFF with permissions r.x
+            __DATA at 0x7F8A0C7C4000->0x7F8A0C7C4FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7C5000->0x7F8A0C7C538F with permissions r..
+dyld: loaded: <62078AE6-30DA-33FB-8E55-93F0DE1031C4> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+dyld: Mapping /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+dyld: Speculatively read offset=0x00000000, len=0x000C8400, path=/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+            __TEXT at 0x7F8A0BB7C000->0x7F8A0BBC3FFF with permissions r.x
+            __DATA at 0x7F8A0BBC4000->0x7F8A0BBD9FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0BBDA000->0x7F8A0BC443FF with permissions r..
+dyld: loaded: <1D7CFBB1-F3AA-326C-9ABA-5EDFA6882AC3> /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+dyld: Mapping /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x0040AF10, path=/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+            __TEXT at 0x7F8A0B76F000->0x7F8A0B8DCFFF with permissions r.x
+            __DATA at 0x7F8A0B8DD000->0x7F8A0B94EFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B951000->0x7F8A0BB7BF0F with permissions r..
+dyld: loaded: <70AFBC18-B858-3A0A-B236-FF221931CED3> /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+dyld: Mapping /usr/lib/libobjc.A.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00097E50, path=/usr/lib/libobjc.A.dylib
+            __TEXT at 0x7F8A0B6D1000->0x7F8A0B724FFF with permissions r.x
+            __DATA at 0x7F8A0B725000->0x7F8A0B728FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B72F000->0x7F8A0B76EE4F with permissions r..
+dyld: loaded: <DC68098D-EC5F-3CB0-AF42-60058846EBEA> /usr/lib/libobjc.A.dylib
+dyld: Mapping /usr/lib/libSystem.B.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005950, path=/usr/lib/libSystem.B.dylib
+            __TEXT at 0x7F8A0C7BD000->0x7F8A0C7BEFFF with permissions r.x
+            __DATA at 0x7F8A0C7BF000->0x7F8A0C7BFFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7C0000->0x7F8A0C7C294F with permissions r..
+dyld: loaded: <73490ED6-819D-3309-B788-CE86A735D6B8> /usr/lib/libSystem.B.dylib
+dyld: Mapping /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x002DD7F0, path=/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+            __TEXT at 0x7F8A0B3EB000->0x7F8A0B519FFF with permissions r.x
+            __DATA at 0x7F8A0B51A000->0x7F8A0B541FFF with permissions rw.
+         __UNICODE at 0x7F8A0B54A000->0x7F8A0B5D3FFF with permissions r..
+        __LINKEDIT at 0x7F8A0B5D4000->0x7F8A0B6D07EF with permissions r..
+dyld: loaded: <E4C398D6-53E6-3D0E-95B6-55038E8BD9FF> /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+dyld: Mapping /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x000ABA80, path=/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+            __TEXT at 0x7F8A0B33F000->0x7F8A0B380FFF with permissions r.x
+            __DATA at 0x7F8A0B381000->0x7F8A0B38BFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B38C000->0x7F8A0B3EAA7F with permissions r..
+dyld: loaded: <F9B83508-F07D-3B5D-9ADD-7F39C62F8B35> /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+dyld: Mapping /System/Library/PrivateFrameworks/CollectionViewCore.framework/Versions/A/CollectionViewCore
+dyld: Speculatively read offset=0x00000000, len=0x000135F0, path=/System/Library/PrivateFrameworks/CollectionViewCore.framework/Versions/A/CollectionViewCore
+            __TEXT at 0x7F8A0B32B000->0x7F8A0B32FFFF with permissions r.x
+            __DATA at 0x7F8A0B330000->0x7F8A0B332FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B333000->0x7F8A0B33E5EF with permissions r..
+dyld: loaded: <34DBE190-3028-3FAB-8E9D-CF7EAB320182> /System/Library/PrivateFrameworks/CollectionViewCore.framework/Versions/A/CollectionViewCore
+dyld: Mapping /System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+dyld: Speculatively read offset=0x00000000, len=0x0000C110, path=/System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+            __TEXT at 0x7F8A0B31E000->0x7F8A0B322FFF with permissions r.x
+            __DATA at 0x7F8A0B323000->0x7F8A0B324FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B325000->0x7F8A0B32A10F with permissions r..
+dyld: loaded: <1D98D2E0-7F26-3847-AD8C-012CCCEBCBF7> /System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+dyld: Mapping /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+dyld: Speculatively read offset=0x00000000, len=0x000CB050, path=/System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+            __TEXT at 0x7F8A0B252000->0x7F8A0B294FFF with permissions r.x
+            __DATA at 0x7F8A0B295000->0x7F8A0B2ACFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B2AD000->0x7F8A0B31D04F with permissions r..
+dyld: loaded: <22DF37DC-3D09-3D59-8ABF-A93B401CD952> /System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation
+dyld: Mapping /System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+dyld: Speculatively read offset=0x00000000, len=0x00060C20, path=/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+            __TEXT at 0x7F8A0B1F1000->0x7F8A0B218FFF with permissions r.x
+            __DATA at 0x7F8A0B219000->0x7F8A0B223FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B224000->0x7F8A0B251C1F with permissions r..
+dyld: loaded: <59C26011-1B7A-3EF7-B2CB-454FBAB558E2> /System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+dyld: Mapping /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+dyld: Speculatively read offset=0x00000000, len=0x000959B0, path=/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+            __TEXT at 0x7F8A0B15A000->0x7F8A0B1A1FFF with permissions r.x
+            __DATA at 0x7F8A0B1A2000->0x7F8A0B1A4FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B1A6000->0x7F8A0B1F09AF with permissions r..
+dyld: loaded: <6F5B9553-7CF8-3DD5-BEC7-9AFB39F67686> /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+dyld: Mapping /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+dyld: Speculatively read offset=0x00000000, len=0x00040BC0, path=/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+            __TEXT at 0x7F8A0B119000->0x7F8A0B135FFF with permissions r.x
+            __DATA at 0x7F8A0B136000->0x7F8A0B137FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B138000->0x7F8A0B159BBF with permissions r..
+dyld: loaded: <805D9170-1AB7-3BD5-8431-FF9225B63FB3> /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+dyld: Mapping /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+dyld: Speculatively read offset=0x00000000, len=0x00014020, path=/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+            __TEXT at 0x7F8A0B104000->0x7F8A0B109FFF with permissions r.x
+            __DATA at 0x7F8A0B10A000->0x7F8A0B10CFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B10D000->0x7F8A0B11801F with permissions r..
+dyld: loaded: <D80BB597-AB08-37A8-A826-F0773DC8CB34> /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+dyld: Mapping /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+dyld: Speculatively read offset=0x00000000, len=0x00054A40, path=/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+            __TEXT at 0x7F8A0B0AF000->0x7F8A0B0DFFFF with permissions r.x
+            __DATA at 0x7F8A0B0E0000->0x7F8A0B0E2FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B0E3000->0x7F8A0B103A3F with permissions r..
+dyld: loaded: <D91C3664-BD70-31F1-9E32-274F11BF1BCD> /System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox
+dyld: Mapping /usr/lib/libcompression.dylib
+dyld: Speculatively read offset=0x00000000, len=0x001020A0, path=/usr/lib/libcompression.dylib
+            __TEXT at 0x7F8A0AFAC000->0x7F8A0B09DFFF with permissions r.x
+            __DATA at 0x7F8A0B09E000->0x7F8A0B09EFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0B09F000->0x7F8A0B0AE09F with permissions r..
+dyld: loaded: <B4F1A405-B570-3472-88F0-D24E109C7CC1> /usr/lib/libcompression.dylib
+dyld: Mapping /usr/lib/native/libdbus.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00060A20, path=/usr/lib/native/libdbus.dylib
+            __TEXT at 0x7F8A0AF4B000->0x7F8A0AF8FFFF with permissions r.x
+            __DATA at 0x7F8A0AF90000->0x7F8A0AF91FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AF92000->0x7F8A0AFABA1F with permissions r..
+dyld: loaded: <727ABA5D-C7A1-32BB-AF66-A0527761B07B> /usr/lib/native/libdbus.dylib
+dyld: Mapping /System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration
+dyld: Speculatively read offset=0x00000000, len=0x0000CDD0, path=/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration
+            __TEXT at 0x7F8A0AF3E000->0x7F8A0AF42FFF with permissions r.x
+            __DATA at 0x7F8A0AF43000->0x7F8A0AF43FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AF44000->0x7F8A0AF4ADCF with permissions r..
+dyld: loaded: <49A37097-D8F6-38B7-BF98-09A7CA5BD310> /System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration
+dyld: Mapping /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+dyld: Speculatively read offset=0x00000000, len=0x001775F0, path=/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+            __TEXT at 0x7F8A0ADBC000->0x7F8A0AE7EFFF with permissions r.x
+            __DATA at 0x7F8A0AE7F000->0x7F8A0AE8FFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AE9A000->0x7F8A0AF3D5EF with permissions r..
+dyld: loaded: <23A613E3-FF29-3CEE-B2AF-F5CC694BDA73> /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+dyld: Speculatively read offset=0x00000000, len=0x00002E60, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+            __TEXT at 0x7F8A0C7BA000->0x7F8A0C7BAFFF with permissions r.x
+            __DATA at 0x7F8A0C7BB000->0x7F8A0C7BBFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7BC000->0x7F8A0C7BCE5F with permissions r..
+dyld: loaded: <C8ADB448-2E2F-3421-BECC-1577C8D6B68C> /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+dyld: Mapping /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO
+dyld: Speculatively read offset=0x00000000, len=0x000123A0, path=/System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO
+            __TEXT at 0x7F8A0ADA9000->0x7F8A0ADAFFFF with permissions r.x
+            __DATA at 0x7F8A0ADB0000->0x7F8A0ADB1FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0ADB2000->0x7F8A0ADBB39F with permissions r..
+dyld: loaded: <AF468115-BBE9-39BF-AC44-41CD10A85FBE> /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO
+dyld: Mapping /System/Library/PrivateFrameworks/Onyx2D.framework/Versions/A/Onyx2D
+dyld: Speculatively read offset=0x00000000, len=0x00143390, path=/System/Library/PrivateFrameworks/Onyx2D.framework/Versions/A/Onyx2D
+            __TEXT at 0x7F8A0AC65000->0x7F8A0ACF2FFF with permissions r.x
+            __DATA at 0x7F8A0ACF3000->0x7F8A0AD3BFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AD3C000->0x7F8A0ADA838F with permissions r..
+dyld: loaded: <0EBBDC2D-E202-3893-A848-68F87AF6E82D> /System/Library/PrivateFrameworks/Onyx2D.framework/Versions/A/Onyx2D
+dyld: Mapping /usr/lib/native/libFreeType.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00025280, path=/usr/lib/native/libFreeType.dylib
+            __TEXT at 0x7F8A0AC3F000->0x7F8A0AC59FFF with permissions r.x
+            __DATA at 0x7F8A0AC5A000->0x7F8A0AC5AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AC5B000->0x7F8A0AC6427F with permissions r..
+dyld: loaded: <3E87102E-0A30-3B32-8BB6-ECFCC680B5C0> /usr/lib/native/libFreeType.dylib
+dyld: Mapping /usr/lib/native/libfontconfig.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000278E0, path=/usr/lib/native/libfontconfig.dylib
+            __TEXT at 0x7F8A0AC17000->0x7F8A0AC33FFF with permissions r.x
+            __DATA at 0x7F8A0AC34000->0x7F8A0AC34FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AC35000->0x7F8A0AC3E8DF with permissions r..
+dyld: loaded: <9DDB7EB7-C194-3C7F-9F15-2B979C70C298> /usr/lib/native/libfontconfig.dylib
+dyld: Mapping /usr/lib/native/libjpeg.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000153D0, path=/usr/lib/native/libjpeg.dylib
+            __TEXT at 0x7F8A0AC01000->0x7F8A0AC0FFFF with permissions r.x
+            __DATA at 0x7F8A0AC10000->0x7F8A0AC10FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AC11000->0x7F8A0AC163CF with permissions r..
+dyld: loaded: <1D980F5D-A16E-3AF6-AA63-A8265CE5B17A> /usr/lib/native/libjpeg.dylib
+dyld: Mapping /usr/lib/native/libpng.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0002A8A0, path=/usr/lib/native/libpng.dylib
+            __TEXT at 0x7F8A0ABD6000->0x7F8A0ABF4FFF with permissions r.x
+            __DATA at 0x7F8A0ABF5000->0x7F8A0ABF5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0ABF6000->0x7F8A0AC0089F with permissions r..
+dyld: loaded: <C9CA341A-29C2-3966-905D-439FEA82C1EB> /usr/lib/native/libpng.dylib
+dyld: Mapping /usr/lib/native/libtiff.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001FE40, path=/usr/lib/native/libtiff.dylib
+            __TEXT at 0x7F8A0ABB6000->0x7F8A0ABCCFFF with permissions r.x
+            __DATA at 0x7F8A0ABCD000->0x7F8A0ABCDFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0ABCE000->0x7F8A0ABD5E3F with permissions r..
+dyld: loaded: <9E650D94-9E71-3CDB-8038-86F8E71D220B> /usr/lib/native/libtiff.dylib
+dyld: Mapping /usr/lib/libz.1.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001C050, path=/usr/lib/libz.1.dylib
+            __TEXT at 0x7F8A0AB99000->0x7F8A0ABAEFFF with permissions r.x
+            __DATA at 0x7F8A0ABAF000->0x7F8A0ABAFFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0ABB0000->0x7F8A0ABB504F with permissions r..
+dyld: loaded: <64CA2B97-76F6-3FFA-9A0B-82F6B36970C8> /usr/lib/libz.1.dylib
+dyld: Mapping /usr/lib/liblzma.5.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000305F0, path=/usr/lib/liblzma.5.dylib
+            __TEXT at 0x7F8A0AB68000->0x7F8A0AB88FFF with permissions r.x
+            __DATA at 0x7F8A0AB89000->0x7F8A0AB89FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AB8A000->0x7F8A0AB985EF with permissions r..
+dyld: loaded: <056A5049-FCBC-3818-B2E5-9BE3E75715DE> /usr/lib/liblzma.5.dylib
+dyld: Mapping /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x000453A0, path=/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
+            __TEXT at 0x7F8A0AB22000->0x7F8A0AB3EFFF with permissions r.x
+            __DATA at 0x7F8A0AB3F000->0x7F8A0AB43FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AB44000->0x7F8A0AB6739F with permissions r..
+dyld: loaded: <EE1E7094-31D6-34D8-9AB9-7BA20151BF0F> /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
+dyld: Mapping /usr/lib/libc++.1.dylib
+dyld: Speculatively read offset=0x00000000, len=0x001502A0, path=/usr/lib/libc++.1.dylib
+            __TEXT at 0x7F8A0A9CA000->0x7F8A0AA6BFFF with permissions r.x
+            __DATA at 0x7F8A0AA6C000->0x7F8A0AA71FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0AA79000->0x7F8A0AB2129F with permissions r..
+dyld: loaded: <460FE564-8318-38D0-9D5C-9399F976FD22> /usr/lib/libc++.1.dylib
+dyld: Mapping /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage
+dyld: Speculatively read offset=0x00000000, len=0x001289E0, path=/System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage
+            __TEXT at 0x7F8A0A8A1000->0x7F8A0A8F1FFF with permissions r.x
+            __DATA at 0x7F8A0A8F2000->0x7F8A0A918FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A919000->0x7F8A0A9C99DF with permissions r..
+dyld: loaded: <390C9F4A-9348-3B8B-9BB4-AF7AD82A413C> /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage
+dyld: Mapping /usr/lib/libc++abi.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0006EDD0, path=/usr/lib/libc++abi.dylib
+            __TEXT at 0x7F8A0A832000->0x7F8A0A859FFF with permissions r.x
+            __DATA at 0x7F8A0A85A000->0x7F8A0A85DFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A85E000->0x7F8A0A8A0DCF with permissions r..
+dyld: loaded: <C0B243E2-4A10-3B36-ABD7-CCF7B82307BF> /usr/lib/libc++abi.dylib
+dyld: Mapping /usr/lib/system/libsystem_c.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00110730, path=/usr/lib/system/libsystem_c.dylib
+            __TEXT at 0x7F8A0A71F000->0x7F8A0A7CFFFF with permissions r.x
+            __DATA at 0x7F8A0A7D0000->0x7F8A0A7D5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A7D8000->0x7F8A0A83172F with permissions r..
+dyld: loaded: <03A6616A-AB2F-3E63-BFC3-17A30D14D1B5> /usr/lib/system/libsystem_c.dylib
+dyld: Mapping /usr/lib/system/libdyld.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000CBEF0, path=/usr/lib/system/libdyld.dylib
+            __TEXT at 0x7F8A0A652000->0x7F8A0A6B2FFF with permissions r.x
+            __DATA at 0x7F8A0A6B3000->0x7F8A0A6B7FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A6B9000->0x7F8A0A71EEEF with permissions r..
+dyld: loaded: <328D4D93-B5B6-38B3-B8C5-C71B7836409E> /usr/lib/system/libdyld.dylib
+dyld: Mapping /usr/lib/system/libsystem_blocks.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005D80, path=/usr/lib/system/libsystem_blocks.dylib
+            __TEXT at 0x7F8A0C7B4000->0x7F8A0C7B5FFF with permissions r.x
+            __DATA at 0x7F8A0C7B6000->0x7F8A0C7B6FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0C7B7000->0x7F8A0C7B9D7F with permissions r..
+dyld: loaded: <07421D89-E033-3D57-932D-D66DF8467E26> /usr/lib/system/libsystem_blocks.dylib
+dyld: Mapping /usr/lib/system/libunwind.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00012DD0, path=/usr/lib/system/libunwind.dylib
+            __TEXT at 0x7F8A0A63F000->0x7F8A0A648FFF with permissions r.x
+            __DATA at 0x7F8A0A649000->0x7F8A0A649FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A64A000->0x7F8A0A651DCF with permissions r..
+dyld: loaded: <24FCB261-412F-3F10-91D3-232BAA2E2587> /usr/lib/system/libunwind.dylib
+dyld: Mapping /usr/lib/system/libsystem_m.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00050FC0, path=/usr/lib/system/libsystem_m.dylib
+            __TEXT at 0x7F8A0A5EE000->0x7F8A0A620FFF with permissions r.x
+            __DATA at 0x7F8A0A621000->0x7F8A0A621FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A622000->0x7F8A0A63EFBF with permissions r..
+dyld: loaded: <F5A03B1A-98FE-3DF7-A15B-E61EDD61D1A6> /usr/lib/system/libsystem_m.dylib
+dyld: Mapping /usr/lib/system/libmacho.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000CDF0, path=/usr/lib/system/libmacho.dylib
+            __TEXT at 0x7F8A0A5E1000->0x7F8A0A5E7FFF with permissions r.x
+            __DATA at 0x7F8A0A5E8000->0x7F8A0A5E8FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A5E9000->0x7F8A0A5EDDEF with permissions r..
+dyld: loaded: <257353F2-7C99-3056-99A3-7395C0ABC0D4> /usr/lib/system/libmacho.dylib
+dyld: Mapping /usr/lib/system/libsystem_platform.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00011E00, path=/usr/lib/system/libsystem_platform.dylib
+            __TEXT at 0x7F8A0A5CF000->0x7F8A0A5D5FFF with permissions r.x
+            __DATA at 0x7F8A0A5D6000->0x7F8A0A5D6FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A5D7000->0x7F8A0A5E0DFF with permissions r..
+dyld: loaded: <F3BF95B2-B271-3006-AC80-379732BF7D1D> /usr/lib/system/libsystem_platform.dylib
+dyld: Mapping /usr/lib/system/libsystem_kernel.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00158310, path=/usr/lib/system/libsystem_kernel.dylib
+            __TEXT at 0x7F8A09FA2000->0x7F8A0A056FFF with permissions r.x
+            __DATA at 0x7F8A0A057000->0x7F8A0A061FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0A538000->0x7F8A0A5CE30F with permissions r..
+dyld: loaded: <1AB3608C-471E-36A9-8F72-67E1604B35AD> /usr/lib/system/libsystem_kernel.dylib
+dyld: Mapping /usr/lib/system/libsystem_pthread.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000189D0, path=/usr/lib/system/libsystem_pthread.dylib
+            __TEXT at 0x7F8A09F88000->0x7F8A09F92FFF with permissions r.x
+            __DATA at 0x7F8A09F93000->0x7F8A09F93FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09F95000->0x7F8A09FA19CF with permissions r..
+dyld: loaded: <7A1E944D-7CDB-347D-B2B9-82661C272D3D> /usr/lib/system/libsystem_pthread.dylib
+dyld: Mapping /usr/lib/system/libcompiler_rt.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001F2A0, path=/usr/lib/system/libcompiler_rt.dylib
+            __TEXT at 0x7F8A09F67000->0x7F8A09F6FFFF with permissions r.x
+            __DATA at 0x7F8A09F70000->0x7F8A09F70FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09F72000->0x7F8A09F8729F with permissions r..
+dyld: loaded: <3F7AAE17-EBF6-39FF-8E6B-D5542C2BFE3F> /usr/lib/system/libcompiler_rt.dylib
+dyld: Mapping /usr/lib/system/libdispatch.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000D4090, path=/usr/lib/system/libdispatch.dylib
+            __TEXT at 0x7F8A09E90000->0x7F8A09F0DFFF with permissions r.x
+            __DATA at 0x7F8A09F0E000->0x7F8A09F24FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09F27000->0x7F8A09F6608F with permissions r..
+dyld: loaded: <B0359328-942E-3AF8-9C22-6C4C52A1E137> /usr/lib/system/libdispatch.dylib
+dyld: Mapping /usr/lib/system/libsystem_malloc.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00048960, path=/usr/lib/system/libsystem_malloc.dylib
+            __TEXT at 0x7F8A09E46000->0x7F8A09E74FFF with permissions r.x
+            __DATA at 0x7F8A09E75000->0x7F8A09E79FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09E7B000->0x7F8A09E8F95F with permissions r..
+dyld: loaded: <CC67BBC4-EF9A-3CB4-A678-36E95E5E6D7A> /usr/lib/system/libsystem_malloc.dylib
+dyld: Mapping /usr/lib/system/liblaunch.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00011820, path=/usr/lib/system/liblaunch.dylib
+            __TEXT at 0x7F8A09E34000->0x7F8A09E3CFFF with permissions r.x
+            __DATA at 0x7F8A09E3D000->0x7F8A09E3DFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09E3E000->0x7F8A09E4581F with permissions r..
+dyld: loaded: <B3B66EC7-C1D2-3151-9F3C-3A6D39C6949D> /usr/lib/system/liblaunch.dylib
+dyld: Mapping /usr/lib/system/libsystem_notify.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00014FB0, path=/usr/lib/system/libsystem_notify.dylib
+            __TEXT at 0x7F8A09E1F000->0x7F8A09E2BFFF with permissions r.x
+            __DATA at 0x7F8A09E2C000->0x7F8A09E2CFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09E2D000->0x7F8A09E33FAF with permissions r..
+dyld: loaded: <85B8A2C5-7D9E-32D8-9DD7-82E30965D4F7> /usr/lib/system/libsystem_notify.dylib
+dyld: Mapping /usr/lib/system/libsystem_info.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0005FB00, path=/usr/lib/system/libsystem_info.dylib
+            __TEXT at 0x7F8A09DBE000->0x7F8A09DF3FFF with permissions r.x
+            __DATA at 0x7F8A09DF4000->0x7F8A09DF5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09DF7000->0x7F8A09E1EAFF with permissions r..
+dyld: loaded: <C844A3B6-1711-3691-8604-0A62A0CBA236> /usr/lib/system/libsystem_info.dylib
+dyld: Mapping /usr/lib/system/libsystem_duct.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00002CD0, path=/usr/lib/system/libsystem_duct.dylib
+            __TEXT at 0x7F8A09DBB000->0x7F8A09DBBFFF with permissions r.x
+            __DATA at 0x7F8A09DBC000->0x7F8A09DBCFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09DBD000->0x7F8A09DBDCCF with permissions r..
+dyld: loaded: <379D13DA-BC7D-3334-901C-A8151EC86CA8> /usr/lib/system/libsystem_duct.dylib
+dyld: Mapping /usr/lib/system/libsystem_asl.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0003C0D0, path=/usr/lib/system/libsystem_asl.dylib
+            __TEXT at 0x7F8A09D7E000->0x7F8A09DA3FFF with permissions r.x
+            __DATA at 0x7F8A09DA4000->0x7F8A09DA5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09DA6000->0x7F8A09DBA0CF with permissions r..
+dyld: loaded: <3D39C6A5-65D7-33E6-A540-834F7D73035C> /usr/lib/system/libsystem_asl.dylib
+dyld: Mapping /usr/lib/system/libxpc.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00069850, path=/usr/lib/system/libxpc.dylib
+            __TEXT at 0x7F8A09D14000->0x7F8A09D33FFF with permissions r.x
+            __DATA at 0x7F8A09D34000->0x7F8A09D41FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09D42000->0x7F8A09D7D84F with permissions r..
+dyld: loaded: <860522B2-8532-3FB3-B976-726F353B3683> /usr/lib/system/libxpc.dylib
+dyld: Mapping /usr/lib/system/libcorecrypto.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0007CDC0, path=/usr/lib/system/libcorecrypto.dylib
+            __TEXT at 0x7F8A09C93000->0x7F8A09CE0FFF with permissions r.x
+            __DATA at 0x7F8A09CE1000->0x7F8A09CE1FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09CE6000->0x7F8A09D13DBF with permissions r..
+dyld: loaded: <055103AB-3148-3787-89AE-86D84032962C> /usr/lib/system/libcorecrypto.dylib
+dyld: Mapping /usr/lib/system/libsystem_trace.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000EB40, path=/usr/lib/system/libsystem_trace.dylib
+            __TEXT at 0x7F8A09C84000->0x7F8A09C89FFF with permissions r.x
+            __DATA at 0x7F8A09C8A000->0x7F8A09C8AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C8B000->0x7F8A09C92B3F with permissions r..
+dyld: loaded: <4963F7AB-2707-3800-824E-441BA5BA5214> /usr/lib/system/libsystem_trace.dylib
+dyld: Mapping /usr/lib/system/libkeymgr.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00002DB0, path=/usr/lib/system/libkeymgr.dylib
+            __TEXT at 0x7F8A09C81000->0x7F8A09C81FFF with permissions r.x
+            __DATA at 0x7F8A09C82000->0x7F8A09C82FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C83000->0x7F8A09C83DAF with permissions r..
+dyld: loaded: <BCCCF0C0-0436-38D9-958B-C986DD7F5831> /usr/lib/system/libkeymgr.dylib
+dyld: Mapping /usr/lib/system/libsystem_sandbox.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005910, path=/usr/lib/system/libsystem_sandbox.dylib
+            __TEXT at 0x7F8A09C7B000->0x7F8A09C7CFFF with permissions r.x
+            __DATA at 0x7F8A09C7D000->0x7F8A09C7DFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C7E000->0x7F8A09C8090F with permissions r..
+dyld: loaded: <A64A15B1-8808-3DF0-A926-E9CA06D8255E> /usr/lib/system/libsystem_sandbox.dylib
+dyld: Mapping /usr/lib/system/libsystem_darwin.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00013140, path=/usr/lib/system/libsystem_darwin.dylib
+            __TEXT at 0x7F8A09C67000->0x7F8A09C70FFF with permissions r.x
+            __DATA at 0x7F8A09C71000->0x7F8A09C73FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C74000->0x7F8A09C7A13F with permissions r..
+dyld: loaded: <87AE2FF1-490C-3D82-97F2-CAEE0012A99B> /usr/lib/system/libsystem_darwin.dylib
+dyld: Mapping /usr/lib/system/libsystem_dnssd.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000C920, path=/usr/lib/system/libsystem_dnssd.dylib
+            __TEXT at 0x7F8A09C5A000->0x7F8A09C61FFF with permissions r.x
+            __DATA at 0x7F8A09C62000->0x7F8A09C62FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C63000->0x7F8A09C6691F with permissions r..
+dyld: loaded: <CFB2BB4D-07D7-3CEA-8D12-EAB3A8466834> /usr/lib/system/libsystem_dnssd.dylib
+dyld: Mapping /usr/lib/libresolv.9.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0002C620, path=/usr/lib/libresolv.9.dylib
+            __TEXT at 0x7F8A09C2C000->0x7F8A09C4BFFF with permissions r.x
+            __DATA at 0x7F8A09C4C000->0x7F8A09C4CFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C4E000->0x7F8A09C5961F with permissions r..
+dyld: loaded: <C97B64F1-514A-366C-A2BE-8513D5D457C6> /usr/lib/libresolv.9.dylib
+dyld: Mapping /usr/lib/system/libsystem_configuration.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00007D80, path=/usr/lib/system/libsystem_configuration.dylib
+            __TEXT at 0x7F8A09C24000->0x7F8A09C26FFF with permissions r.x
+            __DATA at 0x7F8A09C27000->0x7F8A09C27FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C28000->0x7F8A09C2BD7F with permissions r..
+dyld: loaded: <5704DA1E-30C6-3E43-87D6-4F6DB382A937> /usr/lib/system/libsystem_configuration.dylib
+dyld: Mapping /usr/lib/system/libquarantine.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00004FF0, path=/usr/lib/system/libquarantine.dylib
+            __TEXT at 0x7F8A09C1F000->0x7F8A09C20FFF with permissions r.x
+            __DATA at 0x7F8A09C21000->0x7F8A09C21FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C22000->0x7F8A09C23FEF with permissions r..
+dyld: loaded: <F7A9D32E-E049-3ED6-8C62-B35BAB6C3AEB> /usr/lib/system/libquarantine.dylib
+dyld: Mapping /usr/lib/system/libremovefile.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005760, path=/usr/lib/system/libremovefile.dylib
+            __TEXT at 0x7F8A09C19000->0x7F8A09C1BFFF with permissions r.x
+            __DATA at 0x7F8A09C1C000->0x7F8A09C1CFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C1D000->0x7F8A09C1E75F with permissions r..
+dyld: loaded: <A8CEBCEB-6F53-3953-86ED-B8FE091E8673> /usr/lib/system/libremovefile.dylib
+dyld: Mapping /usr/lib/system/libcopyfile.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000F510, path=/usr/lib/system/libcopyfile.dylib
+            __TEXT at 0x7F8A09C09000->0x7F8A09C13FFF with permissions r.x
+            __DATA at 0x7F8A09C14000->0x7F8A09C14FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C15000->0x7F8A09C1850F with permissions r..
+dyld: loaded: <617C723C-0DF3-329B-A047-CD2762AB2DFE> /usr/lib/system/libcopyfile.dylib
+dyld: Mapping /usr/lib/system/libsystem_coreservices.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00004470, path=/usr/lib/system/libsystem_coreservices.dylib
+            __TEXT at 0x7F8A09C04000->0x7F8A09C05FFF with permissions r.x
+            __DATA at 0x7F8A09C06000->0x7F8A09C06FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09C07000->0x7F8A09C0846F with permissions r..
+dyld: loaded: <1F1DA610-9C20-3F76-9133-DB5D1887F591> /usr/lib/system/libsystem_coreservices.dylib
+dyld: Mapping /usr/lib/system/libsystem_featureflags.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000012C0, path=/usr/lib/system/libsystem_featureflags.dylib
+            __TEXT at 0x7F8A0C7B2000->0x7F8A0C7B2FFF with permissions r.x
+        __LINKEDIT at 0x7F8A0C7B3000->0x7F8A0C7B32BF with permissions r..
+dyld: loaded: <1455EE26-A8E4-3644-8CAA-FA354D1357F5> /usr/lib/system/libsystem_featureflags.dylib
+dyld: Mapping /usr/lib/system/libsystem_eligibility.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000012E0, path=/usr/lib/system/libsystem_eligibility.dylib
+            __TEXT at 0x7F8A09C02000->0x7F8A09C02FFF with permissions r.x
+        __LINKEDIT at 0x7F8A09C03000->0x7F8A09C032DF with permissions r..
+dyld: loaded: <A9CC4878-39B8-349C-A84D-3F3F6A6D9538> /usr/lib/system/libsystem_eligibility.dylib
+dyld: Mapping /usr/lib/system/libsystem_coretls.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000323E0, path=/usr/lib/system/libsystem_coretls.dylib
+            __TEXT at 0x7F8A09BCF000->0x7F8A09BEEFFF with permissions r.x
+            __DATA at 0x7F8A09BEF000->0x7F8A09BEFFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09BF0000->0x7F8A09C013DF with permissions r..
+dyld: loaded: <0C52DE8D-0545-3278-AF1B-3847BFBE6ACA> /usr/lib/system/libsystem_coretls.dylib
+dyld: Mapping /usr/lib/system/libcommonCrypto.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00023EF0, path=/usr/lib/system/libcommonCrypto.dylib
+            __TEXT at 0x7F8A09BAB000->0x7F8A09BB9FFF with permissions r.x
+            __DATA at 0x7F8A09BBA000->0x7F8A09BBBFFF with permissions rw.
+        __LINKEDIT at 0x7F8A09BBC000->0x7F8A09BCEEEF with permissions r..
+dyld: loaded: <F26E0E0C-32B8-3208-876A-6BE3BB5C539E> /usr/lib/system/libcommonCrypto.dylib
+dyld: Mapping /usr/lib/system/libsystem_networkextension.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000025A0, path=/usr/lib/system/libsystem_networkextension.dylib
+            __TEXT at 0x7F8A09BA8000->0x7F8A09BA8FFF with permissions r.x
+            __DATA at 0x7F8A09BA9000->0x7F8A09BA9FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09BAA000->0x7F8A09BAA59F with permissions r..
+dyld: loaded: <0AE698AB-B278-33E8-B2DA-5E4D372AE023> /usr/lib/system/libsystem_networkextension.dylib
+dyld: Mapping /usr/lib/system/libcache.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00004620, path=/usr/lib/system/libcache.dylib
+            __TEXT at 0x7F8A09BA3000->0x7F8A09BA4FFF with permissions r.x
+            __DATA at 0x7F8A09BA5000->0x7F8A09BA5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09BA6000->0x7F8A09BA761F with permissions r..
+dyld: loaded: <0A4907A6-274A-3D5D-AC87-F9321D8CFFAD> /usr/lib/system/libcache.dylib
+dyld: Mapping /usr/lib/libicucore.A.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00690950, path=/usr/lib/libicucore.A.dylib
+            __TEXT at 0x7F8A0950F000->0x7F8A09877FFF with permissions r.x
+            __DATA at 0x7F8A09878000->0x7F8A098A0FFF with permissions rw.
+        __LINKEDIT at 0x7F8A098A4000->0x7F8A09BA294F with permissions r..
+dyld: loaded: <28432D59-BB6A-3884-AC37-6C3017D78131> /usr/lib/libicucore.A.dylib
+dyld: Mapping /System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+dyld: Speculatively read offset=0x00000000, len=0x000F40E0, path=/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+            __TEXT at 0x7F8A09419000->0x7F8A09480FFF with permissions r.x
+            __DATA at 0x7F8A09481000->0x7F8A09495FFF with permissions rw.
+        __LINKEDIT at 0x7F8A09497000->0x7F8A0950E0DF with permissions r..
+dyld: loaded: <410D3026-C5F8-359E-9590-BF8A887FFC74> /System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+dyld: Mapping /usr/lib/libxml2.2.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00192590, path=/usr/lib/libxml2.2.dylib
+            __TEXT at 0x7F8A09285000->0x7F8A093A9FFF with permissions r.x
+            __DATA at 0x7F8A093AA000->0x7F8A093B2FFF with permissions rw.
+        __LINKEDIT at 0x7F8A093B4000->0x7F8A0941858F with permissions r..
+dyld: loaded: <54831E21-2EFA-39C3-A67F-EA9CAAFA4420> /usr/lib/libxml2.2.dylib
+dyld: Mapping /System/Library/Frameworks/Security.framework/Versions/A/Security (slice offset=4096)
+dyld: Speculatively read offset=0x00001000, len=0x0077DC70, path=/System/Library/Frameworks/Security.framework/Versions/A/Security
+            __TEXT at 0x7F8A08B04000->0x7F8A08EB2FFF with permissions r.x
+            __DATA at 0x7F8A08EB3000->0x7F8A08F08FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08F0C000->0x7F8A09284C6F with permissions r..
+dyld: loaded: <2D7FA13B-9D94-33DD-8FEE-D0D441D643BB> /System/Library/Frameworks/Security.framework/Versions/A/Security
+dyld: Mapping /System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+dyld: Speculatively read offset=0x00000000, len=0x00021630, path=/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+            __TEXT at 0x7F8A08AE2000->0x7F8A08AE8FFF with permissions r.x
+            __DATA at 0x7F8A08AE9000->0x7F8A08AEDFFF with permissions rw.
+        __LINKEDIT at 0x7F8A08AEE000->0x7F8A08B0362F with permissions r..
+dyld: loaded: <B490E7A5-918B-3F42-9DF6-8DE6A36342C6> /System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+dyld: Mapping /usr/lib/libcoretls_cfhelpers.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000054A0, path=/usr/lib/libcoretls_cfhelpers.dylib
+            __TEXT at 0x7F8A08ADC000->0x7F8A08ADDFFF with permissions r.x
+            __DATA at 0x7F8A08ADE000->0x7F8A08ADEFFF with permissions rw.
+        __LINKEDIT at 0x7F8A08ADF000->0x7F8A08AE149F with permissions r..
+dyld: loaded: <1093C210-CA59-30C8-9BAC-557A2D159660> /usr/lib/libcoretls_cfhelpers.dylib
+dyld: Mapping /usr/lib/libMobileGestalt.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000046F0, path=/usr/lib/libMobileGestalt.dylib
+            __TEXT at 0x7F8A08AD7000->0x7F8A08AD8FFF with permissions r.x
+            __DATA at 0x7F8A08AD9000->0x7F8A08AD9FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08ADA000->0x7F8A08ADB6EF with permissions r..
+dyld: loaded: <775DB5D4-2BB5-3F52-8D0B-C40EF820B95D> /usr/lib/libMobileGestalt.dylib
+dyld: Mapping /System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression
+dyld: Speculatively read offset=0x00000000, len=0x00002F20, path=/System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression
+            __TEXT at 0x7F8A08AD4000->0x7F8A08AD4FFF with permissions r.x
+            __DATA at 0x7F8A08AD5000->0x7F8A08AD5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08AD6000->0x7F8A08AD6F1F with permissions r..
+dyld: loaded: <44E1FB35-D07C-31EF-9C11-63E00C0C3BA1> /System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression
+dyld: Mapping /usr/lib/libbsm.0.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001F1F0, path=/usr/lib/libbsm.0.dylib
+            __TEXT at 0x7F8A08AB3000->0x7F8A08AC6FFF with permissions r.x
+            __DATA at 0x7F8A08AC7000->0x7F8A08AC7FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08AC9000->0x7F8A08AD31EF with permissions r..
+dyld: loaded: <ACABBE25-9511-3E08-84CA-24432DDDFCCA> /usr/lib/libbsm.0.dylib
+dyld: Mapping /System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication
+dyld: Speculatively read offset=0x00000000, len=0x00004B10, path=/System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication
+            __TEXT at 0x7F8A08AAE000->0x7F8A08AAFFFF with permissions r.x
+            __DATA at 0x7F8A08AB0000->0x7F8A08AB0FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08AB1000->0x7F8A08AB2B0F with permissions r..
+dyld: loaded: <CB907BFB-5D28-3E85-92F8-556B53E61F27> /System/Library/Frameworks/LocalAuthentication.framework/Versions/A/LocalAuthentication
+dyld: Mapping /usr/lib/libcoretls.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00001170, path=/usr/lib/libcoretls.dylib
+            __TEXT at 0x7F8A08AAC000->0x7F8A08AACFFF with permissions r.x
+        __LINKEDIT at 0x7F8A08AAD000->0x7F8A08AAD16F with permissions r..
+dyld: loaded: <980B6962-A62A-36D1-AD3F-B14D675C26F2> /usr/lib/libcoretls.dylib
+dyld: Mapping /System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit
+dyld: Speculatively read offset=0x00000000, len=0x0000B8A0, path=/System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit
+            __TEXT at 0x7F8A08AA0000->0x7F8A08AA3FFF with permissions r.x
+            __DATA at 0x7F8A08AA4000->0x7F8A08AA5FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08AA6000->0x7F8A08AAB89F with permissions r..
+dyld: loaded: <D0A7C962-833E-3779-B4B3-0CE1F41E7644> /System/Library/Frameworks/CryptoTokenKit.framework/Versions/A/CryptoTokenKit
+dyld: Mapping /usr/lib/libpam.2.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000BAB0, path=/usr/lib/libpam.2.dylib
+            __TEXT at 0x7F8A08A94000->0x7F8A08A99FFF with permissions r.x
+            __DATA at 0x7F8A08A9A000->0x7F8A08A9AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A08A9B000->0x7F8A08A9FAAF with permissions r..
+dyld: loaded: <9FFC62B9-C463-33DC-A1E2-A3A0AFD5E202> /usr/lib/libpam.2.dylib
+dyld: Mapping /usr/lib/libsqlite3.0.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0013DB90, path=/usr/lib/libsqlite3.0.dylib
+            __TEXT at 0x7F8A08955000->0x7F8A08A54FFF with permissions r.x
+            __DATA at 0x7F8A08A55000->0x7F8A08A59FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08A5B000->0x7F8A08A93B8F with permissions r..
+dyld: loaded: <31E50A2A-E843-37B4-B34B-8451455074C3> /usr/lib/libsqlite3.0.dylib
+dyld: Mapping /usr/lib/libxar.1.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00019F70, path=/usr/lib/libxar.1.dylib
+            __TEXT at 0x7F8A0893B000->0x7F8A08949FFF with permissions r.x
+            __DATA at 0x7F8A0894A000->0x7F8A0894AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0894B000->0x7F8A08954F6F with permissions r..
+dyld: loaded: <FB40D7E9-ED83-3344-BE52-33D5527D38AF> /usr/lib/libxar.1.dylib
+dyld: Mapping /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+dyld: Speculatively read offset=0x00000000, len=0x000DC5A0, path=/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+            __TEXT at 0x7F8A0885E000->0x7F8A088DBFFF with permissions r.x
+            __DATA at 0x7F8A088DC000->0x7F8A088E3FFF with permissions rw.
+        __LINKEDIT at 0x7F8A088E4000->0x7F8A0893A59F with permissions r..
+dyld: loaded: <DA470D1F-E47D-30CE-A292-FFD65771EA31> /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+dyld: Mapping /usr/lib/libbz2.1.0.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000154E0, path=/usr/lib/libbz2.1.0.dylib
+            __TEXT at 0x7F8A08848000->0x7F8A08859FFF with permissions r.x
+            __DATA at 0x7F8A0885A000->0x7F8A0885AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0885B000->0x7F8A0885D4DF with permissions r..
+dyld: loaded: <E34D60F1-E613-332F-814A-58E2F42C0AAF> /usr/lib/libbz2.1.0.dylib
+dyld: Mapping /usr/lib/libDiagnosticMessagesClient.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00002B30, path=/usr/lib/libDiagnosticMessagesClient.dylib
+            __TEXT at 0x7F8A08845000->0x7F8A08845FFF with permissions r.x
+            __DATA at 0x7F8A08846000->0x7F8A08846FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08847000->0x7F8A08847B2F with permissions r..
+dyld: loaded: <B2A20721-85C4-3692-8B75-40DDA74E7FCA> /usr/lib/libDiagnosticMessagesClient.dylib
+dyld: Mapping /usr/lib/libenergytrace.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00002780, path=/usr/lib/libenergytrace.dylib
+            __TEXT at 0x7F8A08842000->0x7F8A08842FFF with permissions r.x
+            __DATA at 0x7F8A08843000->0x7F8A08843FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08844000->0x7F8A0884477F with permissions r..
+dyld: loaded: <E1BCF254-7CB8-3842-B334-6B42FA02EB3D> /usr/lib/libenergytrace.dylib
+dyld: Mapping /usr/lib/system/libkxld.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00019820, path=/usr/lib/system/libkxld.dylib
+            __TEXT at 0x7F8A08828000->0x7F8A08835FFF with permissions r.x
+            __DATA at 0x7F8A08836000->0x7F8A08836FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08837000->0x7F8A0884181F with permissions r..
+dyld: loaded: <657E26DA-36D1-3852-817A-267DAF0DC5CF> /usr/lib/system/libkxld.dylib
+dyld: Mapping /System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
+dyld: Speculatively read offset=0x00000000, len=0x00010040, path=/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
+            __TEXT at 0x7F8A08817000->0x7F8A0881DFFF with permissions r.x
+            __DATA at 0x7F8A0881E000->0x7F8A0881EFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0881F000->0x7F8A0882703F with permissions r..
+dyld: loaded: <00FC470F-A3BC-3FD2-A5F1-26C55B6EBD6C> /System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+dyld: Speculatively read offset=0x00000000, len=0x0000ED60, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+            __TEXT at 0x7F8A08808000->0x7F8A0880FFFF with permissions r.x
+            __DATA at 0x7F8A08810000->0x7F8A08810FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08811000->0x7F8A08816D5F with permissions r..
+dyld: loaded: <623BDE76-BDD4-37A6-AE10-EE7A3383845B> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy
+dyld: Speculatively read offset=0x00000000, len=0x00008FA0, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy
+            __TEXT at 0x7F8A087FF000->0x7F8A08801FFF with permissions r.x
+            __DATA at 0x7F8A08802000->0x7F8A08802FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08803000->0x7F8A08807F9F with permissions r..
+dyld: loaded: <CE263A35-0F6A-3572-81B0-A4123F670C80> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+dyld: Speculatively read offset=0x00000000, len=0x00027460, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+            __TEXT at 0x7F8A087D7000->0x7F8A087E5FFF with permissions r.x
+            __DATA at 0x7F8A087E6000->0x7F8A087E6FFF with permissions rw.
+        __LINKEDIT at 0x7F8A087E7000->0x7F8A087FE45F with permissions r..
+dyld: loaded: <C642CF53-761F-336B-BCB6-343AC9E7014D> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis
+dyld: Speculatively read offset=0x00000000, len=0x00006A90, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis
+            __TEXT at 0x7F8A087D0000->0x7F8A087D1FFF with permissions r.x
+            __DATA at 0x7F8A087D2000->0x7F8A087D2FFF with permissions rw.
+        __LINKEDIT at 0x7F8A087D3000->0x7F8A087D6A8F with permissions r..
+dyld: loaded: <1AFD5B9F-153F-395A-99EF-DB2BBBE46C8A> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
+dyld: Speculatively read offset=0x00000000, len=0x00024660, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
+            __TEXT at 0x7F8A087AB000->0x7F8A087B7FFF with permissions r.x
+            __DATA at 0x7F8A087B8000->0x7F8A087B8FFF with permissions rw.
+        __LINKEDIT at 0x7F8A087B9000->0x7F8A087CF65F with permissions r..
+dyld: loaded: <1211BEC3-C963-3F41-8AAC-DB9A4A7AF9EF> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+dyld: Speculatively read offset=0x00000000, len=0x000083C0, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+            __TEXT at 0x7F8A087A2000->0x7F8A087A6FFF with permissions r.x
+            __DATA at 0x7F8A087A7000->0x7F8A087A7FFF with permissions rw.
+        __LINKEDIT at 0x7F8A087A8000->0x7F8A087AA3BF with permissions r..
+dyld: loaded: <18296E00-882F-3BC8-A923-FEFFA19A1DCE> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+dyld: Mapping /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis
+dyld: Speculatively read offset=0x00000000, len=0x00005E40, path=/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis
+            __TEXT at 0x7F8A0879C000->0x7F8A0879DFFF with permissions r.x
+            __DATA at 0x7F8A0879E000->0x7F8A0879EFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0879F000->0x7F8A087A1E3F with permissions r..
+dyld: loaded: <82ECCCEA-1D6C-39FB-A589-68BDB657161F> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis
+dyld: Mapping /usr/lib/native/libGL.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0022E070, path=/usr/lib/native/libGL.dylib
+            __TEXT at 0x7F8A0856D000->0x7F8A08704FFF with permissions r.x
+            __DATA at 0x7F8A08705000->0x7F8A0870BFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0870C000->0x7F8A0879B06F with permissions r..
+dyld: loaded: <1178E080-F058-358A-8D1B-E12454379360> /usr/lib/native/libGL.dylib
+dyld: Mapping /System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface
+dyld: Speculatively read offset=0x00000000, len=0x00017230, path=/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface
+            __TEXT at 0x7F8A08554000->0x7F8A0855DFFF with permissions r.x
+            __DATA at 0x7F8A0855E000->0x7F8A0855FFFF with permissions rw.
+        __LINKEDIT at 0x7F8A08561000->0x7F8A0856C22F with permissions r..
+dyld: loaded: <6681DDEB-6CE4-3387-A996-B11255028CC3> /System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface
+dyld: Mapping /usr/lib/native/libgif.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000B9D0, path=/usr/lib/native/libgif.dylib
+            __TEXT at 0x7F8A08548000->0x7F8A0854FFFF with permissions r.x
+            __DATA at 0x7F8A08550000->0x7F8A08550FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08551000->0x7F8A085539CF with permissions r..
+dyld: loaded: <8F672C31-250A-3F4E-9CF3-DC6430D81D43> /usr/lib/native/libgif.dylib
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+dyld: Speculatively read offset=0x00000000, len=0x0009BE90, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+            __TEXT at 0x7F8A084AC000->0x7F8A084FBFFF with permissions r.x
+            __DATA at 0x7F8A084FC000->0x7F8A08506FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08507000->0x7F8A08547E8F with permissions r..
+dyld: loaded: <C260EABF-B903-3709-BEA6-43EEDFAF4EB3> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+dyld: Mapping /usr/lib/libiconv.2.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0010F6E0, path=/usr/lib/libiconv.2.dylib
+            __TEXT at 0x7F8A0839C000->0x7F8A08490FFF with permissions r.x
+            __DATA at 0x7F8A08491000->0x7F8A08492FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08493000->0x7F8A084AB6DF with permissions r..
+dyld: loaded: <02D53B37-D75F-3C4F-8A41-6CDEDC5F3EA3> /usr/lib/libiconv.2.dylib
+dyld: Mapping /usr/lib/libcharset.1.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00002AF0, path=/usr/lib/libcharset.1.dylib
+            __TEXT at 0x7F8A08399000->0x7F8A08399FFF with permissions r.x
+            __DATA at 0x7F8A0839A000->0x7F8A0839AFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0839B000->0x7F8A0839BAEF with permissions r..
+dyld: loaded: <26B9E34B-6686-3F8E-83A8-5D8D740B2B72> /usr/lib/libcharset.1.dylib
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents
+dyld: Speculatively read offset=0x00000000, len=0x00009E60, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents
+            __TEXT at 0x7F8A0838F000->0x7F8A08392FFF with permissions r.x
+            __DATA at 0x7F8A08393000->0x7F8A08393FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08394000->0x7F8A08398E5F with permissions r..
+dyld: loaded: <9FCB12ED-F83A-3319-88A2-9DB802CE45F6> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+dyld: Speculatively read offset=0x00000000, len=0x000329D0, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+            __TEXT at 0x7F8A0835C000->0x7F8A08372FFF with permissions r.x
+            __DATA at 0x7F8A08373000->0x7F8A08377FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08378000->0x7F8A0838E9CF with permissions r..
+dyld: loaded: <5C043DD9-4D74-3483-8070-8563959AF3D3> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+dyld: Speculatively read offset=0x00000000, len=0x0000FCD0, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+            __TEXT at 0x7F8A0834C000->0x7F8A08354FFF with permissions r.x
+            __DATA at 0x7F8A08355000->0x7F8A08355FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08356000->0x7F8A0835BCCF with permissions r..
+dyld: loaded: <84E6645B-2508-3CF6-B2F3-D917B149ABFC> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices
+dyld: Speculatively read offset=0x00000000, len=0x00006BF0, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices
+            __TEXT at 0x7F8A08345000->0x7F8A08346FFF with permissions r.x
+            __DATA at 0x7F8A08347000->0x7F8A08347FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08348000->0x7F8A0834BBEF with permissions r..
+dyld: loaded: <593ABB90-42AA-3D44-AF30-EAC61DA6094C> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata
+dyld: Speculatively read offset=0x00000000, len=0x00009D60, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata
+            __TEXT at 0x7F8A0833B000->0x7F8A0833CFFF with permissions r.x
+            __DATA at 0x7F8A0833D000->0x7F8A0833EFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0833F000->0x7F8A08344D5F with permissions r..
+dyld: loaded: <640607AE-463F-36A2-A982-1B8CA6B97C73> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit
+dyld: Speculatively read offset=0x00000000, len=0x00003890, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit
+            __TEXT at 0x7F8A08337000->0x7F8A08337FFF with permissions r.x
+            __DATA at 0x7F8A08338000->0x7F8A08338FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08339000->0x7F8A0833A88F with permissions r..
+dyld: loaded: <9B90ED26-14DE-3BD7-B7D9-24B6B8957734> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList
+dyld: Speculatively read offset=0x00000000, len=0x00006D80, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList
+            __TEXT at 0x7F8A08330000->0x7F8A08332FFF with permissions r.x
+            __DATA at 0x7F8A08333000->0x7F8A08333FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08334000->0x7F8A08336D7F with permissions r..
+dyld: loaded: <DCA2A835-5BEA-3874-BC8F-38DAA997F325> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList
+dyld: Mapping /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices
+dyld: Speculatively read offset=0x00000000, len=0x000012D0, path=/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices
+            __TEXT at 0x7F8A0832E000->0x7F8A0832EFFF with permissions r.x
+        __LINKEDIT at 0x7F8A0832F000->0x7F8A0832F2CF with permissions r..
+dyld: loaded: <C56091D5-2110-38DA-86C9-72248D788C81> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices
+dyld: Mapping /System/Library/PrivateFrameworks/FMDB.framework/Versions/A/FMDB
+dyld: Speculatively read offset=0x00000000, len=0x00021C70, path=/System/Library/PrivateFrameworks/FMDB.framework/Versions/A/FMDB
+            __TEXT at 0x7F8A0830C000->0x7F8A08318FFF with permissions r.x
+            __DATA at 0x7F8A08319000->0x7F8A0831CFFF with permissions rw.
+        __LINKEDIT at 0x7F8A0831D000->0x7F8A0832DC6F with permissions r..
+dyld: loaded: <528A6479-DD35-31CF-A5BF-78E7EBBF89BC> /System/Library/PrivateFrameworks/FMDB.framework/Versions/A/FMDB
+dyld: Mapping /System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport
+dyld: Speculatively read offset=0x00000000, len=0x000042B0, path=/System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport
+            __TEXT at 0x7F8A08307000->0x7F8A08308FFF with permissions r.x
+            __DATA at 0x7F8A08309000->0x7F8A08309FFF with permissions rw.
+        __LINKEDIT at 0x7F8A0830A000->0x7F8A0830B2AF with permissions r..
+dyld: loaded: <61194454-E515-3F8D-A7A8-D5572381D039> /System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport
+dyld: Mapping /System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+dyld: Speculatively read offset=0x00000000, len=0x000172E0, path=/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+            __TEXT at 0x7F8A082EF000->0x7F8A082F7FFF with permissions r.x
+            __DATA at 0x7F8A082F8000->0x7F8A082F9FFF with permissions rw.
+        __LINKEDIT at 0x7F8A082FA000->0x7F8A083062DF with permissions r..
+dyld: loaded: <2ABD05DF-7E30-3418-B2F9-A0472D36067E> /System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+dyld: Mapping /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+dyld: Speculatively read offset=0x00000000, len=0x00122C80, path=/System/Library/Frameworks/Metal.framework/Versions/A/Metal
+            __TEXT at 0x7F8A081CC000->0x7F8A08222FFF with permissions r.x
+            __DATA at 0x7F8A08223000->0x7F8A08247FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08248000->0x7F8A082EEC7F with permissions r..
+dyld: loaded: <FB63D8E0-48CE-37D1-861D-CE8309FFDCE4> /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+dyld: Mapping /usr/lib/darling/libindium_kit.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00021F20, path=/usr/lib/darling/libindium_kit.dylib
+            __TEXT at 0x7F8A081AA000->0x7F8A081B6FFF with permissions r.x
+            __DATA at 0x7F8A081B7000->0x7F8A081B7FFF with permissions rw.
+        __LINKEDIT at 0x7F8A081B8000->0x7F8A081CBF1F with permissions r..
+dyld: loaded: <9EB9C805-07FC-3498-9F12-20BDA17CA8CC> /usr/lib/darling/libindium_kit.dylib
+dyld: Mapping /usr/lib/darling/libindium.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0021F920, path=/usr/lib/darling/libindium.dylib
+            __TEXT at 0x7F8A07F8A000->0x7F8A0806EFFF with permissions r.x
+            __DATA at 0x7F8A0806F000->0x7F8A08075FFF with permissions rw.
+        __LINKEDIT at 0x7F8A08076000->0x7F8A081A991F with permissions r..
+dyld: loaded: <54648942-094D-33C3-9C4C-9EFFBE9858EF> /usr/lib/darling/libindium.dylib
+dyld: Mapping /usr/lib/darling/libiridium.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000A55A0, path=/usr/lib/darling/libiridium.dylib
+            __TEXT at 0x7F8A07EE3000->0x7F8A07F52FFF with permissions r.x
+            __DATA at 0x7F8A07F53000->0x7F8A07F53FFF with permissions rw.
+        __LINKEDIT at 0x7F8A07F55000->0x7F8A07F8959F with permissions r..
+dyld: loaded: <A21214F3-5E4C-3587-8EA3-84E047C0F951> /usr/lib/darling/libiridium.dylib
+dyld: Mapping /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000B770, path=/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib
+            __TEXT at 0x7F8A07ED7000->0x7F8A07EDEFFF with permissions r.x
+            __DATA at 0x7F8A07EDF000->0x7F8A07EDFFFF with permissions rw.
+        __LINKEDIT at 0x7F8A07EE0000->0x7F8A07EE276F with permissions r..
+dyld: loaded: <189B29C7-E9FF-330F-A914-4E55D2C30019> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib
+dyld: Mapping /usr/lib/native/libavformat.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001AB20, path=/usr/lib/native/libavformat.dylib
+            __TEXT at 0x7F8A07EBC000->0x7F8A07ECEFFF with permissions r.x
+            __DATA at 0x7F8A07ECF000->0x7F8A07ECFFFF with permissions rw.
+        __LINKEDIT at 0x7F8A07ED0000->0x7F8A07ED6B1F with permissions r..
+dyld: loaded: <94AAF282-623F-3942-924F-FE0A6FECE98A> /usr/lib/native/libavformat.dylib
+dyld: Mapping /usr/lib/native/libswresample.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00005260, path=/usr/lib/native/libswresample.dylib
+            __TEXT at 0x7F8A07EB6000->0x7F8A07EB8FFF with permissions r.x
+            __DATA at 0x7F8A07EB9000->0x7F8A07EB9FFF with permissions rw.
+        __LINKEDIT at 0x7F8A07EBA000->0x7F8A07EBB25F with permissions r..
+dyld: loaded: <D898CE16-2996-3E16-92B3-F00D587DE547> /usr/lib/native/libswresample.dylib
+dyld: Mapping /usr/lib/native/libavcodec.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0001E9E0, path=/usr/lib/native/libavcodec.dylib
+            __TEXT at 0x7F8A07E97000->0x7F8A07EACFFF with permissions r.x
+            __DATA at 0x7F8A07EAD000->0x7F8A07EADFFF with permissions rw.
+        __LINKEDIT at 0x7F8A07EAE000->0x7F8A07EB59DF with permissions r..
+dyld: loaded: <C7A8DEED-0CBD-3916-8334-0589CF0116BC> /usr/lib/native/libavcodec.dylib
+dyld: Mapping /usr/lib/native/libavutil.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00060B50, path=/usr/lib/native/libavutil.dylib
+            __TEXT at 0x7F8A07E36000->0x7F8A07E7BFFF with permissions r.x
+            __DATA at 0x7F8A07E7C000->0x7F8A07E7DFFF with permissions rw.
+        __LINKEDIT at 0x7F8A07E7E000->0x7F8A07E96B4F with permissions r..
+dyld: loaded: <3DB07FB0-75E7-3698-96E0-5291622DAC5A> /usr/lib/native/libavutil.dylib
+dyld: Mapping /usr/lib/native/libpulse.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0003E950, path=/usr/lib/native/libpulse.dylib
+            __TEXT at 0x7F8A07DF7000->0x7F8A07E23FFF with permissions r.x
+            __DATA at 0x7F8A07E24000->0x7F8A07E24FFF with permissions rw.
+        __LINKEDIT at 0x7F8A07E25000->0x7F8A07E3594F with permissions r..
+dyld: loaded: <D3BBA5C9-7009-36BF-90C5-C6162A780180> /usr/lib/native/libpulse.dylib
+dyld: Using shared cached for /System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth
+            __TEXT at 0x7FFF380B1000->0x7FFF380B4000
+      __DATA_CONST at 0x7FFF8889E0E0->0x7FFF8889EB28
+            __DATA at 0x7FFF81E81FF8->0x7FFF81E82350
+      __DATA_DIRTY at 0x7FFF802FD2A0->0x7FFF802FD3E0
+        __LINKEDIT at 0x7FFFC05C8000->0x7FFFDF9D9BEE
+dyld: loaded: <A8AFA972-AED0-32EF-AA30-53C4FDA5A895> /System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth
+dyld: Mapping /System/Library/Frameworks/AppKit.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+dyld: Speculatively read offset=0x00000000, len=0x00022900, path=/System/Library/Frameworks/AppKit.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+            __TEXT at 0x7F89FCBBF000->0x7F89FCBCCFFF with permissions r.x
+            __DATA at 0x7F89FCBCD000->0x7F89FCBD1FFF with permissions rw.
+        __LINKEDIT at 0x7F89FCBD2000->0x7F89FCBE18FF with permissions r..
+dyld: loaded: <A340A232-A27A-3E1E-8C48-1D632A166B9F> /System/Library/Frameworks/AppKit.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+dyld: Mapping /usr/lib/native/libX11.dylib
+dyld: Speculatively read offset=0x00000000, len=0x000C11C0, path=/usr/lib/native/libX11.dylib
+            __TEXT at 0x7F89FCAFD000->0x7F89FCB88FFF with permissions r.x
+            __DATA at 0x7F89FCB89000->0x7F89FCB8BFFF with permissions rw.
+        __LINKEDIT at 0x7F89FCB8C000->0x7F89FCBBE1BF with permissions r..
+dyld: loaded: <600355F0-1B72-3586-BDB0-F7D1A5C6A06F> /usr/lib/native/libX11.dylib
+dyld: Mapping /usr/lib/native/libXext.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00017BA0, path=/usr/lib/native/libXext.dylib
+            __TEXT at 0x7F89FCAE5000->0x7F89FCAF5FFF with permissions r.x
+            __DATA at 0x7F89FCAF6000->0x7F89FCAF6FFF with permissions rw.
+        __LINKEDIT at 0x7F89FCAF7000->0x7F89FCAFCB9F with permissions r..
+dyld: loaded: <ED417391-9F46-3510-B69E-5901077154E2> /usr/lib/native/libXext.dylib
+dyld: Mapping /usr/lib/native/libXRandR.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000D070, path=/usr/lib/native/libXRandR.dylib
+            __TEXT at 0x7F89FCAD7000->0x7F89FCADFFFF with permissions r.x
+            __DATA at 0x7F89FCAE0000->0x7F89FCAE0FFF with permissions rw.
+        __LINKEDIT at 0x7F89FCAE1000->0x7F89FCAE406F with permissions r..
+dyld: loaded: <BAB8B417-A1E4-3AE3-8870-B3B316DC4D0B> /usr/lib/native/libXRandR.dylib
+dyld: Mapping /usr/lib/native/libXcursor.dylib
+dyld: Speculatively read offset=0x00000000, len=0x0000D0B0, path=/usr/lib/native/libXcursor.dylib
+            __TEXT at 0x7F89FCAC9000->0x7F89FCAD1FFF with permissions r.x
+            __DATA at 0x7F89FCAD2000->0x7F89FCAD2FFF with permissions rw.
+        __LINKEDIT at 0x7F89FCAD3000->0x7F89FCAD60AF with permissions r..
+dyld: loaded: <A887DDEA-A795-3BFA-8D93-C5EA1533AA87> /usr/lib/native/libXcursor.dylib
+dyld: Mapping /usr/lib/native/libxkbfile.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00010C40, path=/usr/lib/native/libxkbfile.dylib
+            __TEXT at 0x7F89FCAB8000->0x7F89FCAC3FFF with permissions r.x
+            __DATA at 0x7F89FCAC4000->0x7F89FCAC4FFF with permissions rw.
+        __LINKEDIT at 0x7F89FCAC5000->0x7F89FCAC8C3F with permissions r..
+dyld: loaded: <56D687F1-F6BA-3536-93C4-39031A3A3031> /usr/lib/native/libxkbfile.dylib
+dyld: Mapping /System/Library/Frameworks/AppKit.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+dyld: Speculatively read offset=0x00000000, len=0x00054BE0, path=/System/Library/Frameworks/AppKit.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+            __TEXT at 0x7F89FCA02000->0x7F89FCA1FFFF with permissions r.x
+            __DATA at 0x7F89FCA20000->0x7F89FCA2EFFF with permissions rw.
+        __LINKEDIT at 0x7F89FCA2F000->0x7F89FCA56BDF with permissions r..
+dyld: loaded: <882DF013-B078-32AD-BCE7-B5C9E0347F1A> /System/Library/Frameworks/AppKit.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+dyld: Mapping /System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+dyld: Speculatively read offset=0x00000000, len=0x00059530, path=/System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+            __TEXT at 0x7F89FC93E000->0x7F89FC968FFF with permissions r.x
+            __DATA at 0x7F89FC969000->0x7F89FC971FFF with permissions rw.
+        __LINKEDIT at 0x7F89FC972000->0x7F89FC99752F with permissions r..
+dyld: loaded: <AD21701A-5B73-36D8-82F5-3EAE51B0DB6F> /System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/X11.backend/Contents/MacOS/X11
+dyld: Mapping /usr/lib/native/libXi.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00010C00, path=/usr/lib/native/libXi.dylib
+            __TEXT at 0x7F89FC92D000->0x7F89FC938FFF with permissions r.x
+            __DATA at 0x7F89FC939000->0x7F89FC939FFF with permissions rw.
+        __LINKEDIT at 0x7F89FC93A000->0x7F89FC93DBFF with permissions r..
+dyld: loaded: <DFFBA823-03FA-3242-B2D3-FD6DC29B0268> /usr/lib/native/libXi.dylib
+dyld: Mapping /System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+dyld: Speculatively read offset=0x00000000, len=0x000A5CC0, path=/System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+            __TEXT at 0x7F89FC887000->0x7F89FC8C7FFF with permissions r.x
+            __DATA at 0x7F89FC8C8000->0x7F89FC8DEFFF with permissions rw.
+        __LINKEDIT at 0x7F89FC8DF000->0x7F89FC92CCBF with permissions r..
+dyld: loaded: <7504C258-69EF-324E-A3E6-41F8C0AE595A> /System/Library/Frameworks/CoreGraphics.framework/Resources/Backends/Wayland.backend/Contents/MacOS/Wayland
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+dyld: Mapping /usr/lib/native/libEGL.dylib
+dyld: Speculatively read offset=0x00000000, len=0x00009EB0, path=/usr/lib/native/libEGL.dylib
+            __TEXT at 0x7F89F5D8B000->0x7F89F5D91FFF with permissions r.x
+            __DATA at 0x7F89F5D92000->0x7F89F5D92FFF with permissions rw.
+        __LINKEDIT at 0x7F89F5D93000->0x7F89F5D94EAF with permissions r..
+dyld: loaded: <0FCCADB3-7095-3C0C-BFBA-153AEAE70844> /usr/lib/native/libEGL.dylib
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce52ca0 NSView.1 == NSBox.1 * 1 + 10 @1000> (items NSView and NSBox)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce59490 NSBox.2 == NSView.2 * 1 + 10 @1000> (items NSBox and NSView)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce59bc0 NSView.3 == NSBox.3 * 1 + 18 @1000> (items NSView and NSBox)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce59cf0 RightLCDField.1 == NSTextField.2 * 1 + 8 @1000> (items RightLCDField and NSTextField)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce5b820 RightLCDField.5 == NSTextField.6 * 1 + 8 @1000> (items RightLCDField and NSTextField)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce5c920 NSBox.2 == RightLCDField.2 * 1 + 14 @1000> (items NSBox and RightLCDField)
+2026-12-10 12:12:29.516 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89fce5cb50 RightLCDField.4 == NSBox.3 * 1 + 78 @1000> (items RightLCDField and NSBox)
+dyld: Mapping /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/BasicAndSci.calcview/Contents/MacOS/BasicAndSci (slice offset=16384)
+dyld: Speculatively read offset=0x00004000, len=0x000259D0, path=/Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/BasicAndSci.calcview/Contents/MacOS/BasicAndSci
+            __TEXT at 0x7F89E95D4000->0x7F89E95EBFFF with permissions r.x
+      __DATA_CONST at 0x7F89E95EC000->0x7F89E95EFFFF with permissions rw.
+            __DATA at 0x7F89E95F0000->0x7F89E95F3FFF with permissions rw.
+        __LINKEDIT at 0x7F89E95F4000->0x7F89E95F99CF with permissions r..
+dyld: loaded: <33B16CC8-D0C7-3E53-8685-8E29494B23E5> /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/BasicAndSci.calcview/Contents/MacOS/BasicAndSci
+objc[54]: Class Function is implemented in both /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage (0x7f8a0a913e28) and /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/BasicAndSci.calcview/Contents/MacOS/BasicAndSci (0x7f89e95f2bb8). One of the two will be used. Which one is undefined.
+Forward invocation was invoked with 3 arguments but claims by signature to respond to 2 arguments, break on __NSForwardSignatureError to debug
+2026-12-10 12:12:30.136 Calculator[54:3e8] Stub called: setCustomizationIdentifier: in NSTouchBar
+Forward invocation was invoked with 3 arguments but claims by signature to respond to 2 arguments, break on __NSForwardSignatureError to debug
+2026-12-10 12:12:30.136 Calculator[54:3e8] Stub called: setCustomizationDefaultItemIdentifiers: in NSTouchBar
+Forward invocation was invoked with 3 arguments but claims by signature to respond to 2 arguments, break on __NSForwardSignatureError to debug
+2026-12-10 12:12:30.136 Calculator[54:3e8] Stub called: setCustomizationAllowedItemIdentifiers: in NSTouchBar
+Forward invocation was invoked with 3 arguments but claims by signature to respond to 2 arguments, break on __NSForwardSignatureError to debug
+2026-12-10 12:12:30.137 Calculator[54:3e8] Stub called: setEscapeKeyReplacementItem: in NSTouchBar
+Forward invocation was invoked with 3 arguments but claims by signature to respond to 2 arguments, break on __NSForwardSignatureError to debug
+2026-12-10 12:12:30.155 Calculator[54:3e8] Stub called: setEscapeKeyReplacementItem: in NSTouchBar
+dyld: Mapping /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/Hexadecimal.calcview/Contents/MacOS/Hexadecimal (slice offset=16384)
+dyld: Speculatively read offset=0x00004000, len=0x00018440, path=/Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/Hexadecimal.calcview/Contents/MacOS/Hexadecimal
+            __TEXT at 0x7F89B0002000->0x7F89B000DFFF with permissions r.x
+      __DATA_CONST at 0x7F89B000E000->0x7F89B0011FFF with permissions rw.
+            __DATA at 0x7F89B0012000->0x7F89B0015FFF with permissions rw.
+        __LINKEDIT at 0x7F89B0016000->0x7F89B001A43F with permissions r..
+dyld: loaded: <CC008398-776C-3D5C-9B04-3618B1F2ED62> /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/root/System/Applications/Calculator.app/Contents/PlugIns/Hexadecimal.calcview/Contents/MacOS/Hexadecimal
+2026-12-10 12:12:30.246 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f8997c22980 CalcBox.9 == CalcBox.9 * 1 + 1 @1000> (items CalcBox and CalcBox)
+2026-12-10 12:12:30.246 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f8997c7c730 CalcBox.4 == CalcBox.4 * 1 + 0 @1000> (items CalcBox and CalcBox)
+2026-12-10 12:12:30.253 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f8997c702e0 CalcButton.3 == CalcButton.4 * 1 + -1 @1000> (items CalcButton and CalcButton)
+2026-12-10 12:12:30.253 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f8997c70350 CalcButton.1 == CalcBox.1 * 1 + 0 @1000> (items CalcButton and CalcBox)
+2026-12-10 12:12:30.253 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f8997c910d0 CalcButton.1 == CalcButton.2 * 1 + -1 @1000> (items CalcButton and CalcButton)
+2026-12-10 12:12:30.253 Calculator[54:3e8] Decoded constraint not installed, an item is outside the view hierarchy: <NSLayoutConstraint 0x7f89f59bf650 CalcButton.3 == CalcButton.4 * 1 + -1 @1000> (items CalcButton and CalcButton)
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.282 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.283 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+2026-12-10 12:12:30.284 Calculator[54:3e8] -[NSButtonCell setAttributedAlternateTitle:] unimplemented in /work/darling/src/external/cocotron/AppKit/NSButtonCell.m at 831
+
+Mapped Calculator window 0x400003
+
+xwininfo: Window id: 0x400003 (has no name)
+
+  Absolute upper-left X:  243
+  Absolute upper-left Y:  56
+  Relative upper-left X:  243
+  Relative upper-left Y:  56
+  Width: 232
+  Height: 321
+  Depth: 24
+  Visual: 0x21
+  Visual Class: TrueColor
+  Border width: 0
+  Class: InputOutput
+  Colormap: 0x400002 (not installed)
+  Bit Gravity State: ForgetGravity
+  Window Gravity State: NorthWestGravity
+  Backing Store State: NotUseful
+  Save Under State: no
+  Map State: IsViewable
+  Override Redirect State: no
+  Corners:  +243+56  -805+56  -805-423  +243-423
+  -geometry 232x321+243+56
+
+xwininfo: Window id: 0x480 (the root window) (has no name)
+
+  Root window id: 0x480 (the root window) (has no name)
+  Parent window id: 0x0 (none)
+     5 children:
+     0x400022 (has no name): ("Calculator" "Calculator")  1280x22+0+0  +0+0
+     0x400018 "Panel": ("Calculator" "Calculator")  400x395+254+382  +254+382
+     0x400003 (has no name): ("Calculator" "Calculator")  232x321+243+56  +243+56
+     0x40000d "Paper Tape": ("Calculator" "Calculator")  227x342+567+458  +567+458
+        1 child:
+        0x400011 (has no name): ()  14x275+198+36  +765+494
+     0x400001 (has no name): ()  1x1+-10+-10  +-10+-10
+
+
+exit=143

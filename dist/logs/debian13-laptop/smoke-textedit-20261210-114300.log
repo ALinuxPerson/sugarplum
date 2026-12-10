@@ -1,0 +1,1 @@
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)

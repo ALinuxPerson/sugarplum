@@ -1,0 +1,237 @@
+2026-12-10 17:20:22 [lsd:7] starting minimal launchservicesd XPC responder
+2026-12-10 17:20:22 [lsd:7] listening on Mach service com.apple.coreservices.launchservicesd
+2026-12-10 17:20:48 [lsd:7] accepted peer pid=83 (0x7f2e76104720)
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=100 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76304830> {
+	clientversion: <OS_xpc_uint64: 277872640>
+	session: <OS_xpc_int64: 100000>
+	command: <OS_xpc_int64: 100>
+}
+2026-12-10 17:20:48 [lsd:7]   tx init serverversion=0x10900000 (client=0x10900000)
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=500 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76304830> {
+	command: <OS_xpc_int64: 500>
+	info: <OS_xpc_dictionary: 0x7f2e76305250> {
+		DTCompiler: <OS_xpc_string: com.apple.compilers.llvm.clang.1_0>
+		CFBundleInfoDictionaryVersion: <OS_xpc_string: 6.0>
+		DTPlatformVersion: <OS_xpc_string: 11.7>
+		CFBundleIconFile: <OS_xpc_string: AppIcon>
+		DTSDKName: <OS_xpc_string: macosx11.7internal>
+		CFBundleName: <OS_xpc_string: Calculator>
+		ApplicationType: <OS_xpc_string: Foreground>
+		LSExecutableFileName: <OS_xpc_string: Calculator>... (truncated 2556 bytes)
+2026-12-10 17:20:48 [lsd:7]   tx checkin OK pid=83 asn=0x1001 front=0x1001
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=510 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76304830> {
+	command: <OS_xpc_int64: 510>
+	asn: <OS_xpc_uint64: 4097>
+	info: <OS_xpc_dictionary: 0x7f2e76305250> {
+		CFBundleExecutablePathDeviceID: <OS_xpc_int64: 65026>
+		LSBundlePathINode: <OS_xpc_int64: 6846962>
+		LSBundlePathDeviceID: <OS_xpc_int64: 65026>
+		CFBundleExecutablePathINode: <OS_xpc_int64: 7608933>
+	}
+	returncurrent: <OS_xpc_bool: TRUE>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx set_app_info OK asn=0x1001
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76304830> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76304830> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=320 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e74704080> {
+	command: <OS_xpc_int64: 320>
+	includehidden: <OS_xpc_bool: TRUE>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=320 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e74704080> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=300 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704b70> {
+	command: <OS_xpc_int64: 300>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx copy_front_ui_app OK front=0x1001
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76104db0> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704b70> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=360 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704b70> {
+	command: <OS_xpc_int64: 360>
+	restrictto: <OS_xpc_array: 0x7f2e76704cd0> [
+		<OS_xpc_string: ApplicationType>
+	]
+	asn: <OS_xpc_uint64: 4294967379>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx copy_app_info OK req_asn=0x100000053 -> asn=0x1001
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=410 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76104db0> {
+	command: <OS_xpc_int64: 410>
+	listener: <OS_xpc_endpoint: 0x7f2e76104140>
+	needsassertions: <OS_xpc_bool: FALSE>
+	clientid: <OS_xpc_uint64: 140045351673024>
+	addasn: <OS_xpc_array: 0x7f2e761040c0> [
+		<OS_xpc_uint64: 4294967379>
+	]
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx register_notification OK
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=410 session=0
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76104db0> {
+	command: <OS_xpc_int64: 410>
+	listener: <OS_xpc_endpoint: 0x7f2e76104140>
+	needsassertions: <OS_xpc_bool: FALSE>
+	clientid: <OS_xpc_uint64: 140045351673024>
+	set: <OS_xpc_array: 0x7f2e76105030> [
+		<OS_xpc_uint64: 512>
+		<OS_xpc_uint64: 513>
+		<OS_xpc_uint64: 561>
+	]
+	session: <OS_xpc_int64: 0>
+}
+2026-12-10 17:20:48 [lsd:7]   tx register_notification OK
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=410 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76104db0> {
+	command: <OS_xpc_int64: 410>
+	listener: <OS_xpc_endpoint: 0x7f2e761040e0>
+	needsassertions: <OS_xpc_bool: FALSE>
+	clientid: <OS_xpc_uint64: 140045351674112>
+	addasn: <OS_xpc_array: 0x7f2e76105030> [
+		<OS_xpc_uint64: 4294967379>
+	]
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx register_notification OK
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=410 session=0
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76104db0> {
+	command: <OS_xpc_int64: 410>
+	listener: <OS_xpc_endpoint: 0x7f2e761040e0>
+	needsassertions: <OS_xpc_bool: FALSE>
+	clientid: <OS_xpc_uint64: 140045351674112>
+	set: <OS_xpc_array: 0x7f2e76105030> [
+		<OS_xpc_uint64: 784>
+	]
+	session: <OS_xpc_int64: 0>
+}
+2026-12-10 17:20:48 [lsd:7]   tx register_notification OK
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=410 session=0
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 410>
+	listener: <OS_xpc_endpoint: 0x7f2e77805800>
+	needsassertions: <OS_xpc_bool: FALSE>
+	clientid: <OS_xpc_uint64: 140045351674112>
+	set: <OS_xpc_array: 0x7f2e77805640> [
+		<OS_xpc_uint64: 515>
+		<OS_xpc_uint64: 536>
+		<OS_xpc_uint64: 537>
+		<OS_xpc_uint64: 784>
+	]
+	session: <OS_xpc_int64: 0>
+}
+2026-12-10 17:20:48 [lsd:7]   tx register_notification OK
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=370 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 370>
+	asn: <OS_xpc_uint64: 4294967379>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=370 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=200 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e74404340> {
+	command: <OS_xpc_int64: 200>
+	wanted: <OS_xpc_array: 0x7f2e74404230> [
+		<OS_xpc_string: LSDisableAllPostLaunchBringForwardRequests>
+	]
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=200 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=200 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 200>
+	wanted: <OS_xpc_array: 0x7f2e77805610> [
+		<OS_xpc_string: LSFrontReservationExists>
+	]
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=200 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=200 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 200>
+	wanted: <OS_xpc_array: 0x7f2e778056b0> [
+		<OS_xpc_string: LSFrontReservationExists>
+	]
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=200 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704b70> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=360 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 360>
+	asn: <OS_xpc_uint64: 4294967379>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx copy_app_info OK req_asn=0x100000053 -> asn=0x1001
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e77804440> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704cb0> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:48 [lsd:7] rx pid=83 has_cmd=1 cmd=110 session=100000
+2026-12-10 17:20:48 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76308280> {
+	command: <OS_xpc_int64: 110>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:48 [lsd:7]   tx UNKNOWN command cmd=110 -> success=true fallback
+2026-12-10 17:20:49 [lsd:7] rx pid=83 has_cmd=1 cmd=360 session=100000
+2026-12-10 17:20:49 [lsd:7]   rx.msg: <OS_xpc_dictionary: 0x7f2e76704cb0> {
+	command: <OS_xpc_int64: 360>
+	restrictto: <OS_xpc_array: 0x7f2e76704c40> [
+		<OS_xpc_string: LSLaunchedByLaunchServices>
+	]
+	asn: <OS_xpc_uint64: 4294967379>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-10 17:20:49 [lsd:7]   tx copy_app_info OK req_asn=0x100000053 -> asn=0x1001
+2026-12-10 17:20:49 [lsd:7] peer pid=83 error event: Connection invalid

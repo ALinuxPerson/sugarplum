@@ -1,0 +1,1215 @@
+=== Attempt 1 ===
+Darling Intel cache probe: pinned UUID/size matched
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+Darling Intel cache probe: mapped cache segments, preparing rebase
+Darling Intel cache probe: rebasing mapping 1 (slide-info v2)
+Darling Intel cache probe: mapped /Volumes/SystemRoot/home/alp/aqua4darling/media/20G1443/dyld/dyld_shared_cache_x86_64, selecting /System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa:/System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary:/System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices:/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore:/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation:/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation:/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics:/usr/lib/system/libsystem_sandbox.dylib:/usr/lib/system/libsystem_coreservices.dylib:/usr/lib/system/libsystem_containermanager.dylib:/System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation:/System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap:/usr/lib/libspindump.dylib:/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers:/System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout:/System/Library/Frameworks/Metal.framework/Versions/A/Metal:/usr/lib/liblangid.dylib:/System/Library/PrivateFrameworks/CoreSVG.framework/Versions/A/CoreSVG:/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate:/System/Library/PrivateFrameworks/IconServices.framework/Versions/A/IconServices:/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface:/usr/lib/libDiagnosticMessagesClient.dylib:/usr/lib/libz.1.dylib:/System/Library/PrivateFrameworks/DFRFoundation.framework/Versions/A/DFRFoundation:/usr/lib/libicucore.A.dylib:/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox:/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData:/System/Library/PrivateFrameworks/DataDetectorsCore.framework/Versions/A/DataDetectorsCore:/usr/lib/libMobileGestalt.dylib:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox:/System/Library/Frameworks/Security.framework/Versions/A/Security:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition:/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI:/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio:/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration:/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport:/System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport:/usr/lib/libenergytrace.dylib:/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit:/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices:/System/Library/PrivateFrameworks/PerformanceAnalysis.framework/Versions/A/PerformanceAnalysis:/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL:/System/Library/PrivateFrameworks/UserActivity.framework/Versions/A/UserActivity:/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync:/System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage:/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText:/System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO:/System/Library/PrivateFrameworks/SoftLinking.framework/Versions/A/SoftLinking:/usr/lib/libsqlite3.dylib:/usr/lib/libc++.1.dylib:/System/Library/Frameworks/PreferencePanes.framework/Versions/A/PreferencePanes:/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon:/System/Library/PrivateFrameworks/SystemAdministration.framework/Versions/A/SystemAdministration:/System/Library/PrivateFrameworks/AssistantServices.framework/Versions/A/AssistantServices:/System/Library/Frameworks/SecurityFoundation.framework/Versions/A/SecurityFoundation:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis:/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/MetalPerformanceShaders:/usr/lib/libxml2.2.dylib:/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration:/usr/lib/libfakelink.dylib:/usr/lib/libcompression.dylib:/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork:/usr/lib/libarchive.2.dylib:/usr/lib/libCRFSuite.dylib:/System/Library/PrivateFrameworks/FontServices.framework/libFontParser.dylib:/System/Library/PrivateFrameworks/IOAccelerator.framework/Versions/A/IOAccelerator:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreFSCache.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib:/System/Library/PrivateFrameworks/IconFoundation.framework/Versions/A/IconFoundation:/usr/lib/libbsm.0.dylib:/System/Library/PrivateFrameworks/AudioToolboxCore.framework/Versions/A/AudioToolboxCore:/System/Library/PrivateFrameworks/caulk.framework/Versions/A/caulk:/usr/lib/libAudioToolboxUtility.dylib:/System/Library/PrivateFrameworks/CoreNLP.framework/Versions/A/CoreNLP:/System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression:/System/Library/PrivateFrameworks/AppleSystemInfo.framework/Versions/A/AppleSystemInfo:/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/Versions/A/IOMobileFramebuffer:/usr/lib/libcoretls.dylib:/usr/lib/libcoretls_cfhelpers.dylib:/usr/lib/libpam.2.dylib:/usr/lib/libxar.1.dylib:/System/Library/PrivateFrameworks/TextureIO.framework/Versions/A/TextureIO:/usr/lib/libate.dylib:/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC:/System/Library/PrivateFrameworks/AppleSauce.framework/Versions/A/AppleSauce:/System/Library/PrivateFrameworks/AssertionServices.framework/Versions/A/AssertionServices:/usr/lib/libIOReport.dylib:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList:/System/Library/PrivateFrameworks/CoreAnalytics.framework/Versions/A/CoreAnalytics:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGFXShared.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib:/System/Library/Frameworks/OpenCL.framework/Versions/A/OpenCL:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources/libFontRegistry.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib:/usr/lib/libexpat.1.dylib:/System/Library/PrivateFrameworks/AppleJPEG.framework/Versions/A/AppleJPEG:/usr/lib/libc++abi.dylib:/System/Library/PrivateFrameworks/DiskManagement.framework/Versions/A/DiskManagement:/System/Library/PrivateFrameworks/IntlPreferences.framework/Versions/A/IntlPreferences:/System/Library/PrivateFrameworks/ViewBridge.framework/Versions/A/ViewBridge:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI:/System/Library/PrivateFrameworks/login.framework/Versions/A/login:/System/Library/Frameworks/MediaToolbox.framework/Versions/A/MediaToolbox:/System/Library/Frameworks/DirectoryService.framework/Versions/A/DirectoryService:/System/Library/PrivateFrameworks/APFS.framework/Versions/A/APFS:/System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages:/usr/lib/libcups.2.dylib:/System/Library/Frameworks/ServiceManagement.framework/Versions/A/ServiceManagement:/System/Library/PrivateFrameworks/LoginUIKit.framework/Versions/A/Frameworks/LoginUICore.framework/Versions/A/LoginUICore:/System/Library/Frameworks/OpenDirectory.framework/Versions/A/OpenDirectory:/usr/lib/libCoreStorage.dylib:/usr/lib/libcsfde.dylib:/usr/lib/libodfde.dylib:/System/Library/PrivateFrameworks/SAObjects.framework/Versions/A/SAObjects:/System/Library/PrivateFrameworks/MediaRemote.framework/Versions/A/MediaRemote:/System/Library/Frameworks/UserNotifications.framework/Versions/A/UserNotifications:/System/Library/Frameworks/CoreLocation.framework/Versions/A/CoreLocation:/System/Library/PrivateFrameworks/ProtocolBuffer.framework/Versions/A/ProtocolBuffer:/System/Library/PrivateFrameworks/SiriInstrumentation.framework/Versions/A/SiriInstrumentation:/System/Library/PrivateFrameworks/NetAuth.framework/Versions/A/NetAuth:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATSUI.framework/Versions/A/ATSUI:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSCore.framework/Versions/A/MPSCore:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/MPSImage:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/MPSNeuralNetwork:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSMatrix.framework/Versions/A/MPSMatrix:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSRayIntersector.framework/Versions/A/MPSRayIntersector:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/MPSNDArray:/usr/lib/libnetwork.dylib:/usr/lib/liblzma.5.dylib:/usr/lib/libapple_nghttp2.dylib:/usr/lib/libbz2.1.0.dylib:/usr/lib/libiconv.2.dylib:/System/Library/PrivateFrameworks/FontServices.framework/libhvf.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLinearAlgebra.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparseBLAS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libQuadrature.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBNNS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparse.dylib:/usr/lib/liboah.dylib:/usr/lib/libmecab.dylib:/usr/lib/libgermantok.dylib:/usr/lib/libThaiTokenizer.dylib:/usr/lib/libChineseTokenizer.dylib:/System/Library/PrivateFrameworks/RunningBoardServices.framework/Versions/A/RunningBoardServices:/System/Library/PrivateFrameworks/MetadataUtilities.framework/Versions/A/MetadataUtilities:/usr/lib/libmecabra.dylib:/System/Library/Frameworks/OpenDirectory.framework/Versions/A/Frameworks/CFOpenDirectory.framework/Versions/A/CFOpenDirectory:/System/Library/PrivateFrameworks/CoreServicesStore.framework/Versions/A/CoreServicesStore:/System/Library/PrivateFrameworks/LanguageModeling.framework/Versions/A/LanguageModeling:/usr/lib/libxslt.1.dylib:/System/Library/PrivateFrameworks/BackgroundTaskManagement.framework/Versions/A/BackgroundTaskManagement:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib:/System/Library/PrivateFrameworks/MediaKit.framework/Versions/A/MediaKit:/System/Library/Frameworks/DiscRecording.framework/Versions/A/DiscRecording:/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit:/System/Library/PrivateFrameworks/login.framework/Versions/A/Frameworks/loginsupport.framework/Versions/A/loginsupport:/System/Library/Frameworks/MediaAccessibility.framework/Versions/A/MediaAccessibility:/System/Library/Frameworks/CoreDisplay.framework/Versions/A/CoreDisplay:/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia:/System/Library/PrivateFrameworks/MediaExperience.framework/Versions/A/MediaExperience:/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox:/System/Library/PrivateFrameworks/CoreAUC.framework/Versions/A/CoreAUC:/usr/lib/libutil.dylib:/usr/lib/libcurl.4.dylib:/System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos:/System/Library/Frameworks/GSS.framework/Versions/A/GSS:/usr/lib/libresolv.9.dylib:/System/Library/PrivateFrameworks/ProtectedCloudStorage.framework/Versions/A/ProtectedCloudStorage:/System/Library/PrivateFrameworks/CoreUtils.framework/Versions/A/CoreUtils:/System/Library/PrivateFrameworks/MediaServices.framework/Versions/A/MediaServices:/System/Library/PrivateFrameworks/IDS.framework/Versions/A/IDS:/System/Library/PrivateFrameworks/ExtensionKit.framework/Versions/A/ExtensionKit:/System/Library/PrivateFrameworks/BaseBoard.framework/Versions/A/BaseBoard:/System/Library/PrivateFrameworks/LocationSupport.framework/Versions/A/LocationSupport:/System/Library/Frameworks/CoreBluetooth.framework/Versions/A/CoreBluetooth:/System/Library/PrivateFrameworks/MetalTools.framework/Versions/A/MetalTools:/System/Library/PrivateFrameworks/AggregateDictionary.framework/Versions/A/AggregateDictionary:/usr/lib/libpcap.A.dylib:/usr/lib/libcharset.1.dylib:/System/Library/PrivateFrameworks/LinguisticData.framework/Versions/A/LinguisticData:/System/Library/PrivateFrameworks/Lexicon.framework/Versions/A/Lexicon:/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/CoreEmoji:/usr/lib/libcmph.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCVMSPluginSupport.dylib:/System/Library/Frameworks/WebKit.framework/Versions/A/Frameworks/WebKitLegacy.framework/Versions/A/WebKitLegacy:/System/Library/Frameworks/WebKit.framework/Versions/A/Frameworks/WebCore.framework/Versions/A/WebCore:/usr/lib/libAccessibility.dylib:/System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/AuthKit:/usr/lib/libsandbox.1.dylib:/System/Library/Frameworks/SecurityInterface.framework/Versions/A/SecurityInterface:/System/Library/PrivateFrameworks/URLFormatting.framework/Versions/A/URLFormatting:/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore:/System/Library/PrivateFrameworks/GPUWrangler.framework/Versions/A/GPUWrangler:/System/Library/PrivateFrameworks/IOPresentment.framework/Versions/A/IOPresentment:/System/Library/PrivateFrameworks/AppleVA.framework/Versions/A/AppleVA:/usr/lib/libcrypto.44.dylib:/usr/lib/libssl.46.dylib:/System/Library/Frameworks/LDAP.framework/Versions/A/LDAP:/System/Library/PrivateFrameworks/Heimdal.framework/Versions/A/Heimdal:/System/Library/Frameworks/Kerberos.framework/Versions/A/Libraries/libHeimdalProxy.dylib:/usr/lib/libheimdal-asn1.dylib:/System/Library/PrivateFrameworks/CommonAuth.framework/Versions/A/CommonAuth:/System/Library/PrivateFrameworks/MobileKeyBag.framework/Versions/A/MobileKeyBag:/System/Library/PrivateFrameworks/PersistentConnection.framework/Versions/A/PersistentConnection:/System/Library/PrivateFrameworks/IMFoundation.framework/Versions/A/IMFoundation:/System/Library/PrivateFrameworks/Marco.framework/Versions/A/Marco:/System/Library/PrivateFrameworks/IDSFoundation.framework/Versions/A/IDSFoundation:/System/Library/PrivateFrameworks/CommonUtilities.framework/Versions/A/CommonUtilities:/System/Library/Frameworks/Network.framework/Versions/A/Network:/System/Library/PrivateFrameworks/Engram.framework/Versions/A/Engram:/System/Library/PrivateFrameworks/PlugInKit.framework/Versions/A/PlugInKit:/System/Library/PrivateFrameworks/ExtensionFoundation.framework/Versions/A/ExtensionFoundation:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreVMClient.dylib:/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit:/System/Library/PrivateFrameworks/AXCoreUtilities.framework/Versions/A/AXCoreUtilities:/System/Library/PrivateFrameworks/AppleIDAuthSupport.framework/Versions/A/AppleIDAuthSupport:/System/Library/PrivateFrameworks/KeychainCircle.framework/Versions/A/KeychainCircle:/System/Library/Frameworks/Accounts.framework/Versions/A/Accounts:/usr/lib/libMatch.1.dylib:/System/Library/PrivateFrameworks/TrustEvaluationAgent.framework/Versions/A/TrustEvaluationAgent:/usr/lib/libsasl2.2.dylib:/System/Library/PrivateFrameworks/CoreDaemon.framework/Versions/B/CoreDaemon:/usr/lib/libtidy.A.dylib:/System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom:/usr/lib/libperfcheck.dylib:/System/Library/PrivateFrameworks/AppleSRP.framework/Versions/A/AppleSRP:/System/Library/PrivateFrameworks/perfdata.framework/Versions/A/perfdata:/usr/lib/libSMC.dylib:/usr/lib/system/libsystem_m.dylib:/usr/lib/system/libcorecrypto.dylib:/System/Library/PrivateFrameworks/CoreServicesInternal.framework/CoreServicesInternal:/System/Library/PrivateFrameworks/CoreServicesInternal.framework/Versions/A/CoreServicesInternal:/usr/lib/libobjc.A.dylib:/System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices
+[crash_trace] installed
+[crash_trace] os_log re-entrancy guard active
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+[skylight] virtual display backend initialized 1280x800 (awaiting aqua-windowserver IPC)
+STUB: cache_create called
+STUB: cache_set_count_hint called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSPackagesEnableConnectionWindowModificationNotifications called
+STUB: SLSPackagesEnableConnectionOcclusionNotifications called
+STUB: SLSDisplayStatusQuery called
+STUB: _SLPSRegisterWithServer called
+libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSGetEventPort called
+STUB: SLSGetEventPort called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSGetEventPort called
+STUB: SLSGetEventPort called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSetKitVersion called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSGetAppearanceThemeLegacy called
+STUB: SLSGetAppearanceThemeLegacy called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSPackagesEnableConnectionOcclusionNotifications called
+STUB: SLSCoordinatedLocalNotificationCenter called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLPSModifyConnectionNotifications called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSGetGestureEventSubmask called
+STUB: SLSSetGestureEventSubmask called
+STUB: SLSSetSymbolicHotKey called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSDisplayStatusQuery called
+libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_set_name called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+2026-12-10 19:00:48.474 Calculator[89:89] XType: failed to connect - Error Domain=NSCocoaErrorDomain Code=4099 "The connection to service on pid -1 named com.apple.fonts was invalidated." UserInfo={NSDebugDescription=The connection to service on pid -1 named com.apple.fonts was invalidated.}
+2026-12-10 19:00:48.475 Calculator[89:89] Font server protocol version mismatch (expected:5 got:0), falling back to local fonts
+2026-12-10 19:00:48.475 Calculator[89:89] XType: unable to make a connection to the font daemon!
+2026-12-10 19:00:48.475 Calculator[89:89] registering /System/Library/Fonts/*, /System/Library/Fonts/Base/*, and /System/Library/Fonts/Supplemental/* locally
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSInstallRemoteContextNotificationHandler called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: SLSGetSpaceManagementMode called
+STUB: SLSCoordinatedLocalNotificationCenter called
+STUB: SLSCoordinatedLocalNotificationCenter called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSGetSystemUIHasRTLDirectionLegacy called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_cost_hint called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,0.0,0.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=100 pos=(0,0) size=(240,320)
+STUB: SLSCreateLayerContext called
+STUB: SLSCreateLayerContext called
+STUB: SLSSetWindowLayerContext called
+STUB: SLSBluishYellow called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSPackagesEnableWindowOcclusionNotifications called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSecondsSinceLastInputEvent called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_create called
+STUB: cache_set_count_hint called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+[skylight] SLSSetWindowTitle cid=0x10001 wid=100 title=""
+STUB: SLSSetEventMask called
+STUB: SLSSetWindowProperty called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: SLPixelAccessRelease called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: cache_create called
+STUB: cache_set_name called
+STUB: cache_set_count_hint called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSIsZoomed called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSCopyWindowGroup called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: cache_remove called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSGetSymbolicHotKeyValue called
+STUB: SLSGetDisplaysWithRect called
+STUB: SLSGetSpaceManagementMode called
+STUB: SLSGetSystemUIHasRTLDirectionLegacy called
+STUB: SLSRegisterConnectionNotifyProc called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1.0,1.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=101 pos=(0,0) size=(240,320)
+STUB: SLSSetWindowEventMask called
+STUB: SLSSetWindowShadowAndRimParameters called
+STUB: SLSSetWindowProperty called
+STUB: SLSSetWindowToReleaseBackingOnOrderOut called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLSGetWindowOpacity called
+STUB: SLSWindowIsOrderedIn called
+STUB: SLSClearDragRegion called
+STUB: SLSAddDragRegion called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLDisplayIsActive called
+STUB: SLDisplayIsActive called
+STUB: SLSManagedDisplayGetCurrentSpace called
+STUB: SLSSpaceGetType called
+STUB: SLSGetDockRectWithReason called
+STUB: SLDisplayIsActive called
+STUB: SLDisplayCopyColorSpace called
+STUB: SLSGetWindowLevel called
+STUB: SLSSetWindowLevelsForActivation called
+[skylight] SLSSetWindowTitle cid=0x10001 wid=101 title="Menubar"
+STUB: SLSSetWindowOpacity called
+STUB: SLSRegisterConnectionNotifyProc called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLWindowContextCreate called
+STUB: SLWindowContextCreate called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1280.0,24.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=102 pos=(0,0) size=(1280,320)
+STUB: SLWindowContextCreate called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1280.0,24.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=103 pos=(0,0) size=(1280,320)
+STUB: SLWindowContextCreate called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1280.0,24.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=104 pos=(0,0) size=(1280,320)
+STUB: SLWindowContextCreate called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1280.0,24.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=105 pos=(0,0) size=(1280,320)
+STUB: SLWindowContextCreate called
+[skylight] CGSGetRegionBounds fn=0x7fff24e52a58 rc=0 rect=(0.0,0.0,1280.0,24.0)
+[skylight] SLSNewWindowWithOpaqueShape cid=0x10001 wid=106 pos=(0,0) size=(1280,320)
+STUB: SLWindowContextCreate called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: cache_create called
+STUB: cache_create called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_create called
+STUB: cache_create called
+STUB: SLSFlushWindowContentRegion called
+STUB: SLSDisableUpdateToken called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLSGetWindowOpacity called
+STUB: SLSSetWindowOpaqueShape called
+STUB: SLSWindowIsOrderedIn called
+STUB: SLSClearDragRegion called
+STUB: SLSAddDragRegion called
+STUB: SLWindowContextCreate called
+STUB: SLWindowContextCreate called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLWindowContextCreate called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLWindowContextCreate called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLWindowContextCreate called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLWindowContextCreate called
+STUB: SLSSetWindowShapeWithWeighting called
+STUB: SLWindowContextCreate called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLDisplayIsActive called
+STUB: SLDisplayIsActive called
+STUB: SLSManagedDisplayGetCurrentSpace called
+STUB: SLSSpaceGetType called
+STUB: SLSGetDockRectWithReason called
+STUB: SLDisplayIsActive called
+STUB: SLDisplayCopyColorSpace called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSSetMenuBars called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+[skylight] SLWindowServerCFMachPort port=0x3a03 ref=0x7fa50e366dd0
+2026-12-10 19:00:52.109 Calculator[89:89] *** WARNING: CFMachPortSetInvalidationCallBack() called on a CFMachPort with a Mach port (0x3a03) which does not have any send rights.  This is not going to work.  Callback function: 0x7fff28a000a9
+STUB: SLSGetEventPort called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLPSSetNotifications called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSRegisterConnectionNotifyProc called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSetConnectionProperty called
+STUB: SLSSetSymbolicHotKey called
+STUB: SLSFlushWindowContentRegion called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSSetMenuBars called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: SLSSecondsSinceLastInputEvent called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSCurrentInputPointerPosition called
+STUB: SLSAddTrackingRegion called
+STUB: SLSAddTrackingRegion called
+STUB: SLSSecondsSinceLastInputEvent called
+STUB: SLSCurrentInputPointerPosition called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: SLPixelAccessRelease called
+STUB: cache_get called
+STUB: cache_set_and_retain called
+STUB: cache_release_value called
+STUB: cache_create called
+STUB: cache_get called
+STUB: cache_get_and_retain called
+STUB: cache_get_and_retain called
+STUB: cache_create called
+STUB: cache_set_count_hint called
+STUB: cache_get_and_retain called
+Assertion failed: (data != NULL), function RIPImageCacheGetRetained, file /System/Volumes/Data/SWE/macOS/BuildRoots/37599d3d49/Library/Caches/com.apple.xbs/Sources/CoreGraphics/CoreGraphics-1463.19.1/CoreGraphicsRIP/RIP/RIPImageCache.c, line 227.
+
+[crash_trace] signal=6 code=0 si_addr=0x0000000000000000 tid=0x7fa515572180
+[crash_trace] rip=0x00007fa514cba9ff rsp=0x00007fffffdfb568 rbp=0x00007fffffdfb6b0
+[crash_trace] rax=0x0000000000000000 rbx=0x00000000000003ff rcx=0x00007fa514cba9ff rdx=0x0000000000000000
+[crash_trace] rdi=0x0000000000000002 rsi=0x00007fffffdfb668
+[crash_trace] pc : 0x00007fa514cba9ff (/usr/lib/system/libsystem_kernel.dylib +0x3a9ff, linux_syscall +0x9)
+[crash_trace] raw_frames=32
+[crash_trace]   raw[0]=0x00007fa514ccedd8
+[crash_trace]   raw[1]=0x00007fa514cbf6ea
+[crash_trace]   raw[2]=0x00007fa5153560ad
+[crash_trace]   raw[3]=0x00007fa515354cec
+[crash_trace]   raw[4]=0x00007fff252b4038
+[crash_trace]   raw[5]=0x00007fff24e78987
+[crash_trace]   raw[6]=0x00007fff24e783ae
+[crash_trace]   raw[7]=0x00007fff24e76f60
+[crash_trace]   raw[8]=0x00007fff24e7610a
+[crash_trace]   raw[9]=0x00007fff271294d7
+[crash_trace]   raw[10]=0x00007fff271291c4
+[crash_trace]   raw[11]=0x00007fff27128d5e
+[crash_trace]   raw[12]=0x00007fff27128b5d
+[crash_trace]   raw[13]=0x00007fff271331e9
+[crash_trace]   raw[14]=0x00007fff27133137
+[crash_trace]   raw[15]=0x00007fff2710fd41
+[crash_trace]   raw[16]=0x00007fff2710f5dd
+[crash_trace]   raw[17]=0x00007fff22c9fb88
+[crash_trace]   raw[18]=0x00007fff22b437cc
+[crash_trace]   raw[19]=0x00007fff22c9fb26
+[crash_trace]   raw[20]=0x00007fff22c9f9d8
+[crash_trace]   raw[21]=0x00007fff22c9e563
+[crash_trace]   raw[22]=0x00007fff22c9de1f
+[crash_trace]   raw[23]=0x00007fff22c9da89
+[crash_trace]   raw[24]=0x00007fff22c135ec
+[crash_trace]   raw[25]=0x00007fff22b257f5
+[crash_trace]   raw[26]=0x00007fff22d859a3
+[crash_trace]   raw[27]=0x00007fff22b64a3d
+[crash_trace]   raw[28]=0x00007fff22c12f75
+[crash_trace]   raw[29]=0x00007fff26dfa6f3
+[crash_trace]   raw[30]=0x00007fff26f45bee
+[crash_trace]   raw[31]=0x00007fff26ddbb6f
+[crash_trace] #00: 0x00007fa514ccedd8 (/usr/lib/system/libsystem_kernel.dylib +0x4edd8, sys_pthread_kill +0x18)
+[crash_trace] #01: 0x00007fa514cbf6ea (/usr/lib/system/libsystem_kernel.dylib +0x3f6ea, _darling_bsd_syscall +0x3c)
+[crash_trace] #02: 0x00007fa5153560ad (/usr/lib/system/libsystem_c.dylib +0xa90ad, abort +0x6d)
+[crash_trace] #03: 0x00007fa515354cec (/usr/lib/system/libsystem_c.dylib +0xa7cec, __assert_rtn +0x10d)
+[crash_trace] #04: 0x00007fff252b4038 (/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics +0x47a038, __get_cache_block_invoke.cold.1 +0x0)
+[crash_trace] #05: 0x00007fff24e78987 (/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics +0x3e987, RIPImageCacheGetRetained +0x3ff)
+[crash_trace] #06: 0x00007fff24e783ae (/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics +0x3e3ae, ripc_AcquireRIPImageData +0x18a)
+[crash_trace] #07: 0x00007fff24e76f60 (/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics +0x3cf60, ripc_DrawImage +0x4ce)
+[crash_trace] #08: 0x00007fff24e7610a (/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics +0x3c10a, CGContextDrawImageWithOptions +0x1ea)
+[crash_trace] #09: 0x00007fff271294d7 (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x304d7, DrawOnePartImageWithOperation +0x188)
+[crash_trace] #10: 0x00007fff271291c4 (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x301c4, DrawOnePartElementFromRenditionWithOperation +0x316)
+[crash_trace] #11: 0x00007fff27128d5e (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x2fd5e, -[CUIThemeFacet _drawSpecificRenditionKey:rendition:inFrame:context:alpha:operation:isFocused:isFlipped:effects:] +0x1ec)
+[crash_trace] #12: 0x00007fff27128b5d (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x2fb5d, -[CUIThemeFacet _drawSpecificRenditionKey:inFrame:context:isFocused:isFlipped:effects:] +0xa3)
+[crash_trace] #13: 0x00007fff271331e9 (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x3a1e9, -[CUIThemeFacet drawInFrame:isFocused:context:effects:] +0x70)
+[crash_trace] #14: 0x00007fff27133137 (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x3a137, _ZN20CUICoreThemeRenderer18DrawTitlebarButtonEPK13CUIDescriptor +0x341)
+[crash_trace] #15: 0x00007fff2710fd41 (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x16d41, _ZN11CUIRenderer4DrawE6CGRectP9CGContextPK14__CFDictionaryPS5_ +0x729)
+[crash_trace] #16: 0x00007fff2710f5dd (/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI +0x165dd, CUIDraw +0xac)
+[crash_trace] #17: 0x00007fff22c9fb88 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a5b88, __44-[NSAppearance _drawInRect:context:options:]_block_invoke +0x53)
+[crash_trace] #18: 0x00007fff22b437cc (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x497cc, -[NSCompositeAppearance _callCoreUIWithBlock:options:requireBezelTintColor:] +0x18f)
+[crash_trace] #19: 0x00007fff22c9fb26 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a5b26, -[NSAppearance _drawInRect:context:options:] +0x6f)
+[crash_trace] #20: 0x00007fff22c9f9d8 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a59d8, __50-[_NSThemeWidgetCell updateLayerWithFrame:inView:]_block_invoke +0x34)
+[crash_trace] #21: 0x00007fff22c9e563 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a4563, -[NSLayerContentsProvider facetForIdentifier:scale:colorSpace:drawingRect:flipped:appearanceIdentifier:drawHandler:] +0x2d5)
+[crash_trace] #22: 0x00007fff22c9de1f (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a3e1f, -[_NSThemeWidgetCell updateLayerWithFrame:inView:] +0x38d)
+[crash_trace] #23: 0x00007fff22c9da89 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1a3a89, -[NSControl updateLayer] +0x42)
+[crash_trace] #24: 0x00007fff22c135ec (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x1195ec, _NSViewUpdateLayer +0x62)
+[crash_trace] #25: 0x00007fff22b257f5 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x2b7f5, +[NSAppearance _performWithCurrentAppearance:usingBlock:] +0x42)
+[crash_trace] #26: 0x00007fff22d859a3 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x28b9a3, __30-[_NSViewBackingLayer display]_block_invoke +0x71)
+[crash_trace] #27: 0x00007fff22b64a3d (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x6aa3d, -[NSFocusStack performWithFocusView:inWindow:usingBlock:] +0x5c)
+[crash_trace] #28: 0x00007fff22c12f75 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x118f75, -[_NSViewBackingLayer display] +0x17e)
+[crash_trace] #29: 0x00007fff26dfa6f3 (/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore +0x216f3, _ZN2CA5Layer17display_if_neededEPNS_11TransactionE +0x35f)
+[crash_trace] #30: 0x00007fff26f45bee (/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore +0x16cbee, _ZN2CA7Context18commit_transactionEPNS_11TransactionEdPd +0x29a)
+[crash_trace] #31: 0x00007fff26ddbb6f (/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore +0x2b6f, _ZN2CA11Transaction6commitEv +0x2c9)
+exit=134

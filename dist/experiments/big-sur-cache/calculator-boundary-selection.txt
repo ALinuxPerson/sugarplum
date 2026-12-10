@@ -266,3 +266,4 @@
 /usr/lib/libobjc.A.dylib
 /System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices
 /usr/lib/system/libcache.dylib
+/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/Libraries/libCGInterfaces.dylib

@@ -102,6 +102,9 @@ typedef struct {
     int buf_w;
     int buf_h;
     void *cg_ctx;
+    int32_t backing_type;
+    int32_t level;
+    uint8_t opaque;
 } SLWindowEntry;
 
 #define SL_MAX_WINDOWS 64
@@ -449,6 +452,12 @@ int32_t SLSCopyDisplayColorSpace(uint32_t display, void **outColorSpace) {
     return cs ? 0 : 1000;
 }
 
+void *SLDisplayCopyColorSpace(uint32_t display) {
+    (void)display;
+    skylight_ensure_display();
+    return sl_create_srgb_colorspace();
+}
+
 int32_t SLSCopyWindowColorSpace(uint32_t cid, uint32_t wid, void **outColorSpace) {
     (void)cid;
     (void)wid;
@@ -562,6 +571,9 @@ static int32_t sl_create_window_impl(const char *caller, uint32_t cid,
     slot->wid = wid;
     slot->mapped = 0;
     slot->resolution = 1.0;
+    slot->backing_type = (backing_type != 0) ? (int32_t)backing_type : 2;
+    slot->level = 0;
+    slot->opaque = 1U;
     slot->bounds.origin.x = (double)wx;
     slot->bounds.origin.y = (double)wy;
     slot->bounds.size.width = (double)ww;
@@ -737,6 +749,95 @@ int32_t SLSSetWindowShapeInWindowCoordinates(uint32_t cid, uint32_t wid,
                                     cid, wid, x_off, y_off, region, 1);
 }
 
+int32_t SLSShapeWindowInWindowCoordinates(uint32_t cid, uint32_t wid,
+                                          void *region, void *opaqueRegion,
+                                          void *clipRegion, int32_t weighting) {
+    (void)opaqueRegion;
+    (void)clipRegion;
+    (void)weighting;
+    return sl_set_window_shape_impl("SLSShapeWindowInWindowCoordinates",
+                                    cid, wid, 0.0f, 0.0f, region, 1);
+}
+
+int32_t SLSMoveWindowOnMatchingDisplayChangedSeed(uint32_t cid, uint32_t wid,
+                                                  const SLPoint *point,
+                                                  uint32_t seed) {
+    (void)seed;
+    return SLSMoveWindow(cid, wid, point);
+}
+
+int32_t SLSWindowIsOrderedIn(uint32_t cid, uint32_t wid, uint8_t *outOrderedIn) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (outOrderedIn) {
+        *outOrderedIn = (win && win->mapped) ? 1U : 0U;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
+int32_t SLSGetWindowType(uint32_t cid, uint32_t wid, int32_t *outType) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (outType) {
+        *outType = win ? win->backing_type : 2;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
+int32_t SLSGetWindowOpacity(uint32_t cid, uint32_t wid, uint8_t *outOpaque) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (outOpaque) {
+        *outOpaque = win ? win->opaque : 1U;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
+int32_t SLSSetWindowOpacity(uint32_t cid, uint32_t wid, uint8_t opaque) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (win) {
+        win->opaque = opaque ? 1U : 0U;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
+int32_t SLSGetWindowLevel(uint32_t cid, uint32_t wid, int32_t *outLevel) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (outLevel) {
+        *outLevel = win ? win->level : 0;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
+int32_t SLSSetWindowLevel(uint32_t cid, uint32_t wid, int32_t level) {
+    (void)cid;
+    skylight_ensure_display();
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (win) {
+        win->level = level;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+    return 0;
+}
+
 void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options) {
     (void)options;
     skylight_ensure_display();
@@ -810,6 +911,33 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     return ctx;
 }
 
+static int sl_dump_ppm_locked(uint32_t wid, int bw, int bh, const uint32_t *px,
+                              char *out_path, size_t out_path_sz) {
+    snprintf(out_path, out_path_sz, "/tmp/aqua-win-%u.ppm", wid);
+    FILE *fp = fopen(out_path, "wb");
+    if (!fp) {
+        return 0;
+    }
+    fprintf(fp, "P6\n%d %d\n255\n", bw, bh);
+    size_t row_bytes = (size_t)bw * 3U;
+    uint8_t *row = (uint8_t *)malloc(row_bytes);
+    if (row) {
+        for (int y = 0; y < bh; ++y) {
+            const uint32_t *src = px + ((size_t)y * (size_t)bw);
+            for (int x = 0; x < bw; ++x) {
+                uint32_t v = src[x];
+                row[x * 3 + 0] = (uint8_t)((v >> 16) & 0xffU);
+                row[x * 3 + 1] = (uint8_t)((v >> 8) & 0xffU);
+                row[x * 3 + 2] = (uint8_t)(v & 0xffU);
+            }
+            fwrite(row, 1U, row_bytes, fp);
+        }
+        free(row);
+    }
+    fclose(fp);
+    return 1;
+}
+
 static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
                                     uint32_t wid, void *dirtyRegion) {
     (void)dirtyRegion;
@@ -819,6 +947,8 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
     size_t total = 0U;
     size_t nonzero = 0U;
     uint32_t sample = 0U;
+    char ppm_path[128];
+    int dumped = 0;
 
     pthread_mutex_lock(&g_sl_lock);
     SLWindowEntry *win = sl_find_window_locked(wid);
@@ -836,12 +966,18 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
                 ++nonzero;
             }
         }
+        if (nonzero > 0U) {
+            dumped = sl_dump_ppm_locked(wid, bw, bh, px, ppm_path, sizeof(ppm_path));
+        }
     }
     pthread_mutex_unlock(&g_sl_lock);
 
     fprintf(stderr,
             "[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",
             caller, cid, wid, bw, bh, nonzero, total, sample);
+    if (dumped) {
+        fprintf(stderr, "[skylight] dumped %s (%dx%d)\n", ppm_path, bw, bh);
+    }
     return 0;
 }
 

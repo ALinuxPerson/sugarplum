@@ -1,0 +1,82 @@
+# AGENTS.md
+
+Guidance for coding agents working in `aqua4darling`.
+
+## Start Here & Project Goal
+
+- Read [`HANDOFF.md`](HANDOFF.md) first for the current milestone, latest logs, and verified framework state, and [`ANALYSIS.md`](ANALYSIS.md) for overall architecture context.
+- **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
+- **Working control**: Apple's `Calculator.app` running Apple `Calculate` + `OAuth` with Darling's Cocotron AppKit (`2 + 3 = 5` verified in [`calculator-2-plus-3.png`](dist/logs/debian13-laptop/calculator-2-plus-3.png)). **Never break this control or modify `/usr/local` on the laptop.**
+
+## Repository Layout
+
+- [`HANDOFF.md`](HANDOFF.md) — Chronological engineering log, evidence links, and next step.
+- [`windowserver/`](windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor daemon (`aqua-windowserver`) + [`ipc.rs`](windowserver/src/ipc.rs) + [`main.rs`](windowserver/src/main.rs) + [`Dockerfile.build`](windowserver/Dockerfile.build).
+- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `aqua-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/aqua-windowserver`).
+- [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
+- [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
+- [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling runtime/smoke setup on Debian 13.
+- [`dist/experiments/big-sur-cache/`](dist/experiments/big-sur-cache/run-probe.sh):
+  - [`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) — Verified Big Sur shared-cache image allowlist (`269` lines; `273` total entries with the `4` core frameworks prepended by test runners).
+  - [`build-probe.sh`](dist/experiments/big-sur-cache/build-probe.sh) & [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch) — Builds `dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
+  - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c):
+    - [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c) — `SkyLight` shim layered over `SkyLightStock` + `CALayer renderInContext:` readback + Unix-socket/`mmap` IPC bridge.
+    - [`launchservicesd_compat.c`](dist/experiments/big-sur-cache/overlays-src/launchservicesd_compat.c) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`).
+    - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
+    - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
+    - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
+- [`dist/logs/debian13-laptop/`](dist/logs/debian13-laptop/aqua-wayland-20261210-195025.png) — Archived runtime logs and screenshots referenced by [`HANDOFF.md`](HANDOFF.md).
+- **Gitignored (never commit)**: `media/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/*.tar.zst`, `dist/full-build-console.log`, `dist/logs/cross-build-*.log`, `dist/experiments/big-sur-cache/dyld-cache-probe`, `dist/experiments/big-sur-cache/overlays/`.
+
+## Build & Verification Workflows
+
+1. **Mach-O Overlays (run locally on macOS)**:
+   ```bash
+   bash dist/experiments/big-sur-cache/build-compat-overlays.sh
+   ```
+   - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
+   - **Verify every rebuild**:
+     - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l .../SkyLight`). Darling's pinned `dyld` fails on chained fixups.
+     - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`.
+     - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
+
+2. **Smithay Nested Wayland Compositor (`aqua-windowserver`)**:
+   ```bash
+   bash scripts/build-windowserver.sh
+   ```
+   - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
+   - Output ELF goes to `dist/windowserver/aqua-windowserver` (~5.8 MB). Never compile Rust/C++ targets on the laptop.
+
+3. **Experimental `dyld-cache-probe`**:
+   - Rebuilt via `dist/experiments/big-sur-cache/build-probe.sh`.
+   - Deploy **only** into the isolated experiment prefix (`$DPREFIX/usr/lib/dyld`), never into `/usr/local/libexec/darling/usr/lib/dyld`.
+
+## Wayland & IPC / SHM Contract
+
+- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`windowserver/src/ipc.rs`](windowserver/src/ipc.rs) and [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c).
+- **Socket & SHM path mapping across Darling chroot**:
+  - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
+  - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.
+  - Note: Darling's `/tmp` resolves inside the prefix at `$DPREFIX/private/tmp`, whereas `/Volumes/SystemRoot/tmp` accesses host Linux `/tmp` directly.
+- **Pixel format**: `CGBitmapContextCreate(..., 8, w * 4, srgb, 0x2002)` (`kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little`) = Wayland `Fourcc::Argb8888`. `winit` GLES framebuffer compositing uses `Transform::Flipped180` in `renderer.render(...)` so `(0, 0)` maps top-left.
+- **QuartzCore readback**: `SLSSetWindowLayerContext(cid, wid, CAContext *)` passes an Objective-C `CAContext *` directly; software readback renders `[[ca_ctx layer] renderInContext:cg_ctx]` guarded by `static __thread int tl_in_ca_render`.
+
+## Laptop & Test Constraints
+
+- **No X11 / Xephyr for new work**: Launch `aqua-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`.
+- **Verify after every remote run**:
+  - `pgrep -a Xephyr || echo NO_XEPHYR`
+  - `/usr/local/libexec/darling/usr/lib/dyld` mtime untouched (`2026-12-07 19:50:45`).
+- **Thermal constraint**: The Debian 13 test laptop has a non-working fan and throttles all cores to ~200 MHz at `84–85°C`. Do not run builds, heavy hashing, or tight polling loops on the laptop; keep remote probes bounded with timeouts and clean up background processes/sockets.
+- **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/aqua4darling-work/`.
+- **Required runtime settings for Big Sur AppKit**:
+  - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
+- **Credentials & file transfers**: Never commit SSH passwords or host credentials in repo files or `AGENTS.md`. Transfer **one file per `scp` command** when deploying to or retrieving artifacts from the test laptop.
+
+## Tooling & Repo Conventions
+
+- **Git on macOS**: Invoke `/Library/Developer/CommandLineTools/usr/bin/git` in agent/sandbox shells if `/usr/bin/git` fails with `xcrun_db` permission errors. Local repo has `commit.gpgsign=false`.
+- **Inspecting Big Sur shared cache**:
+  - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
+  - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
+- **Documentation integrity**: Archive probe logs and screenshots under `dist/logs/debian13-laptop/`, update [`HANDOFF.md`](HANDOFF.md) with observed evidence only, and verify **0 broken local Markdown links** before committing.

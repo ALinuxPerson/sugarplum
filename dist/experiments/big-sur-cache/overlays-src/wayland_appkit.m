@@ -16,17 +16,6 @@ void aqua_appkit_open_application(void) {
     CFRunLoopRef loop = CFRunLoopGetMain();
     CFRunLoopPerformBlock(loop, kCFRunLoopDefaultMode, ^{
         @autoreleasepool {
-            // An explicit preload lets the probe exercise a plug-in when CFBundle
-            // can preflight its executable but fails to load it.
-            const char *executable = getenv("AQUA_PRELOAD_BUNDLE_EXECUTABLE");
-            if (executable && executable[0]) {
-                void *handle = dlopen(executable, RTLD_NOW | RTLD_LOCAL);
-                if (handle) {
-                    fprintf(stderr, "[skylight] preloaded bundle executable %s\n", executable);
-                } else {
-                    fprintf(stderr, "[skylight] bundle executable preload failed: %s\n", dlerror());
-                }
-            }
             Class descriptor = objc_getClass("NSAppleEventDescriptor");
             Class manager = objc_getClass("NSAppleEventManager");
             NSAppleEventDescriptor *event = [descriptor appleEventWithEventClass:kCoreEventClass

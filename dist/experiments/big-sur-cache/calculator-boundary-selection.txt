@@ -6,6 +6,7 @@
 /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
 /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
 /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+/usr/lib/system/libquarantine.dylib
 /usr/lib/system/libsystem_sandbox.dylib
 /usr/lib/system/libsystem_coreservices.dylib
 /usr/lib/system/libsystem_containermanager.dylib

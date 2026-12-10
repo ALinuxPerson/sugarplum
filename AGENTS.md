@@ -17,7 +17,7 @@ Guidance for coding agents working in `aqua4darling`.
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
 - [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling runtime/smoke setup on Debian 13.
 - [`dist/experiments/big-sur-cache/`](dist/experiments/big-sur-cache/run-probe.sh):
-  - [`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) — Verified Big Sur shared-cache image allowlist (`269` lines; `273` total entries with the `4` core frameworks prepended by test runners).
+  - [`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) — Verified Big Sur shared-cache image allowlist (`270` lines plus `4` core frameworks prepended by test runners).
   - [`build-probe.sh`](dist/experiments/big-sur-cache/build-probe.sh) & [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch) — Builds `dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
   - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c):
     - [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c) — `SkyLight` shim layered over `SkyLightStock` + `CALayer renderInContext:` readback + Unix-socket/`mmap` IPC bridge.

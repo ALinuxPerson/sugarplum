@@ -2,7 +2,7 @@
 
 ## Where to resume
 
-The current checkpoint is **Apple TextEdit and Calculator accepting keyboard input in one native Wayland compositor session** with an opt-in IOSurface diagnostic. Calculator displayed `5` and TextEdit received `aqua text`. See [checkpoint 31](#paired-app-startup-and-input) for the concurrent startup traces and the remaining resize failure. Standalone TextEdit works with the shared cache selection alone. See [checkpoint 30](#apple-textedit-on-wayland) for that run and [checkpoint 29](#normal-calculator-plug-in-loading) for Calculator’s normal `NSBundle` plug-in loading.
+The current checkpoint is **Apple TextEdit and Calculator interactive in one native Wayland compositor session** with an opt-in IOSurface diagnostic. TextEdit accepted typing, resized, and closed. Calculator accepted keyboard input before and after the TextEdit interaction and displayed `5` for `2 + 3 =`. See [checkpoint 32](#paired-app-resize-and-close) for the successful run and [checkpoint 31](#paired-app-startup-and-input) for the startup traces. See [checkpoint 30](#apple-textedit-on-wayland) for standalone TextEdit and [checkpoint 29](#normal-calculator-plug-in-loading) for Calculator’s normal `NSBundle` plug-in loading.
 
 The Debian 13 x86_64 laptop has the pinned Darling build installed. On December 10, `uname` reported Darwin and Darling's bundled TextEdit opened in Xephyr on the laptop's Wayland desktop through XWayland. The Big Sur media is on the laptop in `~/aqua4darling/media/20G1443/`. All seven manifest checksums match.
 
@@ -546,10 +546,18 @@ The TextEdit bundle is at `System/Applications/TextEdit.app` in the pinned insta
 
 To reproduce the IOSurface diagnostic, build the [probe source](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) with the macOS SDK on the Mac. Use `-arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -framework CoreFoundation -framework IOSurface`. Copy it to `/usr/lib/libaqua-iosurface-test.dylib` within the isolated Darling prefix. Append that path to `DYLD_INSERT_LIBRARIES` after the crash tracer for both apps, then launch TextEdit first. The probe returns `16,384` for the three size queries and forwards other queries to IOSurface. The value serves this experiment’s software readback and leaves the kernel service path for later work.
 
+### Paired app resize and close
+
+32. **TextEdit resizes and closes while Calculator stays interactive (`20261210-223313`)**
+    - `SLSReenableUpdateTokenWithSeed` and Wayland input now request a coalesced main-queue repaint through the [AppKit bridge](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.m). The update-token path previously rendered the layer tree synchronously while AppKit was resizing it.
+    - With the IOSurface probe enabled, the same pointer sequence resized TextEdit from `586x476` to `669x544`. The compositor received multiple resized backing stores and both apps remained visible. The red close button released TextEdit’s document window after undoing the test typing. Calculator then received the keystrokes for `2 + 3 =` again and displayed `5`. TextEdit’s menubar remained visible after keyboard focus returned to Calculator. [Before resize](dist/logs/debian13-laptop/aqua-textedit-pair-typed-20261210-223313.png) · [After resize](dist/logs/debian13-laptop/aqua-textedit-pair-resize-20261210-223313.png) · [After close](dist/logs/debian13-laptop/aqua-textedit-pair-close-20261210-223313.png) · [After Calculator input resumed](dist/logs/debian13-laptop/aqua-textedit-pair-return-20261210-223313.png)
+    - Both app traces show input delivery with no crash during the sequence. Calculator loaded both original plug-ins. The host reported `NO_XEPHYR` and the installed dyld mtime `2026-12-07 19:50:45 +0800`. [Compositor log](dist/logs/debian13-laptop/aqua-textedit-windowserver-20261210-223313.log) · [TextEdit log](dist/logs/debian13-laptop/apple-textedit-20261210-223313.log) · [Calculator log](dist/logs/debian13-laptop/apple-calculator-20261210-223313.log)
+    - Calculator alone also loaded both original plug-ins and displayed `5` after native Wayland keystrokes with the rebuilt SkyLight and the IOSurface probe omitted (`20261210-223646`). [Standalone screenshot](dist/logs/debian13-laptop/aqua-textedit-calculator-control-20261210-223646.png) · [App log](dist/logs/debian13-laptop/apple-calculator-20261210-223646.log) · [Compositor log](dist/logs/debian13-laptop/aqua-textedit-windowserver-20261210-223646.log)
+
 ### Next step
 
-- Resolve the CoreGraphics failure after the live TextEdit resize. Verify close and keyboard focus back to Calculator in the same session.
 - Diagnose the IOSurface service wait and replace the temporary limit override with a compatible backing-store path.
+- Connect application activation and menubar ownership to keyboard focus.
 - Extend the single-app event bridge to native SkyLight event-port delivery and broader keyboard layouts. The arithmetic tests exercise Calculator’s Basic keypad and US ANSI input.
 
 ### Draft question for Darling upstream

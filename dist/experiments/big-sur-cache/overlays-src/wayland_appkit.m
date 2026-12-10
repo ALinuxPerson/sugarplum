@@ -2,6 +2,7 @@
 #import <objc/runtime.h>
 #import <QuartzCore/CATransaction.h>
 #include <dlfcn.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
 
@@ -96,6 +97,29 @@ static NSInteger event_number;
 static NSInteger left_event_number;
 static NSInteger right_event_number;
 static BOOL repaint_pending;
+
+void aqua_appkit_schedule_repaint(void) {
+    dispatch_queue_t main_queue = dispatch_get_main_queue();
+    if (!pthread_main_np()) {
+        dispatch_async(main_queue, ^{
+            aqua_appkit_schedule_repaint();
+        });
+        return;
+    }
+    if (repaint_pending) {
+        return;
+    }
+    repaint_pending = YES;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC), main_queue, ^{
+        @autoreleasepool {
+            [aqua_application() updateWindows];
+            Class transaction = objc_getClass("CATransaction");
+            [transaction flush];
+            aqua_repaint_layer_windows();
+            repaint_pending = NO;
+        }
+    });
+}
 
 static const NSEventMask tracking_events = NSEventMaskLeftMouseUp | NSEventMaskLeftMouseDragged |
     NSEventMaskRightMouseUp | NSEventMaskRightMouseDragged;
@@ -254,18 +278,8 @@ void aqua_appkit_post_input(AquaIpcMsg input, double x, double y) {
             // Post directly to AppKit because the SkyLight event port and
             // AppKit's WindowServer-backed dequeue path are still stubs.
             send_wayland_event(app, event);
-            if (!repaint_pending && (input.op != AQUA_OP_POINTER_MOTION || left_down || right_down)) {
-                repaint_pending = YES;
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 20 * NSEC_PER_MSEC),
-                               dispatch_get_main_queue(), ^{
-                    @autoreleasepool {
-                        repaint_pending = NO;
-                        [aqua_application() updateWindows];
-                        Class transaction = objc_getClass("CATransaction");
-                        [transaction flush];
-                        aqua_repaint_layer_windows();
-                    }
-                });
+            if (input.op != AQUA_OP_POINTER_MOTION || left_down || right_down) {
+                aqua_appkit_schedule_repaint();
             }
         }
     });

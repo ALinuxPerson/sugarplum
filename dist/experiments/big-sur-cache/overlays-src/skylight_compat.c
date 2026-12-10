@@ -1376,7 +1376,8 @@ int32_t SLSReenableUpdateTokenWithSeed(uint32_t cid, uint32_t token,
     }
     fprintf(stderr, "[skylight] SLSReenableUpdateTokenWithSeed cid=0x%x token=%u\n",
             cid, token);
-    aqua_repaint_layer_windows();
+    // AppKit can reenable updates while it is still resizing the layer tree.
+    aqua_appkit_schedule_repaint();
     return 0;
 }
 

@@ -26,6 +26,7 @@ _Static_assert(sizeof(AquaIpcMsg) == 64, "AquaIpcMsg must be 64 bytes");
 
 void aqua_appkit_open_application(void);
 void aqua_appkit_post_input(AquaIpcMsg input, double x, double y);
+void aqua_appkit_schedule_repaint(void);
 void aqua_repaint_layer_windows(void);
 
 #endif

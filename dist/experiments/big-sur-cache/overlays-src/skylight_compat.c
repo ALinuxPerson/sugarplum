@@ -1,12 +1,46 @@
 #include <CoreFoundation/CoreFoundation.h>
 #include <dlfcn.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <mach/mach.h>
 #include <pthread.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
 #include <unistd.h>
+
+#define AQUA_IPC_MAGIC 0x41515541U
+#define AQUA_OP_CREATE  1U
+#define AQUA_OP_SHAPE   2U
+#define AQUA_OP_MOVE    3U
+#define AQUA_OP_ORDER   4U
+#define AQUA_OP_TITLE   5U
+#define AQUA_OP_FLUSH   6U
+#define AQUA_OP_RELEASE 7U
+#define AQUA_OP_POINTER_MOTION 100U
+#define AQUA_OP_POINTER_BUTTON 101U
+#define AQUA_OP_KEYBOARD_KEY   102U
+
+typedef struct {
+    uint32_t magic;
+    uint32_t op;
+    uint32_t wid;
+    uint32_t pid;
+    int32_t x;
+    int32_t y;
+    uint32_t w;
+    uint32_t h;
+    int32_t arg0;
+    uint32_t seq;
+    char text[24];
+} AquaIpcMsg;
+
+_Static_assert(sizeof(AquaIpcMsg) == 64, "AquaIpcMsg must be 64 bytes");
 
 static long skylight_compat_stub(const char *name) {
     if (getenv("STUB_VERBOSE")) {
@@ -86,6 +120,9 @@ typedef struct {
 } SLVirtualDisplayState;
 
 static pthread_mutex_t g_sl_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_ipc_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_ipc_fd = -1;
+static int g_ipc_warned = 0;
 static SLVirtualDisplayState g_display = {.width = 1280, .height = 800, .initialized = 0};
 static CFMachPortRef g_ws_mach_port = NULL;
 
@@ -106,7 +143,92 @@ typedef struct {
     int32_t level;
     uint8_t opaque;
     void *ca_context;
+    int shm_fd;
+    size_t shm_size;
+    char shm_path[128];
+    uint32_t flush_seq;
 } SLWindowEntry;
+
+static const char *sl_ipc_socket_path(void) {
+    const char *env_p = getenv("AQUA_WINDOWSERVER_SOCK");
+    if (env_p && env_p[0] != '\0') {
+        return env_p;
+    }
+    return "/Volumes/SystemRoot/tmp/aqua-windowserver.sock";
+}
+
+static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
+                        uint32_t w, uint32_t h, int32_t arg0, uint32_t seq,
+                        const char *text) {
+    AquaIpcMsg msg;
+    memset(&msg, 0, sizeof(msg));
+    msg.magic = AQUA_IPC_MAGIC;
+    msg.op = op;
+    msg.wid = wid;
+    msg.pid = (uint32_t)getpid();
+    msg.x = x;
+    msg.y = y;
+    msg.w = w;
+    msg.h = h;
+    msg.arg0 = arg0;
+    msg.seq = seq;
+    if (text && text[0] != '\0') {
+        snprintf(msg.text, sizeof(msg.text), "%s", text);
+    }
+
+    pthread_mutex_lock(&g_ipc_lock);
+    if (g_ipc_fd < 0) {
+        const char *sock_path = sl_ipc_socket_path();
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (fd >= 0) {
+#ifdef SO_NOSIGPIPE
+            int one = 1;
+            setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof(one));
+#endif
+            struct sockaddr_un addr;
+            memset(&addr, 0, sizeof(addr));
+            addr.sun_family = AF_UNIX;
+            if (strlen(sock_path) < sizeof(addr.sun_path)) {
+                snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path);
+                if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
+                    g_ipc_fd = fd;
+                    g_ipc_warned = 0;
+                    fprintf(stderr,
+                            "[skylight] connected to aqua-windowserver socket %s fd=%d\n",
+                            sock_path, fd);
+                } else {
+                    if (!g_ipc_warned) {
+                        g_ipc_warned = 1;
+                        fprintf(stderr,
+                                "[skylight] aqua-windowserver connect(%s) deferred: errno=%d (%s)\n",
+                                sock_path, errno, strerror(errno));
+                    }
+                    close(fd);
+                }
+            } else {
+                close(fd);
+            }
+        }
+    }
+    if (g_ipc_fd >= 0) {
+        const uint8_t *p = (const uint8_t *)&msg;
+        size_t rem = sizeof(msg);
+        while (rem > 0U) {
+            ssize_t n = send(g_ipc_fd, p, rem, 0);
+            if (n <= 0) {
+                if (n < 0 && errno == EINTR) {
+                    continue;
+                }
+                close(g_ipc_fd);
+                g_ipc_fd = -1;
+                break;
+            }
+            p += (size_t)n;
+            rem -= (size_t)n;
+        }
+    }
+    pthread_mutex_unlock(&g_ipc_lock);
+}
 
 #define SL_MAX_WINDOWS 64
 static SLWindowEntry g_windows[SL_MAX_WINDOWS];
@@ -515,19 +637,28 @@ static void sl_release_window_backing_locked(SLWindowEntry *win) {
     if (!win) {
         return;
     }
+    int can_free = 1;
     if (win->cg_ctx) {
         CFIndex rc = CFGetRetainCount((CFTypeRef)win->cg_ctx);
         CFRelease((CFTypeRef)win->cg_ctx);
-        if (rc <= 1 && win->pixels) {
+        can_free = (rc <= 1);
+    }
+    if (can_free && win->pixels) {
+        if (win->shm_fd >= 0 && win->shm_size > 0U) {
+            munmap(win->pixels, win->shm_size);
+        } else {
             free(win->pixels);
         }
-    } else if (win->pixels) {
-        free(win->pixels);
+    }
+    if (can_free && win->shm_fd >= 0) {
+        close(win->shm_fd);
+        win->shm_fd = -1;
     }
     win->pixels = NULL;
     win->stride = 0;
     win->buf_w = 0;
     win->buf_h = 0;
+    win->shm_size = 0;
     win->cg_ctx = NULL;
 }
 
@@ -575,6 +706,7 @@ static int32_t sl_create_window_impl(const char *caller, uint32_t cid,
     slot->backing_type = (backing_type != 0) ? (int32_t)backing_type : 2;
     slot->level = 0;
     slot->opaque = 1U;
+    slot->shm_fd = -1;
     slot->bounds.origin.x = (double)wx;
     slot->bounds.origin.y = (double)wy;
     slot->bounds.size.width = (double)ww;
@@ -582,6 +714,7 @@ static int32_t sl_create_window_impl(const char *caller, uint32_t cid,
     slot->title[0] = '\0';
     pthread_mutex_unlock(&g_sl_lock);
 
+    sl_ipc_send(AQUA_OP_CREATE, wid, wx, wy, (uint32_t)ww, (uint32_t)wh, 0, 0U, NULL);
     if (out_wid) {
         *out_wid = wid;
     }
@@ -631,6 +764,7 @@ int32_t SLSOrderWindow(uint32_t cid, uint32_t wid, int32_t place,
         win->mapped = (place != 0) ? 1 : 0;
     }
     pthread_mutex_unlock(&g_sl_lock);
+    sl_ipc_send(AQUA_OP_ORDER, wid, 0, 0, 0U, 0U, place, 0U, NULL);
     fprintf(stderr, "[skylight] SLSOrderWindow cid=0x%x wid=%u place=%d\n",
             cid, wid, place);
     return 0;
@@ -648,6 +782,7 @@ int32_t SLSSetWindowTitle(uint32_t cid, uint32_t wid, CFStringRef title) {
         snprintf(win->title, sizeof(win->title), "%s", utf8);
     }
     pthread_mutex_unlock(&g_sl_lock);
+    sl_ipc_send(AQUA_OP_TITLE, wid, 0, 0, 0U, 0U, 0, 0U, utf8);
     fprintf(stderr, "[skylight] SLSSetWindowTitle cid=0x%x wid=%u title=\"%s\"\n",
             cid, wid, utf8);
     return 0;
@@ -663,6 +798,7 @@ int32_t SLSMoveWindow(uint32_t cid, uint32_t wid, const SLPoint *point) {
         win->bounds.origin.y = point->y;
     }
     pthread_mutex_unlock(&g_sl_lock);
+    sl_ipc_send(AQUA_OP_MOVE, wid, nx, ny, 0U, 0U, 0, 0U, NULL);
     fprintf(stderr, "[skylight] SLSMoveWindow cid=0x%x wid=%u (%d,%d)\n", cid, wid, nx, ny);
     return 0;
 }
@@ -727,6 +863,7 @@ int32_t SLSReleaseWindow(uint32_t cid, uint32_t wid) {
     }
     pthread_mutex_unlock(&g_sl_lock);
     sl_objc_release(ca_ctx);
+    sl_ipc_send(AQUA_OP_RELEASE, wid, 0, 0, 0U, 0U, 0, 0U, NULL);
     fprintf(stderr, "[skylight] SLSReleaseWindow cid=0x%x wid=%u\n", cid, wid);
     return 0;
 }
@@ -755,6 +892,13 @@ static int32_t sl_set_window_shape_impl(const char *caller, uint32_t cid,
     }
     pthread_mutex_unlock(&g_sl_lock);
 
+    if (has_bounds && final_rect.size.width >= 1.0 && final_rect.size.height >= 1.0) {
+        sl_ipc_send(AQUA_OP_SHAPE, wid,
+                    (int32_t)final_rect.origin.x,
+                    (int32_t)final_rect.origin.y,
+                    (uint32_t)final_rect.size.width,
+                    (uint32_t)final_rect.size.height, 0, 0U, NULL);
+    }
     fprintf(stderr,
             "[skylight] %s cid=0x%x wid=%u has_bounds=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
             caller, cid, wid, has_bounds,
@@ -910,7 +1054,35 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     }
 
     size_t stride = (size_t)w * 4U;
-    uint8_t *pixels = (uint8_t *)calloc((size_t)h, stride);
+    size_t shm_size = (size_t)h * stride;
+    int shm_fd = -1;
+    char shm_path[128];
+    shm_path[0] = '\0';
+    uint8_t *pixels = NULL;
+    if (win) {
+        snprintf(shm_path, sizeof(shm_path),
+                 "/Volumes/SystemRoot/tmp/aqua-win-%u-%u.shm",
+                 (uint32_t)getpid(), wid);
+        shm_fd = open(shm_path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        if (shm_fd >= 0) {
+            fchmod(shm_fd, 0666);
+            if (ftruncate(shm_fd, (off_t)shm_size) == 0) {
+                void *mapped = mmap(NULL, shm_size, PROT_READ | PROT_WRITE,
+                                    MAP_SHARED, shm_fd, 0);
+                if (mapped != MAP_FAILED) {
+                    pixels = (uint8_t *)mapped;
+                    memset(pixels, 0, shm_size);
+                }
+            }
+            if (!pixels) {
+                close(shm_fd);
+                shm_fd = -1;
+            }
+        }
+    }
+    if (!pixels) {
+        pixels = (uint8_t *)calloc((size_t)h, stride);
+    }
     if (!pixels) {
         pthread_mutex_unlock(&g_sl_lock);
         fprintf(stderr, "[skylight] SLWindowContextCreate OOM %dx%d\n", w, h);
@@ -924,7 +1096,12 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
         CFRelease((CFTypeRef)cs);
     }
     if (!ctx) {
-        free(pixels);
+        if (shm_fd >= 0) {
+            munmap(pixels, shm_size);
+            close(shm_fd);
+        } else {
+            free(pixels);
+        }
         pthread_mutex_unlock(&g_sl_lock);
         fprintf(stderr, "[skylight] SLWindowContextCreate CGBitmapContextCreate failed %dx%d\n", w, h);
         return NULL;
@@ -936,13 +1113,20 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
         win->stride = stride;
         win->buf_w = w;
         win->buf_h = h;
+        win->shm_fd = shm_fd;
+        win->shm_size = (shm_fd >= 0) ? shm_size : 0U;
+        if (shm_fd >= 0) {
+            snprintf(win->shm_path, sizeof(win->shm_path), "%s", shm_path);
+        } else {
+            win->shm_path[0] = '\0';
+        }
         win->cg_ctx = ctx;
         CFRetain((CFTypeRef)ctx);
     }
     pthread_mutex_unlock(&g_sl_lock);
 
-    fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p\n",
-            cid, wid, w, h, ctx);
+    fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p shm_fd=%d\n",
+            cid, wid, w, h, ctx, shm_fd);
     return ctx;
 }
 
@@ -1052,6 +1236,10 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
 
     int bw = 0;
     int bh = 0;
+    int32_t win_x = 0;
+    int32_t win_y = 0;
+    size_t win_stride = 0U;
+    uint32_t seq = 0U;
     size_t total = 0U;
     size_t nonzero = 0U;
     uint32_t sample = 0U;
@@ -1063,6 +1251,9 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
     if (win && win->pixels && win->buf_w > 0 && win->buf_h > 0) {
         bw = win->buf_w;
         bh = win->buf_h;
+        win_x = (int32_t)win->bounds.origin.x;
+        win_y = (int32_t)win->bounds.origin.y;
+        win_stride = win->stride;
         total = (size_t)bw * (size_t)bh;
         const uint32_t *px = (const uint32_t *)win->pixels;
         for (size_t i = 0; i < total; ++i) {
@@ -1075,11 +1266,20 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
             }
         }
         if (nonzero > 0U) {
+            seq = ++win->flush_seq;
+            if (win->shm_fd >= 0 && win->shm_size > 0U) {
+                msync(win->pixels, win->shm_size, MS_SYNC);
+            }
             dumped = sl_dump_bgra_locked(wid, bw, bh, win->pixels, bgra_path,
                                          sizeof(bgra_path));
         }
     }
     pthread_mutex_unlock(&g_sl_lock);
+
+    if (nonzero > 0U) {
+        sl_ipc_send(AQUA_OP_FLUSH, wid, win_x, win_y, (uint32_t)bw,
+                    (uint32_t)bh, (int32_t)win_stride, seq, NULL);
+    }
 
     fprintf(stderr,
             "[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",

@@ -1,0 +1,366 @@
+use std::collections::BTreeMap;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use memmap2::Mmap;
+use smithay::backend::renderer::gles::GlesTexture;
+
+pub const AQUA_MAGIC: u32 = 0x4151_5541;
+pub const OP_CREATE: u32 = 1;
+pub const OP_SHAPE: u32 = 2;
+pub const OP_MOVE: u32 = 3;
+pub const OP_ORDER: u32 = 4;
+pub const OP_TITLE: u32 = 5;
+pub const OP_FLUSH: u32 = 6;
+pub const OP_RELEASE: u32 = 7;
+pub const OP_POINTER_MOTION: u32 = 100;
+pub const OP_POINTER_BUTTON: u32 = 101;
+pub const OP_KEYBOARD_KEY: u32 = 102;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct AquaIpcMsg {
+    pub magic: u32,
+    pub op: u32,
+    pub wid: u32,
+    pub pid: u32,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub arg0: i32,
+    pub seq: u32,
+    pub text: [u8; 24],
+}
+
+const _: () = assert!(std::mem::size_of::<AquaIpcMsg>() == 64);
+
+impl AquaIpcMsg {
+    pub fn from_bytes(buf: &[u8; 64]) -> Self {
+        let mut text = [0u8; 24];
+        text.copy_from_slice(&buf[40..64]);
+        Self {
+            magic: u32::from_le_bytes([buf[0], buf[1], buf[2], buf[3]]),
+            op: u32::from_le_bytes([buf[4], buf[5], buf[6], buf[7]]),
+            wid: u32::from_le_bytes([buf[8], buf[9], buf[10], buf[11]]),
+            pid: u32::from_le_bytes([buf[12], buf[13], buf[14], buf[15]]),
+            x: i32::from_le_bytes([buf[16], buf[17], buf[18], buf[19]]),
+            y: i32::from_le_bytes([buf[20], buf[21], buf[22], buf[23]]),
+            w: u32::from_le_bytes([buf[24], buf[25], buf[26], buf[27]]),
+            h: u32::from_le_bytes([buf[28], buf[29], buf[30], buf[31]]),
+            arg0: i32::from_le_bytes([buf[32], buf[33], buf[34], buf[35]]),
+            seq: u32::from_le_bytes([buf[36], buf[37], buf[38], buf[39]]),
+            text,
+        }
+    }
+
+    pub fn to_bytes(&self) -> [u8; 64] {
+        let mut out = [0u8; 64];
+        out[0..4].copy_from_slice(&self.magic.to_le_bytes());
+        out[4..8].copy_from_slice(&self.op.to_le_bytes());
+        out[8..12].copy_from_slice(&self.wid.to_le_bytes());
+        out[12..16].copy_from_slice(&self.pid.to_le_bytes());
+        out[16..20].copy_from_slice(&self.x.to_le_bytes());
+        out[20..24].copy_from_slice(&self.y.to_le_bytes());
+        out[24..28].copy_from_slice(&self.w.to_le_bytes());
+        out[28..32].copy_from_slice(&self.h.to_le_bytes());
+        out[32..36].copy_from_slice(&self.arg0.to_le_bytes());
+        out[36..40].copy_from_slice(&self.seq.to_le_bytes());
+        out[40..64].copy_from_slice(&self.text);
+        out
+    }
+
+    pub fn text_str(&self) -> String {
+        let end = self.text.iter().position(|&b| b == 0).unwrap_or(self.text.len());
+        String::from_utf8_lossy(&self.text[..end]).into_owned()
+    }
+}
+
+pub struct AquaWindow {
+    pub pid: u32,
+    pub wid: u32,
+    pub x: i32,
+    pub y: i32,
+    pub w: u32,
+    pub h: u32,
+    pub stride: u32,
+    pub mapped: bool,
+    pub explicitly_hidden: bool,
+    pub title: String,
+    pub dirty: bool,
+    pub shm_path: PathBuf,
+    pub mmap: Option<Mmap>,
+    pub texture: Option<GlesTexture>,
+}
+
+impl AquaWindow {
+    fn new(pid: u32, wid: u32) -> Self {
+        Self {
+            pid,
+            wid,
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            stride: 0,
+            mapped: false,
+            explicitly_hidden: false,
+            title: String::new(),
+            dirty: false,
+            shm_path: PathBuf::from(format!("/tmp/aqua-win-{}-{}.shm", pid, wid)),
+            mmap: None,
+            texture: None,
+        }
+    }
+}
+
+struct IpcClient {
+    stream: UnixStream,
+    buf: Vec<u8>,
+}
+
+pub struct IpcServer {
+    listener: UnixListener,
+    socket_path: PathBuf,
+    clients: Vec<IpcClient>,
+    pub windows: BTreeMap<(u32, u32), AquaWindow>,
+}
+
+impl IpcServer {
+    pub fn bind(socket_path: &Path) -> io::Result<Self> {
+        if socket_path.exists() {
+            let _ = fs::remove_file(socket_path);
+        }
+        if let Some(parent) = socket_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let listener = UnixListener::bind(socket_path)?;
+        listener.set_nonblocking(true)?;
+        fs::set_permissions(socket_path, fs::Permissions::from_mode(0o666))?;
+        tracing::info!("listening on unix socket {}", socket_path.display());
+        Ok(Self {
+            listener,
+            socket_path: socket_path.to_path_buf(),
+            clients: Vec::new(),
+            windows: BTreeMap::new(),
+        })
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let mut changed = false;
+        loop {
+            match self.listener.accept() {
+                Ok((stream, _)) => {
+                    if stream.set_nonblocking(true).is_ok() {
+                        tracing::info!("client connected (total={})", self.clients.len() + 1);
+                        self.clients.push(IpcClient {
+                            stream,
+                            buf: Vec::with_capacity(256),
+                        });
+                    }
+                }
+                Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => {
+                    tracing::warn!("accept error: {e}");
+                    break;
+                }
+            }
+        }
+
+        let mut msgs = Vec::new();
+        let mut tmp = [0u8; 4096];
+        let mut i = 0;
+        while i < self.clients.len() {
+            let mut disconnected = false;
+            loop {
+                match self.clients[i].stream.read(&mut tmp) {
+                    Ok(0) => {
+                        disconnected = true;
+                        break;
+                    }
+                    Ok(n) => {
+                        self.clients[i].buf.extend_from_slice(&tmp[..n]);
+                        while self.clients[i].buf.len() >= 64 {
+                            let mut frame = [0u8; 64];
+                            frame.copy_from_slice(&self.clients[i].buf[..64]);
+                            self.clients[i].buf.drain(..64);
+                            msgs.push(AquaIpcMsg::from_bytes(&frame));
+                        }
+                    }
+                    Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                    Err(e) => {
+                        tracing::debug!("client read closed: {e}");
+                        disconnected = true;
+                        break;
+                    }
+                }
+            }
+            if disconnected {
+                self.clients.remove(i);
+                tracing::info!("client disconnected (remaining={})", self.clients.len());
+            } else {
+                i += 1;
+            }
+        }
+
+        for msg in msgs {
+            if msg.magic != AQUA_MAGIC {
+                tracing::warn!("ignoring IPC packet with invalid magic 0x{:08x}", msg.magic);
+                continue;
+            }
+            if self.handle_msg(msg) {
+                changed = true;
+            }
+        }
+        changed
+    }
+
+    fn handle_msg(&mut self, msg: AquaIpcMsg) -> bool {
+        let key = (msg.pid, msg.wid);
+        match msg.op {
+            OP_CREATE => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.x = msg.x;
+                win.y = msg.y;
+                win.w = msg.w;
+                win.h = msg.h;
+                tracing::info!(
+                    "OP_CREATE pid={} wid={} pos=({},{}) size={}x{}",
+                    msg.pid,
+                    msg.wid,
+                    msg.x,
+                    msg.y,
+                    msg.w,
+                    msg.h
+                );
+                true
+            }
+            OP_SHAPE => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.x = msg.x;
+                win.y = msg.y;
+                if win.w != msg.w || win.h != msg.h {
+                    win.mmap = None;
+                }
+                win.w = msg.w;
+                win.h = msg.h;
+                tracing::info!(
+                    "OP_SHAPE pid={} wid={} rect=({},{},{}x{})",
+                    msg.pid,
+                    msg.wid,
+                    msg.x,
+                    msg.y,
+                    msg.w,
+                    msg.h
+                );
+                true
+            }
+            OP_MOVE => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.x = msg.x;
+                win.y = msg.y;
+                tracing::info!("OP_MOVE pid={} wid={} ({},{})", msg.pid, msg.wid, msg.x, msg.y);
+                true
+            }
+            OP_ORDER => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.explicitly_hidden = msg.arg0 == 0;
+                win.mapped = msg.arg0 != 0;
+                tracing::info!(
+                    "OP_ORDER pid={} wid={} place={}",
+                    msg.pid,
+                    msg.wid,
+                    msg.arg0
+                );
+                true
+            }
+            OP_TITLE => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.title = msg.text_str();
+                tracing::info!(
+                    "OP_TITLE pid={} wid={} title=\"{}\"",
+                    msg.pid,
+                    msg.wid,
+                    win.title
+                );
+                false
+            }
+            OP_FLUSH => {
+                let win = self
+                    .windows
+                    .entry(key)
+                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
+                win.x = msg.x;
+                win.y = msg.y;
+                if win.w != msg.w || win.h != msg.h || win.mmap.is_none() {
+                    win.mmap = None;
+                    if let Ok(file) = File::open(&win.shm_path) {
+                        if let Ok(map) = unsafe { Mmap::map(&file) } {
+                            win.mmap = Some(map);
+                        }
+                    }
+                }
+                win.w = msg.w;
+                win.h = msg.h;
+                win.stride = if msg.arg0 > 0 { msg.arg0 as u32 } else { msg.w * 4 };
+                win.dirty = true;
+                if win.w > 0 && win.h > 0 && !win.explicitly_hidden {
+                    win.mapped = true;
+                }
+                tracing::info!(
+                    "OP_FLUSH pid={} wid={} pos=({},{}) size={}x{} stride={} seq={}",
+                    msg.pid,
+                    msg.wid,
+                    win.x,
+                    win.y,
+                    win.w,
+                    win.h,
+                    win.stride,
+                    msg.seq
+                );
+                true
+            }
+            OP_RELEASE => {
+                self.windows.remove(&key);
+                tracing::info!("OP_RELEASE pid={} wid={}", msg.pid, msg.wid);
+                true
+            }
+            other => {
+                tracing::debug!("unhandled op={} pid={} wid={}", other, msg.pid, msg.wid);
+                false
+            }
+        }
+    }
+
+    pub fn send_input_to_clients(&mut self, msg: AquaIpcMsg) {
+        let bytes = msg.to_bytes();
+        self.clients.retain_mut(|c| match c.stream.write_all(&bytes) {
+            Ok(()) => true,
+            Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => true,
+            Err(_) => false,
+        });
+    }
+}
+
+impl Drop for IpcServer {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.socket_path);
+    }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "aqua-windowserver"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+memmap2 = "0.9"
+smithay = { version = "0.6", default-features = false, features = ["backend_winit", "renderer_glow", "wayland_frontend"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }

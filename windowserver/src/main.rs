@@ -5,7 +5,9 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ipc::{AquaIpcMsg, IpcServer, AQUA_MAGIC, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION};
+use ipc::{
+    AquaIpcMsg, IpcServer, AQUA_MAGIC, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{
     AbsolutePositionEvent, ButtonState, InputEvent, KeyboardKeyEvent, PointerButtonEvent,
@@ -72,6 +74,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut needs_redraw = true;
     let mut last_redraw = Instant::now();
+    let mut pointer = (0, 0);
+    let mut keyboard_focus = None;
+    let mut pointer_grab = None;
 
     loop {
         let mut should_exit = false;
@@ -83,64 +88,75 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             WinitEvent::CloseRequested => {
                 should_exit = true;
             }
-            WinitEvent::Input(input_evt) => match input_evt {
-                InputEvent::PointerMotionAbsolute { event, .. } => {
-                    let x = event.x_transformed(win_size.w) as i32;
-                    let y = event.y_transformed(win_size.h) as i32;
-                    ipc.send_input_to_clients(AquaIpcMsg {
-                        magic: AQUA_MAGIC,
-                        op: OP_POINTER_MOTION,
-                        wid: 0,
-                        pid: 0,
-                        x,
-                        y,
-                        w: 0,
-                        h: 0,
-                        arg0: 0,
-                        seq: 0,
-                        text: [0; 24],
-                    });
+            WinitEvent::Focus(false) => {
+                pointer_grab = None;
+            }
+            WinitEvent::Input(input_evt) => {
+                let (op, code, pressed, target) = match input_evt {
+                    InputEvent::PointerMotionAbsolute { event, .. } => {
+                        pointer = (
+                            event.x_transformed(win_size.w) as i32,
+                            event.y_transformed(win_size.h) as i32,
+                        );
+                        tracing::debug!("pointer at {},{}", pointer.0, pointer.1);
+                        let target = pointer_grab.or_else(|| ipc.window_at(pointer.0, pointer.1));
+                        (OP_POINTER_MOTION, 0, 0, target)
+                    }
+                    InputEvent::PointerButton { event, .. } => {
+                        let pressed = event.state() == ButtonState::Pressed;
+                        let target = pointer_grab.or_else(|| ipc.window_at(pointer.0, pointer.1));
+                        if event.button_code() == 0x110 {
+                            pointer_grab = if pressed { target } else { None };
+                            if pressed && target.is_some_and(|key| !ipc.windows[&key].is_menubar())
+                            {
+                                keyboard_focus = target;
+                            }
+                        }
+                        (
+                            OP_POINTER_BUTTON,
+                            event.button_code(),
+                            i32::from(pressed),
+                            target,
+                        )
+                    }
+                    InputEvent::Keyboard { event, .. } => {
+                        let pressed = event.state() == smithay::backend::input::KeyState::Pressed;
+                        let target = keyboard_focus
+                            .filter(|key| ipc.windows.get(key).is_some_and(|win| win.mapped))
+                            .or_else(|| {
+                                ipc.visible_windows()
+                                    .rev()
+                                    .find(|win| !win.is_menubar())
+                                    .map(|win| (win.pid, win.wid))
+                            });
+                        (
+                            OP_KEYBOARD_KEY,
+                            event.key_code().raw(),
+                            i32::from(pressed),
+                            target,
+                        )
+                    }
+                    _ => return,
+                };
+                if let Some(target) = target {
+                    ipc.send_input(
+                        target,
+                        AquaIpcMsg {
+                            magic: AQUA_MAGIC,
+                            op,
+                            wid: 0,
+                            pid: 0,
+                            x: pointer.0,
+                            y: pointer.1,
+                            w: code,
+                            h: 0,
+                            arg0: pressed,
+                            seq: 0,
+                            text: [0; 24],
+                        },
+                    );
                 }
-                InputEvent::PointerButton { event, .. } => {
-                    let pressed = match event.state() {
-                        ButtonState::Pressed => 1,
-                        ButtonState::Released => 0,
-                    };
-                    ipc.send_input_to_clients(AquaIpcMsg {
-                        magic: AQUA_MAGIC,
-                        op: OP_POINTER_BUTTON,
-                        wid: 0,
-                        pid: 0,
-                        x: 0,
-                        y: 0,
-                        w: event.button_code(),
-                        h: 0,
-                        arg0: pressed,
-                        seq: 0,
-                        text: [0; 24],
-                    });
-                }
-                InputEvent::Keyboard { event, .. } => {
-                    let pressed = match event.state() {
-                        smithay::backend::input::KeyState::Pressed => 1,
-                        smithay::backend::input::KeyState::Released => 0,
-                    };
-                    ipc.send_input_to_clients(AquaIpcMsg {
-                        magic: AQUA_MAGIC,
-                        op: OP_KEYBOARD_KEY,
-                        wid: 0,
-                        pid: 0,
-                        x: 0,
-                        y: 0,
-                        w: event.key_code().raw(),
-                        h: 0,
-                        arg0: pressed,
-                        seq: 0,
-                        text: [0; 24],
-                    });
-                }
-                _ => {}
-            },
+            }
             _ => {}
         });
 
@@ -190,11 +206,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let full_rect = Rectangle::<i32, Physical>::from_size(size);
                 frame.clear(Color32F::new(0.12, 0.14, 0.18, 1.0), &[full_rect])?;
 
-                for win in ipc.windows.values() {
-                    if !win.mapped {
-                        continue;
-                    }
+                for win in ipc.visible_windows() {
                     if let Some(tex) = win.texture.as_ref() {
+                        if win.is_menubar() {
+                            let strip = Rectangle::<i32, Physical>::from_size(
+                                (size.w, 24.min(size.h)).into(),
+                            );
+                            frame.draw_solid(
+                                strip,
+                                &[strip],
+                                Color32F::new(0.88, 0.90, 0.94, 1.0),
+                            )?;
+                        }
                         let src = Rectangle::from_size(Size::from((win.w as f64, win.h as f64)));
                         let dst = Rectangle::<i32, Physical>::new(
                             (win.x, win.y).into(),

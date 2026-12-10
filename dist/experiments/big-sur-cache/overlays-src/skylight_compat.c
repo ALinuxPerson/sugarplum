@@ -14,7 +14,8 @@
 #include <sys/un.h>
 #include <unistd.h>
 
-#define AQUA_IPC_MAGIC 0x41515541U
+#include "wayland_appkit.h"
+
 #define AQUA_OP_CREATE  1U
 #define AQUA_OP_SHAPE   2U
 #define AQUA_OP_MOVE    3U
@@ -22,25 +23,6 @@
 #define AQUA_OP_TITLE   5U
 #define AQUA_OP_FLUSH   6U
 #define AQUA_OP_RELEASE 7U
-#define AQUA_OP_POINTER_MOTION 100U
-#define AQUA_OP_POINTER_BUTTON 101U
-#define AQUA_OP_KEYBOARD_KEY   102U
-
-typedef struct {
-    uint32_t magic;
-    uint32_t op;
-    uint32_t wid;
-    uint32_t pid;
-    int32_t x;
-    int32_t y;
-    uint32_t w;
-    uint32_t h;
-    int32_t arg0;
-    uint32_t seq;
-    char text[24];
-} AquaIpcMsg;
-
-_Static_assert(sizeof(AquaIpcMsg) == 64, "AquaIpcMsg must be 64 bytes");
 
 static long skylight_compat_stub(const char *name) {
     if (getenv("STUB_VERBOSE")) {
@@ -125,6 +107,10 @@ static int g_ipc_fd = -1;
 static int g_ipc_warned = 0;
 static SLVirtualDisplayState g_display = {.width = 1280, .height = 800, .initialized = 0};
 static CFMachPortRef g_ws_mach_port = NULL;
+static SLPoint g_pointer;
+static int g_open_application_scheduled;
+
+static void *sl_ipc_read(void *arg);
 
 typedef struct {
     uint32_t wid;
@@ -193,6 +179,21 @@ static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
                 if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) {
                     g_ipc_fd = fd;
                     g_ipc_warned = 0;
+                    int reader_fd = dup(fd);
+                    pthread_t reader;
+                    if (reader_fd >= 0) {
+                        if (pthread_create(&reader, NULL, sl_ipc_read,
+                                           (void *)(intptr_t)reader_fd) == 0) {
+                            pthread_detach(reader);
+                        } else {
+                            close(reader_fd);
+                        }
+                    }
+                    const char *send_open = getenv("AQUA_SEND_OPEN_APPLICATION");
+                    if (!g_open_application_scheduled && send_open && strcmp(send_open, "1") == 0) {
+                        g_open_application_scheduled = 1;
+                        aqua_appkit_open_application();
+                    }
                     fprintf(stderr,
                             "[skylight] connected to aqua-windowserver socket %s fd=%d\n",
                             sock_path, fd);
@@ -219,6 +220,7 @@ static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
                 if (n < 0 && errno == EINTR) {
                     continue;
                 }
+                shutdown(g_ipc_fd, SHUT_RDWR);
                 close(g_ipc_fd);
                 g_ipc_fd = -1;
                 break;
@@ -633,6 +635,50 @@ static SLWindowEntry *sl_find_window_locked(uint32_t wid) {
     return NULL;
 }
 
+SLPoint SLSCurrentInputPointerPosition(void) {
+    pthread_mutex_lock(&g_sl_lock);
+    SLPoint point = g_pointer;
+    pthread_mutex_unlock(&g_sl_lock);
+    return point;
+}
+
+static void *sl_ipc_read(void *arg) {
+    int fd = (int)(intptr_t)arg;
+    AquaIpcMsg input;
+    size_t used = 0;
+    for (;;) {
+        ssize_t size = recv(fd, (uint8_t *)&input + used, sizeof(input) - used, 0);
+        if (size < 0 && errno == EINTR) {
+            continue;
+        }
+        if (size <= 0) {
+            break;
+        }
+        used += (size_t)size;
+        if (used < sizeof(input)) {
+            continue;
+        }
+        used = 0;
+        if (input.magic != AQUA_IPC_MAGIC || input.pid != (uint32_t)getpid() ||
+            input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_KEYBOARD_KEY) {
+            continue;
+        }
+        pthread_mutex_lock(&g_sl_lock);
+        g_pointer = (SLPoint){input.x, input.y};
+        SLWindowEntry *window = sl_find_window_locked(input.wid);
+        int found = window != NULL;
+        SLRect bounds = found ? window->bounds : (SLRect){0};
+        pthread_mutex_unlock(&g_sl_lock);
+        if (found) {
+            double x = input.x - bounds.origin.x;
+            double y = bounds.size.height - (input.y - bounds.origin.y);
+            aqua_appkit_post_input(input, x, y);
+        }
+    }
+    close(fd);
+    return NULL;
+}
+
 static void sl_release_window_backing_locked(SLWindowEntry *win) {
     if (!win) {
         return;
@@ -756,7 +802,6 @@ int32_t SLSNewWindow(uint32_t cid, int32_t backingType, float x, float y,
 
 int32_t SLSOrderWindow(uint32_t cid, uint32_t wid, int32_t place,
                        uint32_t relativeToWindowID) {
-    (void)relativeToWindowID;
     skylight_ensure_display();
     pthread_mutex_lock(&g_sl_lock);
     SLWindowEntry *win = sl_find_window_locked(wid);
@@ -764,10 +809,15 @@ int32_t SLSOrderWindow(uint32_t cid, uint32_t wid, int32_t place,
         win->mapped = (place != 0) ? 1 : 0;
     }
     pthread_mutex_unlock(&g_sl_lock);
-    sl_ipc_send(AQUA_OP_ORDER, wid, 0, 0, 0U, 0U, place, 0U, NULL);
+    sl_ipc_send(AQUA_OP_ORDER, wid, 0, 0, relativeToWindowID, 0U, place, 0U, NULL);
     fprintf(stderr, "[skylight] SLSOrderWindow cid=0x%x wid=%u place=%d\n",
             cid, wid, place);
     return 0;
+}
+
+int32_t SLSOrderFrontConditionally(uint32_t cid, uint32_t wid, uint64_t options) {
+    (void)options;
+    return SLSOrderWindow(cid, wid, 1, 0);
 }
 
 int32_t SLSSetWindowTitle(uint32_t cid, uint32_t wid, CFStringRef title) {
@@ -1326,6 +1376,11 @@ int32_t SLSReenableUpdateTokenWithSeed(uint32_t cid, uint32_t token,
     }
     fprintf(stderr, "[skylight] SLSReenableUpdateTokenWithSeed cid=0x%x token=%u\n",
             cid, token);
+    aqua_repaint_layer_windows();
+    return 0;
+}
+
+void aqua_repaint_layer_windows(void) {
     uint32_t wids[SL_MAX_WINDOWS];
     int count = 0;
     pthread_mutex_lock(&g_sl_lock);
@@ -1335,10 +1390,10 @@ int32_t SLSReenableUpdateTokenWithSeed(uint32_t cid, uint32_t token,
         }
     }
     pthread_mutex_unlock(&g_sl_lock);
+    uint32_t cid = SLSMainConnectionID();
     for (int i = 0; i < count; ++i) {
-        sl_flush_window_impl("SLSReenableUpdateTokenWithSeed", cid, wids[i], NULL);
+        sl_flush_window_impl("CALayer flush", cid, wids[i], NULL);
     }
-    return 0;
 }
 
 int32_t SLSGetWindowResolution(uint32_t cid, uint32_t wid, double *outRes) {

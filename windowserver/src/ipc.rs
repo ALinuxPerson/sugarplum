@@ -1,11 +1,11 @@
-use std::collections::BTreeMap;
+use memmap2::Mmap;
+use smithay::backend::renderer::gles::GlesTexture;
+use std::collections::{BTreeMap, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use memmap2::Mmap;
-use smithay::backend::renderer::gles::GlesTexture;
 
 pub const AQUA_MAGIC: u32 = 0x4151_5541;
 pub const OP_CREATE: u32 = 1;
@@ -73,7 +73,11 @@ impl AquaIpcMsg {
     }
 
     pub fn text_str(&self) -> String {
-        let end = self.text.iter().position(|&b| b == 0).unwrap_or(self.text.len());
+        let end = self
+            .text
+            .iter()
+            .position(|&b| b == 0)
+            .unwrap_or(self.text.len());
         String::from_utf8_lossy(&self.text[..end]).into_owned()
     }
 }
@@ -116,16 +120,49 @@ impl AquaWindow {
     }
 }
 
+impl AquaWindow {
+    pub fn is_menubar(&self) -> bool {
+        self.title == "Menubar"
+    }
+}
+
+pub type WindowKey = (u32, u32);
+
 struct IpcClient {
     stream: UnixStream,
+    pid: Option<u32>,
     buf: Vec<u8>,
+    outgoing: VecDeque<[u8; 64]>,
+    written: usize,
+}
+
+impl IpcClient {
+    fn flush_input(&mut self) -> io::Result<()> {
+        while let Some(frame) = self.outgoing.front() {
+            match self.stream.write(&frame[self.written..]) {
+                Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
+                Ok(n) => {
+                    self.written += n;
+                    if self.written == frame.len() {
+                        self.outgoing.pop_front();
+                        self.written = 0;
+                    }
+                }
+                Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+                Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
 }
 
 pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
     clients: Vec<IpcClient>,
-    pub windows: BTreeMap<(u32, u32), AquaWindow>,
+    pub windows: BTreeMap<WindowKey, AquaWindow>,
+    order: Vec<WindowKey>,
 }
 
 impl IpcServer {
@@ -145,6 +182,7 @@ impl IpcServer {
             socket_path: socket_path.to_path_buf(),
             clients: Vec::new(),
             windows: BTreeMap::new(),
+            order: Vec::new(),
         })
     }
 
@@ -157,7 +195,10 @@ impl IpcServer {
                         tracing::info!("client connected (total={})", self.clients.len() + 1);
                         self.clients.push(IpcClient {
                             stream,
+                            pid: None,
                             buf: Vec::with_capacity(256),
+                            outgoing: VecDeque::new(),
+                            written: 0,
                         });
                     }
                 }
@@ -171,10 +212,11 @@ impl IpcServer {
 
         let mut msgs = Vec::new();
         let mut tmp = [0u8; 4096];
+        let mut closed = Vec::new();
         let mut i = 0;
         while i < self.clients.len() {
-            let mut disconnected = false;
-            loop {
+            let mut disconnected = self.clients[i].flush_input().is_err();
+            while !disconnected {
                 match self.clients[i].stream.read(&mut tmp) {
                     Ok(0) => {
                         disconnected = true;
@@ -186,7 +228,14 @@ impl IpcServer {
                             let mut frame = [0u8; 64];
                             frame.copy_from_slice(&self.clients[i].buf[..64]);
                             self.clients[i].buf.drain(..64);
-                            msgs.push(AquaIpcMsg::from_bytes(&frame));
+                            let msg = AquaIpcMsg::from_bytes(&frame);
+                            if msg.magic != AQUA_MAGIC || msg.pid == 0 {
+                                continue;
+                            }
+                            let pid = self.clients[i].pid.get_or_insert(msg.pid);
+                            if *pid == msg.pid {
+                                msgs.push(msg);
+                            }
                         }
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -198,7 +247,9 @@ impl IpcServer {
                 }
             }
             if disconnected {
-                self.clients.remove(i);
+                if let Some(pid) = self.clients.remove(i).pid {
+                    closed.push(pid);
+                }
                 tracing::info!("client disconnected (remaining={})", self.clients.len());
             } else {
                 i += 1;
@@ -206,12 +257,16 @@ impl IpcServer {
         }
 
         for msg in msgs {
-            if msg.magic != AQUA_MAGIC {
-                tracing::warn!("ignoring IPC packet with invalid magic 0x{:08x}", msg.magic);
-                continue;
-            }
             if self.handle_msg(msg) {
                 changed = true;
+            }
+        }
+        for pid in closed {
+            if !self.clients.iter().any(|client| client.pid == Some(pid)) {
+                let count = self.windows.len();
+                self.windows.retain(|&(owner, _), _| owner != pid);
+                self.order.retain(|&(owner, _)| owner != pid);
+                changed |= self.windows.len() != count;
             }
         }
         changed
@@ -219,6 +274,9 @@ impl IpcServer {
 
     fn handle_msg(&mut self, msg: AquaIpcMsg) -> bool {
         let key = (msg.pid, msg.wid);
+        if !self.windows.contains_key(&key) && (OP_CREATE..=OP_FLUSH).contains(&msg.op) {
+            self.order.push(key);
+        }
         match msg.op {
             OP_CREATE => {
                 let win = self
@@ -270,7 +328,13 @@ impl IpcServer {
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
                 win.x = msg.x;
                 win.y = msg.y;
-                tracing::info!("OP_MOVE pid={} wid={} ({},{})", msg.pid, msg.wid, msg.x, msg.y);
+                tracing::info!(
+                    "OP_MOVE pid={} wid={} ({},{})",
+                    msg.pid,
+                    msg.wid,
+                    msg.x,
+                    msg.y
+                );
                 true
             }
             OP_ORDER => {
@@ -280,6 +344,15 @@ impl IpcServer {
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
                 win.explicitly_hidden = msg.arg0 == 0;
                 win.mapped = msg.arg0 != 0;
+                self.order.retain(|&item| item != key);
+                let relative = self.order.iter().position(|&item| item == (msg.pid, msg.w));
+                let index = match (msg.arg0, relative) {
+                    (place, Some(index)) if place > 0 => index + 1,
+                    (_, Some(index)) => index,
+                    (place, None) if place < 0 => 0,
+                    _ => self.order.len(),
+                };
+                self.order.insert(index, key);
                 tracing::info!(
                     "OP_ORDER pid={} wid={} place={}",
                     msg.pid,
@@ -300,7 +373,7 @@ impl IpcServer {
                     msg.wid,
                     win.title
                 );
-                false
+                true
             }
             OP_FLUSH => {
                 let win = self
@@ -319,7 +392,11 @@ impl IpcServer {
                 }
                 win.w = msg.w;
                 win.h = msg.h;
-                win.stride = if msg.arg0 > 0 { msg.arg0 as u32 } else { msg.w * 4 };
+                win.stride = if msg.arg0 > 0 {
+                    msg.arg0 as u32
+                } else {
+                    msg.w * 4
+                };
                 win.dirty = true;
                 if win.w > 0 && win.h > 0 && !win.explicitly_hidden {
                     win.mapped = true;
@@ -339,6 +416,7 @@ impl IpcServer {
             }
             OP_RELEASE => {
                 self.windows.remove(&key);
+                self.order.retain(|&item| item != key);
                 tracing::info!("OP_RELEASE pid={} wid={}", msg.pid, msg.wid);
                 true
             }
@@ -349,13 +427,47 @@ impl IpcServer {
         }
     }
 
-    pub fn send_input_to_clients(&mut self, msg: AquaIpcMsg) {
-        let bytes = msg.to_bytes();
-        self.clients.retain_mut(|c| match c.stream.write_all(&bytes) {
-            Ok(()) => true,
-            Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => true,
-            Err(_) => false,
-        });
+    pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &AquaWindow> {
+        let windows = self.order.iter().filter_map(|key| self.windows.get(key));
+        let visible = |win: &&AquaWindow| win.mapped && win.texture.is_some();
+        windows
+            .clone()
+            .filter(visible)
+            .filter(|win| !win.is_menubar())
+            .chain(windows.filter(visible).filter(|win| win.is_menubar()))
+    }
+
+    pub fn window_at(&self, x: i32, y: i32) -> Option<WindowKey> {
+        self.visible_windows()
+            .rev()
+            .find(|win| {
+                let dx = i64::from(x) - i64::from(win.x);
+                let dy = i64::from(y) - i64::from(win.y);
+                (0..i64::from(win.w)).contains(&dx) && (0..i64::from(win.h)).contains(&dy)
+            })
+            .map(|win| (win.pid, win.wid))
+    }
+
+    pub fn send_input(&mut self, target: WindowKey, mut msg: AquaIpcMsg) {
+        let (pid, wid) = target;
+        let Some(client) = self.clients.iter_mut().find(|c| c.pid == Some(pid)) else {
+            return;
+        };
+        msg.pid = pid;
+        msg.wid = wid;
+        if msg.op == OP_POINTER_MOTION && client.outgoing.len() > usize::from(client.written != 0) {
+            if let Some(frame) = client.outgoing.back_mut() {
+                if AquaIpcMsg::from_bytes(frame).op == OP_POINTER_MOTION {
+                    *frame = msg.to_bytes();
+                    return;
+                }
+            }
+        }
+        if client.outgoing.len() >= 256 {
+            let _ = client.stream.shutdown(std::net::Shutdown::Both);
+            return;
+        }
+        client.outgoing.push_back(msg.to_bytes());
     }
 }
 

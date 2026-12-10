@@ -60,11 +60,12 @@ chmod 0755 "$sky_stock"
     -Wl,-no_fixup_chains \
     -Wl,-reexport_library,"$sky_stock" \
     -framework CoreFoundation \
+    -lobjc \
     -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
     -compatibility_version 64.0.0 \
     -current_version 600.0.0 \
     -o "$sky_out" \
-    "$src_dir/skylight_compat.c"
+    "$src_dir/skylight_compat.c" "$src_dir/wayland_appkit.m"
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \

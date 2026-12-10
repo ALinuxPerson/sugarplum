@@ -53,7 +53,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
-- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`windowserver/src/ipc.rs`](windowserver/src/ipc.rs) and [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c).
+- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`windowserver/src/ipc.rs`](windowserver/src/ipc.rs) and [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which is shared by the SkyLight overlay and the AppKit bridge.
 - **Socket & SHM path mapping across Darling chroot**:
   - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
   - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.

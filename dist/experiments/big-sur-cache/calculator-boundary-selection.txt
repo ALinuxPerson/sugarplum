@@ -265,3 +265,4 @@
 /System/Library/PrivateFrameworks/CoreServicesInternal.framework/Versions/A/CoreServicesInternal
 /usr/lib/libobjc.A.dylib
 /System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices
+/usr/lib/system/libcache.dylib

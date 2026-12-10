@@ -25,7 +25,6 @@ DEFINE_SKYLIGHT_STUB(SLSDisplayGetCurrentVBLDeltaInNanoseconds)
 DEFINE_SKYLIGHT_STUB(SLSDisplayGetPreferHDR10)
 DEFINE_SKYLIGHT_STUB(SLSDisplayGetPriorVBLTimeInNanoseconds)
 DEFINE_SKYLIGHT_STUB(SLSHWCaptureWindowListInRectWithSeed)
-DEFINE_SKYLIGHT_STUB(SLSSetWindowLayerContext)
 DEFINE_SKYLIGHT_STUB(SLSSpaceClientDrivenMoveSpacersToPointFenced)
 DEFINE_SKYLIGHT_STUB(SLSTileSpaceMoveSpacersForSizeFenced)
 DEFINE_SKYLIGHT_STUB(SLSTransactionSystemStatusBarRegisterReplicantWindow)
@@ -98,6 +97,11 @@ typedef struct {
     double resolution;
     uint64_t tags[2];
     char title[256];
+    uint8_t *pixels;
+    size_t stride;
+    int buf_w;
+    int buf_h;
+    void *cg_ctx;
 } SLWindowEntry;
 
 #define SL_MAX_WINDOWS 64
@@ -178,6 +182,8 @@ CFMachPortRef SLWindowServerCFMachPort(void) {
         kern_return_t kr = mach_port_allocate(mach_task_self(),
                                               MACH_PORT_RIGHT_RECEIVE, &port);
         if (kr == KERN_SUCCESS && port != MACH_PORT_NULL) {
+            mach_port_insert_right(mach_task_self(), port, port,
+                                   MACH_MSG_TYPE_MAKE_SEND);
             Boolean should_free = false;
             g_ws_mach_port = CFMachPortCreateWithPort(
                 kCFAllocatorDefault, port, NULL, NULL, &should_free);
@@ -455,13 +461,9 @@ int32_t SLSCopyWindowColorSpace(uint32_t cid, uint32_t wid, void **outColorSpace
     return cs ? 0 : 1000;
 }
 
-static void sl_region_bounds(void *region, SLRect *out) {
-    out->origin.x = 0.0;
-    out->origin.y = 0.0;
-    out->size.width = 240.0;
-    out->size.height = 320.0;
-    if (!region) {
-        return;
+static int sl_try_region_bounds(void *region, SLRect *out) {
+    if (!region || !out) {
+        return 0;
     }
     typedef int32_t (*cgs_get_region_bounds_fn)(void *, SLRect *);
     static cgs_get_region_bounds_fn fn = NULL;
@@ -471,20 +473,23 @@ static void sl_region_bounds(void *region, SLRect *out) {
         looked_up = 1;
         fn = (cgs_get_region_bounds_fn)dlsym(RTLD_DEFAULT, "CGSGetRegionBounds");
     }
-    if (fn) {
-        SLRect rb;
-        memset(&rb, 0, sizeof(rb));
-        int32_t rc = fn(region, &rb);
-        if (log_count < 8) {
-            ++log_count;
-            fprintf(stderr,
-                    "[skylight] CGSGetRegionBounds fn=%p rc=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
-                    (void *)fn, rc, rb.origin.x, rb.origin.y, rb.size.width, rb.size.height);
-        }
-        if (rc == 0 && rb.size.width > 1.0 && rb.size.height > 1.0) {
-            *out = rb;
-        }
+    if (!fn) {
+        return 0;
     }
+    SLRect rb;
+    memset(&rb, 0, sizeof(rb));
+    int32_t rc = fn(region, &rb);
+    if (log_count < 16) {
+        ++log_count;
+        fprintf(stderr,
+                "[skylight] CGSGetRegionBounds fn=%p rc=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
+                (void *)fn, rc, rb.origin.x, rb.origin.y, rb.size.width, rb.size.height);
+    }
+    if (rc == 0 && rb.size.width >= 1.0 && rb.size.height >= 1.0) {
+        *out = rb;
+        return 1;
+    }
+    return 0;
 }
 
 static SLWindowEntry *sl_find_window_locked(uint32_t wid) {
@@ -496,20 +501,42 @@ static SLWindowEntry *sl_find_window_locked(uint32_t wid) {
     return NULL;
 }
 
+static void sl_release_window_backing_locked(SLWindowEntry *win) {
+    if (!win) {
+        return;
+    }
+    if (win->cg_ctx) {
+        CFIndex rc = CFGetRetainCount((CFTypeRef)win->cg_ctx);
+        CFRelease((CFTypeRef)win->cg_ctx);
+        if (rc <= 1 && win->pixels) {
+            free(win->pixels);
+        }
+    } else if (win->pixels) {
+        free(win->pixels);
+    }
+    win->pixels = NULL;
+    win->stride = 0;
+    win->buf_w = 0;
+    win->buf_h = 0;
+    win->cg_ctx = NULL;
+}
+
 static int32_t sl_create_window_impl(const char *caller, uint32_t cid,
                                      int backing_type, float x, float y,
                                      void *region, uint32_t *out_wid) {
     (void)backing_type;
     skylight_ensure_display();
     SLRect rbounds;
-    sl_region_bounds(region, &rbounds);
-
-    double fx = (double)x + rbounds.origin.x;
-    double fy = (double)y + rbounds.origin.y;
-    int ww = (int)rbounds.size.width;
-    int wh = (int)rbounds.size.height;
-    if (ww < 64) ww = 240;
-    if (wh < 64) wh = 320;
+    double fx = (double)x;
+    double fy = (double)y;
+    int ww = 240;
+    int wh = 320;
+    if (sl_try_region_bounds(region, &rbounds)) {
+        fx += rbounds.origin.x;
+        fy += rbounds.origin.y;
+        ww = (int)rbounds.size.width;
+        wh = (int)rbounds.size.height;
+    }
     int wx = (int)fx;
     int wy = (int)fy;
 
@@ -649,10 +676,187 @@ int32_t SLSReleaseWindow(uint32_t cid, uint32_t wid) {
     pthread_mutex_lock(&g_sl_lock);
     SLWindowEntry *win = sl_find_window_locked(wid);
     if (win) {
+        sl_release_window_backing_locked(win);
         memset(win, 0, sizeof(*win));
     }
     pthread_mutex_unlock(&g_sl_lock);
     fprintf(stderr, "[skylight] SLSReleaseWindow cid=0x%x wid=%u\n", cid, wid);
+    return 0;
+}
+
+static int32_t sl_set_window_shape_impl(const char *caller, uint32_t cid,
+                                        uint32_t wid, float x_off, float y_off,
+                                        void *region, int in_window_coords) {
+    skylight_ensure_display();
+    SLRect rb;
+    int has_bounds = sl_try_region_bounds(region, &rb);
+    SLRect final_rect = { .origin = { 0.0, 0.0 }, .size = { 0.0, 0.0 } };
+
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (win) {
+        if (has_bounds) {
+            win->bounds.size = rb.size;
+            if (!in_window_coords) {
+                win->bounds.origin.x = (double)x_off + rb.origin.x;
+                win->bounds.origin.y = (double)y_off + rb.origin.y;
+            }
+        }
+        final_rect = win->bounds;
+    } else if (has_bounds) {
+        final_rect = rb;
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+
+    fprintf(stderr,
+            "[skylight] %s cid=0x%x wid=%u has_bounds=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
+            caller, cid, wid, has_bounds,
+            final_rect.origin.x, final_rect.origin.y,
+            final_rect.size.width, final_rect.size.height);
+    return 0;
+}
+
+int32_t SLSSetWindowShapeWithWeighting(uint32_t cid, uint32_t wid,
+                                       float x_off, float y_off,
+                                       void *region, int32_t weighting) {
+    (void)weighting;
+    return sl_set_window_shape_impl("SLSSetWindowShapeWithWeighting",
+                                    cid, wid, x_off, y_off, region, 0);
+}
+
+int32_t SLSSetWindowShape(uint32_t cid, uint32_t wid,
+                          float x_off, float y_off, void *region) {
+    return sl_set_window_shape_impl("SLSSetWindowShape",
+                                    cid, wid, x_off, y_off, region, 0);
+}
+
+int32_t SLSSetWindowShapeInWindowCoordinates(uint32_t cid, uint32_t wid,
+                                             float x_off, float y_off,
+                                             void *region) {
+    return sl_set_window_shape_impl("SLSSetWindowShapeInWindowCoordinates",
+                                    cid, wid, x_off, y_off, region, 1);
+}
+
+void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options) {
+    (void)options;
+    skylight_ensure_display();
+
+    typedef void *(*cg_bitmap_ctx_create_fn)(void *, size_t, size_t, size_t,
+                                             size_t, void *, uint32_t);
+    static cg_bitmap_ctx_create_fn p_bitmap_create = NULL;
+    static int looked_up = 0;
+    if (!looked_up) {
+        looked_up = 1;
+        p_bitmap_create = (cg_bitmap_ctx_create_fn)dlsym(RTLD_DEFAULT,
+                                                         "CGBitmapContextCreate");
+    }
+    if (!p_bitmap_create) {
+        fprintf(stderr, "[skylight] SLWindowContextCreate: CGBitmapContextCreate missing\n");
+        return NULL;
+    }
+
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    int w = win ? (int)win->bounds.size.width : 240;
+    int h = win ? (int)win->bounds.size.height : 320;
+    if (w < 1) w = 1;
+    if (w > 4096) w = 4096;
+    if (h < 1) h = 1;
+    if (h > 4096) h = 4096;
+
+    if (win && win->cg_ctx && win->buf_w == w && win->buf_h == h) {
+        void *existing = win->cg_ctx;
+        CFRetain((CFTypeRef)existing);
+        pthread_mutex_unlock(&g_sl_lock);
+        fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p (reuse)\n",
+                cid, wid, w, h, existing);
+        return existing;
+    }
+
+    size_t stride = (size_t)w * 4U;
+    uint8_t *pixels = (uint8_t *)calloc((size_t)h, stride);
+    if (!pixels) {
+        pthread_mutex_unlock(&g_sl_lock);
+        fprintf(stderr, "[skylight] SLWindowContextCreate OOM %dx%d\n", w, h);
+        return NULL;
+    }
+
+    void *cs = sl_create_srgb_colorspace();
+    /* kCGImageAlphaPremultipliedFirst (2) | kCGBitmapByteOrder32Little (0x2000) = ARGB8888 */
+    void *ctx = p_bitmap_create(pixels, (size_t)w, (size_t)h, 8U, stride, cs, 0x2002U);
+    if (cs) {
+        CFRelease((CFTypeRef)cs);
+    }
+    if (!ctx) {
+        free(pixels);
+        pthread_mutex_unlock(&g_sl_lock);
+        fprintf(stderr, "[skylight] SLWindowContextCreate CGBitmapContextCreate failed %dx%d\n", w, h);
+        return NULL;
+    }
+
+    if (win) {
+        sl_release_window_backing_locked(win);
+        win->pixels = pixels;
+        win->stride = stride;
+        win->buf_w = w;
+        win->buf_h = h;
+        win->cg_ctx = ctx;
+        CFRetain((CFTypeRef)ctx);
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+
+    fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p\n",
+            cid, wid, w, h, ctx);
+    return ctx;
+}
+
+static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
+                                    uint32_t wid, void *dirtyRegion) {
+    (void)dirtyRegion;
+    skylight_ensure_display();
+    int bw = 0;
+    int bh = 0;
+    size_t total = 0U;
+    size_t nonzero = 0U;
+    uint32_t sample = 0U;
+
+    pthread_mutex_lock(&g_sl_lock);
+    SLWindowEntry *win = sl_find_window_locked(wid);
+    if (win && win->pixels && win->buf_w > 0 && win->buf_h > 0) {
+        bw = win->buf_w;
+        bh = win->buf_h;
+        total = (size_t)bw * (size_t)bh;
+        const uint32_t *px = (const uint32_t *)win->pixels;
+        for (size_t i = 0; i < total; ++i) {
+            uint32_t v = px[i];
+            if (v != 0U) {
+                if (nonzero == 0U) {
+                    sample = v;
+                }
+                ++nonzero;
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_sl_lock);
+
+    fprintf(stderr,
+            "[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",
+            caller, cid, wid, bw, bh, nonzero, total, sample);
+    return 0;
+}
+
+int32_t SLSFlushWindowContentRegion(uint32_t cid, uint32_t wid, void *dirtyRegion) {
+    return sl_flush_window_impl("SLSFlushWindowContentRegion", cid, wid, dirtyRegion);
+}
+
+int32_t SLSFlushWindow(uint32_t cid, uint32_t wid, void *dirtyRegion) {
+    return sl_flush_window_impl("SLSFlushWindow", cid, wid, dirtyRegion);
+}
+
+int32_t SLSSetWindowLayerContext(uint32_t cid, uint32_t wid, uint32_t context_id) {
+    skylight_ensure_display();
+    fprintf(stderr, "[skylight] SLSSetWindowLayerContext cid=0x%x wid=%u ctx=0x%x\n",
+            cid, wid, context_id);
     return 0;
 }
 

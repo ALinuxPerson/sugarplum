@@ -3,6 +3,16 @@
 version = 4
 
 [[package]]
+name = "a4d-windowserver"
+version = "0.1.0"
+dependencies = [
+ "memmap2",
+ "smithay",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "ahash"
 version = "0.8.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -63,16 +73,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3f2a05fd1bd10b2527e20a2cd32d8873d115b8b39fe219ee25f42a8aca6ba278"
 dependencies = [
  "num-traits",
-]
-
-[[package]]
-name = "aqua-windowserver"
-version = "0.1.0"
-dependencies = [
- "memmap2",
- "smithay",
- "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

@@ -11,7 +11,8 @@ Guidance for coding agents working in `aqua4darling`.
 ## Repository Layout
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
-- [`windowserver/`](windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor daemon (`aqua-windowserver`) + [`ipc.rs`](windowserver/src/ipc.rs) + [`main.rs`](windowserver/src/main.rs) + [`Dockerfile.build`](windowserver/Dockerfile.build).
+- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`.
+- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`, binary `aqua-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `aqua-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/aqua-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
@@ -57,7 +58,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
-- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`windowserver/src/ipc.rs`](windowserver/src/ipc.rs) and [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which is shared by the SkyLight overlay and the AppKit bridge.
+- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`crates/windowserver/src/ipc.rs`](crates/windowserver/src/ipc.rs) and [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which is shared by the SkyLight overlay and the AppKit bridge.
 - **Socket & SHM path mapping across Darling chroot**:
   - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
   - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.

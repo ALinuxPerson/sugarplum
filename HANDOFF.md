@@ -6,7 +6,7 @@ The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [pa
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
-The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aqua-windowserver`](windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
+The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aqua-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
 
 | Item | Pinned value or status |
 | --- | --- |

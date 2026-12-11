@@ -1,7 +1,11 @@
 [package]
-name = "aqua-windowserver"
+name = "a4d-windowserver"
 version = "0.1.0"
-edition = "2021"
+edition.workspace = true
+
+[[bin]]
+name = "aqua-windowserver"
+path = "src/main.rs"
 
 [dependencies]
 memmap2 = "0.9"

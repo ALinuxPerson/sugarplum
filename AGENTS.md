@@ -4,7 +4,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Start Here & Project Goal
 
-- Read [`HANDOFF.md`](HANDOFF.md) first for the current milestone, latest logs, and verified framework state, and [`ANALYSIS.md`](ANALYSIS.md) for overall architecture context.
+- Read [`HANDOFF.md`](HANDOFF.md) first for the current milestone, latest logs, and verified framework state, and [`ANALYSIS.md`](docs/analysis/ANALYSIS.md) for overall architecture context.
 - **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
 - **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](HANDOFF.md#paired-startup-lock-cycle-on-the-debian-13-vm).
 

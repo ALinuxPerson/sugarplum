@@ -25,7 +25,8 @@ Guidance for coding agents working in `aqua4darling`.
     - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
     - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
     - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
-    - [`app_startup_metadata_probe.c`](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) and [`iosurface_limits_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) — Opt-in probes for the paired workflow. Build and launch settings are in the handoff.
+    - [`app_startup_metadata_probe.c`](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) — Opt-in startup probe for the paired workflow. Build and launch settings are in the handoff.
+    - [`iosurface_service_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_service_probe.c) — Standalone `IOSurfaceRoot` lookup diagnostic. [`iosurface_limits_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) is the superseded limit override, kept for the archive.
 - [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/) — Runtime logs and screenshots for the active Debian 13 VM.
 - **Gitignored (never commit)**: `media/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/*.tar.zst`, `dist/full-build-console.log`, `dist/logs/cross-build-*.log`, `dist/experiments/big-sur-cache/dyld-cache-probe`, `dist/experiments/big-sur-cache/overlays/`.
 

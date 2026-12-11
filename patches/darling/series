@@ -5,3 +5,6 @@
 
 # darlingserver host unit test generated the wrong exception codes when cross compiling
 src/external/darlingserver/0001-tests-exception-codes-use-target-arch.patch
+
+# iokitd dropped IOSurfaceRoot's own send right when a client opened it, so a second app could not find the service
+src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch

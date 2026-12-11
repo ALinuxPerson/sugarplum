@@ -2,7 +2,7 @@
 
 ## Where to resume
 
-The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Use the opt-in startup metadata and IOSurface probes together in the isolated Darling prefix. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
+The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Run it with the opt-in startup metadata probe and the [patched `iokitd`](#iosurfaceroot-service-wait-on-the-debian-13-vm) in the isolated Darling prefix. The IOSurface limit override is no longer needed. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
@@ -19,7 +19,7 @@ The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aq
 
 - Jump to the [paired VM workflow](#paired-startup-lock-cycle-on-the-debian-13-vm) for the staged test and startup metadata probe. The installed compositor is at `~/aqua4darling-work/bin/aqua-windowserver`. New evidence goes in [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/).
 - Keep the [verified cache selection](dist/experiments/big-sur-cache/calculator-boundary-selection.txt), [patched dyld](dist/experiments/big-sur-cache/cache-probe-verified.patch), overlays, and Apple UI and ICU/ATS resources together in the isolated runtime setup. The cache probe checks the pinned x86_64 cache UUID and exact size. The configured VM uses `~/aqua4darling-work/prefix-calculator-vm`.
-- Build the [IOSurface diagnostic](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) with `-arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -Wl,-no_fixup_chains -Wl,-not_for_dyld_shared_cache -framework CoreFoundation -framework IOSurface`. Install the result as `usr/lib/libaqua-iosurface-test.dylib` in the isolated prefix. The paired runner injects it alongside the crash tracer and startup metadata probe.
+- Install the `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix. The stock `/usr/local/libexec/darling` copy stays unchanged. The paired runner injects only the crash tracer and startup metadata probe.
 
 ## Build and packaging
 
@@ -84,11 +84,20 @@ clang -arch x86_64 -mmacosx-version-min=11.0 -O2 -dynamiclib \
     -o /tmp/libaqua-app-metadata-test.dylib
 ```
 
-Install it into the isolated prefix’s `usr/lib` and append `/usr/lib/libaqua-app-metadata-test.dylib` to `DYLD_INSERT_LIBRARIES` for both apps, after the crash tracer and IOSurface probe. Verify `LC_DYLD_INFO_ONLY` with `otool -l`. The probe is opt-in and scoped to the pinned Big Sur stack.
+Install it into the isolated prefix’s `usr/lib` and append `/usr/lib/libaqua-app-metadata-test.dylib` to `DYLD_INSERT_LIBRARIES` for both apps, after the crash tracer. Checkpoint 37 replaces the IOSurface probe used in this run. Verify `LC_DYLD_INFO_ONLY` with `otool -l`. The probe is opt-in and scoped to the pinned Big Sur stack.
+
+### IOSurfaceRoot service wait on the Debian 13 VM
+
+37. **Fixed Darling `iokitd` dropping its `IOSurfaceRoot` port right, and removed the IOSurface override (December 11, 2026)**
+    - Without the override and with stock `iokitd`, TextEdit presented while Calculator connected to Smithay but drew nothing. Calculator’s main thread slept in the kernel at `0x7fff284dc66e`, the `sleep(1)` retry in Big Sur’s `_iosConnectInitalize`. That loop calls `IOServiceGetMatchingService(IOServiceMatching("IOSurfaceRoot"))` up to 241 times while the result is 0. `iokitd` was idle in its dispatch loop. Calculator presented about 1.3 seconds after TextEdit was killed. [Stacks and timeline](dist/logs/debian13-vm/iosurface-wait-stock-iokitd-20261211.log) · [Compositor log](dist/logs/debian13-vm/iosurface-wait-stock-iokitd-wayland-20261211.log)
+    - Darling’s `IOSurfaceRoot` returns itself from `newUserClient`, and `is_io_service_open_extended` then released the user client. That dropped `iokitd`’s only send right to the registered service port. Matching replies copy that port (MIG disposition `MACH_MSG_TYPE_COPY_SEND`), so other clients received no service until no-senders deleted the static object and launchd restarted `iokitd`. A [standalone probe](dist/experiments/big-sur-cache/overlays-src/iosurface_service_probe.c) under the Big Sur cache reproduced it in one process: after one open and close, each later lookup took 7.8–8.8 seconds. [Stock probe log](dist/logs/debian13-vm/iosurface-service-stock-iokitd-20261211.log)
+    - The [`iokitd` patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) keeps the right when the user client is the service itself and adds the `iosurfaceroot-shared-client` guest test. Only `iokitd` was rebuilt with `scripts/cross-build-darling.sh --targets iokitd`, and it was installed in the isolated prefix. The same probe then completed every lookup in under 6 ms, and `iokitd` kept one PID across three probe processes. In the paired startup, Calculator presented about 1.8 seconds after connecting while TextEdit stayed up. [Patched probe log](dist/logs/debian13-vm/iosurface-service-patched-iokitd-20261211.log) · [Paired startup](dist/logs/debian13-vm/iosurface-wait-patched-iokitd-20261211.log)
+    - The full paired workflow then passed without `libaqua-iosurface-test.dylib`. Neither app logged the override. Calculator displayed `2`, TextEdit accepted `aqua text` and resized from `586×476` to `668×544`, then released its document. Calculator displayed `5` afterward. Calculator needed one retry for the known dyld cache address reservation failure. The run reported `NO_XEPHYR` and the installed dyld mtime matched before and after. [Typing](dist/logs/debian13-vm/paired-iokitd-typed-20261211.png) · [Resize](dist/logs/debian13-vm/paired-iokitd-resized-20261211.png) · [Close](dist/logs/debian13-vm/paired-iokitd-closed-20261211.png) · [Calculator result](dist/logs/debian13-vm/paired-iokitd-calculator-return-20261211.png) · [Compositor log](dist/logs/debian13-vm/paired-iokitd-wayland-20261211.log) · [TextEdit log](dist/logs/debian13-vm/paired-iokitd-textedit-20261211.log) · [Calculator log](dist/logs/debian13-vm/paired-iokitd-calculator-20261211.log) · [Test harness log](dist/logs/debian13-vm/paired-iokitd-harness-20261211.log)
+
+To reproduce, copy the built `iokitd` from the `aqua4darling-build` volume (`src/external/iokitd/iokitd`) to `~/aqua4darling-work/stage/iokitd-patched` on the VM. Then run [`aqua-vm-paired-iokitd.sh`](dist/logs/debian13-vm/aqua-vm-paired-iokitd.sh) from `~/aqua4darling-work/stage/` while KDE Wayland is active. It installs `iokitd` into the prefix and uses `SUDO_ASKPASS` for the input helpers. A new Darling tarball from the patch series will include the fix.
 
 ### Next step
 
-- Diagnose the IOSurface service wait and replace the temporary limit override with a compatible backing-store path.
 - Connect application activation and menubar ownership to keyboard focus.
 - Extend the single-app event bridge to native SkyLight event-port delivery and broader keyboard layouts. The arithmetic tests exercise Calculator’s Basic keypad and US ANSI input.
 

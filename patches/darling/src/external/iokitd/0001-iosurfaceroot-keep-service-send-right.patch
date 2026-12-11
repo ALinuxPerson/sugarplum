@@ -1,0 +1,124 @@
+From 943daff782e12302f3862c0a2bc805c9cb4da32a Mon Sep 17 00:00:00 2001
+From: aqua4darling <aqua4darling@localhost>
+Date: Fri, 11 Dec 2026 19:48:13 +0800
+Subject: [PATCH] IOSurfaceRoot: keep the service's send right when it is its
+ own user client
+
+IOSurfaceRoot::newUserClient returns the shared service object as its own
+user client. is_io_service_open_extended then handed out client->port()
+and called releaseLater(), which is right for a freshly created user
+client (the reply copies a send right to the caller) but for IOSurfaceRoot
+it dropped iokitd's only send right to the registered service port.
+
+Afterwards every reply that copies that port failed (service lookups,
+iterators, connections), so other applications got service 0 and Big
+Sur's IOSurface retried with sleep(1) up to 241 times. When the last
+client right went away, no-senders fired and IOObject::deathNotify
+deleted the static IOSurfaceRoot, which killed iokitd.
+
+Only drop the reference when the user client is a separate object. Add a
+regression test that opens IOSurfaceRoot and looks it up again while the
+connection is open.
+---
+ src/IOService.mm                     |  8 +++-
+ tests/iosurfaceroot-shared-client.c  | 56 ++++++++++++++++++++++++++++
+ tests/iosurfaceroot-shared-client.md |  5 +++
+ 3 files changed, 67 insertions(+), 2 deletions(-)
+ create mode 100644 tests/iosurfaceroot-shared-client.c
+ create mode 100644 tests/iosurfaceroot-shared-client.md
+
+diff --git a/src/IOService.mm b/src/IOService.mm
+index 8c28742..fd30859 100644
+--- a/src/IOService.mm
++++ b/src/IOService.mm
+@@ -173,8 +173,12 @@
+ 	if (*result == kIOReturnSuccess && client)
+ 	{
+ 		*connection = client->port();
+-		// The reply carries a send right of its own; drop ours afterwards.
+-		client->releaseLater();
++		// The reply copies a send right to the caller; drop ours afterwards,
++		// but only for a user client created just for this call. A service
++		// that is its own user client (IOSurfaceRoot) keeps the right that
++		// keeps its port, its registry matches and the object alive.
++		if (client != s)
++			client->releaseLater();
+ 	}
+ 	else if (*result == kIOReturnSuccess)
+ 		*result = kIOReturnUnsupported;
+diff --git a/tests/iosurfaceroot-shared-client.c b/tests/iosurfaceroot-shared-client.c
+new file mode 100644
+index 0000000..aa161cc
+--- /dev/null
++++ b/tests/iosurfaceroot-shared-client.c
+@@ -0,0 +1,56 @@
++// Copyright (C) 2026 Lubos Dolezel
++//
++// Guest test (Darling, iokitd running; also runs on macOS): IOSurfaceRoot is its own user client, so opening
++// it must not take away the service's own send right. Three rounds of:
++//   - IOServiceGetMatchingService for IOSurfaceRoot returns a service in under 1000 ms;
++//   - IOServiceOpen(type 0) succeeds;
++//   - while that connection is open, a second lookup (the second application) also returns a service in
++//     under 1000 ms;
++//   - the connection is closed and both services released.
++// The test does not depend on the process id of iokitd.
++// Prints PASS or the FAIL lines; exit status 0 on PASS.
++#include <CoreFoundation/CoreFoundation.h>
++#include <IOKit/IOKitLib.h>
++#include <mach/mach_time.h>
++#include <stdio.h>
++#include <stdlib.h>
++
++static int failures;
++#define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
++
++static double lookup(io_service_t* out)
++{
++	mach_timebase_info_data_t tb;
++	mach_timebase_info(&tb);
++	uint64_t t = mach_absolute_time();
++	*out = IOServiceGetMatchingService(kIOMasterPortDefault, IOServiceMatching("IOSurfaceRoot"));
++	return (double) (mach_absolute_time() - t) * tb.numer / tb.denom / 1e6;
++}
++
++int main(void)
++{
++	for (int round = 0; round < 3; round++) {
++		io_service_t first = IO_OBJECT_NULL, second = IO_OBJECT_NULL;
++		double ms = lookup(&first);
++		CHECK(first != IO_OBJECT_NULL, "round %d: first lookup returned 0", round);
++		CHECK(ms < 1000, "round %d: first lookup took %.0f ms", round, ms);
++		if (first == IO_OBJECT_NULL)
++			continue;
++
++		io_connect_t conn = IO_OBJECT_NULL;
++		kern_return_t kr = IOServiceOpen(first, mach_task_self(), 0, &conn);
++		CHECK(kr == KERN_SUCCESS && conn != IO_OBJECT_NULL, "round %d: IOServiceOpen kr=0x%x", round, kr);
++
++		ms = lookup(&second);
++		CHECK(second != IO_OBJECT_NULL, "round %d: lookup with the connection open returned 0", round);
++		CHECK(ms < 1000, "round %d: lookup with the connection open took %.0f ms", round, ms);
++
++		if (conn != IO_OBJECT_NULL)
++			IOServiceClose(conn);
++		if (second != IO_OBJECT_NULL)
++			IOObjectRelease(second);
++		IOObjectRelease(first);
++	}
++	printf(failures ? "FAILED (%d)\n" : "PASS\n", failures);
++	return failures ? 1 : 0;
++}
+diff --git a/tests/iosurfaceroot-shared-client.md b/tests/iosurfaceroot-shared-client.md
+new file mode 100644
+index 0000000..44af814
+--- /dev/null
++++ b/tests/iosurfaceroot-shared-client.md
+@@ -0,0 +1,5 @@
++# iokitd: IOSurfaceRoot stays findable while a client has it open
++
++Build iosurfaceroot-shared-client.c against IOKit and CoreFoundation, run it in the guest and on macOS.
++
++Installed baseline: after the first IOServiceOpen the second lookup of IOSurfaceRoot returns 0 or stalls for seconds (iokitd dropped the service's own send right, and later restarts). Candidate: PASS.
+-- 
+2.54.0 (Apple Git-157)
+

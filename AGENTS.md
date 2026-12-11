@@ -39,7 +39,7 @@ Guidance for coding agents working in `aqua4darling`.
 1. **Mach-O Overlays (run locally on macOS)**:
    ```bash
    AQUA_RUST_LAUNCHSERVICESD=1 bash dist/experiments/big-sur-cache/build-compat-overlays.sh
-   cargo test --target x86_64-apple-darwin -p a4d-skylight
+   cargo test --target x86_64-apple-darwin -p a4d-skylight -p a4d-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
    - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.

@@ -1,17 +1,23 @@
 //! AppKit scheduling, activation, and the direct input compatibility path.
 
 use crate::{input::EventData, runtime, window};
-use a4d_sys::{cf, darwin, objc, objc_send, xpc};
+use a4d_sys::{cf, darwin, objc, xpc};
 use darwin::{Point, Raw};
-use objc::{Bool, Implementation, Object, Selector};
+use objc::Object;
+use objc2::msg_send;
+use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, Sel};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
+// AppKit classes are looked up at runtime, so this links without AppKit and
+// every message tolerates a nil receiver.
+type Id = *mut AnyObject;
+
 static REPAINT_PENDING: AtomicBool = AtomicBool::new(false);
-static ORIGINAL_NEXT_EVENT: OnceLock<Implementation> = OnceLock::new();
+static ORIGINAL_NEXT_EVENT: OnceLock<Imp> = OnceLock::new();
 const TRACKING_MASK: u64 = (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7);
 // NSEventTypeAppKitDefined and its NSEventSubtype values from AppKit's NSEvent.h.
 const APPKIT_DEFINED_EVENT: u64 = 13;
@@ -61,45 +67,81 @@ pub fn schedule_repaint() {
 
 #[allow(unsafe_code)]
 fn repaint() {
+    let app = application();
     unsafe {
-        objc_send!(application(), c"updateWindows", () -> ());
-        objc_send!(objc::class(c"CATransaction"), c"flush", () -> ());
+        if !app.is_null() {
+            let () = msg_send![app, updateWindows];
+        }
+        if let Some(transaction) = AnyClass::get(c"CATransaction") {
+            let () = msg_send![transaction, flush];
+        }
     }
     window::repaint();
 }
 
 #[allow(unsafe_code)]
-fn application() -> Raw {
-    unsafe { objc_send!(objc::class(c"NSApplication"), c"sharedApplication", () -> Raw) }
+fn application() -> Id {
+    AnyClass::get(c"NSApplication").map_or(null_mut(), |class| unsafe {
+        msg_send![class, sharedApplication]
+    })
 }
 
 #[allow(unsafe_code)]
 fn uptime() -> f64 {
+    let Some(class) = AnyClass::get(c"NSProcessInfo") else {
+        return 0.0;
+    };
     unsafe {
-        let info = objc_send!(objc::class(c"NSProcessInfo"), c"processInfo", () -> Raw);
-        objc_send!(info, c"systemUptime", () -> f64)
+        let info: Id = msg_send![class, processInfo];
+        msg_send![info, systemUptime]
     }
 }
 
 #[allow(unsafe_code)]
-fn appkit_event(data: &EventData, id: isize) -> Raw {
-    let class = objc::class(c"NSEvent");
+fn appkit_event(data: &EventData, id: isize) -> Id {
+    let (Some(class), Some(string)) = (AnyClass::get(c"NSEvent"), AnyClass::get(c"NSString"))
+    else {
+        return null_mut();
+    };
     let kind = u64::from(data.kind);
     let point = data.window_location;
     let flags = data.flags;
     let timestamp = uptime();
+    let context: Id = null_mut();
     unsafe {
         if matches!(kind, 10..=12) {
             let text = data.unicode();
-            let characters = objc_send!(objc::class(c"NSString"), c"stringWithCharacters:length:",
-                (text.as_ptr() => *const u16, text.len() => usize) -> Raw);
-            objc_send!(class, c"keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:charactersIgnoringModifiers:isARepeat:keyCode:",
-                (kind => u64, point => Point, flags => u64, timestamp => f64, id => isize, null_mut() => Raw,
-                characters => Raw, characters => Raw, Bool::NO => Bool, data.integer(9) as u16 => u16) -> Raw)
+            let characters: Id = msg_send![
+                string,
+                stringWithCharacters: text.as_ptr(),
+                length: text.len(),
+            ];
+            msg_send![
+                class,
+                keyEventWithType: kind,
+                location: point,
+                modifierFlags: flags,
+                timestamp: timestamp,
+                windowNumber: id,
+                context: context,
+                characters: characters,
+                charactersIgnoringModifiers: characters,
+                isARepeat: false,
+                keyCode: data.integer(9) as u16,
+            ]
         } else {
-            objc_send!(class, c"mouseEventWithType:location:modifierFlags:timestamp:windowNumber:context:eventNumber:clickCount:pressure:",
-                (kind => u64, point => Point, flags => u64, timestamp => f64, id => isize, null_mut() => Raw,
-                data.integer(0) as isize => isize, data.integer(1) as isize => isize, data.double(2) as f32 => f32) -> Raw)
+            msg_send![
+                class,
+                mouseEventWithType: kind,
+                location: point,
+                modifierFlags: flags,
+                timestamp: timestamp,
+                windowNumber: id,
+                context: context,
+                eventNumber: data.integer(0) as isize,
+                clickCount: data.integer(1) as isize,
+                pressure: data.double(2) as f32,
+            ]
         }
     }
 }
@@ -107,21 +149,26 @@ fn appkit_event(data: &EventData, id: isize) -> Raw {
 #[allow(unsafe_code)]
 pub fn deliver(data: &EventData, id: u32) -> bool {
     let app = application();
+    if app.is_null() {
+        return false;
+    }
     let id = id as isize;
     unsafe {
-        let window = objc_send!(app, c"windowWithWindowNumber:", (id => isize) -> Raw);
-        if window.is_null() || !objc_send!(app, c"isRunning", () -> Bool).as_bool() {
+        let window: Id = msg_send![app, windowWithWindowNumber: id];
+        let running: bool = msg_send![app, isRunning];
+        if window.is_null() || !running {
             return false;
         }
         let event = appkit_event(data, id);
         if event.is_null() {
             return false;
         }
-        if matches!(data.kind, 1 | 10)
-            && objc_send!(window, c"isVisible", () -> Bool).as_bool()
-            && !objc_send!(window, c"isKeyWindow", () -> Bool).as_bool()
-        {
-            objc_send!(window, c"makeKeyWindow", () -> ());
+        if matches!(data.kind, 1 | 10) {
+            let visible: bool = msg_send![window, isVisible];
+            let key: bool = msg_send![window, isKeyWindow];
+            if visible && !key {
+                let () = msg_send![window, makeKeyWindow];
+            }
         }
         send_direct(app, event, data.kind, id);
     }
@@ -129,7 +176,7 @@ pub fn deliver(data: &EventData, id: u32) -> bool {
 }
 
 #[allow(unsafe_code)]
-unsafe fn send_direct(app: Raw, event: Raw, kind: u32, id: isize) {
+unsafe fn send_direct(app: Id, event: Id, kind: u32, id: isize) {
     if matches!(kind, 1 | 3) {
         ORIGINAL_NEXT_EVENT.get_or_init(|| {
             // The selector signature is the AppKit x86_64 API reproduced in
@@ -138,14 +185,14 @@ unsafe fn send_direct(app: Raw, event: Raw, kind: u32, id: isize) {
                 objc::replace_method(
                     c"NSApplication",
                     c"nextEventMatchingMask:untilDate:inMode:dequeue:",
-                    std::mem::transmute::<*const (), Implementation>(next_event as *const ()),
+                    std::mem::transmute::<*const (), Imp>(next_event as *const ()),
                 )
             }
             .expect("NSApplication nextEventMatchingMask method")
         });
         if TRACKING.with(|tracking| tracking.borrow().window == 0) {
             TRACKING.with(|tracking| tracking.borrow_mut().window = id);
-            unsafe { objc_send!(app, c"sendEvent:", (event => Raw) -> ()) };
+            let () = unsafe { msg_send![app, sendEvent: event] };
             TRACKING.with(|tracking| {
                 let mut tracking = tracking.borrow_mut();
                 tracking.window = 0;
@@ -157,7 +204,7 @@ unsafe fn send_direct(app: Raw, event: Raw, kind: u32, id: isize) {
     if TRACKING
         .with(|tracking| tracking.borrow().window == id && (1u64 << kind) & TRACKING_MASK != 0)
     {
-        if let Some(event) = unsafe { Object::retain(event) } {
+        if let Some(event) = unsafe { Object::retain(event.cast()) } {
             let polling = TRACKING.with(|tracking| {
                 let mut tracking = tracking.borrow_mut();
                 tracking.events.push_back((kind, event));
@@ -169,10 +216,10 @@ unsafe fn send_direct(app: Raw, event: Raw, kind: u32, id: isize) {
         }
         return;
     }
-    unsafe { objc_send!(app, c"sendEvent:", (event => Raw) -> ()) };
+    let () = unsafe { msg_send![app, sendEvent: event] };
 }
 
-fn take_tracking_event(mask: u64, dequeue: bool) -> Raw {
+fn take_tracking_event(mask: u64, dequeue: bool) -> Id {
     TRACKING.with(|tracking| {
         let mut tracking = tracking.borrow_mut();
         let Some(index) = tracking
@@ -186,40 +233,46 @@ fn take_tracking_event(mask: u64, dequeue: bool) -> Raw {
             tracking
                 .events
                 .remove(index)
-                .map_or(null_mut(), |(_, event)| event.autorelease())
+                .map_or(null_mut(), |(_, event)| event.autorelease().cast())
         } else {
-            tracking.events[index].1.as_raw()
+            tracking.events[index].1.as_raw().cast()
         }
     })
 }
 
 #[allow(unsafe_code)]
 unsafe extern "C-unwind" fn next_event(
-    app: Raw,
-    selector: Selector,
+    app: Id,
+    selector: Sel,
     mask: u64,
-    until: Raw,
-    mode: Raw,
+    until: Id,
+    mode: Id,
     dequeue: Bool,
-) -> Raw {
+) -> Id {
     if mask & TRACKING_MASK == 0 || TRACKING.with(|tracking| tracking.borrow().window == 0) {
-        type NextEvent = unsafe extern "C-unwind" fn(Raw, Selector, u64, Raw, Raw, Bool) -> Raw;
+        type NextEvent = unsafe extern "C-unwind" fn(Id, Sel, u64, Id, Id, Bool) -> Id;
         let Some(original) = ORIGINAL_NEXT_EVENT.get() else {
             return null_mut();
         };
-        let original = unsafe { std::mem::transmute::<Implementation, NextEvent>(*original) };
+        let original = unsafe { std::mem::transmute::<Imp, NextEvent>(*original) };
         return unsafe { original(app, selector, mask, until, mode, dequeue) };
     }
     let event = take_tracking_event(mask, dequeue.as_bool());
     if !event.is_null() {
         return event;
     }
-    let timeout = unsafe { objc_send!(until, c"timeIntervalSinceNow", () -> f64) }.min(5.0);
+    // A nil date means don't wait.
+    let remaining: f64 = if until.is_null() {
+        0.0
+    } else {
+        unsafe { msg_send![until, timeIntervalSinceNow] }
+    };
+    let timeout = remaining.min(5.0);
     if timeout > 0.0 {
         // An NSCell enters a nested event loop while handling mouse-down.
         // Let the run loop consume the compositor's matching drag or release.
         TRACKING.with(|tracking| tracking.borrow_mut().polling = true);
-        unsafe { cf::run_mode(mode, timeout) };
+        unsafe { cf::run_mode(mode.cast(), timeout) };
         TRACKING.with(|tracking| tracking.borrow_mut().polling = false);
     }
     take_tracking_event(mask, dequeue.as_bool())
@@ -227,17 +280,29 @@ unsafe extern "C-unwind" fn next_event(
 
 /// The event WindowServer sends an app when it gains or loses activation.
 #[allow(unsafe_code)]
-fn activation_event(active: bool) -> Raw {
+fn activation_event(active: bool) -> Id {
+    let Some(class) = AnyClass::get(c"NSEvent") else {
+        return null_mut();
+    };
     let subtype = if active {
         APPLICATION_ACTIVATED
     } else {
         APPLICATION_DEACTIVATED
     };
+    let context: Id = null_mut();
     unsafe {
-        objc_send!(objc::class(c"NSEvent"),
-            c"otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:",
-            (APPKIT_DEFINED_EVENT => u64, Point::default() => Point, 0 => u64, uptime() => f64,
-             0 => isize, null_mut() => Raw, subtype => i16, 0 => isize, 0 => isize) -> Raw)
+        msg_send![
+            class,
+            otherEventWithType: APPKIT_DEFINED_EVENT,
+            location: Point::default(),
+            modifierFlags: 0u64,
+            timestamp: uptime(),
+            windowNumber: 0isize,
+            context: context,
+            subtype: subtype,
+            data1: 0isize,
+            data2: 0isize,
+        ]
     }
 }
 
@@ -248,50 +313,62 @@ pub fn activate(active: bool) {
         return;
     }
     unsafe {
-        let previous = objc_send!(app, c"isActive", () -> Bool).as_bool();
+        let previous: bool = msg_send![app, isActive];
         tracing::info!(requested = active, before = previous, "app activation");
         if std::env::var_os("AQUA_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
             if active {
-                objc_send!(app, c"activateIgnoringOtherApps:", (Bool::YES => Bool) -> ());
+                let () = msg_send![app, activateIgnoringOtherApps: true];
             } else {
-                objc_send!(app, c"deactivate", () -> ());
+                let () = msg_send![app, deactivate];
             }
         } else if active != previous {
-            objc_send!(app, c"sendEvent:", (activation_event(active) => Raw) -> ());
+            let () = msg_send![app, sendEvent: activation_event(active)];
         }
         if active {
-            if objc_send!(app, c"keyWindow", () -> Raw).is_null() {
+            let window: Id = msg_send![app, keyWindow];
+            if window.is_null() {
                 focus_first_window(app);
             }
             notify_launchservices();
         }
-        let window = objc_send!(app, c"keyWindow", () -> Raw);
-        tracing::info!(
-            active = objc_send!(app, c"isActive", () -> Bool).as_bool(),
-            key_window = objc_send!(window, c"windowNumber", () -> isize),
-            "app activation complete"
-        );
+        let window: Id = msg_send![app, keyWindow];
+        // A deactivated app has no key window, which logs as 0.
+        let key_window: isize = if window.is_null() {
+            0
+        } else {
+            msg_send![window, windowNumber]
+        };
+        let now_active: bool = msg_send![app, isActive];
+        tracing::info!(active = now_active, key_window, "app activation complete");
     }
     schedule_repaint();
 }
 
 #[allow(unsafe_code)]
-unsafe fn focus_first_window(app: Raw) {
+unsafe fn focus_first_window(app: Id) {
     unsafe {
-        let windows = objc_send!(app, c"orderedWindows", () -> Raw);
-        let count = objc_send!(windows, c"count", () -> usize);
+        let windows: Id = msg_send![app, orderedWindows];
+        if windows.is_null() {
+            return;
+        }
+        let count: usize = msg_send![windows, count];
         let menubar = cf::string(c"Menubar");
-        let menubar = menubar.as_ref().map_or(null_mut(), cf::Object::as_raw);
+        let menubar: Id = menubar
+            .as_ref()
+            .map_or(null_mut(), cf::Object::as_raw)
+            .cast();
         for index in 0..count {
-            let window = objc_send!(windows, c"objectAtIndex:", (index => usize) -> Raw);
-            if !objc_send!(window, c"isVisible", () -> Bool).as_bool()
-                || !objc_send!(window, c"canBecomeKeyWindow", () -> Bool).as_bool()
-            {
+            let window: Id = msg_send![windows, objectAtIndex: index];
+            let visible: bool = msg_send![window, isVisible];
+            let can_be_key: bool = msg_send![window, canBecomeKeyWindow];
+            if !visible || !can_be_key {
                 continue;
             }
-            let title = objc_send!(window, c"title", () -> Raw);
-            if !objc_send!(title, c"isEqualToString:", (menubar => Raw) -> Bool).as_bool() {
-                objc_send!(window, c"makeKeyWindow", () -> ());
+            let title: Id = msg_send![window, title];
+            // A window without a title isn't the menu bar.
+            let is_menubar: bool = !title.is_null() && msg_send![title, isEqualToString: menubar];
+            if !is_menubar {
+                let () = msg_send![window, makeKeyWindow];
                 break;
             }
         }
@@ -310,9 +387,7 @@ fn notify_launchservices() {
     LAUNCH_SERVICES.with(|state| {
         let mut state = state.borrow_mut();
         if state.is_none() {
-            let Some(queue) = xpc::SerialQueue::create(c"aqua.lsd-front") else {
-                return;
-            };
+            let queue = xpc::SerialQueue::new("aqua.lsd-front");
             let Some(connection) =
                 xpc::Connection::connect(c"com.apple.coreservices.launchservicesd", &queue)
             else {
@@ -354,12 +429,13 @@ mod tests {
     #[allow(unsafe_code)]
     fn activation_events_are_appkit_defined() {
         darwin::autorelease_pool(|| {
-            for (active, subtype) in [(true, 1), (false, 2)] {
+            for (active, expected) in [(true, 1), (false, 2)] {
                 let event = activation_event(active);
                 assert!(!event.is_null());
                 unsafe {
-                    assert_eq!(objc_send!(event, c"type", () -> u64), 13);
-                    assert_eq!(objc_send!(event, c"subtype", () -> i16), subtype);
+                    let kind: u64 = msg_send![event, type];
+                    let subtype: i16 = msg_send![event, subtype];
+                    assert_eq!((kind, subtype), (13, expected));
                 }
             }
         });
@@ -392,23 +468,23 @@ mod tests {
             // XKB keycode 38 is the A key.
             let key = appkit_event(&direct_event(OP_KEYBOARD_KEY, 38), 100);
             assert!(!key.is_null());
-            assert_eq!(objc_send!(key, c"type", () -> u64), 10);
-            assert_eq!(objc_send!(key, c"keyCode", () -> u16), 0);
-            assert_eq!(objc_send!(key, c"windowNumber", () -> isize), 100);
-            assert!(!objc_send!(key, c"isARepeat", () -> Bool).as_bool());
-            let characters = objc_send!(key, c"characters", () -> Raw);
-            assert_eq!(cf::read_string(characters).as_deref(), Some("a"));
+            let kind: u64 = msg_send![key, type];
+            let code: u16 = msg_send![key, keyCode];
+            let window: isize = msg_send![key, windowNumber];
+            let repeat: bool = msg_send![key, isARepeat];
+            assert_eq!((kind, code, window, repeat), (10, 0, 100, false));
+            let characters: Id = msg_send![key, characters];
+            assert_eq!(cf::read_string(characters.cast()).as_deref(), Some("a"));
 
             let mouse = appkit_event(&direct_event(OP_POINTER_BUTTON, 0x110), 100);
             assert!(!mouse.is_null());
-            assert_eq!(objc_send!(mouse, c"type", () -> u64), 1);
-            assert_eq!(objc_send!(mouse, c"clickCount", () -> isize), 1);
-            assert_eq!(objc_send!(mouse, c"eventNumber", () -> isize), 1);
-            assert_eq!(objc_send!(mouse, c"pressure", () -> f32), 1.0);
-            assert_eq!(
-                objc_send!(mouse, c"locationInWindow", () -> Point),
-                Point { x: 12.0, y: 34.0 }
-            );
+            let kind: u64 = msg_send![mouse, type];
+            let clicks: isize = msg_send![mouse, clickCount];
+            let number: isize = msg_send![mouse, eventNumber];
+            let pressure: f32 = msg_send![mouse, pressure];
+            assert_eq!((kind, clicks, number, pressure), (1, 1, 1, 1.0));
+            let location: Point = msg_send![mouse, locationInWindow];
+            assert_eq!(location, Point { x: 12.0, y: 34.0 });
         });
     }
 }

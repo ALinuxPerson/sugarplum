@@ -382,9 +382,7 @@ pub fn run() -> ExitCode {
         }
         return ExitCode::SUCCESS;
     }
-    let Some(queue) = SerialQueue::create(c"org.aqua4darling.launchservicesd") else {
-        return ExitCode::FAILURE;
-    };
+    let queue = SerialQueue::new("org.aqua4darling.launchservicesd");
     let Some(listener) = Connection::listen(SERVICE, &queue) else {
         tracing::error!("xpc_connection_create_mach_service returned NULL");
         return ExitCode::FAILURE;

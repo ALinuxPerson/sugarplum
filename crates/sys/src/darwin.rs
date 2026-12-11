@@ -1,35 +1,15 @@
 //! Darwin ABI primitives shared by the framework adapters.
 
-use std::ffi::{CStr, c_char, c_void};
+use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
+
+pub use objc2_core_foundation::{CGPoint as Point, CGRect as Rect, CGSize as Size};
 
 pub type Raw = *mut c_void;
 pub type Callback = extern "C" fn(Raw);
 
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Point {
-    pub x: f64,
-    pub y: f64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Size {
-    pub width: f64,
-    pub height: f64,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Rect {
-    pub origin: Point,
-    pub size: Size,
-}
-
 #[allow(unsafe_code)]
 unsafe extern "C" {
-    fn dlsym(handle: Raw, name: *const c_char) -> Raw;
     pub fn a4d_open_application_event() -> i32;
     pub fn a4d_register_cf_type(
         finalize: extern "C" fn(Raw),
@@ -45,8 +25,8 @@ unsafe extern "C" {
 
 #[allow(unsafe_code)]
 pub fn symbol(name: &CStr) -> Option<NonNull<c_void>> {
-    // RTLD_DEFAULT in Darwin's dlfcn.h. The caller must identify the symbol's ABI.
-    NonNull::new(unsafe { dlsym((-2isize) as Raw, name.as_ptr()) })
+    // The caller must identify the symbol's ABI.
+    NonNull::new(unsafe { libc::dlsym(libc::RTLD_DEFAULT, name.as_ptr()) })
 }
 
 #[allow(unsafe_code)]

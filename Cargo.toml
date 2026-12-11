@@ -21,7 +21,7 @@ libc = "0.2"
 mach2 = "0.7"
 memmap2 = "0.9"
 objc2 = "0.6"
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "CFArray", "CFBase", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "CFUUID"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "objc2", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "CFUUID"] }
 smithay = { version = "0.6", default-features = false, features = ["backend_winit", "renderer_glow", "wayland_frontend"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }

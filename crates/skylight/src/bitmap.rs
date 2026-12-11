@@ -4,6 +4,9 @@ use a4d_base::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL, backing_path, darling_host
 use a4d_sys::darwin::Size;
 use a4d_sys::{cf, darwin::Raw, objc::Object};
 use memmap2::{MmapMut, MmapOptions};
+use objc2::encode::{Encoding, RefEncode};
+use objc2::msg_send;
+use objc2::runtime::AnyObject;
 use std::cell::UnsafeCell;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
@@ -214,7 +217,8 @@ impl Bitmap {
         self.pixels.clear();
         type ContextFn = unsafe extern "C" fn(Raw);
         let graph = self.context.as_raw();
-        let layer = unsafe { a4d_sys::objc_send!(context.as_raw(), c"layer", () -> Raw) };
+        let context: *mut AnyObject = context.as_raw().cast();
+        let layer: *mut AnyObject = unsafe { msg_send![context, layer] };
         if layer.is_null() {
             return;
         }
@@ -222,7 +226,7 @@ impl Bitmap {
             if let Some(save) = a4d_sys::darwin_fn!(c"CGContextSaveGState", ContextFn) {
                 save(graph);
             }
-            a4d_sys::objc_send!(layer, c"renderInContext:", (graph => Raw) -> ());
+            draw_layer(layer, graph);
             if let Some(restore) = a4d_sys::darwin_fn!(c"CGContextRestoreGState", ContextFn) {
                 restore(graph);
             }
@@ -231,6 +235,27 @@ impl Bitmap {
             }
         }
     }
+}
+
+/// CoreGraphics' opaque context, declared so objc2 can encode a `CGContextRef`.
+#[repr(C)]
+struct CGContext {
+    _opaque: [u8; 0],
+}
+
+// The encoding of `CGContextRef` in Objective-C method signatures.
+#[allow(unsafe_code)]
+unsafe impl RefEncode for CGContext {
+    const ENCODING_REF: Encoding = Encoding::Pointer(&Encoding::Struct("CGContext", &[]));
+}
+
+/// Send `renderInContext:` to a layer.
+///
+/// # Safety
+/// `layer` must be a live `CALayer` and `graph` a live `CGContextRef`.
+#[allow(unsafe_code)]
+unsafe fn draw_layer(layer: *mut AnyObject, graph: Raw) {
+    unsafe { msg_send![layer, renderInContext: graph.cast::<CGContext>()] }
 }
 
 #[allow(unsafe_code)]
@@ -250,6 +275,8 @@ pub fn color_space() -> Option<cf::Object> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use objc2::rc::autoreleasepool;
+    use objc2::runtime::AnyClass;
     use std::os::unix::fs::MetadataExt;
 
     // The tests create real bitmap contexts. SkyLight finds CoreGraphics at
@@ -257,6 +284,26 @@ mod tests {
     #[allow(unsafe_code)]
     #[link(name = "CoreGraphics", kind = "framework")]
     unsafe extern "C" {}
+
+    #[allow(unsafe_code)]
+    #[link(name = "QuartzCore", kind = "framework")]
+    unsafe extern "C" {}
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn layers_accept_a_bitmap_context() {
+        let size = Size {
+            width: 4.0,
+            height: 3.0,
+        };
+        let bitmap = Bitmap::new(size, None).expect("bitmap context");
+        let class = AnyClass::get(c"CALayer").expect("CALayer");
+        // objc2 checks the argument encoding against QuartzCore's in debug builds.
+        autoreleasepool(|_| unsafe {
+            let layer: *mut AnyObject = msg_send![class, layer];
+            draw_layer(layer, bitmap.context.as_raw());
+        });
+    }
 
     #[test]
     fn pixels_live_until_core_graphics_releases_the_context() {

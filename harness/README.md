@@ -15,7 +15,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 ## VM-side scripts (run on the VM from `~/aqua4darling-work/stage`)
 
-Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` while KDE Wayland is active. They use the isolated prefix `~/aqua4darling-work/prefix-calculator-vm`, report `NO_XEPHYR`, and compare the stock dyld mtime before and after. Logs go to `~/aqua4darling-work/logs/<name>-<timestamp>.*/`. Copy the evidence you keep to [`dist/logs/debian13-vm/`](../dist/logs/debian13-vm/).
+Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` while KDE Wayland is active. They use the isolated prefix `~/aqua4darling-work/prefix-calculator-vm` and compare the stock dyld mtime before and after. Logs go to `~/aqua4darling-work/logs/<name>-<timestamp>.*/`. Copy the evidence you keep to [`dist/logs/debian13-vm/`](../dist/logs/debian13-vm/).
 
 | Script | Purpose |
 | --- | --- |

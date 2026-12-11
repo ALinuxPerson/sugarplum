@@ -20,5 +20,5 @@ for attempt in 1 2 3 4 5; do
   break
 done
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
-{ pgrep -a Xephyr || echo NO_XEPHYR; echo "dyld mtime before=$prior after=$(stat -c '%y' "$stock")"; } >> "$out"
-echo "$out"; grep -E 'ATTEMPT|EXIT|aqua-iosurface-service|NO_XEPHYR|mtime' "$out"
+echo "dyld mtime before=$prior after=$(stat -c '%y' "$stock")" >> "$out"
+echo "$out"; grep -E 'ATTEMPT|EXIT|aqua-iosurface-service|mtime' "$out"

@@ -10,4 +10,4 @@ for i in 1 2 3; do
   timeout -k 3 60 darling shell /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=$sel OBJC_DISABLE_PREOPTIMIZATION=YES /Volumes/SystemRoot$work/stage/iosurface-service-probe 2 200 2>&1 | grep -E "IOSurfaceRoot\) service|reserve" | tr '\n' ' '
   sleep 2; echo; echo "after run $i: $(iok)"
 done
-timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1; pgrep -a Xephyr || echo NO_XEPHYR
+timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1

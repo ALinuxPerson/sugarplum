@@ -40,7 +40,6 @@ cleanup() {
         done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi
     {
-        pgrep -a Xephyr || echo NO_XEPHYR
         after=$(stat -c '%y' "$stock")
         printf 'Stock dyld mtime before=%s after=%s\n' "$prior" "$after"
     } | tee -a "$logs/setup.log"

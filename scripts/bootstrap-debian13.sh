@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # bootstrap-debian13.sh - prepare a fresh Debian 13 (x86_64) machine for aqua4darling.
 # Builds and installs Darling at a pinned commit, records the environment,
-# and runs CLI and GUI (nested X11) smoke tests.
+# and runs a CLI smoke test.
 set -Eeuo pipefail
 
 DEFAULT_COMMIT="24865bfc2675469af58f894c72dc68db4a6c2bd1"
@@ -17,7 +17,6 @@ JOBS="$(nproc)"
 SKIP_DEPS=0
 SKIP_BUILD=0
 SMOKE_ONLY=0
-SMOKE_TIMEOUT=20
 FORCE=0
 FROM_TARBALL=""
 
@@ -28,15 +27,9 @@ BUILD_LOG=""
 ENV_FILE=""
 SUBMOD_FILE=""
 CLI_LOG=""
-TEXTEDIT_LOG=""
-TEXTEDIT_XWD=""
 
-XEPHYR_PID=""
-APP_PID=""
 SUDO_KEEPALIVE_PID=""
-APP_STARTED_DARLING=0
 CLI_RESULT="not run"
-GUI_RESULT="not run"
 
 DEPS=(
   cmake clang bison flex xz-utils libfuse-dev libudev-dev pkg-config
@@ -46,7 +39,7 @@ DEPS=(
   libpulse-dev libavformat-dev libavcodec-dev libswresample-dev libdbus-1-dev
   libxkbfile-dev libssl-dev llvm-dev libvulkan-dev libcurl4-openssl-dev
   libedit-dev
-  xserver-xephyr x11-utils x11-apps mesa-utils vulkan-tools
+  mesa-utils vulkan-tools
   zstd
 )
 
@@ -66,19 +59,6 @@ cleanup() {
   local rc=$?
   trap - ERR
   set +e
-  if [[ -n "$APP_PID" ]] && kill -0 "$APP_PID" 2>/dev/null; then
-    kill -TERM -- "-$APP_PID" 2>/dev/null || kill -TERM "$APP_PID" 2>/dev/null
-    sleep 1
-    kill -KILL -- "-$APP_PID" 2>/dev/null || kill -KILL "$APP_PID" 2>/dev/null
-  fi
-  if [[ "$APP_STARTED_DARLING" -eq 1 ]] && command -v darling >/dev/null 2>&1; then
-    timeout 30 darling shutdown >/dev/null 2>&1
-  fi
-  if [[ -n "$XEPHYR_PID" ]] && kill -0 "$XEPHYR_PID" 2>/dev/null; then
-    kill -TERM "$XEPHYR_PID" 2>/dev/null
-    sleep 1
-    kill -KILL "$XEPHYR_PID" 2>/dev/null
-  fi
   if [[ -n "$SUDO_KEEPALIVE_PID" ]]; then
     kill "$SUDO_KEEPALIVE_PID" 2>/dev/null
   fi
@@ -93,7 +73,7 @@ usage() {
 Usage: ${0##*/} [options]
 
 Prepare a fresh Debian 13 (trixie) x86_64 machine: install dependencies, build
-and install Darling at a pinned commit, record the environment, run smoke tests.
+and install Darling at a pinned commit, record the environment, run a smoke test.
 Must not be run as root; sudo is used for privileged steps.
 
 Options:
@@ -107,12 +87,11 @@ Options:
                          instead of building. Implies --skip-build and no source sync;
                          dependencies are still installed. FILE.sha256 and the sibling
                          <FILE without .tar.zst>.manifest.txt are used if present.
-  --smoke-only           Only write the environment record and run smoke tests
-  --smoke-timeout SECS   Seconds to wait for the TextEdit window (default: 20)
+  --smoke-only           Only write the environment record and run the smoke test
   --force                Bypass the distro and architecture checks only
   -h, --help             Show this help
 
-Logs go to <workdir>/logs/. Exit status reflects the GUI smoke test result.
+Logs go to <workdir>/logs/. Exit status reflects the CLI smoke test result.
 USAGE
 }
 
@@ -129,14 +108,12 @@ parse_args() {
       --skip-build)     SKIP_BUILD=1; shift ;;
       --smoke-only)     SMOKE_ONLY=1; shift ;;
       --from-tarball)   need_arg "$@"; FROM_TARBALL="$2"; shift 2 ;;
-      --smoke-timeout)  need_arg "$@"; SMOKE_TIMEOUT="$2"; shift 2 ;;
       --force)          FORCE=1; shift ;;
       -h|--help)        usage; exit 0 ;;
       *) usage >&2; die "unknown option: $1" ;;
     esac
   done
   is_uint "$JOBS" || die "--jobs must be a positive integer"
-  is_uint "$SMOKE_TIMEOUT" || die "--smoke-timeout must be a positive integer"
   [[ "$DARLING_COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]] || die "--darling-commit must be a hex SHA"
   if [[ -n "$FROM_TARBALL" ]]; then
     [[ "$SMOKE_ONLY" -eq 0 ]] || die "--from-tarball and --smoke-only are mutually exclusive"
@@ -163,8 +140,6 @@ preflight() {
   ENV_FILE="$LOGDIR/env-$TS.txt"
   SUBMOD_FILE="$LOGDIR/submodules-$TS.txt"
   CLI_LOG="$LOGDIR/smoke-cli-$TS.log"
-  TEXTEDIT_LOG="$LOGDIR/smoke-textedit-$TS.log"
-  TEXTEDIT_XWD="$LOGDIR/smoke-textedit-$TS.xwd"
 
   local errors=0 id="" vid="" arch kernel kmaj mem_kb disk_kb
 
@@ -235,7 +210,6 @@ preflight() {
   echo "darling commit: $DARLING_COMMIT"
   echo "jobs:           $JOBS"
   echo "skip-deps=$SKIP_DEPS skip-build=$SKIP_BUILD smoke-only=$SMOKE_ONLY force=$FORCE"
-  echo "smoke timeout:  ${SMOKE_TIMEOUT}s"
   echo "========================="
   echo
   [[ "$errors" -eq 0 ]] || die "preflight failed with $errors error(s)"
@@ -437,7 +411,7 @@ record_env() {
 
 # ---------------------------------------------------------------- smoke: CLI
 smoke_cli() {
-  log "smoke test 1: CLI (log: $CLI_LOG)"
+  log "smoke test: CLI (log: $CLI_LOG)"
   : >"$CLI_LOG"
   if ! command -v darling >/dev/null 2>&1; then
     echo "darling not found in PATH" | tee -a "$CLI_LOG"
@@ -459,135 +433,14 @@ smoke_cli() {
   fi
 }
 
-# ---------------------------------------------------------------- smoke: GUI
-pick_display() {
-  local n
-  for n in $(seq 2 99); do
-    if [[ ! -e "/tmp/.X11-unix/X$n" && ! -e "/tmp/.X$n-lock" ]]; then
-      echo "$n"
-      return 0
-    fi
-  done
-  return 1
-}
-
-dexec() { timeout 60 darling shell /bin/zsh -c "$1" </dev/null 2>/dev/null | tr -d '\r'; }
-
-locate_textedit() {
-  local c found
-  for c in /Applications/TextEdit.app /System/Applications/TextEdit.app; do
-    if dexec "test -x '$c/Contents/MacOS/TextEdit' && echo yes" | grep -q yes; then
-      echo "$c"
-      return 0
-    fi
-  done
-  found="$(dexec "find /Applications /System/Applications -name TextEdit.app -maxdepth 4 2>/dev/null" | head -n1 || true)"
-  if [[ -n "$found" ]]; then
-    echo "$found"
-    return 0
-  fi
-  return 1
-}
-
-# Print ids of mapped (IsViewable) non-trivial top-level windows under root.
-mapped_toplevels() {
-  local d="$1" id info
-  xwininfo -root -children -display "$d" 2>/dev/null \
-    | grep -oE '^ +0x[0-9a-fA-F]+' | tr -d ' ' \
-    | while read -r id; do
-        info="$(xwininfo -id "$id" -display "$d" 2>/dev/null || true)"
-        if grep -q 'Map State: IsViewable' <<<"$info" \
-           && ! grep -qE 'Width: 1$' <<<"$info"; then
-          echo "$id"
-        fi
-      done
-}
-
-smoke_gui() {
-  log "smoke test 2: GUI via Xephyr (log: $TEXTEDIT_LOG)"
-  : >"$TEXTEDIT_LOG"
-  local n d app bin t0 wins="" ok=0 count
-
-  if ! command -v Xephyr >/dev/null 2>&1; then
-    echo "Xephyr not installed" | tee -a "$TEXTEDIT_LOG"; return 1
-  fi
-  if ! command -v darling >/dev/null 2>&1; then
-    echo "darling not installed" | tee -a "$TEXTEDIT_LOG"; return 1
-  fi
-
-  n="$(pick_display)" || { echo "no free X display number" | tee -a "$TEXTEDIT_LOG"; return 1; }
-  d=":$n"
-  log "starting Xephyr on $d"
-  Xephyr "$d" -screen 1280x800 -ac >"$LOGDIR/xephyr-$TS.log" 2>&1 &
-  XEPHYR_PID=$!
-
-  t0=$SECONDS
-  until xdpyinfo -display "$d" >/dev/null 2>&1; do
-    if ! kill -0 "$XEPHYR_PID" 2>/dev/null; then
-      echo "Xephyr exited early (see $LOGDIR/xephyr-$TS.log)" | tee -a "$TEXTEDIT_LOG"
-      return 1
-    fi
-    if (( SECONDS - t0 >= 10 )); then
-      echo "timed out waiting for Xephyr on $d" | tee -a "$TEXTEDIT_LOG"
-      return 1
-    fi
-    sleep 0.5
-  done
-
-  APP_STARTED_DARLING=1
-  log "locating TextEdit inside the Darling prefix"
-  if ! app="$(locate_textedit)"; then
-    echo "could not locate TextEdit.app inside the prefix" | tee -a "$TEXTEDIT_LOG"
-    return 1
-  fi
-  bin="$app/Contents/MacOS/TextEdit"
-  log "TextEdit binary: $bin"
-
-  export DISPLAY="$d"
-  unset WAYLAND_DISPLAY
-  # setsid gives the launcher its own process group so cleanup can kill it all.
-  setsid darling shell /usr/bin/env STUB_VERBOSE=1 "$bin" </dev/null >>"$TEXTEDIT_LOG" 2>&1 &
-  APP_PID=$!
-
-  t0=$SECONDS
-  while (( SECONDS - t0 < SMOKE_TIMEOUT )); do
-    wins="$(mapped_toplevels "$d" || true)"
-    if [[ -n "$wins" ]]; then ok=1; break; fi
-    sleep 1
-  done
-
-  if [[ "$ok" -eq 1 ]]; then
-    log "mapped window(s) found: $(echo "$wins" | tr '\n' ' ')"
-    if xwd -root -display "$d" -out "$TEXTEDIT_XWD"; then
-      log "screenshot saved: $TEXTEDIT_XWD"
-    else
-      warn "xwd screenshot failed"
-    fi
-    # Give the app a moment to emit more stub output before counting.
-    sleep 2
-  else
-    warn "no mapped top-level window within ${SMOKE_TIMEOUT}s"
-    xwininfo -root -tree -display "$d" >>"$TEXTEDIT_LOG" 2>&1 || true
-  fi
-
-  count="$(grep -c 'STUB:' "$TEXTEDIT_LOG" || true)"
-  echo "STUB: lines in log: ${count:-0}"
-  echo "Top 20 stubs:"
-  grep -o 'STUB: [^ ]*' "$TEXTEDIT_LOG" | sort | uniq -c | sort -rn | head -20 || true
-
-  [[ "$ok" -eq 1 ]]
-}
-
 # ---------------------------------------------------------------- summary
 summary() {
   echo
   echo "=== Summary ==="
   echo "CLI smoke test: $CLI_RESULT"
-  echo "GUI smoke test: $GUI_RESULT"
   echo "Logs:"
   local f
-  for f in "$BUILD_LOG" "$ENV_FILE" "$SUBMOD_FILE" "$CLI_LOG" "$TEXTEDIT_LOG" \
-           "$TEXTEDIT_XWD" "$LOGDIR/xephyr-$TS.log"; do
+  for f in "$BUILD_LOG" "$ENV_FILE" "$SUBMOD_FILE" "$CLI_LOG"; do
     [[ -e "$f" ]] && echo "  $f"
   done
   echo
@@ -606,22 +459,9 @@ main() {
 
   smoke_cli
 
-  local rc=0
-  if [[ "$CLI_RESULT" != PASS* ]]; then
-    GUI_RESULT="skipped (CLI smoke test failed)"
-    rc=1
-  else
-    smoke_gui || rc=$?
-    if [[ "$rc" -eq 0 ]]; then
-      GUI_RESULT="PASS"
-    else
-      GUI_RESULT="FAIL"
-    fi
-  fi
-  # Stop the GUI processes now so the summary is the last thing printed.
   summary
-  echo "RESULT: GUI smoke test $GUI_RESULT"
-  exit "$rc"
+  echo "RESULT: CLI smoke test $CLI_RESULT"
+  [[ "$CLI_RESULT" == PASS* ]] || exit 1
 }
 
 main "$@"

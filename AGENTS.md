@@ -13,7 +13,8 @@ Guidance for coding agents working in `aqua4darling`.
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
 - [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`. Prefix Rust crate package names with `a4d-`.
 - Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. The workspace denies `unsafe_code`. Scope any exception to the operation that needs it and document the reason and safety assumptions.
-- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI. Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), IPC types in [`crates/base/`](crates/base/src/lib.rs), and the Rust daemon in [`crates/launchservicesd/`](crates/launchservicesd/Cargo.toml).
+- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs) and IPC types in [`crates/base/`](crates/base/src/lib.rs).
+- [`crates/launchservicesd/`](crates/launchservicesd/src/service.rs) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`), including command 410 listener notifications.
 - [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
@@ -22,9 +23,7 @@ Guidance for coding agents working in `aqua4darling`.
 - [`dist/experiments/big-sur-cache/`](dist/experiments/big-sur-cache/run-probe.sh):
   - [`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) — Verified Big Sur shared-cache image allowlist (`270` lines plus `4` core frameworks prepended by test runners).
   - [`build-probe.sh`](dist/experiments/big-sur-cache/build-probe.sh) & [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch) — Builds `dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
-  - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays. `SkyLight` comes from the Rust crates, layered over `SkyLightStock`. Other overlays come from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c):
-    - [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), [`skylight_events.c`](dist/experiments/big-sur-cache/overlays-src/skylight_events.c), and [`wayland_appkit.m`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.m) — The C `SkyLight` implementation, kept as the parity baseline. The build derives the required export list from it. `AQUA_RUST_SKYLIGHT=0` installs it.
-    - [`launchservicesd_compat.c`](dist/experiments/big-sur-cache/overlays-src/launchservicesd_compat.c) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`), including command 410 listener notifications. Built by default; `AQUA_RUST_LAUNCHSERVICESD=1` builds the Rust daemon used in the latest VM runs.
+  - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays. `SkyLight` (layered over `SkyLightStock`) and `launchservicesd` come from the Rust crates. Other overlays come from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c):
     - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
     - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
     - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
@@ -38,14 +37,14 @@ Guidance for coding agents working in `aqua4darling`.
 
 1. **Mach-O Overlays (run locally on macOS)**:
    ```bash
-   AQUA_RUST_LAUNCHSERVICESD=1 bash dist/experiments/big-sur-cache/build-compat-overlays.sh
+   bash dist/experiments/big-sur-cache/build-compat-overlays.sh
    cargo test --target x86_64-apple-darwin -p a4d-skylight -p a4d-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
    - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
      - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l .../SkyLight`). Darling's pinned `dyld` fails on chained fixups.
-     - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`.
+     - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`. Add each new one to [`exports.txt`](crates/skylight-ffi/exports.txt); the build fails if the two differ.
      - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
 2. **Smithay Nested Wayland Compositor (`a4d-windowserver`)**:
@@ -61,7 +60,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
-- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between the [shared Rust IPC crate](crates/base/src/lib.rs) and [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which the C parity baseline uses.
+- **64-byte `AquaIpcMsg` struct**: Little-endian, `magic = 0x41515541U`, with a compile-time size assert. SkyLight and the compositor both use the definition in the [shared Rust IPC crate](crates/base/src/lib.rs).
 - **Socket & SHM path mapping across Darling chroot**:
   - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
   - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.

@@ -2,12 +2,10 @@
 
 use crate::darwin::Raw;
 use objc2_core_foundation::{
-    CFArray, CFData, CFMachPort, CFMutableDictionary, CFNumber, CFNumberType, CFRetained,
-    CFRunLoop, CFString, CFType, CFUUID, kCFBooleanTrue, kCFTypeArrayCallBacks,
-    kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks,
+    CFArray, CFBoolean, CFData, CFMachPort, CFMutableDictionary, CFNumber, CFRetained, CFRunLoop,
+    CFString, CFType, CFUUID, Type,
 };
-use std::ffi::{CStr, c_void};
-use std::ptr::{NonNull, null, null_mut};
+use std::ptr::{NonNull, null_mut};
 
 #[derive(Clone)]
 pub struct Object(CFRetained<CFType>);
@@ -44,19 +42,8 @@ impl Object {
     }
 }
 
-/// Release a reference owned by the caller.
-///
-/// # Safety
-/// `object` must be a CF object carrying a +1 reference.
-#[allow(unsafe_code)]
-pub unsafe fn release(object: NonNull<c_void>) {
-    drop(unsafe { CFRetained::<CFType>::from_raw(object.cast()) });
-}
-
-#[allow(unsafe_code)]
-pub fn string(text: &CStr) -> Option<Object> {
-    const UTF8: u32 = 0x0800_0100;
-    unsafe { CFString::with_c_string(None, text.as_ptr(), UTF8) }.map(|value| Object(value.into()))
+pub fn string(text: &str) -> Object {
+    Object(CFString::from_str(text).into())
 }
 
 /// Copy a CFString. Returns `None` for null or another CF type.
@@ -77,23 +64,15 @@ pub unsafe fn read_string(object: Raw) -> Option<String> {
 pub unsafe fn copy_data(object: Raw) -> Option<Vec<u8>> {
     let object = unsafe { object.cast::<CFType>().as_ref() }?;
     let data = object.downcast_ref::<CFData>()?;
-    let length = data.length();
-    if length <= 0 {
-        return None;
-    }
-    Some(unsafe { std::slice::from_raw_parts(data.byte_ptr(), length as usize) }.to_vec())
+    (!data.is_empty()).then(|| data.to_vec())
 }
 
-#[allow(unsafe_code)]
-pub fn number(n: i32) -> Option<Object> {
-    unsafe {
-        CFNumber::new(
-            None,
-            CFNumberType::SInt32Type,
-            std::ptr::from_ref(&n).cast(),
-        )
-    }
-    .map(|value| Object(value.into()))
+pub fn number(n: i32) -> Object {
+    Object(CFNumber::new_i32(n).into())
+}
+
+pub fn boolean(value: bool) -> Object {
+    Object(CFBoolean::new(value).retain().into())
 }
 
 pub fn uuid(bytes: [u8; 16]) -> Option<Object> {
@@ -102,74 +81,28 @@ pub fn uuid(bytes: [u8; 16]) -> Option<Object> {
         .map(|value| Object(value.into()))
 }
 
-#[allow(unsafe_code)]
-pub fn boolean_true() -> Raw {
-    unsafe { kCFBooleanTrue }.map_or(null_mut(), |value| {
-        std::ptr::from_ref(value).cast_mut().cast()
-    })
-}
-
-#[allow(unsafe_code)]
-pub fn dictionary() -> Option<Object> {
-    unsafe {
-        CFMutableDictionary::new(
-            None,
-            0,
-            &raw const kCFTypeDictionaryKeyCallBacks,
-            &raw const kCFTypeDictionaryValueCallBacks,
-        )
+/// A mutable dictionary holding the given keys and values.
+pub fn dictionary(entries: &[(&Object, &Object)]) -> Object {
+    let dictionary = CFMutableDictionary::<CFType, CFType>::empty();
+    for (key, value) in entries {
+        dictionary.set(&key.0, &value.0);
     }
-    .map(|value| Object(unsafe { CFRetained::cast_unchecked(value) }))
+    Object(AsRef::<CFType>::as_ref(&*dictionary).retain())
 }
 
-/// Set a dictionary entry, ignoring a null key or value.
-///
-/// # Safety
-/// `dictionary` must be a mutable dictionary, and a non-null key and value must
-/// be live objects accepted by its callbacks.
-#[allow(unsafe_code)]
-pub unsafe fn insert(dictionary: &Object, key: Raw, value: Raw) {
-    if !key.is_null() && !value.is_null() {
-        unsafe {
-            CFMutableDictionary::set_value(
-                dictionary.as_raw().cast::<CFMutableDictionary>().as_ref(),
-                key,
-                value,
-            )
-        };
-    }
+pub fn array(items: &[&Object]) -> Object {
+    let items: Vec<&CFType> = items.iter().map(|item| &*item.0).collect();
+    let array = CFArray::from_objects(&items);
+    Object(AsRef::<CFType>::as_ref(&*array).retain())
 }
 
+/// Borrow an array's first element, or null if it is empty or not an array.
 #[allow(unsafe_code)]
-pub fn array(value: Option<&Object>) -> Option<Object> {
-    let mut object = value.map_or(null(), |value| value.as_raw().cast_const());
-    let values = if value.is_some() {
-        &raw mut object
-    } else {
-        null_mut()
-    };
-    unsafe {
-        CFArray::new(
-            None,
-            values,
-            isize::from(value.is_some()),
-            &raw const kCFTypeArrayCallBacks,
-        )
-    }
-    .map(|value| Object(value.into()))
-}
-
-/// Borrow the first element, or null when the array is empty.
-///
-/// # Safety
-/// `array` must be a CFArray.
-#[allow(unsafe_code)]
-pub unsafe fn first(array: &Object) -> Raw {
-    let array = unsafe { &*array.as_raw().cast::<CFArray>() };
-    if array.count() > 0 {
-        unsafe { array.value_at_index(0) }.cast_mut()
-    } else {
-        null_mut()
+pub fn first(array: &Object) -> Raw {
+    match array.0.downcast_ref::<CFArray>() {
+        // The index is in bounds.
+        Some(array) if array.count() > 0 => unsafe { array.value_at_index(0) }.cast_mut(),
+        _ => null_mut(),
     }
 }
 
@@ -204,4 +137,43 @@ pub fn stop_main() {
 pub unsafe fn type_id(object: Raw) -> Option<usize> {
     unsafe { object.cast::<CFType>().as_ref() }
         .map(|value| objc2_core_foundation::CFGetTypeID(Some(value)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use objc2_core_foundation::CFDictionary;
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn collections_hold_what_they_are_given() {
+        let strings = array(&[&string("a"), &string("b")]);
+        assert_eq!(
+            unsafe { read_string(first(&strings)) }.as_deref(),
+            Some("a")
+        );
+        assert!(first(&array(&[])).is_null());
+        assert!(first(&string("not an array")).is_null());
+
+        let entries = dictionary(&[
+            (&string("one"), &number(1)),
+            (&string("yes"), &boolean(true)),
+        ]);
+        let entries = entries
+            .0
+            .downcast_ref::<CFDictionary>()
+            .expect("dictionary");
+        assert_eq!(entries.count(), 2);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn only_nonempty_data_is_copied() {
+        let copy = |bytes: &[u8]| {
+            let data = Object(CFData::from_bytes(bytes).into());
+            unsafe { copy_data(data.as_raw()) }
+        };
+        assert_eq!(copy(b"uchr"), Some(b"uchr".to_vec()));
+        assert_eq!(copy(b""), None);
+    }
 }

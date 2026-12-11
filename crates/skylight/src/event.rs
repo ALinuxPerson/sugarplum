@@ -4,7 +4,6 @@ use crate::event_queue::EventQueue;
 use crate::input::EventData;
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Raw};
-use std::ffi::CString;
 use std::ptr::null_mut;
 use std::sync::{Mutex, OnceLock};
 
@@ -47,10 +46,7 @@ extern "C" fn describe(object: Raw) -> Raw {
             )
         })
     };
-    let text = text.and_then(|text| CString::new(text).ok());
-    text.as_deref()
-        .and_then(cf::string)
-        .map_or(null_mut(), cf::Object::into_raw)
+    text.map_or(null_mut(), |text| cf::string(&text).into_raw())
 }
 
 #[allow(unsafe_code)]
@@ -183,7 +179,7 @@ mod tests {
     #[test]
     #[allow(unsafe_code)]
     fn other_cf_objects_are_not_events() {
-        let string = cf::string(c"not an event").expect("CFString");
+        let string = cf::string("not an event");
         assert!(unsafe { with_data(string.as_raw(), |_| ()) }.is_none());
         assert!(unsafe { with_data(null_mut(), |_| ()) }.is_none());
     }

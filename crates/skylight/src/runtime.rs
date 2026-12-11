@@ -138,32 +138,17 @@ pub fn open_application() {
     appkit::open_application();
 }
 
-pub fn session_dictionary() -> Option<a4d_sys::cf::Object> {
+pub fn session_dictionary() -> a4d_sys::cf::Object {
     use a4d_sys::{cf, darwin};
-    let dictionary = cf::dictionary()?;
-    for name in [
-        c"kCGSSessionOnConsoleKey",
-        c"kCGSessionLoginDoneKey",
-        c"kCGSSessionLoginDoneKey",
-    ] {
-        if let Some(key) = cf::string(name) {
-            // The session dictionary uses the CF type callbacks for both sides.
-            #[allow(unsafe_code)]
-            unsafe {
-                cf::insert(&dictionary, key.as_raw(), cf::boolean_true())
-            };
-        }
-    }
-    for (name, value) in [
-        (c"kCGSSessionUserIDKey", darwin::user_id() as i32),
-        (c"kCGSSessionConsoleSetKey", 0),
-    ] {
-        if let (Some(key), Some(value)) = (cf::string(name), cf::number(value)) {
-            #[allow(unsafe_code)]
-            unsafe {
-                cf::insert(&dictionary, key.as_raw(), value.as_raw())
-            };
-        }
-    }
-    Some(dictionary)
+    let yes = cf::boolean(true);
+    cf::dictionary(&[
+        (&cf::string("kCGSSessionOnConsoleKey"), &yes),
+        (&cf::string("kCGSessionLoginDoneKey"), &yes),
+        (&cf::string("kCGSSessionLoginDoneKey"), &yes),
+        (
+            &cf::string("kCGSSessionUserIDKey"),
+            &cf::number(darwin::user_id() as i32),
+        ),
+        (&cf::string("kCGSSessionConsoleSetKey"), &cf::number(0)),
+    ])
 }

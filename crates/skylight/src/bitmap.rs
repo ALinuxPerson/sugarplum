@@ -262,8 +262,8 @@ unsafe fn draw_layer(layer: *mut AnyObject, graph: Raw) {
 pub fn color_space() -> Option<cf::Object> {
     type FromName = unsafe extern "C" fn(Raw) -> Raw;
     type DeviceRgb = unsafe extern "C" fn() -> Raw;
+    let name = cf::string("kCGColorSpaceSRGB");
     if let Some(with_name) = unsafe { a4d_sys::darwin_fn!(c"CGColorSpaceCreateWithName", FromName) }
-        && let Some(name) = cf::string(c"kCGColorSpaceSRGB")
         && let Some(space) = unsafe { cf::Object::from_owned(with_name(name.as_raw())) }
     {
         return Some(space);

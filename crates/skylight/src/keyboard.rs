@@ -3,7 +3,6 @@
 use crate::keymap::{CAPS, COMMAND, CONTROL, OPTION, SHIFT};
 use a4d_sys::{cf, darwin};
 use darwin::Raw;
-use std::ffi::CString;
 use std::ptr::null_mut;
 
 pub struct Keyboard {
@@ -142,17 +141,12 @@ pub fn select_layout(xkb: &str) -> Option<Vec<u32>> {
         return None;
     };
     let wanted = layout_name(xkb).map(|id| format!("com.apple.keylayout.{id}"));
-    let list = wanted.as_deref().and_then(|name| {
-        let name = cf::string(&CString::new(name).ok()?)?;
-        let properties = cf::dictionary()?;
-        unsafe {
-            cf::insert(&properties, id_key, name.as_raw());
-            cf::Object::from_owned(create(properties.as_raw(), 1))
-        }
+    let list = wanted.as_deref().and_then(|name| unsafe {
+        let key = cf::Object::retain(id_key)?;
+        let properties = cf::dictionary(&[(&key, &cf::string(name))]);
+        cf::Object::from_owned(create(properties.as_raw(), 1))
     });
-    let found = list
-        .as_ref()
-        .map_or(null_mut(), |list| unsafe { cf::first(list) });
+    let found = list.as_ref().map_or(null_mut(), cf::first);
     if !found.is_null() {
         let enable = unsafe { a4d_sys::darwin_fn!(c"TISEnableInputSource", Status) };
         let select = unsafe { a4d_sys::darwin_fn!(c"TISSelectInputSource", Status) };

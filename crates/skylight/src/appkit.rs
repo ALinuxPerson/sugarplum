@@ -352,11 +352,8 @@ unsafe fn focus_first_window(app: Id) {
             return;
         }
         let count: usize = msg_send![windows, count];
-        let menubar = cf::string(c"Menubar");
-        let menubar: Id = menubar
-            .as_ref()
-            .map_or(null_mut(), cf::Object::as_raw)
-            .cast();
+        let menubar = cf::string("Menubar");
+        let menubar: Id = menubar.as_raw().cast();
         for index in 0..count {
             let window: Id = msg_send![windows, objectAtIndex: index];
             let visible: bool = msg_send![window, isVisible];

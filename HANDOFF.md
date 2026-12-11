@@ -181,6 +181,12 @@ The Rust overlays and WindowServer used [`a4d-logging`](crates/logging/src/lib.r
     - Removed the C SkyLight (`skylight_compat.c`, `skylight_events.c`, `wayland_appkit.m`, and their headers) and `launchservicesd_compat.c`. Commit `9662023` is the last one that has them. The required SkyLight exports, taken from the C build, are now listed in [`exports.txt`](crates/skylight-ffi/exports.txt).
     - The build without the C sources produced a byte-identical launchservicesd and a SkyLight with identical code, so it was not run on the VM again.
 
+44. **The CoreFoundation helpers use the crate's safe constructors (December 11, 2026)**
+    - [`cf.rs`](crates/sys/src/cf.rs) builds strings, numbers, booleans, arrays, and dictionaries through `objc2-core-foundation`'s safe API, and the unused `release` helper is gone. SkyLight's new imports are `CFStringCreateWithBytes` (in place of `CFStringCreateWithCString`), `CFArrayGetTypeID`, and `kCFBooleanFalse`.
+    - The paired and German layout workflows passed. Calculator needed a second launch after the dyld cache reservation error. A first German layout attempt stopped before typing because the KDE pointer was not where the harness had moved it, and the rerun passed.
+    - Paired: [Calculator return](dist/logs/debian13-vm/cf-trim-paired-calculator-return-20261211.png) · [Harness log](dist/logs/debian13-vm/cf-trim-paired-harness-20261211.log)
+    - German layout: [Typing](dist/logs/debian13-vm/cf-trim-layout-de-typed-20261211.png) · [Harness log](dist/logs/debian13-vm/cf-trim-layout-de-harness-20261211.log)
+
 Build on the Mac with `just build-overlays`, or set `AQUA_OVERLAY_DIR` to write elsewhere. The build fails if SkyLight's exports differ from [`exports.txt`](crates/skylight-ffi/exports.txt).
 
 To run `cargo test` on a Mac with GNU binutils earlier in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`. Apple's linker rejects the archives GNU `ar` writes. The overlay builder already sets this.

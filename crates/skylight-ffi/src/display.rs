@@ -75,8 +75,7 @@ abi! {
     }
     fn SLDisplayCopyAllDisplayModes(_: u32, _: Raw) -> Raw {
         initialize_display();
-        let mode = cf::number(0);
-        raw(cf::array(mode.as_ref()))
+        cf::array(&[&cf::number(0)]).into_raw()
     }
     fn SLDisplayModeGetIOFlags(_: Raw) -> u32 { (1 << 25) | 7 }
     fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { initialize_display(); DISPLAY.width as usize }
@@ -112,7 +111,7 @@ abi! {
     }
     fn SLSessionCopyCurrentDictionary() -> Raw {
         initialize_display();
-        raw(a4d_skylight::runtime::session_dictionary())
+        a4d_skylight::runtime::session_dictionary().into_raw()
     }
     fn SLWindowServerCFMachPort() -> Raw {
         initialize_display();

@@ -1,0 +1,10 @@
+MODE=layout-de AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=de
+START textedit
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (26634) - No such process
+START textedit
+()
+Press at (500, 185)
+Release at (500, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed layout-de typing sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

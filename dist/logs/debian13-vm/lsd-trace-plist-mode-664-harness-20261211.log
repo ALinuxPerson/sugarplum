@@ -1,0 +1,28 @@
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (27411) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (27438) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (27467) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (27503) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 143: kill: (27534) - No such process
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+tail: cannot open '/home/alp/aqua4darling-work/logs/native-events-20261211-224727.s12tQQ/textedit.log' for reading: No such file or directory
+==> /home/alp/aqua4darling-work/logs/native-events-20261211-224727.s12tQQ/calculator.log <==
+[crash_trace] #07: 0x00007fff22b0146f (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x746f, _NSInitializeAppContext +0x23)
+[crash_trace] #08: 0x00007fff22aff156 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x5156, -[NSApplication init] +0x1a1)
+[crash_trace] #09: 0x00007fff22afed95 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x4d95, +[NSApplication sharedApplication] +0x78)
+[crash_trace] #10: 0x00007fff22afd635 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x3635, NSApplicationMain +0x199)
+[crash_trace] #11: 0x00007ff5b7f187c5 (/usr/lib/system/libdyld.dylib +0xa7c5, start +0x1)
+[crash_trace] #12: 0x0000000000000003 (<unmapped/unknown>)
+
+==> /home/alp/aqua4darling-work/logs/native-events-20261211-224727.s12tQQ/setup.log <==
+Darling container is not running
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+ProductName:    macOS
+ProductVersion: 11.7.11
+BuildVersion:   20G1443
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

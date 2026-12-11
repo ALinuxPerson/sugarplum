@@ -57,6 +57,7 @@ unsafe extern "C" {
         applier: &Block<dyn Fn(*const c_char, Raw) -> Bool>,
     ) -> bool;
     fn xpc_get_type(object: Raw) -> *const c_void;
+    fn xpc_copy_description(object: Raw) -> *mut c_char;
 
     // The SDK's XPC_TYPE_* and XPC_ERROR_* macros are the addresses of these
     // globals. Their contents are never read.
@@ -65,6 +66,27 @@ unsafe extern "C" {
     static _xpc_type_endpoint: u8;
     static _xpc_type_error: u8;
     static _xpc_error_connection_invalid: u8;
+}
+
+/// Longest description kept, matching the removed C daemon's `LOG_DESC_MAX`.
+pub const DESCRIPTION_MAX: usize = 512;
+
+fn truncate_description(text: String) -> String {
+    truncate_to(text, DESCRIPTION_MAX)
+}
+
+fn truncate_to(mut text: String, max: usize) -> String {
+    let total = text.len();
+    if total <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.truncate(end);
+    text.push_str(&format!("... (truncated {total} bytes)"));
+    text
 }
 
 #[derive(Clone, Copy)]
@@ -100,6 +122,20 @@ impl<'a> Borrowed<'a> {
 
     pub fn retain(self) -> Owned {
         unsafe { Owned::from_create(xpc_retain(self.raw())).expect("XPC retain returned null") }
+    }
+
+    /// Human-readable dump of the object, truncated to `DESCRIPTION_MAX` bytes.
+    pub fn description(self) -> String {
+        let pointer = unsafe { xpc_copy_description(self.raw()) };
+        if pointer.is_null() {
+            return String::new();
+        }
+        // SAFETY: libxpc returns a NUL-terminated malloc'd string that the caller owns.
+        let text = unsafe { CStr::from_ptr(pointer) }
+            .to_string_lossy()
+            .into_owned();
+        unsafe { libc::free(pointer.cast()) };
+        truncate_description(text)
     }
 
     pub fn kind(self) -> Kind {
@@ -156,6 +192,9 @@ impl<'a> Dictionary<'a> {
 
     pub fn raw(self) -> Raw {
         self.0.raw()
+    }
+    pub fn description(self) -> String {
+        self.0.description()
     }
     pub fn reply(self) -> Option<Owned> {
         unsafe { Owned::from_create(xpc_dictionary_create_reply(self.raw())) }
@@ -390,6 +429,24 @@ mod tests {
         {
             let _ = invalidated.send(());
         }
+    }
+
+    #[test]
+    fn description_names_every_key() {
+        let source = Dictionary::create();
+        source.dictionary().set_string(c"name", c"aqua");
+        source.dictionary().set_int(c"count", 3);
+        let text = source.dictionary().description();
+        assert!(text.contains("name"), "{text}");
+        assert!(text.contains("count"), "{text}");
+        assert!(text.contains("aqua"), "{text}");
+    }
+
+    #[test]
+    fn long_descriptions_are_cut_on_a_char_boundary() {
+        let text = truncate_to("aé".repeat(10), 4);
+        assert_eq!(text, "aéa... (truncated 30 bytes)");
+        assert_eq!(truncate_to("short".into(), 8), "short");
     }
 
     #[test]

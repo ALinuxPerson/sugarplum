@@ -121,6 +121,9 @@ impl Service {
             dict.set_uint(c"affected", app.asn);
             dict.set(c"info", app.info.dictionary().copy().borrow());
             dict.set_uint(c"msgid", msgid);
+            if tracing::enabled!(tracing::Level::TRACE) {
+                tracing::trace!(pid = registration.pid, msg = %dict.description(), "notify.msg");
+            }
             connection.connection().send(dict);
             tracing::info!(
                 code,
@@ -256,6 +259,9 @@ impl Service {
         let session = message.int(c"session");
         let command = message.value(c"command").map(|_| message.int(c"command"));
         tracing::debug!(pid, cmd = ?command, session, "rx");
+        if tracing::enabled!(tracing::Level::TRACE) {
+            tracing::trace!(pid, cmd = ?command, msg = %message.description(), "rx.msg");
+        }
         let Some(reply_owner) = message.reply() else {
             return;
         };
@@ -306,7 +312,18 @@ impl Service {
                 }
                 self.app_info(index, reply, message.boolean(c"returncurrent"));
             }
-            _ => reply.set_bool(c"success", true),
+            _ => {
+                tracing::debug!(
+                    pid,
+                    cmd = ?command,
+                    msg = %message.description(),
+                    "unimplemented command, replying success"
+                );
+                reply.set_bool(c"success", true);
+            }
+        }
+        if tracing::enabled!(tracing::Level::TRACE) {
+            tracing::trace!(pid, cmd = ?command, msg = %reply.description(), "tx.msg");
         }
         message
             .remote()

@@ -26,3 +26,10 @@ int a4d_xpc_kind(xpc_object_t object) {
     if (type == XPC_TYPE_ERROR) return 5;
     return 0;
 }
+
+void a4d_xpc_send_reply(xpc_connection_t connection, xpc_object_t request, dispatch_queue_t queue,
+                        a4d_event_callback callback) {
+    xpc_connection_send_message_with_reply(connection, request, queue, ^(xpc_object_t reply) {
+        callback(NULL, connection, reply);
+    });
+}

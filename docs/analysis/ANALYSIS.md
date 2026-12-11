@@ -119,7 +119,7 @@ Proposed layering:
 
 ## Original 2–4 week spike plan
 
-This is the December 7 research plan. Current tasks are in the [handoff](../../HANDOFF.md#next-step).
+This is the December 7 research plan. Current tasks are in the [handoff](../../HANDOFF.md#next-steps).
 
 The plan measures before it builds. The aim is to find where things first break, then build the smallest shim that gets past that point.
 

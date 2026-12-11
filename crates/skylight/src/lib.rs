@@ -143,3 +143,30 @@ mod tests {
 pub const fn main_connection_id() -> u32 {
     0x10001
 }
+
+#[cfg(target_os = "macos")]
+pub mod bitmap;
+
+#[cfg(target_os = "macos")]
+pub mod window;
+
+#[cfg(target_os = "macos")]
+pub mod keymap;
+
+#[cfg(target_os = "macos")]
+pub mod input;
+
+#[cfg(target_os = "macos")]
+pub mod keyboard;
+
+#[cfg(target_os = "macos")]
+pub mod event;
+
+#[cfg(target_os = "macos")]
+mod appkit;
+
+#[cfg(target_os = "macos")]
+pub mod runtime;
+
+#[cfg(target_os = "macos")]
+pub use appkit::schedule_repaint;

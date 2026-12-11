@@ -39,6 +39,7 @@ unsafe extern "C" {
     fn xpc_connection_send_message(connection: Raw, message: Raw);
     fn dispatch_queue_create(label: *const c_char, attr: Raw) -> Raw;
     fn dispatch_main() -> !;
+    fn a4d_xpc_send_reply(connection: Raw, request: Raw, queue: Raw, callback: Callback);
     fn a4d_xpc_handle(connection: Raw, callback: Callback, context: Raw);
     fn a4d_xpc_kind(object: Raw) -> c_int;
     fn a4d_xpc_apply(
@@ -235,6 +236,21 @@ impl<'a> Connection<'a> {
             ))
         }
     }
+    pub fn connect(name: &CStr, queue: &SerialQueue) -> Option<Owned> {
+        unsafe {
+            Owned::from_create(xpc_connection_create_mach_service(
+                name.as_ptr(),
+                queue.0.as_ptr(),
+                0,
+            ))
+        }
+    }
+
+    /// Invoke a process-long callback with borrowed XPC references.
+    pub fn send_with_reply(self, message: Dictionary<'_>, queue: &SerialQueue, callback: Callback) {
+        unsafe { a4d_xpc_send_reply(self.0.raw(), message.raw(), queue.0.as_ptr(), callback) };
+    }
+
     pub fn from_endpoint(endpoint: Borrowed<'_>) -> Option<Owned> {
         if endpoint.kind() != Kind::Endpoint {
             return None;

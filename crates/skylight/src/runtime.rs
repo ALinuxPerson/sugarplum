@@ -1,0 +1,169 @@
+//! IPC delivery and the process-wide SkyLight runtime.
+
+use crate::{Client, appkit, event, input::Input, keyboard, window};
+use a4d_base::{AquaIpcMsg, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION};
+use a4d_sys::darwin::{self, Point};
+use std::sync::{Mutex, Once, OnceLock};
+
+static CLIENT: Mutex<Client> = Mutex::new(Client::new());
+static INPUT: Mutex<Input> = Mutex::new(Input::new());
+static DISPLAY_INIT: Once = Once::new();
+static DIRECT: OnceLock<bool> = OnceLock::new();
+
+pub fn initialize() {
+    DISPLAY_INIT.call_once(|| {
+        tracing::info!(
+            width = crate::display::DISPLAY.width,
+            height = crate::display::DISPLAY.height,
+            "virtual display backend initialized"
+        )
+    });
+}
+
+pub fn send(message: AquaIpcMsg) {
+    initialize();
+    CLIENT
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .send(message, receive, appkit::open_application);
+}
+
+fn receive(message: AquaIpcMsg) {
+    match message.op {
+        OP_APP_ACTIVATE => {
+            request_activation(message.arg0 != 0);
+            return;
+        }
+        OP_KEYBOARD_LAYOUT => {
+            request_layout(message.text_str());
+            return;
+        }
+        _ => {}
+    }
+    let point = Point {
+        x: message.x.into(),
+        y: message.y.into(),
+    };
+    let Some(bounds) = window::update_pointer(message.wid, point) else {
+        return;
+    };
+    let relative = Point {
+        x: point.x - bounds.origin.x,
+        y: point.y - bounds.origin.y,
+    };
+    let direct = *DIRECT.get_or_init(|| {
+        let direct = std::env::var_os("AQUA_EVENT_PATH").is_some_and(|value| value == "direct");
+        tracing::info!(
+            path = if direct { "direct" } else { "native" },
+            "selected event path"
+        );
+        direct
+    });
+    if direct {
+        direct_input(message, relative.x, bounds.size.height - relative.y);
+    } else {
+        let (data, dragging) = input(message, relative, true);
+        if let Some(data) = data
+            && event::enqueue(data)
+            && (message.op != OP_POINTER_MOTION || dragging)
+        {
+            appkit::schedule_repaint();
+        }
+    }
+}
+
+fn input(
+    message: AquaIpcMsg,
+    point: Point,
+    native: bool,
+) -> (Option<crate::input::EventData>, bool) {
+    let mut input = INPUT.lock().unwrap_or_else(|poison| poison.into_inner());
+    (
+        input.build(message, point, darwin::mach_time_ns(), native),
+        input.dragging(),
+    )
+}
+
+pub fn button_pressed(button: u32) -> bool {
+    INPUT
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .pressed(button)
+}
+
+pub fn on_main(operation: impl Fn() + Send + 'static, common_modes: bool) {
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    darwin::run_loop_schedule(
+        move || {
+            tracing::dispatcher::with_default(&dispatch, || darwin::autorelease_pool(&operation));
+        },
+        common_modes,
+    );
+}
+
+pub fn direct_input(message: AquaIpcMsg, x: f64, y: f64) {
+    let relative = Point { x, y };
+    on_main(
+        move || {
+            let (data, dragging) = input(message, relative, false);
+            if let Some(data) = data
+                && appkit::deliver(&data, message.wid)
+                && (message.op != OP_POINTER_MOTION || dragging)
+            {
+                appkit::schedule_repaint();
+            }
+        },
+        true,
+    );
+}
+
+pub fn request_activation(active: bool) {
+    on_main(move || appkit::activate(active), true);
+}
+
+pub fn request_layout(name: String) {
+    on_main(
+        move || {
+            let layout = keyboard::select_layout(&name);
+            INPUT
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner())
+                .set_layout(layout);
+        },
+        true,
+    );
+}
+
+pub fn open_application() {
+    appkit::open_application();
+}
+
+pub fn session_dictionary() -> Option<a4d_sys::cf::Object> {
+    use a4d_sys::{cf, darwin};
+    let dictionary = cf::dictionary()?;
+    for name in [
+        c"kCGSSessionOnConsoleKey",
+        c"kCGSessionLoginDoneKey",
+        c"kCGSSessionLoginDoneKey",
+    ] {
+        if let Some(key) = cf::string(name) {
+            // The session dictionary uses the CF type callbacks for both sides.
+            #[allow(unsafe_code)]
+            unsafe {
+                cf::insert(&dictionary, key.as_raw(), cf::boolean_true())
+            };
+        }
+    }
+    for (name, value) in [
+        (c"kCGSSessionUserIDKey", darwin::user_id() as i32),
+        (c"kCGSSessionConsoleSetKey", 0),
+    ] {
+        if let (Some(key), Some(value)) = (cf::string(name), cf::number(value)) {
+            #[allow(unsafe_code)]
+            unsafe {
+                cf::insert(&dictionary, key.as_raw(), value.as_raw())
+            };
+        }
+    }
+    Some(dictionary)
+}

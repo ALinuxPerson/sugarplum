@@ -2,11 +2,13 @@
 
 ## Where to resume
 
+**Current state.** SkyLight is now implemented in Rust, and the [full Rust overlay](#rust-skylight-overlay-on-the-debian-13-vm) passed the standalone, paired, German layout, and direct event path workflows on the VM.
+
 The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Run it with the opt-in startup metadata probe and the [patched `iokitd`](#iosurfaceroot-service-wait-on-the-debian-13-vm) in the isolated Darling prefix. The IOSurface limit override is no longer needed. [App activation](#app-activation-on-the-debian-13-vm) follows the focused app in the compositor and LaunchServices, so each app shows its own menubar. Input now goes through [HIToolbox's SkyLight event port](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm), LaunchServices notifies registered listeners of front changes, and the compositor's keyboard layout selects the matching Apple layout. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
-The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4d-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
+The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4d-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](crates/skylight/src/lib.rs), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
 
 | Item | Pinned value or status |
 | --- | --- |
@@ -23,7 +25,7 @@ The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4
 
 ## Common commands
 
-Run `just` from the repository root for the [recipe list](Justfile). On the Mac, `just build-windowserver` cross-compiles the compositor to `dist/windowserver/a4d-windowserver`, `just build-darling` cross-builds Darling, and `just build-overlays` builds the Mach-O overlays. Use `just extract-media --media InstallAssistant.pkg` to extract the Big Sur media.
+Run `just` from the repository root for the [recipe list](Justfile). On the Mac, `just build-windowserver` cross-compiles the compositor to `dist/windowserver/a4d-windowserver`, `just build-darling` cross-builds Darling, and `AQUA_RUST_LAUNCHSERVICESD=1 just build-overlays` builds the Mach-O overlays in the [verified configuration](#rust-skylight-overlay-on-the-debian-13-vm). Use `just extract-media --media InstallAssistant.pkg` to extract the Big Sur media.
 
 From the Mac, `just vm-stage` copies the test harness to the configured Debian VM and `just vm-test` runs the paired native Wayland test there. On an existing VM, copy the renamed executable into the VM’s bin directory with `harness/vm-scp.sh dist/windowserver/a4d-windowserver vm:aqua4darling-work/bin/a4d-windowserver`. Keep KDE Wayland active and follow the [native event workflow](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) to stage any rebuilt binaries before running the test.
 
@@ -148,10 +150,32 @@ To build the migration artifacts, run `AQUA_RUST_LAUNCHSERVICESD=1 AQUA_RUST_SKY
 
 The Rust overlays and WindowServer used [`a4d-logging`](crates/logging/src/lib.rs) during the standalone Calculator control. WindowServer's console and file output matched. SkyLight's connection event appeared in both destinations, its file also captured the native `SLSGetEventPort` diagnostic, and the daemon recorded its XPC startup in its usual file. The test reported `NO_XEPHYR` and matching stock dyld mtimes. [Harness log](dist/logs/debian13-vm/tracing-calculator-harness-20261211.log) · [Calculator result](dist/logs/debian13-vm/tracing-calculator-20261211.png) · [WindowServer log](dist/logs/debian13-vm/tracing-windowserver-20261211.log) · [SkyLight log](dist/logs/debian13-vm/tracing-skylight-20261211.log) · [LaunchServices log](dist/logs/debian13-vm/tracing-launchservicesd-20261211.log)
 
-### Next step
+### Rust SkyLight overlay on the Debian 13 VM
 
-- Finish the SkyLight port by moving the window registry, shared-memory backing lifetime, QuartzCore readback, and event construction into Rust.
-- Deliver activation as a native event as well, by working out how AppKit's `_initWithCGEvent:eventRef:` reads the subtype and data of an AppKit-defined event, and drop `OP_APP_ACTIVATE`'s direct `sendEvent:`. Then add scroll-wheel events, and test a dead-key layout such as `us:intl` or `fr`.
+41. **The full Rust SkyLight overlay passes the standalone, paired, German layout, and direct event path workflows (December 11, 2026)**
+    - [`a4d-skylight`](crates/skylight/Cargo.toml) implements the [window registry](crates/skylight/src/window.rs), [backing storage](crates/skylight/src/bitmap.rs), [input translation](crates/skylight/src/input.rs), [native events](crates/skylight/src/event.rs), and [AppKit activation with the direct fallback](crates/skylight/src/appkit.rs). [`a4d-skylight-ffi`](crates/skylight-ffi/src/lib.rs) exports the C ABI, and [`constant_exports.c`](crates/skylight-ffi/src/constant_exports.c) holds the data symbols. [`a4d-sys`](crates/sys/src/lib.rs) uses `objc2`, `objc2-core-foundation`, `block2`, `dispatch2`, and `mach2` for public APIs, with a small [Objective-C adapter](crates/sys/src/darwin_bridge.m) for CF type registration and the open-application AppleEvent.
+    - The framework matches the C overlay's 110 function and 27 data exports and links the same dylibs. It imports more libSystem symbols through the Rust standard library, and all of them resolved under Darling.
+    - Activation now sends `NSEventTypeAppKitDefined` (13). The port had passed 15 before its first run. `NSApp.active` followed each focus change in both apps, with key window 106 in TextEdit and 100 in Calculator.
+    - `cargo test --target x86_64-apple-darwin -p a4d-skylight` runs 16 tests under Rosetta, covering the AppKit event ABI, the CF event payload, the Mach wake-up queue, bitmap lifetime across resize, and input translation.
+    - All four VM runs used the Rust SkyLight and Rust launchservicesd in the isolated copy `~/aqua4darling-work/skylight-rust-check.vRm7FG`. Every app started on the first attempt. Each run reported `NO_XEPHYR` and an unchanged stock dyld mtime, and no test processes or `/tmp/aqua-*` files remained afterward.
+    - Standalone: Calculator displayed `5`. [Result](dist/logs/debian13-vm/rust-skylight-calculator-20261211.png) · [Harness log](dist/logs/debian13-vm/rust-skylight-calculator-harness-20261211.log)
+    - Paired: TextEdit accepted `aqua text`, resized from `586×476` to `668×544`, and released its document. Calculator displayed `2`, then `5` with its own menubar. launchservicesd sent 512 and 513 on each front change with increasing message IDs. [Typing](dist/logs/debian13-vm/rust-skylight-paired-typed-20261211.png) · [Resize](dist/logs/debian13-vm/rust-skylight-paired-resized-20261211.png) · [Close](dist/logs/debian13-vm/rust-skylight-paired-closed-20261211.png) · [Calculator return](dist/logs/debian13-vm/rust-skylight-paired-calculator-return-20261211.png) · [Harness log](dist/logs/debian13-vm/rust-skylight-paired-harness-20261211.log) · [Compositor log](dist/logs/debian13-vm/rust-skylight-paired-wayland-20261211.log) · [TextEdit log](dist/logs/debian13-vm/rust-skylight-paired-textedit-20261211.log) · [Calculator log](dist/logs/debian13-vm/rust-skylight-paired-calculator-20261211.log) · [LaunchServices log](dist/logs/debian13-vm/rust-skylight-paired-launchservicesd-20261211.log)
+    - German layout: TextEdit selected `com.apple.keylayout.German` (`uchr` 8108 bytes) and showed `qwertz y"`. [Typing](dist/logs/debian13-vm/rust-skylight-layout-de-typed-20261211.png) · [TextEdit log](dist/logs/debian13-vm/rust-skylight-layout-de-textedit-20261211.log) · [Harness log](dist/logs/debian13-vm/rust-skylight-layout-de-harness-20261211.log)
+    - `AQUA_EVENT_PATH=direct`: the paired workflow passed, including the tracking-loop resize and close. [Resize](dist/logs/debian13-vm/rust-skylight-direct-resized-20261211.png) · [Calculator return](dist/logs/debian13-vm/rust-skylight-direct-calculator-return-20261211.png) · [Harness log](dist/logs/debian13-vm/rust-skylight-direct-harness-20261211.log)
+
+Build on the Mac with `AQUA_RUST_LAUNCHSERVICESD=1 just build-overlays`, or set `AQUA_OVERLAY_DIR` to write elsewhere. Rust SkyLight is the default. launchservicesd still defaults to the C daemon, and that daemon has not been run with the Rust SkyLight. The C SkyLight sources stay as the parity baseline: the Rust build compiles them to derive the export list and fails if export names or symbol types differ. `AQUA_RUST_SKYLIGHT=0` installs the C build. The mixed-build instructions in earlier sections describe historical runs.
+
+To run `cargo test` on a Mac with GNU binutils earlier in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`. Apple's linker rejects the archives GNU `ar` writes. The overlay builder already sets this.
+
+To reproduce on the VM, copy `SkyLight`, `launchservicesd`, and `a4d-windowserver` into `~/aqua4darling-work/skylight-rust-check.vRm7FG/port/` and stage the harness with `just vm-stage`. Run [`aqua-vm-native-events.sh`](harness/aqua-vm-native-events.sh) with `DPREFIX`, `AQUA_NATIVE_EVENTS_ARTIFACTS`, `AQUA_WINDOWSERVER_BIN`, and `AQUA_NATIVE_EVENTS_BACKUP` pointing into that copy, as described in the [harness README](harness/README.md). The four runs are `MODE=calculator`, the default paired mode, `MODE=layout-de`, and `AQUA_EVENT_PATH=direct`.
+
+#### Next steps
+
+- The configured prefix `prefix-calculator-vm` was left unchanged. Install the Rust overlays there when switching the default workflow over.
+- Decide whether launchservicesd should also default to Rust.
+- The Rust overlay serializes window readback with a process-wide render lock that the C overlay did not have. No stall appeared in these runs.
+- [libxpc-sys](https://docs.rs/libxpc-sys/latest/libxpc_sys/) is a candidate for replacing the raw XPC declarations. Compare its strongly linked imports and the daemon's serial queue and endpoint behavior on Darling first.
+- Native activation redesign, wheel input, Finder, and new private API coverage were outside the parity port.
 
 ### Draft question for Darling upstream
 

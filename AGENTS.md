@@ -12,6 +12,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
 - [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`. Prefix Rust crate package names with `a4d-`.
+- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. The workspace denies `unsafe_code`. Scope any exception to the operation that needs it and document the reason and safety assumptions.
 - [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).

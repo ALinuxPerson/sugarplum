@@ -130,6 +130,10 @@ To reproduce, build with `scripts/build-windowserver.sh` and `build-compat-overl
 
 To reproduce, build with `build-compat-overlays.sh` and `scripts/build-windowserver.sh`. Copy the built `SkyLight`, `launchservicesd` and `a4d-windowserver` to `~/aqua4darling-work/stage/native-events/` on the VM, stage the harness with `harness/vm-stage.sh`, and run `aqua-vm-native-events.sh`. Set `MODE=layout-de` for the German layout test and `AQUA_EVENT_PATH=direct` for the old bridge. The runner installs the three binaries. It saved the builds from before checkpoint 40 in `~/aqua4darling-work/backup-pre-native-events/`.
 
+### Workspace lint verification on the Debian 13 VM
+
+The compositor cross-built with `unsafe_code = "deny"` and a local allowance for the existing `memmap2` call. The paired harness timed out waiting for Calculator's `232×321` startup frame on both runs. Both reported `NO_XEPHYR` and identical stock dyld mtimes before and after. [First compositor log](dist/logs/debian13-vm/workspace-lint-first-wayland-20261211.log) · [First harness log](dist/logs/debian13-vm/workspace-lint-first-harness-20261211.log) · [Retry compositor log](dist/logs/debian13-vm/workspace-lint-retry-wayland-20261211.log) · [Retry harness log](dist/logs/debian13-vm/workspace-lint-retry-harness-20261211.log)
+
 ### Next step
 
 - Deliver activation as a native event as well, by working out how AppKit's `_initWithCGEvent:eventRef:` reads the subtype and data of an AppKit-defined event, and drop `OP_APP_ACTIVATE`'s direct `sendEvent:`. Then add scroll-wheel events, and test a dead-key layout such as `us:intl` or `fr`.

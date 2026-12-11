@@ -444,7 +444,15 @@ impl IpcServer {
                 if win.w != msg.w || win.h != msg.h || win.mmap.is_none() {
                     win.mmap = None;
                     if let Ok(file) = File::open(&win.shm_path) {
-                        if let Ok(map) = unsafe { Mmap::map(&file) } {
+                        // Keep the read-only mapping so texture uploads can use the
+                        // shared pixels directly without copying each frame first.
+                        // This relies on the local SkyLight producer keeping the
+                        // backing valid while the compositor reads it. OP_FLUSH
+                        // announces a frame but does not synchronize later writes
+                        // or prevent truncation while a mapping is in use.
+                        #[allow(unsafe_code, reason = "Reuse the shared pixels for texture uploads")]
+                        let mapping = unsafe { Mmap::map(&file) };
+                        if let Ok(map) = mapping {
                             win.mmap = Some(map);
                         }
                     }

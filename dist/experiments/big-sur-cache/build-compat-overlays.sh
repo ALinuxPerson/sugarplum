@@ -5,7 +5,7 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 project_root=$(cd "$script_dir/../../.." && pwd)
 tarball="$project_root/dist/darling-24865bfc2675-x86_64-debian13.tar.zst"
 src_dir="$script_dir/overlays-src"
-overlay_dir="$script_dir/overlays"
+overlay_dir=${AQUA_OVERLAY_DIR:-"$script_dir/overlays"}
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
@@ -52,20 +52,51 @@ chmod 0755 "$sky_stock"
     -o "$sys_out" \
     "$tmp_extract/libsystem_eligibility_compat.o"
 
-"$clang_bin" \
-    -arch x86_64 \
-    -mmacosx-version-min=11.0 \
-    -isysroot "$sdk_dir" \
-    -dynamiclib \
-    -Wl,-no_fixup_chains \
-    -Wl,-reexport_library,"$sky_stock" \
-    -framework CoreFoundation \
-    -lobjc \
-    -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
-    -compatibility_version 64.0.0 \
-    -current_version 600.0.0 \
-    -o "$sky_out" \
-    "$src_dir/skylight_compat.c" "$src_dir/skylight_events.c" "$src_dir/wayland_appkit.m"
+build_sky() {
+    "$clang_bin" \
+        -arch x86_64 \
+        -mmacosx-version-min=11.0 \
+        -isysroot "$sdk_dir" \
+        -dynamiclib \
+        -Wl,-no_fixup_chains \
+        -Wl,-reexport_library,"$sky_stock" \
+        -framework CoreFoundation \
+        -lobjc \
+        -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
+        -compatibility_version 64.0.0 \
+        -current_version 600.0.0 \
+        "$@" \
+        "$src_dir/skylight_compat.c" "$src_dir/skylight_events.c" "$src_dir/wayland_appkit.m"
+}
+
+rust_build() {
+    (
+        cd "$project_root"
+        export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT="$sdk_dir"
+        export CARGO_TARGET_DIR="$tmp_extract/rust"
+        export CARGO_PROFILE_RELEASE_PANIC=abort
+        cargo rustc --locked --release --target x86_64-apple-darwin "$@"
+    )
+}
+
+if [[ ${AQUA_RUST_SKYLIGHT:-0} == 1 ]]; then
+    nm_bin=/Library/Developer/CommandLineTools/usr/bin/nm
+    build_sky -o "$tmp_extract/SkyLight-baseline"
+    "$nm_bin" -gUj "$tmp_extract/SkyLight-baseline" | sort > "$tmp_extract/skylight-exports"
+    rust_build -p a4d-skylight-ffi
+    rust_sky="$tmp_extract/rust/x86_64-apple-darwin/release/liba4d_skylight_ffi.a"
+    build_sky -DAQUA_RUST_SKYLIGHT -Wl,-dead_strip \
+        -Wl,-exported_symbols_list,"$tmp_extract/skylight-exports" \
+        -Wl,-force_load,"$rust_sky" -o "$tmp_extract/SkyLight-rust"
+    "$nm_bin" -gUj "$tmp_extract/SkyLight-rust" | sort > "$tmp_extract/skylight-exports-rust"
+    diff -u "$tmp_extract/skylight-exports" "$tmp_extract/skylight-exports-rust"
+    "$nm_bin" -gU "$tmp_extract/SkyLight-baseline" | awk '{print $2, $3}' | sort > "$tmp_extract/skylight-export-types"
+    "$nm_bin" -gU "$tmp_extract/SkyLight-rust" | awk '{print $2, $3}' | sort > "$tmp_extract/skylight-export-types-rust"
+    diff -u "$tmp_extract/skylight-export-types" "$tmp_extract/skylight-export-types-rust"
+    install -m 0755 "$tmp_extract/SkyLight-rust" "$sky_out"
+else
+    build_sky -o "$sky_out"
+fi
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \
@@ -80,14 +111,19 @@ if [[ -f "$src_dir/crash_trace.c" ]]; then
         "$src_dir/crash_trace.c"
 fi
 
-"$clang_bin" \
-    -arch x86_64 \
-    -mmacosx-version-min=11.0 \
-    -isysroot "$sdk_dir" \
-    -Wl,-no_fixup_chains \
-    -Wall -Wextra -O2 \
-    -o "$lsd_out" \
-    "$src_dir/launchservicesd_compat.c"
+if [[ ${AQUA_RUST_LAUNCHSERVICESD:-0} == 1 ]]; then
+    rust_build -p a4d-launchservicesd -- -C link-arg=-Wl,-no_fixup_chains
+    install -m 0755 "$tmp_extract/rust/x86_64-apple-darwin/release/a4d-launchservicesd" "$lsd_out"
+else
+    "$clang_bin" \
+        -arch x86_64 \
+        -mmacosx-version-min=11.0 \
+        -isysroot "$sdk_dir" \
+        -Wl,-no_fixup_chains \
+        -Wall -Wextra -O2 \
+        -o "$lsd_out" \
+        "$src_dir/launchservicesd_compat.c"
+fi
 chmod 0755 "$lsd_out"
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
@@ -99,11 +135,12 @@ fi
 for bin in "${check_bins[@]}"; do
     echo "--- $bin ---"
     "$otool_bin" -L "$bin"
-    if "$otool_bin" -l "$bin" | grep -q LC_DYLD_CHAINED_FIXUPS; then
+    load_commands=$("$otool_bin" -l "$bin")
+    if grep -q LC_DYLD_CHAINED_FIXUPS <<< "$load_commands"; then
         echo "ERROR: LC_DYLD_CHAINED_FIXUPS present in $bin" >&2
         exit 1
     fi
-    "$otool_bin" -l "$bin" | grep -q LC_DYLD_INFO_ONLY || {
+    grep -q LC_DYLD_INFO_ONLY <<< "$load_commands" || {
         echo "ERROR: LC_DYLD_INFO_ONLY missing in $bin" >&2
         exit 1
     }

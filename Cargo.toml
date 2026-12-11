@@ -5,5 +5,20 @@ resolver = "3"
 [workspace.package]
 edition = "2024"
 
+[workspace.dependencies]
+a4d-base = { path = "crates/base" }
+a4d-launchservicesd = { path = "crates/launchservicesd" }
+a4d-logging = { path = "crates/logging" }
+a4d-skylight = { path = "crates/skylight" }
+a4d-skylight-ffi = { path = "crates/skylight-ffi" }
+a4d-sys = { path = "crates/sys" }
+a4d-windowserver = { path = "crates/windowserver" }
+
+cc = "1"
+memmap2 = "0.9"
+smithay = { version = "0.6", default-features = false, features = ["backend_winit", "renderer_glow", "wayland_frontend"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
 [workspace.lints.rust]
 unsafe_code = "deny"

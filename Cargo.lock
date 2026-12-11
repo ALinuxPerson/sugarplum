@@ -3,13 +3,61 @@
 version = 4
 
 [[package]]
+name = "a4d-base"
+version = "0.1.0"
+
+[[package]]
+name = "a4d-launchservicesd"
+version = "0.1.0"
+dependencies = [
+ "a4d-logging",
+ "a4d-sys",
+ "tracing",
+]
+
+[[package]]
+name = "a4d-logging"
+version = "0.1.0"
+dependencies = [
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "a4d-skylight"
+version = "0.1.0"
+dependencies = [
+ "a4d-base",
+ "tracing",
+]
+
+[[package]]
+name = "a4d-skylight-ffi"
+version = "0.1.0"
+dependencies = [
+ "a4d-base",
+ "a4d-logging",
+ "a4d-skylight",
+ "a4d-sys",
+ "tracing",
+]
+
+[[package]]
+name = "a4d-sys"
+version = "0.1.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "a4d-windowserver"
 version = "0.1.0"
 dependencies = [
+ "a4d-base",
+ "a4d-logging",
  "memmap2",
  "smithay",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]

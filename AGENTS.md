@@ -59,7 +59,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
-- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between [`crates/windowserver/src/ipc.rs`](crates/windowserver/src/ipc.rs) and [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which is shared by the SkyLight overlay and the AppKit bridge.
+- **64-byte `AquaIpcMsg` struct**: Must remain binary-identical (`magic = 0x41515541U`, little-endian, 64 bytes with compile-time assert) between the [shared Rust IPC crate](crates/base/src/lib.rs) and the transitional [`wayland_appkit.h`](dist/experiments/big-sur-cache/overlays-src/wayland_appkit.h), which is shared by the SkyLight overlay and the AppKit bridge.
 - **Socket & SHM path mapping across Darling chroot**:
   - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
   - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.
@@ -84,6 +84,18 @@ Guidance for coding agents working in `aqua4darling`.
 - SSH endpoint: `127.0.0.1:2222`
 - SSH username: `alp`
 - SSH password: `123456`
+
+## Cargo Dependencies
+
+- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every `a4d-*` crate and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
+- In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
+
+## Runtime Logging
+
+- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`a4d-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
+- Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `AQUA_LOG_FILE` to override the log file for a process. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
+- WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, launchservicesd uses `/var/log/aqua4darling-launchservicesd.log` with a `/tmp` fallback, and SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
+- Route native SkyLight messages in the Rust-backed overlay through the [logging ABI bridge](dist/experiments/big-sur-cache/overlays-src/skylight_log.h).
 
 ## Tooling & Repo Conventions
 

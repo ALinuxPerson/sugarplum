@@ -5,9 +5,10 @@ use std::path::PathBuf;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ipc::{
-    AquaIpcMsg, IpcServer, AQUA_MAGIC, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+use a4d_base::{
+    AQUA_MAGIC, AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION, SOCKET_PATH,
 };
+use ipc::IpcServer;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::input::{
     AbsolutePositionEvent, ButtonState, InputEvent, KeyboardKeyEvent, PointerButtonEvent,
@@ -18,7 +19,7 @@ use smithay::backend::winit::{self, WinitEvent};
 use smithay::utils::{Physical, Rectangle, Size, Transform};
 
 fn parse_args() -> (PathBuf, u32, u32) {
-    let mut socket = PathBuf::from("/tmp/aqua-windowserver.sock");
+    let mut socket = PathBuf::from(SOCKET_PATH);
     let mut width = 1280u32;
     let mut height = 800u32;
 
@@ -67,12 +68,11 @@ fn first_entry(value: &str) -> &str {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
-        )
-        .init();
+    let log_file = env::var_os("HOME")
+        .filter(|home| !home.is_empty())
+        .map(|home| PathBuf::from(home).join("aqua4darling-work/logs/windowserver.log"))
+        .unwrap_or_else(|| env::temp_dir().join("aqua4darling-windowserver.log"));
+    a4d_logging::init(&[log_file])?;
 
     let (socket_path, width, height) = parse_args();
     let mut ipc = IpcServer::bind(&socket_path)?;

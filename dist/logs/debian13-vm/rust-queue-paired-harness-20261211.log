@@ -1,0 +1,28 @@
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+START textedit
+START calculator
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+START calculator
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+START calculator
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+START calculator
+()
+Both windows ready, TextEdit pid=87 wid=106
+Press at (350, 97)
+Release at (350, 97)
+Press at (499, 184)
+Release at (499, 184)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (703, 528)
+Release at (783, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 67)
+Release at (131, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 97)
+Release at (350, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

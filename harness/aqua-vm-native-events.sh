@@ -3,6 +3,7 @@
 # native SkyLight event path (AQUA_EVENT_PATH, default native), the stage/native-events overlays,
 # and a keyboard layout announced by the compositor (AQUA_KEYBOARD_LAYOUT, default us).
 # MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
+# MODE=calculator runs the standalone Calculator control.
 # Backs up the prior SkyLight/launchservicesd/compositor once, and copies the new launchservicesd
 # log lines to $logs/launchservicesd.log. Runs on the VM from ~/aqua4darling-work/stage.
 set -Eeuo pipefail
@@ -11,7 +12,9 @@ work=$HOME/aqua4darling-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
-export DPREFIX=$work/prefix-calculator-vm
+export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
+artifacts=${AQUA_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
+windowserver=${AQUA_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
@@ -70,23 +73,23 @@ export SUDO_ASKPASS=$stage/vm-askpass.sh
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
 echo "MODE=$mode AQUA_EVENT_PATH=$event_path AQUA_KEYBOARD_LAYOUT=$keyboard_layout"
-backup=$work/backup-pre-native-events
+backup=${AQUA_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 lsd=System/Library/CoreServices/launchservicesd
 if [[ ! -d $backup ]]; then
     mkdir -p "$backup"
     cp -p "$DPREFIX/$sky" "$backup/SkyLight"
     cp -p "$DPREFIX/$lsd" "$backup/launchservicesd"
-    if [[ -f $work/bin/a4d-windowserver ]]; then
-        cp -p "$work/bin/a4d-windowserver" "$backup/a4d-windowserver"
-    elif [[ -f $work/bin/aqua-windowserver ]]; then
+    if [[ -f $windowserver ]]; then
+        cp -p "$windowserver" "$backup/a4d-windowserver"
+    elif [[ $windowserver == "$work/bin/a4d-windowserver" && -f $work/bin/aqua-windowserver ]]; then
         cp -p "$work/bin/aqua-windowserver" "$backup/aqua-windowserver"
     fi
     echo "Backed up prior overlays to $backup"
 fi
-if [[ -f $stage/native-events/SkyLight ]]; then install -m 0755 "$stage/native-events/SkyLight" "$DPREFIX/$sky"; fi
-if [[ -f $stage/native-events/launchservicesd ]]; then install -m 0755 "$stage/native-events/launchservicesd" "$DPREFIX/$lsd"; fi
-if [[ -f $stage/native-events/a4d-windowserver ]]; then install -m 0755 "$stage/native-events/a4d-windowserver" "$work/bin/a4d-windowserver"; fi
+if [[ -f $artifacts/SkyLight ]]; then install -m 0755 "$artifacts/SkyLight" "$DPREFIX/$sky"; fi
+if [[ -f $artifacts/launchservicesd ]]; then install -m 0755 "$artifacts/launchservicesd" "$DPREFIX/$lsd"; fi
+if [[ -f $artifacts/a4d-windowserver ]]; then install -m 0755 "$artifacts/a4d-windowserver" "$windowserver"; fi
 install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaqua-app-metadata-test.dylib"
 install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
 {
@@ -94,7 +97,7 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-AQUA_KEYBOARD_LAYOUT="$keyboard_layout" RUST_LOG=info,a4d_windowserver=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+AQUA_KEYBOARD_LAYOUT="$keyboard_layout" AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 for ((i=0; i<50; i++)); do
     grep -q 'Smithay nested Wayland compositor started' "$ws" && break
@@ -111,6 +114,7 @@ launch() {
     timeout -k 3 150 darling shell /usr/bin/env \
         STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "AQUA_EVENT_PATH=$event_path" \
         "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+        "AQUA_LOG_FILE=/Volumes/SystemRoot$logs/$name-skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
         DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
@@ -155,6 +159,20 @@ mouse() {
 keys() {
     timeout -k 2 10 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
 }
+if [[ $mode == calculator ]]; then
+    start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+    sleep 1
+    calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+    read -r calc_x calc_y <<< "$calc_pos"
+    mouse "$((calc_x+179)),$((calc_y+45))"
+    keys 3 -3 42 13 -13 -42 4 -4 13 -13
+    sleep .6
+    snap calculator-result
+    for pid in "${app_pids[@]}"; do kill -0 "$pid"; done
+    echo 'Completed standalone Calculator input sequence'
+    exit 0
+fi
 if [[ $mode == layout-de ]]; then
     start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
     gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
@@ -168,13 +186,15 @@ if [[ $mode == layout-de ]]; then
     exit 0
 fi
 start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
-start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*pos=\(171,51\).*232x321'
+start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
 gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
 sleep 1
 text_owner=$(sed -nE 's/.*OP_FLUSH pid=([0-9]+) wid=([0-9]+) pos=\(118,54\) size=586x476.*/\1 \2/p' "$ws" | head -1)
 read -r text_pid text_wid <<< "$text_owner"
 echo "Both windows ready, TextEdit pid=$text_pid wid=$text_wid"
-mouse 350,96
+calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+read -r calc_x calc_y <<< "$calc_pos"
+mouse "$((calc_x+179)),$((calc_y+45))"
 keys 2 -2 42 13 -13 -42 2 -2 13 -13
 mouse 500,185
 keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20

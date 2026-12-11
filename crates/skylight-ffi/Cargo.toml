@@ -1,0 +1,18 @@
+[package]
+name = "a4d-skylight-ffi"
+version = "0.1.0"
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+a4d-base.workspace = true
+a4d-logging.workspace = true
+a4d-skylight.workspace = true
+a4d-sys.workspace = true
+
+tracing.workspace = true

@@ -15,6 +15,7 @@
 #include <unistd.h>
 
 #include "skylight_events.h"
+#include "skylight_log.h"
 #include "wayland_appkit.h"
 
 #define AQUA_OP_CREATE  1U
@@ -27,7 +28,7 @@
 
 static long skylight_compat_stub(const char *name) {
     if (getenv("STUB_VERBOSE")) {
-        fprintf(stderr, "STUB: %s called\n", name);
+        SL_LOG_INFO("STUB: %s called\n", name);
     }
     return 0;
 }
@@ -103,15 +104,24 @@ typedef struct {
 } SLVirtualDisplayState;
 
 static pthread_mutex_t g_sl_lock = PTHREAD_MUTEX_INITIALIZER;
+#ifndef AQUA_RUST_SKYLIGHT
 static pthread_mutex_t g_ipc_lock = PTHREAD_MUTEX_INITIALIZER;
 static int g_ipc_fd = -1;
 static int g_ipc_warned = 0;
+#endif
 static SLVirtualDisplayState g_display = {.width = 1280, .height = 800, .initialized = 0};
 static CFMachPortRef g_ws_mach_port = NULL;
 static SLPoint g_pointer;
+static void sl_handle_input(AquaIpcMsg input);
+#ifdef AQUA_RUST_SKYLIGHT
+extern uint32_t SLSMainConnectionID(void);
+extern _Bool a4d_skylight_backing_path(uint32_t pid, uint32_t wid, char *result, size_t capacity);
+extern void a4d_skylight_send(AquaIpcMsg input, void (*on_input)(AquaIpcMsg),
+                              void (*open_application)(void));
+#else
 static int g_open_application_scheduled;
-
 static void *sl_ipc_read(void *arg);
+#endif
 
 __attribute__((visibility("hidden"))) double sl_display_height(void) {
     return (double)g_display.height;
@@ -122,7 +132,7 @@ static int sl_native_event_path(void) {
     if (mode < 0) {
         const char *env = getenv("AQUA_EVENT_PATH");
         mode = !(env && !strcmp(env, "direct"));
-        fprintf(stderr, "[skylight] event path=%s\n", mode ? "native" : "direct");
+        SL_LOG_INFO("[skylight] event path=%s\n", mode ? "native" : "direct");
     }
     return mode;
 }
@@ -150,6 +160,7 @@ typedef struct {
     uint32_t flush_seq;
 } SLWindowEntry;
 
+#ifndef AQUA_RUST_SKYLIGHT
 static const char *sl_ipc_socket_path(void) {
     const char *env_p = getenv("AQUA_WINDOWSERVER_SOCK");
     if (env_p && env_p[0] != '\0') {
@@ -157,6 +168,7 @@ static const char *sl_ipc_socket_path(void) {
     }
     return "/Volumes/SystemRoot/tmp/aqua-windowserver.sock";
 }
+#endif
 
 static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
                         uint32_t w, uint32_t h, int32_t arg0, uint32_t seq,
@@ -177,6 +189,9 @@ static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
         snprintf(msg.text, sizeof(msg.text), "%s", text);
     }
 
+#ifdef AQUA_RUST_SKYLIGHT
+    a4d_skylight_send(msg, sl_handle_input, aqua_appkit_open_application);
+#else
     pthread_mutex_lock(&g_ipc_lock);
     if (g_ipc_fd < 0) {
         const char *sock_path = sl_ipc_socket_path();
@@ -209,14 +224,12 @@ static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
                         g_open_application_scheduled = 1;
                         aqua_appkit_open_application();
                     }
-                    fprintf(stderr,
-                            "[skylight] connected to aqua-windowserver socket %s fd=%d\n",
+                    SL_LOG_INFO("[skylight] connected to aqua-windowserver socket %s fd=%d\n",
                             sock_path, fd);
                 } else {
                     if (!g_ipc_warned) {
                         g_ipc_warned = 1;
-                        fprintf(stderr,
-                                "[skylight] aqua-windowserver connect(%s) deferred: errno=%d (%s)\n",
+                        SL_LOG_WARN("[skylight] aqua-windowserver connect(%s) deferred: errno=%d (%s)\n",
                                 sock_path, errno, strerror(errno));
                     }
                     close(fd);
@@ -245,6 +258,7 @@ static void sl_ipc_send(uint32_t op, uint32_t wid, int32_t x, int32_t y,
         }
     }
     pthread_mutex_unlock(&g_ipc_lock);
+#endif
 }
 
 #define SL_MAX_WINDOWS 64
@@ -257,8 +271,7 @@ static void skylight_ensure_display_locked(void) {
     }
     g_display.initialized = 1;
     setvbuf(stdout, NULL, _IONBF, 0);
-    fprintf(stderr,
-            "[skylight] virtual display backend initialized %dx%d (awaiting aqua-windowserver IPC)\n",
+    SL_LOG_INFO("[skylight] virtual display backend initialized %dx%d (awaiting aqua-windowserver IPC)\n",
             g_display.width, g_display.height);
 }
 
@@ -268,6 +281,11 @@ static void skylight_ensure_display(void) {
     pthread_mutex_unlock(&g_sl_lock);
 }
 
+#ifdef AQUA_RUST_SKYLIGHT
+__attribute__((visibility("hidden"))) void a4d_skylight_init_display(void) {
+    skylight_ensure_display();
+}
+#else
 uint32_t SLSMainConnectionID(void) {
     skylight_ensure_display();
     return 0x10001U;
@@ -282,6 +300,8 @@ int32_t SLSServerIsConnected(void) {
     skylight_ensure_display();
     return 1;
 }
+
+#endif
 
 int32_t SLSGetDenyWindowServerConnections(void) {
     return 0;
@@ -330,10 +350,10 @@ CFMachPortRef SLWindowServerCFMachPort(void) {
             Boolean should_free = false;
             g_ws_mach_port = CFMachPortCreateWithPort(
                 kCFAllocatorDefault, port, NULL, NULL, &should_free);
-            fprintf(stderr, "[skylight] SLWindowServerCFMachPort port=0x%x ref=%p\n",
+            SL_LOG_INFO("[skylight] SLWindowServerCFMachPort port=0x%x ref=%p\n",
                     port, (void *)g_ws_mach_port);
         } else {
-            fprintf(stderr, "[skylight] mach_port_allocate failed kr=%d\n", kr);
+            SL_LOG_WARN("[skylight] mach_port_allocate failed kr=%d\n", kr);
         }
     }
     CFMachPortRef res = g_ws_mach_port;
@@ -344,6 +364,7 @@ CFMachPortRef SLWindowServerCFMachPort(void) {
     return res;
 }
 
+#ifndef AQUA_RUST_SKYLIGHT
 uint32_t SLMainDisplayID(void) {
     skylight_ensure_display();
     return 1U;
@@ -491,6 +512,8 @@ int32_t SLSGetDisplayModeDescriptionOfLength(uint32_t display, int32_t modeIndex
     return 0;
 }
 
+#endif
+
 CFArrayRef SLDisplayCopyAllDisplayModes(uint32_t display, CFDictionaryRef options) {
     (void)display;
     (void)options;
@@ -630,8 +653,7 @@ static int sl_try_region_bounds(void *region, SLRect *out) {
     int32_t rc = fn(region, &rb);
     if (log_count < 16) {
         ++log_count;
-        fprintf(stderr,
-                "[skylight] CGSGetRegionBounds fn=%p rc=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
+        SL_LOG_INFO("[skylight] CGSGetRegionBounds fn=%p rc=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
                 (void *)fn, rc, rb.origin.x, rb.origin.y, rb.size.width, rb.size.height);
     }
     if (rc == 0 && rb.size.width >= 1.0 && rb.size.height >= 1.0) {
@@ -657,6 +679,41 @@ SLPoint SLSCurrentInputPointerPosition(void) {
     return point;
 }
 
+static void sl_handle_input(AquaIpcMsg input) {
+    if (input.op == AQUA_OP_APP_ACTIVATE) {
+        aqua_appkit_set_active(input.arg0 != 0);
+        return;
+    }
+    if (input.op == AQUA_OP_KEYBOARD_LAYOUT) {
+        char layout[sizeof(input.text) + 1];
+        memcpy(layout, input.text, sizeof(input.text));
+        layout[sizeof(input.text)] = 0;
+        aqua_appkit_set_keyboard_layout(layout);
+        return;
+    }
+    pthread_mutex_lock(&g_sl_lock);
+    g_pointer = (SLPoint){input.x, input.y};
+    SLWindowEntry *window = sl_find_window_locked(input.wid);
+    int found = window != NULL;
+    SLRect bounds = found ? window->bounds : (SLRect){0};
+    pthread_mutex_unlock(&g_sl_lock);
+    if (found) {
+        if (sl_native_event_path()) {
+            double wx = input.x - bounds.origin.x;
+            double wy = input.y - bounds.origin.y;
+            if (sl_events_post_input(&input, wx, wy) &&
+                (input.op != AQUA_OP_POINTER_MOTION || sl_events_button_down())) {
+                aqua_appkit_schedule_repaint();
+            }
+        } else {
+            double x = input.x - bounds.origin.x;
+            double y = bounds.size.height - (input.y - bounds.origin.y);
+            aqua_appkit_post_input(input, x, y);
+        }
+    }
+}
+
+#ifndef AQUA_RUST_SKYLIGHT
 static void *sl_ipc_read(void *arg) {
     int fd = (int)(intptr_t)arg;
     AquaIpcMsg input;
@@ -678,41 +735,12 @@ static void *sl_ipc_read(void *arg) {
             input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_KEYBOARD_LAYOUT) {
             continue;
         }
-        if (input.op == AQUA_OP_APP_ACTIVATE) {
-            aqua_appkit_set_active(input.arg0 != 0);
-            continue;
-        }
-        if (input.op == AQUA_OP_KEYBOARD_LAYOUT) {
-            char layout[sizeof(input.text) + 1];
-            memcpy(layout, input.text, sizeof(input.text));
-            layout[sizeof(input.text)] = 0;
-            aqua_appkit_set_keyboard_layout(layout);
-            continue;
-        }
-        pthread_mutex_lock(&g_sl_lock);
-        g_pointer = (SLPoint){input.x, input.y};
-        SLWindowEntry *window = sl_find_window_locked(input.wid);
-        int found = window != NULL;
-        SLRect bounds = found ? window->bounds : (SLRect){0};
-        pthread_mutex_unlock(&g_sl_lock);
-        if (found) {
-            if (sl_native_event_path()) {
-                double wx = input.x - bounds.origin.x;
-                double wy = input.y - bounds.origin.y;
-                if (sl_events_post_input(&input, wx, wy) &&
-                    (input.op != AQUA_OP_POINTER_MOTION || sl_events_button_down())) {
-                    aqua_appkit_schedule_repaint();
-                }
-            } else {
-                double x = input.x - bounds.origin.x;
-                double y = bounds.size.height - (input.y - bounds.origin.y);
-                aqua_appkit_post_input(input, x, y);
-            }
-        }
+        sl_handle_input(input);
     }
     close(fd);
     return NULL;
 }
+#endif
 
 static void sl_release_window_backing_locked(SLWindowEntry *win) {
     if (!win) {
@@ -799,7 +827,7 @@ static int32_t sl_create_window_impl(const char *caller, uint32_t cid,
     if (out_wid) {
         *out_wid = wid;
     }
-    fprintf(stderr, "[skylight] %s cid=0x%x wid=%u pos=(%d,%d) size=(%d,%d)\n",
+    SL_LOG_INFO("[skylight] %s cid=0x%x wid=%u pos=(%d,%d) size=(%d,%d)\n",
             caller, cid, wid, wx, wy, ww, wh);
     return 0;
 }
@@ -845,7 +873,7 @@ int32_t SLSOrderWindow(uint32_t cid, uint32_t wid, int32_t place,
     }
     pthread_mutex_unlock(&g_sl_lock);
     sl_ipc_send(AQUA_OP_ORDER, wid, 0, 0, relativeToWindowID, 0U, place, 0U, NULL);
-    fprintf(stderr, "[skylight] SLSOrderWindow cid=0x%x wid=%u place=%d\n",
+    SL_LOG_INFO("[skylight] SLSOrderWindow cid=0x%x wid=%u place=%d\n",
             cid, wid, place);
     return 0;
 }
@@ -868,7 +896,7 @@ int32_t SLSSetWindowTitle(uint32_t cid, uint32_t wid, CFStringRef title) {
     }
     pthread_mutex_unlock(&g_sl_lock);
     sl_ipc_send(AQUA_OP_TITLE, wid, 0, 0, 0U, 0U, 0, 0U, utf8);
-    fprintf(stderr, "[skylight] SLSSetWindowTitle cid=0x%x wid=%u title=\"%s\"\n",
+    SL_LOG_INFO("[skylight] SLSSetWindowTitle cid=0x%x wid=%u title=\"%s\"\n",
             cid, wid, utf8);
     return 0;
 }
@@ -884,7 +912,7 @@ int32_t SLSMoveWindow(uint32_t cid, uint32_t wid, const SLPoint *point) {
     }
     pthread_mutex_unlock(&g_sl_lock);
     sl_ipc_send(AQUA_OP_MOVE, wid, nx, ny, 0U, 0U, 0, 0U, NULL);
-    fprintf(stderr, "[skylight] SLSMoveWindow cid=0x%x wid=%u (%d,%d)\n", cid, wid, nx, ny);
+    SL_LOG_INFO("[skylight] SLSMoveWindow cid=0x%x wid=%u (%d,%d)\n", cid, wid, nx, ny);
     return 0;
 }
 
@@ -949,7 +977,7 @@ int32_t SLSReleaseWindow(uint32_t cid, uint32_t wid) {
     pthread_mutex_unlock(&g_sl_lock);
     sl_objc_release(ca_ctx);
     sl_ipc_send(AQUA_OP_RELEASE, wid, 0, 0, 0U, 0U, 0, 0U, NULL);
-    fprintf(stderr, "[skylight] SLSReleaseWindow cid=0x%x wid=%u\n", cid, wid);
+    SL_LOG_INFO("[skylight] SLSReleaseWindow cid=0x%x wid=%u\n", cid, wid);
     return 0;
 }
 
@@ -984,8 +1012,7 @@ static int32_t sl_set_window_shape_impl(const char *caller, uint32_t cid,
                     (uint32_t)final_rect.size.width,
                     (uint32_t)final_rect.size.height, 0, 0U, NULL);
     }
-    fprintf(stderr,
-            "[skylight] %s cid=0x%x wid=%u has_bounds=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
+    SL_LOG_INFO("[skylight] %s cid=0x%x wid=%u has_bounds=%d rect=(%.1f,%.1f,%.1f,%.1f)\n",
             caller, cid, wid, has_bounds,
             final_rect.origin.x, final_rect.origin.y,
             final_rect.size.width, final_rect.size.height);
@@ -1116,7 +1143,7 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
                                                          "CGBitmapContextCreate");
     }
     if (!p_bitmap_create) {
-        fprintf(stderr, "[skylight] SLWindowContextCreate: CGBitmapContextCreate missing\n");
+        SL_LOG_WARN("[skylight] SLWindowContextCreate: CGBitmapContextCreate missing\n");
         return NULL;
     }
 
@@ -1133,7 +1160,7 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
         void *existing = win->cg_ctx;
         CFRetain((CFTypeRef)existing);
         pthread_mutex_unlock(&g_sl_lock);
-        fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p (reuse)\n",
+        SL_LOG_DEBUG("[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p (reuse)\n",
                 cid, wid, w, h, existing);
         return existing;
     }
@@ -1145,10 +1172,16 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     shm_path[0] = '\0';
     uint8_t *pixels = NULL;
     if (win) {
+#ifdef AQUA_RUST_SKYLIGHT
+        if (a4d_skylight_backing_path((uint32_t)getpid(), wid, shm_path, sizeof(shm_path))) {
+            shm_fd = open(shm_path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+        }
+#else
         snprintf(shm_path, sizeof(shm_path),
                  "/Volumes/SystemRoot/tmp/aqua-win-%u-%u.shm",
                  (uint32_t)getpid(), wid);
         shm_fd = open(shm_path, O_RDWR | O_CREAT | O_TRUNC, 0666);
+#endif
         if (shm_fd >= 0) {
             fchmod(shm_fd, 0666);
             if (ftruncate(shm_fd, (off_t)shm_size) == 0) {
@@ -1170,7 +1203,7 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     }
     if (!pixels) {
         pthread_mutex_unlock(&g_sl_lock);
-        fprintf(stderr, "[skylight] SLWindowContextCreate OOM %dx%d\n", w, h);
+        SL_LOG_WARN("[skylight] SLWindowContextCreate OOM %dx%d\n", w, h);
         return NULL;
     }
 
@@ -1188,7 +1221,7 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
             free(pixels);
         }
         pthread_mutex_unlock(&g_sl_lock);
-        fprintf(stderr, "[skylight] SLWindowContextCreate CGBitmapContextCreate failed %dx%d\n", w, h);
+        SL_LOG_WARN("[skylight] SLWindowContextCreate CGBitmapContextCreate failed %dx%d\n", w, h);
         return NULL;
     }
 
@@ -1210,7 +1243,7 @@ void *SLWindowContextCreate(uint32_t cid, uint32_t wid, CFDictionaryRef options)
     }
     pthread_mutex_unlock(&g_sl_lock);
 
-    fprintf(stderr, "[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p shm_fd=%d\n",
+    SL_LOG_DEBUG("[skylight] SLWindowContextCreate cid=0x%x wid=%u size=%dx%d ctx=%p shm_fd=%d\n",
             cid, wid, w, h, ctx, shm_fd);
     return ctx;
 }
@@ -1277,8 +1310,7 @@ static void sl_render_ca_layer_if_present(uint32_t cid, uint32_t wid) {
         uint8_t flipped = sel_is_flipped
             ? ((uint8_t (*)(void *, void *))p_objc_msgSend)(root_layer, sel_is_flipped)
             : 0U;
-        fprintf(stderr,
-                "[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=%p flipped=%u size=%dx%d\n",
+        SL_LOG_DEBUG("[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=%p flipped=%u size=%dx%d\n",
                 wid, ca_ctx, root_layer, (unsigned int)flipped, w, h);
         if (p_save) {
             p_save(cg_ctx);
@@ -1291,8 +1323,7 @@ static void sl_render_ca_layer_if_present(uint32_t cid, uint32_t wid) {
             p_flush(cg_ctx);
         }
     } else {
-        fprintf(stderr,
-                "[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=NULL size=%dx%d\n",
+        SL_LOG_DEBUG("[skylight] CALayer renderInContext wid=%u ca_ctx=%p layer=NULL size=%dx%d\n",
                 wid, ca_ctx, w, h);
     }
     tl_in_ca_render = 0;
@@ -1366,11 +1397,10 @@ static int32_t sl_flush_window_impl(const char *caller, uint32_t cid,
                     (uint32_t)bh, (int32_t)win_stride, seq, NULL);
     }
 
-    fprintf(stderr,
-            "[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",
+    SL_LOG_INFO("[skylight] %s cid=0x%x wid=%u size=%dx%d nonzero_px=%zu/%zu sample=0x%08x\n",
             caller, cid, wid, bw, bh, nonzero, total, sample);
     if (dumped) {
-        fprintf(stderr, "[skylight] dumped %s (%dx%d)\n", bgra_path, bw, bh);
+        SL_LOG_DEBUG("[skylight] dumped %s (%dx%d)\n", bgra_path, bw, bh);
     }
     return 0;
 }
@@ -1398,7 +1428,7 @@ int32_t SLSSetWindowLayerContext(uint32_t cid, uint32_t wid, void *ca_context) {
         sl_objc_release(retained);
     }
     sl_objc_release(old_ctx);
-    fprintf(stderr, "[skylight] SLSSetWindowLayerContext cid=0x%x wid=%u ca_ctx=%p\n",
+    SL_LOG_INFO("[skylight] SLSSetWindowLayerContext cid=0x%x wid=%u ca_ctx=%p\n",
             cid, wid, ca_context);
     return 0;
 }
@@ -1409,7 +1439,7 @@ int32_t SLSReenableUpdateTokenWithSeed(uint32_t cid, uint32_t token,
     if (outSeed) {
         *outSeed = 1U;
     }
-    fprintf(stderr, "[skylight] SLSReenableUpdateTokenWithSeed cid=0x%x token=%u\n",
+    SL_LOG_DEBUG("[skylight] SLSReenableUpdateTokenWithSeed cid=0x%x token=%u\n",
             cid, token);
     // AppKit can reenable updates while it is still resizing the layer tree.
     aqua_appkit_schedule_repaint();

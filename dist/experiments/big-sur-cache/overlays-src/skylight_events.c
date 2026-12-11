@@ -20,6 +20,7 @@
 
 #include "aqua_keymap.h"
 #include "skylight_events.h"
+#include "skylight_log.h"
 
 #define SL_EXPORT __attribute__((visibility("default")))
 #define SL_HIDDEN __attribute__((visibility("hidden")))
@@ -247,16 +248,22 @@ SL_EXPORT void *SLEventGetEventRecord(SLEvent *e) { (void)e; return NULL; }
 
 /* ---- Event queue and Mach port ---- */
 
+static pthread_mutex_t g_q_lock = PTHREAD_MUTEX_INITIALIZER;
+#ifdef AQUA_RUST_SKYLIGHT
+extern bool a4d_skylight_queue_push(SLEvent *event);
+extern bool a4d_skylight_queue_attached(void);
+extern void a4d_skylight_queue_wake_failed(void);
+#else
 typedef struct sl_node {
     SLEvent *event;
     struct sl_node *next;
 } sl_node_t;
 
-static pthread_mutex_t g_q_lock = PTHREAD_MUTEX_INITIALIZER;
 static sl_node_t *g_q_head;
 static sl_node_t *g_q_tail;
 static unsigned g_q_depth;
 static int g_wake_pending;
+#endif
 static mach_port_t g_event_port = MACH_PORT_NULL;
 static uint32_t g_buttons_down;
 
@@ -271,10 +278,14 @@ static void sl_send_wake(mach_port_t port) {
     kern_return_t kr = mach_msg(&h, MACH_SEND_MSG | MACH_SEND_TIMEOUT, sizeof(h), 0, MACH_PORT_NULL, 0,
                                 MACH_PORT_NULL);
     if (kr != KERN_SUCCESS && kr != MACH_SEND_TIMED_OUT) {
-        fprintf(stderr, "[skylight] event wake send failed kr=0x%x\n", kr);
+        SL_LOG_WARN("[skylight] event wake send failed kr=0x%x\n", kr);
+#ifdef AQUA_RUST_SKYLIGHT
+        a4d_skylight_queue_wake_failed();
+#else
         pthread_mutex_lock(&g_q_lock);
         g_wake_pending = 0;
         pthread_mutex_unlock(&g_q_lock);
+#endif
     }
 }
 
@@ -296,18 +307,31 @@ SL_EXPORT int32_t SLSGetEventPort(int32_t cid, mach_port_t *out) {
         }
     }
     mach_port_t port = g_event_port;
+#ifdef AQUA_RUST_SKYLIGHT
+    int wake = created && a4d_skylight_queue_attached();
+#else
     int wake = created && g_q_head != NULL;
     if (wake) g_wake_pending = 1;
+#endif
     pthread_mutex_unlock(&g_q_lock);
     if (port == MACH_PORT_NULL) return 1000;
     if (created) {
-        fprintf(stderr, "[skylight] SLSGetEventPort cid=0x%x port=0x%x\n", (unsigned)cid, port);
+        SL_LOG_INFO("[skylight] SLSGetEventPort cid=0x%x port=0x%x\n", (unsigned)cid, port);
     }
     *out = port;
     if (wake) sl_send_wake(port);
     return 0;
 }
 
+#ifdef AQUA_RUST_SKYLIGHT
+static void sl_queue_push(SLEvent *e) {
+    pthread_mutex_lock(&g_q_lock);
+    int need_wake = a4d_skylight_queue_push(e);
+    mach_port_t port = g_event_port;
+    pthread_mutex_unlock(&g_q_lock);
+    if (need_wake && port != MACH_PORT_NULL) sl_send_wake(port);
+}
+#else
 static void sl_queue_push(SLEvent *e) {
     sl_node_t *n = (sl_node_t *)malloc(sizeof(*n));
     if (!n) {
@@ -326,7 +350,7 @@ static void sl_queue_push(SLEvent *e) {
     mach_port_t port = g_event_port;
     pthread_mutex_unlock(&g_q_lock);
     if (depth >= 512 && depth % 512 == 0) {
-        fprintf(stderr, "[skylight] native event queue depth=%u (reader not draining)\n", depth);
+        SL_LOG_WARN("[skylight] native event queue depth=%u (reader not draining)\n", depth);
     }
     if (need_wake && port != MACH_PORT_NULL) sl_send_wake(port);
 }
@@ -348,6 +372,8 @@ SL_EXPORT SLEvent *SLEventCreateNextEvent(int32_t cid) {
     free(n);
     return e;
 }
+
+#endif
 
 SL_EXPORT bool SLEventSourceButtonState(int32_t state_id, uint32_t button) {
     (void)state_id;
@@ -608,8 +634,7 @@ SL_HIDDEN int sl_events_post_input(const AquaIpcMsg *in, double wx, double wy) {
     }
     if (!e) return 0;
     if (in->op != AQUA_OP_POINTER_MOTION) {
-        fprintf(stderr,
-                "[skylight] native input type=%u wid=%u code=%u flags=0x%llx chars=%s point=(%.0f,%.0f)\n",
+        SL_LOG_DEBUG("[skylight] native input type=%u wid=%u code=%u flags=0x%llx chars=%s point=(%.0f,%.0f)\n",
                 e->type, in->wid, in->w, (unsigned long long)e->flags, chars, wx, wy);
     }
     sl_queue_push(e);
@@ -664,12 +689,12 @@ SL_HIDDEN void sl_events_apply_keyboard_layout(const char *xkb) {
     }
     if (wanted_suffix) snprintf(wanted, sizeof(wanted), "com.apple.keylayout.%s", wanted_suffix);
     if (!create_list || !get_prop || !copy_current || !id_key || !uchr_key || !*id_key || !*uchr_key) {
-        fprintf(stderr, "[skylight] keyboard layout xkb=%s TIS unavailable; US fallback\n", xkb);
+        SL_LOG_WARN("[skylight] keyboard layout xkb=%s TIS unavailable; US fallback\n", xkb);
         sl_set_uchr(NULL);
         return;
     }
     if (!wanted_suffix) {
-        fprintf(stderr, "[skylight] keyboard layout xkb=%s unknown; using current layout\n", xkb);
+        SL_LOG_WARN("[skylight] keyboard layout xkb=%s unknown; using current layout\n", xkb);
     }
     CFTypeRef found = NULL;
     CFArrayRef list = NULL;
@@ -685,23 +710,23 @@ SL_HIDDEN void sl_events_apply_keyboard_layout(const char *xkb) {
         if (found) {
             int32_t e_status = enable ? enable(found) : -1;
             int32_t s_status = select ? select(found) : -1;
-            fprintf(stderr, "[skylight] TISEnableInputSource=%d TISSelectInputSource=%d for %s\n",
+            SL_LOG_INFO("[skylight] TISEnableInputSource=%d TISSelectInputSource=%d for %s\n",
                     (int)e_status, (int)s_status, wanted);
         } else {
-            fprintf(stderr, "[skylight] TIS input source %s not found\n", wanted);
+            SL_LOG_WARN("[skylight] TIS input source %s not found\n", wanted);
         }
     }
     CFTypeRef cur = copy_current();
     sl_cfstr_to_buf(cur ? get_prop(cur, *id_key) : NULL, current, sizeof(current));
     CFTypeRef data = cur ? get_prop(cur, *uchr_key) : NULL;
     if (found && wanted[0] && strcmp(wanted, current) != 0) {
-        fprintf(stderr, "[skylight] keyboard layout select failed; translating with %s\n", wanted);
+        SL_LOG_WARN("[skylight] keyboard layout select failed; translating with %s\n", wanted);
         CFTypeRef fdata = get_prop(found, *uchr_key);
         if (fdata) data = fdata;
     }
     CFDataRef uchr = (data && CFGetTypeID(data) == CFDataGetTypeID()) ? (CFDataRef)data : NULL;
     sl_set_uchr(uchr);
-    fprintf(stderr, "[skylight] keyboard layout xkb=%s wanted=%s current=%s uchr=%ld\n", xkb,
+    SL_LOG_INFO("[skylight] keyboard layout xkb=%s wanted=%s current=%s uchr=%ld\n", xkb,
             wanted[0] ? wanted : "(none)", current, uchr ? (long)CFDataGetLength(uchr) : -1L);
     if (cur) CFRelease(cur);
     if (list) CFRelease(list);

@@ -1,0 +1,12 @@
+[package]
+name = "a4d-skylight"
+version = "0.1.0"
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+a4d-base.workspace = true
+
+tracing.workspace = true

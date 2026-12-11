@@ -12,6 +12,7 @@
 #include "aqua_keymap.h"
 #include "wayland_appkit.h"
 #include "skylight_events.h"
+#include "skylight_log.h"
 
 static NSApplication *aqua_application(void) {
     Class application = objc_getClass("NSApplication");
@@ -28,7 +29,7 @@ void aqua_appkit_open_application(void) {
                 eventID:kAEOpenApplication targetDescriptor:[descriptor descriptorWithProcessIdentifier:getpid()]
                 returnID:kAutoGenerateReturnID transactionID:kAnyTransactionID];
             if (!event) {
-                fprintf(stderr, "[skylight] could not create open-application AppleEvent\n");
+                SL_LOG_WARN("[skylight] could not create open-application AppleEvent\n");
                 return;
             }
             AppleEvent reply = {0};
@@ -38,7 +39,7 @@ void aqua_appkit_open_application(void) {
             if (dispose) {
                 dispose(&reply);
             }
-            fprintf(stderr, "[skylight] open-application AppleEvent status=%d\n", status);
+            SL_LOG_INFO("[skylight] open-application AppleEvent status=%d\n", status);
         }
     });
     CFRunLoopWakeUp(loop);
@@ -227,7 +228,7 @@ void aqua_appkit_post_input(AquaIpcMsg input, double x, double y) {
                 [window makeKeyWindow];
             }
             if (input.op != AQUA_OP_POINTER_MOTION) {
-                fprintf(stderr, "[skylight] Wayland input op=%u wid=%u code=%u pressed=%d point=(%.0f,%.0f)\n",
+                SL_LOG_DEBUG("[skylight] Wayland input op=%u wid=%u code=%u pressed=%d point=(%.0f,%.0f)\n",
                         input.op, input.wid, input.w, input.arg0, x, y);
             }
             // Post directly to AppKit because the SkyLight event port and
@@ -252,7 +253,7 @@ static void aqua_notify_launchservices_front(void) {
         conn = xpc_connection_create_mach_service("com.apple.coreservices.launchservicesd", queue, 0);
         xpc_connection_set_event_handler(conn, ^(xpc_object_t event) {
             if (xpc_get_type(event) == XPC_TYPE_ERROR) {
-                fprintf(stderr, "[skylight] launchservicesd connection error: %s\n",
+                SL_LOG_WARN("[skylight] launchservicesd connection error: %s\n",
                         xpc_dictionary_get_string(event, XPC_ERROR_KEY_DESCRIPTION) ?: "?");
             }
         });
@@ -263,7 +264,7 @@ static void aqua_notify_launchservices_front(void) {
     xpc_connection_send_message_with_reply(conn, msg, queue, ^(xpc_object_t reply) {
         long long err = xpc_get_type(reply) == XPC_TYPE_DICTIONARY
             ? xpc_dictionary_get_int64(reply, "err") : -1;
-        fprintf(stderr, "[skylight] launchservicesd aqua-set-front err=%lld\n", err);
+        SL_LOG_INFO("[skylight] launchservicesd aqua-set-front err=%lld\n", err);
     });
     xpc_release(msg);
 }
@@ -273,7 +274,7 @@ void aqua_appkit_set_active(int active) {
     CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
         @autoreleasepool {
             NSApplication *app = aqua_application();
-            fprintf(stderr, "[skylight] app activation request=%d before=%d\n", active, app.active);
+            SL_LOG_INFO("[skylight] app activation request=%d before=%d\n", active, app.active);
             const char *mode = getenv("AQUA_ACTIVATION_MODE");
             if (mode && !strcmp(mode, "api")) {
                 if (active) {
@@ -311,7 +312,7 @@ void aqua_appkit_set_active(int active) {
             if (active) {
                 aqua_notify_launchservices_front();
             }
-            fprintf(stderr, "[skylight] app activation after=%d keyWindow=%ld\n", app.active,
+            SL_LOG_INFO("[skylight] app activation after=%d keyWindow=%ld\n", app.active,
                     (long)(app.keyWindow ? app.keyWindow.windowNumber : 0));
             aqua_appkit_schedule_repaint();
         }

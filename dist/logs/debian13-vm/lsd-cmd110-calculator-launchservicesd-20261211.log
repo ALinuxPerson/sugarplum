@@ -1,0 +1,62 @@
+# Excerpt of the launchservicesd DEBUG log for the standalone Calculator run with the command 110 handler (RUST_LOG=debug). Full log on VM at ~/aqua4darling-work/logs/native-events-20261211-225931.PTDqsc/launchservicesd.log
+# Requests by command:
+#   1 None
+#   1 Some(100)
+# 714 Some(110)
+#  25 Some(200)
+#   4 Some(300)
+#   3 Some(320)
+# 235 Some(360)
+#   1 Some(370)
+#   8 Some(410)
+#   2 Some(450)
+#   1 Some(500)
+#   5 Some(510)
+#   1 Some(520)
+# Unimplemented commands:
+#  25 cmd=Some(200)
+#   3 cmd=Some(320)
+#   1 cmd=Some(370)
+#   2 cmd=Some(450)
+#   1 cmd=Some(520)
+# First 40 lines:
+2026-12-11T14:59:32.723823Z  INFO a4d_launchservicesd::service: listening on Mach service service=com.apple.coreservices.launchservicesd
+2026-12-11T14:59:35.189140Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(100) session=100000
+2026-12-11T14:59:35.192477Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(500) session=100000
+2026-12-11T14:59:35.194897Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(510) session=100000
+2026-12-11T14:59:35.196154Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(110) session=100000
+2026-12-11T14:59:35.196779Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(110) session=100000
+2026-12-11T14:59:35.197302Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(320) session=100000
+2026-12-11T14:59:35.197679Z DEBUG a4d_launchservicesd::service: unimplemented command, replying success pid=84 cmd=Some(320) msg=<OS_xpc_dictionary: 0x7fd9d650af60> {
+	command: <OS_xpc_int64: 320>
+	includehidden: <OS_xpc_bool: TRUE>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-11T14:59:35.199486Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(110) session=100000
+2026-12-11T14:59:35.200262Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(300) session=100000
+2026-12-11T14:59:35.200969Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(110) session=100000
+2026-12-11T14:59:35.201633Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(110) session=100000
+2026-12-11T14:59:35.202532Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(360) session=100000
+2026-12-11T14:59:35.204703Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(410) session=100000
+2026-12-11T14:59:35.205206Z  INFO a4d_launchservicesd::service: tx register_notification pid=84 clientid=140094755330192 codes=[] asns=[4294967380]
+2026-12-11T14:59:35.206146Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(410) session=0
+2026-12-11T14:59:35.206223Z  INFO a4d_launchservicesd::service: tx register_notification pid=84 clientid=140094755330192 codes=[512, 513, 561] asns=[4294967380]
+2026-12-11T14:59:35.213396Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(510) session=100000
+2026-12-11T14:59:35.215033Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(410) session=100000
+2026-12-11T14:59:35.215284Z  INFO a4d_launchservicesd::service: tx register_notification pid=84 clientid=140094823598928 codes=[] asns=[4294967380]
+2026-12-11T14:59:35.216107Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(410) session=0
+2026-12-11T14:59:35.216156Z  INFO a4d_launchservicesd::service: tx register_notification pid=84 clientid=140094823598928 codes=[784] asns=[4294967380]
+2026-12-11T14:59:35.217314Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(410) session=0
+2026-12-11T14:59:35.217400Z  INFO a4d_launchservicesd::service: tx register_notification pid=84 clientid=140094823598928 codes=[515, 536, 537, 784] asns=[4294967380]
+2026-12-11T14:59:35.218717Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(370) session=100000
+2026-12-11T14:59:35.218866Z DEBUG a4d_launchservicesd::service: unimplemented command, replying success pid=84 cmd=Some(370) msg=<OS_xpc_dictionary: 0x7fd9d4c04ef0> {
+	command: <OS_xpc_int64: 370>
+	asn: <OS_xpc_uint64: 4294967380>
+	session: <OS_xpc_int64: 100000>
+}
+2026-12-11T14:59:35.220251Z DEBUG a4d_launchservicesd::service: rx pid=84 cmd=Some(200) session=100000
+2026-12-11T14:59:35.220397Z DEBUG a4d_launchservicesd::service: unimplemented command, replying success pid=84 cmd=Some(200) msg=<OS_xpc_dictionary: 0x7fd9d4c04ef0> {
+	command: <OS_xpc_int64: 200>
+	wanted: <OS_xpc_array: 0x7fd9d4c04f60> [
+		<OS_xpc_string: LSDisableAllPostLaunchBringForwardRequests>
+	]

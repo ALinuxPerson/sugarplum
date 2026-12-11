@@ -283,6 +283,14 @@ impl Service {
                 reply.set_uint(c"serverversion", 0x1090_0000);
                 reply.set_bool(c"reconnectclient", false);
             }
+            // Command 110 is LaunchServices' `LSSharedMemoryPage::CopyForSessionID` asking for
+            // the session's shared info page (`lsinfopage`, an xpc_shmem of at least 0xe460
+            // bytes, header version 0x104). Darling's libxpc stubs `xpc_shmem_create` and
+            // `xpc_shmem_map`, so no page can be sent; on `success: false` the client gets no
+            // page and falls back to ordinary server queries.
+            Some(110) => {
+                reply.set_bool(c"success", false);
+            }
             Some(300) => {
                 reply.set_bool(c"success", self.front.is_some());
                 if let Some(front) = self.front {

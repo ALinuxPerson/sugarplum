@@ -21,6 +21,12 @@ The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aq
 - Keep the [verified cache selection](dist/experiments/big-sur-cache/calculator-boundary-selection.txt), [patched dyld](dist/experiments/big-sur-cache/cache-probe-verified.patch), overlays, and Apple UI and ICU/ATS resources together in the isolated runtime setup. The cache probe checks the pinned x86_64 cache UUID and exact size. The configured VM uses `~/aqua4darling-work/prefix-calculator-vm`.
 - Install the `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix. The stock `/usr/local/libexec/darling` copy stays unchanged. The paired runner injects only the crash tracer and startup metadata probe.
 
+## Common commands
+
+Run `just` from the repository root for the [recipe list](Justfile). On the Mac, `just build-windowserver` cross-compiles the compositor, `just build-darling` cross-builds Darling, and `just build-overlays` builds the Mach-O overlays. Use `just extract-media --media InstallAssistant.pkg` to extract the Big Sur media.
+
+From the Mac, `just vm-stage` copies the test harness to the configured Debian VM and `just vm-test` runs the paired native Wayland test there. Keep KDE Wayland active and follow the [native event workflow](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) to stage any rebuilt binaries before running the test.
+
 ## Build and packaging
 
 The final build completed on December 7, 2026 in 2,533 seconds with eight jobs after reusing intermediate outputs. The archive is about 135 MB. Its checksum is `f054f42bc6ee233a653647f116339563aeac42d6ad58991ab78bc913f609a13c`. The archive has 41,992 entries rooted at `usr/local`. The launcher, server, and loader are x86_64 ELF binaries, the launcher is owned by root with mode `4755`, and the package contains Darling's TextEdit and `fseventsd`. The manifest records the commit, patch hash, submodules, toolchain, and install capability. Build diagnostics are in `dist/full-build-console.log` and `dist/logs/`.

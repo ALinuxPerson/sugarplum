@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Full paired TextEdit and Calculator workflow (typing, resize, close, Calculator return)
+# with the patched iokitd and no IOSurface limit override. Runs on the VM from ~/aqua4darling-work/stage.
 set -Eeuo pipefail
 umask 077
 work=$HOME/aqua4darling-work

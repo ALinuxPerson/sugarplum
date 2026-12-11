@@ -28,6 +28,7 @@ Guidance for coding agents working in `aqua4darling`.
     - [`app_startup_metadata_probe.c`](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) — Opt-in startup probe for the paired workflow. Build and launch settings are in the handoff.
     - [`iosurface_service_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_service_probe.c) — Standalone `IOSurfaceRoot` lookup diagnostic. [`iosurface_limits_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) is the superseded limit override, kept for the archive.
 - [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/) — Runtime logs and screenshots for the active Debian 13 VM.
+- [`harness/`](harness/README.md) — Workflow scripts agents wrote and kept: VM `ssh`/`scp`/staging helpers and VM-side test runners. The README describes each script.
 - **Gitignored (never commit)**: `media/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/*.tar.zst`, `dist/full-build-console.log`, `dist/logs/cross-build-*.log`, `dist/experiments/big-sur-cache/dyld-cache-probe`, `dist/experiments/big-sur-cache/overlays/`.
 
 ## Build & Verification Workflows
@@ -87,4 +88,5 @@ Guidance for coding agents working in `aqua4darling`.
 - **Inspecting Big Sur shared cache**:
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
   - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
+- **Harness scripts**: When you write a script during your work that would help automate the workflow later (a VM runner, a sampler, a deploy or log-collection helper), put it in [`harness/`](harness/README.md) rather than leaving it in a scratch directory or only on the VM. Give it a header comment and add a line for it to [`harness/README.md`](harness/README.md), which describes the harness's purpose and every script in it. Keep VM credentials limited to the development VM login above.
 - **Documentation integrity**: Save VM probe logs and screenshots under `dist/logs/debian13-vm/`, update [`HANDOFF.md`](HANDOFF.md) with observed evidence only, and verify **0 broken local Markdown links** before committing.

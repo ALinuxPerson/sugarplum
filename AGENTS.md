@@ -11,9 +11,9 @@ Guidance for coding agents working in `aqua4darling`.
 ## Repository Layout
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
-- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`.
-- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`, binary `aqua-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
-- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `aqua-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/aqua-windowserver`).
+- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`. Prefix Rust crate package names with `a4d-`.
+- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
+- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
 - [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling runtime/smoke setup on Debian 13.
@@ -45,12 +45,12 @@ Guidance for coding agents working in `aqua4darling`.
      - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`.
      - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
-2. **Smithay Nested Wayland Compositor (`aqua-windowserver`)**:
+2. **Smithay Nested Wayland Compositor (`a4d-windowserver`)**:
    ```bash
    bash scripts/build-windowserver.sh
    ```
    - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
-   - Output ELF goes to `dist/windowserver/aqua-windowserver` (~5.8 MB).
+   - Output ELF goes to `dist/windowserver/a4d-windowserver` (~5.8 MB).
 
 3. **Experimental `dyld-cache-probe`**:
    - Rebuilt via `dist/experiments/big-sur-cache/build-probe.sh`.
@@ -68,7 +68,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## VM Test Constraints
 
-- **No X11 / Xephyr for new work**: Launch `aqua-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`.
+- **No X11 / Xephyr for new work**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`.
 - **Verify after every remote run**:
   - `pgrep -a Xephyr || echo NO_XEPHYR`
   - Compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.

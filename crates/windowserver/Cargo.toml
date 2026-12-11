@@ -3,10 +3,6 @@ name = "a4d-windowserver"
 version = "0.1.0"
 edition.workspace = true
 
-[[bin]]
-name = "aqua-windowserver"
-path = "src/main.rs"
-
 [dependencies]
 memmap2 = "0.9"
 smithay = { version = "0.6", default-features = false, features = ["backend_winit", "renderer_glow", "wayland_frontend"] }

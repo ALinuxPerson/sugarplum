@@ -77,12 +77,16 @@ if [[ ! -d $backup ]]; then
     mkdir -p "$backup"
     cp -p "$DPREFIX/$sky" "$backup/SkyLight"
     cp -p "$DPREFIX/$lsd" "$backup/launchservicesd"
-    cp -p "$work/bin/aqua-windowserver" "$backup/aqua-windowserver"
+    if [[ -f $work/bin/a4d-windowserver ]]; then
+        cp -p "$work/bin/a4d-windowserver" "$backup/a4d-windowserver"
+    elif [[ -f $work/bin/aqua-windowserver ]]; then
+        cp -p "$work/bin/aqua-windowserver" "$backup/aqua-windowserver"
+    fi
     echo "Backed up prior overlays to $backup"
 fi
 if [[ -f $stage/native-events/SkyLight ]]; then install -m 0755 "$stage/native-events/SkyLight" "$DPREFIX/$sky"; fi
 if [[ -f $stage/native-events/launchservicesd ]]; then install -m 0755 "$stage/native-events/launchservicesd" "$DPREFIX/$lsd"; fi
-if [[ -f $stage/native-events/aqua-windowserver ]]; then install -m 0755 "$stage/native-events/aqua-windowserver" "$work/bin/aqua-windowserver"; fi
+if [[ -f $stage/native-events/a4d-windowserver ]]; then install -m 0755 "$stage/native-events/a4d-windowserver" "$work/bin/a4d-windowserver"; fi
 install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaqua-app-metadata-test.dylib"
 install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
 {
@@ -90,7 +94,7 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-AQUA_KEYBOARD_LAYOUT="$keyboard_layout" RUST_LOG=info,aqua_windowserver=debug "$work/bin/aqua-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+AQUA_KEYBOARD_LAYOUT="$keyboard_layout" RUST_LOG=info,a4d_windowserver=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 for ((i=0; i<50; i++)); do
     grep -q 'Smithay nested Wayland compositor started' "$ws" && break

@@ -6,7 +6,7 @@ The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [pa
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
-The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aqua-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
+The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4d-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
 
 | Item | Pinned value or status |
 | --- | --- |
@@ -17,15 +17,15 @@ The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`aq
 
 ## Active runtime workflow
 
-- Jump to the [paired VM workflow](#paired-startup-lock-cycle-on-the-debian-13-vm) for the staged test and startup metadata probe. The installed compositor is at `~/aqua4darling-work/bin/aqua-windowserver`. New evidence goes in [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/).
+- Jump to the [paired VM workflow](#paired-startup-lock-cycle-on-the-debian-13-vm) for the staged test and startup metadata probe. The current VM runners use `~/aqua4darling-work/bin/a4d-windowserver`. New evidence goes in [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/).
 - Keep the [verified cache selection](dist/experiments/big-sur-cache/calculator-boundary-selection.txt), [patched dyld](dist/experiments/big-sur-cache/cache-probe-verified.patch), overlays, and Apple UI and ICU/ATS resources together in the isolated runtime setup. The cache probe checks the pinned x86_64 cache UUID and exact size. The configured VM uses `~/aqua4darling-work/prefix-calculator-vm`.
 - Install the `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix. The stock `/usr/local/libexec/darling` copy stays unchanged. The paired runner injects only the crash tracer and startup metadata probe.
 
 ## Common commands
 
-Run `just` from the repository root for the [recipe list](Justfile). On the Mac, `just build-windowserver` cross-compiles the compositor, `just build-darling` cross-builds Darling, and `just build-overlays` builds the Mach-O overlays. Use `just extract-media --media InstallAssistant.pkg` to extract the Big Sur media.
+Run `just` from the repository root for the [recipe list](Justfile). On the Mac, `just build-windowserver` cross-compiles the compositor to `dist/windowserver/a4d-windowserver`, `just build-darling` cross-builds Darling, and `just build-overlays` builds the Mach-O overlays. Use `just extract-media --media InstallAssistant.pkg` to extract the Big Sur media.
 
-From the Mac, `just vm-stage` copies the test harness to the configured Debian VM and `just vm-test` runs the paired native Wayland test there. Keep KDE Wayland active and follow the [native event workflow](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) to stage any rebuilt binaries before running the test.
+From the Mac, `just vm-stage` copies the test harness to the configured Debian VM and `just vm-test` runs the paired native Wayland test there. On an existing VM, copy the renamed executable into the VM’s bin directory with `harness/vm-scp.sh dist/windowserver/a4d-windowserver vm:aqua4darling-work/bin/a4d-windowserver`. Keep KDE Wayland active and follow the [native event workflow](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) to stage any rebuilt binaries before running the test.
 
 ## Build and packaging
 
@@ -115,7 +115,7 @@ To reproduce, copy the built `iokitd` from the `aqua4darling-build` volume (`src
     - In the paired run, Calculator checked in as front `0x1002`. It created its own `Menubar` window (`wid=101`) and called `SLSSetMenuBars`, which it had not done in checkpoint 38. The responder logged `aqua-set-front` for each of the four compositor activations, and every reply returned `err=0`. With TextEdit active, the strip showed TextEdit's menus. After the final click on Calculator, it showed Calculator's menus: Calculator, File, Edit, View, Convert, Speech, Window, and Help. TextEdit accepted typing, resized to `666×544`, and released its document. Calculator displayed `5`. Each app started on the first attempt. The run reported `NO_XEPHYR`, and the stock dyld mtime was the same before and after. [Typing](dist/logs/debian13-vm/menubar-owner-typed-20261211.png) · [Resize](dist/logs/debian13-vm/menubar-owner-resized-20261211.png) · [Close](dist/logs/debian13-vm/menubar-owner-closed-20261211.png) · [Calculator return](dist/logs/debian13-vm/menubar-owner-calculator-return-20261211.png) · [LaunchServices front changes](dist/logs/debian13-vm/menubar-owner-launchservicesd-20261211.log) · [Compositor log](dist/logs/debian13-vm/menubar-owner-wayland-20261211.log) · [TextEdit log](dist/logs/debian13-vm/menubar-owner-textedit-20261211.log) · [Calculator log](dist/logs/debian13-vm/menubar-owner-calculator-20261211.log) · [Test harness log](dist/logs/debian13-vm/menubar-owner-harness-20261211.log)
     - The responder still sends nothing to the listener endpoints that apps register with command 410. Apps learn about ownership changes only through activation events and their own queries.
 
-To reproduce, build with `scripts/build-windowserver.sh` and `build-compat-overlays.sh`. Install the compositor as `~/aqua4darling-work/bin/aqua-windowserver`. In the prefix, install the overlays as `System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight` and `System/Library/CoreServices/launchservicesd`. Then run `aqua-vm-paired-iokitd.sh`, which restarts Darling so the new responder is loaded. The builds from before checkpoint 38 are kept in `~/aqua4darling-work/backup-pre-activation/` on the VM.
+To reproduce, build with `scripts/build-windowserver.sh` and `build-compat-overlays.sh`. Install the compositor as `~/aqua4darling-work/bin/a4d-windowserver`. In the prefix, install the overlays as `System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight` and `System/Library/CoreServices/launchservicesd`. Then run `aqua-vm-paired-iokitd.sh`, which restarts Darling so the new responder is loaded. The builds from before checkpoint 38 are kept in `~/aqua4darling-work/backup-pre-activation/` on the VM.
 
 ### Native event port and LaunchServices notifications on the Debian 13 VM
 
@@ -128,7 +128,7 @@ To reproduce, build with `scripts/build-windowserver.sh` and `build-compat-overl
     - With `AQUA_EVENT_PATH=direct`, the same paired run also passed, and Calculator displayed `5`. [Calculator result](dist/logs/debian13-vm/native-events-direct-calculator-return-20261211.png) · [Compositor log](dist/logs/debian13-vm/native-events-direct-wayland-20261211.log) · [Test harness log](dist/logs/debian13-vm/native-events-direct-harness-20261211.log)
     - All three runs reported `NO_XEPHYR`, and the stock dyld mtime was the same before and after.
 
-To reproduce, build with `build-compat-overlays.sh` and `scripts/build-windowserver.sh`. Copy the built `SkyLight`, `launchservicesd` and `aqua-windowserver` to `~/aqua4darling-work/stage/native-events/` on the VM, stage the harness with `harness/vm-stage.sh`, and run `aqua-vm-native-events.sh`. Set `MODE=layout-de` for the German layout test and `AQUA_EVENT_PATH=direct` for the old bridge. The runner installs the three binaries. It saved the builds from before checkpoint 40 in `~/aqua4darling-work/backup-pre-native-events/`.
+To reproduce, build with `build-compat-overlays.sh` and `scripts/build-windowserver.sh`. Copy the built `SkyLight`, `launchservicesd` and `a4d-windowserver` to `~/aqua4darling-work/stage/native-events/` on the VM, stage the harness with `harness/vm-stage.sh`, and run `aqua-vm-native-events.sh`. Set `MODE=layout-de` for the German layout test and `AQUA_EVENT_PATH=direct` for the old bridge. The runner installs the three binaries. It saved the builds from before checkpoint 40 in `~/aqua4darling-work/backup-pre-native-events/`.
 
 ### Next step
 

@@ -27,13 +27,13 @@ docker run --rm --network=host \
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
         cargo build --locked --package a4d-windowserver --release --target x86_64-unknown-linux-gnu
-        binary=/target/x86_64-unknown-linux-gnu/release/aqua-windowserver
+        binary=/target/x86_64-unknown-linux-gnu/release/a4d-windowserver
         file "$binary"
         x86_64-linux-gnu-readelf -d "$binary" | grep NEEDED || true
-        staged=$(mktemp /out/.aqua-windowserver.XXXXXX)
+        staged=$(mktemp /out/.a4d-windowserver.XXXXXX)
         trap "rm -f -- \"\$staged\"" EXIT
         install -m 0755 "$binary" "$staged"
-        mv -f "$staged" /out/aqua-windowserver
+        mv -f "$staged" /out/a4d-windowserver
     '
 
-ls -lh "$OUT_DIR/aqua-windowserver"
+ls -lh "$OUT_DIR/a4d-windowserver"

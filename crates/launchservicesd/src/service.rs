@@ -2,7 +2,57 @@ use a4d_sys::xpc::{Borrowed, Connection, Dictionary, Kind, Owned, Raw, SerialQue
 use std::process::ExitCode;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Command numbers of the `command` key in Big Sur LaunchServices requests.
+mod command {
+    /// `LSClientToServerConnection::setupServerConnection`; sends `clientversion`, reads `serverversion` and `reconnectclient`.
+    pub const SETUP_CONNECTION: i64 = 100;
+    /// `LSSharedMemoryPage::CopyForSessionID`, asking for the session's shared info page
+    /// (`lsinfopage`, an xpc_shmem of at least 0xe460 bytes, header version 0x104). Darling's
+    /// libxpc stubs `xpc_shmem_create` and `xpc_shmem_map`, so no page can be sent; on
+    /// `success: false` the client gets no page and falls back to ordinary server queries.
+    pub const COPY_SHARED_MEMORY_PAGE: i64 = 110;
+    /// `_LSCopyFrontApplication`.
+    pub const COPY_FRONT_APPLICATION: i64 = 300;
+    /// `_LSCopyApplicationInformation`.
+    pub const COPY_APPLICATION_INFORMATION: i64 = 360;
+    /// `LSNotificationReceiver::modify`.
+    pub const MODIFY_NOTIFICATIONS: i64 = 410;
+    /// `_LSApplicationCheckIn` and `_LSReCheckinApplication`.
+    pub const APPLICATION_CHECK_IN: i64 = 500;
+    /// `_LSApplicationCheckIn`, sent with no arguments; reads `success` and the `result` dictionary.
+    pub const COPY_CHECKED_IN_INFORMATION: i64 = 505;
+    /// `_LSSetApplicationInformation`.
+    pub const SET_APPLICATION_INFORMATION: i64 = 510;
+}
+
+/// Notification codes delivered to listeners registered with `MODIFY_NOTIFICATIONS`.
+mod notification {
+    pub const BECAME_FRONTMOST: i64 = 512;
+    pub const LOST_FRONTMOST: i64 = 513;
+    pub const ORDER_CHANGED: i64 = 514;
+    pub const MENU_BAR_ACQUIRED: i64 = 516;
+    pub const MENU_BAR_LOST: i64 = 517;
+}
+
 const SERVICE: &std::ffi::CStr = c"com.apple.coreservices.launchservicesd";
+/// Version reported to clients; equal to the `clientversion` Big Sur's LaunchServices sends.
+const SERVER_VERSION: u64 = 0x1090_0000;
+/// Low word of the first app's ASN; later apps count up from it.
+const FIRST_ASN: u64 = 0x1001;
+/// High word marking an ASN whose low word is a pid.
+const PID_ASN_HIGH: u64 = 1;
+/// ASN low word that resolves to the calling process.
+const ASN_LOW_CALLER: u32 = 0xffff_fffe;
+/// ASN low word that resolves to the front app.
+const ASN_LOW_FRONT: u32 = 0xffff_ffff;
+/// Alternate ASN low word that also resolves to the front app.
+const ASN_LOW_FRONT_ALT: u32 = 0xffff_fffd;
+/// Unix seconds at 2001-01-01, the CFAbsoluteTime epoch used for `when`.
+const CF_ABSOLUTE_TIME_EPOCH: f64 = 978_307_200.0;
+/// `Flavor` reported when the app supplied none.
+const DEFAULT_FLAVOR: i64 = 3;
+/// errno value for "no such process", the `err` when the caller has no entry.
+const ESRCH: i64 = 3;
 const ASN_UUID: [u8; 16] = [
     0xc9, 0x61, 0x72, 0xa0, 0xce, 0x74, 0x4d, 0x62, 0xaf, 0xef, 0xec, 0xfe, 0x4d, 0x04, 0xd8, 0x27,
 ];
@@ -26,7 +76,7 @@ impl App {
         }
         info.set_bool(c"LSApplicationHasRegistered", true);
         if info.value(c"Flavor").is_none() {
-            info.set_int(c"Flavor", 3);
+            info.set_int(c"Flavor", DEFAULT_FLAVOR);
         }
         let front = asn_dictionary(front.unwrap_or(self.asn));
         info.set(c"LSFrontASN", front.borrow());
@@ -60,7 +110,7 @@ impl Registration {
             && (self.asns.is_empty()
                 || self.asns.iter().any(|&asn| {
                     asn == app.asn
-                        || if asn >> 32 == 1 {
+                        || if asn >> 32 == PID_ASN_HIGH {
                             asn as i32 == app.pid
                         } else {
                             asn as u32 == app.asn as u32
@@ -82,14 +132,14 @@ impl Service {
     }
 
     fn resolve(&self, asn: u64, pid: i32) -> Option<usize> {
-        if asn >> 32 == 1 {
+        if asn >> 32 == PID_ASN_HIGH {
             return self.app_by_pid(asn as i32);
         }
         let low = asn as u32;
-        if asn == 0 || low == 0xffff_fffe {
+        if asn == 0 || low == ASN_LOW_CALLER {
             return self.app_by_pid(pid);
         }
-        if matches!(low, 0xffff_ffff | 0xffff_fffd) {
+        if matches!(low, ASN_LOW_FRONT | ASN_LOW_FRONT_ALT) {
             return self.apps.iter().position(|app| Some(app.asn) == self.front);
         }
         self.apps
@@ -117,7 +167,7 @@ impl Service {
             let now = SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .unwrap_or_default();
-            dict.set_double(c"when", now.as_secs() as f64 - 978_307_200.0);
+            dict.set_double(c"when", now.as_secs() as f64 - CF_ABSOLUTE_TIME_EPOCH);
             dict.set_uint(c"affected", app.asn);
             dict.set(c"info", app.info.dictionary().copy().borrow());
             dict.set_uint(c"msgid", msgid);
@@ -143,10 +193,14 @@ impl Service {
         }
         let old = self.front.replace(asn);
         if let Some(old_index) = self.apps.iter().position(|app| Some(app.asn) == old) {
-            self.notify(old_index, 513);
-            self.notify(old_index, 517);
+            self.notify(old_index, notification::LOST_FRONTMOST);
+            self.notify(old_index, notification::MENU_BAR_LOST);
         }
-        for code in [512, 516, 514] {
+        for code in [
+            notification::BECAME_FRONTMOST,
+            notification::MENU_BAR_ACQUIRED,
+            notification::ORDER_CHANGED,
+        ] {
             self.notify(index, code);
         }
     }
@@ -235,7 +289,7 @@ impl Service {
                 let index = self.apps.len();
                 self.apps.push(App {
                     pid,
-                    asn: 0x1001 + index as u64,
+                    asn: FIRST_ASN + index as u64,
                     session,
                     info: Dictionary::create(),
                 });
@@ -273,53 +327,53 @@ impl Service {
                     if let Some(index) = self.app_by_pid(pid) {
                         self.set_front(index);
                     } else {
-                        error = 3;
+                        error = ESRCH;
                     }
                     tracing::info!(pid, front = ?self.front, err = error, "tx aqua-set-front");
                 }
                 reply.set_int(c"err", error);
             }
-            Some(100) => {
-                reply.set_uint(c"serverversion", 0x1090_0000);
+            Some(command::SETUP_CONNECTION) => {
+                reply.set_uint(c"serverversion", SERVER_VERSION);
                 reply.set_bool(c"reconnectclient", false);
             }
-            // Command 110 is LaunchServices' `LSSharedMemoryPage::CopyForSessionID` asking for
-            // the session's shared info page (`lsinfopage`, an xpc_shmem of at least 0xe460
-            // bytes, header version 0x104). Darling's libxpc stubs `xpc_shmem_create` and
-            // `xpc_shmem_map`, so no page can be sent; on `success: false` the client gets no
-            // page and falls back to ordinary server queries.
-            Some(110) => {
+            Some(command::COPY_SHARED_MEMORY_PAGE) => {
                 reply.set_bool(c"success", false);
             }
-            Some(300) => {
+            Some(command::COPY_FRONT_APPLICATION) => {
                 reply.set_bool(c"success", self.front.is_some());
                 if let Some(front) = self.front {
                     reply.set_uint(c"asn", front);
                 }
             }
-            Some(360) => {
+            Some(command::COPY_APPLICATION_INFORMATION) => {
                 let index = self.resolve(message.uint(c"asn"), pid);
                 self.app_info(index, reply, true);
                 if index.is_some() {
                     reply.set_bool(c"cacheable", false);
                 }
             }
-            Some(410) => {
+            Some(command::MODIFY_NOTIFICATIONS) => {
                 reply.set_bool(c"success", true);
                 self.register(pid, session, message, context);
             }
-            Some(500) => {
+            Some(command::APPLICATION_CHECK_IN) => {
                 let index = self.check_in(pid, session, message);
                 self.app_info(index, reply, true);
             }
-            Some(505) => self.app_info(self.app_by_pid(pid), reply, true),
-            Some(510) => {
+            Some(command::COPY_CHECKED_IN_INFORMATION) => {
+                self.app_info(self.app_by_pid(pid), reply, true)
+            }
+            Some(command::SET_APPLICATION_INFORMATION) => {
                 let index = self.resolve(message.uint(c"asn"), pid);
                 if let Some(index) = index {
                     merge_info(self.apps[index].info.dictionary(), message);
                 }
                 self.app_info(index, reply, message.boolean(c"returncurrent"));
             }
+            // Seen but unimplemented: 200 `_LSCopyMetaApplicationInformation`, 320
+            // `_LSCopyApplicationArrayInFrontToBackOrder`, 370 `_LSCopyLaunchModifiers`, 450
+            // `_LSSendNotification`, 520 `_LSSignalApplicationReady`.
             _ => {
                 tracing::debug!(
                     pid,

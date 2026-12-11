@@ -231,6 +231,12 @@ To rebuild, run `scripts/cross-build-darling.sh --targets mldr` and copy `src/st
 #### Next steps
 
 - The `326×215` display-only Calculator frame is now the main reason a launch needs a retry. Its cause is unknown.
+- Close the remaining chance of the [dyld cache reservation failure](#private-shared-cache-reservation-on-the-debian-13-vm). The `mldr` patch only probes the shared region: it maps the range, unmaps it, and nothing holds the range until dyld reserves it. The failure can still happen in three ways:
+    - Every attempt hits the stack. Each attempt fails about 25% of the time, and after 8 retries `mldr` continues silently. Estimated at about 1 in 260,000 launches.
+    - Something is mapped into the region between `mldr`'s probe and dyld's reservation. Estimated at well under one in a million, but not checked against every mapping `mldr` makes in that window.
+    - A different kernel layout, cache address, or environment that the probe does not cover.
+
+  The fix has two parts. `mldr` should keep a `PROT_NONE` reservation of the region instead of unmapping its probe, and pass its address to dyld. `DarlingCacheReservation` should then take over that reservation and map the cache over it with `MAP_FIXED`. This changes both `mldr` and Darling's dyld, which builds `dyld-cache-probe` from [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch). `mldr` should also print an explicit error when it runs out of retries. 0 failures in 500 stress starts only bounds the current rate below about 0.6%.
 - To stop the repeated command 110 requests, implement `xpc_shmem` in Darling's libxpc and have launchservicesd publish a page that it keeps current, as [checkpoint 46](#launchservices-command-110-on-the-debian-13-vm) describes. Time how much of Calculator's startup goes to these requests before starting that work.
 - Identify what commands 200, 320, 370, 450, and 520 expect. launchservicesd still answers them with a blanket `success`.
 - The Rust overlay serializes window readback with a process-wide render lock that the C overlay did not have. No stall appeared in these runs.

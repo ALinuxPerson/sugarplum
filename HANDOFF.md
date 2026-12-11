@@ -2,7 +2,7 @@
 
 ## Where to resume
 
-The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Run it with the opt-in startup metadata probe and the [patched `iokitd`](#iosurfaceroot-service-wait-on-the-debian-13-vm) in the isolated Darling prefix. The IOSurface limit override is no longer needed. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
+The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Run it with the opt-in startup metadata probe and the [patched `iokitd`](#iosurfaceroot-service-wait-on-the-debian-13-vm) in the isolated Darling prefix. The IOSurface limit override is no longer needed. [Compositor app activation](#app-activation-on-the-debian-13-vm) now decides which app's menubar is drawn. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
@@ -96,9 +96,19 @@ Install it into the isolated prefix’s `usr/lib` and append `/usr/lib/libaqua-a
 
 To reproduce, copy the built `iokitd` from the `aqua4darling-build` volume (`src/external/iokitd/iokitd`) to `~/aqua4darling-work/stage/iokitd-patched` on the VM. Stage the [harness](harness/README.md) with `harness/vm-stage.sh`, then run `aqua-vm-paired-iokitd.sh` from `~/aqua4darling-work/stage/` while KDE Wayland is active. It installs `iokitd` into the prefix and uses `SUDO_ASKPASS` for the input helpers. A new Darling tarball from the patch series will include the fix.
 
+### App activation on the Debian 13 VM
+
+38. **Compositor activation follows keyboard focus, and only the active app's menubar is drawn (December 11, 2026)**
+    - `aqua-windowserver` tracks one active app. It activates an app when the app maps its first non-menubar window, when the user left-clicks one of its windows, and when keyboard input goes to it. If the active client disconnects, the app with the topmost remaining window becomes active. Releasing its last window does not deactivate an app. Each change sends the new opcode `OP_APP_ACTIVATE` (103, `wid=0`, `arg0` 1 or 0) to the old and new app. `visible_windows()` keeps a menubar only when its owner is active, so other apps' menubars are neither drawn nor hit-tested.
+    - The SkyLight reader passes op 103 to `aqua_appkit_set_active`. Calling `activateIgnoringOtherApps:` and `deactivate` left `NSApp.active` unchanged in both apps: TextEdit stayed at 1 and Calculator at 0. The compositor still removed TextEdit's menubar after the final Calculator click. That mode is kept behind `AQUA_ACTIVATION_MODE=api`. [Per-app activation log](dist/logs/debian13-vm/activation-api-apps-20261211.log) · [Calculator return](dist/logs/debian13-vm/activation-api-calculator-return-20261211.png) · [Compositor log](dist/logs/debian13-vm/activation-api-wayland-20261211.log)
+    - The default mode sends `NSApp` an `NSEventTypeAppKitDefined` event with the `ApplicationActivated` or `ApplicationDeactivated` subtype. The paired harness then logged four activations, in order: TextEdit at launch, Calculator at launch, TextEdit on click, Calculator on the final click. `NSApp.active` followed each change in both apps, and the key window became `106` for TextEdit and `100` for Calculator. TextEdit moved in front of Calculator when clicked. The inactive window's traffic lights were grey and the active window's were colored. TextEdit accepted typing, resized to `670×544`, and released its document. Calculator then displayed `5` with only its own window on screen. Calculator needed three retries for the known dyld cache reservation failure. The run reported `NO_XEPHYR`, and the stock dyld mtime was the same before and after. [Typing](dist/logs/debian13-vm/activation-event-typed-20261211.png) · [Resize](dist/logs/debian13-vm/activation-event-resized-20261211.png) · [Close](dist/logs/debian13-vm/activation-event-closed-20261211.png) · [Calculator return](dist/logs/debian13-vm/activation-event-calculator-return-20261211.png) · [Compositor log](dist/logs/debian13-vm/activation-event-wayland-20261211.log) · [TextEdit log](dist/logs/debian13-vm/activation-event-textedit-20261211.log) · [Calculator log](dist/logs/debian13-vm/activation-event-calculator-20261211.log) · [Test harness log](dist/logs/debian13-vm/activation-event-harness-20261211.log)
+    - Calculator never created a `Menubar` window or called `SLSSetMenuBars` in the paired run, including while active. TextEdit created its menubar windows during launch, before any activation. [`launchservicesd_compat.c`](dist/experiments/big-sur-cache/overlays-src/launchservicesd_compat.c) makes the first app to check in the front app and `LSMenuBarOwnerASN` permanently, and it never sends notifications. In the standalone run, Calculator was the first app and created its menubar.
+
+To reproduce, build with `scripts/build-windowserver.sh` and `build-compat-overlays.sh`. Install the compositor as `~/aqua4darling-work/bin/aqua-windowserver` and the SkyLight overlay as `System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight` in the prefix, then run `aqua-vm-paired-iokitd.sh`. The previous builds are kept in `~/aqua4darling-work/backup-pre-activation/` on the VM.
+
 ### Next step
 
-- Connect application activation and menubar ownership to keyboard focus.
+- Make LaunchServices front-app and menubar ownership follow compositor activation so that the second app builds its own menubar.
 - Extend the single-app event bridge to native SkyLight event-port delivery and broader keyboard layouts. The arithmetic tests exercise Calculator’s Basic keypad and US ANSI input.
 
 ### Draft question for Darling upstream

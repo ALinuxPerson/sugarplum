@@ -1,6 +1,6 @@
 use memmap2::Mmap;
 use smithay::backend::renderer::gles::GlesTexture;
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -18,6 +18,7 @@ pub const OP_RELEASE: u32 = 7;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
+pub const OP_APP_ACTIVATE: u32 = 103;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -163,6 +164,8 @@ pub struct IpcServer {
     clients: Vec<IpcClient>,
     pub windows: BTreeMap<WindowKey, AquaWindow>,
     order: Vec<WindowKey>,
+    pub active_pid: Option<u32>,
+    seen_pids: HashSet<u32>,
 }
 
 impl IpcServer {
@@ -183,6 +186,8 @@ impl IpcServer {
             clients: Vec::new(),
             windows: BTreeMap::new(),
             order: Vec::new(),
+            active_pid: None,
+            seen_pids: HashSet::new(),
         })
     }
 
@@ -267,6 +272,18 @@ impl IpcServer {
                 self.windows.retain(|&(owner, _), _| owner != pid);
                 self.order.retain(|&(owner, _)| owner != pid);
                 changed |= self.windows.len() != count;
+                if self.active_pid == Some(pid) {
+                    self.active_pid = None;
+                    let next = self
+                        .visible_windows()
+                        .rev()
+                        .find(|win| !win.is_menubar())
+                        .map(|win| win.pid);
+                    if let Some(next) = next {
+                        self.activate(next);
+                    }
+                    changed = true;
+                }
             }
         }
         changed
@@ -344,6 +361,7 @@ impl IpcServer {
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
                 win.explicitly_hidden = msg.arg0 == 0;
                 win.mapped = msg.arg0 != 0;
+                let first = win.mapped && !win.is_menubar();
                 self.order.retain(|&item| item != key);
                 let relative = self.order.iter().position(|&item| item == (msg.pid, msg.w));
                 let index = match (msg.arg0, relative) {
@@ -359,6 +377,7 @@ impl IpcServer {
                     msg.wid,
                     msg.arg0
                 );
+                self.note_launch(msg.pid, first);
                 true
             }
             OP_TITLE => {
@@ -412,6 +431,8 @@ impl IpcServer {
                     win.stride,
                     msg.seq
                 );
+                let first = win.mapped && !win.is_menubar();
+                self.note_launch(msg.pid, first);
                 true
             }
             OP_RELEASE => {
@@ -427,9 +448,50 @@ impl IpcServer {
         }
     }
 
+    fn note_launch(&mut self, pid: u32, mapped: bool) {
+        if mapped && self.seen_pids.insert(pid) {
+            self.activate(pid);
+        }
+    }
+
+    pub fn activate(&mut self, pid: u32) -> bool {
+        if self.active_pid == Some(pid) {
+            return false;
+        }
+        let previous = self.active_pid.replace(pid);
+        tracing::info!("OP_APP_ACTIVATE pid={} previous={:?}", pid, previous);
+        if let Some(previous) = previous {
+            self.send_app(previous, 0);
+        }
+        self.send_app(pid, 1);
+        true
+    }
+
+    fn send_app(&mut self, pid: u32, active: i32) {
+        self.queue(
+            pid,
+            AquaIpcMsg {
+                magic: AQUA_MAGIC,
+                op: OP_APP_ACTIVATE,
+                wid: 0,
+                pid,
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+                arg0: active,
+                seq: 0,
+                text: [0; 24],
+            },
+        );
+    }
+
     pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &AquaWindow> {
         let windows = self.order.iter().filter_map(|key| self.windows.get(key));
-        let visible = |win: &&AquaWindow| win.mapped && win.texture.is_some();
+        let active = self.active_pid;
+        let visible = move |win: &&AquaWindow| {
+            win.mapped && win.texture.is_some() && (!win.is_menubar() || Some(win.pid) == active)
+        };
         windows
             .clone()
             .filter(visible)
@@ -449,12 +511,15 @@ impl IpcServer {
     }
 
     pub fn send_input(&mut self, target: WindowKey, mut msg: AquaIpcMsg) {
-        let (pid, wid) = target;
+        msg.wid = target.1;
+        self.queue(target.0, msg);
+    }
+
+    fn queue(&mut self, pid: u32, mut msg: AquaIpcMsg) {
         let Some(client) = self.clients.iter_mut().find(|c| c.pid == Some(pid)) else {
             return;
         };
         msg.pid = pid;
-        msg.wid = wid;
         if msg.op == OP_POINTER_MOTION && client.outgoing.len() > usize::from(client.written != 0) {
             if let Some(frame) = client.outgoing.back_mut() {
                 if AquaIpcMsg::from_bytes(frame).op == OP_POINTER_MOTION {

@@ -1,0 +1,30 @@
+START textedit
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-paired-iokitd.sh: line 106: kill: (6147) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-paired-iokitd.sh: line 106: kill: (6167) - No such process
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-paired-iokitd.sh: line 106: kill: (6196) - No such process
+START calculator
+()
+Both windows ready, TextEdit pid=84 wid=106
+Press at (351, 96)
+Release at (351, 96)
+Press at (501, 185)
+Release at (501, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (701, 528)
+Release at (785, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 68)
+Release at (132, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 96)
+Release at (350, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+BuildVersion:   20G1443
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

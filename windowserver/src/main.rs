@@ -107,9 +107,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         let target = pointer_grab.or_else(|| ipc.window_at(pointer.0, pointer.1));
                         if event.button_code() == 0x110 {
                             pointer_grab = if pressed { target } else { None };
-                            if pressed && target.is_some_and(|key| !ipc.windows[&key].is_menubar())
-                            {
-                                keyboard_focus = target;
+                            if let Some(key) = target.filter(|key| {
+                                pressed && !ipc.windows[key].is_menubar()
+                            }) {
+                                keyboard_focus = Some(key);
+                                needs_redraw |= ipc.activate(key.0);
                             }
                         }
                         (
@@ -139,6 +141,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     _ => return,
                 };
                 if let Some(target) = target {
+                    if op == OP_KEYBOARD_KEY {
+                        needs_redraw |= ipc.activate(target.0);
+                    }
                     ipc.send_input(
                         target,
                         AquaIpcMsg {

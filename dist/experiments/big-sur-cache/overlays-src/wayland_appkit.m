@@ -285,3 +285,51 @@ void aqua_appkit_post_input(AquaIpcMsg input, double x, double y) {
     });
     CFRunLoopWakeUp(loop);
 }
+
+void aqua_appkit_set_active(int active) {
+    CFRunLoopRef loop = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
+        @autoreleasepool {
+            NSApplication *app = aqua_application();
+            fprintf(stderr, "[skylight] app activation request=%d before=%d\n", active, app.active);
+            const char *mode = getenv("AQUA_ACTIVATION_MODE");
+            if (mode && !strcmp(mode, "api")) {
+                if (active) {
+                    [app activateIgnoringOtherApps:YES];
+                } else {
+                    [app deactivate];
+                }
+            } else if ((int)app.active != (active != 0)) {
+                Class event_class = objc_getClass("NSEvent");
+                Class process_info_class = objc_getClass("NSProcessInfo");
+                NSTimeInterval timestamp = [[process_info_class processInfo] systemUptime];
+                NSEvent *event = [event_class otherEventWithType:NSEventTypeAppKitDefined
+                                                        location:NSMakePoint(0, 0)
+                                                   modifierFlags:0
+                                                       timestamp:timestamp
+                                                    windowNumber:0
+                                                         context:nil
+                                                         subtype:(active ? NSEventSubtypeApplicationActivated
+                                                                         : NSEventSubtypeApplicationDeactivated)
+                                                           data1:0
+                                                           data2:0];
+                [app sendEvent:event];
+            }
+            if (active) {
+                if (!app.keyWindow) {
+                    for (NSWindow *window in app.orderedWindows) {
+                        if (window.visible && window.canBecomeKeyWindow &&
+                            ![window.title isEqualToString:@"Menubar"]) {
+                            [window makeKeyWindow];
+                            break;
+                        }
+                    }
+                }
+            }
+            fprintf(stderr, "[skylight] app activation after=%d keyWindow=%ld\n", app.active,
+                    (long)(app.keyWindow ? app.keyWindow.windowNumber : 0));
+            aqua_appkit_schedule_repaint();
+        }
+    });
+    CFRunLoopWakeUp(loop);
+}

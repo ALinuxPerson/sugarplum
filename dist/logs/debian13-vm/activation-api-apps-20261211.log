@@ -1,0 +1,16 @@
+== textedit
+[skylight] app activation request=1 before=1
+[skylight] app activation after=1 keyWindow=106
+[skylight] app activation request=0 before=1
+[skylight] app activation after=1 keyWindow=106
+[skylight] app activation request=1 before=1
+[skylight] app activation after=1 keyWindow=106
+[skylight] app activation request=0 before=1
+[skylight] app activation after=1 keyWindow=0
+== calculator
+[skylight] app activation request=1 before=0
+[skylight] app activation after=0 keyWindow=0
+[skylight] app activation request=0 before=0
+[skylight] app activation after=0 keyWindow=0
+[skylight] app activation request=1 before=0
+[skylight] app activation after=0 keyWindow=0

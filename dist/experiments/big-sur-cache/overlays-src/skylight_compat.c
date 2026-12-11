@@ -660,7 +660,11 @@ static void *sl_ipc_read(void *arg) {
         }
         used = 0;
         if (input.magic != AQUA_IPC_MAGIC || input.pid != (uint32_t)getpid() ||
-            input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_KEYBOARD_KEY) {
+            input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_APP_ACTIVATE) {
+            continue;
+        }
+        if (input.op == AQUA_OP_APP_ACTIVATE) {
+            aqua_appkit_set_active(input.arg0 != 0);
             continue;
         }
         pthread_mutex_lock(&g_sl_lock);

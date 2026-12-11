@@ -8,3 +8,6 @@ src/external/darlingserver/0001-tests-exception-codes-use-target-arch.patch
 
 # iokitd dropped IOSurfaceRoot's own send right when a client opened it, so a second app could not find the service
 src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch
+
+# mldr re-executed itself only when the commpage was taken, so the Linux stack could sit where dyld maps a private shared cache
+0001-mldr-probe-private-shared-region.patch

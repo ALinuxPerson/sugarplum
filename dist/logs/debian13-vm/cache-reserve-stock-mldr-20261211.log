@@ -1,0 +1,661 @@
+mldr sha256: 4ed93db874470ab4faf90d51f4f4c6f5a30d6f65c0f612b9a728146c37fe502c
+ITER 1
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 2
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 3
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 4
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 5
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 6
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 7
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 8
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 9
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 10
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 11
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 12
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 13
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:    92 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 14
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 15
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:    94 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 16
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 17
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:    96 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 18
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 19
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 20
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:    99 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 21
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   100 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 22
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 23
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 24
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 25
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 26
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 27
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 28
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   107 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 29
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 30
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 31
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 32
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 33
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 34
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   113 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 35
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   114 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 36
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 37
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 38
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 39
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 40
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 41
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 42
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   121 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 43
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   122 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 44
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 45
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 46
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 47
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 48
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 49
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 50
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 51
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 52
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   131 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 53
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 54
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 55
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   134 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 56
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   135 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 57
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   136 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 58
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 59
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 60
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 61
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 62
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 63
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 64
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 65
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 66
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 67
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 68
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   147 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 69
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 70
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 71
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 72
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 73
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 74
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 75
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 76
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 77
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   156 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 78
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   157 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 79
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 80
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 81
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 82
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 83
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 84
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 85
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 86
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 87
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 88
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   167 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 89
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 90
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 91
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   170 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 92
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   171 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 93
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 94
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 95
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 96
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 97
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   176 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 98
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 99
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 100
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 101
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 102
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 103
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 104
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   183 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 105
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   184 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 106
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 107
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 108
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   187 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 109
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 110
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 111
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 112
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   191 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 113
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 114
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 115
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 116
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 117
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 118
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 119
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 120
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 121
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   200 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 122
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   201 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 123
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 124
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 125
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 126
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 127
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 128
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 129
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 130
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 131
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 132
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 133
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   212 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 134
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 135
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   214 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 136
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 137
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 138
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 139
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 140
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   219 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 141
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 142
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 143
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 144
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 145
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 146
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   225 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 147
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 148
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 149
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   228 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 150
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   229 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 151
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   230 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 152
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   231 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 153
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 154
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   233 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 155
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   234 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 156
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 157
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   236 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 158
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 159
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 160
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 161
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 162
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 163
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 164
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 165
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 166
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 167
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 168
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 169
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 170
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 171
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 172
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   251 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 173
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 174
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   253 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 175
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 176
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 177
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 178
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 179
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 180
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 181
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   260 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 182
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   261 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 183
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 184
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+dyld: dyld cache load error: could not reserve unoccupied private shared cache region
+dyld: Darling Intel cache probe: could not reserve unoccupied private shared cache region
+abort_with_payload: reason: dyld cache load error: could not reserve unoccupied private shared cache region
+Darling Intel cache probe: could not reserve unoccupied private shared cache region; code: 9
+/bin/bash: line 7:   263 Abort trap: 6           (core dumped) /usr/bin/env DYLD_SHARED_REGION=private DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld DARLING_DYLD_CACHE_PROBE_IMAGE=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit /bin/echo ok 2>&1
+EXIT 134
+ITER 185
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 186
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 187
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 188
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 189
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 190
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 191
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 192
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 193
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 194
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 195
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 196
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 197
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 198
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 199
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+ITER 200
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+attempts=200 reserving=200 failed=86 ok=157
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -14,8 +14,10 @@ darling_reset_tree() {
   local src="$1"
   echo "WARNING: resetting the Darling source tree $src; local changes there are discarded" >&2
   git -C "$src" reset --hard -q || return 1
+  git -C "$src" clean -fdq || return 1
   git -C "$src" submodule update --init --recursive --force || return 1
-  git -C "$src" submodule foreach --recursive 'git reset --hard -q' >/dev/null || return 1
+  # Patches that add files leave them untracked, so clean as well as reset.
+  git -C "$src" submodule foreach --recursive 'git reset --hard -q && git clean -fdq' >/dev/null || return 1
 }
 
 # _darling_series_entries PATCHDIR: print the series entries (comments and blanks removed).

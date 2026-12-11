@@ -50,6 +50,8 @@ static FILE *g_log_fp = NULL;
 static dispatch_queue_t g_queue = NULL;
 static app_entry_t g_entries[MAX_APP_ENTRIES];
 static uint32_t g_next_asn_lo = 0x1001;
+/* Front ownership (LSFrontASN/LSMenuBarOwnerASN) is driven by app check-in
+ * and by "aqua-set-front" from the Wayland activation bridge. */
 static uint64_t g_front_asn = 0;
 
 static void open_log(void) {
@@ -231,8 +233,20 @@ static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
 
     if (!has_cmd && xpc_dictionary_get_value(msg, "darling-op") != NULL) {
         const char *op = xpc_dictionary_get_string(msg, "darling-op");
-        xpc_dictionary_set_int64(reply, "err", 0);
-        log_msg("  tx darling-op=%s err=0", op ? op : "<non-str>");
+        if (op && !strcmp(op, "aqua-set-front")) {
+            app_entry_t *e = find_entry_by_pid(pid);
+            if (e) {
+                g_front_asn = e->asn;
+                xpc_dictionary_set_int64(reply, "err", 0);
+                log_msg("  tx aqua-set-front pid=%d asn=0x%" PRIx64 " front=0x%" PRIx64, (int)pid, e->asn, g_front_asn);
+            } else {
+                xpc_dictionary_set_int64(reply, "err", 3);
+                log_msg("  tx aqua-set-front NOT_FOUND pid=%d", (int)pid);
+            }
+        } else {
+            xpc_dictionary_set_int64(reply, "err", 0);
+            log_msg("  tx darling-op=%s err=0", op ? op : "<non-str>");
+        }
     } else if (cmd == LS_CMD_INIT_CONNECTION) {
         uint64_t client_ver = xpc_dictionary_get_uint64(msg, "clientversion");
         xpc_dictionary_set_uint64(reply, "serverversion", LS_EXPECTED_VERSION);
@@ -247,7 +261,8 @@ static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
             e->session = session;
             xpc_object_t in_info = xpc_dictionary_get_dictionary(msg, "info");
             merge_xpc_dict(e->info, in_info);
-            if (g_front_asn == 0) {
+            const char *app_type = xpc_dictionary_get_string(e->info, "ApplicationType");
+            if (!app_type || !strcmp(app_type, "Foreground")) {
                 g_front_asn = e->asn;
             }
             sync_entry_defaults(e);

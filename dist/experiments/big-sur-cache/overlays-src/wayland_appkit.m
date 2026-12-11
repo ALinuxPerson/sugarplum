@@ -5,6 +5,7 @@
 #include <pthread.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <xpc/xpc.h>
 
 #include "wayland_appkit.h"
 
@@ -286,6 +287,33 @@ void aqua_appkit_post_input(AquaIpcMsg input, double x, double y) {
     CFRunLoopWakeUp(loop);
 }
 
+// Tell launchservicesd this app is now front; async on a private queue so the
+// main thread never blocks on LaunchServices.
+static void aqua_notify_launchservices_front(void) {
+    static xpc_connection_t conn;
+    static dispatch_queue_t queue;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{
+        queue = dispatch_queue_create("aqua.lsd-front", DISPATCH_QUEUE_SERIAL);
+        conn = xpc_connection_create_mach_service("com.apple.coreservices.launchservicesd", queue, 0);
+        xpc_connection_set_event_handler(conn, ^(xpc_object_t event) {
+            if (xpc_get_type(event) == XPC_TYPE_ERROR) {
+                fprintf(stderr, "[skylight] launchservicesd connection error: %s\n",
+                        xpc_dictionary_get_string(event, XPC_ERROR_KEY_DESCRIPTION) ?: "?");
+            }
+        });
+        xpc_connection_resume(conn);
+    });
+    xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(msg, "darling-op", "aqua-set-front");
+    xpc_connection_send_message_with_reply(conn, msg, queue, ^(xpc_object_t reply) {
+        long long err = xpc_get_type(reply) == XPC_TYPE_DICTIONARY
+            ? xpc_dictionary_get_int64(reply, "err") : -1;
+        fprintf(stderr, "[skylight] launchservicesd aqua-set-front err=%lld\n", err);
+    });
+    xpc_release(msg);
+}
+
 void aqua_appkit_set_active(int active) {
     CFRunLoopRef loop = CFRunLoopGetMain();
     CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
@@ -325,6 +353,9 @@ void aqua_appkit_set_active(int active) {
                         }
                     }
                 }
+            }
+            if (active) {
+                aqua_notify_launchservices_front();
             }
             fprintf(stderr, "[skylight] app activation after=%d keyWindow=%ld\n", app.active,
                     (long)(app.keyWindow ? app.keyWindow.windowNumber : 0));

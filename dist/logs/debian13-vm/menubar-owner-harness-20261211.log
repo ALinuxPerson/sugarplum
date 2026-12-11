@@ -1,0 +1,23 @@
+START textedit
+START calculator
+()
+Both windows ready, TextEdit pid=85 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (499, 185)
+Release at (499, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (703, 527)
+Release at (783, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 67)
+Release at (132, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 97)
+Release at (350, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -19,6 +19,7 @@ pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
 pub const OP_APP_ACTIVATE: u32 = 103;
+pub const OP_KEYBOARD_LAYOUT: u32 = 104;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -166,6 +167,8 @@ pub struct IpcServer {
     order: Vec<WindowKey>,
     pub active_pid: Option<u32>,
     seen_pids: HashSet<u32>,
+    layout_sent: HashSet<u32>,
+    keyboard_layout: String,
 }
 
 impl IpcServer {
@@ -188,7 +191,13 @@ impl IpcServer {
             order: Vec::new(),
             active_pid: None,
             seen_pids: HashSet::new(),
+            layout_sent: HashSet::new(),
+            keyboard_layout: "us".to_string(),
         })
+    }
+
+    pub fn set_keyboard_layout(&mut self, layout: String) {
+        self.keyboard_layout = layout;
     }
 
     pub fn poll(&mut self) -> bool {
@@ -289,7 +298,38 @@ impl IpcServer {
         changed
     }
 
+    fn send_keyboard_layout(&mut self, pid: u32) {
+        let mut text = [0u8; 24];
+        let bytes = self.keyboard_layout.as_bytes();
+        let len = bytes.len().min(23);
+        text[..len].copy_from_slice(&bytes[..len]);
+        tracing::info!(
+            "OP_KEYBOARD_LAYOUT pid={} layout={}",
+            pid,
+            self.keyboard_layout
+        );
+        self.queue(
+            pid,
+            AquaIpcMsg {
+                magic: AQUA_MAGIC,
+                op: OP_KEYBOARD_LAYOUT,
+                wid: 0,
+                pid,
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+                arg0: 0,
+                seq: 0,
+                text,
+            },
+        );
+    }
+
     fn handle_msg(&mut self, msg: AquaIpcMsg) -> bool {
+        if self.layout_sent.insert(msg.pid) {
+            self.send_keyboard_layout(msg.pid);
+        }
         let key = (msg.pid, msg.wid);
         if !self.windows.contains_key(&key) && (OP_CREATE..=OP_FLUSH).contains(&msg.op) {
             self.order.push(key);

@@ -213,6 +213,251 @@ static app_entry_t *resolve_entry_for_asn_arg(uint64_t raw_asn, pid_t caller_pid
     return by_exact ? by_exact : find_entry_by_asn((uint64_t)lo);
 }
 
+
+/* ---- LaunchServices notification listeners (command 410) ---- */
+
+#define MAX_REGISTRATIONS 64
+#define MAX_REG_CODES 64
+#define MAX_REG_ASNS 16
+#define CFABSOLUTE_TIME_EPOCH_OFFSET 978307200.0
+
+typedef struct {
+    bool in_use;
+    pid_t pid;
+    uint64_t clientid;
+    int64_t session;
+    bool allsessions;
+    bool needsassertions;
+    uint64_t codes[MAX_REG_CODES];
+    int ncodes;
+    uint64_t asns[MAX_REG_ASNS];
+    int nasns;
+    xpc_connection_t conn;
+    uint64_t next_msgid;
+} registration_t;
+
+static registration_t g_regs[MAX_REGISTRATIONS];
+
+static const char *notification_name(int64_t code) {
+    switch (code) {
+    case 512: return "BecameFrontmost";
+    case 513: return "LostFrontmost";
+    case 514: return "OrderChanged";
+    case 515: return "BringForwardRequest";
+    case 516: return "MenuBarAcquired";
+    case 517: return "MenuBarLost";
+    case 528: return "ApplicationHidden";
+    case 529: return "ApplicationShown";
+    case 536: return "ShowRequest";
+    case 537: return "HideRequest";
+    case 561: return "ApplicationTypeChanged";
+    case 562: return "ApplicationNameChanged";
+    default: return "?";
+    }
+}
+
+static registration_t *find_registration(pid_t pid, uint64_t clientid, bool create) {
+    registration_t *free_slot = NULL;
+    for (size_t i = 0; i < MAX_REGISTRATIONS; ++i) {
+        registration_t *r = &g_regs[i];
+        if (r->in_use && r->pid == pid && r->clientid == clientid) {
+            return r;
+        }
+        if (!r->in_use && !free_slot) {
+            free_slot = r;
+        }
+    }
+    if (!create || !free_slot) {
+        return NULL;
+    }
+    memset(free_slot, 0, sizeof(*free_slot));
+    free_slot->in_use = true;
+    free_slot->pid = pid;
+    free_slot->clientid = clientid;
+    free_slot->next_msgid = 1;
+    return free_slot;
+}
+
+static void free_registration(registration_t *r) {
+    if (r->conn) {
+        xpc_connection_cancel(r->conn);
+        xpc_release(r->conn);
+    }
+    memset(r, 0, sizeof(*r));
+}
+
+static void reg_add_asn(registration_t *r, uint64_t asn) {
+    for (int i = 0; i < r->nasns; ++i) {
+        if (r->asns[i] == asn) {
+            return;
+        }
+    }
+    if (r->nasns < MAX_REG_ASNS) {
+        r->asns[r->nasns++] = asn;
+    }
+}
+
+static void reg_remove_asn(registration_t *r, uint64_t asn) {
+    for (int i = 0; i < r->nasns; ++i) {
+        if (r->asns[i] == asn) {
+            r->asns[i] = r->asns[--r->nasns];
+            return;
+        }
+    }
+}
+
+static void register_listener(registration_t *r, xpc_object_t endpoint) {
+    xpc_connection_t c = xpc_connection_create_from_endpoint((xpc_endpoint_t)endpoint);
+    if (!c) {
+        log_msg("  register_notification: xpc_connection_create_from_endpoint failed");
+        return;
+    }
+    if (r->conn) {
+        xpc_connection_cancel(r->conn);
+        xpc_release(r->conn);
+    }
+    r->conn = c;
+    xpc_connection_set_target_queue(c, g_queue);
+    xpc_connection_set_event_handler(c, ^(xpc_object_t event) {
+        if (xpc_get_type(event) != XPC_TYPE_ERROR) {
+            return;
+        }
+        const char *desc = xpc_dictionary_get_string(event, XPC_ERROR_KEY_DESCRIPTION);
+        log_msg("  listener pid=%d clientid=%" PRIu64 " error: %s", (int)r->pid, r->clientid,
+                desc ? desc : "?");
+        if (event == XPC_ERROR_CONNECTION_INVALID && r->conn == c) {
+            free_registration(r);
+        }
+    });
+    xpc_connection_resume(c);
+}
+
+static void format_u64_array(char *buf, size_t cap, const uint64_t *vals, int n, bool hex) {
+    size_t off = 0;
+    buf[0] = 0;
+    for (int i = 0; i < n && off + 24 < cap; ++i) {
+        off += (size_t)snprintf(buf + off, cap - off, hex ? "%s0x%" PRIx64 : "%s%" PRIu64, i ? "," : "", vals[i]);
+    }
+}
+
+static void handle_register_notification(pid_t pid, int64_t session, xpc_object_t msg) {
+    uint64_t clientid = xpc_dictionary_get_uint64(msg, "clientid");
+    registration_t *r = find_registration(pid, clientid, true);
+    if (!r) {
+        log_msg("  tx register_notification FAILED (table full) pid=%d clientid=%" PRIu64, (int)pid, clientid);
+        return;
+    }
+    r->session = session;
+    if (xpc_dictionary_get_value(msg, "allsessions")) {
+        r->allsessions = xpc_dictionary_get_bool(msg, "allsessions");
+    }
+    if (xpc_dictionary_get_value(msg, "needsassertions")) {
+        r->needsassertions = xpc_dictionary_get_bool(msg, "needsassertions");
+    }
+    xpc_object_t listener = xpc_dictionary_get_value(msg, "listener");
+    if (listener && !r->conn && xpc_get_type(listener) == XPC_TYPE_ENDPOINT) {
+        register_listener(r, listener);
+    }
+    xpc_object_t set = xpc_dictionary_get_array(msg, "set");
+    if (set) {
+        r->ncodes = 0;
+        size_t n = xpc_array_get_count(set);
+        for (size_t i = 0; i < n && r->ncodes < MAX_REG_CODES; ++i) {
+            r->codes[r->ncodes++] = xpc_array_get_uint64(set, i);
+        }
+    }
+    xpc_object_t add = xpc_dictionary_get_array(msg, "addasn");
+    if (add) {
+        for (size_t i = 0, n = xpc_array_get_count(add); i < n; ++i) {
+            reg_add_asn(r, xpc_array_get_uint64(add, i));
+        }
+    }
+    xpc_object_t rem = xpc_dictionary_get_array(msg, "removeasn");
+    if (rem) {
+        for (size_t i = 0, n = xpc_array_get_count(rem); i < n; ++i) {
+            reg_remove_asn(r, xpc_array_get_uint64(rem, i));
+        }
+    }
+    char codes[512], asns[512];
+    format_u64_array(codes, sizeof(codes), r->codes, r->ncodes, false);
+    format_u64_array(asns, sizeof(asns), r->asns, r->nasns, true);
+    log_msg("  tx register_notification pid=%d clientid=%" PRIu64 " codes=[%s] asns=[%s]", (int)pid, clientid,
+            codes, asns);
+}
+
+static bool registration_matches(const registration_t *r, int64_t code, const app_entry_t *e) {
+    bool code_ok = false;
+    for (int i = 0; i < r->ncodes; ++i) {
+        if (r->codes[i] == (uint64_t)code) {
+            code_ok = true;
+            break;
+        }
+    }
+    if (!code_ok) {
+        return false;
+    }
+    if (r->nasns == 0) {
+        return true;
+    }
+    for (int i = 0; i < r->nasns; ++i) {
+        uint64_t v = r->asns[i];
+        if (v == e->asn) {
+            return true;
+        }
+        if ((v >> 32) == 1ULL) {
+            if ((pid_t)(v & 0xffffffffULL) == e->pid) {
+                return true;
+            }
+        } else if ((v & 0xffffffffULL) == (e->asn & 0xffffffffULL)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void notify(int64_t code, app_entry_t *e) {
+    if (!e) {
+        return;
+    }
+    sync_entry_defaults(e);
+    for (size_t i = 0; i < MAX_REGISTRATIONS; ++i) {
+        registration_t *r = &g_regs[i];
+        if (!r->in_use || !r->conn || !registration_matches(r, code, e)) {
+            continue;
+        }
+        xpc_object_t m = xpc_dictionary_create(NULL, NULL, 0);
+        uint64_t msgid = r->next_msgid++;
+        xpc_dictionary_set_int64(m, "code", code);
+        xpc_dictionary_set_uint64(m, "clientid", r->clientid);
+        xpc_dictionary_set_int64(m, "session", r->session);
+        xpc_dictionary_set_double(m, "when", (double)time(NULL) - CFABSOLUTE_TIME_EPOCH_OFFSET);
+        xpc_dictionary_set_uint64(m, "affected", e->asn);
+        xpc_object_t info = clone_xpc_dict(e->info);
+        xpc_dictionary_set_value(m, "info", info);
+        xpc_release(info);
+        xpc_dictionary_set_uint64(m, "msgid", msgid);
+        xpc_connection_send_message(r->conn, m);
+        xpc_release(m);
+        log_msg("  notify code=%" PRId64 "(%s) pid=%d clientid=%" PRIu64 " affected=0x%" PRIx64 " msgid=%" PRIu64,
+                code, notification_name(code), (int)r->pid, r->clientid, e->asn, msgid);
+    }
+}
+
+static void set_front(app_entry_t *e) {
+    if (!e || g_front_asn == e->asn) {
+        return;
+    }
+    app_entry_t *old = find_entry_by_asn(g_front_asn);
+    g_front_asn = e->asn;
+    if (old) {
+        notify(513, old);
+        notify(517, old);
+    }
+    notify(512, e);
+    notify(516, e);
+    notify(514, e);
+}
+
 static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
     pid_t pid = xpc_connection_get_pid(peer);
     int64_t cmd = -1;
@@ -236,7 +481,7 @@ static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
         if (op && !strcmp(op, "aqua-set-front")) {
             app_entry_t *e = find_entry_by_pid(pid);
             if (e) {
-                g_front_asn = e->asn;
+                set_front(e);
                 xpc_dictionary_set_int64(reply, "err", 0);
                 log_msg("  tx aqua-set-front pid=%d asn=0x%" PRIx64 " front=0x%" PRIx64, (int)pid, e->asn, g_front_asn);
             } else {
@@ -263,7 +508,7 @@ static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
             merge_xpc_dict(e->info, in_info);
             const char *app_type = xpc_dictionary_get_string(e->info, "ApplicationType");
             if (!app_type || !strcmp(app_type, "Foreground")) {
-                g_front_asn = e->asn;
+                set_front(e);
             }
             sync_entry_defaults(e);
             xpc_object_t res = clone_xpc_dict(e->info);
@@ -329,7 +574,7 @@ static void handle_message(xpc_connection_t peer, xpc_object_t msg) {
         }
     } else if (cmd == LS_CMD_REGISTER_NOTIFICATION) {
         xpc_dictionary_set_bool(reply, "success", true);
-        log_msg("  tx register_notification OK");
+        handle_register_notification(pid, session, msg);
     } else {
         xpc_dictionary_set_bool(reply, "success", true);
         log_msg("  tx UNKNOWN command cmd=%" PRId64 " -> success=true fallback", cmd);

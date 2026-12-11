@@ -14,6 +14,7 @@
 #include <sys/un.h>
 #include <unistd.h>
 
+#include "skylight_events.h"
 #include "wayland_appkit.h"
 
 #define AQUA_OP_CREATE  1U
@@ -111,6 +112,20 @@ static SLPoint g_pointer;
 static int g_open_application_scheduled;
 
 static void *sl_ipc_read(void *arg);
+
+__attribute__((visibility("hidden"))) double sl_display_height(void) {
+    return (double)g_display.height;
+}
+
+static int sl_native_event_path(void) {
+    static int mode = -1;
+    if (mode < 0) {
+        const char *env = getenv("AQUA_EVENT_PATH");
+        mode = !(env && !strcmp(env, "direct"));
+        fprintf(stderr, "[skylight] event path=%s\n", mode ? "native" : "direct");
+    }
+    return mode;
+}
 
 typedef struct {
     uint32_t wid;
@@ -660,11 +675,18 @@ static void *sl_ipc_read(void *arg) {
         }
         used = 0;
         if (input.magic != AQUA_IPC_MAGIC || input.pid != (uint32_t)getpid() ||
-            input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_APP_ACTIVATE) {
+            input.op < AQUA_OP_POINTER_MOTION || input.op > AQUA_OP_KEYBOARD_LAYOUT) {
             continue;
         }
         if (input.op == AQUA_OP_APP_ACTIVATE) {
             aqua_appkit_set_active(input.arg0 != 0);
+            continue;
+        }
+        if (input.op == AQUA_OP_KEYBOARD_LAYOUT) {
+            char layout[sizeof(input.text) + 1];
+            memcpy(layout, input.text, sizeof(input.text));
+            layout[sizeof(input.text)] = 0;
+            aqua_appkit_set_keyboard_layout(layout);
             continue;
         }
         pthread_mutex_lock(&g_sl_lock);
@@ -674,9 +696,18 @@ static void *sl_ipc_read(void *arg) {
         SLRect bounds = found ? window->bounds : (SLRect){0};
         pthread_mutex_unlock(&g_sl_lock);
         if (found) {
-            double x = input.x - bounds.origin.x;
-            double y = bounds.size.height - (input.y - bounds.origin.y);
-            aqua_appkit_post_input(input, x, y);
+            if (sl_native_event_path()) {
+                double wx = input.x - bounds.origin.x;
+                double wy = input.y - bounds.origin.y;
+                if (sl_events_post_input(&input, wx, wy) &&
+                    (input.op != AQUA_OP_POINTER_MOTION || sl_events_button_down())) {
+                    aqua_appkit_schedule_repaint();
+                }
+            } else {
+                double x = input.x - bounds.origin.x;
+                double y = bounds.size.height - (input.y - bounds.origin.y);
+                aqua_appkit_post_input(input, x, y);
+            }
         }
     }
     close(fd);

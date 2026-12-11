@@ -4,10 +4,14 @@
 #include <dlfcn.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 #include <xpc/xpc.h>
 
+#include "aqua_keymap.h"
 #include "wayland_appkit.h"
+#include "skylight_events.h"
 
 static NSApplication *aqua_application(void) {
     Class application = objc_getClass("NSApplication");
@@ -39,56 +43,6 @@ void aqua_appkit_open_application(void) {
     });
     CFRunLoopWakeUp(loop);
 }
-
-typedef struct {
-    unsigned short mac_code;
-    unichar plain;
-    unichar shifted;
-    NSEventModifierFlags modifier;
-} AquaKey;
-
-#define KEY(mac, plain, shifted) {mac, plain, shifted, 0}
-#define MOD(mac, flag) {mac, 0, 0, flag}
-
-// Indexed by Linux evdev code. Text follows the US ANSI layout.
-static const AquaKey keys[] = {
-    [1] = KEY(53, 0x1b, 0x1b),
-    [2] = KEY(18, '1', '!'), [3] = KEY(19, '2', '@'), [4] = KEY(20, '3', '#'),
-    [5] = KEY(21, '4', '$'), [6] = KEY(23, '5', '%'), [7] = KEY(22, '6', '^'),
-    [8] = KEY(26, '7', '&'), [9] = KEY(28, '8', '*'), [10] = KEY(25, '9', '('),
-    [11] = KEY(29, '0', ')'), [12] = KEY(27, '-', '_'), [13] = KEY(24, '=', '+'),
-    [14] = KEY(51, 0x7f, 0x7f), [15] = KEY(48, '\t', '\t'),
-    [16] = KEY(12, 'q', 'Q'), [17] = KEY(13, 'w', 'W'), [18] = KEY(14, 'e', 'E'),
-    [19] = KEY(15, 'r', 'R'), [20] = KEY(17, 't', 'T'), [21] = KEY(16, 'y', 'Y'),
-    [22] = KEY(32, 'u', 'U'), [23] = KEY(34, 'i', 'I'), [24] = KEY(31, 'o', 'O'),
-    [25] = KEY(35, 'p', 'P'), [26] = KEY(33, '[', '{'), [27] = KEY(30, ']', '}'),
-    [28] = KEY(36, '\r', '\r'), [29] = MOD(59, NSEventModifierFlagControl),
-    [30] = KEY(0, 'a', 'A'), [31] = KEY(1, 's', 'S'), [32] = KEY(2, 'd', 'D'),
-    [33] = KEY(3, 'f', 'F'), [34] = KEY(5, 'g', 'G'), [35] = KEY(4, 'h', 'H'),
-    [36] = KEY(38, 'j', 'J'), [37] = KEY(40, 'k', 'K'), [38] = KEY(37, 'l', 'L'),
-    [39] = KEY(41, ';', ':'), [40] = KEY(39, '\'', '"'), [41] = KEY(50, '`', '~'),
-    [42] = MOD(56, NSEventModifierFlagShift), [43] = KEY(42, '\\', '|'),
-    [44] = KEY(6, 'z', 'Z'), [45] = KEY(7, 'x', 'X'), [46] = KEY(8, 'c', 'C'),
-    [47] = KEY(9, 'v', 'V'), [48] = KEY(11, 'b', 'B'), [49] = KEY(45, 'n', 'N'),
-    [50] = KEY(46, 'm', 'M'), [51] = KEY(43, ',', '<'), [52] = KEY(47, '.', '>'),
-    [53] = KEY(44, '/', '?'), [54] = MOD(60, NSEventModifierFlagShift),
-    [55] = KEY(67, '*', '*'), [56] = MOD(58, NSEventModifierFlagOption),
-    [57] = KEY(49, ' ', ' '),
-    [71] = KEY(89, '7', '7'), [72] = KEY(91, '8', '8'), [73] = KEY(92, '9', '9'),
-    [74] = KEY(78, '-', '-'), [75] = KEY(86, '4', '4'), [76] = KEY(87, '5', '5'),
-    [77] = KEY(88, '6', '6'), [78] = KEY(69, '+', '+'), [79] = KEY(83, '1', '1'),
-    [80] = KEY(84, '2', '2'), [81] = KEY(85, '3', '3'), [82] = KEY(82, '0', '0'),
-    [83] = KEY(65, '.', '.'), [96] = KEY(76, 0x03, 0x03),
-    [97] = MOD(62, NSEventModifierFlagControl), [98] = KEY(75, '/', '/'),
-    [100] = MOD(61, NSEventModifierFlagOption),
-    [103] = KEY(126, NSUpArrowFunctionKey, NSUpArrowFunctionKey),
-    [105] = KEY(123, NSLeftArrowFunctionKey, NSLeftArrowFunctionKey),
-    [106] = KEY(124, NSRightArrowFunctionKey, NSRightArrowFunctionKey),
-    [108] = KEY(125, NSDownArrowFunctionKey, NSDownArrowFunctionKey),
-    [111] = KEY(117, NSDeleteFunctionKey, NSDeleteFunctionKey),
-    [117] = KEY(81, '=', '='),
-    [125] = MOD(55, NSEventModifierFlagCommand), [126] = MOD(54, NSEventModifierFlagCommand),
-};
 
 static NSEventModifierFlags flags;
 static BOOL modifiers_down[sizeof(keys) / sizeof(keys[0])];
@@ -196,7 +150,7 @@ static NSEvent *aqua_key_event(Class event_class, AquaIpcMsg input, NSPoint poin
     }
     unsigned int code = input.w - 8;
     AquaKey key = keys[code];
-    if (!key.plain && !key.modifier) {
+    if (key.native_only || (!key.plain && !key.modifier)) {
         return nil;
     }
     NSEventType type = input.arg0 ? NSEventTypeKeyDown : NSEventTypeKeyUp;
@@ -361,6 +315,23 @@ void aqua_appkit_set_active(int active) {
                     (long)(app.keyWindow ? app.keyWindow.windowNumber : 0));
             aqua_appkit_schedule_repaint();
         }
+    });
+    CFRunLoopWakeUp(loop);
+}
+
+// Select the keyboard layout used to translate key events. Runs TIS work on
+// the main thread because Text Input Sources is not thread-safe.
+void aqua_appkit_set_keyboard_layout(const char *xkb) {
+    char *copy = strdup(xkb ? xkb : "");
+    if (!copy) {
+        return;
+    }
+    CFRunLoopRef loop = CFRunLoopGetMain();
+    CFRunLoopPerformBlock(loop, kCFRunLoopCommonModes, ^{
+        @autoreleasepool {
+            sl_events_apply_keyboard_layout(copy);
+        }
+        free(copy);
     });
     CFRunLoopWakeUp(loop);
 }

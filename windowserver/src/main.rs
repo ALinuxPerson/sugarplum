@@ -46,6 +46,26 @@ fn parse_args() -> (PathBuf, u32, u32) {
     (socket, width, height)
 }
 
+fn keyboard_layout_from_env() -> String {
+    let non_empty = |name: &str| env::var(name).ok().filter(|v| !v.trim().is_empty());
+    let raw = non_empty("AQUA_KEYBOARD_LAYOUT").or_else(|| {
+        non_empty("XKB_DEFAULT_LAYOUT").map(|layout| match non_empty("XKB_DEFAULT_VARIANT") {
+            Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
+            None => layout,
+        })
+    });
+    let first = raw.as_deref().map(first_entry).filter(|v| !v.is_empty()).unwrap_or("us");
+    let mut end = first.len().min(23);
+    while !first.is_char_boundary(end) {
+        end -= 1;
+    }
+    first[..end].to_string()
+}
+
+fn first_entry(value: &str) -> &str {
+    value.split(',').next().unwrap_or("").trim()
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt()
         .with_env_filter(
@@ -56,6 +76,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let (socket_path, width, height) = parse_args();
     let mut ipc = IpcServer::bind(&socket_path)?;
+    let keyboard_layout = keyboard_layout_from_env();
+    tracing::info!("keyboard layout {}", keyboard_layout);
+    ipc.set_keyboard_layout(keyboard_layout);
 
     let (mut backend, mut winit_evt_loop) = winit::init::<GlesRenderer>()?;
     backend.window().set_title("aqua4darling (Smithay Wayland)");

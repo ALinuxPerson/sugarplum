@@ -21,7 +21,8 @@ Guidance for coding agents working in `aqua4darling`.
   - [`build-probe.sh`](dist/experiments/big-sur-cache/build-probe.sh) & [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch) — Builds `dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
   - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c):
     - [`skylight_compat.c`](dist/experiments/big-sur-cache/overlays-src/skylight_compat.c) — `SkyLight` shim layered over `SkyLightStock` + `CALayer renderInContext:` readback + Unix-socket/`mmap` IPC bridge.
-    - [`launchservicesd_compat.c`](dist/experiments/big-sur-cache/overlays-src/launchservicesd_compat.c) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`).
+    - [`skylight_events.c`](dist/experiments/big-sur-cache/overlays-src/skylight_events.c) — `CGEvent` CF type, `SLSGetEventPort` queue drained by HIToolbox, `UCKeyTranslate` key translation, and TIS layout selection.
+    - [`launchservicesd_compat.c`](dist/experiments/big-sur-cache/overlays-src/launchservicesd_compat.c) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`), including command 410 listener notifications.
     - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
     - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
     - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.

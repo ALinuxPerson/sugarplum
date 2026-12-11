@@ -65,7 +65,7 @@ chmod 0755 "$sky_stock"
     -compatibility_version 64.0.0 \
     -current_version 600.0.0 \
     -o "$sky_out" \
-    "$src_dir/skylight_compat.c" "$src_dir/wayland_appkit.m"
+    "$src_dir/skylight_compat.c" "$src_dir/skylight_events.c" "$src_dir/wayland_appkit.m"
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \

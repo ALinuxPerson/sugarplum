@@ -2,6 +2,8 @@
 
 *2026-12-07. Merges three independent research passes: `CLAUDE_ANALYSIS.md`, `CODEX_ANALYSIS.md` and `GEMINI_ANALYSIS.md`. None of them ran any Big Sur binaries; everything here comes from public sources. Where the three disagree, this document says so and says which reading it adopts. The five claims none of them checked were verified on 2026-12-07; see "Verification results" at the end.*
 
+The [current handoff](HANDOFF.md) records the verified x86_64 VM and native Wayland workflow. The initial hardware and display decisions are preserved in the [bring-up archive](docs/archive/debian13-laptop.md#historical-host-notes).
+
 **Goal:** do for macOS what [win4wine](https://github.com/mikuta0407/win4wine) does for Windows XP/7: run Apple's real shell (Finder, Dock, menu bar, and whatever stands in for WindowServer) as a Linux desktop on top of [Darling](https://github.com/darlinghq/darling), starting with macOS Big Sur (11.x).
 
 ## Verdict
@@ -93,14 +95,14 @@ Proposed layering:
 
 ## Target platform
 
-*Decided 2026-12-07. The macOS version is provisional until the checkpoint below.*
+*Runtime host and display updated after the December 11, 2026 VM verification.*
 
 | | Target | Why |
 |---|---|---|
 | Linux | **Debian 13 (trixie), x86_64** | Darling's build instructions require 64-bit x86 Linux; ARM64 is experimental. Darling ships only `.deb` packages (release v0.1.20260608), its CI builds `.deb`s, and it documents Debian 11, 12, 13 and testing. win4wine is tested only on a fresh Debian 13, so its greeter, session supervisor and wlroots/labwc patches match Debian 13's package versions. |
-| Hardware | **A separate x86_64 machine, preferably an Intel Mac** | An x86_64 VM on Apple Silicon is fully emulated and too slow for graphics work. An Intel Mac also fits Apple's licence, which allows macOS software only on Apple-branded hardware. |
+| Hardware | **Apple Silicon-hosted Debian 13 x86_64 VM** | The VM passed the standalone Calculator and paired TextEdit/Calculator tests. Smithay used `virgl (Apple M3)`. |
 | macOS | **Big Sur (11.x), Intel build, one pinned version** | Big Sur has x86_64 builds of everything, and Darling's open-source components already match 11.5. Its shell is the simplest version of the current design: the first ControlCenter release, with no Stage Manager, desktop widgets or Liquid Glass. |
-| Display | **Nested X11 first, Wayland (labwc/wlroots) later** | X11 has standard window-management hooks ([EWMH](https://specifications.freedesktop.org/wm/latest/)). win4wine also treats its Wayland session as more experimental than its X11 one. |
+| Display | **Smithay nested on KDE Wayland** | Aqua uses the SkyLight overlay’s Unix socket and shared-memory bridge for windows and input. |
 
 **Pinned media (inspected 2026-12-07).**
 - **Installer:** Apple's `InstallAssistant.pkg` for **macOS Big Sur 11.7.11 (build 20G1443)**. The package ID is `com.apple.pkg.InstallAssistant.macOSBigSur` 20.6.1443, it's signed as "Apple Software", and its SHA-256 is `ee6cbf27…3dcc4`.
@@ -115,7 +117,9 @@ Proposed layering:
 
 **Checkpoint for the macOS version.** SkyLight's private interface changes between releases, so the project must stay on one version. Darling's GUI work is moving towards current macOS: the library-sharing demo ran Xcode 26.3, probably with libraries from a recent macOS. If the Darling developers say that work only handles recent macOS (step 1 of the plan), switch to **macOS 26 Tahoe**. It's the last release Apple supports on Intel Macs, so it's the newest version with x86_64 builds. Don't switch for any other reason, because Tahoe's shell uses much more SwiftUI and many more private frameworks.
 
-## Plan: a 2–4 week spike
+## Original 2–4 week spike plan
+
+This is the December 7 research plan. Current tasks are in the [handoff](HANDOFF.md#next-step).
 
 The plan measures before it builds. The aim is to find where things first break, then build the smallest shim that gets past that point.
 

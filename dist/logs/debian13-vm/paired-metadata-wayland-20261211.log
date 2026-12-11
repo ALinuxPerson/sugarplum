@@ -1,0 +1,187 @@
+2026-12-11T06:59:16.471212Z  INFO aqua_windowserver::ipc: listening on unix socket /tmp/aqua-paired-vm.uijIsI/windowserver.sock
+2026-12-11T06:59:16.473693Z  INFO backend_winit: smithay::backend::winit: Initializing a winit backend
+2026-12-11T06:59:16.587772Z  INFO backend_winit{window=94444811747872}: smithay::backend::egl::display: Successfully selected EGL platform: PLATFORM_WAYLAND_KHR
+2026-12-11T06:59:16.617712Z  INFO backend_winit{window=94444811747872}: smithay::backend::egl::display: EGL Initialized
+2026-12-11T06:59:16.617836Z  INFO backend_winit{window=94444811747872}: smithay::backend::egl::display: EGL Version: (1, 5)
+2026-12-11T06:59:16.618097Z  INFO backend_winit{window=94444811747872}: smithay::backend::egl::display: Supported EGL display extensions: ["EGL_ANDROID_blob_cache", "EGL_ANDROID_native_fence_sync", "EGL_EXT_buffer_age", "EGL_EXT_config_select_group", "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers", "EGL_EXT_present_opaque", "EGL_EXT_surface_compression", "EGL_EXT_swap_buffers_with_damage", "EGL_KHR_cl_event2", "EGL_KHR_config_attribs", "EGL_KHR_context_flush_control", "EGL_KHR_create_context", "EGL_KHR_create_context_no_error", "EGL_KHR_fence_sync", "EGL_KHR_get_all_proc_addresses", "EGL_KHR_gl_colorspace", "EGL_KHR_gl_renderbuffer_image", "EGL_KHR_gl_texture_2D_image", "EGL_KHR_gl_texture_3D_image", "EGL_KHR_gl_texture_cubemap_image", "EGL_KHR_image_base", "EGL_KHR_no_config_context", "EGL_KHR_reusable_sync", "EGL_KHR_surfaceless_context", "EGL_KHR_swap_buffers_with_damage", "EGL_EXT_pixel_format_float", "EGL_KHR_wait_sync", "EGL_MESA_configless_context", "EGL_MESA_drm_image", "EGL_MESA_gl_interop", "EGL_MESA_image_dma_buf_export", "EGL_MESA_query_driver", "EGL_MESA_x11_native_visual_id", "EGL_WL_bind_wayland_display", "EGL_WL_create_wayland_buffer_from_image", ""]
+2026-12-11T06:59:16.619270Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context: smithay::backend::egl::display: Selected color format: PixelFormat { hardware_accelerated: true, color_bits: 30, alpha_bits: 2, depth_bits: 24, stencil_bits: 8, stereoscopy: false, multisampling: None, srgb: false }
+2026-12-11T06:59:16.622715Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}: smithay::backend::egl::context: EGL context created priority=None
+2026-12-11T06:59:16.626836Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}:renderer_gles2: smithay::backend::renderer::gles: Initializing OpenGL ES Renderer
+2026-12-11T06:59:16.626874Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}:renderer_gles2: smithay::backend::renderer::gles: GL Version: "OpenGL ES 3.0 Mesa 25.0.7-2+deb13u1"
+2026-12-11T06:59:16.626964Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}:renderer_gles2: smithay::backend::renderer::gles: GL Vendor: "Mesa"
+2026-12-11T06:59:16.626993Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}:renderer_gles2: smithay::backend::renderer::gles: GL Renderer: "virgl (Apple M3)"
+2026-12-11T06:59:16.627017Z  INFO backend_winit{window=94444811747872}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94444812548304}:renderer_gles2: smithay::backend::renderer::gles: Supported GL Extensions: ["GL_EXT_blend_minmax", "GL_EXT_multi_draw_arrays", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_dxt1", "GL_EXT_texture_compression_rgtc", "GL_EXT_texture_format_BGRA8888", "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_element_index_uint", "GL_OES_fbo_render_mipmap", "GL_OES_mapbuffer", "GL_OES_rgb8_rgba8", "GL_OES_standard_derivatives", "GL_OES_stencil8", "GL_OES_texture_3D", "GL_OES_texture_float", "GL_OES_texture_float_linear", "GL_OES_texture_half_float", "GL_OES_texture_half_float_linear", "GL_OES_texture_npot", "GL_OES_vertex_half_float", "GL_EXT_draw_instanced", "GL_EXT_texture_sRGB_decode", "GL_OES_EGL_image", "GL_OES_depth_texture", "GL_OES_packed_depth_stencil", "GL_EXT_texture_type_2_10_10_10_REV", "GL_OES_get_program_binary", "GL_APPLE_texture_max_level", "GL_EXT_discard_framebuffer", "GL_EXT_read_format_bgra", "GL_EXT_texture_storage", "GL_NV_pack_subimage", "GL_EXT_frag_depth", "GL_NV_fbo_color_attachments", "GL_OES_EGL_image_external", "GL_OES_EGL_sync", "GL_OES_vertex_array_object", "GL_ANGLE_pack_reverse_row_order", "GL_ANGLE_texture_compression_dxt3", "GL_ANGLE_texture_compression_dxt5", "GL_EXT_occlusion_query_boolean", "GL_EXT_texture_rg", "GL_EXT_unpack_subimage", "GL_NV_draw_buffers", "GL_NV_read_buffer", "GL_NV_read_depth", "GL_NV_read_depth_stencil", "GL_NV_read_stencil", "GL_APPLE_sync", "GL_EXT_draw_buffers", "GL_EXT_instanced_arrays", "GL_EXT_map_buffer_range", "GL_EXT_shadow_samplers", "GL_KHR_debug", "GL_KHR_texture_compression_astc_ldr", "GL_NV_pixel_buffer_object", "GL_OES_depth_texture_cube_map", "GL_OES_required_internalformat", "GL_OES_surfaceless_context", "GL_EXT_color_buffer_float", "GL_EXT_debug_label", "GL_EXT_separate_shader_objects", "GL_EXT_shader_integer_mix", "GL_EXT_base_instance", "GL_EXT_compressed_ETC1_RGB8_sub_texture", "GL_EXT_draw_buffers_indexed", "GL_EXT_draw_elements_base_vertex", "GL_EXT_polygon_offset_clamp", "GL_EXT_render_snorm", "GL_EXT_texture_border_clamp", "GL_KHR_context_flush_control", "GL_OES_draw_buffers_indexed", "GL_OES_draw_elements_base_vertex", "GL_OES_texture_border_clamp", "GL_OES_texture_stencil8", "GL_EXT_blend_func_extended", "GL_EXT_float_blend", "GL_EXT_texture_sRGB_R8", "GL_EXT_texture_sRGB_RG8", "GL_KHR_no_error", "GL_KHR_texture_compression_astc_sliced_3d", "GL_OES_EGL_image_external_essl3", "GL_EXT_conservative_depth", "GL_EXT_multisampled_render_to_texture", "GL_EXT_multisampled_render_to_texture2", "GL_EXT_texture_compression_s3tc_srgb", "GL_MESA_shader_integer_functions", "GL_EXT_clip_control", "GL_EXT_color_buffer_half_float", "GL_EXT_texture_compression_bptc", "GL_KHR_parallel_shader_compile", "GL_EXT_EGL_image_storage", "GL_EXT_texture_shadow_lod", "GL_MESA_framebuffer_flip_y", "GL_EXT_depth_clamp", "GL_MESA_sampler_objects", "GL_EXT_EGL_image_storage_compression", "GL_EXT_texture_storage_compression", "GL_MESA_bgra", ""]
+2026-12-11T06:59:16.658071Z  INFO aqua_windowserver: Smithay nested Wayland compositor started (window=1280x800)
+2026-12-11T06:59:20.635103Z  INFO aqua_windowserver::ipc: client connected (total=1)
+2026-12-11T06:59:20.635478Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=100 pos=(0,0) size=1x1
+2026-12-11T06:59:20.635569Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=89 wid=100 rect=(0,0,1280x24)
+2026-12-11T06:59:20.644468Z  INFO aqua_windowserver::ipc: OP_TITLE pid=89 wid=100 title="Menubar"
+2026-12-11T06:59:20.670332Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=101 pos=(0,0) size=1280x24
+2026-12-11T06:59:20.728611Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=102 pos=(0,0) size=1280x24
+2026-12-11T06:59:20.728631Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=103 pos=(0,0) size=1280x24
+2026-12-11T06:59:20.728634Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=104 pos=(0,0) size=1280x24
+2026-12-11T06:59:20.728636Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=105 pos=(0,0) size=1280x24
+2026-12-11T06:59:20.728766Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-11T06:59:20.778673Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-11T06:59:22.409618Z  INFO aqua_windowserver::ipc: OP_CREATE pid=89 wid=106 pos=(0,0) size=240x320
+2026-12-11T06:59:22.418707Z  INFO aqua_windowserver::ipc: OP_TITLE pid=89 wid=106 title="Untitled"
+2026-12-11T06:59:22.695202Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=89 wid=106 rect=(0,0,586x476)
+2026-12-11T06:59:22.712860Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(0,0) size=586x476 stride=2344 seq=1
+2026-12-11T06:59:22.712910Z  INFO aqua_windowserver::ipc: OP_MOVE pid=89 wid=106 (118,54)
+2026-12-11T06:59:22.713136Z  INFO aqua_windowserver::ipc: OP_ORDER pid=89 wid=106 place=1
+2026-12-11T06:59:22.886653Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=2
+2026-12-11T06:59:30.162700Z  INFO aqua_windowserver::ipc: client connected (total=2)
+2026-12-11T06:59:30.163977Z  INFO aqua_windowserver::ipc: OP_CREATE pid=113 wid=100 pos=(0,0) size=240x320
+2026-12-11T06:59:30.199308Z  INFO aqua_windowserver::ipc: OP_TITLE pid=113 wid=100 title=""
+2026-12-11T06:59:31.201725Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=113 wid=100 rect=(0,0,326x215)
+2026-12-11T06:59:31.212558Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-11T06:59:31.212690Z  INFO aqua_windowserver::ipc: OP_MOVE pid=113 wid=100 (171,157)
+2026-12-11T06:59:32.830201Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=113 wid=100 rect=(171,157,232x321)
+2026-12-11T06:59:32.839755Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+2026-12-11T06:59:32.839792Z  INFO aqua_windowserver::ipc: OP_MOVE pid=113 wid=100 (171,51)
+2026-12-11T06:59:32.840000Z  INFO aqua_windowserver::ipc: OP_ORDER pid=113 wid=100 place=1
+2026-12-11T06:59:33.097089Z  INFO aqua_windowserver::ipc: OP_ORDER pid=113 wid=100 place=1
+2026-12-11T06:59:33.253780Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=3
+2026-12-11T06:59:35.979137Z DEBUG aqua_windowserver: pointer at 3417,505
+2026-12-11T06:59:36.055084Z DEBUG aqua_windowserver: pointer at 3356,444
+2026-12-11T06:59:36.137475Z DEBUG aqua_windowserver: pointer at 3288,376
+2026-12-11T06:59:36.219553Z DEBUG aqua_windowserver: pointer at 3219,307
+2026-12-11T06:59:36.303391Z DEBUG aqua_windowserver: pointer at 3151,239
+2026-12-11T06:59:36.379308Z DEBUG aqua_windowserver: pointer at 3082,170
+2026-12-11T06:59:36.460954Z DEBUG aqua_windowserver: pointer at 3014,102
+2026-12-11T06:59:36.534686Z DEBUG aqua_windowserver: pointer at 2950,96
+2026-12-11T06:59:36.617844Z DEBUG aqua_windowserver: pointer at 2890,96
+2026-12-11T06:59:36.700014Z DEBUG aqua_windowserver: pointer at 2830,96
+2026-12-11T06:59:36.781711Z DEBUG aqua_windowserver: pointer at 2770,96
+2026-12-11T06:59:36.856786Z DEBUG aqua_windowserver: pointer at 2710,96
+2026-12-11T06:59:36.938279Z DEBUG aqua_windowserver: pointer at 2650,96
+2026-12-11T06:59:37.020090Z DEBUG aqua_windowserver: pointer at 2590,96
+2026-12-11T06:59:37.104518Z DEBUG aqua_windowserver: pointer at 2530,96
+2026-12-11T06:59:37.178269Z DEBUG aqua_windowserver: pointer at 2470,96
+2026-12-11T06:59:37.259834Z DEBUG aqua_windowserver: pointer at 2410,96
+2026-12-11T06:59:37.343190Z DEBUG aqua_windowserver: pointer at 2350,96
+2026-12-11T06:59:37.424879Z DEBUG aqua_windowserver: pointer at 2290,96
+2026-12-11T06:59:37.498522Z DEBUG aqua_windowserver: pointer at 2230,96
+2026-12-11T06:59:37.582636Z DEBUG aqua_windowserver: pointer at 2170,96
+2026-12-11T06:59:37.664587Z DEBUG aqua_windowserver: pointer at 2110,96
+2026-12-11T06:59:37.746225Z DEBUG aqua_windowserver: pointer at 2050,96
+2026-12-11T06:59:37.820291Z DEBUG aqua_windowserver: pointer at 1990,96
+2026-12-11T06:59:37.905253Z DEBUG aqua_windowserver: pointer at 1930,96
+2026-12-11T06:59:37.987116Z DEBUG aqua_windowserver: pointer at 1870,96
+2026-12-11T06:59:38.060798Z DEBUG aqua_windowserver: pointer at 1810,96
+2026-12-11T06:59:38.144687Z DEBUG aqua_windowserver: pointer at 1750,96
+2026-12-11T06:59:38.227127Z DEBUG aqua_windowserver: pointer at 1690,96
+2026-12-11T06:59:38.309375Z DEBUG aqua_windowserver: pointer at 1630,96
+2026-12-11T06:59:38.388987Z DEBUG aqua_windowserver: pointer at 1570,96
+2026-12-11T06:59:38.462759Z DEBUG aqua_windowserver: pointer at 1510,96
+2026-12-11T06:59:38.544910Z DEBUG aqua_windowserver: pointer at 1450,96
+2026-12-11T06:59:38.628816Z DEBUG aqua_windowserver: pointer at 1390,96
+2026-12-11T06:59:38.711364Z DEBUG aqua_windowserver: pointer at 1330,96
+2026-12-11T06:59:38.785013Z DEBUG aqua_windowserver: pointer at 1270,96
+2026-12-11T06:59:38.868335Z DEBUG aqua_windowserver: pointer at 1210,96
+2026-12-11T06:59:38.952392Z DEBUG aqua_windowserver: pointer at 1150,96
+2026-12-11T06:59:39.026434Z DEBUG aqua_windowserver: pointer at 1090,96
+2026-12-11T06:59:39.108838Z DEBUG aqua_windowserver: pointer at 1030,96
+2026-12-11T06:59:39.193538Z DEBUG aqua_windowserver: pointer at 970,96
+2026-12-11T06:59:39.267651Z DEBUG aqua_windowserver: pointer at 910,96
+2026-12-11T06:59:39.350284Z DEBUG aqua_windowserver: pointer at 850,96
+2026-12-11T06:59:39.435535Z DEBUG aqua_windowserver: pointer at 790,96
+2026-12-11T06:59:39.511004Z DEBUG aqua_windowserver: pointer at 730,96
+2026-12-11T06:59:39.593199Z DEBUG aqua_windowserver: pointer at 670,96
+2026-12-11T06:59:39.668824Z DEBUG aqua_windowserver: pointer at 610,96
+2026-12-11T06:59:39.752397Z DEBUG aqua_windowserver: pointer at 550,96
+2026-12-11T06:59:39.835539Z DEBUG aqua_windowserver: pointer at 490,96
+2026-12-11T06:59:39.910844Z DEBUG aqua_windowserver: pointer at 430,96
+2026-12-11T06:59:39.992653Z DEBUG aqua_windowserver: pointer at 370,96
+2026-12-11T06:59:40.074421Z DEBUG aqua_windowserver: pointer at 350,96
+2026-12-11T06:59:40.207698Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=4
+2026-12-11T06:59:40.269267Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=5
+2026-12-11T06:59:41.743620Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=6
+2026-12-11T06:59:41.861649Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=7
+2026-12-11T06:59:41.980591Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=8
+2026-12-11T06:59:42.108575Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=9
+2026-12-11T06:59:42.177015Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=10
+2026-12-11T06:59:42.221197Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=11
+2026-12-11T06:59:42.335402Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=12
+2026-12-11T06:59:42.461760Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=13
+2026-12-11T06:59:42.580463Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=14
+2026-12-11T06:59:42.718199Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=15
+2026-12-11T06:59:42.770376Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=16
+2026-12-11T06:59:42.823892Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=17
+2026-12-11T06:59:44.358383Z DEBUG aqua_windowserver: pointer at 381,126
+2026-12-11T06:59:44.443470Z DEBUG aqua_windowserver: pointer at 439,185
+2026-12-11T06:59:44.518055Z DEBUG aqua_windowserver: pointer at 503,185
+2026-12-11T06:59:44.600422Z DEBUG aqua_windowserver: pointer at 499,185
+2026-12-11T06:59:44.875387Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=3
+2026-12-11T06:59:46.396815Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=4
+2026-12-11T06:59:46.477683Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=5
+2026-12-11T06:59:46.596936Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=6
+2026-12-11T06:59:46.705330Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=7
+2026-12-11T06:59:46.832333Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=8
+2026-12-11T06:59:46.942318Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=9
+2026-12-11T06:59:47.071076Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=10
+2026-12-11T06:59:47.190926Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=11
+2026-12-11T06:59:47.320158Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=12
+2026-12-11T06:59:47.437819Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=13
+2026-12-11T06:59:47.551884Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=14
+2026-12-11T06:59:47.679689Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=15
+2026-12-11T06:59:47.799443Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=16
+2026-12-11T06:59:47.915051Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=17
+2026-12-11T06:59:48.033582Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=18
+2026-12-11T06:59:48.159614Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=19
+2026-12-11T06:59:48.281062Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=20
+2026-12-11T06:59:48.392542Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=21
+2026-12-11T06:59:53.835179Z DEBUG aqua_windowserver: pointer at 530,216
+2026-12-11T06:59:53.917752Z DEBUG aqua_windowserver: pointer at 589,274
+2026-12-11T06:59:53.999938Z DEBUG aqua_windowserver: pointer at 657,343
+2026-12-11T06:59:54.084608Z DEBUG aqua_windowserver: pointer at 706,409
+2026-12-11T06:59:54.158985Z DEBUG aqua_windowserver: pointer at 702,470
+2026-12-11T06:59:54.241172Z DEBUG aqua_windowserver: pointer at 702,528
+2026-12-11T06:59:54.399484Z DEBUG aqua_windowserver: pointer at 762,588
+2026-12-11T06:59:54.457555Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=586x476 stride=2344 seq=22
+2026-12-11T06:59:54.485971Z DEBUG aqua_windowserver: pointer at 784,596
+2026-12-11T06:59:54.577786Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=89 wid=106 rect=(118,54,668x544)
+2026-12-11T06:59:54.621092Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x544 stride=2672 seq=23
+2026-12-11T06:59:54.621131Z  INFO aqua_windowserver::ipc: OP_MOVE pid=89 wid=106 (118,54)
+2026-12-11T06:59:54.679259Z  INFO aqua_windowserver::ipc: OP_SHAPE pid=89 wid=106 rect=(118,54,668x612)
+2026-12-11T06:59:54.716805Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=24
+2026-12-11T06:59:54.716864Z  INFO aqua_windowserver::ipc: OP_MOVE pid=89 wid=106 (118,54)
+2026-12-11T06:59:54.758672Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=25
+2026-12-11T06:59:54.816704Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=26
+2026-12-11T07:00:00.357514Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=27
+2026-12-11T07:00:00.831760Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=28
+2026-12-11T07:00:00.854789Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=3
+2026-12-11T07:00:00.877715Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=4
+2026-12-11T07:00:00.889541Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=5
+2026-12-11T07:00:00.955917Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=89 wid=106 pos=(118,54) size=668x612 stride=2672 seq=29
+2026-12-11T07:00:02.454074Z DEBUG aqua_windowserver: pointer at 753,566
+2026-12-11T07:00:02.538511Z DEBUG aqua_windowserver: pointer at 694,507
+2026-12-11T07:00:02.613583Z DEBUG aqua_windowserver: pointer at 626,439
+2026-12-11T07:00:02.696096Z DEBUG aqua_windowserver: pointer at 558,371
+2026-12-11T07:00:02.773520Z DEBUG aqua_windowserver: pointer at 490,302
+2026-12-11T07:00:02.858080Z DEBUG aqua_windowserver: pointer at 421,234
+2026-12-11T07:00:02.933577Z DEBUG aqua_windowserver: pointer at 353,166
+2026-12-11T07:00:03.019853Z DEBUG aqua_windowserver: pointer at 285,98
+2026-12-11T07:00:03.097547Z DEBUG aqua_windowserver: pointer at 220,65
+2026-12-11T07:00:03.180131Z DEBUG aqua_windowserver: pointer at 160,69
+2026-12-11T07:00:03.255128Z DEBUG aqua_windowserver: pointer at 132,67
+2026-12-11T07:00:03.635532Z  INFO aqua_windowserver::ipc: OP_RELEASE pid=89 wid=106
+2026-12-11T07:00:09.436520Z DEBUG aqua_windowserver: pointer at 160,80
+2026-12-11T07:00:09.529565Z DEBUG aqua_windowserver: pointer at 216,95
+2026-12-11T07:00:09.597927Z DEBUG aqua_windowserver: pointer at 276,97
+2026-12-11T07:00:09.677681Z DEBUG aqua_windowserver: pointer at 336,95
+2026-12-11T07:00:09.763239Z DEBUG aqua_windowserver: pointer at 350,97
+2026-12-11T07:00:09.901908Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=18
+2026-12-11T07:00:09.966273Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=19
+2026-12-11T07:00:11.668610Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=20
+2026-12-11T07:00:11.789474Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=21
+2026-12-11T07:00:11.894438Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=22
+2026-12-11T07:00:12.024437Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=23
+2026-12-11T07:00:12.110054Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=24
+2026-12-11T07:00:12.162717Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=25
+2026-12-11T07:00:12.263596Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=26
+2026-12-11T07:00:12.376765Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=27
+2026-12-11T07:00:12.494525Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=28
+2026-12-11T07:00:12.657725Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=29
+2026-12-11T07:00:12.719006Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=30
+2026-12-11T07:00:12.764459Z  INFO aqua_windowserver::ipc: OP_FLUSH pid=113 wid=100 pos=(171,51) size=232x321 stride=928 seq=31

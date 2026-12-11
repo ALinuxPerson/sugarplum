@@ -6,11 +6,11 @@ Guidance for coding agents working in `aqua4darling`.
 
 - Read [`HANDOFF.md`](HANDOFF.md) first for the current milestone, latest logs, and verified framework state, and [`ANALYSIS.md`](ANALYSIS.md) for overall architecture context.
 - **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
-- **Working control**: Apple's `Calculator.app` running Apple `Calculate` + `OAuth` with Darling's Cocotron AppKit (`2 + 3 = 5` verified in [`calculator-2-plus-3.png`](dist/logs/debian13-laptop/calculator-2-plus-3.png)). **Never break this control or modify `/usr/local` on the laptop.**
+- **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](HANDOFF.md#paired-startup-lock-cycle-on-the-debian-13-vm).
 
 ## Repository Layout
 
-- [`HANDOFF.md`](HANDOFF.md) — Chronological engineering log, evidence links, and next step.
+- [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
 - [`windowserver/`](windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor daemon (`aqua-windowserver`) + [`ipc.rs`](windowserver/src/ipc.rs) + [`main.rs`](windowserver/src/main.rs) + [`Dockerfile.build`](windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `aqua-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/aqua-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
@@ -25,7 +25,8 @@ Guidance for coding agents working in `aqua4darling`.
     - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
     - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
     - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
-- [`dist/logs/debian13-laptop/`](dist/logs/debian13-laptop/aqua-wayland-20261210-195025.png) — Archived runtime logs and screenshots referenced by [`HANDOFF.md`](HANDOFF.md).
+    - [`app_startup_metadata_probe.c`](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) and [`iosurface_limits_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) — Opt-in probes for the paired workflow. Build and launch settings are in the handoff.
+- [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/) — Runtime logs and screenshots for the active Debian 13 VM.
 - **Gitignored (never commit)**: `media/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/*.tar.zst`, `dist/full-build-console.log`, `dist/logs/cross-build-*.log`, `dist/experiments/big-sur-cache/dyld-cache-probe`, `dist/experiments/big-sur-cache/overlays/`.
 
 ## Build & Verification Workflows
@@ -45,7 +46,7 @@ Guidance for coding agents working in `aqua4darling`.
    bash scripts/build-windowserver.sh
    ```
    - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
-   - Output ELF goes to `dist/windowserver/aqua-windowserver` (~5.8 MB). Never compile Rust/C++ targets on the laptop.
+   - Output ELF goes to `dist/windowserver/aqua-windowserver` (~5.8 MB).
 
 3. **Experimental `dyld-cache-probe`**:
    - Rebuilt via `dist/experiments/big-sur-cache/build-probe.sh`.
@@ -61,17 +62,23 @@ Guidance for coding agents working in `aqua4darling`.
 - **Pixel format**: `CGBitmapContextCreate(..., 8, w * 4, srgb, 0x2002)` (`kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little`) = Wayland `Fourcc::Argb8888`. `winit` GLES framebuffer compositing uses `Transform::Flipped180` in `renderer.render(...)` so `(0, 0)` maps top-left.
 - **QuartzCore readback**: `SLSSetWindowLayerContext(cid, wid, CAContext *)` passes an Objective-C `CAContext *` directly; software readback renders `[[ca_ctx layer] renderInContext:cg_ctx]` guarded by `static __thread int tl_in_ca_render`.
 
-## Laptop & Test Constraints
+## VM Test Constraints
 
 - **No X11 / Xephyr for new work**: Launch `aqua-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`.
 - **Verify after every remote run**:
   - `pgrep -a Xephyr || echo NO_XEPHYR`
-  - `/usr/local/libexec/darling/usr/lib/dyld` mtime untouched (`2026-12-07 19:50:45`).
-- **Thermal constraint**: The Debian 13 test laptop has a non-working fan and throttles all cores to ~200 MHz at `84–85°C`. Do not run builds, heavy hashing, or tight polling loops on the laptop; keep remote probes bounded with timeouts and clean up background processes/sockets.
+  - Compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
+- Keep probes bounded and clean up their background processes and sockets.
 - **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/aqua4darling-work/`.
 - **Required runtime settings for Big Sur AppKit**:
   - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
-- **Credentials & file transfers**: Never commit SSH passwords or host credentials in repo files or `AGENTS.md`. Transfer **one file per `scp` command** when deploying to or retrieving artifacts from the test laptop.
+- **Credentials**: Only the development VM login below may be committed.
+
+## Debian 13 Development VM
+
+- SSH endpoint: `127.0.0.1:2222`
+- SSH username: `alp`
+- SSH password: `123456`
 
 ## Tooling & Repo Conventions
 
@@ -79,4 +86,4 @@ Guidance for coding agents working in `aqua4darling`.
 - **Inspecting Big Sur shared cache**:
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
   - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
-- **Documentation integrity**: Archive probe logs and screenshots under `dist/logs/debian13-laptop/`, update [`HANDOFF.md`](HANDOFF.md) with observed evidence only, and verify **0 broken local Markdown links** before committing.
+- **Documentation integrity**: Save VM probe logs and screenshots under `dist/logs/debian13-vm/`, update [`HANDOFF.md`](HANDOFF.md) with observed evidence only, and verify **0 broken local Markdown links** before committing.

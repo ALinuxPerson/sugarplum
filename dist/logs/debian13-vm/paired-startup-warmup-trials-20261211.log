@@ -1,0 +1,38 @@
+
+control, paired-vm-20261211-145128.M3J7Il
+BOTH_READY
+NO_XEPHYR
+ATTEMPT=1
+ATTEMPT=1
+
+url-acceptance warmup, paired-vm-20261211-145152.uGS9Fs
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+APP_STARTUP_WAIT=calculator
+NO_XEPHYR
+NO_XEPHYR
+ATTEMPT=1
+[aqua-ls-prime] warming URL acceptance before AppKit
+[aqua-ls-prime] URL acceptance returned (status=-43, accepts=0)
+ATTEMPT=1
+[aqua-ls-prime] warming URL acceptance before AppKit
+[aqua-ls-prime] URL acceptance returned (status=-43, accepts=0)
+
+control, paired-vm-20261211-145223.I5FnRM
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+APP_STARTUP_WAIT=calculator
+NO_XEPHYR
+NO_XEPHYR
+ATTEMPT=1
+ATTEMPT=1
+
+url-acceptance warmup, paired-vm-20261211-145254.z9f9nD
+Timed out waiting for OP_FLUSH.*pos=\(171,51\).*232x321
+APP_STARTUP_WAIT=calculator
+NO_XEPHYR
+NO_XEPHYR
+ATTEMPT=1
+[aqua-ls-prime] warming URL acceptance before AppKit
+[aqua-ls-prime] URL acceptance returned (status=-43, accepts=0)
+ATTEMPT=1
+[aqua-ls-prime] warming URL acceptance before AppKit
+[aqua-ls-prime] URL acceptance returned (status=-43, accepts=0)

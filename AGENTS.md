@@ -8,6 +8,19 @@ Guidance for coding agents working in `aqua4darling`.
 - **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
 - **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](HANDOFF.md#paired-startup-lock-cycle-on-the-debian-13-vm).
 
+## Agent Roles (Orchestrator / Coder)
+
+- **Orchestrator**: does research, writes the spec, runs VM tests, and reviews results against [`HANDOFF.md`](HANDOFF.md). It owns evidence and handoff updates.
+- **Coder**: writes the project code (Rust crates, overlays, harness scripts) to the orchestrator's spec. It follows every build, verification, dependency, and harness convention in this file.
+- **Pick the roles by the model running the session**:
+  - **Claude Sonnet** is the main session: it plays both roles. Write code inline. Do **not** spawn a code-writing subagent.
+  - **Any other Claude model** (for example Opus or Fable) is the main session: it acts as orchestrator and delegates code writing to **one** reused Sonnet subagent. Reuse that subagent for follow-ups instead of spawning a new one.
+  - **GPT 6.3 Astra** is the main session: it acts as orchestrator, and **GPT 6.2 Sol** acts as coder.
+  - **GPT 6.2 Sol** is the main session: it is the coder and writes code inline.
+  - **Any other model**: write code inline unless the user assigns roles.
+- **Handing off to the coder**: give it the exact files, the ABI or contract to meet, and the checks to run (see [Build & Verification Workflows](#build--verification-workflows)). The coder reports what it changed and what it verified. The orchestrator reviews the diff before committing.
+- The user can override any of this per task.
+
 ## Repository Layout
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.

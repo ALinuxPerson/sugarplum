@@ -6,5 +6,13 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+block2.workspace = true
+dispatch2.workspace = true
+libc.workspace = true
+mach2.workspace = true
+objc2.workspace = true
+objc2-core-foundation.workspace = true
+
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc.workspace = true

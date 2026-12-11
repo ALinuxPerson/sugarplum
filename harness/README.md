@@ -12,6 +12,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | [`vm-scp.sh`](vm-scp.sh) | Copies to or from the VM. Prefix remote paths with `vm:`, for example `harness/vm-scp.sh -r 'vm:aqua4darling-work/logs/<run>/*' /tmp/run/`. |
 | [`vm-stage.sh`](vm-stage.sh) | Copies the VM-side scripts below, the gdb sampler, and `vm-askpass.sh` to `~/aqua4darling-work/stage/`. |
 | [`vm-askpass.sh`](vm-askpass.sh) | Prints the VM password. The host helpers use it for `ssh`. On the VM the scripts use it as `SUDO_ASKPASS`, because `sudo -n` has no cached ticket in a non-interactive session. |
+| [`check-md-links.py`](check-md-links.py) | Reports broken local links and heading anchors in the repository's Markdown files: `python3 harness/check-md-links.py`. Run it before committing. |
 
 ## VM-side scripts (run on the VM from `~/aqua4darling-work/stage`)
 

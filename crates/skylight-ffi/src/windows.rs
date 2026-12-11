@@ -1,0 +1,183 @@
+use a4d_skylight::{schedule_repaint, window};
+use a4d_sys::{
+    cf,
+    darwin::{Point, Raw, Rect, Size},
+    objc,
+};
+use std::ptr::null_mut;
+
+use super::{logging::with_logging, write_out};
+
+#[allow(unsafe_code)]
+unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
+    with_logging(|| {
+        let bounds = unsafe { window::region_bounds(region) };
+        let Some(created) = window::create(
+            backing,
+            Point {
+                x: x.into(),
+                y: y.into(),
+            },
+            bounds,
+        ) else {
+            return 1000;
+        };
+        unsafe { write_out(id, created) };
+        0
+    })
+}
+
+#[allow(unsafe_code)]
+unsafe fn shape(id: u32, x: f32, y: f32, region: Raw, window_coordinates: bool) -> i32 {
+    with_logging(|| {
+        let bounds = unsafe { window::region_bounds(region) };
+        window::resize(
+            id,
+            bounds,
+            Point {
+                x: x.into(),
+                y: y.into(),
+            },
+            window_coordinates,
+        );
+        0
+    })
+}
+
+fn tag_bytes(bits: u32) -> usize {
+    match bits {
+        0 => 0,
+        1..=7 => 4,
+        _ => ((bits / 8) as usize).min(16),
+    }
+}
+
+#[allow(unsafe_code)]
+unsafe fn update_tags(id: u32, tags: *const u64, bits: u32, clear: bool) -> i32 {
+    if !tags.is_null() {
+        // The private callers pass bit counts and may supply an unaligned
+        // buffer. The byte view keeps the maximum read at two u64 words.
+        let bytes = unsafe { std::slice::from_raw_parts(tags.cast::<u8>(), tag_bytes(bits)) };
+        window::update_tags(id, bytes, clear);
+    }
+    0
+}
+
+abi! {
+    fn SLSNewWindow(_: u32, backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
+        unsafe { create(backing, x, y, region, id) }
+    }
+    fn SLSNewWindowWithOpaqueShape(_: u32, backing: i32, region: Raw, _: Raw,
+        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut u32) -> i32 {
+        unsafe { create(backing, x, y, region, id) }
+    }
+    fn SLSNewWindowWithOpaqueShapeAndContext(_: u32, backing: i32, region: Raw, _: Raw,
+        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut u32, _: Raw) -> i32 {
+        unsafe { create(backing, x, y, region, id) }
+    }
+    fn SLSOrderWindow(_: u32, id: u32, place: i32, relative: u32) -> i32 {
+        with_logging(|| window::order(id, place, relative));
+        0
+    }
+    fn SLSOrderFrontConditionally(cid: u32, id: u32, _: u64) -> i32 {
+        unsafe { SLSOrderWindow(cid, id, 1, 0) }
+    }
+    fn SLSSetWindowTitle(_: u32, id: u32, title: Raw) -> i32 {
+        let title = unsafe { cf::read_string(title) }.unwrap_or_default();
+        with_logging(|| window::title(id, &title));
+        0
+    }
+    fn SLSMoveWindow(_: u32, id: u32, point: *const Point) -> i32 {
+        with_logging(|| window::move_to(id, unsafe { point.as_ref() }.copied()));
+        0
+    }
+    fn SLSMoveWindowOnMatchingDisplayChangedSeed(cid: u32, id: u32, point: *const Point, _: u32) -> i32 {
+        unsafe { SLSMoveWindow(cid, id, point) }
+    }
+    fn SLSGetWindowBounds(_: u32, id: u32, bounds: *mut Rect) -> i32 {
+        unsafe { write_out(bounds, window::bounds(id)) };
+        0
+    }
+    fn SLSGetWindowSize(id: u32) -> Size { window::bounds(id).size }
+    fn SLSCurrentInputPointerPosition() -> Point { window::pointer() }
+    fn SLSReleaseWindow(_: u32, id: u32) -> i32 {
+        with_logging(|| window::release(id));
+        0
+    }
+    fn SLSSetWindowShape(_: u32, id: u32, x: f32, y: f32, region: Raw) -> i32 {
+        unsafe { shape(id, x, y, region, false) }
+    }
+    fn SLSSetWindowShapeWithWeighting(_: u32, id: u32, x: f32, y: f32, region: Raw, _: i32) -> i32 {
+        unsafe { shape(id, x, y, region, false) }
+    }
+    fn SLSSetWindowShapeInWindowCoordinates(_: u32, id: u32, x: f32, y: f32, region: Raw) -> i32 {
+        unsafe { shape(id, x, y, region, true) }
+    }
+    fn SLSShapeWindowInWindowCoordinates(_: u32, id: u32, region: Raw, _: Raw, _: Raw, _: i32) -> i32 {
+        unsafe { shape(id, 0.0, 0.0, region, true) }
+    }
+    fn SLSWindowIsOrderedIn(_: u32, id: u32, ordered: *mut u8) -> i32 {
+        unsafe { write_out(ordered, window::is_ordered(id).into()) };
+        0
+    }
+    fn SLSGetWindowType(_: u32, id: u32, backing: *mut i32) -> i32 {
+        unsafe { write_out(backing, window::backing_type(id)) };
+        0
+    }
+    fn SLSGetWindowOpacity(_: u32, id: u32, opaque: *mut u8) -> i32 {
+        unsafe { write_out(opaque, window::opaque(id).into()) };
+        0
+    }
+    fn SLSSetWindowOpacity(_: u32, id: u32, opaque: u8) -> i32 {
+        window::set_opaque(id, opaque != 0);
+        0
+    }
+    fn SLSGetWindowLevel(_: u32, id: u32, level: *mut i32) -> i32 {
+        unsafe { write_out(level, window::level(id)) };
+        0
+    }
+    fn SLSSetWindowLevel(_: u32, id: u32, level: i32) -> i32 {
+        window::set_level(id, level);
+        0
+    }
+    fn SLSGetWindowResolution(_: u32, id: u32, resolution: *mut f64) -> i32 {
+        unsafe { write_out(resolution, window::resolution(id)) };
+        0
+    }
+    fn SLSSetWindowResolution(_: u32, id: u32, resolution: f64) -> i32 {
+        window::set_resolution(id, resolution);
+        0
+    }
+    fn SLSGetWindowTags(_: u32, id: u32, tags: *mut u64, bits: u32) -> i32 {
+        if !tags.is_null() {
+            let value = window::tags(id);
+            unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), tags.cast::<u8>(), tag_bytes(bits)) };
+        }
+        0
+    }
+    fn SLSSetWindowTags(_: u32, id: u32, tags: *const u64, bits: u32) -> i32 {
+        unsafe { update_tags(id, tags, bits, false) }
+    }
+    fn SLSClearWindowTags(_: u32, id: u32, tags: *const u64, bits: u32) -> i32 {
+        unsafe { update_tags(id, tags, bits, true) }
+    }
+    fn SLWindowContextCreate(_: u32, id: u32, _: Raw) -> Raw {
+        with_logging(|| window::bitmap_context(id)).map_or(null_mut(), cf::Object::into_raw)
+    }
+    fn SLSSetWindowLayerContext(_: u32, id: u32, context: Raw) -> i32 {
+        window::set_layer(id, unsafe { objc::Object::retain(context) });
+        0
+    }
+    fn SLSFlushWindowContentRegion(_: u32, id: u32, _: Raw) -> i32 {
+        with_logging(|| window::flush(id));
+        0
+    }
+    fn SLSFlushWindow(cid: u32, id: u32, region: Raw) -> i32 {
+        unsafe { SLSFlushWindowContentRegion(cid, id, region) }
+    }
+    fn SLSReenableUpdateTokenWithSeed(_: u32, _: u32, seed: *mut u32) -> i32 {
+        unsafe { write_out(seed, 1) };
+        with_logging(schedule_repaint);
+        0
+    }
+}

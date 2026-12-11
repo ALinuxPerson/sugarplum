@@ -1,5 +1,8 @@
 //! Owned and borrowed references to libxpc objects.
 
+use block2::{Block, RcBlock};
+use dispatch2::{DispatchQueue, DispatchRetained};
+use objc2::runtime::Bool;
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::marker::PhantomData;
 use std::ptr::{NonNull, null, null_mut};
@@ -7,7 +10,7 @@ use std::ptr::{NonNull, null, null_mut};
 pub type Raw = *mut c_void;
 pub type Callback = extern "C" fn(Raw, Raw, Raw);
 
-// These declarations match the Darwin SDK. The block adapter forwards borrowed pointers.
+// These declarations match the Darwin SDK.
 #[allow(unsafe_code)]
 unsafe extern "C" {
     fn xpc_release(object: Raw);
@@ -30,22 +33,38 @@ unsafe extern "C" {
     fn xpc_dictionary_set_uuid(message: Raw, key: *const c_char, value: *const u8);
     fn xpc_array_get_count(array: Raw) -> usize;
     fn xpc_array_get_uint64(array: Raw, index: usize) -> u64;
-    fn xpc_connection_create_mach_service(name: *const c_char, queue: Raw, flags: u64) -> Raw;
+    fn xpc_connection_create_mach_service(
+        name: *const c_char,
+        queue: &DispatchQueue,
+        flags: u64,
+    ) -> Raw;
     fn xpc_connection_create_from_endpoint(endpoint: Raw) -> Raw;
-    fn xpc_connection_set_target_queue(connection: Raw, queue: Raw);
+    fn xpc_connection_set_target_queue(connection: Raw, queue: &DispatchQueue);
     fn xpc_connection_get_pid(connection: Raw) -> c_int;
     fn xpc_connection_cancel(connection: Raw);
     fn xpc_connection_resume(connection: Raw);
     fn xpc_connection_send_message(connection: Raw, message: Raw);
-    fn dispatch_queue_create(label: *const c_char, attr: Raw) -> Raw;
-    fn dispatch_main() -> !;
-    fn a4d_xpc_handle(connection: Raw, callback: Callback, context: Raw);
-    fn a4d_xpc_kind(object: Raw) -> c_int;
-    fn a4d_xpc_apply(
-        dictionary: Raw,
-        callback: extern "C" fn(Raw, *const c_char, Raw) -> bool,
-        context: Raw,
+    fn xpc_connection_set_event_handler(connection: Raw, handler: &Block<dyn Fn(Raw)>);
+    fn xpc_connection_send_message_with_reply(
+        connection: Raw,
+        message: Raw,
+        queue: &DispatchQueue,
+        handler: &Block<dyn Fn(Raw)>,
     );
+    // The applier returns a C `bool`, which shares `Bool`'s one-byte ABI on x86_64.
+    fn xpc_dictionary_apply(
+        dictionary: Raw,
+        applier: &Block<dyn Fn(*const c_char, Raw) -> Bool>,
+    ) -> bool;
+    fn xpc_get_type(object: Raw) -> *const c_void;
+
+    // The SDK's XPC_TYPE_* and XPC_ERROR_* macros are the addresses of these
+    // globals. Their contents are never read.
+    static _xpc_type_dictionary: u8;
+    static _xpc_type_connection: u8;
+    static _xpc_type_endpoint: u8;
+    static _xpc_type_error: u8;
+    static _xpc_error_connection_invalid: u8;
 }
 
 #[derive(Clone, Copy)]
@@ -84,13 +103,20 @@ impl<'a> Borrowed<'a> {
     }
 
     pub fn kind(self) -> Kind {
-        match unsafe { a4d_xpc_kind(self.raw()) } {
-            1 => Kind::Dictionary,
-            2 => Kind::Connection,
-            3 => Kind::Endpoint,
-            4 => Kind::ConnectionInvalid,
-            5 => Kind::Error,
-            _ => Kind::Other,
+        let is = |pointer: *const c_void, global: *const u8| std::ptr::eq(pointer, global.cast());
+        let kind = unsafe { xpc_get_type(self.raw()) };
+        if is(kind, &raw const _xpc_type_dictionary) {
+            Kind::Dictionary
+        } else if is(kind, &raw const _xpc_type_connection) {
+            Kind::Connection
+        } else if is(kind, &raw const _xpc_type_endpoint) {
+            Kind::Endpoint
+        } else if is(self.raw(), &raw const _xpc_error_connection_invalid) {
+            Kind::ConnectionInvalid
+        } else if is(kind, &raw const _xpc_type_error) {
+            Kind::Error
+        } else {
+            Kind::Other
         }
     }
 }
@@ -193,12 +219,13 @@ impl<'a> Dictionary<'a> {
         if self.raw() == other.raw() {
             return;
         }
-        extern "C" fn copy(destination: Raw, key: *const c_char, value: Raw) -> bool {
-            // The apply bridge calls us synchronously with live objects and a valid key.
+        let destination = self.raw();
+        let copy = RcBlock::new(move |key: *const c_char, value: Raw| {
+            // XPC applies this synchronously with a live value and a valid key.
             unsafe { xpc_dictionary_set_value(destination, key, value) };
-            true
-        }
-        unsafe { a4d_xpc_apply(other.raw(), copy, self.raw()) };
+            Bool::YES
+        });
+        unsafe { xpc_dictionary_apply(other.raw(), &copy) };
     }
 
     pub fn copy(self) -> Owned {
@@ -214,13 +241,13 @@ impl Owned {
     }
 }
 
-pub struct SerialQueue(NonNull<c_void>);
+pub struct SerialQueue(DispatchRetained<DispatchQueue>);
 
 #[derive(Clone, Copy)]
 pub struct Connection<'a>(Borrowed<'a>);
 
-// Each operation requires a live connection. The callback adapter retains
-// the native XPC block as long as the handler is installed.
+// Each operation requires a live connection. XPC copies a handler block and
+// keeps it as long as the handler is installed.
 #[allow(unsafe_code)]
 impl<'a> Connection<'a> {
     pub fn from_object(object: Borrowed<'a>) -> Option<Self> {
@@ -230,11 +257,30 @@ impl<'a> Connection<'a> {
         unsafe {
             Owned::from_create(xpc_connection_create_mach_service(
                 name.as_ptr(),
-                queue.0.as_ptr(),
+                &queue.0,
                 1,
             ))
         }
     }
+    pub fn connect(name: &CStr, queue: &SerialQueue) -> Option<Owned> {
+        unsafe {
+            Owned::from_create(xpc_connection_create_mach_service(
+                name.as_ptr(),
+                &queue.0,
+                0,
+            ))
+        }
+    }
+
+    /// Invoke a process-long callback with borrowed XPC references.
+    pub fn send_with_reply(self, message: Dictionary<'_>, queue: &SerialQueue, callback: Callback) {
+        let connection = self.0.raw();
+        let handler = RcBlock::new(move |reply: Raw| callback(null_mut(), connection, reply));
+        unsafe {
+            xpc_connection_send_message_with_reply(connection, message.raw(), &queue.0, &handler)
+        };
+    }
+
     pub fn from_endpoint(endpoint: Borrowed<'_>) -> Option<Owned> {
         if endpoint.kind() != Kind::Endpoint {
             return None;
@@ -254,7 +300,7 @@ impl<'a> Connection<'a> {
         unsafe { xpc_connection_cancel(self.0.raw()) };
     }
     pub fn set_queue(self, queue: &SerialQueue) {
-        unsafe { xpc_connection_set_target_queue(self.0.raw(), queue.0.as_ptr()) };
+        unsafe { xpc_connection_set_target_queue(self.0.raw(), &queue.0) };
     }
     /// Install a callback for this connection.
     ///
@@ -262,7 +308,11 @@ impl<'a> Connection<'a> {
     /// The context and callback must remain valid for every invocation, and the
     /// callback must handle borrowed XPC references without unwinding.
     pub unsafe fn set_handler(self, callback: Callback, context: Raw) {
-        unsafe { a4d_xpc_handle(self.0.raw(), callback, context) };
+        let connection = self.0.raw();
+        // The block doesn't retain the connection: XPC owns the block, and
+        // only calls it while the connection is alive.
+        let handler = RcBlock::new(move |event: Raw| callback(context, connection, event));
+        unsafe { xpc_connection_set_event_handler(connection, &handler) };
     }
 }
 
@@ -273,15 +323,117 @@ impl Owned {
 }
 
 impl SerialQueue {
-    /// Create a serial dispatch queue for a process-long server.
-    #[allow(unsafe_code)]
-    pub fn create(label: &CStr) -> Option<Self> {
-        NonNull::new(unsafe { dispatch_queue_create(label.as_ptr(), null_mut()) }).map(Self)
+    pub fn new(label: &str) -> Self {
+        Self(DispatchQueue::new(label, None))
     }
 }
 
-#[allow(unsafe_code)]
+/// Transfer control to libdispatch until process exit.
 pub fn dispatch_forever() -> ! {
-    // Transfers control to libdispatch until process exit.
-    unsafe { dispatch_main() }
+    dispatch2::dispatch_main()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::OnceLock;
+    use std::sync::mpsc::{Sender, channel};
+    use std::time::Duration;
+
+    #[allow(unsafe_code)]
+    unsafe extern "C" {
+        fn xpc_connection_create(name: *const c_char, queue: Raw) -> Raw;
+        fn xpc_endpoint_create(connection: Raw) -> Raw;
+    }
+
+    static REPLIES: OnceLock<Sender<u64>> = OnceLock::new();
+
+    #[allow(unsafe_code)]
+    extern "C" fn accept(context: Raw, _: Raw, event: Raw) {
+        let peer = unsafe { Borrowed::from_raw(event) }.and_then(Connection::from_object);
+        if let Some(peer) = peer {
+            unsafe { peer.set_handler(answer, context) };
+            peer.resume();
+        }
+    }
+
+    #[allow(unsafe_code)]
+    extern "C" fn answer(_: Raw, _: Raw, event: Raw) {
+        let Some(message) = unsafe { Borrowed::from_raw(event) }.and_then(Dictionary::from_object)
+        else {
+            return;
+        };
+        let peer = message.remote().and_then(Connection::from_object);
+        if let (Some(reply), Some(peer)) = (message.reply(), peer) {
+            reply
+                .dictionary()
+                .set_uint(c"answer", message.uint(c"question") + 1);
+            peer.send(reply.dictionary());
+        }
+    }
+
+    #[allow(unsafe_code)]
+    extern "C" fn on_reply(_: Raw, _: Raw, reply: Raw) {
+        let reply = unsafe { Borrowed::from_raw(reply) }.and_then(Dictionary::from_object);
+        let value = reply.map_or(0, |reply| reply.uint(c"answer"));
+        if let Some(replies) = REPLIES.get() {
+            let _ = replies.send(value);
+        }
+    }
+
+    #[allow(unsafe_code)]
+    extern "C" fn watch_invalidation(context: Raw, _: Raw, event: Raw) {
+        // The test leaks the sender, so it outlives the connection.
+        let invalidated = unsafe { &*context.cast::<Sender<()>>() };
+        if unsafe { Borrowed::from_raw(event) }
+            .is_some_and(|event| event.kind() == Kind::ConnectionInvalid)
+        {
+            let _ = invalidated.send(());
+        }
+    }
+
+    #[test]
+    fn copies_carry_every_entry() {
+        let source = Dictionary::create();
+        source.dictionary().set_uint(c"id", 7);
+        source.dictionary().set_string(c"name", c"aqua");
+        let copy = source.dictionary().copy();
+        assert!(copy.borrow().kind() == Kind::Dictionary);
+        assert_eq!(copy.dictionary().uint(c"id"), 7);
+        assert!(copy.dictionary().is_string(c"name", c"aqua"));
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn messages_replies_and_invalidation_reach_their_callbacks() {
+        let timeout = Duration::from_secs(5);
+        let (replies, answers) = channel();
+        REPLIES.set(replies).expect("one reply channel");
+        let (invalidated, invalidations) = channel::<()>();
+        let context = Box::into_raw(Box::new(invalidated)).cast();
+        let queue = SerialQueue::new("org.aqua4darling.test");
+
+        let listener = Owned::from_create(unsafe { xpc_connection_create(null(), null_mut()) })
+            .expect("anonymous listener");
+        unsafe { listener.connection().set_handler(accept, null_mut()) };
+        listener.connection().resume();
+        let endpoint = Owned::from_create(unsafe { xpc_endpoint_create(listener.borrow().raw()) })
+            .expect("endpoint");
+
+        let client = Connection::from_endpoint(endpoint.borrow()).expect("client");
+        client.connection().set_queue(&queue);
+        unsafe { client.connection().set_handler(watch_invalidation, context) };
+        client.connection().resume();
+
+        let request = Dictionary::create();
+        request.dictionary().set_uint(c"question", 41);
+        client
+            .connection()
+            .send_with_reply(request.dictionary(), &queue, on_reply);
+        assert_eq!(answers.recv_timeout(timeout), Ok(42));
+
+        client.connection().cancel();
+        assert_eq!(invalidations.recv_timeout(timeout), Ok(()));
+        listener.connection().cancel();
+    }
 }

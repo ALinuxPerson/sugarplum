@@ -1,0 +1,35 @@
+/* Export ABI for Big Sur data symbols, including compile-time CFStrings. */
+#include <CoreFoundation/CoreFoundation.h>
+
+const uint32_t kSLSCaptureDisablePrompting = 0x10000U;
+const uint32_t kSLSCaptureIgnoreTCCPermissions = 0x20000U;
+const uint32_t kSLSHIDEventTypeDirectTouch = 0x3bU;
+const uint32_t kSLSSpaceAbsoluteLevelScreenLock = 0x12cU;
+
+#define DEFINE_SKYLIGHT_CFSTR(name) \
+    const CFStringRef name = CFSTR(#name);
+
+DEFINE_SKYLIGHT_CFSTR(SLWindowContextShouldUseCA)
+DEFINE_SKYLIGHT_CFSTR(kSLMenuBarIsRevealedKey)
+DEFINE_SKYLIGHT_CFSTR(kSLMenuBarRevealDurationKey)
+DEFINE_SKYLIGHT_CFSTR(kSLMenuBarTitleMaterialTintColorKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSBuiltInDevicesKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSCoordinatedScreenTimeSuppressedNotificationName)
+DEFINE_SKYLIGHT_CFSTR(kSLSCoordinatedSystemStatusBarMetricsChangedNotificationName)
+DEFINE_SKYLIGHT_CFSTR(kSLSDeviceDictionariesKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSGestureScrollDeviceTypeKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSGestureScrollDevicesKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSMenuBarHasHiddenUserspaceBarKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSMenuBarIncreasedContrast)
+DEFINE_SKYLIGHT_CFSTR(kSLSMenuBarRTLKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSMenuBarReduceTransparency)
+DEFINE_SKYLIGHT_CFSTR(kSLSMouseDevicesKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSScreenTimeSuppressAnimationDurationKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSScreenTimeSuppressStateKey)
+DEFINE_SKYLIGHT_CFSTR(kSLSTrackpadDevicesKey)
+DEFINE_SKYLIGHT_CFSTR(kSLWindowInnerRimDensity)
+DEFINE_SKYLIGHT_CFSTR(kSLWindowInnerRimRadius)
+DEFINE_SKYLIGHT_CFSTR(kSLWindowInnerRimStyleWhite)
+DEFINE_SKYLIGHT_CFSTR(kSLWindowRimRadius)
+DEFINE_SKYLIGHT_CFSTR(kSLWindowRimStyleWhite)
+

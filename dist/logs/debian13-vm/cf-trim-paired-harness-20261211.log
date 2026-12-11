@@ -1,0 +1,24 @@
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+START textedit
+START calculator
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 144: kill: (24655) - No such process
+START calculator
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (349, 96)
+Release at (349, 96)
+Press at (502, 185)
+Release at (502, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 528)
+Release at (784, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 68)
+Release at (131, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (351, 96)
+Release at (351, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+NO_XEPHYR
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

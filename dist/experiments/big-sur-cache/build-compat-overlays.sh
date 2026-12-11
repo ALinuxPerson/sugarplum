@@ -65,8 +65,7 @@ build_sky() {
         -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
         -compatibility_version 64.0.0 \
         -current_version 600.0.0 \
-        "$@" \
-        "$src_dir/skylight_compat.c" "$src_dir/skylight_events.c" "$src_dir/wayland_appkit.m"
+        "$@"
 }
 
 rust_build() {
@@ -74,29 +73,26 @@ rust_build() {
         cd "$project_root"
         export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT="$sdk_dir"
         export CARGO_TARGET_DIR="$tmp_extract/rust"
+        # A GNU ar earlier in PATH writes archives that Apple's linker rejects.
+        export AR=/Library/Developer/CommandLineTools/usr/bin/ar
+        export RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib
         export CARGO_PROFILE_RELEASE_PANIC=abort
         cargo rustc --locked --release --target x86_64-apple-darwin "$@"
     )
 }
 
-if [[ ${AQUA_RUST_SKYLIGHT:-0} == 1 ]]; then
-    nm_bin=/Library/Developer/CommandLineTools/usr/bin/nm
-    build_sky -o "$tmp_extract/SkyLight-baseline"
-    "$nm_bin" -gUj "$tmp_extract/SkyLight-baseline" | sort > "$tmp_extract/skylight-exports"
-    rust_build -p a4d-skylight-ffi
-    rust_sky="$tmp_extract/rust/x86_64-apple-darwin/release/liba4d_skylight_ffi.a"
-    build_sky -DAQUA_RUST_SKYLIGHT -Wl,-dead_strip \
-        -Wl,-exported_symbols_list,"$tmp_extract/skylight-exports" \
-        -Wl,-force_load,"$rust_sky" -o "$tmp_extract/SkyLight-rust"
-    "$nm_bin" -gUj "$tmp_extract/SkyLight-rust" | sort > "$tmp_extract/skylight-exports-rust"
-    diff -u "$tmp_extract/skylight-exports" "$tmp_extract/skylight-exports-rust"
-    "$nm_bin" -gU "$tmp_extract/SkyLight-baseline" | awk '{print $2, $3}' | sort > "$tmp_extract/skylight-export-types"
-    "$nm_bin" -gU "$tmp_extract/SkyLight-rust" | awk '{print $2, $3}' | sort > "$tmp_extract/skylight-export-types-rust"
-    diff -u "$tmp_extract/skylight-export-types" "$tmp_extract/skylight-export-types-rust"
-    install -m 0755 "$tmp_extract/SkyLight-rust" "$sky_out"
-else
-    build_sky -o "$sky_out"
-fi
+# SkyLight must export exactly these symbols, one "nm type, name" pair a line:
+# T is a function and S is data. The linker takes the names from this list, and
+# the diff catches a missing export or a changed type.
+sky_exports="$project_root/crates/skylight-ffi/exports.txt"
+awk '{print $2}' "$sky_exports" > "$tmp_extract/skylight-export-names"
+rust_build -p a4d-skylight-ffi
+build_sky "$project_root/crates/skylight-ffi/src/constant_exports.c" -Wl,-dead_strip \
+    -Wl,-exported_symbols_list,"$tmp_extract/skylight-export-names" \
+    -Wl,-force_load,"$tmp_extract/rust/x86_64-apple-darwin/release/liba4d_skylight_ffi.a" \
+    -o "$sky_out"
+/Library/Developer/CommandLineTools/usr/bin/nm -gU "$sky_out" | awk '{print $2, $3}' | LC_ALL=C sort |
+    diff -u "$sky_exports" -
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \
@@ -111,19 +107,8 @@ if [[ -f "$src_dir/crash_trace.c" ]]; then
         "$src_dir/crash_trace.c"
 fi
 
-if [[ ${AQUA_RUST_LAUNCHSERVICESD:-0} == 1 ]]; then
-    rust_build -p a4d-launchservicesd -- -C link-arg=-Wl,-no_fixup_chains
-    install -m 0755 "$tmp_extract/rust/x86_64-apple-darwin/release/a4d-launchservicesd" "$lsd_out"
-else
-    "$clang_bin" \
-        -arch x86_64 \
-        -mmacosx-version-min=11.0 \
-        -isysroot "$sdk_dir" \
-        -Wl,-no_fixup_chains \
-        -Wall -Wextra -O2 \
-        -o "$lsd_out" \
-        "$src_dir/launchservicesd_compat.c"
-fi
+rust_build -p a4d-launchservicesd -- -C link-arg=-Wl,-no_fixup_chains
+install -m 0755 "$tmp_extract/rust/x86_64-apple-darwin/release/a4d-launchservicesd" "$lsd_out"
 chmod 0755 "$lsd_out"
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 

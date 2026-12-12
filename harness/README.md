@@ -8,6 +8,8 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 | Script | Purpose |
 | --- | --- |
+| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and verifies its export and fixup format. |
+| [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
 | [`vm-ssh.sh`](vm-ssh.sh) | Runs a command on the VM: `harness/vm-ssh.sh 'uname -a'`. |
@@ -18,10 +20,12 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 ## VM-side scripts (run on the VM from `~/aqua4darling-work/stage`)
 
-Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` while KDE Wayland is active. They use the isolated prefix `~/aqua4darling-work/prefix-calculator-vm` and compare the stock dyld mtime before and after. Logs go to `~/aqua4darling-work/logs/<name>-<timestamp>.*/`. Copy the evidence you keep to [`dist/logs/debian13-vm/`](../dist/logs/debian13-vm/).
+Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` while KDE Wayland is active. Except for Finder, they use the isolated prefix `~/aqua4darling-work/prefix-calculator-vm` and compare the stock dyld mtime before and after. Logs go to `~/aqua4darling-work/logs/<name>-<timestamp>.*/`. Copy the evidence you keep to [`dist/logs/debian13-vm/`](../dist/logs/debian13-vm/).
 
 | Script | Purpose |
 | --- | --- |
+| [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
+| [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Stops on other errors. |
 | [`aqua-vm-paired-iokitd.sh`](aqua-vm-paired-iokitd.sh) | Runs the full paired TextEdit and Calculator workflow: typing, resize, close, and Calculator arithmetic afterward. It installs `stage/iokitd-patched` into the prefix and uses no IOSurface limit override. See [checkpoint 37](../HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm). |
 | [`aqua-vm-readiness.sh`](aqua-vm-readiness.sh) | Sourced by the native runner. Matches new windows by Darwin PID and window ID and extends startup deadlines when host pressure rises. |
 | [`aqua-vm-startup-suite.sh`](aqua-vm-startup-suite.sh) | Runs ten standalone, ten paired, one German and one direct control on the configured VM with `AQUA_ATTEMPTS=1`. Stops at the first failed command. The printed summary links each control to its run directory. Inspect the PNGs before counting passes. |
@@ -33,3 +37,33 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 | [`aqua-vm-lock-sample.gdb`](aqua-vm-lock-sample.gdb) | gdb batch script for a Darling host process. For every thread it prints registers, the Mach TLS owner, and a frame-pointer chain. Map the frames with `/proc/<pid>/maps` (the scripts save it) and resolve cache addresses with `ipsw dyld symaddr` or `a2s`. |
 
 Binaries the scripts expect in `~/aqua4darling-work/stage/` are not in this directory: `iokitd-patched` (from the `aqua4darling-build` volume, `src/external/iokitd/iokitd`), `iosurface-service-probe`, `libaqua-app-metadata-test.dylib`, and the earlier input helpers `aqua-input.py` and `aqua-vm-paired-mouse.py`.
+
+## Finder diagnostic setup
+
+With the configured Calculator prefix idle, run these commands once from the Mac. The new directory must be absent. Copy the prefix without the stale top-level PID and socket, then populate its empty Finder bundle from local media.
+
+```sh
+just vm-stage
+harness/vm-ssh.sh 'cd aqua4darling-work && mkdir prefix-finder-diag && cp -a prefix-calculator-vm/{[A-Z]*,[a-z]*} prefix-finder-diag/'
+COPYFILE_DISABLE=1 tar --no-xattrs -C media/20G1443/root/System/Library/CoreServices -czf /private/tmp/a4d-finder-20G1443.tgz Finder.app
+harness/vm-scp.sh /private/tmp/a4d-finder-20G1443.tgz vm:aqua4darling-work/stage/
+harness/vm-ssh.sh 'cd aqua4darling-work && tar -xzf stage/a4d-finder-20G1443.tgz -C prefix-finder-diag/System/Library/CoreServices'
+```
+
+To reproduce the latest selection, stage the [Finder list](../dist/experiments/big-sur-cache/finder-images.txt) and its separate compatibility overlay in the idle diagnostic prefix.
+
+```sh
+harness/build-finder-compat.sh
+harness/vm-scp.sh dist/experiments/big-sur-cache/overlays/finder/libsystem_eligibility.dylib vm:aqua4darling-work/prefix-finder-diag/usr/lib/system/
+harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt vm:aqua4darling-work/stage/
+```
+
+For a single probe run `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-finder.sh'`. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
+
+For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
+
+```sh
+python3 harness/finder-cache-paths.py > /private/tmp/a4d-cache-paths
+harness/vm-scp.sh /private/tmp/a4d-cache-paths vm:aqua4darling-work/stage/
+harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-finder-images.sh'
+```

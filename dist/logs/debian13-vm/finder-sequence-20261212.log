@@ -1,0 +1,342 @@
+logs/finder-20261212-101257.b2fb9C
+dyld: Library not loaded: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101321.pAMoLZ
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/SafariFoundation
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101325.QbEyMV
+dyld: Library not loaded: /System/Library/Frameworks/FileProviderUI.framework/Versions/A/FileProviderUI
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101328.dEs8Zl
+dyld: Library not loaded: /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101332.vImVvq
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101335.r4NOJb
+dyld: Library not loaded: /System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101339.sOcgAc
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CloudDocs.framework/Versions/A/CloudDocs
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101342.qBy3a9
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Backup.framework/Versions/A/Backup
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101345.oxSxdJ
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101349.vPYHCW
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SystemPolicy.framework/Versions/A/SystemPolicy
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101352.j9Yw32
+dyld: Library not loaded: /System/Library/Frameworks/CoreSpotlight.framework/Versions/A/CoreSpotlight
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101356.cYK2Fr
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreDuetContext.framework/Versions/A/CoreDuetContext
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101359.Lx9pub
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101410.giLoIE
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101413.5dBvD4
+dyld: Library not loaded: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101416.lJw7Gd
+dyld: Library not loaded: /System/Library/PrivateFrameworks/UserManagement.framework/Versions/A/UserManagement
+  Referenced from: /System/Library/Frameworks/CoreSpotlight.framework/Versions/A/CoreSpotlight
+  Referenced from: /System/Library/Frameworks/CoreSpotlight.framework/Versions/A/CoreSpotlight
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101419.cRpUcq
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreDuetDebugLogging.framework/Versions/A/CoreDuetDebugLogging
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101423.ROkZI2
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ApplePushService.framework/Versions/A/ApplePushService
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101426.yo5gRW
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreDuetDaemonProtocol.framework/Versions/A/CoreDuetDaemonProtocol
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101429.oCfpyn
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Rapport.framework/Versions/A/Rapport
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101432.A1m1g5
+dyld: Library not loaded: /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/GeoServices
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101436.8NKWWx
+dyld: Library not loaded: /System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101439.Y5DnrN
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CorePhoneNumbers.framework/Versions/A/CorePhoneNumbers
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101443.ll2uq5
+dyld: Library not loaded: /System/Library/PrivateFrameworks/BoardServices.framework/Versions/A/BoardServices
+  Referenced from: /System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices
+  Referenced from: /System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101446.qvTKpt
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SafariCore.framework/Versions/A/SafariCore
+  Referenced from: /System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/SafariFoundation
+  Referenced from: /System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/SafariFoundation
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101449.dRcJu3
+dyld: Library not loaded: /System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/GenerationalStorage
+  Referenced from: /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+  Referenced from: /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101453.AJ8S8g
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SymptomDiagnosticReporter.framework/Versions/A/SymptomDiagnosticReporter
+  Referenced from: /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+  Referenced from: /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101456.gNHqiC
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ChunkingLibrary.framework/Versions/A/ChunkingLibrary
+  Referenced from: /System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/GenerationalStorage
+  Referenced from: /System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/GenerationalStorage
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101459.dcqsv8
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211
+  Referenced from: /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+  Referenced from: /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101508.5R1qdp
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211
+  Referenced from: /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+  Referenced from: /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101512.4Dh1a8
+dyld: Library not loaded: /usr/lib/libRosetta.dylib
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101515.QhKlW4
+dyld: Library not loaded: /System/Library/PrivateFrameworks/SystemMigrationUtils.framework/Versions/A/SystemMigrationUtils
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101518.zxXx5p
+dyld: Library not loaded: /System/Library/PrivateFrameworks/StorageKit.framework/Versions/A/StorageKit
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101522.ESVnFb
+dyld: Library not loaded: /System/Library/PrivateFrameworks/BezelServices.framework/Versions/A/BezelServices
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101525.UrXDoh
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CacheDelete.framework/Versions/A/CacheDelete
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+  Referenced from: /System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101528.ARviqE
+dyld: Library not loaded: /System/Library/PrivateFrameworks/EFILogin.framework/Versions/A/EFILogin
+  Referenced from: /System/Library/PrivateFrameworks/StorageKit.framework/Versions/A/StorageKit
+  Referenced from: /System/Library/PrivateFrameworks/StorageKit.framework/Versions/A/StorageKit
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101531.7JRX8p
+dyld: Symbol not found: _xpc_array_create_empty
+  Referenced from: /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/GeoServices (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101700.f3K3Y4
+dyld: Symbol not found: _OBJC_CLASS_$_NSError
+  Referenced from: /System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit
+  Expected in: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101712.0HXGBz
+dyld: Library not loaded: /System/Library/PrivateFrameworks/C2.framework/Versions/A/C2
+  Referenced from: /System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit
+  Referenced from: /System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101715.32T8Ph
+dyld: Library not loaded: /System/Library/Frameworks/PushKit.framework/Versions/A/PushKit
+  Referenced from: /System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit
+  Referenced from: /System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101719.g6d2Ma
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreTime.framework/Versions/A/CoreTime
+  Referenced from: /System/Library/PrivateFrameworks/C2.framework/Versions/A/C2
+  Referenced from: /System/Library/PrivateFrameworks/C2.framework/Versions/A/C2
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101722.1fvpzQ
+dyld: Symbol not found: _BKLogDisplay
+  Referenced from: /System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/BackBoardServices.framework/Versions/A/BackBoardServices
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101736.vTNmJw
+dyld: Symbol not found: _OBJC_CLASS_$_IFObjectHasher
+  Referenced from: /System/Library/Frameworks/Intents.framework/Versions/A/Intents (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/IntentsFoundation.framework/Versions/A/IntentsFoundation
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101740.azxSby
+dyld: Symbol not found: _OSAGetDATaskingValue
+  Referenced from: /System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101743.MTpo86
+dyld: Library not loaded: /System/Library/PrivateFrameworks/OSAnalytics.framework/Versions/A/OSAnalytics
+  Referenced from: /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+  Referenced from: /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101746.sG6IGW
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Symbolication.framework/Versions/A/Symbolication
+  Referenced from: /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+  Referenced from: /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101749.k6mLq7
+dyld: Symbol not found: _CSDemangleSymbolName
+  Referenced from: /System/Library/PrivateFrameworks/Symbolication.framework/Versions/A/Symbolication (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/CoreSymbolication.framework/Versions/A/CoreSymbolication
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101753.hGDzSf
+dyld: Symbol not found: _CPCopyBundleIdentifierAndTeamFromSecTaskRef
+  Referenced from: /System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/AppSupport.framework/Versions/A/AppSupport
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101756.KiacdX
+dyld: Symbol not found: _OBJC_CLASS_$_NSError
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit
+  Expected in: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101801.OysKJT
+dyld: Symbol not found: _OBJC_CLASS_$_NSError
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit
+  Expected in: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101819.5IcWMG
+dyld: Library not loaded: /usr/lib/libParallelCompression.dylib
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101823.NObtby
+dyld: Symbol not found: _OBJC_CLASS_$_IASChunklist
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/IASUtilities.framework/Versions/A/IASUtilities
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101835.zjs9b7
+dyld: Library not loaded: /System/Library/PrivateFrameworks/MultiverseSupport.framework/Versions/A/MultiverseSupport
+  Referenced from: /System/Library/PrivateFrameworks/IASUtilities.framework/Versions/A/IASUtilities
+  Referenced from: /System/Library/PrivateFrameworks/IASUtilities.framework/Versions/A/IASUtilities
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101839.J4XbOL
+dyld: Library not loaded: /System/Library/PrivateFrameworks/RemoteXPC.framework/Versions/A/RemoteXPC
+  Referenced from: /System/Library/PrivateFrameworks/MultiverseSupport.framework/Versions/A/MultiverseSupport
+  Referenced from: /System/Library/PrivateFrameworks/MultiverseSupport.framework/Versions/A/MultiverseSupport
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101842.nB5X0K
+dyld: Symbol not found: _remote_device_get_xpc_remote_connection_version_flags
+  Referenced from: /System/Library/PrivateFrameworks/RemoteXPC.framework/Versions/A/RemoteXPC (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/RemoteServiceDiscovery.framework/Versions/A/RemoteServiceDiscovery
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101845.LsD4dx
+dyld: Symbol not found: _freadlink
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-101853.Gg6gX1
+dyld: Symbol not found: _freadlink
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

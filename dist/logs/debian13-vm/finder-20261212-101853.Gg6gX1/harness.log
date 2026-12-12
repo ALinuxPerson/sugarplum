@@ -1,0 +1,17 @@
+Finder status=134
+dyld: loaded: <C7A8DEED-0CBD-3916-8334-0589CF0116BC> /usr/lib/native/libavcodec.dylib
+dyld: loaded: <3DB07FB0-75E7-3698-96E0-5291622DAC5A> /usr/lib/native/libavutil.dylib
+dyld: loaded: <92976A9E-935F-3C35-8EC9-CAE203FE1D61> /usr/lib/native/libswscale.dylib
+dyld: loaded: <B6E9F5F0-5D0F-34A7-914D-976CD56E168C> /System/Library/PrivateFrameworks/SpotlightIndex.framework/Versions/A/SpotlightIndex
+dyld: loaded: <56C9BADF-F68B-370F-82CE-0F5CF8EECBA7> /System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/ImageKit.framework/Versions/A/ImageKit
+dyld: loaded: <26C29F40-551A-3D1D-957D-2A8E84AC277F> /System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzComposer.framework/Versions/A/QuartzComposer
+dyld: loaded: <6EE56774-4181-347A-9C6D-FB8A66680F26> /System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuartzFilters.framework/Versions/A/QuartzFilters
+dyld: Symbol not found: _freadlink
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit
+abort_with_payload: reason: Symbol not found: _freadlink
+  Referenced from: /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit; code: 4
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

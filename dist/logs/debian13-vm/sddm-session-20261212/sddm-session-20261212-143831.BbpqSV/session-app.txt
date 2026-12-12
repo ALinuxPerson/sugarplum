@@ -1,5 +1,0 @@
-session logs: /home/alp/aqua4darling-work/logs/session-20261212-143849.N7QaRW
-START calculator host_pid=86245
-STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
-READY calculator pid/wid=86 100 elapsed_us=4995127
-APP=calculator HOST_PID=86245 PID=86 WID=100 POS=171,157 ELAPSED_US=4995127

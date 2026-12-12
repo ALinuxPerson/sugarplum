@@ -1,0 +1,67 @@
+[New LWP 35514]
+[New LWP 35512]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007fc0d9f6c5ae in ?? () from target:/lib/x86_64-linux-gnu/libc.so.6
+=== Thread 1 (35447, 35447, 0) ===
+rip            0x7fc0d9f6c5ae      0x7fc0d9f6c5ae
+rsp            0x7fffffdff778      0x7fffffdff778
+rbp            0x7fffffdff8a0      0x7fffffdff8a0
+rax            0xfffffffffffffdfe  -514
+rdi            0x7fffffdff7e0      140737486256096
+rsi            0x8                 8
+rdx            0x0                 0
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x307
+rdi memory: ffffff7ffeffffffa8f7dfffff7f00003000000000000000
+frame 0 0x7fffffdff8a0 0x7fc0d94eb6ea
+frame 1 0x7fffffdff910 0x7fc0d922a8a9
+frame 2 0x7fffffdff920 0x7fc0d9227e92
+frame 3 0x7fffffdff950 0x7fc0d9228e8a
+frame 4 0x7fffffdff960 0x7fc0d93a5b52
+frame 5 0x7fffffdff9b0 0x1000022b7
+frame 6 0x7fffffdffec0 0x7fc0d92577c5
+frame 7 0x7fffffdffed8 0x1
+=== Thread 2 (35447, 35514, 0) ===
+rip            0x7fc0d94e69ff      0x7fc0d94e69ff
+rsp            0x7fc0d89c1ee8      0x7fc0d89c1ee8
+rbp            0x7fc0d89c1f10      0x7fc0d89c1f10
+rax            0xfffffffffffffdfe  -514
+rdi            0x7fc0d89c1ef8      140466244558584
+rsi            0x8                 8
+rdx            0x0                 0
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x1203
+rdi memory: 0000000000000000000000000000000000209cd8c07f0000
+frame 0 0x7fc0d89c1f10 0x7fc0d94eb6ea
+frame 1 0x7fc0d89c1f40 0x7fc0d93b0e3f
+frame 2 0x7fc0d89c1f70 0x0
+=== Thread 3 (35447, 35512, 0) ===
+rip            0x7fc0d94e69ff      0x7fc0d94e69ff
+rsp            0x7fc0d8bdfca8      0x7fc0d8bdfca8
+rbp            0x7fc0d8bdfcc0      0x7fc0d8bdfcc0
+rax            0xfffffffffffffffc  -4
+rdi            0x3                 3
+rsi            0x7fc0d8ad6020      140466245689376
+rdx            0x10                16
+r10            0xffffffffffffffff  -1
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0xd03
+frame 0 0x7fc0d8bdfcc0 0x7fc0d94da340
+frame 1 0x7fc0d8bdfd90 0x7fc0d94d5530
+frame 2 0x7fc0d8bdfe70 0x7fc0d94fd0c5
+frame 3 0x7fc0d8bdfe90 0x7fc0d94fd45b
+frame 4 0x7fc0d8be0580 0x7fc0d94eb6ea
+frame 5 0x7fc0d8be0630 0x7fc0d935e920
+frame 6 0x7fc0d8be8b80 0x7fc0d935e734
+frame 7 0x7fc0d8be8bf0 0x7fc0d93a15b2
+frame 8 0x7fc0d8be9120 0x7fc0d93a1379
+frame 9 0x7fc0d8be9a20 0x0
+[Inferior 1 (process 35447) detached]

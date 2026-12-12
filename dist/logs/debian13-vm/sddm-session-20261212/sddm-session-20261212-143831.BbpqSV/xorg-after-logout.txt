@@ -1,1 +1,0 @@
-:0 /run/sddm/xauth_RIaxet 2

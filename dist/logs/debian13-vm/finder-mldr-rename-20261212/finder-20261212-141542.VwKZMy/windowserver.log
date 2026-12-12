@@ -1,0 +1,108 @@
+2026-12-12T06:15:46.053395Z  INFO a4d_windowserver::ipc: listening on unix socket /home/alp/aqua4darling-work/logs/finder-20261212-141542.VwKZMy/ws.sock
+2026-12-12T06:15:46.054945Z  INFO a4d_windowserver: keyboard layout us
+2026-12-12T06:15:46.057654Z  INFO a4d_windowserver::drm: session seat=seat0
+2026-12-12T06:15:46.070756Z  WARN smithay::backend::drm::device::fd: Unable to become drm master, assuming unprivileged mode
+2026-12-12T06:15:46.070847Z  INFO smithay::backend::drm::device: DrmDevice initializing
+2026-12-12T06:15:46.150114Z  INFO smithay::backend::egl::display: Successfully selected EGL platform: PLATFORM_GBM_KHR
+2026-12-12T06:15:46.152737Z  INFO smithay::backend::egl::display: EGL Initialized
+2026-12-12T06:15:46.152771Z  INFO smithay::backend::egl::display: EGL Version: (1, 5)
+2026-12-12T06:15:46.152902Z  INFO smithay::backend::egl::display: Supported EGL display extensions: ["EGL_ANDROID_blob_cache", "EGL_ANDROID_native_fence_sync", "EGL_EXT_buffer_age", "EGL_EXT_config_select_group", "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers", "EGL_EXT_surface_compression", "EGL_KHR_cl_event2", "EGL_KHR_config_attribs", "EGL_KHR_context_flush_control", "EGL_KHR_create_context", "EGL_KHR_create_context_no_error", "EGL_KHR_fence_sync", "EGL_KHR_get_all_proc_addresses", "EGL_KHR_gl_colorspace", "EGL_KHR_gl_renderbuffer_image", "EGL_KHR_gl_texture_2D_image", "EGL_KHR_gl_texture_3D_image", "EGL_KHR_gl_texture_cubemap_image", "EGL_KHR_image", "EGL_KHR_image_base", "EGL_KHR_image_pixmap", "EGL_KHR_no_config_context", "EGL_KHR_reusable_sync", "EGL_KHR_surfaceless_context", "EGL_EXT_pixel_format_float", "EGL_KHR_wait_sync", "EGL_MESA_configless_context", "EGL_MESA_drm_image", "EGL_MESA_gl_interop", "EGL_MESA_image_dma_buf_export", "EGL_MESA_query_driver", "EGL_MESA_x11_native_visual_id", "EGL_WL_bind_wayland_display", ""]
+2026-12-12T06:15:46.158593Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}: smithay::backend::egl::context: EGL context created priority=None
+2026-12-12T06:15:46.162454Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}:renderer_gles2: smithay::backend::renderer::gles: Initializing OpenGL ES Renderer
+2026-12-12T06:15:46.162497Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}:renderer_gles2: smithay::backend::renderer::gles: GL Version: "OpenGL ES 3.0 Mesa 25.0.7-2+deb13u1"
+2026-12-12T06:15:46.162576Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}:renderer_gles2: smithay::backend::renderer::gles: GL Vendor: "Mesa"
+2026-12-12T06:15:46.162605Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}:renderer_gles2: smithay::backend::renderer::gles: GL Renderer: "virgl (Apple M3)"
+2026-12-12T06:15:46.162629Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=93836634599376}:renderer_gles2: smithay::backend::renderer::gles: Supported GL Extensions: ["GL_EXT_blend_minmax", "GL_EXT_multi_draw_arrays", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_dxt1", "GL_EXT_texture_compression_rgtc", "GL_EXT_texture_format_BGRA8888", "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_element_index_uint", "GL_OES_fbo_render_mipmap", "GL_OES_mapbuffer", "GL_OES_rgb8_rgba8", "GL_OES_standard_derivatives", "GL_OES_stencil8", "GL_OES_texture_3D", "GL_OES_texture_float", "GL_OES_texture_float_linear", "GL_OES_texture_half_float", "GL_OES_texture_half_float_linear", "GL_OES_texture_npot", "GL_OES_vertex_half_float", "GL_EXT_draw_instanced", "GL_EXT_texture_sRGB_decode", "GL_OES_EGL_image", "GL_OES_depth_texture", "GL_OES_packed_depth_stencil", "GL_EXT_texture_type_2_10_10_10_REV", "GL_OES_get_program_binary", "GL_APPLE_texture_max_level", "GL_EXT_discard_framebuffer", "GL_EXT_read_format_bgra", "GL_EXT_texture_storage", "GL_NV_pack_subimage", "GL_EXT_frag_depth", "GL_NV_fbo_color_attachments", "GL_OES_EGL_image_external", "GL_OES_EGL_sync", "GL_OES_vertex_array_object", "GL_ANGLE_pack_reverse_row_order", "GL_ANGLE_texture_compression_dxt3", "GL_ANGLE_texture_compression_dxt5", "GL_EXT_occlusion_query_boolean", "GL_EXT_texture_rg", "GL_EXT_unpack_subimage", "GL_NV_draw_buffers", "GL_NV_read_buffer", "GL_NV_read_depth", "GL_NV_read_depth_stencil", "GL_NV_read_stencil", "GL_APPLE_sync", "GL_EXT_draw_buffers", "GL_EXT_instanced_arrays", "GL_EXT_map_buffer_range", "GL_EXT_shadow_samplers", "GL_KHR_debug", "GL_KHR_texture_compression_astc_ldr", "GL_NV_pixel_buffer_object", "GL_OES_depth_texture_cube_map", "GL_OES_required_internalformat", "GL_OES_surfaceless_context", "GL_EXT_color_buffer_float", "GL_EXT_debug_label", "GL_EXT_separate_shader_objects", "GL_EXT_shader_integer_mix", "GL_EXT_base_instance", "GL_EXT_compressed_ETC1_RGB8_sub_texture", "GL_EXT_draw_buffers_indexed", "GL_EXT_draw_elements_base_vertex", "GL_EXT_polygon_offset_clamp", "GL_EXT_render_snorm", "GL_EXT_texture_border_clamp", "GL_KHR_context_flush_control", "GL_OES_draw_buffers_indexed", "GL_OES_draw_elements_base_vertex", "GL_OES_texture_border_clamp", "GL_OES_texture_stencil8", "GL_EXT_blend_func_extended", "GL_EXT_float_blend", "GL_EXT_texture_sRGB_R8", "GL_EXT_texture_sRGB_RG8", "GL_KHR_no_error", "GL_KHR_texture_compression_astc_sliced_3d", "GL_OES_EGL_image_external_essl3", "GL_EXT_conservative_depth", "GL_EXT_multisampled_render_to_texture", "GL_EXT_multisampled_render_to_texture2", "GL_EXT_texture_compression_s3tc_srgb", "GL_MESA_shader_integer_functions", "GL_EXT_clip_control", "GL_EXT_color_buffer_half_float", "GL_EXT_texture_compression_bptc", "GL_KHR_parallel_shader_compile", "GL_EXT_EGL_image_storage", "GL_EXT_texture_shadow_lod", "GL_MESA_framebuffer_flip_y", "GL_EXT_depth_clamp", "GL_MESA_sampler_objects", "GL_EXT_EGL_image_storage_compression", "GL_EXT_texture_storage_compression", "GL_MESA_bgra", ""]
+2026-12-12T06:15:46.201545Z  INFO a4d_windowserver::drm: renderer gles (GL vendor, version and renderer strings are logged by smithay)
+2026-12-12T06:15:46.202055Z  INFO a4d_windowserver::drm: drm backend device=/dev/dri/card0 connector=Virtual-1 mode=3420x2148@75 crtc=36 scale=2 offset=430,274
+2026-12-12T06:15:46.202703Z  INFO drm_atomic:create_surface{crtc=crtc::Handle(36) mode=Mode { name: "3420x2148", clock: 769770, size: (3420, 2148), hsync: (4275, 4377, 4617), vsync: (2158, 2168, 2223), hskew: 0, vscan: 0, vrefresh: 75, mode_type: ModeTypeFlags(PREFERRED | DRIVER) } connectors=[connector::Handle(37)]}:drm_atomic{crtc=crtc::Handle(36)}: smithay::backend::drm::surface::atomic: Initializing drm surface (crtc::Handle(36):plane::Handle(32)) with mode Mode { name: "3420x2148", clock: 769770, size: (3420, 2148), hsync: (4275, 4377, 4617), vsync: (2158, 2168, 2223), hskew: 0, vscan: 0, vrefresh: 75, mode_type: ModeTypeFlags(PREFERRED | DRIVER) } and connectors [connector::Handle(37)]
+2026-12-12T06:15:46.391988Z  INFO smithay::backend::libinput: Initializing a libinput backend
+2026-12-12T06:15:46.432833Z  INFO smithay::backend::drm::surface::atomic: Adding connector: Virtual
+2026-12-12T06:15:46.433009Z  INFO smithay::backend::drm::surface::atomic: Setting new mode: "3420x2148"
+2026-12-12T06:15:46.433191Z  WARN smithay::backend::drm::surface::atomic: Failed to destroy old mode property blob: No such file or directory (os error 2)
+2026-12-12T06:15:46.433634Z  INFO a4d_windowserver::drm: Smithay DRM compositor started (desktop=1280x800)
+2026-12-12T06:16:13.132255Z  INFO a4d_windowserver::ipc: client connected (total=1)
+2026-12-12T06:16:13.132925Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=80237 layout=us
+2026-12-12T06:16:13.171219Z  INFO a4d_windowserver::screenshot: screenshot saved path=/home/alp/aqua4darling-work/logs/finder-20261212-141542.VwKZMy/snap-79598-1.png size=1280x800 mode=desktop
+2026-12-12T06:16:13.184346Z  INFO a4d_windowserver::ipc: client disconnected (remaining=0)
+2026-12-12T06:18:00.172732Z  INFO smithay::backend::libinput: New device "event1"
+2026-12-12T06:18:00.173670Z  INFO a4d_windowserver::drm: input device added name="Power Button"
+2026-12-12T06:18:00.173776Z  INFO smithay::backend::libinput: New device "event3"
+2026-12-12T06:18:00.173795Z  INFO a4d_windowserver::drm: input device added name="QEMU QEMU USB Tablet"
+2026-12-12T06:18:00.173803Z  INFO smithay::backend::libinput: New device "event0"
+2026-12-12T06:18:00.173806Z  INFO a4d_windowserver::drm: input device added name="AT Translated Set 2 keyboard"
+2026-12-12T06:18:00.173811Z  INFO smithay::backend::libinput: New device "event2"
+2026-12-12T06:18:00.173814Z  INFO a4d_windowserver::drm: input device added name="ImExPS/2 Generic Explorer Mouse"
+2026-12-12T06:18:00.174124Z DEBUG a4d_windowserver::input: pointer at 1122,0
+2026-12-12T06:18:00.183274Z DEBUG a4d_windowserver::input: pointer at 1109,0
+2026-12-12T06:18:00.186975Z DEBUG a4d_windowserver::input: pointer at 1095,0
+2026-12-12T06:18:00.198911Z DEBUG a4d_windowserver::input: pointer at 1085,0
+2026-12-12T06:18:00.208138Z DEBUG a4d_windowserver::input: pointer at 1066,7
+2026-12-12T06:18:00.215937Z DEBUG a4d_windowserver::input: pointer at 1057,19
+2026-12-12T06:18:00.223956Z DEBUG a4d_windowserver::input: pointer at 1051,28
+2026-12-12T06:18:00.231906Z DEBUG a4d_windowserver::input: pointer at 1044,41
+2026-12-12T06:18:00.238856Z DEBUG a4d_windowserver::input: pointer at 1040,53
+2026-12-12T06:18:00.248095Z DEBUG a4d_windowserver::input: pointer at 1037,61
+2026-12-12T06:18:00.252030Z DEBUG a4d_windowserver::input: pointer at 1035,68
+2026-12-12T06:18:00.260035Z DEBUG a4d_windowserver::input: pointer at 1035,69
+2026-12-12T06:18:00.276087Z DEBUG a4d_windowserver::input: pointer at 1032,79
+2026-12-12T06:18:00.283930Z DEBUG a4d_windowserver::input: pointer at 1029,93
+2026-12-12T06:18:00.287971Z DEBUG a4d_windowserver::input: pointer at 1026,103
+2026-12-12T06:18:00.298934Z DEBUG a4d_windowserver::input: pointer at 1025,117
+2026-12-12T06:18:00.303987Z DEBUG a4d_windowserver::input: pointer at 1024,131
+2026-12-12T06:18:00.312050Z DEBUG a4d_windowserver::input: pointer at 1022,138
+2026-12-12T06:18:00.328048Z DEBUG a4d_windowserver::input: pointer at 1017,151
+2026-12-12T06:18:00.331874Z DEBUG a4d_windowserver::input: pointer at 1014,157
+2026-12-12T06:18:00.339780Z DEBUG a4d_windowserver::input: pointer at 1011,164
+2026-12-12T06:18:00.348413Z DEBUG a4d_windowserver::input: pointer at 1008,171
+2026-12-12T06:18:00.357303Z DEBUG a4d_windowserver::input: pointer at 1005,178
+2026-12-12T06:18:00.363988Z DEBUG a4d_windowserver::input: pointer at 1002,184
+2026-12-12T06:18:00.372212Z DEBUG a4d_windowserver::input: pointer at 1000,191
+2026-12-12T06:18:00.380161Z DEBUG a4d_windowserver::input: pointer at 999,194
+2026-12-12T06:18:00.387311Z DEBUG a4d_windowserver::input: pointer at 998,200
+2026-12-12T06:18:00.400250Z DEBUG a4d_windowserver::input: pointer at 997,204
+2026-12-12T06:18:00.403817Z DEBUG a4d_windowserver::input: pointer at 996,209
+2026-12-12T06:18:00.406809Z DEBUG a4d_windowserver::input: pointer at 996,212
+2026-12-12T06:18:00.414769Z DEBUG a4d_windowserver::input: pointer at 995,216
+2026-12-12T06:18:00.423971Z DEBUG a4d_windowserver::input: pointer at 994,219
+2026-12-12T06:18:00.444022Z DEBUG a4d_windowserver::input: pointer at 995,220
+2026-12-12T06:18:00.447800Z DEBUG a4d_windowserver::input: pointer at 995,221
+2026-12-12T06:18:00.450805Z DEBUG a4d_windowserver::input: pointer at 995,222
+2026-12-12T06:18:00.551412Z DEBUG a4d_windowserver::input: pointer at 994,223
+2026-12-12T06:18:00.558984Z DEBUG a4d_windowserver::input: pointer at 994,224
+2026-12-12T06:18:00.566923Z DEBUG a4d_windowserver::input: pointer at 993,224
+2026-12-12T06:18:00.576097Z DEBUG a4d_windowserver::input: pointer at 993,225
+2026-12-12T06:18:00.584055Z DEBUG a4d_windowserver::input: pointer at 992,226
+2026-12-12T06:18:00.587980Z DEBUG a4d_windowserver::input: pointer at 992,227
+2026-12-12T06:18:00.599073Z DEBUG a4d_windowserver::input: pointer at 991,228
+2026-12-12T06:18:00.603987Z DEBUG a4d_windowserver::input: pointer at 990,229
+2026-12-12T06:18:00.632259Z DEBUG a4d_windowserver::input: pointer at 990,230
+2026-12-12T06:18:00.659009Z DEBUG a4d_windowserver::input: pointer at 989,231
+2026-12-12T06:18:00.664055Z DEBUG a4d_windowserver::input: pointer at 989,232
+2026-12-12T06:18:00.671900Z DEBUG a4d_windowserver::input: pointer at 988,233
+2026-12-12T06:18:00.679957Z DEBUG a4d_windowserver::input: pointer at 987,234
+2026-12-12T06:18:00.763070Z DEBUG a4d_windowserver::input: pointer at 987,235
+2026-12-12T06:18:00.774978Z DEBUG a4d_windowserver::input: pointer at 986,236
+2026-12-12T06:18:00.783130Z DEBUG a4d_windowserver::input: pointer at 986,237
+2026-12-12T06:18:00.791908Z DEBUG a4d_windowserver::input: pointer at 985,237
+2026-12-12T06:18:00.820000Z DEBUG a4d_windowserver::input: pointer at 985,238
+2026-12-12T06:18:01.128030Z DEBUG a4d_windowserver::input: pointer at 986,238
+2026-12-12T06:18:01.144320Z DEBUG a4d_windowserver::input: pointer at 987,238
+2026-12-12T06:18:01.152020Z DEBUG a4d_windowserver::input: pointer at 988,238
+2026-12-12T06:18:01.160089Z DEBUG a4d_windowserver::input: pointer at 995,238
+2026-12-12T06:18:01.171897Z DEBUG a4d_windowserver::input: pointer at 1012,238
+2026-12-12T06:18:01.187928Z DEBUG a4d_windowserver::input: pointer at 1033,237
+2026-12-12T06:18:01.205024Z DEBUG a4d_windowserver::input: pointer at 1053,239
+2026-12-12T06:18:01.229076Z DEBUG a4d_windowserver::input: pointer at 1065,243
+2026-12-12T06:18:01.235794Z DEBUG a4d_windowserver::input: pointer at 1068,244
+2026-12-12T06:18:01.245086Z DEBUG a4d_windowserver::input: pointer at 1071,245
+2026-12-12T06:18:01.248907Z DEBUG a4d_windowserver::input: pointer at 1079,249
+2026-12-12T06:18:01.256877Z DEBUG a4d_windowserver::input: pointer at 1086,252
+2026-12-12T06:18:01.267957Z DEBUG a4d_windowserver::input: pointer at 1092,254
+2026-12-12T06:18:01.272890Z DEBUG a4d_windowserver::input: pointer at 1096,255
+2026-12-12T06:18:01.283897Z DEBUG a4d_windowserver::input: pointer at 1101,257
+2026-12-12T06:18:01.292298Z DEBUG a4d_windowserver::input: pointer at 1102,258
+2026-12-12T06:18:01.300927Z DEBUG a4d_windowserver::input: pointer at 1103,258
+2026-12-12T06:18:02.044439Z  INFO a4d_windowserver::drm: exiting reason=SIGTERM
+2026-12-12T06:18:02.186499Z ERROR drm_atomic: smithay::backend::drm::device::atomic: Failed to restore previous state. Error: Permission denied (os error 13)
+2026-12-12T06:18:02.186988Z  INFO smithay::backend::drm::device::fd: Dropping device: Some("/dev/dri/card0")

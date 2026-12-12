@@ -74,6 +74,8 @@ harness/vm-scp.sh dist/experiments/big-sur-cache/overlays/finder/libsystem_eligi
 harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt dist/experiments/big-sur-cache/overlays/finder/freadlink-probe vm:aqua4darling-work/stage/
 ```
 
+The diagnostic prefix does not follow later changes to the Calculator prefix. When you restage SkyLight, launchservicesd or another overlay in `prefix-calculator-vm`, copy it into `prefix-finder-diag` too. Checkpoint 66 found Finder running a stale SkyLight that never reached the compositor.
+
 Run `just vm-test finder` from the Mac for a bounded launch with host thermal samples. After boot the runner copies the same staged [SystemVersion.plist](../dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) as the native controls. It checks `sw_vers` for 11.7.11 and 20G1443 before launching Finder. The diagnostic exits with Finder’s status, including 124 at the timeout.
 
 Before boot the runner prepares a real `System/Volumes/Data` directory in the Finder prefix. Its relative links forward standard top-level paths to the merged Darling root. The runner reuses matching links and stops on a conflicting entry. The guest verifies that `Alpha.txt`, `Bravo.txt` and `Subfolder` resolve to the same entries through both paths and records the check in `setup.log`. Set `A4D_HARNESS_FINDER_DATA_MAPPING=0` when invoking the VM script directly to skip preparation and verification. Existing mappings stay in place.

@@ -1,0 +1,100 @@
+bd5388516f1c0e3d55de00db086a784442bbfb102da9cd96fc8c4dd335662419  stage/native-events/a4d-windowserver
+ae0186a7ea1754288a361a830f3c564a7b0fdb4613ac1ea9668c722fd0707fe0  stage/native-events/SkyLight
+30d083c1384e44b4f220fc6a1839eb7112d2e76449ae3c6364e061021fc2fa90  stage/native-events/launchservicesd
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-080904.pNq5u3/calculator-result.png
+2026-12-12T00:09:10.942086Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:09:11.745143Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-080920.epI3iw/calculator-result.png
+2026-12-12T00:09:27.456632Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:09:28.170102Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-080936.tbEftE/calculator-result.png
+2026-12-12T00:09:45.226945Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:09:46.086638Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-080955.y69Z2E/calculator-result.png
+2026-12-12T00:10:02.895379Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:10:03.815972Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081013.tL0T1o/calculator-result.png
+2026-12-12T00:10:23.666184Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:10:24.567003Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081036.4OtQCo/calculator-result.png
+2026-12-12T00:10:51.642157Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:10:53.929149Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081106.WD9CD8/calculator-result.png
+2026-12-12T00:11:21.489383Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:11:23.043463Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081133.1eA1eC/calculator-result.png
+2026-12-12T00:11:40.213210Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:11:41.328886Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081153.Wq8Vbw/calculator-result.png
+2026-12-12T00:12:04.345007Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:12:05.914890Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081217.UzVRm4/calculator-result.png
+2026-12-12T00:12:28.899142Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:12:30.360021Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081241.o3KJhb/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081241.o3KJhb/closed.png
+0a4302683709a35a5d0a4df5684fdc6fa21cc55818e46ccbe5d50ce57ae6701b  /home/alp/aqua4darling-work/logs/native-events-20261212-081241.o3KJhb/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081241.o3KJhb/typed.png
+2026-12-12T00:13:11.612897Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=111 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:13:15.127795Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=111 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081355.5jxCx1/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081355.5jxCx1/closed.png
+0a4302683709a35a5d0a4df5684fdc6fa21cc55818e46ccbe5d50ce57ae6701b  /home/alp/aqua4darling-work/logs/native-events-20261212-081355.5jxCx1/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081355.5jxCx1/typed.png
+2026-12-12T00:14:24.759496Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:14:28.273244Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081510.NzK80c/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081510.NzK80c/closed.png
+70df011214bf62b7dabbe84cd461b56c833a0a71223a573cc9cc98145b5c52b6  /home/alp/aqua4darling-work/logs/native-events-20261212-081510.NzK80c/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081510.NzK80c/typed.png
+2026-12-12T00:15:42.024654Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:15:47.049953Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081629.zxU6pF/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081629.zxU6pF/closed.png
+70df011214bf62b7dabbe84cd461b56c833a0a71223a573cc9cc98145b5c52b6  /home/alp/aqua4darling-work/logs/native-events-20261212-081629.zxU6pF/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081629.zxU6pF/typed.png
+2026-12-12T00:17:00.115380Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=107 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:17:03.559378Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=107 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081744.Ko2SUn/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081744.Ko2SUn/closed.png
+0a4302683709a35a5d0a4df5684fdc6fa21cc55818e46ccbe5d50ce57ae6701b  /home/alp/aqua4darling-work/logs/native-events-20261212-081744.Ko2SUn/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081744.Ko2SUn/typed.png
+2026-12-12T00:18:22.979730Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:18:27.458983Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-081910.bscEtk/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-081910.bscEtk/closed.png
+92f7d2fee640c5c7f0dcb6eb56a72724306af1e22785c52aa484406767292f1a  /home/alp/aqua4darling-work/logs/native-events-20261212-081910.bscEtk/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-081910.bscEtk/typed.png
+2026-12-12T00:19:43.277411Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:19:48.115169Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-082031.bo8XBm/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-082031.bo8XBm/closed.png
+70df011214bf62b7dabbe84cd461b56c833a0a71223a573cc9cc98145b5c52b6  /home/alp/aqua4darling-work/logs/native-events-20261212-082031.bo8XBm/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-082031.bo8XBm/typed.png
+2026-12-12T00:20:53.028723Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=111 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:20:54.818965Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=111 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-082131.ZZxfuO/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-082131.ZZxfuO/closed.png
+70df011214bf62b7dabbe84cd461b56c833a0a71223a573cc9cc98145b5c52b6  /home/alp/aqua4darling-work/logs/native-events-20261212-082131.ZZxfuO/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-082131.ZZxfuO/typed.png
+2026-12-12T00:21:59.979217Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:22:04.771575Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-082249.vd6ZNj/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-082249.vd6ZNj/closed.png
+92f7d2fee640c5c7f0dcb6eb56a72724306af1e22785c52aa484406767292f1a  /home/alp/aqua4darling-work/logs/native-events-20261212-082249.vd6ZNj/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-082249.vd6ZNj/typed.png
+2026-12-12T00:23:23.970856Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:23:27.876823Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-082409.A20ZYK/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-082409.A20ZYK/closed.png
+92f7d2fee640c5c7f0dcb6eb56a72724306af1e22785c52aa484406767292f1a  /home/alp/aqua4darling-work/logs/native-events-20261212-082409.A20ZYK/resized.png
+9fd10823f8f81db30ca443fcc142318678cf099e65665aaac7e39b6f41a62cab  /home/alp/aqua4darling-work/logs/native-events-20261212-082409.A20ZYK/typed.png
+2026-12-12T00:24:40.397849Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:24:44.529796Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+bc2da7653b2a471e817c243be5ca691d77969b42db0a72e0d919cfdac45c7d29  /home/alp/aqua4darling-work/logs/native-events-20261212-082527.glotNi/layout-de-typed.png
+ef313326b7b94c02a64f1551b15b7a258cbb27ca145d7442123b391622d3d748  /home/alp/aqua4darling-work/logs/native-events-20261212-082601.UJpz92/calculator-return.png
+3a7862c236dde7bbca9504a853120137ec13f568b535921ce91c10331e26a697  /home/alp/aqua4darling-work/logs/native-events-20261212-082601.UJpz92/closed.png
+2f2962ab070d2ea3dd6c3b9adb2f2c13008dd4494d42869e961fbb0b558dafbc  /home/alp/aqua4darling-work/logs/native-events-20261212-082601.UJpz92/resized.png
+c5e88c3547bd6aac1973e830e5021bdc9ea66e552c2e8234b388b00ceee90402  /home/alp/aqua4darling-work/logs/native-events-20261212-082601.UJpz92/typed.png
+2026-12-12T00:26:36.530490Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=107 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T00:26:41.165740Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=107 wid=100 pos=(171,157) size=232x321 stride=928 seq=2

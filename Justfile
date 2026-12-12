@@ -25,5 +25,5 @@ vm-stage:
     harness/vm-stage.sh
 
 # Run the paired TextEdit and Calculator native Wayland test on the configured VM
-vm-test:
-    harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'
+vm-test mode="paired":
+    harness/vm-test.sh "$1"

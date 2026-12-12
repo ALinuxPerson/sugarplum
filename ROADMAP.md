@@ -2,7 +2,7 @@
 
 **Goal** — Run unmodified Intel Big Sur 11.7.11 (`20G1443`) apps and desktop shell on Debian 13 x86_64 through Darling and Apple's frameworks. A user should be able to browse a folder in Finder, launch Calculator from the Dock, switch to TextEdit and back, and use the focused app's menus in one native Wayland session.
 
-**Next action** — Capture a failed Calculator launch before the harness retries. Compare it with a successful launch of the same build. **Next new app** — Finder, opening one local folder.
+**Startup status** — [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) passed all 22 controls without retries. **Next new app** — Finder, opening one local folder.
 
 This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns the VM setup, commands and dated evidence. The [feasibility analysis](docs/analysis/ANALYSIS.md) explains the original design choices. Update the status here when a checkpoint demonstrates the corresponding result.
 
@@ -11,7 +11,7 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | Order | Status | What counts as done |
 | --- | --- | --- |
 | 1. Apple apps on Wayland | Verified on the configured VM | [Calculator](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) displays `5` after `2 + 3 =`. [TextEdit and Calculator](HANDOFF.md#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) share a compositor, accept input and switch menu bars with focus. |
-| 2. Reliable startup | Current | Both controls pass repeatedly on the first launch. Every failed attempt leaves enough evidence to classify it. See the [acceptance test](#reliable-startup). |
+| 2. Reliable startup | Verified on the configured VM | Both controls pass repeatedly on the first launch. Every failed attempt leaves enough evidence to classify it. See the [acceptance test](#reliable-startup). |
 | 3. Finder | Next | Open a local folder, show its actual contents, select with the pointer, navigate with the keyboard, quit and repeat after relaunch. |
 | 4. Menus across apps | Planned | Switch among Finder, TextEdit and Calculator. Open a menu and invoke an observable action in each. Closing the focused window restores the correct owner and input target. |
 | 5. Dock | Planned | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
@@ -21,15 +21,13 @@ The current server is [Smithay running nested on KDE Wayland](crates/windowserve
 
 ## Reliable startup
 
-[Checkpoint 47](HANDOFF.md#private-shared-cache-reservation-on-the-debian-13-vm) separates two failures. The patched loader had [zero reservation failures in 500 starts](dist/logs/debian13-vm/cache-reserve-patched-mldr-20261211.log). The [direct input run](dist/logs/debian13-vm/mldr-region-direct-harness-20261211.log) still timed out twice waiting for a `232×321` Calculator frame. The first two launches showed only the `326×215` display. The cause remains unknown.
+[Checkpoint 47](HANDOFF.md#private-shared-cache-reservation-on-the-debian-13-vm) verified the loader patch with 500 cache starts. [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) showed that the `326×215` frame precedes the full keypad during normal startup. Keep the `232×321` frame and arithmetic checks.
 
-1. **Capture each attempt.** The [runner](harness/aqua-vm-native-events.sh) allows five starts and searches a cumulative compositor log. Match new frames to the current attempt and window. Before terminating a timed-out process, save its screenshot, app and compositor logs, window sizes and a bounded thread sample if still alive.
-2. **Compare the first divergence.** Check for a loader error, then compare window creation, resize, layer readback and flush order. Determine whether AppKit built the keypad and whether the compositor received it. Preserve the full-frame check and arithmetic test.
-3. **Verify the fix.** Proposed acceptance is ten consecutive standalone and ten consecutive paired native runs with no retries, followed by one German layout and one direct run on the same build, also without retries. Record first-attempt counts separately from eventual passes. This is a regression threshold, not a guarantee.
+Run `just vm-test suite` after staging. Require ten consecutive standalone and ten paired native passes, then one German layout and one direct pass on the same build, all without retries. Inspect the screenshots and stock dyld mtimes. The [runner](harness/aqua-vm-native-events.sh) captures slow launches at 12 seconds and uses [host thermal readings](harness/README.md) to extend the startup deadline. For failures compare the attempt’s app, SkyLight and compositor logs, screenshot and any live thread sample before changing the runtime.
 
 ### Regression checks
 
-On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binaries and [required helpers](harness/README.md) before running `just vm-stage`. That recipe copies harness files only. Run `just vm-test` for the native pair. For other rows use the indicated setting in the VM command, for example `harness/vm-ssh.sh 'MODE=calculator bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
+On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binaries and [required helpers](harness/README.md) before running `just vm-stage`. That recipe copies harness files only. Run `just vm-test` for the native pair. Use `just vm-test calculator`, `just vm-test layout-de` or `just vm-test direct` for individual controls with host telemetry.
 
 | Runner setting | Inspect the result |
 | --- | --- |

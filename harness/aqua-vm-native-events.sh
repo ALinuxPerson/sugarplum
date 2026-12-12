@@ -15,16 +15,17 @@ media=$stage/media/20G1443
 export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
 artifacts=${AQUA_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
 windowserver=${AQUA_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
-export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
+XDG_RUNTIME_DIR=/run/user/$(id -u)
+export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
 logs=$(mktemp -d "$work/logs/native-events-$(date +%Y%m%d-%H%M%S).XXXXXX")
+mode=${MODE:-paired}
 run=$(mktemp -d /tmp/aqua-paired-vm.XXXXXX)
 sock=$run/windowserver.sock
 echo "LOGS=$logs"
 ws_pid=
 app_pids=()
-mode=${MODE:-paired}
 event_path=${AQUA_EVENT_PATH:-native}
 keyboard_layout=${AQUA_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
@@ -57,12 +58,20 @@ cleanup() {
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
         done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi
-    {
-        after=$(stat -c '%y' "$stock")
-        printf 'Stock dyld mtime before=%s after=%s\n' "$prior" "$after"
-    } | tee -a "$logs/setup.log"
+    after=$(stat -c '%y' "$stock")
+    printf 'Stock dyld mtime before=%s after=%s\n' "$prior" "$after" | tee -a "$logs/setup.log"
+    [[ $prior == "$after" ]] || rc=1
+    for name in calculator textedit; do
+        for dir in "$logs/$name"-*/; do
+            [[ -d $dir ]] || continue
+            attempt_path=${dir%/}
+            echo "ATTEMPT=${attempt_path##*-}" >> "$logs/$name.log"
+            cat "$dir/app.log" >> "$logs/$name.log"
+            if [[ -f $dir/skylight.log ]]; then cat "$dir/skylight.log" >> "$logs/$name-skylight.log"; fi
+        done
+    done
     if ((rc)); then
-        tail -n 6 "$logs/textedit.log" "$logs/calculator.log" "$logs/setup.log" || true
+        tail -n 6 "$logs/setup.log" || true
     fi
     exit "$rc"
 }
@@ -110,30 +119,81 @@ calc=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:
 launch() {
     local name=$1 executable=$2 images=$3
     echo "START $name"
-    timeout -k 3 150 darling shell /usr/bin/env \
+    timeout -k 3 300 darling shell /usr/bin/env \
         STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "AQUA_EVENT_PATH=$event_path" \
         "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-        "AQUA_LOG_FILE=/Volumes/SystemRoot$logs/$name-skylight.log" \
+        "AQUA_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
         DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
-        "/Volumes/SystemRoot$executable" -NSWindowHostsLayersInWindowServer NO </dev/null >> "$logs/$name.log" 2>&1 &
+        "/Volumes/SystemRoot$executable" -NSWindowHostsLayersInWindowServer NO </dev/null > "$attempt_dir/app.log" 2>&1 &
     app_pids+=("$!")
 }
+# shellcheck source=harness/aqua-vm-readiness.sh
+source "$stage/aqua-vm-readiness.sh"
+capture_startup() {
+    local label=$1 host_pid
+    tail -n "+$first_line" "$ws" > "$attempt_dir/$label-wayland.log"
+    grep -E 'OP_(CREATE|SHAPE|FLUSH|MOVE|ORDER|RELEASE) ' "$attempt_dir/$label-wayland.log" > "$attempt_dir/$label-windows.log" || true
+    [[ $label != ready ]] || return 0
+    snap "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
+    [[ $label == failed ]] || return 0
+    host_pid=$(ps -eo pid=,comm=,args= | awk -v exe="/Volumes/SystemRoot$executable" '$2=="mldr" && $3==exe {pid=$1} END {print pid}')
+    if [[ -n $host_pid ]]; then
+        ps -L -p "$host_pid" -o pid,tid,stat,wchan:32 > "$attempt_dir/threads.log" || true
+        timeout -k 2 16 sudo -A gdb -q -nx -batch -x "$stage/aqua-vm-lock-sample.gdb" -p "$host_pid" > "$attempt_dir/stack.log" 2>&1 || true
+    fi
+}
 start_ready() {
-    local name=$1 executable=$2 images=$3 frame=$4 pid
-    for ((attempt=1; attempt<=5; attempt++)); do
-        printf 'ATTEMPT=%s\n' "$attempt" >> "$logs/$name.log"
+    local name=$1 executable=$2 images=$3 frame=$4 pid attempt first_line attempt_dir app_name owner started elapsed slow deadline next_sample
+    app_name=${executable##*/}
+    for ((attempt=1; attempt<=${AQUA_ATTEMPTS:-5}; attempt++)); do
+        attempt_dir=$logs/$name-$attempt
+        mkdir "$attempt_dir"
+        first_line=$(( $(wc -l < "$ws") + 1 ))
+        deadline=0
+        startup_budget "$name" "$attempt"
+        next_sample=1000000
+        started=$EPOCHREALTIME
         launch "$name" "$executable" "$images"
-        if wait_pattern "$frame" 48; then
-            return 0
-        fi
         pid=${app_pids[-1]}
+        slow=0
+        while :; do
+            elapsed=$(( ${EPOCHREALTIME/./} - ${started/./} ))
+            if owner=$(ready_window "$app_name" "$attempt_dir" "$ws" "$first_line" "$frame"); then
+                echo "READY $name attempt=$attempt pid/wid=$owner start=$started end=$EPOCHREALTIME elapsed_us=$elapsed"
+                capture_startup ready
+                if [[ $name == calculator ]]; then
+                    read -r calc_pid calc_wid <<< "$owner"
+                else
+                    read -r text_pid text_wid <<< "$owner"
+                fi
+                return 0
+            fi
+            kill -0 "$pid" 2>/dev/null || break
+            kill -0 "$ws_pid" 2>/dev/null || break
+            if ((elapsed >= next_sample)); then
+                startup_budget "$name" "$attempt"
+                next_sample=$((elapsed + 1000000))
+            fi
+            ((elapsed < deadline * 1000000)) || break
+            if ((elapsed >= 12000000 && !slow)); then
+                slow=1
+                echo "SLOW $name attempt=$attempt at=$EPOCHREALTIME"
+                capture_startup slow
+            fi
+            sleep .25
+        done
+        echo "FAILED $name attempt=$attempt start=$started end=$EPOCHREALTIME"
+        capture_startup failed
         kill -TERM "$pid" 2>/dev/null || true
         wait "$pid" 2>/dev/null || true
         unset 'app_pids[-1]'
     done
     return 1
+}
+calculator_position() {
+    sed -nE "s/.*OP_FLUSH pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$ws" | tail -1
 }
 wait_pattern() {
     local regexp=$1 count=$2
@@ -162,7 +222,7 @@ if [[ $mode == calculator ]]; then
     start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
     gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
     sleep 1
-    calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+    calc_pos=$(calculator_position)
     read -r calc_x calc_y <<< "$calc_pos"
     mouse "$((calc_x+179)),$((calc_y+45))"
     keys 3 -3 42 13 -13 -42 4 -4 13 -13
@@ -188,10 +248,8 @@ start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$se
 start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
 gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
 sleep 1
-text_owner=$(sed -nE 's/.*OP_FLUSH pid=([0-9]+) wid=([0-9]+) pos=\(118,54\) size=586x476.*/\1 \2/p' "$ws" | head -1)
-read -r text_pid text_wid <<< "$text_owner"
 echo "Both windows ready, TextEdit pid=$text_pid wid=$text_wid"
-calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 2 -2 42 13 -13 -42 2 -2 13 -13
@@ -207,7 +265,7 @@ keys 125 44 -44 -125
 mouse 132,68
 wait_pattern "OP_RELEASE pid=$text_pid wid=$text_wid" 36
 snap closed
-calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 3 -3 42 13 -13 -42 4 -4 13 -13

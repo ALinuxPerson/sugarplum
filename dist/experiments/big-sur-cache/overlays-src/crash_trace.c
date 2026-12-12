@@ -82,6 +82,45 @@ static void dump_backtrace_from_rbp(uint64_t rbp, int max_frames) {
     }
 }
 
+#ifdef AQUA_FINDER_PAGE_CHECK
+#include <fcntl.h>
+#include <mach-o/dyld.h>
+
+// The Finder runner checks the 20G1443 fat file SHA-256 before launch.
+// Its x86_64 slice starts at 0x4000 and __TEXT has fileoff zero.
+static unsigned char finder_disk_page[4096];
+static uintptr_t finder_live_page;
+
+static void prepare_finder_page(void) {
+    const char *path = "/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder";
+    const char *image = _dyld_get_image_name(0);
+    if (!image || strcmp(image, path) != 0) return;
+    int fd = open(path, O_RDONLY);
+    if (fd < 0) return;
+    ssize_t n = pread(fd, finder_disk_page, sizeof(finder_disk_page), 0x4000 + 0x16e000);
+    close(fd);
+    if (n == sizeof(finder_disk_page))
+        finder_live_page = (uintptr_t)_dyld_get_image_header(0) + 0x16e000;
+}
+
+static void check_finder_page(uintptr_t pc) {
+    if (!finder_live_page || pc - finder_live_page >= sizeof(finder_disk_page)) {
+        emit("[finder_page] fault page unavailable or outside first initializer page\n");
+        return;
+    }
+    const volatile unsigned char *live = (const volatile unsigned char *)finder_live_page;
+    unsigned differences = 0;
+    for (size_t i = 0; i < sizeof(finder_disk_page); ++i)
+        differences += live[i] != finder_disk_page[i];
+    char report[160];
+    snprintf(report, sizeof(report),
+             "[finder_page] page=%p size=4096 differences=%u live=%02x%02x disk=%02x%02x\n",
+             (void *)finder_live_page, differences, live[0x138], live[0x139],
+             finder_disk_page[0x138], finder_disk_page[0x139]);
+    emit(report);
+}
+#endif
+
 static void crash_handler(int sig, siginfo_t *si, void *uctx) {
     char buf[512];
     ucontext_t *uc = (ucontext_t *)uctx;
@@ -111,6 +150,9 @@ static void crash_handler(int sig, siginfo_t *si, void *uctx) {
              (unsigned long long)rdx, (unsigned long long)rdi, (unsigned long long)rsi);
     emit(buf);
 
+#ifdef AQUA_FINDER_PAGE_CHECK
+    if (sig == SIGILL) check_finder_page(rip);
+#endif
     print_sym("[crash_trace] pc : ", (uintptr_t)rip);
     dump_backtrace_from_rbp(rbp, 32);
 
@@ -180,5 +222,8 @@ static void install_crash_trace(void) {
     for (size_t i = 0; i < sizeof(sigs) / sizeof(sigs[0]); ++i) {
         sigaction(sigs[i], &sa, NULL);
     }
+#ifdef AQUA_FINDER_PAGE_CHECK
+    prepare_finder_page();
+#endif
     emit("[crash_trace] installed\n");
 }

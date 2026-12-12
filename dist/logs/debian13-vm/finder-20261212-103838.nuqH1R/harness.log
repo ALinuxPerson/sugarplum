@@ -1,0 +1,18 @@
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=132
+[crash_trace]   raw[3]=0x00007f3bf319fdb4
+[crash_trace]   raw[4]=0x00007f3bf318acc4
+[crash_trace]   raw[5]=0x00007f3bf3192601
+[crash_trace]   raw[6]=0x00007f3bf319d7a3
+[crash_trace]   raw[7]=0x00007f3bf3189025
+[crash_trace]   raw[8]=0x0000000000000004
+[crash_trace] #00: 0x00007f3bf31b125d (<unmapped/unknown>)
+[crash_trace] #01: 0x00007f3bf31a1c61 (<unmapped/unknown>)
+[crash_trace] #02: 0x00007f3bf319fd0e (<unmapped/unknown>)
+[crash_trace] #03: 0x00007f3bf319fdb4 (<unmapped/unknown>)
+[crash_trace] #04: 0x00007f3bf318acc4 (<unmapped/unknown>)
+[crash_trace] #05: 0x00007f3bf3192601 (<unmapped/unknown>)
+[crash_trace] #06: 0x00007f3bf319d7a3 (<unmapped/unknown>)
+[crash_trace] #07: 0x00007f3bf3189025 (<unmapped/unknown>)
+[crash_trace] #08: 0x0000000000000004 (<unmapped/unknown>)
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

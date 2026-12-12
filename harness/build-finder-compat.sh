@@ -15,3 +15,9 @@ nm -gU "$out" | grep ' T _xpc_array_create_empty$'
 nm -gU "$out" | grep ' T _freadlink$'
 clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains \
     overlays-src/finder_freadlink_probe.c -o overlays/finder/freadlink-probe
+trace=overlays/finder/libfinder-page-trace.dylib
+clang -arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -DAQUA_FINDER_PAGE_CHECK \
+    -Wl,-no_fixup_chains,-not_for_dyld_shared_cache -install_name @rpath/libfinder-page-trace.dylib \
+    overlays-src/crash_trace.c -o "$trace"
+load_commands=$(otool -l "$trace")
+[[ $load_commands == *LC_DYLD_INFO_ONLY* && $load_commands != *LC_DYLD_CHAINED_FIXUPS* ]]

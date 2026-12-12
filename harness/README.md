@@ -8,7 +8,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 | Script | Purpose |
 | --- | --- |
-| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test. Deploy only to the Darling Finder prefix. |
+| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
@@ -73,3 +73,14 @@ With `FINDER_BINDINGS=1`, the same 16-launch limit covers missing libraries and 
 ```sh
 harness/vm-ssh.sh 'FINDER_BINDINGS=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder-images.sh'
 ```
+
+### Finder initializer page check
+
+After building the Finder overlays and staging the runner, use the separate crash tracer for a read-only comparison on SIGILL. The command below keeps the usual crash tracer installed in the prefix.
+
+```sh
+harness/vm-scp.sh dist/experiments/big-sur-cache/overlays/finder/libfinder-page-trace.dylib vm:aqua4darling-work/stage/
+harness/vm-ssh.sh 'CHECK_FINDER_PAGE=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh'
+```
+
+Find `[finder_page]` in the run’s `app.log`. The offsets apply only to the SHA-256-checked 20G1443 universal Finder. The tracer reads the disk page at Intel slice offset `0x4000` plus `0x16e000` during initialization. On SIGILL within that page it counts differing bytes and prints the two bytes at page offset `0x138`. A zero count means the entire mapped page matches the file. A missing report is inconclusive.

@@ -63,12 +63,17 @@ if [[ -s $stage/finder-images.txt ]]; then
     cp "$stage/finder-images.txt" "$logs/"
     images+=:$(paste -sd: "$logs/finder-images.txt")
 fi
+tracer=/usr/lib/libdarling_crash_trace.dylib
+if [[ ${CHECK_FINDER_PAGE:-0} == 1 ]]; then
+    test -f "$stage/libfinder-page-trace.dylib"
+    tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
+fi
 timeout -k 3 45 darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 \
     DYLD_PRINT_LIBRARIES=1 AQUA_EVENT_PATH=native "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "AQUA_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
+    DYLD_INSERT_LIBRARIES="$tracer":/usr/lib/libaqua-app-metadata-test.dylib \
     "$exe" -NSWindowHostsLayersInWindowServer NO "$folder" </dev/null > "$logs/app.log" 2>&1 &
 app=$!
 for ((i=0; i<80; i++)); do

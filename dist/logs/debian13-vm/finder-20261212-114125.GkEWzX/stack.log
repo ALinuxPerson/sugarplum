@@ -1,0 +1,96 @@
+[New LWP 39646]
+[New LWP 39634]
+[New LWP 39625]
+[New LWP 39595]
+[New LWP 39594]
+[New LWP 39590]
+[New LWP 39588]
+[New LWP 39587]
+[New LWP 39585]
+[New LWP 39583]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007f19078719ff in ?? ()
+
+Thread 11 (Thread 0x7f1902fff6c0 (LWP 39583) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f190786e193 in ?? ()
+#2  0x00000000000000e8 in ?? ()
+#3  0x0000000000000000 in ?? ()
+
+Thread 10 (Thread 0x7f1902c7c6c0 (LWP 39585) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f1907886413 in ?? ()
+#2  0x00000000000000ca in ?? ()
+#3  0x00000000000008ff in ?? ()
+#4  0x000000000000000f in ?? ()
+#5  0x0000000000000000 in ?? ()
+
+Thread 9 (Thread 0x7f19029ff6c0 (LWP 39587) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f19078b091a in ?? ()
+#2  0x000000000000002f in ?? ()
+#3  0x0000000000000000 in ?? ()
+
+Thread 8 (Thread 0x7f19028fb6c0 (LWP 39588) "mldr"):
+#0  0x00007f1907885913 in ?? ()
+#1  0x00007f1907885ae2 in ?? ()
+#2  0x00000000000000ca in ?? ()
+#3  0x00007f190297d738 in ?? ()
+#4  0x00007f190297b520 in ?? ()
+#5  0x00000000ffffffff in ?? ()
+#6  0x0000000000000000 in ?? ()
+
+Thread 7 (Thread 0x7f1900b7c6c0 (LWP 39590) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f1907886413 in ?? ()
+#2  0x00000000000000ca in ?? ()
+#3  0x00000000000008ff in ?? ()
+#4  0x000000000000000f in ?? ()
+#5  0x0000000000000000 in ?? ()
+
+Thread 6 (Thread 0x7f1900afb6c0 (LWP 39594) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f1907886413 in ?? ()
+#2  0x00000000000000ca in ?? ()
+#3  0x00000000000008ff in ?? ()
+#4  0x000000000000000f in ?? ()
+#5  0x0000000000000000 in ?? ()
+
+Thread 5 (Thread 0x7f19009d96c0 (LWP 39595) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f1907886413 in ?? ()
+#2  0x01000000000000ca in ?? ()
+#3  0x00000000800010ff in ?? ()
+#4  0x000000000000000f in ?? ()
+#5  0x0000000000000000 in ?? ()
+
+Thread 4 (Thread 0x7f19000b26c0 (LWP 39625) "a4d-sky-ipc"):
+#0  0x00007f1907885913 in ?? ()
+#1  0x00007f1907885ae2 in ?? ()
+#2  0x000000000000002d in ?? ()
+#3  0x00007f18ebefe738 in ?? ()
+#4  0x0000000000000000 in ?? ()
+
+Thread 3 (Thread 0x7f18eb2bf6c0 (LWP 39634) "com.apple.NSEve"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f19078b091a in ?? ()
+#2  0x00007f190000002f in ?? ()
+#3  0x0000000000000000 in ?? ()
+
+Thread 2 (Thread 0x7f18e9fff6c0 (LWP 39646) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f1907886413 in ?? ()
+#2  0x01000000000000ca in ?? ()
+#3  0x00000000800010ff in ?? ()
+#4  0x000000000000000f in ?? ()
+#5  0x0000000000000000 in ?? ()
+
+Thread 1 (Thread 0x7f19083abcc0 (LWP 39574) "mldr"):
+#0  0x00007f19078719ff in ?? ()
+#1  0x00007f19078b091a in ?? ()
+#2  0x000000000000002f in ?? ()
+#3  0x0000000000000000 in ?? ()
+[Inferior 1 (process 39574) detached]

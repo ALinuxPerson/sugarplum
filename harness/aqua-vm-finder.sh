@@ -43,14 +43,38 @@ cleanup() {
     [[ $prior == "$after" ]] || rc=1
     exit "$rc"
 }
-lsd=$DPREFIX/private/var/log/aqua4darling-launchservicesd.log
+lsd=$DPREFIX/var/log/aqua4darling-launchservicesd.log
+if [[ ! -f $lsd && -f $DPREFIX/private/var/log/aqua4darling-launchservicesd.log ]]; then
+    lsd=$DPREFIX/private/var/log/aqua4darling-launchservicesd.log
+fi
 lines=0
 if [[ -f $lsd ]]; then lines=$(wc -l < "$lsd"); fi
 trap cleanup EXIT
+sample_host() {
+    local sample state
+    local states=(nominal fair serious critical)
+    if [[ ${AQUA_THERMAL_STREAM:-0} == 1 ]]; then
+        while IFS= read -r -t 0.01 -u 3 sample; do
+            case $sample in
+                [0-3]) state=${states[sample]} ;;
+                *) state=unknown ;;
+            esac
+            echo "elapsed_s=$SECONDS host_thermal=$state"
+        done
+    fi
+}
+sample_host
 folder=/Users/$(id -un)/FinderTest
 mkdir -p "$DPREFIX$folder/Subfolder"
 touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
 timeout -k 3 25 darling shell uname -a </dev/null > "$logs/setup.log" 2>&1
+# Darling resets the system version on boot. Restore the same identity as the controls.
+version=/System/Library/CoreServices/SystemVersion.plist
+probe=$stage/dist/experiments/big-sur-cache
+timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays$version" "$version" </dev/null >> "$logs/setup.log" 2>&1
+timeout -k 2 10 darling shell sw_vers </dev/null >> "$logs/setup.log" 2>&1
+grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
+grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 if [[ ${CHECK_FREADLINK:-0} == 1 ]]; then
     timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/freadlink-probe" </dev/null
 fi
@@ -83,8 +107,62 @@ timeout -k 3 45 darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICA
     "A4D_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO "$folder" </dev/null > "$logs/app.log" 2>&1 &
 app=$!
+# The optional input sequence is specific to the configured VM's US keyboard.
+keys() {
+    kill -0 "$app" 2>/dev/null || return 1
+    timeout -k 2 12 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
+}
+wait_for_event() {
+    local pattern=$1 n
+    for ((n=0; n<24; n++)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || return 1
+        grep -Eq "$pattern" "$logs/wayland.log" && return 0
+        sleep .2
+    done
+    echo "Missing Finder event: $pattern"
+    return 1
+}
+open_test_folder() {
+    local point x y alert=$1
+    export SUDO_ASKPASS=$stage/vm-askpass.sh
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+    sleep 1
+    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$logs/wayland.log" | tail -1)
+    read -r x y <<< "${point:-0 372}"
+    # Click OK in the iCloud Drive warning, then Command-Shift-G.
+    kill -0 "$app" 2>/dev/null || return 0
+    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$logs/wayland.log" "$x" "$y" 640,398
+    wait_for_event "OP_RELEASE .*wid=$alert$" || return 0
+    sleep 1
+    timeout -k 2 8 spectacle -a -b -n -o "$logs/after-alert.png" || true
+    keys 125 42 34 -34 -42 -125
+    wait_for_event 'OP_TITLE .*title="Go to Folder"' || return 0
+    sleep 1
+    # Select the previous entry and type /Users/alp/FinderTest.
+    keys 125 30 -30 -125 53 -53 42 22 -22 -42 31 -31 18 -18 19 -19 31 -31 \
+        53 -53 30 -30 38 -38 25 -25 53 -53 42 33 -33 -42 23 -23 49 -49 \
+        32 -32 18 -18 19 -19 42 20 -20 -42 18 -18 31 -31 20 -20
+    sample_host
+    timeout -k 2 8 spectacle -a -b -n -o "$logs/go-to-folder.png" || true
+    keys 28 -28
+    sleep 3
+}
+desktop_seen=0
 for ((i=0; i<80; i++)); do
+    sample_host
     kill -0 "$app" 2>/dev/null || break
+    if (( !desktop_seen )) && grep -q 'OP_FLUSH .*size=1280x800 ' "$logs/wayland.log"; then
+        desktop_seen=1
+        timeout -k 2 8 spectacle -a -b -n -o "$logs/desktop.png" || true
+    fi
+    if [[ ${FINDER_INPUT:-0} == 1 && $folder == /Users/alp/FinderTest ]]; then
+        alert=$(sed -nE 's/.*OP_FLUSH .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
+        if [[ -n $alert ]]; then
+            open_test_folder "$alert"
+            break
+        fi
+    fi
     sleep .25
 done
 if kill -0 "$app" 2>/dev/null; then
@@ -96,6 +174,7 @@ if kill -0 "$app" 2>/dev/null; then
 fi
 rc=0
 wait "$app" || rc=$?
+sample_host
 echo "Finder status=$rc"
 tail -15 "$logs/app.log" | cut -c1-240
 exit "$rc"

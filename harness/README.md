@@ -9,8 +9,9 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | Script | Purpose |
 | --- | --- |
 | [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test, service probe and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
+| [`extract-finder-icons.sh`](extract-finder-icons.sh) | Mounts the local installer read-only on macOS, checks the OTA build and extracts CoreTypes and icon framework resources into gitignored media. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
-| [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
+| [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `finder`, `finder-folder`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
 | [`test-dsmos.sh`](test-dsmos.sh) | Offline checks of the mldr DSMOS decryption (patch `0002`): builds the patch's `dsmos.c` and Blowfish sources with [`test-dsmos.c`](test-dsmos.c), checks that a missing, 63-byte and case-flipped key are rejected and the `.env` `A4D_DSMOS_KEY` passes the key check, then decrypts two pages of the local Finder. The key is never printed. |
 | [`vm-stage-dsmos-key.sh`](vm-stage-dsmos-key.sh) | Writes `A4D_DSMOS_KEY` from `.env` to `~/aqua4darling-work/secrets/dsmos-key` on the VM (mode 0600, over stdin). Only `aqua-vm-finder.sh` reads it. |
@@ -27,7 +28,7 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 | Script | Purpose |
 | --- | --- |
 | [`aqua-vm-finder-services.sh`](aqua-vm-finder-services.sh) | Checks IOKit registrations in the idle Finder prefix. Requires a working IOSurfaceRoot control and records AppleSMC and DSMOS service matches. |
-| [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Requires the staged DSMOS key and passes it to Finder only. Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
+| [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Requires the staged DSMOS key and passes it to Finder only. Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures the first 1280×800 flush with Spectacle and attempts another screenshot and stack sample if still running after 20 seconds. |
 | [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Set `FINDER_BINDINGS=1` to include framework symbol errors as described below. |
 | [`aqua-vm-paired-iokitd.sh`](aqua-vm-paired-iokitd.sh) | Runs the full paired TextEdit and Calculator workflow: typing, resize, close, and Calculator arithmetic afterward. It installs `stage/iokitd-patched` into the prefix and uses no IOSurface limit override. See [checkpoint 37](../HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm). |
 | [`aqua-vm-readiness.sh`](aqua-vm-readiness.sh) | Sourced by the native runner. Matches new windows by Darwin PID and window ID and extends startup deadlines when host pressure rises. |
@@ -61,7 +62,28 @@ harness/vm-scp.sh dist/experiments/big-sur-cache/overlays/finder/libsystem_eligi
 harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt dist/experiments/big-sur-cache/overlays/finder/freadlink-probe vm:aqua4darling-work/stage/
 ```
 
-For a single probe run `harness/vm-ssh.sh 'CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh'`. This first tests regular files, truncated and full targets, unlinked symlinks and invalid descriptors. Omit `CHECK_FREADLINK` to skip that test. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
+Run `just vm-test finder` from the Mac for a bounded launch with host thermal samples. After boot the runner copies the same staged [SystemVersion.plist](../dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) as the native controls. It checks `sw_vers` for 11.7.11 and 20G1443 before launching Finder. The diagnostic exits with Finder’s status, including 124 at the timeout.
+
+The command sets `CHECK_FREADLINK=1`. This tests regular files, truncated and full targets, unlinked symlinks and invalid descriptors. Invoke the VM script directly without `CHECK_FREADLINK` to skip that test. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
+
+For the icon resource experiment on an idle Finder prefix, extract the resources on the Mac and copy only the three resource trees. Existing files are preserved. Keep the extracted Apple data under gitignored media.
+
+```bash
+harness/extract-finder-icons.sh
+set -o pipefail
+COPYFILE_DISABLE=1 tar --no-xattrs --no-fflags -C media/20G1443/finder-icons/20G1443__MacOS/System/Library -cf - CoreServices/CoreTypes.bundle PrivateFrameworks/Icon{Foundation,Services}.framework | harness/vm-ssh.sh 'set -e
+cd aqua4darling-work/prefix-finder-diag/System/Library
+tar --skip-old-files -xf -
+for f in PrivateFrameworks/Icon{Foundation,Services}.framework; do
+  test -L "$f/Versions/Current" || ln -s A "$f/Versions/Current"
+  test -L "$f/Resources" || ln -s Versions/Current/Resources "$f/Resources"
+  test -s "$f/Resources/Info.plist"
+done
+find CoreServices/CoreTypes.bundle -name "*.icns" -size +0c | wc -l
+sha256sum CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns PrivateFrameworks/IconFoundation.framework/Resources/Assets.car'
+```
+
+Use `just vm-test finder-folder` after staging the resources. This opt-in test uses the existing mouse and US keyboard helpers. It recognizes the observed iCloud alert geometry, clicks OK, waits for that window to close, sends Command-Shift-G and waits for the Go to Folder title. It enters `/Users/alp/FinderTest`, captures `go-to-folder.png` and presses Return. Check the screenshot, subsequent window events and `app.log` before counting the folder as open. A status of 124 only means the bounded launcher timed out.
 
 For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
 

@@ -1,0 +1,40 @@
+elapsed_s=0 host_thermal=fair
+regular=1 truncated=1 full=1 detached=1 invalid=1
+elapsed_s=3 host_thermal=fair
+elapsed_s=6 host_thermal=fair
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+()
+Press at (640, 399)
+Release at (640, 399)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+elapsed_s=48 host_thermal=fair
+Finder status=124
+[crash_trace] #03: 0x00007f76295a1292 (/usr/lib/system/libsystem_kernel.dylib +0x74292, mach_msg_trap_impl +0x12)
+[crash_trace] #04: 0x00007f76295a1124 (/usr/lib/system/libsystem_kernel.dylib +0x74124, _darling_mach_syscall +0x39)
+[crash_trace] #05: 0x00007fff20406c45 (/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation +0x80c45, __CFRunLoopServiceMachPort +0x13c)
+[crash_trace] #06: 0x00007fff2040530b (/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation +0x7f30b, __CFRunLoopRun +0x534)
+[crash_trace] #07: 0x00007fff20404710 (/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation +0x7e710, CFRunLoopRunSpecific +0x237)
+[crash_trace] #08: 0x00007fff288b11f3 (/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox +0x311f3, RunCurrentEventLoopInMode +0x124)
+[crash_trace] #09: 0x00007fff288b0f55 (/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox +0x30f55, ReceiveNextEventCommon +0x24b)
+[crash_trace] #10: 0x00007fff288b0cf3 (/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox +0x30cf3, _BlockUntilNextEventMatchingListInModeWithFilter +0x46)
+[crash_trace] #11: 0x00007fff22b38ad2 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x3ead2, _DPSNextEvent +0x360)
+[crash_trace] #12: 0x00007fff22b372a5 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x3d2a5, -[NSApplication(NSEvent) _nextEventMatchingEventMask:untilDate:inMode:dequeue:] +0x554)
+[crash_trace] #13: 0x00007fff22b295c9 (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x2f5c9, -[NSApplication run] +0x24a)
+[crash_trace] #14: 0x00007fff22afd7cc (/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit +0x37cc, NSApplicationMain +0x330)
+[crash_trace] #15: 0x0000000100006124 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x6124, ? +0x0)
+[crash_trace] #16: 0x00007f76292d87c5 (/usr/lib/system/libdyld.dylib +0xa7c5, start +0x1)
+[crash_trace] #17: 0x0000000000000004 (<unmapped/unknown>)
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

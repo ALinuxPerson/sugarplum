@@ -12,7 +12,7 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | --- | --- | --- |
 | 1. Apple apps on Wayland | Verified on the configured VM | [Calculator](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) displays `5` after `2 + 3 =`. [TextEdit and Calculator](HANDOFF.md#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) share a compositor, accept input and switch menu bars with focus. |
 | 2. Reliable startup | Verified on the configured VM | Both controls pass repeatedly on the first launch. Every failed attempt leaves enough evidence to classify it. See the [acceptance test](#reliable-startup). |
-| 3. Finder | [Runs to `NSApplicationMain`, aborts in app registration](HANDOFF.md#dsmos-page-decryption-in-mldr) | Open a local folder, show its actual contents, select with the pointer, navigate with the keyboard, quit and repeat after relaunch. |
+| 3. Finder | [Desktop and Go to Folder render, folder submission aborts](HANDOFF.md#finder-registration-and-first-desktop-frame) | Open a local folder, show its actual contents, select with the pointer, navigate with the keyboard, quit and repeat after relaunch. |
 | 4. Menus across apps | Planned | Switch among Finder, TextEdit and Calculator. Open a menu and invoke an observable action in each. Closing the focused window restores the correct owner and input target. |
 | 5. Dock | Planned | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
 | 6. Desktop session | Planned | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time and evaluate ControlCenter last. |
@@ -40,7 +40,7 @@ Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for bu
 
 ## Finder first experiment
 
-The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and Dock. Extraction establishes availability only. With [protected pages decrypted in `mldr`](HANDOFF.md#dsmos-page-decryption-in-mldr), Finder reaches `NSApplicationMain` and aborts in HIServices `_RegisterApplication`. Resume at step 3 with that abort.
+The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and Dock. Extraction establishes availability only. [Finder accepts a path in Go to Folder](HANDOFF.md#finder-registration-and-first-desktop-frame). Resume at step 3 with `just vm-test finder-folder`. Identify the virtual item that triggers the LaunchServices `LinkBinding::resolveBinding` assertion after Return. Folder contents, selection, keyboard navigation and relaunch remain open.
 
 1. Create a disposable local folder with known filenames and a subfolder. Use a separate test prefix based on the working configuration. Preserve the [Calculator image list](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) and record Finder additions separately.
 2. Launch Finder under a timeout. Record the last successful stage and first blocking dependency, from image loading through service registration, window creation, first visible contents and input. Save a trace or thread sample on failure.

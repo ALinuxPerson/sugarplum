@@ -1,0 +1,12 @@
+harness/vm-test.sh "$1"
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-114422.0UmqCz
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=83 100 start=1797047065.087109 end=1797047070.249281 elapsed_us=5110730
+()
+Press at (348, 97)
+Release at (348, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

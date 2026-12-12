@@ -1,0 +1,42 @@
+elapsed_s=1 host_thermal=nominal
+Testing local directory Desktop
+Testing local directory Documents
+Testing local directory Downloads
+Testing local directory Movies
+Testing local directory Music
+Testing local directory Pictures
+Testing local directory Public
+regular=1 truncated=1 full=1 detached=1 invalid=1
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+()
+Press at (640, 397)
+Release at (640, 397)
+elapsed_s=13 host_thermal=nominal
+elapsed_s=13 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=17 host_thermal=nominal
+elapsed_s=26 host_thermal=nominal
+elapsed_s=26 host_thermal=nominal
+elapsed_s=26 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=31 host_thermal=nominal
+elapsed_s=31 host_thermal=nominal
+Finder status=134
+[crash_trace] #18: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #19: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #20: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #21: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #22: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #23: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #24: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #25: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #26: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #27: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #28: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #29: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+[crash_trace] #30: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+[crash_trace] #31: 0x00007fff209cd877 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x1a9877, _ZN11LinkBinding6getURLEv +0x2d)
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

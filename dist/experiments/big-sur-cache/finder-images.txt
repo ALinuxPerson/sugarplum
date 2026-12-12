@@ -121,3 +121,10 @@
 /System/Library/PrivateFrameworks/Espresso.framework/Versions/A/Espresso
 /System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit
 /System/Library/PrivateFrameworks/CorePDF.framework/Versions/A/CorePDF
+/System/Library/PrivateFrameworks/DeviceManagement.framework/DeviceManagement
+/System/Library/PrivateFrameworks/DeviceManagement.framework/Versions/A/DeviceManagement
+/System/Library/PrivateFrameworks/Catalyst.framework/Versions/A/Catalyst
+/System/Library/PrivateFrameworks/Categories.framework/Versions/A/Categories
+/System/Library/PrivateFrameworks/ContextKit.framework/Versions/A/ContextKit
+/System/Library/PrivateFrameworks/ContextKitExtraction.framework/Versions/A/ContextKitExtraction
+/System/Library/PrivateFrameworks/Categories.framework/Categories

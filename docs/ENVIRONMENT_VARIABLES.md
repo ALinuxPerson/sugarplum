@@ -43,7 +43,7 @@ Set a variable in the environment of the process that reads it:
 
 The [harness README](../harness/README.md) describes the scripts.
 
-`just vm-test` runs on the Mac and forwards only `A4D_HARNESS_BACKEND`, `A4D_HARNESS_VT`, `A4D_HARNESS_GOTO_PATH`, `A4D_HARNESS_FINDER_BINDING_TRACE`, `A4D_HARNESS_FINDER_ALPHA_POINT` and `A4D_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm-ssh.sh 'A4D_HARNESS_ATTEMPTS=1 bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `A4D_HARNESS_BACKEND`, `A4D_HARNESS_VT`, `A4D_HARNESS_GOTO_PATH`, `A4D_HARNESS_FINDER_BINDING_TRACE`, `A4D_HARNESS_FINDER_ALPHA_POINT`, `A4D_HARNESS_FINDER_BROWSE_ARROW` and `A4D_HARNESS_DOCK_TIMEOUT` from your environment to the VM. Set the others on the VM command line, for example `harness/vm-ssh.sh 'A4D_HARNESS_ATTEMPTS=1 bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -79,6 +79,8 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
 | `A4D_HARNESS_FINDER_BINDINGS` | `1` makes [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) add images for missing framework symbols. |
 | `A4D_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
+| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. |
+| `A4D_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) probes and whose image list it extends. |
 | `A4D_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
 | `A4D_HARNESS_CHECK_FINDER_PAGE` | `1` runs the [initializer page check](../harness/README.md#finder-initializer-page-check). |
 

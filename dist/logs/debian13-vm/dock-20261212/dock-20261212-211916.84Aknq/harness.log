@@ -1,0 +1,25 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+21:19:18.925 vt: watchdog started deadline=600s
+21:19:19.272 vt: tty8 active
+elapsed_s=3 host_thermal=nominal
+Dock status=134
+[crash_trace]   raw[11]=0x00007f53d4f9a7c5
+[crash_trace]   raw[12]=0x0000000000000005
+[crash_trace] #00: 0x00007f53d523ddd8 (/usr/lib/system/libsystem_kernel.dylib +0x4edd8, sys_pthread_kill +0x18)
+[crash_trace] #01: 0x00007f53d522e6ea (/usr/lib/system/libsystem_kernel.dylib +0x3f6ea, _darling_bsd_syscall +0x3c)
+[crash_trace] #02: 0x00007f53d58c50ad (/usr/lib/system/libsystem_c.dylib +0xa90ad, abort +0x6d)
+[crash_trace] #03: 0x00000001002ece96 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2ece96, ? +0x0)
+[crash_trace] #04: 0x00000001002dfdb2 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2dfdb2, ? +0x0)
+[crash_trace] #05: 0x00000001002de7e1 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2de7e1, ? +0x0)
+[crash_trace] #06: 0x00000001002e2698 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2e2698, ? +0x0)
+[crash_trace] #07: 0x0000000100158916 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x158916, ? +0x0)
+[crash_trace] #08: 0x0000000100159205 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x159205, ? +0x0)
+[crash_trace] #09: 0x00007fff33799dae (/usr/lib/swift/libswiftObjectiveC.dylib +0xdae, $s10ObjectiveC15autoreleasepool8invokingxxyKXE_tKlF +0x2e)
+[crash_trace] #10: 0x0000000100006d38 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x6d38, ? +0x0)
+[crash_trace] #11: 0x00007f53d4f9a7c5 (/usr/lib/system/libdyld.dylib +0xa7c5, start +0x1)
+[crash_trace] #12: 0x0000000000000005 (<unmapped/unknown>)
+DOCK_WINDOWS creates=0 flushes=0 titles=0
+21:19:21.388 vt: restoring tty1
+21:19:22.863 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

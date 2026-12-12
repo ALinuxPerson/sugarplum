@@ -1,11 +1,17 @@
 #!/usr/bin/env bash
 # Retry missing cache images and, optionally, framework binding failures.
+# A4D_HARNESS_IMAGES_APP=dock (default finder) probes aqua-vm-dock.sh and appends to dock-images.txt instead.
 set -euo pipefail
+case ${A4D_HARNESS_IMAGES_APP:-finder} in
+    finder) runner=aqua-vm-finder.sh list=finder-images.txt ;;
+    dock) runner=aqua-vm-dock.sh list=dock-images.txt ;;
+    *) echo "A4D_HARNESS_IMAGES_APP must be finder or dock (got '${A4D_HARNESS_IMAGES_APP}')" >&2; exit 2 ;;
+esac
 cd "$HOME/aqua4darling-work/stage"
 test -s a4d-cache-paths
 for ((n=0; n<16; n++)); do
     rc=0
-    output=$(bash aqua-vm-finder.sh) || rc=$?
+    output=$(bash "$runner") || rc=$?
     echo "$output"
     logs=$(sed -n 's/^LOGS=//p' <<< "$output")
     [[ $rc == 134 && -f $logs/app.log ]] || exit "$rc"
@@ -27,8 +33,13 @@ for ((n=0; n<16; n++)); do
     fi
     [[ -n $path && $path != *$'\n'* ]] || exit "$rc"
     grep -Fxq "$path" a4d-cache-paths || exit "$rc"
+    if [[ $path == /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight ]]; then
+        echo 'Missing symbol in the SkyLight overlay; add it to crates/skylight-ffi instead' >&2
+        exit "$rc"
+    fi
     if grep -Fxq "$path" dist/experiments/big-sur-cache/calculator-boundary-selection.txt; then exit "$rc"; fi
     if grep -Fxq "$path" finder-images.txt 2>/dev/null; then exit "$rc"; fi
+    if grep -Fxq "$path" dock-images.txt 2>/dev/null; then exit "$rc"; fi
     ((n < 15)) || exit "$rc"
-    echo "$path" >> finder-images.txt
+    echo "$path" >> "$list"
 done

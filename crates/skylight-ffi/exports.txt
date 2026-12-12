@@ -1,3 +1,10 @@
+S _SLSWindowQueryKeyExcludeProcess
+S _SLSWindowQueryKeyExcludeTags
+S _SLSWindowQueryKeyIncludeTags
+S _SLSWindowQueryKeyOwner
+S _SLSWindowQueryKeySpaceListOptions
+S _SLSWindowQueryKeySpaces
+S _SLSWindowQueryKeyWorkspaceWindowListOptions
 S _SLWindowContextShouldUseCA
 S _kSLMenuBarIsRevealedKey
 S _kSLMenuBarRevealDurationKey
@@ -77,6 +84,7 @@ T _SLSDisplayGetPotentialHeadroom
 T _SLSDisplayGetPreferHDR10
 T _SLSDisplayGetPriorVBLTimeInNanoseconds
 T _SLSDisplayGetReferenceHeadroom
+T _SLSDisplayManagerRequestDisplaysIdle
 T _SLSFindWindowAndOwner
 T _SLSFlushWindow
 T _SLSFlushWindowContentRegion
@@ -113,6 +121,7 @@ T _SLSReenableUpdateTokenWithSeed
 T _SLSReleaseWindow
 T _SLSServerIsConnected
 T _SLSServerMightHaveAcceleration
+T _SLSServerPort
 T _SLSSetWindowLayerContext
 T _SLSSetWindowLevel
 T _SLSSetWindowOpacity

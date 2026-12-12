@@ -9,6 +9,13 @@ const uint32_t kSLSSpaceAbsoluteLevelScreenLock = 0x12cU;
 #define DEFINE_SKYLIGHT_CFSTR(name) \
     const CFStringRef name = CFSTR(#name);
 
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyExcludeProcess)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyExcludeTags)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyIncludeTags)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyOwner)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeySpaceListOptions)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeySpaces)
+DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyWorkspaceWindowListOptions)
 DEFINE_SKYLIGHT_CFSTR(SLWindowContextShouldUseCA)
 DEFINE_SKYLIGHT_CFSTR(kSLMenuBarIsRevealedKey)
 DEFINE_SKYLIGHT_CFSTR(kSLMenuBarRevealDurationKey)

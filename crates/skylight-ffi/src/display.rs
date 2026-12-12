@@ -4,11 +4,28 @@ use a4d_sys::{
     darwin::{Point, Raw, Rect, Size},
 };
 use std::ptr::null_mut;
-use std::sync::Mutex;
+use std::sync::{Mutex, Once};
 
 use super::{initialize_display, write_out};
 
-static WINDOW_SERVER_PORT: Mutex<Option<cf::Object>> = Mutex::new(None);
+static DISPLAYS_IDLE_LOGGED: Once = Once::new();
+static SERVER_PORT_LOGGED: Once = Once::new();
+static WINDOW_SERVER_PORT: Mutex<Option<(u32, cf::Object)>> = Mutex::new(None);
+
+/// The shared compatibility port: its name and CFMachPort, created once. A failed
+/// creation is retried by the next call.
+fn window_server_port() -> Option<(u32, cf::Object)> {
+    let mut port = WINDOW_SERVER_PORT
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner());
+    if port.is_none() {
+        let name = a4d_sys::darwin::mach_port_create();
+        if name != 0 {
+            *port = cf::mach_port(name).map(|object| (name, object));
+        }
+    }
+    port.clone()
+}
 
 fn raw(object: Option<cf::Object>) -> Raw {
     object.map_or(null_mut(), cf::Object::into_raw)
@@ -93,6 +110,12 @@ abi! {
     fn SLSDisplayGetCurrentHeadroom(_: u32) -> f32 { 1.0 }
     fn SLSDisplayGetPotentialHeadroom(_: u32) -> f32 { 1.0 }
     fn SLSDisplayGetReferenceHeadroom(_: u32) -> f32 { 1.0 }
+    fn SLSDisplayManagerRequestDisplaysIdle() -> i32 {
+        DISPLAYS_IDLE_LOGGED.call_once(|| {
+            crate::logging::with_logging(|| tracing::debug!("SLSDisplayManagerRequestDisplaysIdle ignored"));
+        });
+        0
+    }
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
         initialize_display();
         if destination.is_null() { return 1000; }
@@ -123,13 +146,16 @@ abi! {
         initialize_display();
         a4d_skylight::runtime::session_dictionary().into_raw()
     }
+    fn SLSServerPort() -> u32 {
+        initialize_display();
+        let name = window_server_port().map_or(0, |(name, _)| name);
+        SERVER_PORT_LOGGED.call_once(|| {
+            crate::logging::with_logging(|| tracing::debug!(port = name, "SLSServerPort"));
+        });
+        name
+    }
     fn SLWindowServerCFMachPort() -> Raw {
         initialize_display();
-        let mut object = WINDOW_SERVER_PORT.lock().unwrap_or_else(|poison| poison.into_inner());
-        if object.is_none() {
-            let port = a4d_sys::darwin::mach_port_create();
-            if port != 0 { *object = cf::mach_port(port); }
-        }
-        raw(object.clone())
+        raw(window_server_port().map(|(_, object)| object))
     }
 }

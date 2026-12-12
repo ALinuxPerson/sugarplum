@@ -1,0 +1,430 @@
+Darling Intel cache probe: pinned UUID/size matched
+Darling Intel cache probe: reserving 0xc2edc000 bytes at 0x7fff20000000
+Darling Intel cache probe: mapped cache segments, preparing rebase
+Darling Intel cache probe: rebasing mapping 1 (slide-info v2)
+Darling Intel cache probe: mapped /Volumes/SystemRoot/home/alp/aqua4darling-work/media/dyld/dyld_shared_cache_x86_64, selecting /System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/usr/lib/libFosl_dynamic.dylib:/System/Library/Frameworks/Cocoa.framework/Versions/A/Cocoa:/System/Library/PrivateFrameworks/SpeechDictionary.framework/Versions/A/SpeechDictionary:/System/Library/PrivateFrameworks/SpeechObjects.framework/Versions/A/SpeechObjects:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices:/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore:/System/Library/Frameworks/Foundation.framework/Versions/C/Foundation:/System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation:/System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics:/usr/lib/system/libquarantine.dylib:/usr/lib/system/libsystem_sandbox.dylib:/usr/lib/system/libsystem_coreservices.dylib:/usr/lib/system/libsystem_containermanager.dylib:/System/Library/PrivateFrameworks/UIFoundation.framework/Versions/A/UIFoundation:/System/Library/PrivateFrameworks/XCTTargetBootstrap.framework/Versions/A/XCTTargetBootstrap:/usr/lib/libspindump.dylib:/System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers:/System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout:/System/Library/Frameworks/Metal.framework/Versions/A/Metal:/usr/lib/liblangid.dylib:/System/Library/PrivateFrameworks/CoreSVG.framework/Versions/A/CoreSVG:/System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate:/System/Library/PrivateFrameworks/IconServices.framework/Versions/A/IconServices:/System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface:/usr/lib/libDiagnosticMessagesClient.dylib:/usr/lib/libz.1.dylib:/System/Library/PrivateFrameworks/DFRFoundation.framework/Versions/A/DFRFoundation:/usr/lib/libicucore.A.dylib:/System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox:/System/Library/Frameworks/CoreData.framework/Versions/A/CoreData:/System/Library/PrivateFrameworks/DataDetectorsCore.framework/Versions/A/DataDetectorsCore:/usr/lib/libMobileGestalt.dylib:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/HIToolbox.framework/Versions/A/HIToolbox:/System/Library/Frameworks/Security.framework/Versions/A/Security:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SpeechRecognition.framework/Versions/A/SpeechRecognition:/System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI:/System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio:/System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration:/System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport:/System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport:/usr/lib/libenergytrace.dylib:/System/Library/Frameworks/IOKit.framework/Versions/A/IOKit:/System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices:/System/Library/PrivateFrameworks/PerformanceAnalysis.framework/Versions/A/PerformanceAnalysis:/System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL:/System/Library/PrivateFrameworks/UserActivity.framework/Versions/A/UserActivity:/System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync:/System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage:/System/Library/Frameworks/CoreText.framework/Versions/A/CoreText:/System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO:/System/Library/PrivateFrameworks/SoftLinking.framework/Versions/A/SoftLinking:/usr/lib/libsqlite3.dylib:/usr/lib/libc++.1.dylib:/System/Library/Frameworks/PreferencePanes.framework/Versions/A/PreferencePanes:/System/Library/Frameworks/Carbon.framework/Versions/A/Carbon:/System/Library/PrivateFrameworks/SystemAdministration.framework/Versions/A/SystemAdministration:/System/Library/PrivateFrameworks/AssistantServices.framework/Versions/A/AssistantServices:/System/Library/Frameworks/SecurityFoundation.framework/Versions/A/SecurityFoundation:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis:/System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/MetalPerformanceShaders:/usr/lib/libxml2.2.dylib:/System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration:/usr/lib/libfakelink.dylib:/usr/lib/libcompression.dylib:/System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork:/usr/lib/libarchive.2.dylib:/usr/lib/libCRFSuite.dylib:/System/Library/PrivateFrameworks/FontServices.framework/libFontParser.dylib:/System/Library/PrivateFrameworks/IOAccelerator.framework/Versions/A/IOAccelerator:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreFSCache.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib:/System/Library/PrivateFrameworks/IconFoundation.framework/Versions/A/IconFoundation:/usr/lib/libbsm.0.dylib:/System/Library/PrivateFrameworks/AudioToolboxCore.framework/Versions/A/AudioToolboxCore:/System/Library/PrivateFrameworks/caulk.framework/Versions/A/caulk:/usr/lib/libAudioToolboxUtility.dylib:/System/Library/PrivateFrameworks/CoreNLP.framework/Versions/A/CoreNLP:/System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression:/System/Library/PrivateFrameworks/AppleSystemInfo.framework/Versions/A/AppleSystemInfo:/System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/Versions/A/IOMobileFramebuffer:/usr/lib/libcoretls.dylib:/usr/lib/libcoretls_cfhelpers.dylib:/usr/lib/libpam.2.dylib:/usr/lib/libxar.1.dylib:/System/Library/PrivateFrameworks/TextureIO.framework/Versions/A/TextureIO:/usr/lib/libate.dylib:/System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC:/System/Library/PrivateFrameworks/AppleSauce.framework/Versions/A/AppleSauce:/System/Library/PrivateFrameworks/AssertionServices.framework/Versions/A/AssertionServices:/usr/lib/libIOReport.dylib:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices:/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList:/System/Library/PrivateFrameworks/CoreAnalytics.framework/Versions/A/CoreAnalytics:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGFXShared.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib:/System/Library/Frameworks/OpenCL.framework/Versions/A/OpenCL:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources/libFontRegistry.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib:/System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib:/usr/lib/libexpat.1.dylib:/System/Library/PrivateFrameworks/AppleJPEG.framework/Versions/A/AppleJPEG:/usr/lib/libc++abi.dylib:/System/Library/PrivateFrameworks/DiskManagement.framework/Versions/A/DiskManagement:/System/Library/PrivateFrameworks/IntlPreferences.framework/Versions/A/IntlPreferences:/System/Library/PrivateFrameworks/ViewBridge.framework/Versions/A/ViewBridge:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/CommonPanels.framework/Versions/A/CommonPanels:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Help.framework/Versions/A/Help:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/ImageCapture.framework/Versions/A/ImageCapture:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/OpenScripting.framework/Versions/A/OpenScripting:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Ink.framework/Versions/A/Ink:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/Print.framework/Versions/A/Print:/System/Library/Frameworks/Carbon.framework/Versions/A/Frameworks/SecurityHI.framework/Versions/A/SecurityHI:/System/Library/PrivateFrameworks/login.framework/Versions/A/login:/System/Library/Frameworks/MediaToolbox.framework/Versions/A/MediaToolbox:/System/Library/Frameworks/DirectoryService.framework/Versions/A/DirectoryService:/System/Library/PrivateFrameworks/APFS.framework/Versions/A/APFS:/System/Library/PrivateFrameworks/DiskImages.framework/Versions/A/DiskImages:/usr/lib/libcups.2.dylib:/System/Library/Frameworks/ServiceManagement.framework/Versions/A/ServiceManagement:/System/Library/PrivateFrameworks/LoginUIKit.framework/Versions/A/Frameworks/LoginUICore.framework/Versions/A/LoginUICore:/System/Library/Frameworks/OpenDirectory.framework/Versions/A/OpenDirectory:/usr/lib/libCoreStorage.dylib:/usr/lib/libcsfde.dylib:/usr/lib/libodfde.dylib:/System/Library/PrivateFrameworks/SAObjects.framework/Versions/A/SAObjects:/System/Library/PrivateFrameworks/MediaRemote.framework/Versions/A/MediaRemote:/System/Library/Frameworks/UserNotifications.framework/Versions/A/UserNotifications:/System/Library/Frameworks/CoreLocation.framework/Versions/A/CoreLocation:/System/Library/PrivateFrameworks/ProtocolBuffer.framework/Versions/A/ProtocolBuffer:/System/Library/PrivateFrameworks/SiriInstrumentation.framework/Versions/A/SiriInstrumentation:/System/Library/PrivateFrameworks/NetAuth.framework/Versions/A/NetAuth:/System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATSUI.framework/Versions/A/ATSUI:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSCore.framework/Versions/A/MPSCore:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/MPSImage:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/MPSNeuralNetwork:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSMatrix.framework/Versions/A/MPSMatrix:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSRayIntersector.framework/Versions/A/MPSRayIntersector:/System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/MPSNDArray:/usr/lib/libnetwork.dylib:/usr/lib/liblzma.5.dylib:/usr/lib/libapple_nghttp2.dylib:/usr/lib/libbz2.1.0.dylib:/usr/lib/libiconv.2.dylib:/System/Library/PrivateFrameworks/FontServices.framework/libhvf.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLinearAlgebra.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparseBLAS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libQuadrature.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBNNS.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparse.dylib:/usr/lib/liboah.dylib:/usr/lib/libmecab.dylib:/usr/lib/libgermantok.dylib:/usr/lib/libThaiTokenizer.dylib:/usr/lib/libChineseTokenizer.dylib:/System/Library/PrivateFrameworks/RunningBoardServices.framework/Versions/A/RunningBoardServices:/System/Library/PrivateFrameworks/MetadataUtilities.framework/Versions/A/MetadataUtilities:/usr/lib/libmecabra.dylib:/System/Library/Frameworks/OpenDirectory.framework/Versions/A/Frameworks/CFOpenDirectory.framework/Versions/A/CFOpenDirectory:/System/Library/PrivateFrameworks/CoreServicesStore.framework/Versions/A/CoreServicesStore:/System/Library/PrivateFrameworks/LanguageModeling.framework/Versions/A/LanguageModeling:/usr/lib/libxslt.1.dylib:/System/Library/PrivateFrameworks/BackgroundTaskManagement.framework/Versions/A/BackgroundTaskManagement:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib:/System/Library/PrivateFrameworks/MediaKit.framework/Versions/A/MediaKit:/System/Library/Frameworks/DiscRecording.framework/Versions/A/DiscRecording:/System/Library/Frameworks/WebKit.framework/Versions/A/WebKit:/System/Library/PrivateFrameworks/login.framework/Versions/A/Frameworks/loginsupport.framework/Versions/A/loginsupport:/System/Library/Frameworks/MediaAccessibility.framework/Versions/A/MediaAccessibility:/System/Library/Frameworks/CoreDisplay.framework/Versions/A/CoreDisplay:/System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia:/System/Library/PrivateFrameworks/MediaExperience.framework/Versions/A/MediaExperience:/System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox:/System/Library/PrivateFrameworks/CoreAUC.framework/Versions/A/CoreAUC:/usr/lib/libutil.dylib:/usr/lib/libcurl.4.dylib:/System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos:/System/Library/Frameworks/GSS.framework/Versions/A/GSS:/usr/lib/libresolv.9.dylib:/System/Library/PrivateFrameworks/ProtectedCloudStorage.framework/Versions/A/ProtectedCloudStorage:/System/Library/PrivateFrameworks/CoreUtils.framework/Versions/A/CoreUtils:/System/Library/PrivateFrameworks/MediaServices.framework/Versions/A/MediaServices:/System/Library/PrivateFrameworks/IDS.framework/Versions/A/IDS:/System/Library/PrivateFrameworks/ExtensionKit.framework/Versions/A/ExtensionKit:/System/Library/PrivateFrameworks/BaseBoard.framework/Versions/A/BaseBoard:/System/Library/PrivateFrameworks/LocationSupport.framework/Versions/A/LocationSupport:/System/Library/Frameworks/CoreBluetooth.framework/Versions/A/CoreBluetooth:/System/Library/PrivateFrameworks/MetalTools.framework/Versions/A/MetalTools:/System/Library/PrivateFrameworks/AggregateDictionary.framework/Versions/A/AggregateDictionary:/usr/lib/libpcap.A.dylib:/usr/lib/libcharset.1.dylib:/System/Library/PrivateFrameworks/LinguisticData.framework/Versions/A/LinguisticData:/System/Library/PrivateFrameworks/Lexicon.framework/Versions/A/Lexicon:/System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/CoreEmoji:/usr/lib/libcmph.dylib:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCVMSPluginSupport.dylib:/System/Library/Frameworks/WebKit.framework/Versions/A/Frameworks/WebKitLegacy.framework/Versions/A/WebKitLegacy:/System/Library/Frameworks/WebKit.framework/Versions/A/Frameworks/WebCore.framework/Versions/A/WebCore:/usr/lib/libAccessibility.dylib:/System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/AuthKit:/usr/lib/libsandbox.1.dylib:/System/Library/Frameworks/SecurityInterface.framework/Versions/A/SecurityInterface:/System/Library/PrivateFrameworks/URLFormatting.framework/Versions/A/URLFormatting:/System/Library/Frameworks/JavaScriptCore.framework/Versions/A/JavaScriptCore:/System/Library/PrivateFrameworks/GPUWrangler.framework/Versions/A/GPUWrangler:/System/Library/PrivateFrameworks/IOPresentment.framework/Versions/A/IOPresentment:/System/Library/PrivateFrameworks/AppleVA.framework/Versions/A/AppleVA:/usr/lib/libcrypto.44.dylib:/usr/lib/libssl.46.dylib:/System/Library/Frameworks/LDAP.framework/Versions/A/LDAP:/System/Library/PrivateFrameworks/Heimdal.framework/Versions/A/Heimdal:/System/Library/Frameworks/Kerberos.framework/Versions/A/Libraries/libHeimdalProxy.dylib:/usr/lib/libheimdal-asn1.dylib:/System/Library/PrivateFrameworks/CommonAuth.framework/Versions/A/CommonAuth:/System/Library/PrivateFrameworks/MobileKeyBag.framework/Versions/A/MobileKeyBag:/System/Library/PrivateFrameworks/PersistentConnection.framework/Versions/A/PersistentConnection:/System/Library/PrivateFrameworks/IMFoundation.framework/Versions/A/IMFoundation:/System/Library/PrivateFrameworks/Marco.framework/Versions/A/Marco:/System/Library/PrivateFrameworks/IDSFoundation.framework/Versions/A/IDSFoundation:/System/Library/PrivateFrameworks/CommonUtilities.framework/Versions/A/CommonUtilities:/System/Library/Frameworks/Network.framework/Versions/A/Network:/System/Library/PrivateFrameworks/Engram.framework/Versions/A/Engram:/System/Library/PrivateFrameworks/PlugInKit.framework/Versions/A/PlugInKit:/System/Library/PrivateFrameworks/ExtensionFoundation.framework/Versions/A/ExtensionFoundation:/System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreVMClient.dylib:/System/Library/Frameworks/AudioUnit.framework/Versions/A/AudioUnit:/System/Library/PrivateFrameworks/AXCoreUtilities.framework/Versions/A/AXCoreUtilities:/System/Library/PrivateFrameworks/AppleIDAuthSupport.framework/Versions/A/AppleIDAuthSupport:/System/Library/PrivateFrameworks/KeychainCircle.framework/Versions/A/KeychainCircle:/System/Library/Frameworks/Accounts.framework/Versions/A/Accounts:/usr/lib/libMatch.1.dylib:/System/Library/PrivateFrameworks/TrustEvaluationAgent.framework/Versions/A/TrustEvaluationAgent:/usr/lib/libsasl2.2.dylib:/System/Library/PrivateFrameworks/CoreDaemon.framework/Versions/B/CoreDaemon:/usr/lib/libtidy.A.dylib:/System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom:/usr/lib/libperfcheck.dylib:/System/Library/PrivateFrameworks/AppleSRP.framework/Versions/A/AppleSRP:/System/Library/PrivateFrameworks/perfdata.framework/Versions/A/perfdata:/usr/lib/libSMC.dylib:/usr/lib/system/libsystem_m.dylib:/usr/lib/system/libcorecrypto.dylib:/System/Library/PrivateFrameworks/CoreServicesInternal.framework/CoreServicesInternal:/System/Library/PrivateFrameworks/CoreServicesInternal.framework/Versions/A/CoreServicesInternal:/usr/lib/libobjc.A.dylib:/System/Library/PrivateFrameworks/RunningBoardServices.framework/RunningBoardServices:/usr/lib/system/libcache.dylib:/System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/Libraries/libCGInterfaces.dylib:/System/Library/PrivateFrameworks/VoiceShortcutClient.framework/Versions/A/VoiceShortcutClient:/System/Library/PrivateFrameworks/SafariFoundation.framework/Versions/A/SafariFoundation:/System/Library/Frameworks/FileProviderUI.framework/Versions/A/FileProviderUI:/System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider:/System/Library/PrivateFrameworks/SystemMigration.framework/Versions/A/SystemMigration:/System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv:/System/Library/PrivateFrameworks/CloudDocs.framework/Versions/A/CloudDocs:/System/Library/PrivateFrameworks/Backup.framework/Versions/A/Backup:/System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing:/System/Library/PrivateFrameworks/SystemPolicy.framework/Versions/A/SystemPolicy:/System/Library/Frameworks/CoreSpotlight.framework/Versions/A/CoreSpotlight:/System/Library/PrivateFrameworks/CoreDuetContext.framework/Versions/A/CoreDuetContext:/System/Library/PrivateFrameworks/CoreDuet.framework/Versions/A/CoreDuet:/System/Library/Frameworks/Intents.framework/Versions/A/Intents:/System/Library/PrivateFrameworks/UserManagement.framework/Versions/A/UserManagement:/System/Library/PrivateFrameworks/CoreDuetDebugLogging.framework/Versions/A/CoreDuetDebugLogging:/System/Library/PrivateFrameworks/ApplePushService.framework/Versions/A/ApplePushService:/System/Library/PrivateFrameworks/CoreDuetDaemonProtocol.framework/Versions/A/CoreDuetDaemonProtocol:/System/Library/PrivateFrameworks/Rapport.framework/Versions/A/Rapport:/System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/GeoServices:/System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices:/System/Library/PrivateFrameworks/CorePhoneNumbers.framework/Versions/A/CorePhoneNumbers:/System/Library/PrivateFrameworks/BoardServices.framework/Versions/A/BoardServices:/System/Library/PrivateFrameworks/SafariCore.framework/Versions/A/SafariCore:/System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/GenerationalStorage:/System/Library/PrivateFrameworks/SymptomDiagnosticReporter.framework/Versions/A/SymptomDiagnosticReporter:/System/Library/PrivateFrameworks/ChunkingLibrary.framework/Versions/A/ChunkingLibrary:/System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211:/usr/lib/libRosetta.dylib:/System/Library/PrivateFrameworks/SystemMigrationUtils.framework/Versions/A/SystemMigrationUtils:/System/Library/PrivateFrameworks/StorageKit.framework/Versions/A/StorageKit:/System/Library/PrivateFrameworks/BezelServices.framework/Versions/A/BezelServices:/System/Library/PrivateFrameworks/CacheDelete.framework/Versions/A/CacheDelete:/System/Library/PrivateFrameworks/EFILogin.framework/Versions/A/EFILogin:/System/Library/Frameworks/CloudKit.framework/Versions/A/CloudKit:/System/Library/PrivateFrameworks/C2.framework/Versions/A/C2:/System/Library/Frameworks/PushKit.framework/Versions/A/PushKit:/System/Library/PrivateFrameworks/CoreTime.framework/Versions/A/CoreTime:/System/Library/PrivateFrameworks/BackBoardServices.framework/Versions/A/BackBoardServices:/System/Library/PrivateFrameworks/IntentsFoundation.framework/Versions/A/IntentsFoundation:/System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport:/System/Library/PrivateFrameworks/OSAnalytics.framework/Versions/A/OSAnalytics:/System/Library/PrivateFrameworks/Symbolication.framework/Versions/A/Symbolication:/System/Library/PrivateFrameworks/CoreSymbolication.framework/Versions/A/CoreSymbolication:/System/Library/PrivateFrameworks/AppSupport.framework/Versions/A/AppSupport:/System/Library/PrivateFrameworks/PackageKit.framework/Versions/A/PackageKit:/usr/lib/libParallelCompression.dylib:/System/Library/PrivateFrameworks/IASUtilities.framework/Versions/A/IASUtilities:/System/Library/PrivateFrameworks/MultiverseSupport.framework/Versions/A/MultiverseSupport:/System/Library/PrivateFrameworks/RemoteXPC.framework/Versions/A/RemoteXPC:/System/Library/PrivateFrameworks/RemoteServiceDiscovery.framework/Versions/A/RemoteServiceDiscovery:/System/Library/PrivateFrameworks/SoftwareUpdate.framework/Versions/A/SoftwareUpdate:/System/Library/PrivateFrameworks/PackageKit.framework/Frameworks/PackageUIKit.framework/Versions/A/PackageUIKit:/usr/lib/libIASAuthReboot.dylib:/System/Library/PrivateFrameworks/Install.framework/Frameworks/DistributionKit.framework/Versions/A/DistributionKit:/System/Library/PrivateFrameworks/BridgeOSInstall.framework/Versions/A/BridgeOSInstall:/System/Library/PrivateFrameworks/OSPersonalization.framework/Versions/A/OSPersonalization:/usr/lib/libbootpolicy.dylib:/System/Library/PrivateFrameworks/BridgeOSSoftwareUpdate.framework/Versions/A/BridgeOSSoftwareUpdate:/usr/lib/libauthinstall.dylib:/usr/lib/libpartition2_dynamic.dylib:/System/Library/PrivateFrameworks/InstallerDiagnostics.framework/Versions/A/InstallerDiagnostics:/System/Library/PrivateFrameworks/GPUInfo.framework/Versions/A/GPUInfo:/System/Library/PrivateFrameworks/MiniSoftwareUpdate.framework/Versions/A/MiniSoftwareUpdate:/System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio:/System/Library/PrivateFrameworks/AudioSession.framework/Versions/A/AudioSession:/usr/lib/libAudioStatistics.dylib:/System/Library/PrivateFrameworks/AudioSession.framework/libSessionUtility.dylib:/System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation:/System/Library/PrivateFrameworks/AVFCore.framework/Versions/A/AVFCore:/System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture:/System/Library/PrivateFrameworks/AirPlaySync.framework/Versions/A/AirPlaySync:/System/Library/PrivateFrameworks/Quagga.framework/Versions/A/Quagga:/System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture:/System/Library/PrivateFrameworks/CMCaptureCore.framework/Versions/A/CMCaptureCore:/System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/CMImaging:/System/Library/Frameworks/CoreMediaIO.framework/Versions/A/CoreMediaIO:/System/Library/Frameworks/QuickLookThumbnailing.framework/Versions/A/QuickLookThumbnailing:/System/Library/Frameworks/SafariServices.framework/Versions/A/SafariServices:/System/Library/PrivateFrameworks/TimeMachine.framework/Versions/A/TimeMachine:/System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuickLookUI.framework/Versions/A/QuickLookUI:/System/Library/Frameworks/QuickLook.framework/Versions/A/QuickLook:/System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts:/System/Library/PrivateFrameworks/AccountsDaemon.framework/Versions/A/AccountsDaemon:/System/Library/PrivateFrameworks/AppleIDSSOAuthentication.framework/Versions/A/AppleIDSSOAuthentication:/System/Library/PrivateFrameworks/CloudPhotoServicesConfiguration.framework/Versions/A/CloudPhotoServicesConfiguration:/System/Library/PrivateFrameworks/CloudServices.framework/Versions/A/CloudServices:/System/Library/PrivateFrameworks/FindMyDevice.framework/Versions/A/FindMyDevice:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/PrivateFrameworks/OctagonTrust.framework/Versions/A/OctagonTrust:/System/Library/PrivateFrameworks/FMCoreLite.framework/Versions/A/FMCoreLite:/System/Library/PrivateFrameworks/AOSKit.framework/Versions/A/AOSKit:/System/Library/PrivateFrameworks/Suggestions.framework/Versions/A/Suggestions:/System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook:/System/Library/PrivateFrameworks/ContactsPersistence.framework/Versions/A/ContactsPersistence:/System/Library/PrivateFrameworks/AddressBookCore.framework/Versions/A/AddressBookCore:/System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore:/System/Library/PrivateFrameworks/ContactsFoundation.framework/Versions/A/ContactsFoundation:/System/Library/PrivateFrameworks/ToneKit.framework/Versions/A/ToneKit:/System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/ToneLibrary:/System/Library/PrivateFrameworks/vCard.framework/Versions/A/vCard:/System/Library/PrivateFrameworks/CalendarAgentLink.framework/Versions/A/CalendarAgentLink:/System/Library/PrivateFrameworks/PersonaKit.framework/Versions/A/PersonaKit:/System/Library/PrivateFrameworks/CoreRecents.framework/Versions/A/CoreRecents:/System/Library/PrivateFrameworks/FamilyCircle.framework/Versions/A/FamilyCircle:/System/Library/PrivateFrameworks/PhoneNumbers.framework/Versions/A/PhoneNumbers:/System/Library/PrivateFrameworks/CoreFollowUp.framework/Versions/A/CoreFollowUp:/System/Library/Frameworks/Contacts.framework/Versions/A/Contacts:/System/Library/PrivateFrameworks/AppleLDAP.framework/Versions/A/AppleLDAP:/System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions:/System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport:/System/Library/PrivateFrameworks/ProactiveEventTracker.framework/Versions/A/ProactiveEventTracker:/System/Library/PrivateFrameworks/InternationalTextSearch.framework/Versions/A/InternationalTextSearch:/System/Library/PrivateFrameworks/RTCReporting.framework/Versions/A/RTCReporting:/System/Library/PrivateFrameworks/MobileAsset.framework/Versions/A/MobileAsset:/System/Library/PrivateFrameworks/StreamingZip.framework/Versions/A/StreamingZip:/System/Library/PrivateFrameworks/DataDetectorsNaturalLanguage.framework/Versions/A/DataDetectorsNaturalLanguage:/System/Library/PrivateFrameworks/ResponseKit.framework/Versions/A/ResponseKit:/System/Library/PrivateFrameworks/NLP.framework/Versions/A/NLP:/System/Library/PrivateFrameworks/Montreal.framework/Versions/A/Montreal:/System/Library/PrivateFrameworks/Espresso.framework/Versions/A/Espresso:/System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit:/System/Library/PrivateFrameworks/CorePDF.framework/Versions/A/CorePDF:/System/Library/PrivateFrameworks/DeviceManagement.framework/DeviceManagement:/System/Library/PrivateFrameworks/DeviceManagement.framework/Versions/A/DeviceManagement:/System/Library/PrivateFrameworks/Catalyst.framework/Versions/A/Catalyst:/System/Library/PrivateFrameworks/Categories.framework/Versions/A/Categories:/System/Library/PrivateFrameworks/ContextKit.framework/Versions/A/ContextKit:/System/Library/PrivateFrameworks/ContextKitExtraction.framework/Versions/A/ContextKitExtraction:/System/Library/PrivateFrameworks/Categories.framework/Categories:/System/Library/PrivateFrameworks/DynamicDesktop.framework/Versions/A/DynamicDesktop:/System/Library/PrivateFrameworks/Uninstall.framework/Versions/A/Uninstall:/usr/lib/libquit.dylib:/usr/lib/swift/libswiftAccelerate.dylib:/usr/lib/swift/libswiftCore.dylib:/usr/lib/swift/libswiftCoreAudio.dylib:/usr/lib/swift/libswiftCoreFoundation.dylib:/usr/lib/swift/libswiftCoreGraphics.dylib:/usr/lib/swift/libswiftCoreImage.dylib:/usr/lib/swift/libswiftCoreLocation.dylib:/usr/lib/swift/libswiftCoreMIDI.dylib:/usr/lib/swift/libswiftDarwin.dylib:/usr/lib/swift/libswiftDispatch.dylib:/usr/lib/swift/libswiftFoundation.dylib:/usr/lib/swift/libswiftIOKit.dylib:/usr/lib/swift/libswiftMetal.dylib:/usr/lib/swift/libswiftOSLog.dylib:/usr/lib/swift/libswiftObjectiveC.dylib:/usr/lib/swift/libswiftQuartzCore.dylib:/usr/lib/swift/libswiftXPC.dylib:/usr/lib/swift/libswiftos.dylib:/usr/lib/swift/libswiftsimd.dylib:/System/Library/Frameworks/Combine.framework/Versions/A/Combine
+dyld: loaded: <27F0003E-7367-3149-AF2A-02AA336A88F7> /System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+dyld: loaded: <71858360-4657-377B-AB50-38CDCBC53ADA> /usr/lib/libdarling_crash_trace.dylib
+dyld: loaded: <BB117472-63C8-3D80-ACF7-F09CB980CEB4> /usr/lib/libaqua-app-metadata-test.dylib
+dyld: loaded: <5BA6B5ED-7842-3B13-86B0-00EB511CE2FE> /usr/lib/libc++.1.dylib
+dyld: loaded: <71C55430-516E-3F78-A76D-CDC535925248> /usr/lib/libquit.dylib
+dyld: loaded: <0B70C524-BAE5-3DDC-8C16-A60DF18775C9> /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+dyld: loaded: <59BC012A-4927-3FB9-9AEF-75F0096A1548> /System/Library/PrivateFrameworks/UserActivity.framework/Versions/A/UserActivity
+dyld: loaded: <21325211-A5F7-3AB9-BDFE-6B6DC06E587E> /System/Library/Frameworks/DiskArbitration.framework/Versions/A/DiskArbitration
+dyld: loaded: <99F6F2D8-189D-398C-A38C-B6B49F66A6E8> /System/Library/Frameworks/AudioToolbox.framework/Versions/A/AudioToolbox
+dyld: loaded: <EDC50D08-F9AF-3304-9DC5-0AF9BFBB7404> /System/Library/PrivateFrameworks/CacheDelete.framework/Versions/A/CacheDelete
+dyld: loaded: <05DA2462-9BFC-38D9-820A-8842710471D6> /System/Library/Frameworks/CoreServices.framework/Versions/A/CoreServices
+dyld: loaded: <146251D8-7623-3944-86B2-36EE47BD982E> /System/Library/PrivateFrameworks/CrashReporterSupport.framework/Versions/A/CrashReporterSupport
+dyld: loaded: <CC3C6040-8A52-3BF9-8E70-92F71F6A3E45> /System/Library/PrivateFrameworks/DesktopServicesPriv.framework/Versions/A/DesktopServicesPriv
+dyld: loaded: <4F4709DD-C198-3AA1-86A0-71D2F2FDD65D> /System/Library/Frameworks/Foundation.framework/Versions/C/Foundation
+dyld: loaded: <A395F442-1253-3CA9-953F-7A235EEB7F67> /System/Library/Frameworks/IOKit.framework/Versions/A/IOKit
+dyld: loaded: <C3E66299-D698-3AF5-B34D-D2782F91E106> /System/Library/PrivateFrameworks/IconServices.framework/Versions/A/IconServices
+dyld: loaded: <9F19F332-ADC4-3D35-A9ED-C62AC334A704> /System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/A/MultitouchSupport
+dyld: loaded: <BE0AEF0C-A31A-32F1-8157-9560A1A24633> /System/Library/PrivateFrameworks/RunningBoardServices.framework/Versions/A/RunningBoardServices
+dyld: loaded: <24DDF51B-8405-30AF-9879-5172C325BF0C> /System/Library/PrivateFrameworks/PerformanceAnalysis.framework/Versions/A/PerformanceAnalysis
+dyld: loaded: <C2F144F0-B972-390B-B0DC-51B79F3B4DF2> /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore
+dyld: loaded: <24094BF6-BDE8-36A2-890C-DA9634F3BBCA> /System/Library/Frameworks/QuickLook.framework/Versions/A/QuickLook
+dyld: loaded: <99D9A989-C79E-3B15-9604-C9644C195750> /System/Library/Frameworks/Security.framework/Versions/A/Security
+dyld: loaded: <35DFD4B9-28E6-35BE-AD57-6959C23715B4> /System/Library/PrivateFrameworks/Sharing.framework/Versions/A/Sharing
+dyld: loaded: <73490ED6-819D-3309-B788-CE86A735D6B8> /usr/lib/libSystem.B.dylib
+dyld: loaded: <D59BEA1F-BD5D-383A-8977-64F5B72F16C4> /System/Library/Frameworks/SystemConfiguration.framework/Versions/A/SystemConfiguration
+dyld: loaded: <898C8BE6-EBC0-3BEB-B898-2EF336802530> /System/Library/PrivateFrameworks/TCC.framework/Versions/A/TCC
+dyld: loaded: <8523DA1F-8F87-381D-BDFA-2A7510E31496> /System/Library/PrivateFrameworks/Uninstall.framework/Versions/A/Uninstall
+dyld: loaded: <C10A9E83-76B8-35E7-9604-F29855DD76D8> /System/Library/PrivateFrameworks/DFRFoundation.framework/Versions/A/DFRFoundation
+dyld: loaded: <DFF48EF9-3989-3D0F-B9E3-0E828CCD1BFC> /System/Library/PrivateFrameworks/DeviceManagement.framework/Versions/A/DeviceManagement
+dyld: loaded: <23CB7B45-967B-37B3-AF21-21B4885790CC> /System/Library/PrivateFrameworks/CoreAnalytics.framework/Versions/A/CoreAnalytics
+dyld: loaded: <0CF67F8A-268D-320A-A3A4-D7C2D9AB8027> /usr/lib/libbsm.0.dylib
+dyld: loaded: <C05AD6FC-5E1F-30BA-A518-1845FA934E16> /usr/lib/libsqlite3.dylib
+dyld: loaded: <10A034D0-F915-3372-92C5-33FE01A4612F> /usr/lib/libobjc.A.dylib
+dyld: loaded: <59E17F70-AB03-320D-B955-8F87F2C40898> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/ApplicationServices
+dyld: loaded: <BDBC7E56-C3AC-3561-A7C6-A422093307AD> /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+dyld: loaded: <7077F2E7-B135-3866-BD53-85F77B567513> /System/Library/Frameworks/CoreGraphics.framework/Versions/A/CoreGraphics
+dyld: loaded: <958D7B80-9E0B-31A4-A5ED-DCB20F4A571C> /System/Library/Frameworks/CoreLocation.framework/Versions/A/CoreLocation
+dyld: loaded: <1E81E372-02B3-3E9C-BB48-33DC80E49158> /System/Library/Frameworks/CoreText.framework/Versions/A/CoreText
+dyld: loaded: <666F28B7-CA2E-3403-AB2C-DFEE064E1268> /System/Library/Frameworks/ImageIO.framework/Versions/A/ImageIO
+dyld: loaded: <794D8BB6-3E62-3D28-8B13-318653097EFB> /System/Library/PrivateFrameworks/DynamicDesktop.framework/Versions/A/DynamicDesktop
+dyld: loaded: <67440993-4374-3C95-B066-2FE0B347A373> /usr/lib/swift/libswiftAccelerate.dylib
+dyld: loaded: <0CF975F8-F866-3698-9897-F230BD8BD6B6> /usr/lib/swift/libswiftCore.dylib
+dyld: loaded: <C0ECAD5A-0486-3882-A032-A4A685541B23> /usr/lib/swift/libswiftCoreAudio.dylib
+dyld: loaded: <0DE35A1A-97A6-3866-B32B-CE9AEA9C13FE> /usr/lib/swift/libswiftCoreFoundation.dylib
+dyld: loaded: <6C93776C-1CFB-3ED3-BE43-9E01B567013A> /usr/lib/swift/libswiftCoreGraphics.dylib
+dyld: loaded: <985699C5-EA44-3209-87E8-EEFDBEC9863B> /usr/lib/swift/libswiftCoreImage.dylib
+dyld: loaded: <25F9A211-E1B6-3D8A-9E04-83650BF562DF> /usr/lib/swift/libswiftCoreLocation.dylib
+dyld: loaded: <EABBD843-4087-3E75-9B83-F9624B318E47> /usr/lib/swift/libswiftCoreMIDI.dylib
+dyld: loaded: <6D72F563-5F88-3074-A933-34073D8325D8> /usr/lib/swift/libswiftDarwin.dylib
+dyld: loaded: <66C2BA95-2681-396B-9F02-C2DBECBFAD62> /usr/lib/swift/libswiftDispatch.dylib
+dyld: loaded: <FC05689B-DAC7-3ED6-8ABC-DB0DD0A9B182> /usr/lib/swift/libswiftFoundation.dylib
+dyld: loaded: <D5BE88B5-4576-3760-AD2D-5299ACED2771> /usr/lib/swift/libswiftIOKit.dylib
+dyld: loaded: <67E7D312-A201-3664-8FED-1144DA4A7A17> /usr/lib/swift/libswiftMetal.dylib
+dyld: loaded: <D293BD42-653E-397F-8D0A-723AD05C7DAC> /usr/lib/swift/libswiftOSLog.dylib
+dyld: loaded: <4FE25177-731A-3785-83B0-CDF03ABA7794> /usr/lib/swift/libswiftObjectiveC.dylib
+dyld: loaded: <A98271F6-AC48-3139-B3A0-67879900F8E7> /usr/lib/swift/libswiftQuartzCore.dylib
+dyld: loaded: <513EF905-DFAA-344B-91E7-742ADEA9A5C6> /usr/lib/swift/libswiftXPC.dylib
+dyld: loaded: <AEB45FB5-1458-3167-92B4-38762082F2E4> /usr/lib/swift/libswiftos.dylib
+dyld: loaded: <D8C812E8-9A13-3386-808F-E46E168E466B> /usr/lib/swift/libswiftsimd.dylib
+dyld: loaded: <B96FC1DD-0056-3E11-862A-C0BB8239FEA0> /usr/lib/libc++abi.dylib
+dyld: loaded: <1E19BC49-484C-32BB-8BB7-99D41C63F86E> /usr/lib/system/libsystem_sandbox.dylib
+dyld: loaded: <21C63859-6DFB-3463-9ADF-BB44FB28067C> /usr/lib/system/libquarantine.dylib
+dyld: loaded: <A8CEBCEB-6F53-3953-86ED-B8FE091E8673> /usr/lib/system/libremovefile.dylib
+dyld: loaded: <617C723C-0DF3-329B-A047-CD2762AB2DFE> /usr/lib/system/libcopyfile.dylib
+dyld: loaded: <6D84FA08-CB2B-34E1-9AB4-A54E82CB9161> /usr/lib/system/libsystem_coreservices.dylib
+dyld: loaded: <1455EE26-A8E4-3644-8CAA-FA354D1357F5> /usr/lib/system/libsystem_featureflags.dylib
+dyld: loaded: <5C45B9EC-24AF-3B61-9FB1-B15431967F71> /usr/lib/system/libsystem_eligibility.dylib
+dyld: loaded: <0C52DE8D-0545-3278-AF1B-3847BFBE6ACA> /usr/lib/system/libsystem_coretls.dylib
+dyld: loaded: <CC67BBC4-EF9A-3CB4-A678-36E95E5E6D7A> /usr/lib/system/libsystem_malloc.dylib
+dyld: loaded: <03A6616A-AB2F-3E63-BFC3-17A30D14D1B5> /usr/lib/system/libsystem_c.dylib
+dyld: loaded: <1AB3608C-471E-36A9-8F72-67E1604B35AD> /usr/lib/system/libsystem_kernel.dylib
+dyld: loaded: <4963F7AB-2707-3800-824E-441BA5BA5214> /usr/lib/system/libsystem_trace.dylib
+dyld: loaded: <BCCCF0C0-0436-38D9-958B-C986DD7F5831> /usr/lib/system/libkeymgr.dylib
+dyld: loaded: <8C16600E-E1C6-3385-81DB-46A77D92A83F> /usr/lib/system/libsystem_m.dylib
+dyld: loaded: <C844A3B6-1711-3691-8604-0A62A0CBA236> /usr/lib/system/libsystem_info.dylib
+dyld: loaded: <85B8A2C5-7D9E-32D8-9DD7-82E30965D4F7> /usr/lib/system/libsystem_notify.dylib
+dyld: loaded: <B0359328-942E-3AF8-9C22-6C4C52A1E137> /usr/lib/system/libdispatch.dylib
+dyld: loaded: <B3B66EC7-C1D2-3151-9F3C-3A6D39C6949D> /usr/lib/system/liblaunch.dylib
+dyld: loaded: <3F7AAE17-EBF6-39FF-8E6B-D5542C2BFE3F> /usr/lib/system/libcompiler_rt.dylib
+dyld: loaded: <328D4D93-B5B6-38B3-B8C5-C71B7836409E> /usr/lib/system/libdyld.dylib
+dyld: loaded: <257353F2-7C99-3056-99A3-7395C0ABC0D4> /usr/lib/system/libmacho.dylib
+dyld: loaded: <7A1E944D-7CDB-347D-B2B9-82661C272D3D> /usr/lib/system/libsystem_pthread.dylib
+dyld: loaded: <F3BF95B2-B271-3006-AC80-379732BF7D1D> /usr/lib/system/libsystem_platform.dylib
+dyld: loaded: <3D39C6A5-65D7-33E6-A540-834F7D73035C> /usr/lib/system/libsystem_asl.dylib
+dyld: loaded: <379D13DA-BC7D-3334-901C-A8151EC86CA8> /usr/lib/system/libsystem_duct.dylib
+dyld: loaded: <07421D89-E033-3D57-932D-D66DF8467E26> /usr/lib/system/libsystem_blocks.dylib
+dyld: loaded: <860522B2-8532-3FB3-B976-726F353B3683> /usr/lib/system/libxpc.dylib
+dyld: loaded: <BDD3FF5E-34F8-3AC0-A05C-F9AC17C88BBF> /usr/lib/system/libcorecrypto.dylib
+dyld: loaded: <F26E0E0C-32B8-3208-876A-6BE3BB5C539E> /usr/lib/system/libcommonCrypto.dylib
+dyld: loaded: <CFB2BB4D-07D7-3CEA-8D12-EAB3A8466834> /usr/lib/system/libsystem_dnssd.dylib
+dyld: loaded: <0AE698AB-B278-33E8-B2DA-5E4D372AE023> /usr/lib/system/libsystem_networkextension.dylib
+dyld: loaded: <24FCB261-412F-3F10-91D3-232BAA2E2587> /usr/lib/system/libunwind.dylib
+dyld: loaded: <87AE2FF1-490C-3D82-97F2-CAEE0012A99B> /usr/lib/system/libsystem_darwin.dylib
+dyld: loaded: <56DCEFF5-111E-32FD-B4E9-E148507C4FEC> /usr/lib/system/libcache.dylib
+dyld: loaded: <5704DA1E-30C6-3E43-87D6-4F6DB382A937> /usr/lib/system/libsystem_configuration.dylib
+dyld: loaded: <AC9E8A76-FCAA-3F97-802A-D22EF770463B> /usr/lib/liboah.dylib
+dyld: loaded: <78461752-674E-35D5-94D6-17E627802577> /usr/lib/libresolv.9.dylib
+dyld: loaded: <45445167-AFC7-3406-A858-9AE8D8F45907> /usr/lib/system/libsystem_containermanager.dylib
+dyld: loaded: <E2A105F9-8B39-3A45-94CE-6BF2DB31EB25> /System/Library/PrivateFrameworks/FontServices.framework/libFontParser.dylib
+dyld: loaded: <AD3EDAFF-40D8-31B0-85F6-F3772B784D87> /System/Library/Frameworks/Accelerate.framework/Versions/A/Accelerate
+dyld: loaded: <B98B7126-FFF8-343F-BE66-32212DE3BEBE> /System/Library/Frameworks/IOSurface.framework/Versions/A/IOSurface
+dyld: loaded: <29CE75F5-D4D3-35BD-9B89-3B8970980C55> /usr/lib/libxml2.2.dylib
+dyld: loaded: <83B8DEAA-82EE-36DD-ADF8-45E8A807BC21> /System/Library/Frameworks/CFNetwork.framework/Versions/A/CFNetwork
+dyld: loaded: <A2FF8D14-1632-3047-9829-CC90239F97FF> /usr/lib/libz.1.dylib
+dyld: loaded: <3C15E819-AE45-34BB-B6CE-5DD6B013FAD2> /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightStock
+dyld: loaded: <32846C89-8FED-3225-B370-34FB1DA82A85> /System/Library/PrivateFrameworks/CoreAutoLayout.framework/Versions/A/CoreAutoLayout
+dyld: loaded: <6002BC93-3627-366E-8D21-A552D56CB215> /usr/lib/libfakelink.dylib
+dyld: loaded: <FBC3596F-BAD3-3C9B-8647-815F6EB22D19> /usr/lib/libcompression.dylib
+dyld: loaded: <45B577F5-0064-3E73-89B8-BE4A121B214F> /usr/lib/libarchive.2.dylib
+dyld: loaded: <8CE0D64A-597F-3048-80C3-590D866D067A> /usr/lib/libDiagnosticMessagesClient.dylib
+dyld: loaded: <9F2A881A-25DA-3386-9DCE-D2B67C2A4141> /usr/lib/libicucore.A.dylib
+dyld: loaded: <D6DDBEB6-7A9A-3F00-8DEF-18934CFC0A08> /usr/lib/liblangid.dylib
+dyld: loaded: <2DADF4F9-0BD3-33CF-9939-979E69F2453C> /usr/lib/libCRFSuite.dylib
+dyld: loaded: <3D0CEDFD-B263-39CA-8B31-E0A498D05EB3> /System/Library/PrivateFrameworks/SoftLinking.framework/Versions/A/SoftLinking
+dyld: loaded: <2DE517EE-E318-366B-A7FA-AD5F62D007CB> /usr/lib/libnetwork.dylib
+dyld: loaded: <236EE73F-6D38-38E0-9BC0-B427DEB7F9FD> /usr/lib/libpcap.A.dylib
+dyld: loaded: <6760D250-2628-3DA2-A8A4-6F438E09527A> /usr/lib/libcoretls_cfhelpers.dylib
+dyld: loaded: <AC9520D7-D54F-3031-9503-FEA5A5ED5E56> /usr/lib/libapple_nghttp2.dylib
+dyld: loaded: <EDE247D7-22AC-3339-AC3E-04A5BD13E3F2> /usr/lib/libenergytrace.dylib
+dyld: loaded: <657E26DA-36D1-3852-817A-267DAF0DC5CF> /usr/lib/system/libkxld.dylib
+dyld: loaded: <AC0BF1F3-5052-3FD8-808D-CBF55B3F7551> /usr/lib/libMobileGestalt.dylib
+dyld: loaded: <1C5279EE-8F78-386E-9E4D-24A3785CACA2> /System/Library/PrivateFrameworks/AppleFSCompression.framework/Versions/A/AppleFSCompression
+dyld: loaded: <FC8265A0-9659-35D9-BA6F-6507A44742FE> /usr/lib/libcoretls.dylib
+dyld: loaded: <564320AF-69E5-3FEE-BE3A-E500B9B6786F> /usr/lib/libpam.2.dylib
+dyld: loaded: <9E460111-1BBC-31FE-8CAF-FA8AEC22C1E9> /usr/lib/libxar.1.dylib
+dyld: loaded: <15CBB967-FAAE-3A22-A87F-4833A9D835E3> /System/Library/PrivateFrameworks/AppleSystemInfo.framework/Versions/A/AppleSystemInfo
+dyld: loaded: <28991DA2-1726-3F77-A9C5-4BB5AAEFA166> /System/Library/PrivateFrameworks/IOMobileFramebuffer.framework/Versions/A/IOMobileFramebuffer
+dyld: loaded: <6E82D414-3810-36CF-94FF-B1BDF48DB501> /usr/lib/libbz2.1.0.dylib
+dyld: loaded: <455C9083-014D-3037-AC54-1395F3796734> /usr/lib/liblzma.5.dylib
+dyld: loaded: <DEE0153A-BDF9-33CA-B8C7-3C39DB906B5E> /usr/lib/libiconv.2.dylib
+dyld: loaded: <3A46C22D-E678-356B-9BAD-6E837704D662> /usr/lib/libcharset.1.dylib
+dyld: loaded: <78184C84-4633-3867-AACD-8F0256F40D5A> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/FSEvents.framework/Versions/A/FSEvents
+dyld: loaded: <76566083-9F9C-3055-812A-079693A69D32> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/CarbonCore.framework/Versions/A/CarbonCore
+dyld: loaded: <FEBC2256-7D84-3F2E-A770-A8665F62E20A> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Metadata
+dyld: loaded: <097586DB-22C5-323A-BC5C-5AF75613846D> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/OSServices.framework/Versions/A/OSServices
+dyld: loaded: <7C264603-379D-38BF-A3EC-49C01059C5E5> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SearchKit.framework/Versions/A/SearchKit
+dyld: loaded: <677BFC57-B830-3090-9470-A21CB2A77C76> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/AE.framework/Versions/A/AE
+dyld: loaded: <42ED2E08-904B-3B62-B0B6-DACBE4988AAB> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices
+dyld: loaded: <FB843860-C7D5-3060-B50E-303A3CBAE9A9> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/DictionaryServices.framework/Versions/A/DictionaryServices
+dyld: loaded: <243CAB7D-EA1A-3322-9833-B4B24F63AB3E> /System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/SharedFileList.framework/Versions/A/SharedFileList
+dyld: loaded: <F40C2289-9A6D-3C55-A6DA-FFAD41636415> /System/Library/PrivateFrameworks/CoreNLP.framework/Versions/A/CoreNLP
+dyld: loaded: <9B61E5D5-27C3-3282-A650-A2D15FA76FF7> /System/Library/PrivateFrameworks/MetadataUtilities.framework/Versions/A/MetadataUtilities
+dyld: loaded: <58AA4922-A668-3165-802C-5FB4DF848E40> /usr/lib/libmecabra.dylib
+dyld: loaded: <47A982DF-1436-366E-AC45-1DA068832AED> /usr/lib/libmecab.dylib
+dyld: loaded: <189F508A-723B-345D-918F-178CF15077F3> /usr/lib/libgermantok.dylib
+dyld: loaded: <BA265C01-176E-3F7D-97F6-7FAABB0CAEC8> /usr/lib/libThaiTokenizer.dylib
+dyld: loaded: <62BC78D3-1400-3366-A04E-C8BEE6AC00B5> /usr/lib/libChineseTokenizer.dylib
+dyld: loaded: <4E2BAE72-D75E-3B55-B901-C0C7B681D4BC> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vImage.framework/Versions/A/vImage
+dyld: loaded: <9E0B73E5-5060-37F3-92DF-A6ADDBA1F6C8> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/vecLib
+dyld: loaded: <20C17AB4-08BC-379E-BBC6-D0ECAB704E44> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvMisc.dylib
+dyld: loaded: <FB9A2D36-37C7-3940-B5AA-DE751BB46037> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libvDSP.dylib
+dyld: loaded: <51FA588B-1737-3514-AE41-E281F413058F> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBLAS.dylib
+dyld: loaded: <BB786075-CE5E-3716-9604-55CB9C5D534C> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLAPACK.dylib
+dyld: loaded: <FE6C2FE0-101A-316E-8B55-23E65BB107A6> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libLinearAlgebra.dylib
+dyld: loaded: <6B9E278B-B6AC-343D-B52E-620A7BA7AAF7> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparseBLAS.dylib
+dyld: loaded: <256CB21E-2878-3F22-B4B5-E1FB60D64C9E> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libQuadrature.dylib
+dyld: loaded: <D269BCD7-C568-34AB-8D36-7E342925613B> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libBNNS.dylib
+dyld: loaded: <0FD77742-B7DB-3296-9D0F-0DEF7EB4FF7D> /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/libSparse.dylib
+dyld: loaded: <EAAF99AF-2D5F-3EC5-B7F7-41D7236A09F3> /System/Library/PrivateFrameworks/LanguageModeling.framework/Versions/A/LanguageModeling
+dyld: loaded: <011AA15B-6988-3F36-81A3-2B52B561D6E0> /System/Library/PrivateFrameworks/CoreEmoji.framework/Versions/A/CoreEmoji
+dyld: loaded: <E6DC793D-3133-3D9B-BCF8-E4A628E45586> /System/Library/PrivateFrameworks/LinguisticData.framework/Versions/A/LinguisticData
+dyld: loaded: <09EC8AE4-7FC7-3D2D-A6DD-C484B664B1D5> /System/Library/PrivateFrameworks/Lexicon.framework/Versions/A/Lexicon
+dyld: loaded: <83A69507-07D1-387F-9D06-1011E7909EAC> /usr/lib/libcmph.dylib
+dyld: loaded: <EAFF4FEC-51F3-3D0D-9D99-E62E75937F1B> /System/Library/PrivateFrameworks/AppleSauce.framework/Versions/A/AppleSauce
+dyld: loaded: <E4682D99-DD7C-3C74-A0A1-E561B6E616C6> /System/Library/Frameworks/OpenDirectory.framework/Versions/A/Frameworks/CFOpenDirectory.framework/Versions/A/CFOpenDirectory
+dyld: loaded: <B7BB547E-B00F-37B3-A4A8-AF414F029E64> /System/Library/Frameworks/OpenDirectory.framework/Versions/A/OpenDirectory
+dyld: loaded: <94ABD4EB-8C09-3269-8ABF-E90D17557DFA> /System/Library/PrivateFrameworks/APFS.framework/Versions/A/APFS
+dyld: loaded: <D1E23625-27EF-37F4-93B8-E3162C1943BA> /System/Library/Frameworks/SecurityFoundation.framework/Versions/A/SecurityFoundation
+dyld: loaded: <B5961283-0856-3D78-AE9C-EAFB6A903569> /usr/lib/libutil.dylib
+dyld: loaded: <65919E05-BE7E-39AC-8768-B32E41E325C0> /System/Library/PrivateFrameworks/CoreServicesStore.framework/Versions/A/CoreServicesStore
+dyld: loaded: <D561E8B7-690C-3D18-A1E8-C4B01B8B9C11> /System/Library/Frameworks/ServiceManagement.framework/Versions/A/ServiceManagement
+dyld: loaded: <52B300FD-B3F6-3689-9554-98B543A298C7> /usr/lib/libxslt.1.dylib
+dyld: loaded: <8CF5B495-3026-3CE1-9EFC-8D7D71380A43> /System/Library/PrivateFrameworks/BackgroundTaskManagement.framework/Versions/A/BackgroundTaskManagement
+dyld: loaded: <24525668-9221-3A7B-8C64-CDAE418049DA> /System/Library/PrivateFrameworks/FontServices.framework/libhvf.dylib
+dyld: loaded: <4A29103B-7A09-313F-9406-F21F29DAB78E> /System/Library/PrivateFrameworks/OSAnalytics.framework/Versions/A/OSAnalytics
+dyld: loaded: <AC9E8A76-FCAA-3F97-802A-D22EF770463B> /usr/lib/libRosetta.dylib
+dyld: loaded: <770FE929-BBEB-37E0-9BF1-288A41809A4A> /System/Library/PrivateFrameworks/RemoteServiceDiscovery.framework/Versions/A/RemoteServiceDiscovery
+dyld: loaded: <7AFDB643-479C-37EE-BE8F-DD67EE9A3D94> /System/Library/PrivateFrameworks/Symbolication.framework/Versions/A/Symbolication
+dyld: loaded: <47B26D54-12C1-32BF-BF40-062AAEB11699> /System/Library/PrivateFrameworks/CoreSymbolication.framework/Versions/A/CoreSymbolication
+dyld: loaded: <141A1B92-EFB8-3C82-8019-0AA4959FD0E6> /System/Library/PrivateFrameworks/DebugSymbols.framework/Versions/A/DebugSymbols
+dyld: loaded: <541A108B-D52C-3F7B-B004-F31E16243BAF> /System/Library/PrivateFrameworks/AudioToolboxCore.framework/Versions/A/AudioToolboxCore
+dyld: loaded: <85C29DF5-2A9A-3029-8AF5-91E83074C414> /System/Library/PrivateFrameworks/AudioSession.framework/Versions/A/AudioSession
+dyld: loaded: <A8D1B95D-91AF-3FF5-9CD7-93661045C83A> /System/Library/PrivateFrameworks/caulk.framework/Versions/A/caulk
+dyld: loaded: <A5ED9C97-E177-388F-AED8-D760C6963377> /System/Library/Frameworks/CoreAudio.framework/Versions/A/CoreAudio
+dyld: loaded: <F1E3759E-BE9B-30CE-97F0-669ECD0F012F> /usr/lib/libAudioToolboxUtility.dylib
+dyld: loaded: <6EC4B8BC-C44A-3211-A0B5-A7298518231B> /System/Library/PrivateFrameworks/ProtocolBuffer.framework/Versions/A/ProtocolBuffer
+dyld: loaded: <4A3F192A-2416-3D16-B318-A160264359DE> /System/Library/PrivateFrameworks/perfdata.framework/Versions/A/perfdata
+dyld: loaded: <1B805E53-D42F-3019-88F0-64D3BD287DDB> /System/Library/PrivateFrameworks/AssertionServices.framework/Versions/A/AssertionServices
+dyld: loaded: <89781097-BA30-3186-B368-3830D1FE4FC0> /System/Library/PrivateFrameworks/SystemPolicy.framework/Versions/A/SystemPolicy
+dyld: loaded: <0997845A-1FF3-35B3-A5ED-2FB16D07F624> /usr/lib/libIOReport.dylib
+dyld: loaded: <038349BC-2D55-3E20-B3C3-BFEEA36E730A> /usr/lib/libSMC.dylib
+dyld: loaded: <8ABD1C28-584C-33E7-8BE8-4EFC5EEF1575> /System/Library/PrivateFrameworks/BaseBoard.framework/Versions/A/BaseBoard
+dyld: loaded: <CF93C3EC-D1D1-3BAE-92B1-5D85A969F748> /System/Library/PrivateFrameworks/PersistentConnection.framework/Versions/A/PersistentConnection
+dyld: loaded: <4D28711F-3425-31EB-A9D5-3FA489461EA3> /System/Library/PrivateFrameworks/CommonUtilities.framework/Versions/A/CommonUtilities
+dyld: loaded: <B849E4CE-F977-3F27-857C-8000AD4FE041> /System/Library/PrivateFrameworks/Bom.framework/Versions/A/Bom
+dyld: loaded: <B66E5ABE-B72B-3607-8FB6-3CE54142829A> /System/Library/Frameworks/ColorSync.framework/Versions/A/ColorSync
+dyld: loaded: <7E45D602-A0EC-3FCF-B9DE-023B19DB6F6B> /usr/lib/libate.dylib
+dyld: loaded: <BB7E7D63-F544-357E-91DC-A5AC34311044> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libRadiance.dylib
+dyld: loaded: <6D3FE130-FE95-3FA2-A4F6-9E13EBF59E83> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJPEG.dylib
+dyld: loaded: <00F61F94-D909-3BFD-810C-E9F155FA5649> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libPng.dylib
+dyld: loaded: <EE6B0D58-0C86-3781-B530-FD5C12059C69> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libTIFF.dylib
+dyld: loaded: <930B288C-8D51-3360-B696-DF71715574EB> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libGIF.dylib
+dyld: loaded: <BB37A816-9C11-3FCF-B58A-605340466931> /System/Library/Frameworks/ImageIO.framework/Versions/A/Resources/libJP2.dylib
+dyld: loaded: <0416D6BA-2AEB-3BBA-8584-FA28E62E8007> /usr/lib/libexpat.1.dylib
+dyld: loaded: <2A8FF19B-B937-3F0B-A59B-A9A8B24F53E6> /System/Library/PrivateFrameworks/AppleJPEG.framework/Versions/A/AppleJPEG
+dyld: loaded: <C46ED1DB-C7F4-3E56-B992-25821F9B1CE1> /usr/lib/libAudioStatistics.dylib
+dyld: loaded: <237F9A0B-FE1F-3E4D-BE4D-8E27989EA845> /System/Library/Frameworks/CoreMedia.framework/Versions/A/CoreMedia
+dyld: loaded: <F5328457-1856-3DA3-B254-EC4FBBA7799F> /System/Library/PrivateFrameworks/MediaExperience.framework/Versions/A/MediaExperience
+dyld: loaded: <9CA8B6AC-ADC8-3805-A7AE-2532B3C0EBB0> /System/Library/PrivateFrameworks/AudioSession.framework/libSessionUtility.dylib
+dyld: loaded: <7D626792-9A87-3A1F-BE6E-C7D8FE62B800> /usr/lib/libperfcheck.dylib
+dyld: loaded: <E96DDCE5-8BCF-392D-84C6-87D76BC9DF9A> /System/Library/PrivateFrameworks/CMCaptureCore.framework/Versions/A/CMCaptureCore
+dyld: loaded: <E090FDF1-6C64-39B9-A750-63EC6AB7E0C1> /usr/lib/libspindump.dylib
+dyld: loaded: <FE8A9F52-4140-36D8-BE09-800E75857EAD> /System/Library/Frameworks/CoreVideo.framework/Versions/A/CoreVideo
+dyld: loaded: <A9397F90-E221-397B-BA10-B52135A72D68> /System/Library/Frameworks/Metal.framework/Versions/A/Metal
+dyld: loaded: <610E765C-8C0D-3422-AD6E-636D3EBD2AD0> /System/Library/Frameworks/OpenGL.framework/Versions/A/OpenGL
+dyld: loaded: <19FBA808-F918-3BB2-BE78-A1B0D10D724D> /System/Library/PrivateFrameworks/IOAccelerator.framework/Versions/A/IOAccelerator
+dyld: loaded: <B6360761-3B05-35AE-8E0C-F819414FD093> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreFSCache.dylib
+dyld: loaded: <D5473328-FD13-36A5-9CAC-CF4F59CDAA29> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLU.dylib
+dyld: loaded: <AD53ED9A-C694-3EF4-863E-898E88F6D84C> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGFXShared.dylib
+dyld: loaded: <08A0476A-D04F-3816-AA4D-11EC2467F748> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGL.dylib
+dyld: loaded: <6C478ED9-E513-3E43-B9F1-D15A20A0EE85> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libGLImage.dylib
+dyld: loaded: <C7B33518-2685-3985-ABCB-FC3B0105748C> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCVMSPluginSupport.dylib
+dyld: loaded: <4D617E02-85B8-3BC2-82FE-5CEA77809181> /System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries/libCoreVMClient.dylib
+dyld: loaded: <2FB90509-3BD8-39CF-BE6A-5490F84FF284> /System/Library/PrivateFrameworks/NetAuth.framework/Versions/A/NetAuth
+dyld: loaded: <484D4858-74A8-3541-91E5-2C74F70A3824> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/ATS
+dyld: loaded: <00861A68-F725-3E01-BDB9-64823636DD90> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ColorSyncLegacy.framework/Versions/A/ColorSyncLegacy
+dyld: loaded: <76A6ECCF-9098-3A1F-A80B-40408A9AA4A5> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/HIServices.framework/Versions/A/HIServices
+dyld: loaded: <EEF814D5-A3F9-3FF4-8F1B-D6083AFAEC52> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/LangAnalysis.framework/Versions/A/LangAnalysis
+dyld: loaded: <D8F84239-11A0-311F-A66C-99C87F99D879> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/PrintCore.framework/Versions/A/PrintCore
+dyld: loaded: <AAE33CA8-0995-3BA3-B5CE-4ED19706BB44> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/QD.framework/Versions/A/QD
+dyld: loaded: <1746AB65-AAAA-3BAB-AAD3-C158FB532798> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/SpeechSynthesis.framework/Versions/A/SpeechSynthesis
+dyld: loaded: <D13D1774-9FC2-3A3B-BFD0-8ABFAF9AE1E0> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATS.framework/Versions/A/Resources/libFontRegistry.dylib
+dyld: loaded: <D64FE353-AFFA-3B55-8E85-F222434E2FC1> /System/Library/Frameworks/ApplicationServices.framework/Versions/A/Frameworks/ATSUI.framework/Versions/A/ATSUI
+dyld: loaded: <0006C772-A113-37BC-A8AD-A7B96DE21EE2> /usr/lib/libcups.2.dylib
+dyld: loaded: <69B24A09-0788-3ACA-A01C-358746980694> /System/Library/Frameworks/Kerberos.framework/Versions/A/Kerberos
+dyld: loaded: <5C6BCBC8-F041-3588-AC99-94CD85737E2B> /System/Library/Frameworks/GSS.framework/Versions/A/GSS
+dyld: loaded: <52976F1C-2F22-397A-8F21-38BEB3061DC2> /System/Library/PrivateFrameworks/Heimdal.framework/Versions/A/Heimdal
+dyld: loaded: <69042CA5-B0DE-392D-8B32-51446EA228C5> /System/Library/Frameworks/Kerberos.framework/Versions/A/Libraries/libHeimdalProxy.dylib
+dyld: loaded: <6A3C9CBC-DE8E-3D0A-BA52-316E70255DCD> /System/Library/Frameworks/Network.framework/Versions/A/Network
+dyld: loaded: <60E659ED-BF63-3853-868D-D82D981AA955> /usr/lib/libheimdal-asn1.dylib
+dyld: loaded: <82E6D81F-8B40-3986-B5F2-CF151AD8C06C> /System/Library/PrivateFrameworks/CommonAuth.framework/Versions/A/CommonAuth
+dyld: loaded: <FF0F8335-44A1-30C6-A005-5B50FAEC72CF> /System/Library/PrivateFrameworks/login.framework/Versions/A/Frameworks/loginsupport.framework/Versions/A/loginsupport
+dyld: loaded: <CD0F9B05-DF9A-3961-AAF8-78A0A63C9BA9> /System/Library/Frameworks/UniformTypeIdentifiers.framework/Versions/A/UniformTypeIdentifiers
+dyld: loaded: <1021C0F9-F834-33DB-A66D-EE4391C58740> /System/Library/Frameworks/Accounts.framework/Versions/A/Accounts
+dyld: loaded: <9C381425-3738-3E47-B32C-B66ACF7B7FE8> /System/Library/PrivateFrameworks/Apple80211.framework/Versions/A/Apple80211
+dyld: loaded: <C678E6CB-DAE9-3AD0-9AA2-9D192426C184> /System/Library/PrivateFrameworks/AuthKit.framework/Versions/A/AuthKit
+dyld: loaded: <AFBD39B7-ACE2-3DF2-9110-881D940BD4B5> /System/Library/PrivateFrameworks/CoreUtils.framework/Versions/A/CoreUtils
+dyld: loaded: <5D01D2E3-90CF-3CB3-A608-CEEB79B66459> /System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN
+dyld: loaded: <4494C230-902E-3CC4-8690-16FA2BDE8292> /System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth
+dyld: loaded: <DCDC3E80-E995-3091-A68C-957984CB100B> /System/Library/PrivateFrameworks/UserManagement.framework/Versions/A/UserManagement
+dyld: loaded: <89641BF5-0CF3-3B57-BDE9-00F2B55BADFD> /System/Library/Frameworks/CoreData.framework/Versions/A/CoreData
+dyld: loaded: <104A49DA-4F43-3D53-B537-F28E10F0C4E4> /System/Library/PrivateFrameworks/MobileKeyBag.framework/Versions/A/MobileKeyBag
+dyld: loaded: <CD5E6E8F-7AB6-345E-9243-D5D674DC0225> /System/Library/PrivateFrameworks/AggregateDictionary.framework/Versions/A/AggregateDictionary
+dyld: loaded: <463A5379-F673-3712-8422-9A0DA38D75E5> /System/Library/PrivateFrameworks/CorePhoneNumbers.framework/Versions/A/CorePhoneNumbers
+dyld: loaded: <037C755C-7622-37EC-9795-50169FBA1374> /System/Library/PrivateFrameworks/DiskManagement.framework/Versions/A/DiskManagement
+dyld: loaded: <B3A39FB5-40F3-381D-B7E1-B679241F5643> /System/Library/PrivateFrameworks/AppleIDAuthSupport.framework/Versions/A/AppleIDAuthSupport
+dyld: loaded: <432FC3D6-C69C-363D-AF3D-23DD23237CB0> /System/Library/PrivateFrameworks/KeychainCircle.framework/Versions/A/KeychainCircle
+dyld: loaded: <058F1A64-1627-3D16-89D3-5BF269940F83> /System/Library/PrivateFrameworks/MediaKit.framework/Versions/A/MediaKit
+dyld: loaded: <2EB0A304-1C88-350B-BDFA-B9F73767D44C> /System/Library/Frameworks/DiscRecording.framework/Versions/A/DiscRecording
+dyld: loaded: <A8AC005D-0E07-33B5-B441-C0D208F740E8> /usr/lib/libCoreStorage.dylib
+dyld: loaded: <71B9E18E-B9B1-3E17-933E-64ADF6F7B5D7> /usr/lib/libcsfde.dylib
+dyld: loaded: <D3CB43FC-19DA-37A6-A823-62B5D8F3714A> /System/Library/PrivateFrameworks/ProtectedCloudStorage.framework/Versions/A/ProtectedCloudStorage
+dyld: loaded: <5379A1B7-201D-333C-BCF5-005C4B30EE14> /System/Library/PrivateFrameworks/EFILogin.framework/Versions/A/EFILogin
+dyld: loaded: <71915E97-2F3E-36EE-B000-0EE7B258DD29> /System/Library/PrivateFrameworks/IconFoundation.framework/Versions/A/IconFoundation
+dyld: loaded: <0E2AE064-FD25-31B4-97EC-BA0AC0C16169> /System/Library/PrivateFrameworks/CoreUI.framework/Versions/A/CoreUI
+dyld: loaded: <3C2DE86C-89FA-3EC1-ACFE-6BE95F54B123> /System/Library/Frameworks/CoreImage.framework/Versions/A/CoreImage
+dyld: loaded: <3AC1D19C-DACE-33A7-9C89-BDD3D38A7080> /System/Library/PrivateFrameworks/TextureIO.framework/Versions/A/TextureIO
+dyld: loaded: <6215F1BD-17B3-3B6E-8FB1-3C0AD5AD3C26> /System/Library/PrivateFrameworks/CoreSVG.framework/Versions/A/CoreSVG
+dyld: loaded: <D4CAEFD9-602F-3112-AD33-A674F2A6EC7F> /System/Library/PrivateFrameworks/InternationalSupport.framework/Versions/A/InternationalSupport
+dyld: loaded: <9BFE310E-E910-3228-BDF5-21A7C4468D89> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/MetalPerformanceShaders
+dyld: loaded: <8C87D26C-12C6-33E8-AE32-45B699667DB3> /System/Library/Frameworks/OpenCL.framework/Versions/A/OpenCL
+dyld: loaded: <02F2E0C6-0C0F-3390-A63B-189832967015> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSCore.framework/Versions/A/MPSCore
+dyld: loaded: <0B333F06-FAD5-3689-9017-15334AD4F51C> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSImage.framework/Versions/A/MPSImage
+dyld: loaded: <B7F8218A-2DA2-35A4-9200-3BD52CCF125C> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNeuralNetwork.framework/Versions/A/MPSNeuralNetwork
+dyld: loaded: <A194A321-8DD9-3051-97EC-3C4630946007> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSMatrix.framework/Versions/A/MPSMatrix
+dyld: loaded: <3993AC67-62B4-3E49-B5BF-E8F814CE6C97> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSRayIntersector.framework/Versions/A/MPSRayIntersector
+dyld: loaded: <A72429D4-3BED-34DD-BEDE-322A0975A8BC> /System/Library/Frameworks/MetalPerformanceShaders.framework/Versions/A/Frameworks/MPSNDArray.framework/Versions/A/MPSNDArray
+dyld: loaded: <72285C8A-5F98-31A0-9CA1-30CF4387584B> /System/Library/PrivateFrameworks/MetalTools.framework/Versions/A/MetalTools
+dyld: loaded: <8A840A12-246F-36D5-ADAC-DEE495B068FF> /System/Library/Frameworks/FileProvider.framework/Versions/A/FileProvider
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: loaded: <234D01AA-BD62-30FC-9928-FB4F41AE9BD1> /System/Library/Frameworks/QuickLookThumbnailing.framework/Versions/A/QuickLookThumbnailing
+dyld: loaded: <A5B45271-8338-3884-AFA9-0DDEB7C8D2E5> /System/Library/PrivateFrameworks/GenerationalStorage.framework/Versions/A/GenerationalStorage
+dyld: loaded: <D764B1B5-3D72-3E24-AD98-47FD4716F03B> /System/Library/PrivateFrameworks/SymptomDiagnosticReporter.framework/Versions/A/SymptomDiagnosticReporter
+dyld: loaded: <2ABD4C26-BAB5-3E5E-AC6A-57D8B8808707> /usr/lib/libsandbox.1.dylib
+dyld: loaded: <EE9D29D9-4BA8-3B6D-9AEC-5C9A90FD8AD2> /System/Library/PrivateFrameworks/ChunkingLibrary.framework/Versions/A/ChunkingLibrary
+dyld: loaded: <48FD1C03-C887-3052-9641-BF27E829577E> /usr/lib/libMatch.1.dylib
+dyld: loaded: <DAC24D27-B0FD-338B-8AB8-F8537A6B427D> /System/Library/Frameworks/AVFAudio.framework/Versions/A/AVFAudio
+dyld: loaded: <FD09A717-5718-3039-B8B8-C751C951576B> /System/Library/PrivateFrameworks/AVFCore.framework/Versions/A/AVFCore
+dyld: loaded: <29DFE43F-9926-39BB-934B-883DAA266F8C> /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+dyld: loaded: <FEE0BB97-34A7-38F2-A0EB-2355326A8001> /System/Library/PrivateFrameworks/AirPlaySync.framework/Versions/A/AirPlaySync
+dyld: loaded: <7603673A-4FFE-38E3-B614-9C46514F2D98> /System/Library/Frameworks/MediaToolbox.framework/Versions/A/MediaToolbox
+dyld: loaded: <774F6519-3AF4-3B1C-BCA8-72B287B8CF05> /System/Library/Frameworks/VideoToolbox.framework/Versions/A/VideoToolbox
+dyld: loaded: <F4EF0B20-55B5-3863-9DCC-DD5A3E99A584> /System/Library/Frameworks/CoreMediaIO.framework/Versions/A/CoreMediaIO
+dyld: loaded: <92C16B96-57FF-3C72-8532-A1D01DAB02F6> /System/Library/Frameworks/MediaAccessibility.framework/Versions/A/MediaAccessibility
+dyld: loaded: <CDD47724-D213-3665-BD34-A51F374AE94F> /System/Library/Frameworks/CoreDisplay.framework/Versions/A/CoreDisplay
+dyld: loaded: <0CFEFD7D-9BF4-3064-9253-AD0BAAE8CD12> /System/Library/PrivateFrameworks/CoreAUC.framework/Versions/A/CoreAUC
+dyld: loaded: <D41B27C4-9FC6-3F2F-8C65-06F9ED6EE43D> /System/Library/PrivateFrameworks/GPUWrangler.framework/Versions/A/GPUWrangler
+dyld: loaded: <BA4B88DD-52FF-3F07-82E2-533E7D6548C0> /System/Library/PrivateFrameworks/IOPresentment.framework/Versions/A/IOPresentment
+dyld: loaded: <1D2A99E8-473C-3C56-BD50-98549FDC8932> /System/Library/PrivateFrameworks/AppleVA.framework/Versions/A/AppleVA
+dyld: loaded: <F4E343A2-FC89-3D04-9E5D-A85C5B92484A> /System/Library/PrivateFrameworks/Quagga.framework/Versions/A/Quagga
+dyld: loaded: <74421BDC-4259-3273-AA03-720B4BEBD3EE> /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+dyld: loaded: <B0EC3235-1B5C-3D54-850F-DE3A7CF4AA40> /System/Library/PrivateFrameworks/Espresso.framework/Versions/A/Espresso
+dyld: loaded: <77B8329C-A918-3B78-B9A9-628B3D41C920> /System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/CMImaging
+dyld: loaded: <49254756-6605-3D38-B6BB-61B1F7DB46A8> /System/Library/PrivateFrameworks/BackBoardServices.framework/Versions/A/BackBoardServices
+dyld: loaded: <5A37EA4D-5048-346A-A108-85C85322CA4B> /System/Library/PrivateFrameworks/FrontBoardServices.framework/Versions/A/FrontBoardServices
+dyld: loaded: <4291EACE-21EB-3FBB-B047-928ACB10B126> /System/Library/PrivateFrameworks/BoardServices.framework/Versions/A/BoardServices
+dyld: loaded: <5346C56E-40F3-36C5-B6FE-D2B1686EA2FF> /System/Library/PrivateFrameworks/Catalyst.framework/Versions/A/Catalyst
+dyld: loaded: <B838EC33-8204-34C6-8A4B-D857AF89CCDD> /System/Library/PrivateFrameworks/Categories.framework/Versions/A/Categories
+dyld: loaded: <D0927B14-B12F-3D6F-9C20-31FBB6F2090D> /System/Library/PrivateFrameworks/ContextKit.framework/Versions/A/ContextKit
+dyld: loaded: <49F2B23C-5ADA-3292-A5DD-F59EF12B3329> /System/Library/PrivateFrameworks/ContextKitExtraction.framework/Versions/A/ContextKitExtraction
+dyld: loaded: <5C31712D-D343-333E-B2EB-EF7DA50B95B4> /System/Library/PrivateFrameworks/GeoServices.framework/Versions/A/GeoServices
+dyld: loaded: <3A08E563-896C-36BA-A111-F9581DCAC8BD> /System/Library/PrivateFrameworks/LocationSupport.framework/Versions/A/LocationSupport
+dyld: loaded: <EABA3795-3E43-3CA7-BA08-530E2934608E> /System/Library/Frameworks/CoreBluetooth.framework/Versions/A/CoreBluetooth
+dyld: loaded: <F1D8095C-C351-35A1-941E-481FB4120DB8> /System/Library/Frameworks/Combine.framework/Versions/A/Combine
+dyld: loaded: <F3C84F3A-A4DE-3DAC-8857-E7C5724BCFE6> /System/Library/Frameworks/CoreMIDI.framework/Versions/A/CoreMIDI
+[crash_trace] installed
+[crash_trace] os_log re-entrancy guard active
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+2026-12-12T13:19:20.593584Z  INFO a4d_skylight::runtime: virtual display backend initialized width=1280 height=800
+STUB: SLSGetAppearanceThemeLegacy called
+STUB: SLSGetSystemUIHasRTLDirectionLegacy called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+dyld: loaded: <66BDFBFC-32CC-3015-B7B7-A44800B7C864> /System/Library/PrivateFrameworks/CoreServicesInternal.framework/Versions/A/CoreServicesInternal
+[aqua-app-metadata] App Nap disabled
+dyld: loaded: <16AE3183-CA67-3F7D-B652-A1B1A816A3D8> /usr/lib/libobjc-trampolines.dylib
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSPackagesEnableConnectionWindowModificationNotifications called
+STUB: SLSPackagesEnableConnectionOcclusionNotifications called
+STUB: SLSDisplayStatusQuery called
+STUB: _SLPSRegisterWithServer called
+libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+dyld: loaded: <165B6058-0292-3EC9-8BD8-AEA9659DE245> /usr/lib//libxcselect.dylib
+STUB: SLSSpaceCreate called
+libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+STUB: SLSSetUniversalOwner called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSGetMenuBarAutohideEnabled called
+STUB: SLSServerOperationState called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSSessionCopyCurrentSessionProperties called
+STUB: SLSIsScreenWatcherPresent called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+STUB: SLSRegisterConnectionNotifyProc called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSGetSpaceManagementMode called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLSCopyManagedDisplaySpaces called
+
+[crash_trace] signal=6 code=0 si_addr=0x0000000000000000 tid=0x7f53d5c61180
+[crash_trace] rip=0x00007f53d52299ff rsp=0x00007fffffdff7d8 rbp=0x00007fffffdff920
+[crash_trace] rax=0x0000000000000000 rbx=0x00000000000003ff rcx=0x00007f53d52299ff rdx=0x0000000000000000
+[crash_trace] rdi=0x0000000000000002 rsi=0x00007fffffdff8d8
+[crash_trace] pc : 0x00007f53d52299ff (/usr/lib/system/libsystem_kernel.dylib +0x3a9ff, linux_syscall +0x9)
+[crash_trace] raw_frames=13
+[crash_trace]   raw[0]=0x00007f53d523ddd8
+[crash_trace]   raw[1]=0x00007f53d522e6ea
+[crash_trace]   raw[2]=0x00007f53d58c50ad
+[crash_trace]   raw[3]=0x00000001002ece96
+[crash_trace]   raw[4]=0x00000001002dfdb2
+[crash_trace]   raw[5]=0x00000001002de7e1
+[crash_trace]   raw[6]=0x00000001002e2698
+[crash_trace]   raw[7]=0x0000000100158916
+[crash_trace]   raw[8]=0x0000000100159205
+[crash_trace]   raw[9]=0x00007fff33799dae
+[crash_trace]   raw[10]=0x0000000100006d38
+[crash_trace]   raw[11]=0x00007f53d4f9a7c5
+[crash_trace]   raw[12]=0x0000000000000005
+[crash_trace] #00: 0x00007f53d523ddd8 (/usr/lib/system/libsystem_kernel.dylib +0x4edd8, sys_pthread_kill +0x18)
+[crash_trace] #01: 0x00007f53d522e6ea (/usr/lib/system/libsystem_kernel.dylib +0x3f6ea, _darling_bsd_syscall +0x3c)
+[crash_trace] #02: 0x00007f53d58c50ad (/usr/lib/system/libsystem_c.dylib +0xa90ad, abort +0x6d)
+[crash_trace] #03: 0x00000001002ece96 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2ece96, ? +0x0)
+[crash_trace] #04: 0x00000001002dfdb2 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2dfdb2, ? +0x0)
+[crash_trace] #05: 0x00000001002de7e1 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2de7e1, ? +0x0)
+[crash_trace] #06: 0x00000001002e2698 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x2e2698, ? +0x0)
+[crash_trace] #07: 0x0000000100158916 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x158916, ? +0x0)
+[crash_trace] #08: 0x0000000100159205 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x159205, ? +0x0)
+[crash_trace] #09: 0x00007fff33799dae (/usr/lib/swift/libswiftObjectiveC.dylib +0xdae, $s10ObjectiveC15autoreleasepool8invokingxxyKXE_tKlF +0x2e)
+[crash_trace] #10: 0x0000000100006d38 (/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock +0x6d38, ? +0x0)
+[crash_trace] #11: 0x00007f53d4f9a7c5 (/usr/lib/system/libdyld.dylib +0xa7c5, start +0x1)
+[crash_trace] #12: 0x0000000000000005 (<unmapped/unknown>)

@@ -1,0 +1,272 @@
+2026-12-12T13:23:08.078342Z  INFO a4d_windowserver::ipc: listening on unix socket /tmp/aqua-paired-vm.zQqHG0/windowserver.sock
+2026-12-12T13:23:08.079347Z  INFO a4d_windowserver: keyboard layout us
+2026-12-12T13:23:08.081916Z  INFO a4d_windowserver::drm: session seat=seat0
+2026-12-12T13:23:08.094546Z  WARN smithay::backend::drm::device::fd: Unable to become drm master, assuming unprivileged mode
+2026-12-12T13:23:08.094632Z  INFO smithay::backend::drm::device: DrmDevice initializing
+2026-12-12T13:23:08.157794Z  INFO smithay::backend::egl::display: Successfully selected EGL platform: PLATFORM_GBM_KHR
+2026-12-12T13:23:08.160252Z  INFO smithay::backend::egl::display: EGL Initialized
+2026-12-12T13:23:08.160281Z  INFO smithay::backend::egl::display: EGL Version: (1, 5)
+2026-12-12T13:23:08.160401Z  INFO smithay::backend::egl::display: Supported EGL display extensions: ["EGL_ANDROID_blob_cache", "EGL_ANDROID_native_fence_sync", "EGL_EXT_buffer_age", "EGL_EXT_config_select_group", "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers", "EGL_EXT_surface_compression", "EGL_KHR_cl_event2", "EGL_KHR_config_attribs", "EGL_KHR_context_flush_control", "EGL_KHR_create_context", "EGL_KHR_create_context_no_error", "EGL_KHR_fence_sync", "EGL_KHR_get_all_proc_addresses", "EGL_KHR_gl_colorspace", "EGL_KHR_gl_renderbuffer_image", "EGL_KHR_gl_texture_2D_image", "EGL_KHR_gl_texture_3D_image", "EGL_KHR_gl_texture_cubemap_image", "EGL_KHR_image", "EGL_KHR_image_base", "EGL_KHR_image_pixmap", "EGL_KHR_no_config_context", "EGL_KHR_reusable_sync", "EGL_KHR_surfaceless_context", "EGL_EXT_pixel_format_float", "EGL_KHR_wait_sync", "EGL_MESA_configless_context", "EGL_MESA_drm_image", "EGL_MESA_gl_interop", "EGL_MESA_image_dma_buf_export", "EGL_MESA_query_driver", "EGL_MESA_x11_native_visual_id", "EGL_WL_bind_wayland_display", ""]
+2026-12-12T13:23:08.164291Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}: smithay::backend::egl::context: EGL context created priority=None
+2026-12-12T13:23:08.167872Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}:renderer_gles2: smithay::backend::renderer::gles: Initializing OpenGL ES Renderer
+2026-12-12T13:23:08.167911Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}:renderer_gles2: smithay::backend::renderer::gles: GL Version: "OpenGL ES 3.0 Mesa 25.0.7-2+deb13u1"
+2026-12-12T13:23:08.167985Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}:renderer_gles2: smithay::backend::renderer::gles: GL Vendor: "Mesa"
+2026-12-12T13:23:08.168016Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}:renderer_gles2: smithay::backend::renderer::gles: GL Renderer: "virgl (Apple M3)"
+2026-12-12T13:23:08.168044Z  INFO egl{native="/dev/dri/card0" platform="PLATFORM_GBM_KHR" version=(1, 5)}:egl_context{ptr=94203780542560}:renderer_gles2: smithay::backend::renderer::gles: Supported GL Extensions: ["GL_EXT_blend_minmax", "GL_EXT_multi_draw_arrays", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_dxt1", "GL_EXT_texture_compression_rgtc", "GL_EXT_texture_format_BGRA8888", "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_element_index_uint", "GL_OES_fbo_render_mipmap", "GL_OES_mapbuffer", "GL_OES_rgb8_rgba8", "GL_OES_standard_derivatives", "GL_OES_stencil8", "GL_OES_texture_3D", "GL_OES_texture_float", "GL_OES_texture_float_linear", "GL_OES_texture_half_float", "GL_OES_texture_half_float_linear", "GL_OES_texture_npot", "GL_OES_vertex_half_float", "GL_EXT_draw_instanced", "GL_EXT_texture_sRGB_decode", "GL_OES_EGL_image", "GL_OES_depth_texture", "GL_OES_packed_depth_stencil", "GL_EXT_texture_type_2_10_10_10_REV", "GL_OES_get_program_binary", "GL_APPLE_texture_max_level", "GL_EXT_discard_framebuffer", "GL_EXT_read_format_bgra", "GL_EXT_texture_storage", "GL_NV_pack_subimage", "GL_EXT_frag_depth", "GL_NV_fbo_color_attachments", "GL_OES_EGL_image_external", "GL_OES_EGL_sync", "GL_OES_vertex_array_object", "GL_ANGLE_pack_reverse_row_order", "GL_ANGLE_texture_compression_dxt3", "GL_ANGLE_texture_compression_dxt5", "GL_EXT_occlusion_query_boolean", "GL_EXT_texture_rg", "GL_EXT_unpack_subimage", "GL_NV_draw_buffers", "GL_NV_read_buffer", "GL_NV_read_depth", "GL_NV_read_depth_stencil", "GL_NV_read_stencil", "GL_APPLE_sync", "GL_EXT_draw_buffers", "GL_EXT_instanced_arrays", "GL_EXT_map_buffer_range", "GL_EXT_shadow_samplers", "GL_KHR_debug", "GL_KHR_texture_compression_astc_ldr", "GL_NV_pixel_buffer_object", "GL_OES_depth_texture_cube_map", "GL_OES_required_internalformat", "GL_OES_surfaceless_context", "GL_EXT_color_buffer_float", "GL_EXT_debug_label", "GL_EXT_separate_shader_objects", "GL_EXT_shader_integer_mix", "GL_EXT_base_instance", "GL_EXT_compressed_ETC1_RGB8_sub_texture", "GL_EXT_draw_buffers_indexed", "GL_EXT_draw_elements_base_vertex", "GL_EXT_polygon_offset_clamp", "GL_EXT_render_snorm", "GL_EXT_texture_border_clamp", "GL_KHR_context_flush_control", "GL_OES_draw_buffers_indexed", "GL_OES_draw_elements_base_vertex", "GL_OES_texture_border_clamp", "GL_OES_texture_stencil8", "GL_EXT_blend_func_extended", "GL_EXT_float_blend", "GL_EXT_texture_sRGB_R8", "GL_EXT_texture_sRGB_RG8", "GL_KHR_no_error", "GL_KHR_texture_compression_astc_sliced_3d", "GL_OES_EGL_image_external_essl3", "GL_EXT_conservative_depth", "GL_EXT_multisampled_render_to_texture", "GL_EXT_multisampled_render_to_texture2", "GL_EXT_texture_compression_s3tc_srgb", "GL_MESA_shader_integer_functions", "GL_EXT_clip_control", "GL_EXT_color_buffer_half_float", "GL_EXT_texture_compression_bptc", "GL_KHR_parallel_shader_compile", "GL_EXT_EGL_image_storage", "GL_EXT_texture_shadow_lod", "GL_MESA_framebuffer_flip_y", "GL_EXT_depth_clamp", "GL_MESA_sampler_objects", "GL_EXT_EGL_image_storage_compression", "GL_EXT_texture_storage_compression", "GL_MESA_bgra", ""]
+2026-12-12T13:23:08.196726Z  INFO a4d_windowserver::drm: renderer gles (GL vendor, version and renderer strings are logged by smithay)
+2026-12-12T13:23:08.197187Z  INFO a4d_windowserver::drm: drm backend device=/dev/dri/card0 connector=Virtual-1 mode=3420x2148@75 crtc=36 scale=2 offset=430,274
+2026-12-12T13:23:08.197774Z  INFO drm_atomic:create_surface{crtc=crtc::Handle(36) mode=Mode { name: "3420x2148", clock: 769770, size: (3420, 2148), hsync: (4275, 4377, 4617), vsync: (2158, 2168, 2223), hskew: 0, vscan: 0, vrefresh: 75, mode_type: ModeTypeFlags(PREFERRED | DRIVER) } connectors=[connector::Handle(37)]}:drm_atomic{crtc=crtc::Handle(36)}: smithay::backend::drm::surface::atomic: Initializing drm surface (crtc::Handle(36):plane::Handle(32)) with mode Mode { name: "3420x2148", clock: 769770, size: (3420, 2148), hsync: (4275, 4377, 4617), vsync: (2158, 2168, 2223), hskew: 0, vscan: 0, vrefresh: 75, mode_type: ModeTypeFlags(PREFERRED | DRIVER) } and connectors [connector::Handle(37)]
+2026-12-12T13:23:08.373011Z  INFO smithay::backend::libinput: Initializing a libinput backend
+2026-12-12T13:23:08.397988Z  INFO smithay::backend::drm::surface::atomic: Adding connector: Virtual
+2026-12-12T13:23:08.398071Z  INFO smithay::backend::drm::surface::atomic: Setting new mode: "3420x2148"
+2026-12-12T13:23:08.398195Z  WARN smithay::backend::drm::surface::atomic: Failed to destroy old mode property blob: No such file or directory (os error 2)
+2026-12-12T13:23:08.399037Z  INFO a4d_windowserver::drm: Smithay DRM compositor started (desktop=1280x800)
+2026-12-12T13:23:11.741948Z  INFO a4d_windowserver::ipc: client connected (total=1)
+2026-12-12T13:23:11.750335Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=86 layout=us
+2026-12-12T13:23:11.750494Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=100 pos=(0,0) size=1x1
+2026-12-12T13:23:11.750566Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=100 rect=(0,0,1280x24)
+2026-12-12T13:23:11.750621Z  INFO a4d_windowserver::ipc: OP_TITLE pid=86 wid=100 title="Menubar"
+2026-12-12T13:23:11.768384Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=101 pos=(0,0) size=1280x24
+2026-12-12T13:23:11.817078Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=102 pos=(0,0) size=1280x24
+2026-12-12T13:23:11.825986Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=103 pos=(0,0) size=1280x24
+2026-12-12T13:23:11.826004Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=104 pos=(0,0) size=1280x24
+2026-12-12T13:23:11.826007Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=105 pos=(0,0) size=1280x24
+2026-12-12T13:23:11.826553Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T13:23:11.925452Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T13:23:13.299251Z  INFO a4d_windowserver::ipc: OP_CREATE pid=86 wid=106 pos=(0,0) size=240x320
+2026-12-12T13:23:13.315642Z  INFO a4d_windowserver::ipc: OP_TITLE pid=86 wid=106 title="Untitled"
+2026-12-12T13:23:13.751386Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(0,0,586x476)
+2026-12-12T13:23:13.767797Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(0,0) size=586x476 stride=2344 seq=1
+2026-12-12T13:23:13.767942Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=86 previous=None
+2026-12-12T13:23:13.768105Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:13.768264Z  INFO a4d_windowserver::ipc: OP_ORDER pid=86 wid=106 place=1
+2026-12-12T13:23:13.820591Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=2
+2026-12-12T13:23:13.991088Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=3
+2026-12-12T13:23:19.318287Z  INFO a4d_windowserver::ipc: client connected (total=2)
+2026-12-12T13:23:19.321159Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=110 layout=us
+2026-12-12T13:23:19.321731Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=100 pos=(0,0) size=240x320
+2026-12-12T13:23:19.355443Z  INFO a4d_windowserver::ipc: OP_TITLE pid=110 wid=100 title=""
+2026-12-12T13:23:19.599389Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=101 pos=(0,0) size=1x1
+2026-12-12T13:23:19.608254Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=110 wid=101 rect=(0,0,1280x24)
+2026-12-12T13:23:19.608294Z  INFO a4d_windowserver::ipc: OP_TITLE pid=110 wid=101 title="Menubar"
+2026-12-12T13:23:19.624716Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=102 pos=(0,0) size=1280x24
+2026-12-12T13:23:19.666136Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=103 pos=(0,0) size=1280x24
+2026-12-12T13:23:19.674920Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=104 pos=(0,0) size=1280x24
+2026-12-12T13:23:19.674978Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=105 pos=(0,0) size=1280x24
+2026-12-12T13:23:19.674984Z  INFO a4d_windowserver::ipc: OP_CREATE pid=110 wid=106 pos=(0,0) size=1280x24
+2026-12-12T13:23:19.687691Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T13:23:19.794735Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T13:23:19.926494Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=110 wid=100 rect=(0,0,326x215)
+2026-12-12T13:23:19.944350Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T13:23:19.944440Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=110 previous=Some(86)
+2026-12-12T13:23:19.944512Z  INFO a4d_windowserver::ipc: OP_MOVE pid=110 wid=100 (171,157)
+2026-12-12T13:23:20.095940Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=4
+2026-12-12T13:23:21.143164Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=110 wid=100 rect=(171,157,232x321)
+2026-12-12T13:23:21.152717Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+2026-12-12T13:23:21.152738Z  INFO a4d_windowserver::ipc: OP_MOVE pid=110 wid=100 (171,51)
+2026-12-12T13:23:21.152820Z  INFO a4d_windowserver::ipc: OP_ORDER pid=110 wid=100 place=1
+2026-12-12T13:23:21.475444Z  INFO a4d_windowserver::ipc: OP_ORDER pid=110 wid=100 place=1
+2026-12-12T13:23:21.509525Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=3
+2026-12-12T13:23:22.666433Z  INFO smithay::backend::libinput: New device "event1"
+2026-12-12T13:23:22.666856Z  INFO a4d_windowserver::drm: input device added name="Power Button"
+2026-12-12T13:23:22.667398Z  INFO smithay::backend::libinput: New device "event3"
+2026-12-12T13:23:22.667416Z  INFO a4d_windowserver::drm: input device added name="QEMU QEMU USB Tablet"
+2026-12-12T13:23:22.667420Z  INFO smithay::backend::libinput: New device "event0"
+2026-12-12T13:23:22.667422Z  INFO a4d_windowserver::drm: input device added name="AT Translated Set 2 keyboard"
+2026-12-12T13:23:22.667425Z  INFO smithay::backend::libinput: New device "event2"
+2026-12-12T13:23:22.667426Z  INFO a4d_windowserver::drm: input device added name="ImExPS/2 Generic Explorer Mouse"
+2026-12-12T13:23:22.781581Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:22.781600Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test pointer"
+2026-12-12T13:23:23.636255Z DEBUG a4d_windowserver::input: pointer at 468,292
+2026-12-12T13:23:23.655979Z DEBUG a4d_windowserver::input: pointer at 810,507
+2026-12-12T13:23:23.676798Z DEBUG a4d_windowserver::input: pointer at 350,96
+2026-12-12T13:23:23.735974Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=4
+2026-12-12T13:23:23.802220Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=5
+2026-12-12T13:23:24.080070Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:24.080159Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test pointer"
+2026-12-12T13:23:24.422111Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:24.422236Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test keyboard"
+2026-12-12T13:23:25.412636Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=6
+2026-12-12T13:23:25.518975Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=7
+2026-12-12T13:23:25.643574Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=8
+2026-12-12T13:23:25.751563Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=9
+2026-12-12T13:23:25.835993Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=10
+2026-12-12T13:23:25.878878Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=11
+2026-12-12T13:23:25.993854Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=12
+2026-12-12T13:23:26.117226Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=13
+2026-12-12T13:23:26.232026Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=14
+2026-12-12T13:23:26.354989Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=15
+2026-12-12T13:23:26.429868Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=16
+2026-12-12T13:23:26.472777Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=17
+2026-12-12T13:23:26.783939Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:26.784208Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test keyboard"
+2026-12-12T13:23:27.108042Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:27.108063Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test pointer"
+2026-12-12T13:23:28.051042Z DEBUG a4d_windowserver::input: pointer at 468,292
+2026-12-12T13:23:28.071479Z DEBUG a4d_windowserver::input: pointer at 810,507
+2026-12-12T13:23:28.092238Z DEBUG a4d_windowserver::input: pointer at 500,185
+2026-12-12T13:23:28.112454Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=86 previous=Some(110)
+2026-12-12T13:23:28.172180Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=18
+2026-12-12T13:23:28.181570Z  INFO a4d_windowserver::ipc: OP_ORDER pid=86 wid=106 place=1
+2026-12-12T13:23:28.191526Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=5
+2026-12-12T13:23:28.233809Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=6
+2026-12-12T13:23:28.515908Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:28.515934Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test pointer"
+2026-12-12T13:23:28.843238Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:28.843256Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test keyboard"
+2026-12-12T13:23:29.924615Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=7
+2026-12-12T13:23:30.064407Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=8
+2026-12-12T13:23:30.180281Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=9
+2026-12-12T13:23:30.303190Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=10
+2026-12-12T13:23:30.419216Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=11
+2026-12-12T13:23:30.542879Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=12
+2026-12-12T13:23:30.666910Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=13
+2026-12-12T13:23:30.781746Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=14
+2026-12-12T13:23:30.905612Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=15
+2026-12-12T13:23:31.020363Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=16
+2026-12-12T13:23:31.144445Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=17
+2026-12-12T13:23:31.260607Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=18
+2026-12-12T13:23:31.384801Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=19
+2026-12-12T13:23:31.507981Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=20
+2026-12-12T13:23:31.623998Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=21
+2026-12-12T13:23:31.747797Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=22
+2026-12-12T13:23:31.864989Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=23
+2026-12-12T13:23:32.163914Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:32.163938Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test keyboard"
+2026-12-12T13:23:32.886453Z  INFO a4d_windowserver::ipc: client connected (total=3)
+2026-12-12T13:23:32.886486Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=22181 layout=us
+2026-12-12T13:23:32.920309Z  INFO a4d_windowserver::screenshot: screenshot saved path=/home/alp/aqua4darling-work/logs/native-events-20261212-212305.YidSZr/snap-21763-1.png size=1280x800 mode=desktop
+2026-12-12T13:23:32.928578Z  INFO a4d_windowserver::ipc: client disconnected (remaining=2)
+2026-12-12T13:23:33.251239Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:33.251258Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test pointer"
+2026-12-12T13:23:34.190552Z DEBUG a4d_windowserver::input: pointer at 468,292
+2026-12-12T13:23:34.211085Z DEBUG a4d_windowserver::input: pointer at 810,507
+2026-12-12T13:23:34.232078Z DEBUG a4d_windowserver::input: pointer at 702,528
+2026-12-12T13:23:34.286049Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=24
+2026-12-12T13:23:34.332588Z DEBUG a4d_windowserver::input: pointer at 709,534
+2026-12-12T13:23:34.371213Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=25
+2026-12-12T13:23:34.382659Z DEBUG a4d_windowserver::input: pointer at 716,539
+2026-12-12T13:23:34.416239Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,600x487)
+2026-12-12T13:23:34.432582Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=600x487 stride=2400 seq=26
+2026-12-12T13:23:34.432604Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.435064Z DEBUG a4d_windowserver::input: pointer at 723,545
+2026-12-12T13:23:34.442887Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=600x487 stride=2400 seq=27
+2026-12-12T13:23:34.461920Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,607x493)
+2026-12-12T13:23:34.470944Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=607x493 stride=2428 seq=28
+2026-12-12T13:23:34.470988Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.482969Z DEBUG a4d_windowserver::input: pointer at 730,551
+2026-12-12T13:23:34.483180Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=607x493 stride=2428 seq=29
+2026-12-12T13:23:34.501224Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,614x499)
+2026-12-12T13:23:34.509520Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=614x499 stride=2456 seq=30
+2026-12-12T13:23:34.509546Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.521628Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=614x499 stride=2456 seq=31
+2026-12-12T13:23:34.533250Z DEBUG a4d_windowserver::input: pointer at 737,556
+2026-12-12T13:23:34.551466Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,621x504)
+2026-12-12T13:23:34.567983Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=621x504 stride=2484 seq=32
+2026-12-12T13:23:34.568004Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.578315Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=621x504 stride=2484 seq=33
+2026-12-12T13:23:34.583309Z DEBUG a4d_windowserver::input: pointer at 743,562
+2026-12-12T13:23:34.605004Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,627x510)
+2026-12-12T13:23:34.613970Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=627x510 stride=2508 seq=34
+2026-12-12T13:23:34.613988Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.625768Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=627x510 stride=2508 seq=35
+2026-12-12T13:23:34.633778Z DEBUG a4d_windowserver::input: pointer at 750,567
+2026-12-12T13:23:34.646811Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,634x515)
+2026-12-12T13:23:34.656702Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=634x515 stride=2536 seq=36
+2026-12-12T13:23:34.656723Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.669108Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=634x515 stride=2536 seq=37
+2026-12-12T13:23:34.683983Z DEBUG a4d_windowserver::input: pointer at 757,573
+2026-12-12T13:23:34.704338Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,641x521)
+2026-12-12T13:23:34.714257Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=641x521 stride=2564 seq=38
+2026-12-12T13:23:34.714281Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.726926Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=641x521 stride=2564 seq=39
+2026-12-12T13:23:34.734146Z DEBUG a4d_windowserver::input: pointer at 764,579
+2026-12-12T13:23:34.747055Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,648x527)
+2026-12-12T13:23:34.764812Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=648x527 stride=2592 seq=40
+2026-12-12T13:23:34.764835Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.776695Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=648x527 stride=2592 seq=41
+2026-12-12T13:23:34.784231Z DEBUG a4d_windowserver::input: pointer at 771,584
+2026-12-12T13:23:34.796942Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,655x532)
+2026-12-12T13:23:34.814778Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=655x532 stride=2620 seq=42
+2026-12-12T13:23:34.814800Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.832033Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=655x532 stride=2620 seq=43
+2026-12-12T13:23:34.836310Z DEBUG a4d_windowserver::input: pointer at 778,590
+2026-12-12T13:23:34.854387Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,662x538)
+2026-12-12T13:23:34.872106Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=662x538 stride=2648 seq=44
+2026-12-12T13:23:34.872154Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.884383Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=662x538 stride=2648 seq=45
+2026-12-12T13:23:34.886771Z DEBUG a4d_windowserver::input: pointer at 784,596
+2026-12-12T13:23:34.904793Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=86 wid=106 rect=(118,54,668x544)
+2026-12-12T13:23:34.922894Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=46
+2026-12-12T13:23:34.922915Z  INFO a4d_windowserver::ipc: OP_MOVE pid=86 wid=106 (118,54)
+2026-12-12T13:23:34.934149Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=47
+2026-12-12T13:23:35.338094Z DEBUG a4d_windowserver::input: pointer at 787,597
+2026-12-12T13:23:35.338114Z DEBUG a4d_windowserver::input: pointer at 784,596
+2026-12-12T13:23:35.392142Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=48
+2026-12-12T13:23:35.671905Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:35.671927Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test pointer"
+2026-12-12T13:23:36.418249Z  INFO a4d_windowserver::ipc: client connected (total=3)
+2026-12-12T13:23:36.418286Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=22202 layout=us
+2026-12-12T13:23:36.447478Z  INFO a4d_windowserver::screenshot: screenshot saved path=/home/alp/aqua4darling-work/logs/native-events-20261212-212305.YidSZr/snap-21763-2.png size=1280x800 mode=desktop
+2026-12-12T13:23:36.455589Z  INFO a4d_windowserver::ipc: client disconnected (remaining=2)
+2026-12-12T13:23:36.741956Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:36.741978Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test keyboard"
+2026-12-12T13:23:37.741514Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=49
+2026-12-12T13:23:37.914292Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=3
+2026-12-12T13:23:37.924684Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=50
+2026-12-12T13:23:37.983634Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=51
+2026-12-12T13:23:38.002260Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=4
+2026-12-12T13:23:38.002302Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=5
+2026-12-12T13:23:38.101649Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=52
+2026-12-12T13:23:38.407910Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:38.407951Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test keyboard"
+2026-12-12T13:23:38.697910Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:38.697932Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test pointer"
+2026-12-12T13:23:39.650832Z DEBUG a4d_windowserver::input: pointer at 468,292
+2026-12-12T13:23:39.671105Z DEBUG a4d_windowserver::input: pointer at 810,507
+2026-12-12T13:23:39.692376Z DEBUG a4d_windowserver::input: pointer at 132,68
+2026-12-12T13:23:39.747516Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=668x544 stride=2672 seq=53
+2026-12-12T13:23:39.839502Z  INFO a4d_windowserver::ipc: OP_RELEASE pid=86 wid=106
+2026-12-12T13:23:39.839537Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=110 previous=Some(86)
+2026-12-12T13:23:39.856944Z  INFO a4d_windowserver::ipc: OP_ORDER pid=110 wid=100 place=1
+2026-12-12T13:23:39.882014Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=19
+2026-12-12T13:23:40.091992Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:40.092043Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test pointer"
+2026-12-12T13:23:40.231807Z  INFO a4d_windowserver::ipc: client connected (total=3)
+2026-12-12T13:23:40.231921Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=22232 layout=us
+2026-12-12T13:23:40.260874Z  INFO a4d_windowserver::screenshot: screenshot saved path=/home/alp/aqua4darling-work/logs/native-events-20261212-212305.YidSZr/snap-21763-3.png size=1280x800 mode=desktop
+2026-12-12T13:23:40.269056Z  INFO a4d_windowserver::ipc: client disconnected (remaining=2)
+2026-12-12T13:23:40.605529Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:40.605549Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test pointer"
+2026-12-12T13:23:41.548894Z DEBUG a4d_windowserver::input: pointer at 468,292
+2026-12-12T13:23:41.569175Z DEBUG a4d_windowserver::input: pointer at 810,507
+2026-12-12T13:23:41.589969Z DEBUG a4d_windowserver::input: pointer at 350,96
+2026-12-12T13:23:41.642238Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=20
+2026-12-12T13:23:41.717274Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=21
+2026-12-12T13:23:41.999910Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:41.999937Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test pointer"
+2026-12-12T13:23:42.313679Z  INFO smithay::backend::libinput: New device "event5"
+2026-12-12T13:23:42.313701Z  INFO a4d_windowserver::drm: input device added name="Aqua Wayland test keyboard"
+2026-12-12T13:23:43.294352Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=22
+2026-12-12T13:23:43.418714Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=23
+2026-12-12T13:23:43.533427Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=24
+2026-12-12T13:23:43.656532Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=25
+2026-12-12T13:23:43.747207Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=26
+2026-12-12T13:23:43.781496Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=27
+2026-12-12T13:23:43.896425Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=28
+2026-12-12T13:23:44.019305Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=29
+2026-12-12T13:23:44.134735Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=30
+2026-12-12T13:23:44.257934Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=31
+2026-12-12T13:23:44.331949Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=32
+2026-12-12T13:23:44.382245Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=110 wid=100 pos=(171,51) size=232x321 stride=928 seq=33
+2026-12-12T13:23:44.691930Z  INFO smithay::backend::libinput: Removed device "event5"
+2026-12-12T13:23:44.691957Z  INFO a4d_windowserver::drm: input device removed name="Aqua Wayland test keyboard"
+2026-12-12T13:23:45.404555Z  INFO a4d_windowserver::ipc: client connected (total=3)
+2026-12-12T13:23:45.404594Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=22268 layout=us
+2026-12-12T13:23:45.429107Z  INFO a4d_windowserver::screenshot: screenshot saved path=/home/alp/aqua4darling-work/logs/native-events-20261212-212305.YidSZr/snap-21763-4.png size=1280x800 mode=desktop
+2026-12-12T13:23:45.438739Z  INFO a4d_windowserver::ipc: client disconnected (remaining=2)
+2026-12-12T13:23:45.536843Z  INFO a4d_windowserver::ipc: client disconnected (remaining=1)
+2026-12-12T13:23:45.548066Z  INFO a4d_windowserver::ipc: client disconnected (remaining=0)
+2026-12-12T13:23:45.592373Z  INFO a4d_windowserver::drm: exiting reason=SIGTERM
+2026-12-12T13:23:45.727205Z ERROR drm_atomic: smithay::backend::drm::device::atomic: Failed to restore previous state. Error: Permission denied (os error 13)
+2026-12-12T13:23:45.727601Z  INFO smithay::backend::drm::device::fd: Dropping device: Some("/dev/dri/card0")

@@ -8,7 +8,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 | Script | Purpose |
 | --- | --- |
-| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and verifies its export and fixup format. |
+| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test. Deploy only to the Darling Finder prefix. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
@@ -55,10 +55,10 @@ To reproduce the latest selection, stage the [Finder list](../dist/experiments/b
 ```sh
 harness/build-finder-compat.sh
 harness/vm-scp.sh dist/experiments/big-sur-cache/overlays/finder/libsystem_eligibility.dylib vm:aqua4darling-work/prefix-finder-diag/usr/lib/system/
-harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt vm:aqua4darling-work/stage/
+harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt dist/experiments/big-sur-cache/overlays/finder/freadlink-probe vm:aqua4darling-work/stage/
 ```
 
-For a single probe run `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-finder.sh'`. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
+For a single probe run `harness/vm-ssh.sh 'CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh'`. This first tests regular files, truncated and full targets, unlinked symlinks and invalid descriptors. Omit `CHECK_FREADLINK` to skip that test. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
 
 For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
 

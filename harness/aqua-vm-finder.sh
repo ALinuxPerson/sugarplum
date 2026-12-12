@@ -45,6 +45,9 @@ folder=/Users/$(id -un)/FinderTest
 mkdir -p "$DPREFIX$folder/Subfolder"
 touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
 timeout -k 3 25 darling shell uname -a </dev/null > "$logs/setup.log" 2>&1
+if [[ ${CHECK_FREADLINK:-0} == 1 ]]; then
+    timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/freadlink-probe" </dev/null
+fi
 AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug \
     "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!

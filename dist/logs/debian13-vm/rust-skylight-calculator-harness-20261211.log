@@ -1,9 +1,0 @@
-MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
-START calculator
-()
-Press at (349, 96)
-Release at (349, 96)
-"applications.menu"  not found in  QList("/etc/xdg/menus")
-Completed standalone Calculator input sequence
-NO_XEPHYR
-Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

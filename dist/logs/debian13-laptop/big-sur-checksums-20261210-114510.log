@@ -1,7 +1,0 @@
-dyld/dyld_shared_cache_x86_64: OK
-root/System/Applications/Calculator.app/Contents/MacOS/Calculator: OK
-root/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder: OK
-root/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock: OK
-root/System/Library/CoreServices/SystemUIServer.app/Contents/MacOS/SystemUIServer: OK
-root/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter: OK
-root/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer: OK

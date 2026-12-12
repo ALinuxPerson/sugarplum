@@ -380,10 +380,10 @@ On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binari
 
 | Runner setting | Inspect the result |
 | --- | --- |
-| `MODE=calculator` | [Full keypad, Calculator menu and 5](dist/logs/debian13-vm/mldr-region-calculator-20261211.png) |
-| Default native pair | Type in TextEdit, resize and close it, then [return to Calculator and get 5](dist/logs/debian13-vm/mldr-region-paired-calculator-return-20261211.png). |
-| `MODE=layout-de` | TextEdit shows [German key mapping](dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png), including `qwertz y"`. |
-| `A4D_SKYLIGHT_EVENT_PATH=direct` | Complete the [same paired sequence](dist/logs/debian13-vm/mldr-region-direct-calculator-return-20261211.png) through the alternate input path. |
+| `MODE=calculator` | [Full keypad, Calculator menu and 5](dist/logs/debian13-evidence.tar.zstd) (`dist/logs/debian13-vm/mldr-region-calculator-20261211.png`) |
+| Default native pair | Type in TextEdit, resize and close it, then [return to Calculator and get 5](dist/logs/debian13-evidence.tar.zstd) (`dist/logs/debian13-vm/mldr-region-paired-calculator-return-20261211.png`). |
+| `MODE=layout-de` | TextEdit shows [German key mapping](dist/logs/debian13-evidence.tar.zstd) (`dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png`), including `qwertz y"`. |
+| `A4D_SKYLIGHT_EVENT_PATH=direct` | Complete the [same paired sequence](dist/logs/debian13-evidence.tar.zstd) (`dist/logs/debian13-vm/mldr-region-direct-calculator-return-20261211.png`) through the alternate input path. |
 
 Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for build checks, isolation and cleanup. Compare stock dyld mtime before and after every run. Save logs and screenshots in [VM evidence](dist/logs/debian13-vm/) and link them from the handoff. Keep Apple media local.
 

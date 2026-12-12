@@ -1,8 +1,0 @@
-MODE=layout-de AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=de
-START textedit
-()
-Press at (501, 184)
-Release at (501, 184)
-"applications.menu"  not found in  QList("/etc/xdg/menus")
-Completed layout-de typing sequence
-Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

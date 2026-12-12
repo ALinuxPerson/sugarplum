@@ -2,6 +2,8 @@
 
 **Goal** — Run unmodified Intel Big Sur 11.7.11 (`20G1443`) apps and desktop shell on Debian 13 x86_64 through Darling and Apple's frameworks. A user should be able to browse a folder in Finder, launch Calculator from the Dock, switch to TextEdit and back, and use the focused app's menus in one native Wayland session.
 
+**Stage** — Prototype, unversioned. The [release stages](#release-stages) define alpha, beta and 1.0.
+
 **Startup status** — [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) passed all 22 controls without retries. **Finder** — [Checkpoint 61](HANDOFF.md#finder-registration-and-first-desktop-frame) browsed a folder and relaunched cleanly. **Display stack** — [checkpoint 65](HANDOFF.md#owned-display-stack-on-the-debian-13-vm) passed the controls and Finder on [DRM/KMS](#owned-display-stack), and checkpoint 67 logged in to the aqua4darling SDDM session. **Next** — menus across Finder, TextEdit and Calculator.
 
 This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns the VM setup, commands and dated evidence. The [feasibility analysis](docs/analysis/ANALYSIS.md) explains the original design choices. Update the status here when a checkpoint demonstrates the corresponding result.
@@ -259,6 +261,65 @@ Tier 2 checks, first version:
 **Every tier must fail contained.** Any bundled app may fail to work, but it must not crash or hang the windowserver, the Dock or other apps, and it must quit cleanly.
 
 **Smoke test.** A runner launches each bundled app in turn, checks that it draws a window, quits it and confirms the session is still healthy. Its results go into a compatibility table in the handoff, which shows each app's tier and status. Add the runner to [`harness/`](harness/README.md) once milestone 7 gives a full session to test in.
+
+## Release stages
+
+The project follows [Semantic Versioning](https://semver.org/). 1.0 is a usable desktop on one macOS release, not the end of the roadmap. The macOS upgrades and the ARM64 port come after it.
+
+| Stage | Versions | What may change |
+| --- | --- | --- |
+| Prototype (now) | Unversioned, or `0.0.x` | Anything. Only the developers use it. |
+| Alpha | `0.1.0`, `0.2.0`, … | Anything, between minor versions. Each alpha adds goals. |
+| Beta | `1.0.0-beta.1`, `1.0.0-beta.2`, … | Only fixes. Features and the public interface are frozen for 1.0. |
+| Release candidate | `1.0.0-rc.1`, … | Only fixes for release blockers. |
+| Release | `1.0.0` | The public interface is stable from here on. |
+
+### Public interface
+
+SemVer versions the public interface, so it is defined here:
+
+- **Public:** the setup and uninstall commands and their options, the configuration file format, the documented environment variables that users set, the user data layout that upgrades must keep, the session names registered with the display manager, and the supported platforms (Debian release, macOS release and architecture).
+- **Internal:** the SkyLight-to-windowserver IPC, the crate APIs and the harness. All components ship together, so these can change in any release.
+
+### Alpha (`0.1.0`)
+
+The first version someone else can install and try:
+
+- Milestones 1–7: the complete Big Sur desktop session.
+- [Retina scaling](#8-retina-scaling) stage 1, so the UI is the right size on HiDPI screens.
+- A first version of the [installer](#18-install-from-your-own-macos-media). Nobody else can try the project without it, and it is how the project avoids distributing Apple files.
+- A way to collect logs for bug reports, and a list of known issues.
+- Tested on the development VM and at least one real machine.
+- The project's own name and a license, settled before anything is public.
+
+Later alpha versions each add goals until the 1.0 scope is reached.
+
+### Beta (`1.0.0-beta.1`)
+
+**1.0 scope:** goals 8–16 and 18, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
+
+To enter beta:
+
+- Every 1.0 goal passes its **Done** test, and every [tier 1 and tier 2 app](#apples-bundled-apps) passes its check.
+- The public interface is frozen. Upgrading from one beta to the next keeps user data.
+- Regression tests run automatically on every merge.
+- The login screen and greeter have had a security review, since they handle passwords.
+- Tested on several real machines, including Intel and AMD graphics and a laptop with a battery.
+- User documentation covers installing, upgrading and reporting bugs.
+
+### Release candidate and 1.0.0
+
+A release candidate has no known release blockers and passes `just vm-test suite` repeatedly. Then it soaks, for example through a few weeks of daily use by the developers, without a new blocker. 1.0.0 is the last release candidate, unchanged.
+
+### After 1.0
+
+| Version bump | When |
+| --- | --- |
+| Patch (`1.0.1`) | Bug fixes, and support for a macOS point update. |
+| Minor (`1.1.0`) | New goals such as GPU acceleration or the boot screen, new tier 2 apps, new Linux distributions. |
+| Major (`2.0.0`) | Dropping or replacing a supported macOS release, an incompatible change to the configuration or commands, or dropping a Debian release. |
+
+Each step of [goal 20](#20-newer-macos-one-release-at-a-time-up-to-tahoe) drops the previous macOS release, so each step is a major version. On the ARM64 line that means about one major version a year, following Apple's release cycle.
 
 ## After the goals
 

@@ -21,3 +21,8 @@ clang -arch x86_64 -mmacosx-version-min=11.0 -dynamiclib -DAQUA_FINDER_PAGE_CHEC
     overlays-src/crash_trace.c -o "$trace"
 load_commands=$(otool -l "$trace")
 [[ $load_commands == *LC_DYLD_INFO_ONLY* && $load_commands != *LC_DYLD_CHAINED_FIXUPS* ]]
+services=overlays/finder/finder-services-probe
+clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains \
+    overlays-src/finder_services_probe.c -framework IOKit -o "$services"
+load_commands=$(otool -l "$services")
+[[ $load_commands == *LC_DYLD_INFO_ONLY* && $load_commands != *LC_DYLD_CHAINED_FIXUPS* ]]

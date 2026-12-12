@@ -8,7 +8,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 | Script | Purpose |
 | --- | --- |
-| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
+| [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test, service probe and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
@@ -24,6 +24,7 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 
 | Script | Purpose |
 | --- | --- |
+| [`aqua-vm-finder-services.sh`](aqua-vm-finder-services.sh) | Checks IOKit registrations in the idle Finder prefix. Requires a working IOSurfaceRoot control and records AppleSMC and DSMOS service matches. |
 | [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
 | [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Set `FINDER_BINDINGS=1` to include framework symbol errors as described below. |
 | [`aqua-vm-paired-iokitd.sh`](aqua-vm-paired-iokitd.sh) | Runs the full paired TextEdit and Calculator workflow: typing, resize, close, and Calculator arithmetic afterward. It installs `stage/iokitd-patched` into the prefix and uses no IOSurface limit override. See [checkpoint 37](../HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm). |
@@ -84,3 +85,15 @@ harness/vm-ssh.sh 'CHECK_FINDER_PAGE=1 CHECK_FREADLINK=1 bash ~/aqua4darling-wor
 ```
 
 Find `[finder_page]` in the run’s `app.log`. The offsets apply only to the SHA-256-checked 20G1443 universal Finder. The tracer reads the disk page at Intel slice offset `0x4000` plus `0x16e000` during initialization. On SIGILL within that page it counts differing bytes and prints the two bytes at page offset `0x138`. A zero count means the entire mapped page matches the file. A missing report is inconclusive.
+
+### Finder service check
+
+With the diagnostic prefix idle and the Finder image list staged, run the following on the Mac.
+
+```sh
+harness/build-finder-compat.sh
+harness/vm-scp.sh harness/aqua-vm-finder-services.sh dist/experiments/big-sur-cache/overlays/finder/finder-services-probe vm:aqua4darling-work/stage/
+harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-finder-services.sh'
+```
+
+The [probe](../dist/experiments/big-sur-cache/overlays-src/finder_services_probe.c) only queries service registration. It exits successfully when the IOSurfaceRoot control matches. Inspect the two other results separately. Even positive matches would still require a functioning protected pager and a successful Finder launch.

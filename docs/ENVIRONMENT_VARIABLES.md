@@ -58,6 +58,15 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Compositor binary, also read by the DRM smoke. Default `~/aqua4darling-work/bin/a4d-windowserver`. |
 | `DPREFIX` | Darling prefix, also read by the cache stress script. Default `~/aqua4darling-work/prefix-calculator-vm`. |
 
+### SDDM session
+
+| Variable | Values and default |
+| --- | --- |
+| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
+| `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
+| `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
+| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-calculator-vm`. |
+
 ### Finder runners
 
 | Variable | Values and default |
@@ -96,7 +105,7 @@ The [harness README](../harness/README.md) describes the scripts.
 | Variable | Use here |
 | --- | --- |
 | `RUST_LOG` | Log filter for the Rust components. Default `info`. |
-| `LIBSEAT_BACKEND` | Set to `seatd` by the DRM runners for the compositor's libseat session. |
+| `LIBSEAT_BACKEND` | Set to `seatd` by the DRM runners for the compositor's libseat session. The SDDM session launcher sets `logind` so the compositor uses the logind session SDDM created, because seatd would otherwise be picked first. |
 | `STUB_VERBOSE` | Any value makes Darling's stock stubs print their calls. |
 | `DYLD_SHARED_REGION`, `DYLD_SHARED_CACHE_DIR`, `DYLD_INSERT_LIBRARIES`, `OBJC_DISABLE_PREOPTIMIZATION` | [Required for Big Sur AppKit](../AGENTS.md#vm-test-constraints). |
 | `AR` | Set to Apple's `ar` for Mac tests if GNU binutils comes first in `PATH`. |

@@ -1,0 +1,103 @@
+14:38:32.005 sddm: watchdog started deadline=300s+30
+14:38:32.031 sddm: === step a: preconditions ===
+d1edec0de0db69ef716b12616991b278e2edc2bd5cb341b07fb266356be69ae2  /usr/local/bin/aqua4darling-session
+c6cb963a8cd21a5325e4de5e00798721f0e9a25dcc96927466aa82191deac934  /usr/local/share/wayland-sessions/aqua4darling.desktop
+7a6e0175e33932c30d88bc86e9473afdf39701c282bcd1367997eb0c11ca238f  /etc/sddm.conf.d/aqua4darling.conf
+14:38:32.474 sddm: KDE session=474 stock dyld mtime=2026-12-07 19:50:45.000000000 +0800
+  4 1000 alp -     975   manager -    no -
+408 1000 alp -     80270 user    -    no -
+474 1000 alp seat0 83848 user    tty1 no -
+486 1000 alp seat0 84885 user    tty4 no -
+495 1000 alp -     85724 user    -    no -
+14:38:32.532 sddm: active VT: tty1
+14:38:32.570 sddm: X11 sockets: X0 X1 
+14:38:32.618 sddm: sddm-greeter pids: 
+:0 /run/sddm/xauth_RIaxet 2
+14:38:32.894 sddm: === step b: preselect aqua4darling in state.conf ===
+[Last]
+# Name of the last logged-in user.
+# This user will be preselected when the login screen appears
+User=alp
+
+
+# Name of the session for the last logged-in user.
+# This session will be preselected when the login screen appears.
+Session=/usr/local/share/wayland-sessions/aqua4darling.desktop
+14:38:33.197 sddm: === step c: SwitchToGreeter and greeter capture ===
+14:38:35.893 sddm: SDDM started a new greeter
+14:38:37.995 sddm: greeter VT: tty3 greeter pids: 85880 85926 
+:0 /run/sddm/xauth_RIaxet 2
+:2 /run/sddm/xauth_ENCuha 3
+14:38:38.499 sddm: capture greeter from display :2 auth /run/sddm/xauth_ENCuha (active tty3)
+14:38:39.546 sddm: === step d: type password and Return ===
+input[keys] +0.006s device created
+input[keys] +2.461s delivered 12 key events
+input[keys] +2.670s teardown done in 0.058s
+input[keys] +0.007s device created
+input[keys] +1.250s delivered 2 key events
+input[keys] +1.469s teardown done in 0.069s
+14:38:48.810 sddm: === step e: aqua4darling logind session and compositor up ===
+14:38:49.238 sddm: session id=498
+Id=498
+Name=alp
+VTNr=4
+Remote=no
+Service=sddm
+Desktop=aqua4darling
+Leader=86072
+Type=wayland
+Class=user
+Active=yes
+State=active
+14:38:49.875 sddm: session logs: /home/alp/aqua4darling-work/logs/session-20261212-143849.N7QaRW
+14:38:49.909 sddm: windowserver pid=86118 active VT=tty4
+Active=yes
+State=active
+14:38:49.987 sddm: === step f: Calculator 2+3= and screenshots ===
+session logs: /home/alp/aqua4darling-work/logs/session-20261212-143849.N7QaRW
+START calculator host_pid=86245
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+READY calculator pid/wid=86 100 elapsed_us=4995127
+APP=calculator HOST_PID=86245 PID=86 WID=100 POS=171,157 ELAPSED_US=4995127
+14:38:58.544 sddm: Calculator pid=86 wid=100 at 171,51
+input[mouse] +0.008s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.470s teardown done in 0.047s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.414s teardown done in 0.053s
+screenshot ok 1280x800 name=calculator.png
+screenshot ok 3420x2148 name=calculator-output.png
+14:39:04.942 sddm: === step g: Ctrl+Alt+Backspace logout, then greeter or KDE ===
+input[keys] +0.007s device created
+input[keys] +1.729s delivered 6 key events
+input[keys] +1.930s teardown done in 0.050s
+14:39:07.914 sddm: session 498 State=closing (leftover processes in session-status.txt)
+14:39:11.125 sddm: after logout: active VT=tty1 greeter pids: 
+  4 1000 alp -     975   manager -    no -
+408 1000 alp -     80270 user    -    no -
+474 1000 alp seat0 83848 user    tty1 no -
+486 1000 alp seat0 84885 user    tty4 no -
+495 1000 alp -     85724 user    -    no -
+498 1000 alp seat0 86072 user    tty4 no -
+:0 /run/sddm/xauth_RIaxet 2
+14:39:11.441 sddm: after logout: SDDM returned to the KDE session 474 on tty1
+14:39:11.454 sddm: === step h: return to KDE on tty1 ===
+14:39:11.563 sddm: KDE session 474 Active=yes tty=tty1
+14:39:11.576 sddm: cleanup (rc=0)
+14:39:17.155 sddm: terminating session 498
+14:39:17.311 sddm: restored /var/lib/sddm/state.conf
+14:39:17.435 sddm: greeter pids now: 
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+PASS a preconditions
+PASS b preselect aqua4darling in state.conf
+PASS c SwitchToGreeter and greeter capture
+PASS d type password and Return
+PASS e aqua4darling logind session and compositor up
+PASS f Calculator 2+3= and screenshots
+PASS g Ctrl+Alt+Backspace logout, then greeter or KDE
+PASS h return to KDE on tty1
+SDDM_SESSION_CHECK PASS

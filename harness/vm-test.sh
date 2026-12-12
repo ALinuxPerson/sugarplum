@@ -21,11 +21,12 @@ case ${1:-paired} in
         fi
         command="${goto}${trace}${browse}A4D_HARNESS_FINDER_INPUT=1 A4D_HARNESS_CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
     finder) command='A4D_HARNESS_CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
+    sddm-session) command='bash ~/aqua4darling-work/stage/aqua-vm-sddm-session.sh install && bash ~/aqua4darling-work/stage/aqua-vm-sddm-session.sh check' ;;
     drm-smoke) command='bash ~/aqua4darling-work/stage/aqua-vm-drm-smoke.sh' ;;
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='A4D_SKYLIGHT_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;
     paired|calculator|layout-de) command="A4D_HARNESS_MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite|drm-smoke]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite|drm-smoke|sddm-session]" >&2; exit 2 ;;
 esac
 # Forward the compositor backend selection (A4D_HARNESS_BACKEND=drm just vm-test calculator).
 for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT; do

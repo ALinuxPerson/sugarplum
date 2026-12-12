@@ -1,0 +1,13 @@
+Id=498
+Name=alp
+VTNr=4
+Remote=no
+Service=sddm
+Desktop=aqua4darling
+Leader=86072
+Type=wayland
+Class=user
+Active=yes
+State=active
+Active=yes
+State=active

@@ -1,0 +1,9 @@
+2026-12-12 14:38:49 session start pid=86085 user=alp
+2026-12-12 14:38:49 XDG_SESSION_ID=498 XDG_VTNR=4 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0
+2026-12-12 14:38:49 command: env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind A4D_WINDOWSERVER_LOG_FILE=/home/alp/aqua4darling-work/logs/session-20261212-143849.N7QaRW/windowserver.log RUST_LOG=info,a4d_windowserver=debug /home/alp/aqua4darling-work/bin/a4d-windowserver --backend drm --socket /home/alp/aqua4darling-work/session/windowserver.sock --width 1280 --height 800 --screenshot-dir /home/alp/aqua4darling-work/logs/session-20261212-143849.N7QaRW
+2026-12-12 14:38:49 windowserver pid=86118
+2026-12-12 14:39:06 windowserver exited status=0
+2026-12-12 14:39:06 cleanup: darling shutdown (DPREFIX=/home/alp/aqua4darling-work/prefix-calculator-vm)
+2026-12-12 14:39:07 cleanup: darling shutdown status=0
+2026-12-12 14:39:07 cleanup: removed /home/alp/aqua4darling-work/session/windowserver.sock
+2026-12-12 14:39:07 session end status=0

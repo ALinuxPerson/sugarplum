@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=aqua4darling
+Comment=Big Sur apps on Darling, shown by the a4d-windowserver DRM/KMS compositor
+Exec=/usr/local/bin/aqua4darling-session
+TryExec=/usr/local/bin/aqua4darling-session
+DesktopNames=aqua4darling
+Type=Application

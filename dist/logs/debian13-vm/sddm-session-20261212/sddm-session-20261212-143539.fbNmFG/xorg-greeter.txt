@@ -1,0 +1,2 @@
+:0 /run/sddm/xauth_RIaxet 2
+:2 /run/sddm/xauth_NghPRU 3

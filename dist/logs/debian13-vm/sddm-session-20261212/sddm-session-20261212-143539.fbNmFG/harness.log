@@ -1,0 +1,90 @@
+14:35:39.742 sddm: watchdog started deadline=300s+30
+14:35:39.768 sddm: === step a: preconditions ===
+d1edec0de0db69ef716b12616991b278e2edc2bd5cb341b07fb266356be69ae2  /usr/local/bin/aqua4darling-session
+c6cb963a8cd21a5325e4de5e00798721f0e9a25dcc96927466aa82191deac934  /usr/local/share/wayland-sessions/aqua4darling.desktop
+7a6e0175e33932c30d88bc86e9473afdf39701c282bcd1367997eb0c11ca238f  /etc/sddm.conf.d/aqua4darling.conf
+14:35:40.193 sddm: KDE session=474 stock dyld mtime=2026-12-07 19:50:45.000000000 +0800
+  4 1000 alp -     975   manager -    no -
+408 1000 alp -     80270 user    -    no -
+474 1000 alp seat0 83848 user    tty1 no -
+483 1000 alp -     84520 user    -    no -
+14:35:40.246 sddm: active VT: tty1
+14:35:40.278 sddm: X11 sockets: X0 X1 
+14:35:40.324 sddm: sddm-greeter pids: 
+:0 /run/sddm/xauth_RIaxet 2
+14:35:40.591 sddm: === step b: preselect aqua4darling in state.conf ===
+[Last]
+# Name of the last logged-in user.
+# This user will be preselected when the login screen appears
+User=alp
+
+
+# Name of the session for the last logged-in user.
+# This session will be preselected when the login screen appears.
+Session=/usr/local/share/wayland-sessions/aqua4darling.desktop
+14:35:40.893 sddm: === step c: SwitchToGreeter and greeter capture ===
+14:35:43.937 sddm: SDDM started a new greeter
+14:35:46.052 sddm: greeter VT: tty3 greeter pids: 84676 84722 
+:0 /run/sddm/xauth_RIaxet 2
+:2 /run/sddm/xauth_NghPRU 3
+14:35:46.549 sddm: capture greeter from display :2 auth /run/sddm/xauth_NghPRU (active tty3)
+14:35:47.596 sddm: === step d: type password and Return ===
+input[keys] +0.007s device created
+input[keys] +2.465s delivered 12 key events
+input[keys] +2.670s teardown done in 0.054s
+input[keys] +0.007s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.500s teardown done in 0.100s
+14:35:56.900 sddm: === step e: aqua4darling logind session and compositor up ===
+14:35:57.331 sddm: session id=486
+Id=486
+Name=alp
+VTNr=4
+Remote=no
+Service=sddm
+Desktop=aqua4darling
+Leader=84885
+Type=wayland
+Class=user
+Active=yes
+State=active
+14:35:57.954 sddm: session logs: /home/alp/aqua4darling-work/logs/session-20261212-143557.YQSCAX
+14:35:57.992 sddm: windowserver pid=84932 active VT=tty4
+Active=yes
+State=active
+14:35:58.070 sddm: === step f: Calculator 2+3= and screenshots ===
+session logs: /home/alp/aqua4darling-work/logs/session-20261212-143557.YQSCAX
+START calculator host_pid=85057
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+READY calculator pid/wid=85 100 elapsed_us=5039106
+APP=calculator HOST_PID=85057 PID=85 WID=100 POS=171,157 ELAPSED_US=5039106
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 202)
+Release at (350, 202)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.459s teardown done in 0.036s
+input[keys] +0.009s device created
+input[keys] +2.212s delivered 10 key events
+input[keys] +2.438s teardown done in 0.075s
+screenshot ok 1280x800 name=calculator.png
+screenshot ok 3420x2148 name=calculator-output.png
+14:36:11.156 sddm: === step g: Ctrl+Alt+Backspace logout and greeter again ===
+input[keys] +0.007s device created
+input[keys] +1.740s delivered 6 key events
+input[keys] +1.963s teardown done in 0.070s
+14:36:43.637 sddm: timeout waiting for windowserver and launcher exit (30s)
+14:36:43.653 sddm: cleanup (rc=1)
+14:36:49.242 sddm: terminating session 486
+14:36:49.414 sddm: restored /var/lib/sddm/state.conf
+14:36:49.536 sddm: greeter pids now: 
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+PASS a preconditions
+PASS b preselect aqua4darling in state.conf
+PASS c SwitchToGreeter and greeter capture
+PASS d type password and Return
+PASS e aqua4darling logind session and compositor up
+PASS f Calculator 2+3= and screenshots
+FAIL g Ctrl+Alt+Backspace logout and greeter again
+SKIP h
+SDDM_SESSION_CHECK FAIL (rc=1)

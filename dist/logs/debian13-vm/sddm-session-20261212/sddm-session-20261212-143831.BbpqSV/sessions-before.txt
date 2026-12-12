@@ -1,0 +1,5 @@
+  4 1000 alp -     975   manager -    no -
+408 1000 alp -     80270 user    -    no -
+474 1000 alp seat0 83848 user    tty1 no -
+486 1000 alp seat0 84885 user    tty4 no -
+495 1000 alp -     85724 user    -    no -

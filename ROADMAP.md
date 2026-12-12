@@ -18,7 +18,152 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | 6. Dock | Planned | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
 | 7. Desktop session | Planned | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time and evaluate ControlCenter last. |
 
-The server is [Smithay](crates/windowserver/), currently nested on KDE Wayland. [Rust SkyLight](crates/skylight/) sends window updates over a Unix socket with shared-memory pixels. [launchservicesd](crates/launchservicesd/) tracks application state. KDE's shortcuts, window management and the host cursor now interfere with the tests, so milestone 4 moves the server onto DRM/KMS and later milestones run on that backend. Keep the nested winit backend for development until the DRM backend passes the controls. Apple's WindowServer, X11/Xephyr, native Linux app integration, Spaces and Mission Control are outside the first session target.
+The server is [Smithay](crates/windowserver/), currently nested on KDE Wayland. [Rust SkyLight](crates/skylight/) sends window updates over a Unix socket with shared-memory pixels. [launchservicesd](crates/launchservicesd/) tracks application state. KDE's shortcuts, window management and the host cursor now interfere with the tests, so milestone 4 moves the server onto DRM/KMS and later milestones run on that backend. Keep the nested winit backend for development until the DRM backend passes the controls. Apple's WindowServer, X11/Xephyr, Spaces and Mission Control are outside the first session target. Linux apps, loginwindow, the boot screen and Tahoe are [later goals](#later-goals).
+
+## Later goals
+
+Most of these extend the desktop session after milestone 7, and the table says when each can start. Each is possible, but they differ in cost and risk. Tahoe comes last, once the rest of the code has matured.
+
+| Order | Goal | Start after | Cost and main risk |
+| --- | --- | --- | --- |
+| 8. | [Retina scaling](#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
+| 9. | [loginwindow runs the session](#9-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
+| 10. | [Linux apps beside Mac apps](#10-linux-apps-beside-mac-apps) | 6 | Large. Mostly our own code, so the risk is low. |
+| 11. | [Notifications](#11-notifications) | 7, and 10 for Linux apps | Medium. NotificationCenter is largely SwiftUI. |
+| 12. | [Settings and menu extras control Linux](#12-settings-and-menu-extras-control-linux) | 7 | Large, but each setting is separate. Bluetooth is the hardest. |
+| 13. | [Finder and Linux share files and apps](#13-finder-and-linux-share-files-and-apps) | 7, and 10 for Linux apps | Large. Mostly our own code, in [launchservicesd](crates/launchservicesd/) and bridges. |
+| 14. | [loginwindow is the login screen](#14-loginwindow-is-the-login-screen) | 9 | Large. Authorization and directory services, security, and isolating users from each other. |
+| 15. | [Apple boot screen](#15-apple-boot-screen) | 14 | Small. Recreated on Linux, not run. |
+| 16. | [Install from your own macOS media](#16-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
+| 17. | [GPU acceleration](#17-gpu-acceleration) | 7, or sooner if a [trigger](#17-gpu-acceleration) appears | Large, in stages. Metal is the hardest. |
+| 18. | [macOS 26 Tahoe](#18-macos-26-tahoe) | 8–17 mature | Very large. The loader, every SkyLight call, and how Liquid Glass is drawn. |
+
+### 8. Retina scaling
+
+SkyLight reports a 1280×800 display at 1× scale ([display.rs](crates/skylight/src/display.rs)). The DRM backend enlarges the desktop by the largest whole-number factor that fits, but the winit backend draws it 1:1 ([`Layout::identity`](crates/windowserver/src/winit.rs)). On a HiDPI monitor the nested desktop therefore looks tiny.
+
+1. **Right size.** In the winit backend, scale the desktop by the host window's scale factor, the same way the DRM backend uses [`Layout::fit`](crates/windowserver/src/scene.rs), and map pointer input through the same layout. The UI is the right size but blurry or blocky, because it is still drawn at 1×.
+2. **Sharp text and images.** Report a 2× display mode: 1280×800 points backed by 2560×1600 pixels. AppKit then sets a backing scale factor of 2 and draws every window at double resolution, as on a Retina Mac. SkyLight's window buffers, shared-memory sizes and `renderInContext:` readback must work in pixels, while window frames and input stay in points. The compositor draws 2× buffers 1:1 on the physical display and uses Apple's 2× cursors.
+3. **Fractional host scales.** For a host scale such as 1.5, render at 2× and let the compositor scale down, which is how macOS's own "looks like" display modes work. Offer those modes, and a choice of desktop size, in the Displays pane once [goal 12](#12-settings-and-menu-extras-control-linux) connects it.
+
+**Done:** On a HiDPI host the menu bar and windows are the same physical size as native apps. Text is sharp at 2× and at a fractional host scale. Clicks land on the right controls at every scale. The four controls and `finder-browse` pass at 1× and 2×, and screenshots are saved at full pixel resolution.
+
+### 9. loginwindow runs the session
+
+On macOS, loginwindow owns the logged-in session as well as the login screen. It starts the session's apps, relaunches Finder when it quits, and shows Force Quit (⌥⌘⎋) and the Restart, Shut Down and Log Out dialogs. Run Apple's loginwindow inside the [aqua4darling SDDM session](#owned-display-stack) after login, in place of the launcher's own Finder and Dock startup from milestone 7. First trace what it needs, such as session registration in SkyLight, authorization, OpenDirectory and per-user launchd. Then stub or implement one demonstrated dependency at a time.
+
+**Done:** Log in through SDDM, and loginwindow starts Finder and Dock. Force Quit lists the running apps and quits Calculator. Log Out from the Apple menu ends the session and returns to the greeter.
+
+### 10. Linux apps beside Mac apps
+
+`a4d-windowserver` accepts only SkyLight clients today and has no Wayland client socket. The model is XQuartz's rootless mode, which gives X11 windows real Aqua frames.
+
+1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps.
+2. Start one bridge process inside Darling for each Linux app. It is a small AppKit app that takes its name and icon from the app's `.desktop` file and owns one `NSWindow` for each Linux toplevel. AppKit draws the title bar, window buttons, shadow and resize edges. The compositor draws the Linux client's buffer into the window's content area. The Linux app then gets a Dock tile, a ⌘-Tab entry, a Window menu entry and its name in the menu bar.
+3. Route input by hit test: the content area goes to the Wayland client, and the frame goes to the bridge window through SkyLight. Turn an `NSWindow` resize into an `xdg_toplevel` configure, and size the frame to the client's next commit. Place `xdg_popup` menus relative to the bridge window.
+4. Later, bridge the clipboard and drag and drop. Show the app's menus in the Mac menu bar when it exports them over DBusMenu.
+
+GTK 3, GTK 4 and libadwaita apps draw their own frames and ignore server-side decorations, so they would get two frames. Hide the AppKit title bar for them, using a full-size content view without a title. Qt and KDE apps, Firefox, Electron, and SDL or GLFW apps through libdecor accept server-side frames.
+
+**Done:** A Qt app such as Kate and Calculator are on screen together, and the Linux window has an Aqua title bar. The window buttons close, minimize and zoom it, and dragging moves and resizes it. Focus, the menu bar and ⌘-Tab switch between the two apps, and typed text lands in the focused app.
+
+### 11. Notifications
+
+In Big Sur, apps post notifications through the UserNotifications framework to the `usernoted` daemon. NotificationCenter.app draws the banners and the panel with notifications and widgets, which opens from the clock in the menu bar. ControlCenter owns that clock, so this goal follows milestone 7's ControlCenter evaluation.
+
+1. **Mac apps to Notification Center.** Run `usernoted` and NotificationCenter.app. A test app asks for permission, posts a banner with an action button, and receives the click. Do Not Disturb, and widgets (which need `chronod` and WidgetKit), come after banners and the panel work.
+2. **Linux apps to Notification Center.** A host service owns the freedesktop notification D-Bus name (`org.freedesktop.Notifications`) and forwards each notification into Darling. There it is posted under the Linux app's [bridge app](#10-linux-apps-beside-mac-apps) from goal 10, so the banner shows the app's name and icon and appears in its own group in the panel. Clicks and action buttons go back as D-Bus `ActionInvoked` and `NotificationClosed` signals. Apps that use the GTK or KDE notification portals reach the same D-Bus name.
+3. **Fallback.** If NotificationCenter.app can't run yet, forward Mac notifications out to a Linux notification daemon instead, so apps that rely on them stay usable.
+
+**Done:** A Mac test app and a Linux app (`notify-send`, then a real app such as Thunderbird) both show banners in Apple's style. Clicking one activates the right app, an action button reaches the app that posted it, and both stay in the panel grouped by app.
+
+### 12. Settings and menu extras control Linux
+
+Apple's System Preferences panes and ControlCenter's menu extras should change and show the Linux settings behind them, so the session needs no Linux settings app. Implement each setting once, at the macOS service the panes, menu extras and other apps all read, rather than inside one pane:
+
+| Setting | macOS side | Linux side |
+| --- | --- | --- |
+| Displays: resolution, scaling, arrangement | SkyLight's display configuration calls | `a4d-windowserver` outputs and DRM modes |
+| Keyboard layout and input sources | HIToolbox input sources | The compositor's existing XKB layout selection |
+| Sound: volume, output device | CoreAudio, through Darling's audio backend | PipeWire |
+| Battery and power | IOKit power sources | UPower and logind |
+| Network and Wi-Fi | SystemConfiguration (`configd`) | NetworkManager |
+| Date and time | The time zone and clock settings | systemd-timedated |
+| Bluetooth | IOBluetooth | BlueZ |
+
+Go roughly in table order: the compositor already owns displays and keyboard layouts, and Bluetooth has the largest private API. Changes made on the Linux side must show up on the Mac side without a restart, and the other way round.
+
+**Done:** Changing the resolution in Displays changes the DRM mode. The ControlCenter volume slider changes PipeWire's volume, and a change made with `wpctl` moves the slider. The Wi-Fi menu lists networks and joins one. The battery percentage matches UPower on real hardware.
+
+### 13. Finder and Linux share files and apps
+
+Finder and Linux apps should treat the same disks, files and apps as one system.
+
+1. **Drives.** Back DiskArbitration with udisks2. A USB drive shows up on the desktop and in Finder's sidebar under `/Volumes`, and ejecting it in Finder unmounts it on Linux.
+2. **Trash.** Finder's Trash and the freedesktop Trash that Linux file managers use (`~/.local/share/Trash`) are the same Trash. Files deleted on either side can be restored on either side.
+3. **Apps and file types.** Register Linux `.desktop` apps in [launchservicesd](crates/launchservicesd/), launching them through goal 10's bridge apps. Map MIME types to UTIs (uniform type identifiers) so file associations work both ways. Linux apps then appear in Launchpad, the Applications folder and "Open With", and Mac apps appear in Linux "Open with" menus through generated `.desktop` files.
+4. **Search.** Spotlight finds Linux files and apps. Start with names and file types and add contents later.
+5. **Metadata.** Check that Finder tags, comments and other extended attributes survive on Linux filesystems.
+
+**Done:** A USB drive appears on the desktop, opens and ejects. A file deleted in Finder appears in Dolphin's Trash and the other way round. "Open With" for a text file lists Kate beside TextEdit, and an `.odt` file opens LibreOffice by default. Spotlight finds a Linux app by name and launches it.
+
+### 14. loginwindow is the login screen
+
+Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM must still check passwords, and Darling is not a security boundary, so keep the privileged part on Linux. Use [LightDM](https://github.com/canonical/lightdm) as the display manager and make the Darling side its greeter, running as an unprivileged greeter user. LightDM is chosen over greetd because it supports fast user switching and lists the installed sessions. A shim, such as an OpenDirectory node or an authorization plugin, sends the user name and password from loginwindow to a small Linux helper that speaks LightDM's greeter protocol. LightDM runs PAM and starts the chosen session, which for aqua4darling starts goal 9. This goal touches the most private services of any of them: SecurityAgent, authd, opendirectoryd and the FileVault UI.
+
+1. **One user.** Log in, log out and return to loginwindow.
+2. **Several users.** List Linux users and their AccountsService pictures in loginwindow's user list. Logging in as different users one after another mostly follows from step 1, but two parts are not automatic:
+   - Each user gets their own Darling prefix. Share the extracted Apple files read-only between prefixes instead of copying several gigabytes per user.
+   - The windowserver socket and window buffers use fixed paths in host `/tmp` ([`SOCKET_PATH`](crates/base/src/lib.rs)), so two sessions would collide and one user could read another's windows. Move them to each user's `XDG_RUNTIME_DIR`, readable only by that user.
+3. **Fast user switching.** Choose another user from the user menu in the menu bar, or from loginwindow's "Switch User". LightDM starts a greeter on a new VT and the first session keeps running. Each user's session runs its own `a4d-windowserver` on its own VT, and logind hands over the display on each switch, which the [DRM backend](#owned-display-stack) already handles by pausing while inactive.
+4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (aqua4darling, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
+
+**Done:** The VM boots to loginwindow's user list. A wrong password shakes the field, and the right one opens the desktop. Two users log in at the same time, switch back and forth without either session closing, and neither can open the other's windowserver socket or window buffers. One user picks KDE Plasma from the session menu and the other picks aqua4darling. Log Out returns to loginwindow. A text console login still works if the greeter crashes.
+
+### 15. Apple boot screen
+
+Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is no macOS code to run here. Recreate its look instead. A Plymouth theme shows the logo and progress bar. It then hands the display to `a4d-windowserver` without a blank frame (`plymouth quit --retain-splash`, as display managers do), so the logo stays up until loginwindow appears. Hide the boot loader menu and kernel messages. Extract the logo from the user's own installer media at install time, as [extract-media.sh](scripts/extract-media.sh) does for other Apple resources, and never commit it.
+
+**Done:** From power-on the screen shows the logo and progress bar, then loginwindow, with no text console or flicker.
+
+### 16. Install from your own macOS media
+
+One command turns a Debian machine into an aqua4darling machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](HANDOFF.md) and the [clean-VM row](#supporting-work-and-when-to-prioritize-it) below.
+
+1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `a4d-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
+2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is build `20G1443`, then runs [extract-media.sh](scripts/extract-media.sh), checks the cache UUID and size, builds the prefix and registers the login session. Running it again repairs a broken install.
+3. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
+4. Later, offer a live ISO that asks for the installer file on first boot.
+
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
+
+### 17. GPU acceleration
+
+Today the compositor is GPU-accelerated (GLES through EGL on virgl), but Mac apps draw on the CPU. CoreGraphics renders into shared memory, Core Animation layers are flattened through `renderInContext:`, and the compositor uploads every frame as a texture. Apple's own OpenGL and Metal frameworks can't be used, because they load GPU driver bundles that talk to Apple's kernel drivers. Darling's own implementations have to stand in for them, backed by the Linux GPU stack. Do this in stages, and measure before each one.
+
+1. **Measure.** Record frame times, `renderInContext:` cost and upload cost on the VM and on real Linux hardware. If the CPU path keeps up, the remaining stages are for features, not speed.
+2. **Shared GPU buffers.** Back IOSurface with dmabuf (GBM buffer objects) so a window's pixels reach the compositor without a copy. Dock's live window previews (`CALayerHost`) need IOSurfaces shared between processes anyway, so milestone 6 may pull this stage forward.
+3. **OpenGL for apps.** Back CGL, the API under `NSOpenGLView`, with desktop OpenGL from host Mesa through EGL, using Darling's mechanism for calling Linux libraries. Start from what upstream Darling's OpenGL framework already does. Test with a small `NSOpenGLView` app before Apple's apps.
+4. **Core Animation on the GPU.** Render each window's layer tree with `CARenderer` on a CGL context into a dmabuf-backed texture, in place of `renderInContext:`. That also draws the filters and effects the software path drops.
+5. **Metal.** Use upstream Darling's Metal-on-Vulkan and its Metal shader compiler in place of Apple's Metal. This is the largest stage: Apple's frameworks (`CAMetalLayer`, SceneKit, Metal Performance Shaders) use private Metal calls that the replacement must also answer. The VM's virgl GPU offers OpenGL but probably not Vulkan, so check correctness with Mesa's software Vulkan (lavapipe) and check speed on real hardware.
+
+**Triggers to start sooner:** stalls or dropped frames traced to CPU drawing or upload, Dock needing cross-process window surfaces, or an app that won't draw without OpenGL or Metal.
+
+**Done:** All four controls and `finder-browse` pass with GPU-backed windows. A test OpenGL app and a test Metal app render correctly, and frame times beat the measurements from stage 1.
+
+### 18. macOS 26 Tahoe
+
+Tahoe is the last macOS with Intel builds, so it is the newest version this x86_64 design can ever run. The [analysis](docs/analysis/ANALYSIS.md) advised against switching. This goal replaces that advice, but the costs it lists still apply.
+
+- **Loader:** Since Monterey the shared cache is split across several subcache files, and Ventura moved it into the OS cryptex. The pinned Darling dyld and the [cache probe](dist/experiments/big-sur-cache/build-probe.sh) only read a single Big Sur cache.
+- **Libraries:** Tahoe's frameworks will probably need symbols that the pinned Darling libSystem, libobjc, libdispatch and libxpc don't have.
+- **SkyLight:** Check every call the [Rust SkyLight](crates/skylight/) implements against Tahoe's cache again. Signatures change between releases.
+- **Drawing:** Software readback through `renderInContext:` already flattens Big Sur's vibrancy, and Liquid Glass builds Tahoe's whole look on backdrop effects. It needs stages 4 and 5 of [GPU acceleration](#17-gpu-acceleration).
+- **Shell:** Finder, Dock and ControlCenter use much more SwiftUI and many more private frameworks.
+
+Start once goals 8–17 work on Big Sur. Begin with a spike in a separate prefix: adapt the probe to Tahoe's x86_64 cache, launch Calculator and record the first blockers with rough sizes. If the spike stops in the loader, try Monterey first to separate the cache format changes from the framework changes. Until then, keep Big Sur-specific details in SkyLight behind clear boundaries, so a later release can replace them without a rewrite.
+
+**Done (spike):** A list of blockers with size estimates in the handoff. **Done (migration):** All four controls and `finder-browse` pass on Tahoe, followed by the goals reached so far.
 
 ## Reliable startup
 

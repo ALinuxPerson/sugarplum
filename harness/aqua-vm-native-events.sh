@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Paired TextEdit and Calculator workflow (typing, resize, close, Calculator return) with the
-# native SkyLight event path (AQUA_EVENT_PATH, default native), the stage/native-events overlays,
-# and a keyboard layout announced by the compositor (AQUA_KEYBOARD_LAYOUT, default us).
-# MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
-# MODE=calculator runs the standalone Calculator control.
+# native SkyLight event path (A4D_SKYLIGHT_EVENT_PATH, default native), the stage/native-events overlays,
+# and a keyboard layout announced by the compositor (A4D_WINDOWSERVER_KEYBOARD_LAYOUT, default us).
+# A4D_HARNESS_MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
+# A4D_HARNESS_MODE=calculator runs the standalone Calculator control.
 # Backs up the prior SkyLight/launchservicesd/compositor once, and copies the new launchservicesd
 # log lines to $logs/launchservicesd.log. Runs on the VM from ~/aqua4darling-work/stage.
 set -Eeuo pipefail
@@ -13,21 +13,21 @@ stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
-artifacts=${AQUA_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
-windowserver=${AQUA_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
+artifacts=${A4D_HARNESS_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
+windowserver=${A4D_HARNESS_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
 XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
 logs=$(mktemp -d "$work/logs/native-events-$(date +%Y%m%d-%H%M%S).XXXXXX")
-mode=${MODE:-paired}
+mode=${A4D_HARNESS_MODE:-paired}
 run=$(mktemp -d /tmp/aqua-paired-vm.XXXXXX)
 sock=$run/windowserver.sock
 echo "LOGS=$logs"
 ws_pid=
 app_pids=()
-event_path=${AQUA_EVENT_PATH:-native}
-keyboard_layout=${AQUA_KEYBOARD_LAYOUT:-us}
+event_path=${A4D_SKYLIGHT_EVENT_PATH:-native}
+keyboard_layout=${A4D_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
 lsd_candidates=("$DPREFIX/private/var/log/aqua4darling-launchservicesd.log" "$DPREFIX/var/log/aqua4darling-launchservicesd.log" "$DPREFIX/private/tmp/aqua4darling-launchservicesd.log")
 declare -A lsd_base=()
@@ -80,8 +80,8 @@ exec > >(tee "$logs/harness.log") 2>&1
 export SUDO_ASKPASS=$stage/vm-askpass.sh
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
-echo "MODE=$mode AQUA_EVENT_PATH=$event_path AQUA_KEYBOARD_LAYOUT=$keyboard_layout"
-backup=${AQUA_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
+echo "A4D_HARNESS_MODE=$mode A4D_SKYLIGHT_EVENT_PATH=$event_path A4D_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout"
+backup=${A4D_HARNESS_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 lsd=System/Library/CoreServices/launchservicesd
 if [[ ! -d $backup ]]; then
@@ -105,7 +105,7 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-AQUA_KEYBOARD_LAYOUT="$keyboard_layout" AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+A4D_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 for ((i=0; i<50; i++)); do
     grep -q 'Smithay nested Wayland compositor started' "$ws" && break
@@ -120,9 +120,9 @@ launch() {
     local name=$1 executable=$2 images=$3
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
-        STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "AQUA_EVENT_PATH=$event_path" \
-        "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-        "AQUA_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
+        STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "A4D_SKYLIGHT_EVENT_PATH=$event_path" \
+        "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+        "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
         DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
@@ -149,7 +149,7 @@ capture_startup() {
 start_ready() {
     local name=$1 executable=$2 images=$3 frame=$4 pid attempt first_line attempt_dir app_name owner started elapsed slow deadline next_sample
     app_name=${executable##*/}
-    for ((attempt=1; attempt<=${AQUA_ATTEMPTS:-5}; attempt++)); do
+    for ((attempt=1; attempt<=${A4D_HARNESS_ATTEMPTS:-5}; attempt++)); do
         attempt_dir=$logs/$name-$attempt
         mkdir "$attempt_dir"
         first_line=$(( $(wc -l < "$ws") + 1 ))

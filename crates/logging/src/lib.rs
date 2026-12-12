@@ -9,15 +9,15 @@ use tracing::Dispatch;
 use tracing_subscriber::{EnvFilter, fmt, fmt::writer::MakeWriterExt, util};
 
 /// Install the process subscriber and forward dependencies' `log` events to it.
-pub fn init(default_paths: &[PathBuf]) -> Result<(), util::TryInitError> {
+pub fn init(file_var: &str, default_paths: &[PathBuf]) -> Result<(), util::TryInitError> {
     use tracing_subscriber::util::SubscriberInitExt;
-    dispatch(default_paths).try_init()
+    dispatch(file_var, default_paths).try_init()
 }
 
 /// Build a subscriber that appends to the first writable default path.
-/// `AQUA_LOG_FILE` selects a different path for this process when set.
-pub fn dispatch(default_paths: &[PathBuf]) -> Dispatch {
-    let selected = env::var_os("AQUA_LOG_FILE")
+/// The environment variable named by `file_var` selects a different path when set.
+pub fn dispatch(file_var: &str, default_paths: &[PathBuf]) -> Dispatch {
+    let selected = env::var_os(file_var)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from);
     let paths = selected

@@ -77,7 +77,7 @@ macro_rules! stub {
     ($($name:ident),* $(,)?) => {
         abi! {
             $(fn $name() -> std::ffi::c_long {
-                if std::env::var_os("STUB_VERBOSE").is_some() {
+                if std::env::var_os("A4D_SKYLIGHT_STUB_VERBOSE").is_some() {
                     logging::with_logging(|| tracing::info!(symbol = stringify!($name), "STUB"));
                 }
                 0

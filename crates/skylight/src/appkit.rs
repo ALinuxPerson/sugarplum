@@ -315,7 +315,7 @@ pub fn activate(active: bool) {
     unsafe {
         let previous: bool = msg_send![app, isActive];
         tracing::info!(requested = active, before = previous, "app activation");
-        if std::env::var_os("AQUA_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
+        if std::env::var_os("A4D_SKYLIGHT_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
             if active {
                 let () = msg_send![app, activateIgnoringOtherApps: true];
             } else {

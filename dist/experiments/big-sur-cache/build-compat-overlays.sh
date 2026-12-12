@@ -5,7 +5,7 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 project_root=$(cd "$script_dir/../../.." && pwd)
 tarball="$project_root/dist/darling-24865bfc2675-x86_64-debian13.tar.zst"
 src_dir="$script_dir/overlays-src"
-overlay_dir=${AQUA_OVERLAY_DIR:-"$script_dir/overlays"}
+overlay_dir=${A4D_BUILD_OVERLAY_DIR:-"$script_dir/overlays"}
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld

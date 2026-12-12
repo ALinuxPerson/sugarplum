@@ -112,11 +112,15 @@ Guidance for coding agents working in `aqua4darling`.
 ## Runtime Logging
 
 - Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`a4d-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
-- Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `AQUA_LOG_FILE` to override the log file for a process. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
+- Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE`, `A4D_SKYLIGHT_LOG_FILE` or `A4D_LAUNCHSERVICESD_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
 - WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, launchservicesd uses `/var/log/aqua4darling-launchservicesd.log` with a `/tmp` fallback, and SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
 
 ## Tooling & Repo Conventions
 
+- **Environment variables**: name them after whatever reads them. Every variable is listed in [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md); update it with any change.
+  - Read by Darling, including our patches to it: `DARLING_*` (`DARLING_DSMOS_KEY`, `DARLING_DYLD_CACHE_PROBE_IMAGE`).
+  - Read by aqua4darling: `A4D_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `LAUNCHSERVICESD`, `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
+  - Names owned by others stay as they are: `DPREFIX`, `STUB_VERBOSE` (Darling's stock stubs), `DYLD_*`, `RUST_LOG`, `XKB_*` and so on.
 - **Git on macOS**: Invoke `/Library/Developer/CommandLineTools/usr/bin/git` in agent/sandbox shells if `/usr/bin/git` fails with `xcrun_db` permission errors. Local repo has `commit.gpgsign=false`.
 - **Inspecting Big Sur shared cache**:
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).

@@ -27,3 +27,7 @@ vm-stage:
 # Run the paired TextEdit and Calculator native Wayland test on the configured VM
 vm-test mode="paired":
     harness/vm-test.sh "$1"
+
+# Archive older Git-tracked VM evidence, or check the staged batch count
+archive-vm-logs *args:
+    python3 harness/archive-vm-logs.py "$@"

@@ -8,6 +8,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 
 | Script | Purpose |
 | --- | --- |
+| [`archive-vm-logs.py`](archive-vm-logs.py) | Runs through `just archive-vm-logs` after evidence is staged. Keeps five Git-tracked evidence batches, merges older files into the verified Zstandard archive and updates Markdown citations. `--check` checks the staged batch count. See [Debian 13 evidence](../dist/logs/README.md). |
 | [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test, service probe and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
 | [`extract-finder-icons.sh`](extract-finder-icons.sh) | Mounts the local installer read-only on macOS, checks the OTA build and extracts CoreTypes and icon framework resources into gitignored media. Use `--glyphs` to extract CoreGlyphs and CoreGlyphsPrivate bundles instead. |
 | [`finder-goto-bisect.sh`](finder-goto-bisect.sh) | Mac-side driver. Runs `just vm-test finder-folder` once per path argument with `A4D_HARNESS_GOTO_PATH` set, copies each remote run directory to `dist/logs/debian13-vm/` and classifies it as `assert` (LinkBinding `_linkedBinding != this`), `timeout` (status 124) or `other`. Records Finder status, host thermal states and the stock dyld mtime check in a timestamped TSV beside the logs. |

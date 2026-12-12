@@ -15,6 +15,34 @@ pub const DISPLAY: VirtualDisplay = VirtualDisplay {
 };
 
 impl VirtualDisplay {
+    /// The UUID of a display. `SLSCopyDisplayUUID` and the managed display
+    /// identifier use this one source.
+    pub fn uuid_bytes(display: u32) -> [u8; 16] {
+        [
+            0xa4,
+            0xda,
+            0x11,
+            0x7b,
+            0x20,
+            0x67,
+            0x44,
+            0x30,
+            0x80,
+            0x01,
+            0,
+            0,
+            0,
+            0,
+            0,
+            display as u8,
+        ]
+    }
+
+    /// The uppercase 8-4-4-4-12 form of a display UUID.
+    pub fn uuid_string(display: u32) -> String {
+        crate::space::format_uuid(Self::uuid_bytes(display))
+    }
+
     pub fn mode_description(&self, requested_length: usize) -> [u8; 0xd4] {
         let mut bytes = [0; 0xd4];
         let row_bytes = self.width * BYTES_PER_PIXEL;
@@ -55,7 +83,15 @@ impl VirtualDisplay {
 
 #[cfg(test)]
 mod tests {
-    use super::DISPLAY;
+    use super::{DISPLAY, VirtualDisplay};
+
+    #[test]
+    fn uuid_string_matches_the_bytes() {
+        assert_eq!(
+            VirtualDisplay::uuid_string(DISPLAY.id),
+            "A4DA117B-2067-4430-8001-000000000001"
+        );
+    }
 
     #[test]
     fn mode_description_layouts() {

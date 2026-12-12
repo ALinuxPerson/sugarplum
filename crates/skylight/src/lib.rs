@@ -2,6 +2,7 @@
 
 pub mod display;
 pub mod event_queue;
+pub mod space;
 use a4d_base::{
     AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, SOCKET_PATH,
     darling_host_path,

@@ -1,0 +1,32 @@
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+21:45:08.243 vt: watchdog started deadline=600s
+21:45:08.453 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+FAILED textedit attempt=1 start=1797083109.039003 end=1797083112.798353
+screenshot ok 1280x800 name=snap-23080-1.png
+STARTUP textedit attempt=2 host_thermal=nominal timeout_s=35
+START textedit
+FAILED textedit attempt=2 start=1797083113.080804 end=1797083116.619119
+screenshot ok 1280x800 name=snap-23080-2.png
+STARTUP textedit attempt=3 host_thermal=nominal timeout_s=35
+START textedit
+FAILED textedit attempt=3 start=1797083116.897188 end=1797083120.493677
+screenshot ok 1280x800 name=snap-23080-3.png
+STARTUP textedit attempt=4 host_thermal=nominal timeout_s=35
+START textedit
+FAILED textedit attempt=4 start=1797083120.696142 end=1797083124.258344
+screenshot ok 1280x800 name=snap-23080-4.png
+STARTUP textedit attempt=5 host_thermal=nominal timeout_s=35
+START textedit
+FAILED textedit attempt=5 start=1797083124.534095 end=1797083128.098983
+screenshot ok 1280x800 name=snap-23080-5.png
+21:45:28.379 vt: restoring tty1
+21:45:29.865 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+Darling container is not running
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+ProductName:    macOS
+ProductVersion: 11.7.11
+BuildVersion:   20G1443
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

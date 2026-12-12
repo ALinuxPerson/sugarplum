@@ -1,4 +1,7 @@
-use a4d_skylight::{bitmap, display::DISPLAY};
+use a4d_skylight::{
+    bitmap,
+    display::{DISPLAY, VirtualDisplay},
+};
 use a4d_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},
@@ -49,6 +52,15 @@ abi! {
     }
     fn SLSGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
+    }
+    // Big Sur: (u32 max, u32 *displays, u32 *count) -> i32 (0); 0x7fff24d04be6. The count is
+    // written only if the pointer is non-null.
+    fn SLGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        unsafe { SLSGetActiveDisplayList(max, displays, count) }
+    }
+    // Big Sur: same ABI as SLGetActiveDisplayList; 0x7fff24d04c37.
+    fn SLGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        unsafe { SLSGetOnlineDisplayList(max, displays, count) }
     }
     fn SLGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         if (0.0..f64::from(DISPLAY.width)).contains(&point.x)
@@ -119,8 +131,7 @@ abi! {
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
         initialize_display();
         if destination.is_null() { return 1000; }
-        let uuid = raw(cf::uuid([0xa4, 0xda, 0x11, 0x7b, 0x20, 0x67, 0x44, 0x30,
-            0x80, 0x01, 0, 0, 0, 0, 0, display as u8]));
+        let uuid = raw(cf::uuid(VirtualDisplay::uuid_bytes(display)));
         unsafe { destination.write(uuid) };
         if uuid.is_null() { 1000 } else { 0 }
     }

@@ -1,0 +1,6 @@
+2026-12-12T13:43:35.538161Z  INFO a4d_skylight::runtime: virtual display backend initialized width=1280 height=800
+2026-12-12T13:43:38.772062Z  INFO a4d_skylight::event: SLSGetEventPort cid=65537 port=11283
+2026-12-12T13:43:38.798045Z  INFO a4d_skylight: connected to aqua-windowserver socket /Volumes/SystemRoot/home/alp/aqua4darling-work/logs/dock-20261212-214331.NChSVa/ws.sock
+2026-12-12T13:43:38.798457Z  INFO a4d_skylight::window: created window wid=100 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 800.0 } }
+2026-12-12T13:43:41.129232Z  INFO a4d_skylight::window: created window wid=101 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 800.0 } }
+2026-12-12T13:43:41.181526Z  WARN a4d_skylight::keyboard: TIS unavailable; using US key fallback xkb="us"

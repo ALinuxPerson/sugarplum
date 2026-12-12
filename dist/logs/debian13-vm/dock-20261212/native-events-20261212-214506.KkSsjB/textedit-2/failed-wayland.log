@@ -1,0 +1,12 @@
+2026-12-12T13:45:16.316032Z  INFO a4d_windowserver::ipc: client connected (total=1)
+2026-12-12T13:45:16.316067Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=96 layout=us
+2026-12-12T13:45:16.316076Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=100 pos=(0,0) size=1x1
+2026-12-12T13:45:16.324797Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=96 wid=100 rect=(0,0,1280x24)
+2026-12-12T13:45:16.324858Z  INFO a4d_windowserver::ipc: OP_TITLE pid=96 wid=100 title="Menubar"
+2026-12-12T13:45:16.341987Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=101 pos=(0,0) size=1280x24
+2026-12-12T13:45:16.400781Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=102 pos=(0,0) size=1280x24
+2026-12-12T13:45:16.400799Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=103 pos=(0,0) size=1280x24
+2026-12-12T13:45:16.400801Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=104 pos=(0,0) size=1280x24
+2026-12-12T13:45:16.400803Z  INFO a4d_windowserver::ipc: OP_CREATE pid=96 wid=105 pos=(0,0) size=1280x24
+2026-12-12T13:45:16.409470Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=96 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T13:45:16.568548Z  INFO a4d_windowserver::ipc: client disconnected (remaining=0)

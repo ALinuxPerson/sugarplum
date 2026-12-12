@@ -1,0 +1,241 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=1 host_thermal=nominal
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+21:51:26.630 vt: watchdog started deadline=600s
+21:51:26.935 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=7 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-1.png
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (640, 398)
+Release at (640, 398)
+input[mouse] +1.276s delivered 1 pointer actions
+input[mouse] +1.478s teardown done in 0.051s
+elapsed_s=12 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-2.png
+input[keys] +0.006s device created
+input[keys] +1.732s delivered 6 key events
+input[keys] +1.943s teardown done in 0.061s
+elapsed_s=15 host_thermal=nominal
+input[keys] +0.006s device created
+input[keys] +7.304s delivered 52 key events
+input[keys] +7.541s teardown done in 0.085s
+elapsed_s=24 host_thermal=nominal
+elapsed_s=24 host_thermal=nominal
+elapsed_s=24 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-3.png
+input[keys] +0.007s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.463s teardown done in 0.064s
+screenshot ok 1280x800 name=snap-25317-4.png
+elapsed_s=29 host_thermal=nominal
+elapsed_s=29 host_thermal=nominal
+START textedit
+STARTUP textedit attempt=1 host_thermal=unknown timeout_s=35
+READY textedit pid/wid=115 106
+START calculator
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+READY calculator pid/wid=129 100
+Focus calculator pid=129 wid=100 at 350,96
+input[mouse] +0.006s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.451s teardown done in 0.029s
+input[keys] +0.006s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.420s teardown done in 0.060s
+screenshot ok 1280x800 name=snap-25317-5.png
+elapsed_s=47 host_thermal=nominal
+elapsed_s=47 host_thermal=nominal
+active=129 top=129 100 launchservices=129
+calculator 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+calculator 52x42+346+81 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb  -
+Menu scientific pid=129 title=245,12 item=266,59
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (246, 12)
+Release at (246, 12)
+input[mouse] +1.269s delivered 1 pointer actions
+input[mouse] +1.468s teardown done in 0.048s
+elapsed_s=49 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-6.png
+input[mouse] +0.006s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (266, 59)
+Release at (266, 59)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.469s teardown done in 0.048s
+elapsed_s=51 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-7.png
+scientific 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+scientific 320x180+180+170 479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179  -
+Menu basic pid=129 title=245,12 item=260,36
+input[mouse] +0.006s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (246, 12)
+Release at (246, 12)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.461s teardown done in 0.040s
+elapsed_s=54 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-8.png
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (260, 36)
+Release at (260, 36)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.457s teardown done in 0.036s
+elapsed_s=57 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-9.png
+basic 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+basic 52x42+346+81 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb  -
+Focus finder pid=90 wid=109 at 950,350
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (950, 350)
+Release at (950, 350)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.459s teardown done in 0.038s
+input[keys] +0.007s device created
+input[keys] +1.250s delivered 2 key events
+input[keys] +1.464s teardown done in 0.064s
+screenshot ok 1280x800 name=snap-25317-10.png
+elapsed_s=63 host_thermal=nominal
+elapsed_s=63 host_thermal=nominal
+active=90 top=90 109 launchservices=90
+finder 360x24+0+0 c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be  -
+finder 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463  -
+Menu list pid=90 title=218,12 item=249,58
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (218, 12)
+Release at (218, 12)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.471s teardown done in 0.049s
+screenshot ok 1280x800 name=snap-25317-11.png
+input[mouse] +0.006s device created
+input[mouse] +1.048s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (249, 58)
+Release at (249, 58)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.053s
+elapsed_s=67 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-12.png
+list 360x24+0+0 c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be  -
+list 190x65+336+194 d3bcfbdf1005b607b0e17df5b8c284a5e78d447b66fe484cdddbf08a1382101e  -
+Menu icons pid=90 title=218,12 item=249,36
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (218, 12)
+Release at (218, 12)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.457s teardown done in 0.037s
+elapsed_s=70 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-13.png
+input[mouse] +0.006s device created
+input[mouse] +1.048s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (249, 36)
+Release at (249, 36)
+input[mouse] +1.269s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.040s
+elapsed_s=73 host_thermal=nominal
+screenshot ok 1280x800 name=snap-25317-14.png
+icons 360x24+0+0 c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be  -
+icons 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463  -
+Focus calculator-return pid=129 wid=100 at 350,96
+input[mouse] +0.006s device created
+input[mouse] +1.048s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.455s teardown done in 0.035s
+input[keys] +0.006s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.444s teardown done in 0.046s
+screenshot ok 1280x800 name=snap-25317-15.png
+elapsed_s=79 host_thermal=nominal
+elapsed_s=79 host_thermal=nominal
+active=129 top=129 100 launchservices=129
+calculator-return 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+calculator-return 52x42+346+81 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544  -
+Focus textedit pid=115 wid=106 at 145,185
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (145, 185)
+Release at (145, 185)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.470s teardown done in 0.050s
+input[keys] +0.006s device created
+input[keys] +1.969s delivered 8 key events
+input[keys] +2.172s teardown done in 0.053s
+screenshot ok 1280x800 name=snap-25317-16.png
+elapsed_s=84 host_thermal=nominal
+active=115 top=115 106 launchservices=115
+textedit 360x24+0+0 fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c  -
+textedit 26x20+122+140 b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11  -
+Menu undone pid=115 title=180,12 item=216,36
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (181, 12)
+Release at (181, 12)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.040s
+elapsed_s=86 host_thermal=fair
+screenshot ok 1280x800 name=snap-25317-17.png
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (216, 36)
+Release at (216, 36)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.468s teardown done in 0.047s
+elapsed_s=89 host_thermal=fair
+screenshot ok 1280x800 name=snap-25317-18.png
+undone 360x24+0+0 fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c  -
+undone 22x20+126+140 3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea  -
+input[mouse] +0.006s device created
+input[mouse] +1.048s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.269s delivered 1 pointer actions
+input[mouse] +1.459s teardown done in 0.037s
+elapsed_s=92 host_thermal=fair
+screenshot ok 1280x800 name=snap-25317-19.png
+active=129 top=129 100 launchservices=129
+closed 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+closed 52x42+346+81 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544  -
+input[keys] +0.007s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.453s teardown done in 0.054s
+screenshot ok 1280x800 name=snap-25317-20.png
+elapsed_s=96 host_thermal=fair
+active=129 top=129 100 launchservices=129
+restored 360x24+0+0 a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3  -
+restored 52x42+346+81 48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0  -
+Focus finder-return pid=90 wid=109 at 950,350
+input[mouse] +0.006s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (950, 350)
+Release at (950, 350)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.040s
+input[keys] +0.006s device created
+input[keys] +1.247s delivered 2 key events
+input[keys] +1.465s teardown done in 0.068s
+screenshot ok 1280x800 name=snap-25317-21.png
+elapsed_s=100 host_thermal=fair
+elapsed_s=100 host_thermal=fair
+active=90 top=90 109 launchservices=90
+finder-return 360x24+0+0 c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be  -
+finder-return 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15  -
+KDE shortcut blocking skipped (drm backend)
+input[keys] +0.007s device created
+input[keys] +1.492s delivered 4 key events
+input[keys] +1.705s teardown done in 0.061s
+Three-app focus sequence completed
+21:53:06.362 vt: restoring tty1
+21:53:07.812 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

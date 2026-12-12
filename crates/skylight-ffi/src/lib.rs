@@ -19,6 +19,7 @@ macro_rules! abi {
 mod display;
 mod events;
 mod logging;
+mod spaces;
 mod windows;
 
 // Private ABI out pointers may be null. Stores use the exact caller ABI width

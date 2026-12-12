@@ -2,8 +2,8 @@
 
 use crate::darwin::Raw;
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFData, CFMachPort, CFMutableDictionary, CFNumber, CFRetained, CFRunLoop,
-    CFString, CFType, CFUUID, Type,
+    CFArray, CFBoolean, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
+    CFRetained, CFRunLoop, CFString, CFType, CFUUID, Type,
 };
 use std::ptr::{NonNull, null_mut};
 
@@ -71,6 +71,10 @@ pub fn number(n: i32) -> Object {
     Object(CFNumber::new_i32(n).into())
 }
 
+pub fn number_i64(n: i64) -> Object {
+    Object(CFNumber::new_i64(n).into())
+}
+
 pub fn boolean(value: bool) -> Object {
     Object(CFBoolean::new(value).retain().into())
 }
@@ -88,6 +92,80 @@ pub fn dictionary(entries: &[(&Object, &Object)]) -> Object {
         dictionary.set(&key.0, &value.0);
     }
     Object(AsRef::<CFType>::as_ref(&*dictionary).retain())
+}
+
+/// Copy the integers of an array of CFNumbers. Returns `None` for null, another
+/// CF type or an element that is not a number.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+#[allow(unsafe_code)]
+pub unsafe fn read_i64_array(object: Raw) -> Option<Vec<i64>> {
+    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    let array = object.downcast_ref::<CFArray>()?;
+    (0..array.count())
+        .map(|index| {
+            // The index is in bounds and the array holds live objects.
+            let item = unsafe { array.value_at_index(index).cast::<CFType>().as_ref() }?;
+            item.downcast_ref::<CFNumber>()?.as_i64()
+        })
+        .collect()
+}
+
+/// The integer value of a CFNumber, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+#[allow(unsafe_code)]
+pub unsafe fn read_i64(object: Raw) -> Option<i64> {
+    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    object.downcast_ref::<CFNumber>()?.as_i64()
+}
+
+/// The element count of an array, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+#[allow(unsafe_code)]
+pub unsafe fn array_count(object: Raw) -> Option<usize> {
+    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    Some(object.downcast_ref::<CFArray>()?.count() as usize)
+}
+
+/// Borrow the element at `index` of an array, or null.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+#[allow(unsafe_code)]
+pub unsafe fn array_item(object: Raw, index: usize) -> Raw {
+    let Some(array) = (unsafe { object.cast::<CFType>().as_ref() })
+        .and_then(|object| object.downcast_ref::<CFArray>())
+    else {
+        return null_mut();
+    };
+    if index < array.count() as usize {
+        // The index is in bounds.
+        unsafe { array.value_at_index(index as isize) }.cast_mut()
+    } else {
+        null_mut()
+    }
+}
+
+/// Borrow the value stored under a string key of a dictionary, or null.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+#[allow(unsafe_code)]
+pub unsafe fn dictionary_value(object: Raw, key: &str) -> Raw {
+    let Some(dictionary) = (unsafe { object.cast::<CFType>().as_ref() })
+        .and_then(|object| object.downcast_ref::<CFDictionary>())
+    else {
+        return null_mut();
+    };
+    let key = CFString::from_str(key);
+    let key_ptr = CFRetained::as_ptr(&key).as_ptr().cast_const().cast();
+    // The key is a live CFString for the call.
+    unsafe { dictionary.value(key_ptr) }.cast_mut()
 }
 
 pub fn array(items: &[&Object]) -> Object {
@@ -142,7 +220,6 @@ pub unsafe fn type_id(object: Raw) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use objc2_core_foundation::CFDictionary;
 
     #[test]
     #[allow(unsafe_code)]
@@ -164,6 +241,24 @@ mod tests {
             .downcast_ref::<CFDictionary>()
             .expect("dictionary");
         assert_eq!(entries.count(), 2);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn integer_arrays_round_trip() {
+        let (a, b) = (number_i64(1 << 40), number(-7));
+        let numbers = array(&[&a, &b]);
+        assert_eq!(
+            unsafe { read_i64_array(numbers.as_raw()) },
+            Some(vec![1 << 40, -7])
+        );
+        assert_eq!(unsafe { read_i64_array(array(&[]).as_raw()) }, Some(vec![]));
+        assert_eq!(
+            unsafe { read_i64_array(array(&[&string("x")]).as_raw()) },
+            None
+        );
+        assert_eq!(unsafe { read_i64_array(string("x").as_raw()) }, None);
+        assert_eq!(unsafe { read_i64_array(null_mut()) }, None);
     }
 
     #[test]

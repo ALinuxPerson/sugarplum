@@ -1,0 +1,8 @@
+2026-12-12T13:45:12.466201Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=100 pos=(0,0) size=1x1
+2026-12-12T13:45:12.466309Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=100 rect=(0,0,1280x24)
+2026-12-12T13:45:12.483711Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=101 pos=(0,0) size=1280x24
+2026-12-12T13:45:12.541929Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=102 pos=(0,0) size=1280x24
+2026-12-12T13:45:12.541951Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=103 pos=(0,0) size=1280x24
+2026-12-12T13:45:12.541954Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=104 pos=(0,0) size=1280x24
+2026-12-12T13:45:12.541956Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=105 pos=(0,0) size=1280x24
+2026-12-12T13:45:12.542427Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1

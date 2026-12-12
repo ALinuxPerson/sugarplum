@@ -1,0 +1,6 @@
+Darling container is not running
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+ProductName:    macOS
+ProductVersion: 11.7.11
+BuildVersion:   20G1443
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

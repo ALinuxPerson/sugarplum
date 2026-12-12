@@ -21,6 +21,10 @@ logs=$(mktemp -d "$work/logs/finder-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "LOGS=$logs"
 exec > >(tee "$logs/harness.log") 2>&1
 sock=$logs/ws.sock
+export SUDO_ASKPASS=$stage/vm-askpass.sh
+# shellcheck source=harness/aqua-vm-backend.sh
+source "$stage/aqua-vm-backend.sh"
+echo "AQUA_BACKEND=$(aqua_backend)"
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
@@ -36,8 +40,15 @@ cleanup() {
         wait "$binding_trace"
     fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
+    if [[ $(aqua_backend) == drm ]]; then
+        aqua_backend_restore || { [[ $rc != 0 ]] || rc=1; }
+    fi
     if [[ -n ${ws:-} ]]; then
-        kill "$ws"
+        if [[ $(aqua_backend) == drm ]]; then
+            kill -KILL "$ws" 2>/dev/null
+        else
+            kill "$ws"
+        fi
         wait "$ws"
         while read -r owner wid; do
             file=/tmp/aqua-win-$owner-$wid.shm
@@ -58,6 +69,9 @@ fi
 lines=0
 if [[ -f $lsd ]]; then lines=$(wc -l < "$lsd"); fi
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 sample_host() {
     local sample state
     local states=(nominal fair serious critical)
@@ -156,9 +170,6 @@ browse=${FINDER_BROWSE:-0}
 finder_timeout=45
 finder_args=()
 if [[ $browse == 1 ]]; then
-    trap 'exit 129' HUP
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
     finder_timeout=135
     finder_args=(-QuitMenuItem YES)
     alpha_point=${FINDER_ALPHA_POINT:-379,208}
@@ -219,15 +230,19 @@ grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 if [[ ${CHECK_FREADLINK:-0} == 1 ]]; then
     timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/freadlink-probe" </dev/null
 fi
+aqua_backend_enter "$logs/compositor.pid"
 AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug \
-    "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
+    aqua_backend_exec "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
-for ((i=0; i<60; i++)); do
-    grep -q 'Smithay nested Wayland compositor started' "$logs/wayland.log" && break
+echo "$ws" > "$logs/compositor.pid"
+start_checks=60
+if [[ $(aqua_backend) == drm ]]; then start_checks=75; fi
+for ((i=0; i<start_checks; i++)); do
+    grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log" && break
     sleep .2
 done
 test -S "$sock"
-grep -q 'Smithay nested Wayland compositor started' "$logs/wayland.log"
+grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")
 if [[ -s $stage/finder-images.txt ]]; then
@@ -269,6 +284,11 @@ restore_kde_shortcuts() {
 }
 send_finder_quit() {
     local status=0
+    if [[ $(aqua_backend) == drm ]]; then
+        echo 'KDE shortcut blocking skipped (drm backend)'
+        keys 125 16 -16 -125 || status=$?
+        return "$status"
+    fi
     # Restore even if the request reaches KDE but its reply times out.
     kde_shortcuts_need_restore=1
     if block_kde_shortcuts true; then
@@ -296,7 +316,7 @@ mouse() {
     aqua_input 18 mouse "$logs/wayland.log" "$@"
 }
 snapshot() {
-    timeout -k 2 8 spectacle -a -b -n -o "$logs/$1.png" && [[ -s $logs/$1.png ]]
+    aqua_snap "$sock" "$1" 8 && [[ -s $logs/$1.png ]]
 }
 sample_finder_stack() {
     local stack_log=$1 maps_log=$2 pid
@@ -369,14 +389,14 @@ start_binding_trace() {
 open_test_folder() {
     local alert=$1
     export SUDO_ASKPASS=$stage/vm-askpass.sh
-    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+    aqua_backend_maximize
     sleep 1
     # Click OK in the iCloud Drive warning, then Command-Shift-G.
     kill -0 "$app" 2>/dev/null || return 0
     mouse 640,398
     wait_for_event "OP_RELEASE .*wid=$alert$" || return 0
     sleep 1
-    timeout -k 2 8 spectacle -a -b -n -o "$logs/after-alert.png" || true
+    aqua_snap "$sock" after-alert 8 || true
     keys 125 42 34 -34 -42 -125
     wait_for_event 'OP_TITLE .*title="Go to Folder"' || return 0
     sleep 1
@@ -384,7 +404,7 @@ open_test_folder() {
     # shellcheck disable=SC2046 # path_keys output is word-split on purpose.
     keys 125 30 -30 -125 $(path_keys "$GOTO_PATH")
     sample_host
-    timeout -k 2 8 spectacle -a -b -n -o "$logs/go-to-folder.png" || true
+    aqua_snap "$sock" go-to-folder 8 || true
     if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then
         start_binding_trace
     fi
@@ -394,7 +414,7 @@ open_test_folder() {
     keys 28 -28
     sleep 3
     if kill -0 "$app" 2>/dev/null; then
-        timeout -k 2 8 spectacle -a -b -n -o "$logs/after-return.png" || true
+        aqua_snap "$sock" after-return 8 || true
     fi
 }
 browse_test_folder() {
@@ -437,7 +457,7 @@ for ((i=0; i<80; i++)); do
     kill -0 "$app" 2>/dev/null || break
     if (( !desktop_seen )) && grep -q 'OP_FLUSH .*size=1280x800 ' "$logs/wayland.log"; then
         desktop_seen=1
-        timeout -k 2 8 spectacle -a -b -n -o "$logs/desktop.png" || true
+        aqua_snap "$sock" desktop 8 || true
     fi
     if [[ ${FINDER_INPUT:-0} == 1 && $folder == /Users/alp/FinderTest ]]; then
         alert=$(sed -nE 's/.*OP_FLUSH .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
@@ -452,7 +472,7 @@ for ((i=0; i<80; i++)); do
     sleep .25
 done
 if kill -0 "$app" 2>/dev/null; then
-    timeout -k 2 8 spectacle -a -b -n -o "$logs/finder.png" || true
+    aqua_snap "$sock" finder 8 || true
     if [[ ${browse_quit_stalled:-0} != 1 ]]; then
         sample_finder_stack stack.log maps.log
         if [[ $browse == 1 && -n ${first_folder_line:-} ]] &&

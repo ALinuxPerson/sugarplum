@@ -83,7 +83,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## VM Test Constraints
 
-- **Native Wayland only**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`.
+- **Native Wayland only**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `AQUA_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`aqua-vm-vt.sh`](harness/aqua-vm-vt.sh).
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.

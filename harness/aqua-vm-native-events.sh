@@ -24,6 +24,9 @@ mode=${MODE:-paired}
 run=$(mktemp -d /tmp/aqua-paired-vm.XXXXXX)
 sock=$run/windowserver.sock
 echo "LOGS=$logs"
+export SUDO_ASKPASS=$stage/vm-askpass.sh
+# shellcheck source=harness/aqua-vm-backend.sh
+source "$stage/aqua-vm-backend.sh"
 ws_pid=
 app_pids=()
 event_path=${AQUA_EVENT_PATH:-native}
@@ -40,12 +43,24 @@ ws=$logs/wayland.log
 cleanup() {
     local rc=$?
     trap - EXIT
-    for pid in "${app_pids[@]}" "$ws_pid"; do
-        if [[ -n $pid ]]; then
+    if [[ $(aqua_backend) == drm ]]; then
+        for pid in "${app_pids[@]}"; do
             kill -TERM "$pid" 2>/dev/null || true
             wait "$pid" 2>/dev/null || true
+        done
+        aqua_backend_restore || rc=1
+        if [[ -n $ws_pid ]]; then
+            kill -KILL "$ws_pid" 2>/dev/null || true
+            wait "$ws_pid" 2>/dev/null || true
         fi
-    done
+    else
+        for pid in "${app_pids[@]}" "$ws_pid"; do
+            if [[ -n $pid ]]; then
+                kill -TERM "$pid" 2>/dev/null || true
+                wait "$pid" 2>/dev/null || true
+            fi
+        done
+    fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1 || true
     for f in "${lsd_candidates[@]}"; do
         if [[ -f $f ]]; then tail -n "+$((lsd_base[$f] + 1))" "$f" >> "$logs/launchservicesd.log" 2>/dev/null || true; fi
@@ -76,11 +91,13 @@ cleanup() {
     exit "$rc"
 }
 trap cleanup EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 exec > >(tee "$logs/harness.log") 2>&1
-export SUDO_ASKPASS=$stage/vm-askpass.sh
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
-echo "MODE=$mode AQUA_EVENT_PATH=$event_path AQUA_KEYBOARD_LAYOUT=$keyboard_layout"
+echo "MODE=$mode AQUA_EVENT_PATH=$event_path AQUA_KEYBOARD_LAYOUT=$keyboard_layout AQUA_BACKEND=$(aqua_backend)"
 backup=${AQUA_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 lsd=System/Library/CoreServices/launchservicesd
@@ -105,10 +122,14 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-AQUA_KEYBOARD_LAYOUT="$keyboard_layout" AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+aqua_backend_enter "$logs/compositor.pid"
+AQUA_KEYBOARD_LAYOUT="$keyboard_layout" AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
-for ((i=0; i<50; i++)); do
-    grep -q 'Smithay nested Wayland compositor started' "$ws" && break
+echo "$ws_pid" > "$logs/compositor.pid"
+start_checks=50
+if [[ $(aqua_backend) == drm ]]; then start_checks=75; fi
+for ((i=0; i<start_checks; i++)); do
+    grep -q "$(aqua_backend_started_pattern)" "$ws" && break
     kill -0 "$ws_pid"
     sleep .2
 done
@@ -138,7 +159,7 @@ capture_startup() {
     tail -n "+$first_line" "$ws" > "$attempt_dir/$label-wayland.log"
     grep -E 'OP_(CREATE|SHAPE|FLUSH|MOVE|ORDER|RELEASE) ' "$attempt_dir/$label-wayland.log" > "$attempt_dir/$label-windows.log" || true
     [[ $label != ready ]] || return 0
-    snap "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
+    aqua_snap "$sock" "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
     [[ $label == failed ]] || return 0
     host_pid=$(ps -eo pid=,comm=,args= | awk -v exe="/Volumes/SystemRoot$executable" '$2=="mldr" && $3==exe {pid=$1} END {print pid}')
     if [[ -n $host_pid ]]; then
@@ -208,9 +229,6 @@ wait_pattern() {
     printf 'Timed out waiting for %s\n' "$regexp"
     return 1
 }
-snap() {
-    timeout -k 2 10 spectacle -a -b -n -o "$logs/$1.png"
-}
 mouse() {
     aqua_input 18 mouse "$ws" "$@"
 }
@@ -219,33 +237,33 @@ keys() {
 }
 if [[ $mode == calculator ]]; then
     start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
-    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+    aqua_backend_maximize
     sleep 1
     calc_pos=$(calculator_position)
     read -r calc_x calc_y <<< "$calc_pos"
     mouse "$((calc_x+179)),$((calc_y+45))"
     keys 3 -3 42 13 -13 -42 4 -4 13 -13
     sleep .6
-    snap calculator-result
+    aqua_snap "$sock" calculator-result
     for pid in "${app_pids[@]}"; do kill -0 "$pid"; done
     echo 'Completed standalone Calculator input sequence'
     exit 0
 fi
 if [[ $mode == layout-de ]]; then
     start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
-    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+    aqua_backend_maximize
     sleep 1
     mouse 500,185
     keys 16 -16 17 -17 18 -18 19 -19 20 -20 21 -21 57 -57 44 -44 42 3 -3 -42
     sleep .6
-    snap layout-de-typed
+    aqua_snap "$sock" layout-de-typed
     for pid in "${app_pids[@]}"; do kill -0 "$pid"; done
     echo 'Completed layout-de typing sequence'
     exit 0
 fi
 start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
 start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
-gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+aqua_backend_maximize
 sleep 1
 echo "Both windows ready, TextEdit pid=$text_pid wid=$text_wid"
 calc_pos=$(calculator_position)
@@ -255,20 +273,20 @@ keys 2 -2 42 13 -13 -42 2 -2 13 -13
 mouse 500,185
 keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20
 sleep .6
-snap typed
+aqua_snap "$sock" typed
 mouse 702,528,784,596
 wait_pattern "OP_FLUSH pid=$text_pid wid=$text_wid .*size=6[3-9][0-9]x5[0-9][0-9]" 36
 sleep .6
-snap resized
+aqua_snap "$sock" resized
 keys 125 44 -44 -125
 mouse 132,68
 wait_pattern "OP_RELEASE pid=$text_pid wid=$text_wid" 36
-snap closed
+aqua_snap "$sock" closed
 calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 3 -3 42 13 -13 -42 4 -4 13 -13
 sleep .6
-snap calculator-return
+aqua_snap "$sock" calculator-return
 for pid in "${app_pids[@]}"; do kill -0 "$pid"; done
 echo 'Completed paired input, resize, close, and Calculator return sequence'

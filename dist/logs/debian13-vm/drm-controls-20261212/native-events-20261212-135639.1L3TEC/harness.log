@@ -1,0 +1,61 @@
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us AQUA_BACKEND=drm
+13:56:41.839 vt: watchdog started deadline=600s
+13:56:42.102 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797055002.714581 end=1797055008.193265 elapsed_us=5447434
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=110 100 start=1797055008.258028 end=1797055015.751853 elapsed_us=7454202
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.012s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.275s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.048s
+input[keys] +0.008s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.433s teardown done in 0.073s
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.052s
+input[keys] +0.007s device created
+input[keys] +3.173s delivered 18 key events
+input[keys] +3.379s teardown done in 0.056s
+screenshot ok 1280x800 name=snap-74290-1.png
+input[mouse] +0.010s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.299s delivered 1 pointer actions
+input[mouse] +2.510s teardown done in 0.059s
+screenshot ok 1280x800 name=snap-74290-2.png
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.703s teardown done in 0.062s
+input[mouse] +0.013s device created
+input[mouse] +1.056s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.035s
+screenshot ok 1280x800 name=snap-74290-3.png
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.461s teardown done in 0.037s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.421s teardown done in 0.060s
+screenshot ok 1280x800 name=snap-74290-4.png
+Completed paired input, resize, close, and Calculator return sequence
+13:57:20.372 vt: restoring tty1
+13:57:21.875 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

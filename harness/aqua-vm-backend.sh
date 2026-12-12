@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Sourced by the VM runners to pick the compositor backend with AQUA_BACKEND (winit, the default, or drm).
+# Requires $stage, $logs and SUDO_ASKPASS from the runner. On drm it sources aqua-vm-vt.sh (VT safety) and the
+# compositor runs on a spare VT (AQUA_VT, default 8) with seatd; screenshots then come from the compositor's
+# OP_SCREENSHOT instead of Spectacle, and KDE window maximizing is skipped.
+#   aqua_backend                      the validated backend name
+#   aqua_backend_started_pattern      log line that says the compositor is up
+#   aqua_backend_enter PIDFILE        drm: switch to the spare VT (starts the watchdog); winit: nothing
+#   aqua_backend_exec BIN ARGS...     run the compositor; use as `ENV=... aqua_backend_exec ... > log 2>&1 &`,
+#                                     the function execs inside the background subshell so $! is the compositor PID
+#   aqua_backend_restore              drm: aqua_vt_restore (stop the compositor, back to tty1); winit: nothing
+#   aqua_backend_maximize             winit: KDE Window Maximize; drm: skipped
+#   aqua_snap SOCKET RELPATH [LIMIT]  write $logs/RELPATH.png (winit: Spectacle, default limit 10 s; drm: desktop
+#                                     screenshot through aqua-vm-screenshot.py, moved from a flat temporary name)
+# shellcheck disable=SC2154  # $stage and $logs come from the sourcing runner
+
+case ${AQUA_BACKEND:-winit} in
+    winit | drm) ;;
+    *)
+        echo "AQUA_BACKEND must be winit or drm (got '${AQUA_BACKEND}')" >&2
+        return 2
+        ;;
+esac
+
+# The interpreter for the screenshot client. Tests override it.
+aqua_backend_python=${aqua_backend_python:-/usr/bin/python3}
+aqua_snap_count=0
+
+aqua_backend() {
+    printf '%s' "${AQUA_BACKEND:-winit}"
+}
+
+if [[ $(aqua_backend) == drm ]]; then
+    # shellcheck source=harness/aqua-vm-vt.sh
+    source "$stage/aqua-vm-vt.sh"
+fi
+
+aqua_backend_started_pattern() {
+    if [[ $(aqua_backend) == drm ]]; then
+        printf '%s' 'Smithay DRM compositor started'
+    else
+        printf '%s' 'Smithay nested Wayland compositor started'
+    fi
+}
+
+aqua_backend_enter() {
+    [[ $(aqua_backend) == drm ]] || return 0
+    aqua_vt_enter "${AQUA_VT:-8}" "$1" || { echo "could not enter VT ${AQUA_VT:-8}" >&2; return 1; }
+}
+
+aqua_backend_exec() {
+    if [[ $(aqua_backend) == drm ]]; then
+        local bin=$1
+        shift
+        exec env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=seatd "$bin" "$@" \
+            --backend drm --screenshot-dir "$logs"
+    fi
+    exec "$@"
+}
+
+aqua_backend_restore() {
+    [[ $(aqua_backend) == drm ]] || return 0
+    aqua_vt_restore
+}
+
+aqua_backend_maximize() {
+    if [[ $(aqua_backend) == drm ]]; then
+        echo 'Window maximize skipped (drm backend)'
+        return 0
+    fi
+    gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+}
+
+aqua_snap() {
+    local sock=$1 rel=$2 limit=${3:-10} name
+    if [[ $(aqua_backend) != drm ]]; then
+        timeout -k 2 "$limit" spectacle -a -b -n -o "$logs/$rel.png"
+        return
+    fi
+    aqua_snap_count=$((aqua_snap_count + 1))
+    name=snap-$$-$aqua_snap_count.png
+    timeout -k 2 "$limit" "$aqua_backend_python" -I "$stage/aqua-vm-screenshot.py" "$sock" "$name" \
+        --timeout "$((limit - 1))" || { rm -f "$logs/$name"; return 1; }
+    [[ -s $logs/$name ]] || return 1
+    mv -f "$logs/$name" "$logs/$rel.png"
+}

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# AQUA_BACKEND=drm (and AQUA_VT) are forwarded to the VM runners.
 # Stream macOS Foundation thermal states to the VM over this test's SSH connection.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -26,6 +27,10 @@ case ${1:-paired} in
     paired|calculator|layout-de) command="MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
     *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite|drm-smoke]" >&2; exit 2 ;;
 esac
+# Forward the compositor backend selection (AQUA_BACKEND=drm just vm-test calculator).
+for name in AQUA_BACKEND AQUA_VT; do
+    if [[ -n ${!name:-} ]]; then command="$name=$(printf %q "${!name}") $command"; fi
+done
 if [[ $(uname -s) != Darwin ]]; then
     exec "$here/vm-ssh.sh" "$command"
 fi

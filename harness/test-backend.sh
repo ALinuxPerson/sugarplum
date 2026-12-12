@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Offline checks of aqua-vm-backend.sh with stub spectacle, gdbus and screenshot client commands.
+# shellcheck disable=SC2016  # snippets are evaluated by the inner shell
+set -Eeuo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+mkdir "$tmp/bin" "$tmp/logs"
+stage=$here
+logs=$tmp/logs
+export stage logs SUDO_ASKPASS=/bin/true
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+cat > "$tmp/bin/spectacle" <<'STUB'
+#!/bin/sh
+out=
+while [ $# -gt 0 ]; do [ "$1" = -o ] && out=$2; shift; done
+echo spectacle > "$out"
+STUB
+cat > "$tmp/bin/gdbus" <<'STUB'
+#!/bin/sh
+echo "gdbus $*"
+STUB
+cat > "$tmp/bin/shot" <<'STUB'
+#!/bin/sh
+# Called as: shot -I script socket name --timeout N
+echo "$@" > "$STUB_ARGS"
+[ -z "${STUB_FAIL:-}" ] || exit 1
+[ -n "${STUB_EMPTY:-}" ] || echo png > "$logs/$4"
+STUB
+cat > "$tmp/bin/compositor" <<'STUB'
+#!/bin/sh
+echo "pid=$$ env=${MARK:-} args=$*" > "$STUB_OUT"
+STUB
+chmod +x "$tmp/bin/"*
+export PATH=$tmp/bin:$PATH STUB_ARGS=$tmp/args STUB_OUT=$tmp/out
+
+run() { # run BACKEND SNIPPET: source the helper in a fresh shell
+    local backend=$1 snippet=$2
+    AQUA_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/aqua-vm-backend.sh'; $snippet"
+}
+
+# Unknown backend is rejected, default is winit.
+if AQUA_BACKEND=x11 bash -c "source '$here/aqua-vm-backend.sh'" 2>"$tmp/err"; then fail "x11 accepted"; fi
+grep -q 'AQUA_BACKEND must be winit or drm' "$tmp/err" || fail "no rejection message"
+[[ $(env -u AQUA_BACKEND bash -c "source '$here/aqua-vm-backend.sh'; aqua_backend") == winit ]] || fail "default"
+echo "ok backend selection"
+
+# Started patterns.
+[[ $(run winit aqua_backend_started_pattern) == 'Smithay nested Wayland compositor started' ]] || fail "winit pattern"
+[[ $(run drm aqua_backend_started_pattern) == 'Smithay DRM compositor started' ]] || fail "drm pattern"
+echo "ok started patterns"
+
+# Maximize: gdbus on winit, a no-op message on drm.
+run winit aqua_backend_maximize | grep -q 'Window Maximize' || fail "winit maximize"
+[[ $(run drm aqua_backend_maximize) == 'Window maximize skipped (drm backend)' ]] || fail "drm maximize"
+echo "ok maximize"
+
+# Snapshots: Spectacle on winit, screenshot client plus mv on drm (RELPATH may contain a slash).
+mkdir "$logs/calculator-1"
+run winit 'aqua_snap /s calculator-1/slow 5'
+[[ $(cat "$logs/calculator-1/slow.png") == spectacle ]] || fail "winit snap"
+run drm 'aqua_snap /s.sock calculator-1/slow 6'
+[[ $(cat "$logs/calculator-1/slow.png") == png ]] || fail "drm snap"
+name=$(awk '{print $4}' "$tmp/args")
+[[ $name == snap-*.png && ${#name} -le 23 ]] || fail "temp name $name"
+grep -q -- '--timeout 5' "$tmp/args" || fail "tool timeout: $(cat "$tmp/args")"
+[[ ! -e $logs/$name ]] || fail "temporary file left behind"
+if STUB_FAIL=1 run drm 'aqua_snap /s.sock x 6'; then fail "failed client reported success"; fi
+if STUB_EMPTY=1 run drm 'aqua_snap /s.sock x 6'; then fail "missing file reported success"; fi
+echo "ok snapshots"
+
+# aqua_backend_exec: $! is the compositor PID, env assignments reach it, drm adds its flags.
+run winit 'MARK=hello aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid'
+grep -q 'env=hello args=--socket /s$' "$tmp/out" || fail "winit exec: $(cat "$tmp/out")"
+run winit 'MARK=hello aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid; grep -q "pid=$pid " '"$tmp"'/out'  || fail "winit pid"
+run drm 'MARK=hi aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid; grep -q "pid=$pid " '"$tmp"'/out' || fail "drm pid"
+grep -q "env=hi args=--socket /s --backend drm --screenshot-dir $logs\$" "$tmp/out" || fail "drm args: $(cat "$tmp/out")"
+echo "ok exec"
+
+# winit enter and restore are no-ops.
+run winit 'aqua_backend_enter /nonexistent; aqua_backend_restore'
+echo "backend tests passed"

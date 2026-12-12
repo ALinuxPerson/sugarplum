@@ -16,6 +16,11 @@ AQUA_VT_NUM=
 AQUA_VT_PIDFILE=
 AQUA_VT_WATCHDOG_FILE=
 
+# True when the process exists and is not a zombie (kill -0 succeeds on unreaped children).
+aqua_vt_alive() {
+    kill -0 "$1" 2>/dev/null && ! grep -q '^State:[[:space:]]*Z' "/proc/$1/status" 2>/dev/null
+}
+
 aqua_vt_log() { printf '%s vt: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 
 aqua_vt_active() { cat /sys/class/tty/tty0/active 2>/dev/null; }
@@ -37,11 +42,11 @@ aqua_vt_kde_active() {
 aqua_vt_stop_compositor() {
     local pid
     pid=$(cat "$AQUA_VT_PIDFILE" 2>/dev/null || true)
-    [[ -n $pid ]] && kill -0 "$pid" 2>/dev/null || return 0
+    [[ -n $pid ]] && aqua_vt_alive "$pid" || return 0
     kill -TERM "$pid" 2>/dev/null || true
     local _
     for _ in 1 2 3 4 5 6; do
-        kill -0 "$pid" 2>/dev/null || return 0
+        aqua_vt_alive "$pid" || return 0
         sleep 0.5
     done
     kill -KILL "$pid" 2>/dev/null || true

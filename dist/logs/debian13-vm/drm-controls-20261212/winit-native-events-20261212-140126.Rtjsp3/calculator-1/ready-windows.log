@@ -1,0 +1,19 @@
+2026-12-12T06:01:34.969664Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=106 pos=(118,54) size=586x476 stride=2344 seq=3
+2026-12-12T06:01:42.463541Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=100 pos=(0,0) size=240x320
+2026-12-12T06:01:43.909685Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=101 pos=(0,0) size=1x1
+2026-12-12T06:01:43.919102Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=101 rect=(0,0,1280x24)
+2026-12-12T06:01:43.980044Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=102 pos=(0,0) size=1280x24
+2026-12-12T06:01:44.038693Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=103 pos=(0,0) size=1280x24
+2026-12-12T06:01:44.050074Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=104 pos=(0,0) size=1280x24
+2026-12-12T06:01:44.050122Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=105 pos=(0,0) size=1280x24
+2026-12-12T06:01:44.050127Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=106 pos=(0,0) size=1280x24
+2026-12-12T06:01:44.050173Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T06:01:44.199760Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T06:01:44.428077Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=100 rect=(0,0,326x215)
+2026-12-12T06:01:44.428173Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T06:01:44.428332Z  INFO a4d_windowserver::ipc: OP_MOVE pid=109 wid=100 (171,157)
+2026-12-12T06:01:44.504933Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=84 wid=106 pos=(118,54) size=586x476 stride=2344 seq=4
+2026-12-12T06:01:46.188069Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=100 rect=(171,157,232x321)
+2026-12-12T06:01:46.199730Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+2026-12-12T06:01:46.199761Z  INFO a4d_windowserver::ipc: OP_MOVE pid=109 wid=100 (171,51)
+2026-12-12T06:01:46.200413Z  INFO a4d_windowserver::ipc: OP_ORDER pid=109 wid=100 place=1

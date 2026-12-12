@@ -1,0 +1,15 @@
+2026-12-12T05:56:45.968936Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=100 pos=(0,0) size=1x1
+2026-12-12T05:56:45.969148Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=100 rect=(0,0,1280x24)
+2026-12-12T05:56:45.997929Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=101 pos=(0,0) size=1280x24
+2026-12-12T05:56:46.039865Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=102 pos=(0,0) size=1280x24
+2026-12-12T05:56:46.039886Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=103 pos=(0,0) size=1280x24
+2026-12-12T05:56:46.039890Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=104 pos=(0,0) size=1280x24
+2026-12-12T05:56:46.039893Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=105 pos=(0,0) size=1280x24
+2026-12-12T05:56:46.040117Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T05:56:46.114163Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T05:56:47.579653Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=106 pos=(0,0) size=240x320
+2026-12-12T05:56:48.005667Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=106 rect=(0,0,586x476)
+2026-12-12T05:56:48.022067Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=106 pos=(0,0) size=586x476 stride=2344 seq=1
+2026-12-12T05:56:48.022247Z  INFO a4d_windowserver::ipc: OP_MOVE pid=85 wid=106 (118,54)
+2026-12-12T05:56:48.022325Z  INFO a4d_windowserver::ipc: OP_ORDER pid=85 wid=106 place=1
+2026-12-12T05:56:48.083174Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=106 pos=(118,54) size=586x476 stride=2344 seq=2

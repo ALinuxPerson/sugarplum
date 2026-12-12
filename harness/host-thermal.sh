@@ -6,14 +6,16 @@
 #   host-thermal.sh --state          nominal | fair | serious | critical
 #   host-thermal.sh --level          the same as a number, 0-3 (NSProcessInfo.thermalState)
 #   host-thermal.sh --watch [SECS]   one timestamped line every SECS (default 3)
-#   host-thermal.sh --wait [SECS]    wait up to SECS (default 900) for nominal
+#   host-thermal.sh --wait [SECS]    wait up to SECS (default 900) while serious or critical,
+#                                    rechecking after 5, 10, 20, 40, 80, then every 120 s
 #
+# nominal and fair are fine to test under; serious and critical are significant.
 # Exit status: 0 on success, 1 if the state cannot be read or --wait times out,
 # 2 on a usage error.
 set -u
 
 usage() {
-    sed -n '2,12s/^# \{0,1\}//p' "$0"
+    sed -n '2,15s/^# \{0,1\}//p' "$0"
 }
 
 level() {
@@ -105,11 +107,16 @@ case ${1:-} in
         done ;;
     --wait)
         end=$((SECONDS + ${2:-900}))
+        delay=5
         while :; do
             current=$(level) || current=
-            if [[ $current == 0 ]]; then echo nominal; exit 0; fi
-            if ((SECONDS >= end)); then name "$current"; exit 1; fi
-            sleep 5
+            if [[ $current == [01] ]]; then name "$current"; exit 0; fi
+            left=$((end - SECONDS))
+            if ((left <= 0)); then name "$current"; exit 1; fi
+            pause=$((delay < left ? delay : left))
+            echo "thermal_state=$(name "$current") rechecking_in_s=$pause" >&2
+            sleep "$pause"
+            delay=$((delay < 60 ? delay * 2 : 120))
         done ;;
     *) usage >&2; exit 2 ;;
 esac

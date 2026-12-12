@@ -23,7 +23,7 @@ The current server is [Smithay running nested on KDE Wayland](crates/windowserve
 
 [Checkpoint 47](HANDOFF.md#private-shared-cache-reservation-on-the-debian-13-vm) verified the loader patch with 500 cache starts. [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) showed that the `326×215` frame precedes the full keypad during normal startup. Keep the `232×321` frame and arithmetic checks.
 
-Run `just vm-test suite` after staging. Require ten consecutive standalone and ten paired native passes, then one German layout and one direct pass on the same build, all without retries. Inspect the screenshots and stock dyld mtimes. The [runner](harness/aqua-vm-native-events.sh) captures slow launches at 12 seconds and uses [host thermal readings](harness/README.md) to extend the startup deadline. For failures compare the attempt’s app, SkyLight and compositor logs, screenshot and any live thread sample before changing the runtime.
+To accept startup reliability, run `just vm-test suite` after staging ([not a routine regression check](AGENTS.md#vm-test-constraints)). Require ten consecutive standalone and ten paired native passes, then one German layout and one direct pass on the same build, all without retries. Inspect the screenshots and stock dyld mtimes. The [runner](harness/aqua-vm-native-events.sh) captures slow launches at 12 seconds and uses [host thermal readings](harness/README.md) to extend the startup deadline. For failures compare the attempt’s app, SkyLight and compositor logs, screenshot and any live thread sample before changing the runtime.
 
 ### Regression checks
 

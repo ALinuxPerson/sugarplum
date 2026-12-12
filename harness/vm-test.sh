@@ -6,7 +6,9 @@ case ${1:-paired} in
     finder-folder)
         goto=
         if [[ -n ${GOTO_PATH:-} ]]; then goto="GOTO_PATH=$(printf %q "$GOTO_PATH") "; fi
-        command="${goto}FINDER_INPUT=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
+        trace=
+        if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then trace='FINDER_BINDING_TRACE=1 '; fi
+        command="${goto}${trace}FINDER_INPUT=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
     finder) command='CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='AQUA_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;

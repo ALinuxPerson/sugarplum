@@ -18,7 +18,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | [`vm-stage-dsmos-key.sh`](vm-stage-dsmos-key.sh) | Writes `A4D_DSMOS_KEY` from `.env` to `~/aqua4darling-work/secrets/dsmos-key` on the VM (mode 0600, over stdin). Only `aqua-vm-finder.sh` reads it. |
 | [`vm-ssh.sh`](vm-ssh.sh) | Runs a command on the VM: `harness/vm-ssh.sh 'uname -a'`. |
 | [`vm-scp.sh`](vm-scp.sh) | Copies to or from the VM. Prefix remote paths with `vm:`, for example `harness/vm-scp.sh -r 'vm:aqua4darling-work/logs/<run>/*' /tmp/run/`. |
-| [`vm-stage.sh`](vm-stage.sh) | Copies the VM-side scripts below, the gdb sampler, and `vm-askpass.sh` to `~/aqua4darling-work/stage/`. |
+| [`vm-stage.sh`](vm-stage.sh) | Copies the VM-side scripts and gdb command files below and `vm-askpass.sh` to `~/aqua4darling-work/stage/`. |
 | [`vm-askpass.sh`](vm-askpass.sh) | Prints the VM password. The host helpers use it for `ssh`. On the VM the scripts use it as `SUDO_ASKPASS`, because `sudo -n` has no cached ticket in a non-interactive session. |
 | [`check-md-links.py`](check-md-links.py) | Reports broken local links and heading anchors in the repository's Markdown files: `python3 harness/check-md-links.py`. Run it before committing. |
 
@@ -40,6 +40,7 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 | [`aqua-vm-cache-reserve-stress.sh`](aqua-vm-cache-reserve-stress.sh) | Starts `/bin/echo` `COUNT` times (default 200) inside one `darling shell` with `DYLD_SHARED_REGION=private` and the Big Sur cache, and counts how often dyld fails to reserve the private shared cache region. The second argument labels the log in `~/aqua4darling-work/logs/`. It prints the installed `mldr` hash and the stock dyld mtime before and after. |
 | [`aqua-vm-iokitd-stability.sh`](aqua-vm-iokitd-stability.sh) | Runs the service probe three times and prints the `iokitd` host PID after each run, to show whether `iokitd` restarts. Before the [`mldr` shared region patch](../patches/darling/0001-mldr-probe-private-shared-region.patch), a run could hit the dyld cache reservation failure and print no lookups. |
 | [`aqua-vm-lock-sample.gdb`](aqua-vm-lock-sample.gdb) | gdb batch script for a Darling host process. For every thread it prints registers, the Mach TLS owner, and a frame-pointer chain. Map the frames with `/proc/<pid>/maps` (the scripts save it) and resolve cache addresses with `ipsw dyld symaddr` or `a2s`. |
+| [`aqua-vm-finder-binding.gdb`](aqua-vm-finder-binding.gdb) | Opt-in gdb trace of the pinned Intel Big Sur cache. Records Finder’s virtual item construction, icon binding and LaunchServices resolution. Stops tracing at the first self-link so Finder can proceed to its normal assertion. |
 
 Binaries the scripts expect in `~/aqua4darling-work/stage/` are not in this directory: `iokitd-patched` (from the `aqua4darling-build` volume, `src/external/iokitd/iokitd`), `iosurface-service-probe`, `libaqua-app-metadata-test.dylib`, and the earlier input helpers `aqua-input.py` and `aqua-vm-paired-mouse.py`.
 
@@ -85,6 +86,8 @@ sha256sum CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icn
 ```
 
 Use `just vm-test finder-folder` after staging the resources. This opt-in test uses the existing mouse and US keyboard helpers. It recognizes the observed iCloud alert geometry, clicks OK, waits for that window to close, sends Command-Shift-G and waits for the Go to Folder title. It enters `/Users/alp/FinderTest`, captures `go-to-folder.png` and presses Return. Check the screenshot, subsequent window events and `app.log` before counting the folder as open. Set `GOTO_PATH` to type another path (it must start with `/` and use only letters, digits and `/._ -`), for example `GOTO_PATH=/ just vm-test finder-folder`. The runner takes `after-return.png` three seconds after Return if Finder is still alive. A status of 124 only means the bounded launcher timed out.
+
+After `just vm-stage`, run `FINDER_BINDING_TRACE=1 just vm-test finder-folder` for the virtual item and URL trace in `binding-trace.log`. This requires gdb with Python on the VM. The runner waits for the debugger to verify the pinned cache and install breakpoints before it presses Return. The debugger records up to 64 ordinary hits per breakpoint, captures a stack on self-link and detaches. The debugger session has a 20-second deadline. Correlate the item, icon binding and resolution using the pointers and thread IDs in the log. Supported CFURL and CFString layouts produce text alongside bounded raw memory reads.
 
 For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
 

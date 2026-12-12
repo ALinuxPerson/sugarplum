@@ -27,6 +27,10 @@ prior=$(stat -c %y "$stock")
 cleanup() {
     rc=$?
     set +e
+    if [[ -n ${binding_trace:-} ]]; then
+        kill -INT "$binding_trace" 2>/dev/null
+        wait "$binding_trace"
+    fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
     if [[ -n ${ws:-} ]]; then
         kill "$ws"
@@ -149,6 +153,31 @@ path_keys() {
         fi
     done
 }
+start_binding_trace() {
+    local pid n
+    pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
+    if [[ ! $pid =~ ^[0-9]+$ ]]; then
+        echo 'Finder binding trace needs exactly one Finder host PID' >&2
+        return 1
+    fi
+    timeout -s INT -k 2 20 sudo -A gdb -q -nx -batch \
+        -iex 'set debuginfod enabled off' -iex 'set auto-load off' -p "$pid" \
+        -x "$stage/aqua-vm-finder-binding.gdb" </dev/null > "$logs/binding-trace.log" 2>&1 &
+    binding_trace=$!
+    for ((n=0; n<40; n++)); do
+        sample_host
+        if ! kill -0 "$app" 2>/dev/null || ! kill -0 "$binding_trace" 2>/dev/null; then
+            break
+        fi
+        if grep -q '^FINDER_BINDING_TRACE_READY ' "$logs/binding-trace.log"; then
+            echo "Finder binding trace ready for Return (host PID $pid)"
+            return 0
+        fi
+        sleep .2
+    done
+    echo "Finder binding trace did not attach; see $logs/binding-trace.log" >&2
+    return 1
+}
 open_test_folder() {
     local point x y alert=$1
     export SUDO_ASKPASS=$stage/vm-askpass.sh
@@ -170,6 +199,9 @@ open_test_folder() {
     keys 125 30 -30 -125 $(path_keys "$GOTO_PATH")
     sample_host
     timeout -k 2 8 spectacle -a -b -n -o "$logs/go-to-folder.png" || true
+    if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then
+        start_binding_trace
+    fi
     keys 28 -28
     sleep 3
     if kill -0 "$app" 2>/dev/null; then
@@ -195,9 +227,11 @@ for ((i=0; i<80; i++)); do
 done
 if kill -0 "$app" 2>/dev/null; then
     timeout -k 2 8 spectacle -a -b -n -o "$logs/finder.png" || true
-    pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
-    if [[ $pid =~ ^[0-9]+$ ]]; then
-        SUDO_ASKPASS=$stage/vm-askpass.sh timeout -k 2 12 sudo -A gdb -nx -batch -ex 'thread apply all bt' -p "$pid" > "$logs/stack.log" 2>&1 || true
+    if [[ -z ${binding_trace:-} ]] || ! kill -0 "$binding_trace" 2>/dev/null; then
+        pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
+        if [[ $pid =~ ^[0-9]+$ ]]; then
+            SUDO_ASKPASS=$stage/vm-askpass.sh timeout -k 2 12 sudo -A gdb -nx -batch -ex 'thread apply all bt' -p "$pid" > "$logs/stack.log" 2>&1 || true
+        fi
     fi
 fi
 rc=0

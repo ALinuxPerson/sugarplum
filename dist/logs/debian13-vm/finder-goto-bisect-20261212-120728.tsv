@@ -1,0 +1,3 @@
+path	finder_status	runner_rc	result	thermal	dyld_mtime_same	logs
+/Users/alp/FinderTest	134	134	assert	nominal	yes	dist/logs/debian13-vm/finder-20261212-120728.Do0FQN
+/System	134	134	assert	nominal	yes	dist/logs/debian13-vm/finder-20261212-120802.4kd2H8

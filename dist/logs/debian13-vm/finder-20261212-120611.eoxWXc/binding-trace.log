@@ -1,0 +1,21 @@
+[New LWP 45757]
+[New LWP 45756]
+[New LWP 45743]
+[New LWP 45730]
+[New LWP 45686]
+[New LWP 45680]
+[New LWP 45679]
+[New LWP 45678]
+[New LWP 45677]
+[New LWP 45676]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007ff8f65559ff in ?? ()
+FINDER_BINDING_TRACE_READY pid=45658 cache_uuid=189a6052c4843fd580ef60e6747735c8
+
+Thread 11 "mldr" received signal SIG36, Real-time event 36.
+[Switching to Thread 0x7ff8f53ff6c0 (LWP 45676)]
+0x00007ff8f65559ff in ?? ()
+[Inferior 1 (process 45658) detached]

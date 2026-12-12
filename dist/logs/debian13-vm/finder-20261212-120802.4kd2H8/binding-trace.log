@@ -1,0 +1,100 @@
+[New LWP 46643]
+[New LWP 46625]
+[New LWP 46614]
+[New LWP 46566]
+[New LWP 46565]
+[New LWP 46564]
+[New LWP 46559]
+[New LWP 46558]
+[New LWP 46556]
+[New LWP 46555]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007feda71b79ff in ?? ()
+FINDER_BINDING_TRACE_READY pid=46542 cache_uuid=189a6052c4843fd580ef60e6747735c8
+TFSInfo.C1 thread=12 ptid=(46542, 46776, 0) this=0x7feda2183588 virtual_type=0x11 item=0x7feda63a2d60 caller=0x7fff23b212cc
+  item 0x7feda63a2d60: 0x21dffff80e6f32d 0x7feda639e720 0x0 0x0 0x11dffff80e297e9 0x7fff80e02880
+TFSInfo.C1 thread=7 ptid=(46542, 46564, 0) this=0x7feda26a3588 virtual_type=0x12 item=0x7feda26cb020 caller=0x7fff23b212cc
+  item 0x7feda26cb020: 0x21dffff80e6f32d 0x7feda26e48a0 0x0 0x0 0x0 0x0
+TFSInfo.FetchISIcon.call thread=7 ptid=(46542, 46564, 0) this=0x7feda26a3588 effective_type=0x12 item=0x7feda26cb020 display_name=0x7fff8743dce8 icon=0x903 property=0x0 caller=0x7fff23b212cc
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+TFSInfo.FetchISIcon.call thread=12 ptid=(46542, 46776, 0) this=0x7feda2183588 effective_type=0x11 item=0x7feda63a2d60 display_name=0x7fff8743dce8 icon=0x903 property=0x0 caller=0x7fff23b212cc
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+ISIconFactory.initWithBinding.call thread=7 ptid=(46542, 46564, 0) factory=0x7feda2614780 binding=0x7feda21838b0
+ISIconFactory.initWithBinding.call thread=12 ptid=(46542, 46776, 0) factory=0x7feda2614780 binding=0x7feda634d620
+LinkBinding.resolveBinding.entry thread=7 ptid=(46542, 46564, 0) this=0x7feda250f300 flags=0x4 url=0x7feda2570940 linked=0x0 caller=0x7fff209cd868
+  binding 0x7feda250f300: 0x7fff870367e0 0x903 0x0 0x8 0x6e6f697400000000 0x0 0x0 0x200 0x0 0x616e726500000000 0x4 0x7feda2570940 0x41c8636f433cc75d 0x0
+  url 0x7feda2570940: 0x11dffff8004da09 0x100001d80 0x80001006001d021 0x7feda2573720 0x0 0x0 0x7feda25790e0 0x0
+  url.original 0x7feda2573720: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661b 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data'
+LinkBinding.resolveBinding.entry thread=12 ptid=(46542, 46776, 0) this=0x7feda250f300 flags=0x4 url=0x7feda2570940 linked=0x0 caller=0x7fff209cd868
+  binding 0x7feda250f300: 0x7fff870367e0 0x903 0x0 0x8 0x6e6f697400000000 0x0 0x0 0x200 0x0 0x616e726500000000 0x4 0x7feda2570940 0x41c8636f433cc75d 0x0
+  url 0x7feda2570940: 0x11dffff8004da09 0x100001d80 0x80001006001d021 0x7feda2573720 0x0 0x0 0x7feda25790e0 0x0
+  url.original 0x7feda2573720: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661b 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data'
+LinkBinding.resolveBinding.store thread=12 ptid=(46542, 46776, 0) this=0x7feda250f300 flags=0x4 url=0x7feda2570940 linked=0x7fed8a01bdb0 caller=0x7fff209cd868 result=0x7fed8a01bdb0 resolved_url=0x7fed8a018800
+  binding 0x7feda250f300: 0x7fff870367e0 0x903 0x0 0x8 0x6e6f697400000000 0x0 0x0 0x200 0x0 0x616e726500000000 0x4 0x7feda2570940 0x41c8636f433cc75d 0x7fed8a01bdb0
+  url 0x7feda2570940: 0x11dffff8004da09 0x100001d80 0x80001006001d021 0x7feda2573720 0x0 0x0 0x7feda25790e0 0x0
+  url.original 0x7feda2573720: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661b 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data'
+  resolved_url 0x7fed8a018800: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda6325060 0x0 0x0 0x7feda639a060 0x0
+  resolved_url.original 0x7feda6325060: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c696608 0x2f
+  resolved_url.original text='file:///'
+LinkBinding.resolveBinding.store thread=7 ptid=(46542, 46564, 0) this=0x7feda250f300 flags=0x4 url=0x7feda2570940 linked=0x7fed8a01bdb0 caller=0x7fff209cd868 result=0x7fed8a01bdb0 resolved_url=0x7feda21838d0
+  binding 0x7feda250f300: 0x7fff870367e0 0x903 0x0 0x8 0x6e6f697400000000 0x0 0x0 0x200 0x0 0x616e726500000000 0x4 0x7feda2570940 0x41c8636f433cc75d 0x7fed8a01bdb0
+  url 0x7feda2570940: 0x11dffff8004da09 0x100001d80 0x80001006001d021 0x7feda2573720 0x0 0x0 0x7feda25790e0 0x0
+  url.original 0x7feda2573720: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661b 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data'
+  resolved_url 0x7feda21838d0: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda2183210 0x0 0x0 0x7feda2183930 0x0
+  resolved_url.original 0x7feda2183210: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c696608 0x2f
+  resolved_url.original text='file:///'
+LinkBinding.resolveBinding.entry thread=12 ptid=(46542, 46776, 0) this=0x7fed8a01bdb0 flags=0x4 url=0x7fed8a0186f0 linked=0x0 caller=0x7fff209cd868
+  binding 0x7fed8a01bdb0: 0x7fff870367e0 0xa03 0x2 0x0 0x0 0x0 0x0 0x200 0x0 0x0 0x4 0x7fed8a0186f0 0x41c8636f433cc75d 0x0
+  url 0x7fed8a0186f0: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda633a8d0 0x0 0x0 0x7fed8a014e80 0x0
+  url.original 0x7feda633a8d0: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661c 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data/'
+LinkBinding.resolveBinding.entry thread=7 ptid=(46542, 46564, 0) this=0x7fed8a01bdb0 flags=0x4 url=0x7fed8a0186f0 linked=0x0 caller=0x7fff209cd868
+  binding 0x7fed8a01bdb0: 0x7fff870367e0 0xa03 0x3 0x0 0x0 0x0 0x0 0x200 0x0 0x0 0x4 0x7fed8a0186f0 0x41c8636f433cc75d 0x7fed8a01bdb0
+  url 0x7fed8a0186f0: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda633a8d0 0x0 0x0 0x7fed8a014e80 0x0
+  url.original 0x7feda633a8d0: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661c 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data/'
+LinkBinding.resolveBinding.self_link thread=12 ptid=(46542, 46776, 0) this=0x7fed8a01bdb0 flags=0x4 url=0x7fed8a0186f0 linked=0x7fed8a01bdb0 caller=0x7fff209cd868 result=0x7fed8a01bdb0 resolved_url=0x7fed8a01be20
+  binding 0x7fed8a01bdb0: 0x7fff870367e0 0xa03 0x3 0x0 0x0 0x0 0x0 0x200 0x0 0x0 0x4 0x7fed8a0186f0 0x41c8636f433cc75d 0x7fed8a01bdb0
+  url 0x7fed8a0186f0: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda633a8d0 0x0 0x0 0x7fed8a014e80 0x0
+  url.original 0x7feda633a8d0: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c69661c 0x2f6d65747379532f
+  url.original text='file:///System/Volumes/Data/'
+  resolved_url 0x7fed8a01be20: 0x11dffff8004da09 0x100001d80 0x80001006001d821 0x7feda634eb60 0x0 0x0 0x7feda639a060 0x0
+  resolved_url.original 0x7feda634eb60: 0x11dffff8004c541 0x10000078c 0x2f2f3a656c696608 0x2f
+  resolved_url.original text='file:///'
+  frame 0 rbp=0x7fed84bfc760 caller=0x7fff209cd868
+  frame 1 rbp=0x7fed84bfc780 caller=0x7fff209cd877
+  frame 2 rbp=0x7fed84bfc7a0 caller=0x7fff2b32f86a
+  frame 3 rbp=0x7fed84bfc800 caller=0x7fff2b325595
+  frame 4 rbp=0x7fed84bfc840 caller=0x7fff23bbee90
+  frame 5 rbp=0x7fed84bfc8a0 caller=0x7fff23bc000d
+  frame 6 rbp=0x7fed84bfc920 caller=0x7fff23b212cc
+  frame 7 rbp=0x7fed84bfc940 caller=0x7fff23aea64f
+  frame 8 rbp=0x7fed84bfca20 caller=0x7fff23b1aaed
+  frame 9 rbp=0x7fed84bfca80 caller=0x7fff23b19398
+  frame 10 rbp=0x7fed84bfcab0 caller=0x7fff23ab7039
+  frame 11 rbp=0x7fed84bfcad0 caller=0x7fff23b7c275
+  frame 12 rbp=0x7fed84bfcb40 caller=0x7feda703569e
+  frame 13 rbp=0x7fed84bfcb60 caller=0x7feda7054e8a
+  frame 14 rbp=0x7fed84bfcb90 caller=0x7feda70632fe
+  frame 15 rbp=0x7fed84bfd490 caller=0x7feda70663ac
+  frame 16 rbp=0x7fed84bfd510 caller=0x7feda7065b7e
+  frame 17 rbp=0x7fed84bfda20 caller=0x7feda7080987
+  frame 18 rbp=0x7fed84bfdec0 caller=0x7feda7081a89
+  frame 19 rbp=0x7fed84bfdfa0 caller=0x7feda6efaef5
+  frame 20 rbp=0x7fed84bfdfd0 caller=0x7feda6f0157b
+  frame 21 rbp=0x7fed84bfdff0 caller=0x0
+#0  0x00007fff209cd467 in ?? ()
+#1  0x0000000000000000 in ?? ()
+[Switching to Thread 0x7fed84b7c6c0 (LWP 46776)]
+
+Thread 12 "mldr" hit Breakpoint -19, 0x00007fff209cd467 in ?? ()
+[Inferior 1 (process 46542) detached]

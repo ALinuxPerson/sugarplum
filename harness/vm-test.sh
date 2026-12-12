@@ -18,7 +18,7 @@ if [[ $(uname -s) != Darwin ]]; then
 fi
 # Redirect stdin away from the tested programs. SSH closing the pipe ends the sampler.
 while :; do
-    state=$(osascript -l JavaScript -e 'ObjC.import("Foundation"); $.NSProcessInfo.processInfo.thermalState' 2>/dev/null) || state=unknown
+    state=$("$here/host-thermal.sh" --level) || state=unknown
     printf '%s\n' "$state" || break
     sleep 3
 done | "$here/vm-ssh.sh" "exec 3<&0 </dev/null; export AQUA_THERMAL_STREAM=1; $command"

@@ -166,11 +166,12 @@ Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is 
 One command turns a Debian machine into an aqua4darling machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](HANDOFF.md) and the [clean-VM row](#supporting-work-and-when-to-prioritize-it) below.
 
 1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `a4d-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
-2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is build `20G1443`, then runs [extract-media.sh](scripts/extract-media.sh), checks the cache UUID and size, builds the prefix and registers the login session. Running it again repairs a broken install.
-3. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
-4. Later, offer a live ISO that asks for the installer file on first boot.
+2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
+3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
+4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
+5. Later, offer a live ISO that asks for the installer file on first boot.
 
-**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
 
 ### 19. GPU acceleration
 
@@ -229,6 +230,53 @@ What the ARM64 port needs:
 - **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
 
 **Done:** On ARM64 Linux, Tahoe's arm64e build passes the four controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.
+
+## After the goals
+
+### Feature complete
+
+The project is feature complete when every goal's **Done** test passes, `just vm-test suite` passes for each supported setup, the [installer](#18-install-from-your-own-macos-media) works on a clean machine, and the regression tests run automatically on every merge. From then on the project is in maintenance until the next macOS release.
+
+### Supported releases
+
+Support one macOS release per architecture:
+
+- **x86_64:** Tahoe, permanently. No later macOS has Intel builds, so this line never needs another port.
+- **ARM64:** the current macOS release. It moves forward once a year.
+
+Two releases are supported at once only because there are two architectures. During a switch, the outgoing ARM64 release stays supported until the incoming one passes. Running several releases on the same architecture is not planned. SkyLight's private calls change every release, so each extra release adds version branches throughout SkyLight and another full test run.
+
+### Code layout
+
+Keep one `main` branch that builds every supported setup. Most of the project is the same for every release: the windowserver, launchservicesd, the Linux bridges and the installer. Keep the version-specific layer thin, in one module per release: SkyLight's private call signatures, display mode layouts, cache pins and service shims. Choose the module at build time. Do not keep a long-lived branch per release, because the permanent Tahoe line would make every shared fix a cherry-pick between branches that drift further apart each year.
+
+### Maintenance
+
+Maintenance covers:
+
+- **Linux updates.** New Debian releases, kernels, Mesa, Smithay, PipeWire and Wayland protocols can break things without any macOS change. The automated tests should catch this on the next merge.
+- **Darling updates.** Rebase the [patch series](patches/darling/series) onto newer Darling from time to time, and upstream patches to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
+- **Point updates.** Follow the current ARM64 release's security updates. Each one means extracting the new media, checking its cache identity and running the paired test and `finder-browse`. Frozen releases stay at their last point release, so network-facing apps such as Safari don't run with known holes.
+- **App compatibility.** Fix missing calls and services as third-party Mac apps turn them up. This work never ends, but it is fixes, not features.
+
+### Release workflow
+
+The example assumes `main` supports Tahoe on x86_64 and macOS 28 on ARM64, and macOS 29 has just been released.
+
+1. **During the beta (optional).** Late in the beta, run a short test of 29 and record the blockers in the handoff. Don't fix anything yet, because betas still change.
+2. **Get the media.** Download the 29.0 `InstallAssistant.pkg` and extract it, updating [extract-media.sh](scripts/extract-media.sh) if needed. Record the build number and the cache identity.
+3. **Make a symbol checklist.** Compare the private functions in 28's and 29's caches, especially SkyLight's: what was added, removed or changed size. Keep the script that does this in [`harness/`](harness/README.md).
+4. **Branch.** Create `macos-29` from `main`. Copy the `macos28` module to `macos29` and update its pins. Set up a separate 29 prefix on the ARM64 VM, and leave the 28 prefix as it is.
+5. **Port.** On `macos-29`, work in roadmap order: the loader and cache probe, Calculator, the paired test and `finder-browse`, then each reached goal. Fix one demonstrated blocker at a time and record checkpoints in the handoff. Merge `main` into `macos-29` regularly so shared fixes arrive there.
+6. **Keep 28 supported meanwhile.** 28 stays the ARM64 release, and `main` keeps following its point updates. The port has no deadline.
+7. **Switch, around 29.1.** When 29 passes everything 28 did, including `suite`:
+   1. Tag the last `main` commit that supports 28 as `macos-28-final`.
+   2. Merge `macos-29` into `main` and delete the `macos28` module.
+   3. Update [AGENTS.md](AGENTS.md), [HANDOFF.md](HANDOFF.md) and this roadmap to name 29 as the target, and make the installer accept 29 media.
+   4. Users upgrade by running setup again with the 29 installer, which keeps their data. Anyone who still needs 28 builds from the tag.
+8. **After the switch.** Follow 29's point updates, re-extracting, re-pinning and running the paired test and `finder-browse` for each.
+
+The Tahoe line is not affected by any of this. It only has to keep passing its tests on every merge to `main`.
 
 ## Reliable startup
 

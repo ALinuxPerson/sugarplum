@@ -6,7 +6,10 @@ IMAGE="aqua4darling/windowserver-build:debian13"
 CRATE_DIR="$ROOT/crates/windowserver"
 OUT_DIR="$ROOT/dist/windowserver"
 
-if [[ "${1:-}" == "--rebuild-image" ]] || ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
+# Always build: the layer cache makes an unchanged Dockerfile cheap, and Dockerfile changes are picked up.
+if [[ "${1:-}" == "--rebuild-image" ]]; then
+    docker build --no-cache --network=host -t "$IMAGE" -f "$CRATE_DIR/Dockerfile.build" "$CRATE_DIR"
+else
     docker build --network=host -t "$IMAGE" -f "$CRATE_DIR/Dockerfile.build" "$CRATE_DIR"
 fi
 

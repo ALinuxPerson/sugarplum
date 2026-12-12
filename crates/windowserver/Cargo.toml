@@ -10,6 +10,8 @@ workspace = true
 a4d-base.workspace = true
 a4d-logging.workspace = true
 
+calloop.workspace = true
 memmap2.workspace = true
+png.workspace = true
 smithay.workspace = true
 tracing.workspace = true

@@ -1,0 +1,57 @@
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797054586.104298 end=1797054591.499240 elapsed_us=5341543
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=110 100 start=1797054591.574902 end=1797054597.899248 elapsed_us=6285806
+()
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (350, 95)
+Release at (350, 95)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.469s teardown done in 0.046s
+input[keys] +0.009s device created
+input[keys] +2.212s delivered 10 key events
+input[keys] +2.417s teardown done in 0.054s
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (500, 184)
+Release at (500, 184)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.041s
+input[keys] +0.010s device created
+input[keys] +3.175s delivered 18 key events
+input[keys] +3.428s teardown done in 0.102s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (702, 527)
+Release at (784, 595)
+input[mouse] +2.298s delivered 1 pointer actions
+input[mouse] +2.496s teardown done in 0.047s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.718s teardown done in 0.077s
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (133, 67)
+Release at (133, 67)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.461s teardown done in 0.039s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (350, 95)
+Release at (350, 95)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.469s teardown done in 0.047s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.428s teardown done in 0.068s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

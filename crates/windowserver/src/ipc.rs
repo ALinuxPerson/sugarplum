@@ -1,10 +1,9 @@
 use a4d_base::{
     AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_APP_ACTIVATE, OP_CREATE, OP_FLUSH,
-    OP_KEYBOARD_LAYOUT, OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_SHAPE, OP_TITLE,
-    backing_path,
+    OP_KEYBOARD_LAYOUT, OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_SCREENSHOT, OP_SHAPE,
+    OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, backing_path,
 };
 use memmap2::Mmap;
-use smithay::backend::renderer::gles::GlesTexture;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
@@ -26,7 +25,8 @@ pub struct AquaWindow {
     pub dirty: bool,
     pub shm_path: PathBuf,
     pub mmap: Option<Mmap>,
-    pub texture: Option<GlesTexture>,
+    /// Set by the renderer after the first successful texture import.
+    pub presented: bool,
 }
 
 impl AquaWindow {
@@ -45,7 +45,7 @@ impl AquaWindow {
             dirty: false,
             shm_path: backing_path(pid, wid),
             mmap: None,
-            texture: None,
+            presented: false,
         }
     }
 }
@@ -57,6 +57,25 @@ impl AquaWindow {
 }
 
 pub type WindowKey = (u32, u32);
+
+/// A parsed `OP_SCREENSHOT` request waiting for the renderer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ScreenshotRequest {
+    pub pid: u32,
+    pub seq: u32,
+    pub name: String,
+    pub flags: i32,
+}
+
+impl ScreenshotRequest {
+    pub fn wants_cursor(&self) -> bool {
+        self.flags & SCREENSHOT_CURSOR != 0
+    }
+
+    pub fn wants_output(&self) -> bool {
+        self.flags & SCREENSHOT_OUTPUT != 0
+    }
+}
 
 struct IpcClient {
     stream: UnixStream,
@@ -97,6 +116,7 @@ pub struct IpcServer {
     seen_pids: HashSet<u32>,
     layout_sent: HashSet<u32>,
     keyboard_layout: String,
+    screenshots: VecDeque<ScreenshotRequest>,
 }
 
 impl IpcServer {
@@ -121,6 +141,7 @@ impl IpcServer {
             seen_pids: HashSet::new(),
             layout_sent: HashSet::new(),
             keyboard_layout: "us".to_string(),
+            screenshots: VecDeque::new(),
         })
     }
 
@@ -417,6 +438,21 @@ impl IpcServer {
                 tracing::info!("OP_RELEASE pid={} wid={}", msg.pid, msg.wid);
                 true
             }
+            OP_SCREENSHOT => {
+                let name = msg.text_str();
+                if crate::screenshot::valid_name(&name) {
+                    self.screenshots.push_back(ScreenshotRequest {
+                        pid: msg.pid,
+                        seq: msg.seq,
+                        name,
+                        flags: msg.arg0,
+                    });
+                } else {
+                    tracing::warn!("screenshot failed name={name:?} error=invalid name");
+                    self.reply_screenshot(msg.pid, msg.seq, crate::screenshot::ERR_NAME, (0, 0));
+                }
+                false
+            }
             other => {
                 tracing::debug!("unhandled op={} pid={} wid={}", other, msg.pid, msg.wid);
                 false
@@ -466,7 +502,7 @@ impl IpcServer {
         let windows = self.order.iter().filter_map(|key| self.windows.get(key));
         let active = self.active_pid;
         let visible = move |win: &&AquaWindow| {
-            win.mapped && win.texture.is_some() && (!win.is_menubar() || Some(win.pid) == active)
+            win.mapped && win.presented && (!win.is_menubar() || Some(win.pid) == active)
         };
         windows
             .clone()
@@ -484,6 +520,34 @@ impl IpcServer {
                 (0..i64::from(win.w)).contains(&dx) && (0..i64::from(win.h)).contains(&dy)
             })
             .map(|win| (win.pid, win.wid))
+    }
+
+    /// Take the screenshot requests received so far.
+    pub fn take_screenshots(&mut self) -> Vec<ScreenshotRequest> {
+        self.screenshots.drain(..).collect()
+    }
+
+    /// Reply to a screenshot request with `code` 0 for success or a positive error code.
+    pub fn reply_screenshot(&mut self, pid: u32, seq: u32, code: i32, size: (u32, u32)) {
+        self.queue(
+            pid,
+            AquaIpcMsg {
+                magic: AQUA_MAGIC,
+                op: OP_SCREENSHOT,
+                wid: 0,
+                pid,
+                x: 0,
+                y: 0,
+                w: size.0,
+                h: size.1,
+                arg0: code,
+                seq,
+                text: [0; 24],
+            },
+        );
+        if let Some(client) = self.clients.iter_mut().find(|c| c.pid == Some(pid)) {
+            let _ = client.flush_input();
+        }
     }
 
     pub fn send_input(&mut self, target: WindowKey, mut msg: AquaIpcMsg) {

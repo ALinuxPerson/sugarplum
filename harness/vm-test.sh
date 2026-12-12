@@ -20,10 +20,11 @@ case ${1:-paired} in
         fi
         command="${goto}${trace}${browse}FINDER_INPUT=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
     finder) command='CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
+    drm-smoke) command='bash ~/aqua4darling-work/stage/aqua-vm-drm-smoke.sh' ;;
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='AQUA_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;
     paired|calculator|layout-de) command="MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite|drm-smoke]" >&2; exit 2 ;;
 esac
 if [[ $(uname -s) != Darwin ]]; then
     exec "$here/vm-ssh.sh" "$command"

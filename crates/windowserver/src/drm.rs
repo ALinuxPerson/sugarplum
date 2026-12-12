@@ -1,0 +1,465 @@
+//! The native DRM/KMS backend: scanout through GBM and EGL, libseat sessions and libinput.
+
+use std::error::Error;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use calloop::signals::{Signal, Signals};
+use calloop::timer::{TimeoutAction, Timer};
+use calloop::{EventLoop, InsertError, LoopSignal};
+use smithay::backend::allocator::Fourcc;
+use smithay::backend::allocator::dmabuf::Dmabuf;
+use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags};
+use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface};
+use smithay::backend::egl::{EGLContext, EGLDisplay};
+use smithay::backend::input::{
+    AbsolutePositionEvent, InputEvent, PointerMotionEvent,
+};
+use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
+use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
+use smithay::backend::renderer::sync::SyncPoint;
+use smithay::backend::renderer::{Bind, Frame, Renderer, TextureFilter};
+use smithay::backend::session::libseat::LibSeatSession;
+use smithay::backend::session::{Event as SessionEvent, Session};
+use smithay::backend::udev::{UdevBackend, UdevEvent, primary_gpu};
+use smithay::reexports::drm::control::connector::State as ConnectorState;
+use smithay::reexports::drm::control::{Device as ControlDevice, Mode, ModeTypeFlags, connector, crtc};
+use smithay::reexports::gbm::Device as GbmDevice;
+use smithay::reexports::input::Libinput;
+use smithay::reexports::rustix::fs::OFlags;
+use smithay::utils::{DeviceFd, Transform};
+
+use crate::input::{Hotkey, InputRouter, abs_to_logical};
+use crate::ipc::{IpcServer, ScreenshotRequest};
+use crate::scene::{self, Layout, Scene};
+use crate::screenshot::{self, ERR_INACTIVE, ERR_RENDER, Failure};
+
+/// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
+/// uses `Normal`; change this single constant if the VM shows a flipped screen.
+const OUTPUT_TRANSFORM: Transform = Transform::Normal;
+const TICK: Duration = Duration::from_millis(8);
+const IDLE_REDRAW: Duration = Duration::from_millis(250);
+
+type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
+
+struct State {
+    ipc: IpcServer,
+    renderer: GlesRenderer,
+    scene: Scene<GlesTexture>,
+    surface: Surface,
+    drm: DrmDevice,
+    session: LibSeatSession,
+    libinput: Libinput,
+    router: InputRouter,
+    layout: Layout,
+    desktop: (i32, i32),
+    screenshot_dir: PathBuf,
+    pending_output: Vec<ScreenshotRequest>,
+    active: bool,
+    flip_pending: bool,
+    needs_redraw: bool,
+    started: bool,
+    last_redraw: Instant,
+    exit: Option<String>,
+    signal: LoopSignal,
+}
+
+struct Output {
+    connector: connector::Handle,
+    name: String,
+    crtc: crtc::Handle,
+    mode: Mode,
+}
+
+fn insert_error<T>(error: InsertError<T>) -> Box<dyn Error> {
+    Box::new(error.error)
+}
+
+fn pick_gpu(seat: &str, udev: &UdevBackend) -> Result<PathBuf, Box<dyn Error>> {
+    if let Some(path) = primary_gpu(seat)? {
+        return Ok(path);
+    }
+    udev.device_list()
+        .map(|(_, path)| path.to_path_buf())
+        .find(|path| {
+            path.file_name()
+                .is_some_and(|name| name.to_string_lossy().starts_with("card"))
+        })
+        .ok_or_else(|| "no GPU found on this seat".into())
+}
+
+fn pick_output(drm: &DrmDevice) -> Result<Output, Box<dyn Error>> {
+    let resources = drm.resource_handles()?;
+    for &handle in resources.connectors() {
+        let info = drm.get_connector(handle, true)?;
+        if info.state() != ConnectorState::Connected {
+            continue;
+        }
+        let modes = info.modes();
+        let Some(mode) = modes
+            .iter()
+            .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+            .or_else(|| modes.first())
+            .copied()
+        else {
+            continue;
+        };
+        let mut candidates = Vec::new();
+        if let Some(encoder) = info.current_encoder().and_then(|e| drm.get_encoder(e).ok()) {
+            candidates.extend(encoder.crtc());
+        }
+        for &encoder in info.encoders() {
+            if let Ok(encoder) = drm.get_encoder(encoder) {
+                candidates.extend(resources.filter_crtcs(encoder.possible_crtcs()));
+            }
+        }
+        let Some(&crtc) = candidates.first() else {
+            continue;
+        };
+        return Ok(Output {
+            connector: handle,
+            name: format!("{}-{}", info.interface().as_str(), info.interface_id()),
+            crtc,
+            mode,
+        });
+    }
+    Err("no connected connector with a usable CRTC".into())
+}
+
+pub fn run(
+    ipc: IpcServer,
+    width: u32,
+    height: u32,
+    screenshot_dir: &Path,
+) -> Result<(), Box<dyn Error>> {
+    let desktop = (width as i32, height as i32);
+    let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
+    let handle = event_loop.handle();
+
+    let (mut session, notifier) = LibSeatSession::new().map_err(|e| {
+        format!(
+            "could not open a seat session: {e}; start seatd and set LIBSEAT_BACKEND=seatd \
+             (the user needs the seatd group, e.g. video)"
+        )
+    })?;
+    let seat = session.seat();
+    tracing::info!("session seat={seat}");
+    handle
+        .insert_source(notifier, |event, _, state| state.on_session(event))
+        .map_err(insert_error)?;
+
+    let udev = UdevBackend::new(&seat)?;
+    let gpu = pick_gpu(&seat, &udev)?;
+    handle
+        .insert_source(udev, |event, _, _| match event {
+            UdevEvent::Added { device_id, path } => {
+                tracing::info!("udev device added id={device_id} path={}", path.display());
+            }
+            UdevEvent::Changed { device_id } => {
+                tracing::info!("udev device changed id={device_id}");
+            }
+            UdevEvent::Removed { device_id } => {
+                tracing::info!("udev device removed id={device_id}");
+            }
+        })
+        .map_err(insert_error)?;
+
+    let fd = session.open(
+        &gpu,
+        OFlags::RDWR | OFlags::CLOEXEC | OFlags::NOCTTY | OFlags::NONBLOCK,
+    )?;
+    let drm_fd = DrmDeviceFd::new(DeviceFd::from(fd));
+    let (mut drm, drm_notifier) = DrmDevice::new(drm_fd.clone(), true)?;
+    handle
+        .insert_source(drm_notifier, |event, _, state| match event {
+            DrmEvent::VBlank(_) => state.on_vblank(),
+            DrmEvent::Error(e) => tracing::warn!("drm error: {e}"),
+        })
+        .map_err(insert_error)?;
+    let gbm = GbmDevice::new(drm_fd.clone())?;
+
+    #[allow(
+        unsafe_code,
+        reason = "EGLDisplay::new is unsafe because eglTerminate on drop can invalidate other displays"
+    )]
+    // SAFETY: this process creates exactly one EGLDisplay, for the GBM device, and no other code
+    // in it calls eglTerminate or creates displays from the same native handle.
+    let display = unsafe { EGLDisplay::new(gbm.clone())? };
+    let context = EGLContext::new(&display)?;
+    #[allow(
+        unsafe_code,
+        reason = "GlesRenderer::new is unsafe because the context must not be current on another thread"
+    )]
+    // SAFETY: the context was just created and this single-threaded process never makes it
+    // current anywhere else.
+    let mut renderer = unsafe { GlesRenderer::new(context)? };
+    renderer.upscale_filter(TextureFilter::Nearest)?;
+    tracing::info!("renderer gles (GL vendor, version and renderer strings are logged by smithay)");
+
+    let output = pick_output(&drm)?;
+    let (mode_w, mode_h) = output.mode.size();
+    let output_size = (i32::from(mode_w), i32::from(mode_h));
+    let layout = Layout::fit(output_size, desktop);
+    tracing::info!(
+        "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} offset={},{}",
+        gpu.display(),
+        output.name,
+        mode_w,
+        mode_h,
+        output.mode.vrefresh(),
+        u32::from(output.crtc),
+        layout.scale,
+        layout.offset.0,
+        layout.offset.1
+    );
+
+    let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
+    let allocator = GbmAllocator::new(
+        gbm,
+        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
+    );
+    let render_formats =
+        <GlesRenderer as Bind<Dmabuf>>::supported_formats(&renderer).unwrap_or_default();
+    let surface = GbmBufferedSurface::new(
+        drm_surface,
+        allocator,
+        &[Fourcc::Argb8888, Fourcc::Xrgb8888],
+        render_formats,
+    )?;
+
+    let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
+    libinput
+        .udev_assign_seat(&seat)
+        .map_err(|()| format!("libinput could not assign seat {seat}"))?;
+    handle
+        .insert_source(
+            LibinputInputBackend::new(libinput.clone()),
+            |event, _, state| state.on_input(event),
+        )
+        .map_err(insert_error)?;
+
+    handle
+        .insert_source(Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?, |event, _, state| {
+            state.request_exit(format!("{:?}", event.signal()));
+        })
+        .map_err(insert_error)?;
+    handle
+        .insert_source(Timer::from_duration(TICK), |_, _, state| {
+            state.tick();
+            TimeoutAction::ToDuration(TICK)
+        })
+        .map_err(insert_error)?;
+
+    let mut router = InputRouter::new(true);
+    router.set_pointer((desktop.0 / 2, desktop.1 / 2));
+    let mut state = State {
+        ipc,
+        renderer,
+        scene: Scene::default(),
+        surface,
+        drm,
+        session: session.clone(),
+        libinput,
+        router,
+        layout,
+        desktop,
+        screenshot_dir: screenshot_dir.to_path_buf(),
+        pending_output: Vec::new(),
+        active: session.is_active(),
+        flip_pending: false,
+        needs_redraw: true,
+        started: false,
+        last_redraw: Instant::now(),
+        exit: None,
+        signal: event_loop.get_signal(),
+    };
+
+    event_loop.run(None, &mut state, |state| {
+        if state.exit.is_some() {
+            state.signal.stop();
+        }
+    })?;
+    tracing::info!(
+        "exiting reason={}",
+        state.exit.as_deref().unwrap_or("event loop stopped")
+    );
+    Ok(())
+}
+
+impl State {
+    fn request_exit(&mut self, reason: String) {
+        if self.exit.is_none() {
+            self.exit = Some(reason);
+        }
+        self.signal.stop();
+    }
+
+    fn tick(&mut self) {
+        if self.ipc.poll() {
+            self.needs_redraw = true;
+        }
+        self.service_screenshots();
+        if self.active
+            && !self.flip_pending
+            && (self.needs_redraw || self.last_redraw.elapsed() >= IDLE_REDRAW)
+        {
+            self.render();
+        }
+    }
+
+    fn service_screenshots(&mut self) {
+        for request in self.ipc.take_screenshots() {
+            if !self.active {
+                let failure = Failure::new(ERR_INACTIVE, "session is not active");
+                screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "desktop", Err(failure));
+            } else if request.wants_output() {
+                self.pending_output.push(request);
+                self.needs_redraw = true;
+            } else {
+                let cursor = request.wants_cursor().then_some(self.router.pointer);
+                let result = screenshot::render_desktop(
+                    &mut self.renderer,
+                    &mut self.scene,
+                    &mut self.ipc,
+                    self.desktop,
+                    cursor,
+                );
+                screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "desktop", result);
+            }
+        }
+    }
+
+    fn compose(&mut self) -> Result<SyncPoint, Box<dyn Error>> {
+        self.scene.import_dirty(&mut self.renderer, &mut self.ipc);
+        self.scene.ensure_cursor(&mut self.renderer);
+        let size = self.layout.output;
+        let (mut dmabuf, _age) = self.surface.next_buffer()?;
+        let mut target = self.renderer.bind(&mut dmabuf)?;
+        let sync = {
+            let mut frame = self
+                .renderer
+                .render(&mut target, size.into(), OUTPUT_TRANSFORM)?;
+            scene::draw(
+                &mut frame,
+                &self.scene,
+                &self.ipc,
+                &self.layout,
+                Some(self.router.pointer),
+            )?;
+            frame.finish()?
+        };
+        for request in std::mem::take(&mut self.pending_output) {
+            let result = screenshot::read_framebuffer(&mut self.renderer, &target, size);
+            screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", result);
+        }
+        Ok(sync)
+    }
+
+    fn render(&mut self) {
+        self.last_redraw = Instant::now();
+        self.needs_redraw = false;
+        match self.compose() {
+            Ok(sync) => match self.surface.queue_buffer(Some(sync), None, ()) {
+                Ok(()) => {
+                    self.flip_pending = true;
+                    if !self.started {
+                        self.started = true;
+                        tracing::info!(
+                            "Smithay DRM compositor started (desktop={}x{})",
+                            self.desktop.0,
+                            self.desktop.1
+                        );
+                    }
+                }
+                Err(e) => tracing::warn!("drm queue_buffer failed: {e}"),
+            },
+            Err(e) => {
+                tracing::warn!("drm render failed: {e}");
+                for request in std::mem::take(&mut self.pending_output) {
+                    let failure = Failure::new(ERR_RENDER, format!("compose: {e}"));
+                    screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", Err(failure));
+                }
+            }
+        }
+    }
+
+    fn on_vblank(&mut self) {
+        if let Err(e) = self.surface.frame_submitted() {
+            tracing::warn!("drm frame_submitted failed: {e}");
+        }
+        self.flip_pending = false;
+    }
+
+    fn on_session(&mut self, event: SessionEvent) {
+        match event {
+            SessionEvent::PauseSession => {
+                self.libinput.suspend();
+                self.drm.pause();
+                self.active = false;
+                self.flip_pending = false;
+                self.router.release_all(&mut self.ipc);
+                self.router.reset();
+                for request in std::mem::take(&mut self.pending_output) {
+                    let failure = Failure::new(ERR_INACTIVE, "session paused");
+                    screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", Err(failure));
+                }
+                tracing::info!("session paused");
+            }
+            SessionEvent::ActivateSession => {
+                if self.libinput.resume().is_err() {
+                    tracing::warn!("libinput resume failed");
+                }
+                if let Err(e) = self.drm.activate(false) {
+                    tracing::warn!("drm activate failed: {e}");
+                }
+                if let Err(e) = self.surface.surface().reset_state() {
+                    tracing::warn!("drm reset_state failed: {e}");
+                }
+                self.surface.reset_buffers();
+                self.flip_pending = false;
+                self.needs_redraw = true;
+                self.active = true;
+                tracing::info!("session activated");
+            }
+        }
+    }
+
+    fn on_input(&mut self, event: InputEvent<LibinputInputBackend>) {
+        let layout = self.layout;
+        let outcome = match event {
+            InputEvent::DeviceAdded { device } => {
+                tracing::info!("input device added name=\"{}\"", device.name());
+                return;
+            }
+            InputEvent::DeviceRemoved { device } => {
+                tracing::info!("input device removed name=\"{}\"", device.name());
+                return;
+            }
+            InputEvent::PointerMotion { event } => self.router.motion_relative(
+                &mut self.ipc,
+                (event.delta_x(), event.delta_y()),
+                &layout,
+            ),
+            event => self.router.handle(&mut self.ipc, event, |event| {
+                abs_to_logical(
+                    event.x_transformed(layout.output.0),
+                    event.y_transformed(layout.output.1),
+                    &layout,
+                )
+            }),
+        };
+        if outcome.redraw || outcome.moved {
+            self.needs_redraw = true;
+        }
+        match outcome.hotkey {
+            Some(Hotkey::VtSwitch(vt)) => {
+                tracing::info!("vt switch requested vt={vt}");
+                if let Err(e) = self.session.change_vt(vt) {
+                    tracing::warn!("vt switch failed vt={vt}: {e:?}");
+                }
+            }
+            Some(Hotkey::Exit) => self.request_exit("ctrl-alt-backspace".to_string()),
+            None => {}
+        }
+    }
+}

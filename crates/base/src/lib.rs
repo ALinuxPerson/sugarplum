@@ -25,6 +25,18 @@ pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
 pub const OP_APP_ACTIVATE: u32 = 103;
 pub const OP_KEYBOARD_LAYOUT: u32 = 104;
+/// Screenshot request and reply, between a tool and WindowServer.
+///
+/// Request: `seq` is chosen by the client, `text` is the output file name (1 to 23 bytes of
+/// `[A-Za-z0-9._-]`, no leading `.`, ending in `.png`) and `arg0` holds flags: bit 0 includes the
+/// cursor and bit 1 captures the output buffer, including letterbox, instead of the desktop.
+/// Reply, sent to the requesting pid: the same `seq`, `arg0` = 0 on success or a positive error
+/// code, and `w`/`h` set to the image size on success.
+pub const OP_SCREENSHOT: u32 = 105;
+/// `OP_SCREENSHOT` request flag: draw the cursor.
+pub const SCREENSHOT_CURSOR: i32 = 1;
+/// `OP_SCREENSHOT` request flag: capture the output buffer instead of the desktop.
+pub const SCREENSHOT_OUTPUT: i32 = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -114,6 +126,30 @@ mod tests {
         );
         assert_eq!(frame.text_str(), "abcdefghijklmnopqrstuvwx");
         assert_eq!(frame.to_bytes(), bytes);
+    }
+
+    #[test]
+    fn screenshot_op_is_distinct() {
+        let ops = [
+            OP_CREATE,
+            OP_SHAPE,
+            OP_MOVE,
+            OP_ORDER,
+            OP_TITLE,
+            OP_FLUSH,
+            OP_RELEASE,
+            OP_POINTER_MOTION,
+            OP_POINTER_BUTTON,
+            OP_KEYBOARD_KEY,
+            OP_APP_ACTIVATE,
+            OP_KEYBOARD_LAYOUT,
+            OP_SCREENSHOT,
+        ];
+        let mut sorted = ops.to_vec();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(sorted.len(), ops.len());
+        assert_eq!(SCREENSHOT_CURSOR & SCREENSHOT_OUTPUT, 0);
     }
 
     #[test]

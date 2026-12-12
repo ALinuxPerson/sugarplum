@@ -1,0 +1,418 @@
+//! Input routing shared by the winit and DRM backends.
+
+use std::collections::{BTreeMap, HashSet};
+
+use a4d_base::{AQUA_MAGIC, AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION};
+use smithay::backend::input::{
+    ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
+};
+
+use crate::ipc::{IpcServer, WindowKey};
+use crate::scene::Layout;
+
+const KEY_BACKSPACE: u32 = 14;
+const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTALT: u32 = 56;
+const KEY_RIGHTCTRL: u32 = 97;
+const KEY_RIGHTALT: u32 = 100;
+const BTN_LEFT: u32 = 0x110;
+/// Smithay's key codes are the evdev code plus 8 on every backend.
+const XKB_OFFSET: u32 = 8;
+
+/// A compositor shortcut that is not forwarded to applications.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hotkey {
+    VtSwitch(i32),
+    Exit,
+}
+
+/// What a routed event changed.
+#[derive(Default, Debug)]
+pub struct Outcome {
+    pub redraw: bool,
+    pub moved: bool,
+    pub hotkey: Option<Hotkey>,
+}
+
+/// The virtual terminal for an evdev function key (F1..F12).
+pub fn vt_for_evdev(code: u32) -> Option<i32> {
+    match code {
+        59..=68 => Some(code as i32 - 58),
+        87 => Some(11),
+        88 => Some(12),
+        _ => None,
+    }
+}
+
+/// The shortcut for an evdev key press while Ctrl and Alt are both held.
+pub fn hotkey_for(code: u32, ctrl: bool, alt: bool) -> Option<Hotkey> {
+    if !(ctrl && alt) {
+        return None;
+    }
+    if code == KEY_BACKSPACE {
+        return Some(Hotkey::Exit);
+    }
+    vt_for_evdev(code).map(Hotkey::VtSwitch)
+}
+
+/// Map an absolute position in output pixels to the logical desktop, clamped to its bounds.
+pub fn abs_to_logical(px: f64, py: f64, layout: &Layout) -> (i32, i32) {
+    let scale = f64::from(layout.scale);
+    let x = ((px - f64::from(layout.offset.0)) / scale).floor();
+    let y = ((py - f64::from(layout.offset.1)) / scale).floor();
+    (
+        (x as i32).clamp(0, layout.desktop.0 - 1),
+        (y as i32).clamp(0, layout.desktop.1 - 1),
+    )
+}
+
+/// Move a logical position by a relative delta in output pixels, clamped to the desktop.
+pub fn clamp_motion(
+    pos: (f64, f64),
+    delta: (f64, f64),
+    scale: i32,
+    desktop: (i32, i32),
+) -> (f64, f64) {
+    let scale = f64::from(scale.max(1));
+    (
+        (pos.0 + delta.0 / scale).clamp(0.0, f64::from(desktop.0 - 1)),
+        (pos.1 + delta.1 / scale).clamp(0.0, f64::from(desktop.1 - 1)),
+    )
+}
+
+/// Key and button presses that were forwarded and not yet released, with the window that got them.
+#[derive(Default, Debug)]
+struct HeldInputs {
+    held: BTreeMap<(u32, u32), WindowKey>,
+}
+
+impl HeldInputs {
+    fn record(&mut self, op: u32, code: u32, pressed: bool, target: WindowKey) {
+        if pressed {
+            self.held.insert((op, code), target);
+        } else {
+            self.held.remove(&(op, code));
+        }
+    }
+
+    fn drain(&mut self) -> Vec<((u32, u32), WindowKey)> {
+        std::mem::take(&mut self.held).into_iter().collect()
+    }
+}
+
+pub struct InputRouter {
+    forwarded: HeldInputs,
+    pub pointer: (i32, i32),
+    pointer_f: (f64, f64),
+    keyboard_focus: Option<WindowKey>,
+    pointer_grab: Option<WindowKey>,
+    held_modifiers: HashSet<u32>,
+    swallowed: HashSet<u32>,
+    hotkeys: bool,
+}
+
+impl InputRouter {
+    /// With `hotkeys`, Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace are reported instead of forwarded.
+    pub fn new(hotkeys: bool) -> Self {
+        Self {
+            forwarded: HeldInputs::default(),
+            pointer: (0, 0),
+            pointer_f: (0.0, 0.0),
+            keyboard_focus: None,
+            pointer_grab: None,
+            held_modifiers: HashSet::new(),
+            swallowed: HashSet::new(),
+            hotkeys,
+        }
+    }
+
+    /// Place the pointer without sending anything (initial position).
+    pub fn set_pointer(&mut self, pos: (i32, i32)) {
+        self.pointer = pos;
+        self.pointer_f = (f64::from(pos.0), f64::from(pos.1));
+    }
+
+    /// Release the pointer grab (window focus lost).
+    pub fn clear_grab(&mut self) {
+        self.pointer_grab = None;
+    }
+
+    /// Clear the pointer grab and held modifiers (the session was paused).
+    pub fn reset(&mut self) {
+        self.pointer_grab = None;
+        self.held_modifiers.clear();
+        self.swallowed.clear();
+    }
+
+    fn mods_held(&self) -> (bool, bool) {
+        let held = |a, b| self.held_modifiers.contains(&a) || self.held_modifiers.contains(&b);
+        (
+            held(KEY_LEFTCTRL, KEY_RIGHTCTRL),
+            held(KEY_LEFTALT, KEY_RIGHTALT),
+        )
+    }
+
+    /// Move the pointer by a relative delta in output pixels.
+    pub fn motion_relative(
+        &mut self,
+        ipc: &mut IpcServer,
+        delta: (f64, f64),
+        layout: &Layout,
+    ) -> Outcome {
+        self.pointer_f = clamp_motion(self.pointer_f, delta, layout.scale, layout.desktop);
+        let pos = (self.pointer_f.0 as i32, self.pointer_f.1 as i32);
+        self.motion_to(ipc, pos)
+    }
+
+    /// Move the pointer to a logical desktop position.
+    pub fn motion_to(&mut self, ipc: &mut IpcServer, pos: (i32, i32)) -> Outcome {
+        self.pointer = pos;
+        self.pointer_f = (f64::from(pos.0), f64::from(pos.1));
+        tracing::debug!("pointer at {},{}", pos.0, pos.1);
+        let target = self.pointer_grab.or_else(|| ipc.window_at(pos.0, pos.1));
+        let mut outcome = Outcome {
+            moved: true,
+            ..Outcome::default()
+        };
+        self.send(ipc, OP_POINTER_MOTION, 0, 0, target, &mut outcome);
+        outcome
+    }
+
+    /// Route one input event. `map_absolute` converts an absolute motion event to a logical
+    /// desktop position.
+    pub fn handle<B: InputBackend>(
+        &mut self,
+        ipc: &mut IpcServer,
+        event: InputEvent<B>,
+        map_absolute: impl FnOnce(&B::PointerMotionAbsoluteEvent) -> (i32, i32),
+    ) -> Outcome {
+        let mut outcome = Outcome::default();
+        match event {
+            InputEvent::PointerMotionAbsolute { event, .. } => {
+                let pos = map_absolute(&event);
+                return self.motion_to(ipc, pos);
+            }
+            InputEvent::PointerButton { event, .. } => {
+                let pressed = event.state() == ButtonState::Pressed;
+                let pointer = self.pointer;
+                let target = self
+                    .pointer_grab
+                    .or_else(|| ipc.window_at(pointer.0, pointer.1));
+                if event.button_code() == BTN_LEFT {
+                    self.pointer_grab = if pressed { target } else { None };
+                    if let Some(key) =
+                        target.filter(|key| pressed && !ipc.windows[key].is_menubar())
+                    {
+                        self.keyboard_focus = Some(key);
+                        outcome.redraw |= ipc.activate(key.0);
+                    }
+                }
+                self.send(
+                    ipc,
+                    OP_POINTER_BUTTON,
+                    event.button_code(),
+                    i32::from(pressed),
+                    target,
+                    &mut outcome,
+                );
+            }
+            InputEvent::Keyboard { event, .. } => {
+                let pressed = event.state() == KeyState::Pressed;
+                let raw = event.key_code().raw();
+                let evdev = raw.saturating_sub(XKB_OFFSET);
+                if matches!(
+                    evdev,
+                    KEY_LEFTCTRL | KEY_RIGHTCTRL | KEY_LEFTALT | KEY_RIGHTALT
+                ) {
+                    if pressed {
+                        self.held_modifiers.insert(evdev);
+                    } else {
+                        self.held_modifiers.remove(&evdev);
+                    }
+                }
+                if self.hotkeys {
+                    if !pressed && self.swallowed.remove(&raw) {
+                        return outcome;
+                    }
+                    if pressed {
+                        let (ctrl, alt) = self.mods_held();
+                        if let Some(hotkey) = hotkey_for(evdev, ctrl, alt) {
+                            self.swallowed.insert(raw);
+                            outcome.hotkey = Some(hotkey);
+                            return outcome;
+                        }
+                    }
+                }
+                let target = self
+                    .keyboard_focus
+                    .filter(|key| ipc.windows.get(key).is_some_and(|win| win.mapped))
+                    .or_else(|| {
+                        ipc.visible_windows()
+                            .rev()
+                            .find(|win| !win.is_menubar())
+                            .map(|win| (win.pid, win.wid))
+                    });
+                self.send(
+                    ipc,
+                    OP_KEYBOARD_KEY,
+                    raw,
+                    i32::from(pressed),
+                    target,
+                    &mut outcome,
+                );
+            }
+            _ => {}
+        }
+        outcome
+    }
+
+    /// Send a release for every forwarded key and button still held, to the window that got the
+    /// press (the session is pausing, so the real releases will not arrive).
+    pub fn release_all(&mut self, ipc: &mut IpcServer) {
+        for ((op, code), target) in self.forwarded.drain() {
+            if !ipc.windows.contains_key(&target) {
+                continue;
+            }
+            tracing::debug!(
+                "synthetic release op={op} code={code} pid={} wid={}",
+                target.0,
+                target.1
+            );
+            ipc.send_input(target, self.message(op, code, 0));
+        }
+    }
+
+    fn message(&self, op: u32, code: u32, pressed: i32) -> AquaIpcMsg {
+        AquaIpcMsg {
+            magic: AQUA_MAGIC,
+            op,
+            wid: 0,
+            pid: 0,
+            x: self.pointer.0,
+            y: self.pointer.1,
+            w: code,
+            h: 0,
+            arg0: pressed,
+            seq: 0,
+            text: [0; 24],
+        }
+    }
+
+    fn send(
+        &mut self,
+        ipc: &mut IpcServer,
+        op: u32,
+        code: u32,
+        pressed: i32,
+        target: Option<WindowKey>,
+        outcome: &mut Outcome,
+    ) {
+        let Some(target) = target else { return };
+        if op == OP_KEYBOARD_KEY {
+            outcome.redraw |= ipc.activate(target.0);
+        }
+        if op != OP_POINTER_MOTION {
+            self.forwarded.record(op, code, pressed != 0, target);
+        }
+        ipc.send_input(target, self.message(op, code, pressed));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn layout() -> Layout {
+        Layout::fit((3420, 2148), (1280, 800))
+    }
+
+    #[test]
+    fn absolute_positions_map_through_offset_and_scale() {
+        let l = layout();
+        assert_eq!(abs_to_logical(430.0, 274.0, &l), (0, 0));
+        assert_eq!(abs_to_logical(450.0, 284.0, &l), (10, 5));
+        assert_eq!(abs_to_logical(1710.0, 1074.0, &l), (640, 400));
+    }
+
+    #[test]
+    fn absolute_positions_clamp_into_the_letterbox() {
+        let l = layout();
+        assert_eq!(abs_to_logical(0.0, 0.0, &l), (0, 0));
+        assert_eq!(abs_to_logical(3419.0, 2147.0, &l), (1279, 799));
+    }
+
+    #[test]
+    fn uinput_samples_land_inside_the_desktop() {
+        // The helper samples at 40% and 60% of the absolute range.
+        let l = layout();
+        for fraction in [0.4, 0.6] {
+            let (x, y) = abs_to_logical(3420.0 * fraction, 2148.0 * fraction, &l);
+            assert!((1..1279).contains(&x) && (1..799).contains(&y), "{x},{y}");
+        }
+    }
+
+    #[test]
+    fn relative_motion_divides_by_scale_and_clamps() {
+        let desktop = (1280, 800);
+        assert_eq!(clamp_motion((10.0, 10.0), (4.0, -6.0), 2, desktop), (12.0, 7.0));
+        assert_eq!(clamp_motion((1.0, 1.0), (-50.0, -50.0), 2, desktop), (0.0, 0.0));
+        assert_eq!(
+            clamp_motion((1270.0, 790.0), (500.0, 500.0), 2, desktop),
+            (1279.0, 799.0)
+        );
+        // Sub-pixel deltas accumulate instead of being lost.
+        let step = clamp_motion((0.0, 0.0), (1.0, 0.0), 2, desktop);
+        assert_eq!(clamp_motion(step, (1.0, 0.0), 2, desktop).0, 1.0);
+    }
+
+    #[test]
+    fn press_then_pause_releases_once_to_the_original_target() {
+        let mut held = HeldInputs::default();
+        held.record(OP_KEYBOARD_KEY, 37, true, (7, 1));
+        held.record(OP_POINTER_BUTTON, 0x110, true, (8, 2));
+        assert_eq!(
+            held.drain(),
+            [((OP_POINTER_BUTTON, 0x110), (8, 2)), ((OP_KEYBOARD_KEY, 37), (7, 1))]
+        );
+        assert!(held.drain().is_empty());
+    }
+
+    #[test]
+    fn press_and_release_leave_nothing_held() {
+        let mut held = HeldInputs::default();
+        held.record(OP_KEYBOARD_KEY, 37, true, (7, 1));
+        held.record(OP_KEYBOARD_KEY, 37, false, (7, 1));
+        assert!(held.drain().is_empty());
+    }
+
+    #[test]
+    fn swallowed_hotkeys_are_never_recorded() {
+        // handle() returns before send() for a hotkey, so only forwarded keys reach record().
+        // Ctrl and Alt are forwarded, F1 is not.
+        let mut held = HeldInputs::default();
+        held.record(OP_KEYBOARD_KEY, KEY_LEFTCTRL + XKB_OFFSET, true, (7, 1));
+        held.record(OP_KEYBOARD_KEY, KEY_LEFTALT + XKB_OFFSET, true, (7, 1));
+        assert_eq!(hotkey_for(59, true, true), Some(Hotkey::VtSwitch(1)));
+        assert_eq!(held.drain().len(), 2);
+    }
+
+    #[test]
+    fn function_keys_map_to_virtual_terminals() {
+        assert_eq!(vt_for_evdev(59), Some(1));
+        assert_eq!(vt_for_evdev(68), Some(10));
+        assert_eq!(vt_for_evdev(87), Some(11));
+        assert_eq!(vt_for_evdev(88), Some(12));
+        assert_eq!(vt_for_evdev(30), None);
+        assert_eq!(vt_for_evdev(69), None);
+    }
+
+    #[test]
+    fn hotkeys_need_ctrl_and_alt() {
+        assert_eq!(hotkey_for(59, true, true), Some(Hotkey::VtSwitch(1)));
+        assert_eq!(hotkey_for(59, true, false), None);
+        assert_eq!(hotkey_for(59, false, true), None);
+        assert_eq!(hotkey_for(KEY_BACKSPACE, true, true), Some(Hotkey::Exit));
+        assert_eq!(hotkey_for(KEY_BACKSPACE, false, true), None);
+        assert_eq!(hotkey_for(30, true, true), None);
+    }
+}

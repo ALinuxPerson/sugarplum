@@ -1,0 +1,34 @@
+13:47:23.545 harness: starting: vt=8 binary=/home/alp/aqua4darling-work/bin/a4d-windowserver
+13:47:23.754 vt: watchdog started deadline=600s
+13:47:24.175 vt: tty8 active
+13:47:24.208 harness: step 1: start the compositor
+2026-12-12T05:47:24.456623Z  INFO a4d_windowserver::drm: renderer gles (GL vendor, version and renderer strings are logged by smithay)
+2026-12-12T05:47:24.457226Z  INFO a4d_windowserver::drm: drm backend device=/dev/dri/card0 connector=Virtual-1 mode=3420x2148@75 crtc=36 scale=2 offset=430,274
+13:47:24.818 harness: step 2: DRM state
+13:47:24.943 harness: step 3: test window and screenshots
+screenshot ok 1280x800 name=desktop.png
+screenshot ok 3420x2148 name=output.png
+13:47:26.674 harness: step 4: click and keys
+input[mouse] +0.008s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (360, 250)
+Release at (360, 250)
+input[mouse] +1.275s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.038s
+input[keys] +0.007s device created
+input[keys] +1.493s delivered 4 key events
+input[keys] +1.713s teardown done in 0.068s
+13:47:31.543 harness: input reached the client
+13:47:31.554 harness: step 5: VT round trip
+13:47:32.124 harness: kde session=3 Active=yes active=tty1
+screenshot ok 3420x2148 name=after-resume.png
+13:47:37.791 harness: step 6: Ctrl+Alt+F1
+input[keys] +0.006s device created
+input[keys] +1.734s delivered 6 key events
+input[keys] +1.972s teardown done in 0.085s
+screenshot ok 3420x2148 name=after-vtkey.png
+13:47:44.799 harness: step 7: stop and restore
+13:47:44.866 vt: restoring tty1
+13:47:46.254 vt: tty1 active session=3 Active=yes
+13:47:46.419 harness: DRM smoke passed
+13:47:46.454 harness: Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -1,0 +1,16 @@
+13:48:53.096 test window pid=73111 shm=/tmp/aqua-win-73111-1.shm
+13:48:53.097 flush sent
+13:48:53.108 OP_APP_ACTIVATE active=1
+13:48:55.914 OP_POINTER_MOTION wid=1 x=468 y=292
+13:48:55.958 OP_POINTER_MOTION wid=1 x=360 y=250
+13:48:55.984 OP_POINTER_BUTTON wid=1 x=360 y=250 code=0x110 pressed=1
+13:48:56.060 OP_POINTER_BUTTON wid=1 x=360 y=250 code=0x110 pressed=0
+13:48:57.672 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=38 pressed=1
+13:48:57.796 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=38 pressed=0
+13:48:57.914 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=56 pressed=1
+13:48:58.032 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=56 pressed=0
+13:49:07.008 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=37 pressed=1
+13:49:07.134 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=64 pressed=1
+13:49:07.356 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=37 pressed=0
+13:49:07.356 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=64 pressed=0
+13:49:12.780 exiting reason=SIGTERM

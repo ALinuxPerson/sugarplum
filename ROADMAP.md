@@ -231,11 +231,40 @@ What the ARM64 port needs:
 
 **Done:** On ARM64 Linux, Tahoe's arm64e build passes the four controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.
 
+## Apple's bundled apps
+
+Not every app that ships with macOS is a target. Each bundled app belongs to one of four tiers.
+
+| Tier | Apps | Effort | A regression |
+| --- | --- | --- | --- |
+| 1. Required | The shell: loginwindow, Finder, Dock, SystemUIServer, ControlCenter, NotificationCenter, System Preferences and Spotlight. The test apps Calculator and TextEdit. | The goals above. | Blocks merges and releases. |
+| 2. Supported | Preview, Terminal, Activity Monitor, Archive Utility, Screenshot, Console and Font Book. | Planned work with a defined check per app, ranked below the goals and tier 1. A fix in shared runtime ranks higher, because it probably affects tier 1 too. | A bug to fix before the next release. It does not block day-to-day merges. |
+| 3. Emergent | Every other bundled app that doesn't need Apple services, such as Safari, QuickTime Player, Notes, Mail, Calendar, Contacts, Photos, Stickies, Dictionary, Chess and Grapher. | None planned. Whatever works because of tiers 1 and 2 works. | Recorded by the smoke test only. |
+| 4. Not supported | Apps that need an Apple account (App Store, FaceTime, Messages, Find My, iCloud, Siri), FairPlay DRM (playback in Music, TV and Podcasts) or Mac hardware and disk management (Boot Camp Assistant, Startup Disk, Migration Assistant, the macOS installer, Touch ID, Disk Utility partitioning). | None. | Allowed to fail. |
+
+Tier 2 stays short. [Linux apps](#11-linux-apps-beside-mac-apps) fill most gaps, such as Firefox for browsing and LibreOffice for documents, so a Mac app earns tier 2 only if it is core to the Mac experience or has no good Linux equivalent. Promoting an app from tier 3 to tier 2 means giving it a defined check and adding it to the regression tests. Safari is the likeliest candidate, but WebKit is a large effort.
+
+Tier 2 checks, first version:
+
+| App | Check |
+| --- | --- |
+| Preview | Opens a PDF and a PNG. |
+| Terminal | Runs a shell and a command. |
+| Activity Monitor | Lists running processes. |
+| Archive Utility | Unpacks a zip archive. |
+| Screenshot | Saves a screenshot of a window. |
+| Console | Shows log messages. |
+| Font Book | Lists installed fonts. |
+
+**Every tier must fail contained.** Any bundled app may fail to work, but it must not crash or hang the windowserver, the Dock or other apps, and it must quit cleanly.
+
+**Smoke test.** A runner launches each bundled app in turn, checks that it draws a window, quits it and confirms the session is still healthy. Its results go into a compatibility table in the handoff, which shows each app's tier and status. Add the runner to [`harness/`](harness/README.md) once milestone 7 gives a full session to test in.
+
 ## After the goals
 
 ### Feature complete
 
-The project is feature complete when every goal's **Done** test passes, `just vm-test suite` passes for each supported setup, the [installer](#18-install-from-your-own-macos-media) works on a clean machine, and the regression tests run automatically on every merge. From then on the project is in maintenance until the next macOS release.
+The project is feature complete when every goal's **Done** test passes, `just vm-test suite` passes for each supported setup, the [installer](#18-install-from-your-own-macos-media) works on a clean machine, every [tier 1 and tier 2 app](#apples-bundled-apps) passes its check, and the regression tests run automatically on every merge. From then on the project is in maintenance until the next macOS release.
 
 ### Supported releases
 
@@ -257,7 +286,7 @@ Maintenance covers:
 - **Linux updates.** New Debian releases, kernels, Mesa, Smithay, PipeWire and Wayland protocols can break things without any macOS change. The automated tests should catch this on the next merge.
 - **Darling updates.** Rebase the [patch series](patches/darling/series) onto newer Darling from time to time, and upstream patches to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
 - **Point updates.** Follow the current ARM64 release's security updates. Each one means extracting the new media, checking its cache identity and running the paired test and `finder-browse`. Frozen releases stay at their last point release, so network-facing apps such as Safari don't run with known holes.
-- **App compatibility.** Fix missing calls and services as third-party Mac apps turn them up. This work never ends, but it is fixes, not features.
+- **App compatibility.** Keep the [Apple app tiers](#apples-bundled-apps) current through the smoke test. Fix missing calls and services as third-party Mac apps turn them up, within the [Darling scope rules](AGENTS.md#darling-changes). This work never ends, but it is fixes, not features.
 
 ### Release workflow
 

@@ -104,6 +104,18 @@ Guidance for coding agents working in `aqua4darling`.
 - SSH username: `alp`
 - SSH password: `123456`
 
+## Darling Changes
+
+aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.
+
+- **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every patch in the series is like this.
+- **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) or an app's own list), not Darling.
+- **Deciding where a fix goes**, in order:
+  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why SkyLight and launchservicesd are crates here, not Darling patches.
+  2. If it must change Darling's core, add one minimal patch per issue to the series with a one-line reason. Write it so upstream could accept it, offer it upstream, and drop it when a pin bump brings in the fix.
+  3. If it is a whole Darling subsystem, such as the ARM64 port, Metal on Vulkan or XPC shared memory, use upstream's work, patch only the blockers our runners hit, and record the dependency in [`ROADMAP.md`](ROADMAP.md). Taking over such a subsystem is a deliberate decision recorded in the roadmap, made only if upstream stalls and the roadmap cannot move without it.
+- **Third-party Mac apps** follow the same rules: a failure in a shared runtime piece our session depends on is in scope, preferably fixed upstream. A failure only in a Darling component we bypass is not.
+
 ## Cargo Dependencies
 
 - Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every `a4d-*` crate and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.

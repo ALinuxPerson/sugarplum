@@ -2,7 +2,9 @@
 
 ## Where to resume
 
-**Current state.** SkyLight and launchservicesd are implemented in Rust, and the [C versions are removed](#rust-skylight-overlay-on-the-debian-13-vm) after a side-by-side run on the VM. The configured prefix runs the Rust overlays (checkpoint 45). launchservicesd [answers command 110](#launchservices-command-110-on-the-debian-13-vm) with `success: false` (checkpoint 46). The VM's `mldr` carries the [shared region patch](#private-shared-cache-reservation-on-the-debian-13-vm), which removes the intermittent dyld cache reservation failure (checkpoint 47).
+Follow the [roadmap](ROADMAP.md) for priorities and acceptance tests. This handoff records the runtime setup and evidence.
+
+**Current state.** SkyLight and launchservicesd are implemented in Rust, and the [C versions are removed](#rust-skylight-overlay-on-the-debian-13-vm) after a side-by-side run on the VM. The configured prefix runs the Rust overlays (checkpoint 45). launchservicesd [answers command 110](#launchservices-command-110-on-the-debian-13-vm) with `success: false` (checkpoint 46). The VM's `mldr` carries the [shared region patch](#private-shared-cache-reservation-on-the-debian-13-vm), which passed 500 cache starts with no reservation failure (checkpoint 47).
 
 The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [paired Big Sur TextEdit and Calculator workflow](#paired-startup-lock-cycle-on-the-debian-13-vm). Run it with the opt-in startup metadata probe and the [patched `iokitd`](#iosurfaceroot-service-wait-on-the-debian-13-vm) in the isolated Darling prefix. The IOSurface limit override is no longer needed. [App activation](#app-activation-on-the-debian-13-vm) follows the focused app in the compositor and LaunchServices, so each app shows its own menubar. Input now goes through [HIToolbox's SkyLight event port](#native-event-port-and-launchservices-notifications-on-the-debian-13-vm), LaunchServices notifies registered listeners of front changes, and the compositor's keyboard layout selects the matching Apple layout. The VM also passed the [standalone Calculator control](#big-sur-calculator-on-the-debian-13-vm).
 
@@ -228,19 +230,17 @@ To reproduce on the VM, copy `SkyLight`, `launchservicesd`, and `a4d-windowserve
 
 To rebuild, run `scripts/cross-build-darling.sh --targets mldr` and copy `src/startup/mldr/mldr` out of the `aqua4darling-build` volume. Install it on the VM with `sudo install -o root -g root -m 0755`, then run `aqua-vm-cache-reserve-stress.sh 500 <label>` and check that the failed count is 0. To restore the stock loader, install the backup the same way.
 
-#### Next steps
+The Rust overlay serializes window readback with a process-wide render lock that the C overlay did not have. No stall appeared in these runs.
 
-- The `326×215` display-only Calculator frame is now the main reason a launch needs a retry. Its cause is unknown.
+#### Loader follow-up
+
 - Close the remaining chance of the [dyld cache reservation failure](#private-shared-cache-reservation-on-the-debian-13-vm). The `mldr` patch only probes the shared region: it maps the range, unmaps it, and nothing holds the range until dyld reserves it. The failure can still happen in three ways:
     - Every attempt hits the stack. Each attempt fails about 25% of the time, and after 8 retries `mldr` continues silently. Estimated at about 1 in 260,000 launches.
     - Something is mapped into the region between `mldr`'s probe and dyld's reservation. Estimated at well under one in a million, but not checked against every mapping `mldr` makes in that window.
     - A different kernel layout, cache address, or environment that the probe does not cover.
 
   The fix has two parts. `mldr` should keep a `PROT_NONE` reservation of the region instead of unmapping its probe, and pass its address to dyld. `DarlingCacheReservation` should then take over that reservation and map the cache over it with `MAP_FIXED`. This changes both `mldr` and Darling's dyld, which builds `dyld-cache-probe` from [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch). `mldr` should also print an explicit error when it runs out of retries. 0 failures in 500 stress starts only bounds the current rate below about 0.6%.
-- To stop the repeated command 110 requests, implement `xpc_shmem` in Darling's libxpc and have launchservicesd publish a page that it keeps current, as [checkpoint 46](#launchservices-command-110-on-the-debian-13-vm) describes. Time how much of Calculator's startup goes to these requests before starting that work.
-- Identify what commands 200, 320, 370, 450, and 520 expect. launchservicesd still answers them with a blanket `success`.
-- The Rust overlay serializes window readback with a process-wide render lock that the C overlay did not have. No stall appeared in these runs.
-- Native activation redesign, wheel input, Finder, and new private API coverage were outside the parity port.
+See the [roadmap](ROADMAP.md#reliable-startup) for the remaining Calculator retries and [supporting work](ROADMAP.md#supporting-work-and-when-to-prioritize-it) for LaunchServices, input and rendering.
 
 ### Draft question for Darling upstream
 

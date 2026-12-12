@@ -2,7 +2,7 @@
 
 *2026-12-07. Merges three independent research passes: `CLAUDE_ANALYSIS.md`, `CODEX_ANALYSIS.md` and `GEMINI_ANALYSIS.md`. None of them ran any Big Sur binaries; everything here comes from public sources. Where the three disagree, this document says so and says which reading it adopts. The five claims none of them checked were verified on 2026-12-07; see "Verification results" at the end.*
 
-The [current handoff](../../HANDOFF.md) records the verified x86_64 VM and native Wayland workflow. The initial hardware and display decisions are preserved in the [bring-up archive](../archive/debian13-laptop.md#historical-host-notes).
+The [roadmap](../../ROADMAP.md) supersedes the original milestone estimates below. The [current handoff](../../HANDOFF.md) records the verified x86_64 VM and native Wayland workflow. The initial hardware and display decisions are preserved in the [bring-up archive](../archive/debian13-laptop.md#historical-host-notes).
 
 **Goal:** do for macOS what [win4wine](https://github.com/mikuta0407/win4wine) does for Windows XP/7: run Apple's real shell (Finder, Dock, menu bar, and whatever stands in for WindowServer) as a Linux desktop on top of [Darling](https://github.com/darlinghq/darling), starting with macOS Big Sur (11.x).
 
@@ -119,7 +119,7 @@ Proposed layering:
 
 ## Original 2–4 week spike plan
 
-This is the December 7 research plan. Current tasks are in the [handoff](../../HANDOFF.md#next-steps).
+This is the December 7 research plan. Current tasks are in the [roadmap](../../ROADMAP.md).
 
 The plan measures before it builds. The aim is to find where things first break, then build the smallest shim that gets past that point.
 

@@ -4,7 +4,7 @@
 
 Follow the [roadmap](ROADMAP.md) for priorities and acceptance tests. This handoff records the runtime setup and evidence.
 
-**Current state.** [Checkpoint 61](#finder-registration-and-first-desktop-frame) completes the Finder milestone: two consecutive `just vm-test finder-browse` runs opened FinderTest, showed its contents, selected with the pointer and keyboard, entered and left Subfolder and quit with status 0. The [owned display stack](ROADMAP.md#owned-display-stack) milestone is in progress. [Checkpoint 64](#owned-display-stack-on-the-debian-13-vm) runs the windowserver on DRM/KMS from vt8 under seatd, and checkpoint 65 passes all four controls and two `finder-browse` runs on it (now `A4D_HARNESS_BACKEND=drm just vm-test <mode>`). Winit stays the default and still matches checkpoint 62. [Checkpoint 67](#owned-display-stack-on-the-debian-13-vm) logs in to an aqua4darling SDDM session from the greeter, runs Calculator in it and logs out with Ctrl+Alt+Backspace (`just vm-test sddm-session`). Next, menus across apps. See [Finder setup](harness/README.md#finder-diagnostic-setup). [Checkpoint 54](#dsmos-page-decryption-in-mldr) handles Finder’s protected pages. [Checkpoint 48](#startup-timing-on-the-debian-13-vm) remains the startup reliability acceptance. Run `just vm-stage` after updating the harness, then the `just vm-test` modes that match the change, as [AGENTS.md](AGENTS.md#vm-test-constraints) describes. Every mode streams the Mac’s thermal state to the VM.
+**Current state.** [Checkpoint 61](#finder-registration-and-first-desktop-frame) completes the Finder milestone: two consecutive `just vm-test finder-browse` runs opened FinderTest, showed its contents, selected with the pointer and keyboard, entered and left Subfolder and quit with status 0. The [owned display stack](ROADMAP.md#owned-display-stack) is verified on the configured VM. [Checkpoint 64](#owned-display-stack-on-the-debian-13-vm) runs the windowserver on DRM/KMS from vt8 under seatd, and checkpoint 65 passes all four controls and two `finder-browse` runs on it (now `A4D_HARNESS_BACKEND=drm just vm-test <mode>`). Winit stays the default and still matches checkpoint 62. [Checkpoint 67](#owned-display-stack-on-the-debian-13-vm) logs in to an aqua4darling SDDM session from the greeter, runs Calculator in it and logs out with Ctrl+Alt+Backspace (`just vm-test sddm-session`). [Checkpoint 68](#three-apps-on-the-debian-13-vm) verifies stacking, keyboard input and visible menu ownership across three apps on DRM. Next, open a menu and invoke an observable action in each app. See [Finder setup](harness/README.md#finder-diagnostic-setup). [Checkpoint 54](#dsmos-page-decryption-in-mldr) handles Finder’s protected pages. [Checkpoint 48](#startup-timing-on-the-debian-13-vm) remains the startup reliability acceptance. Run `just vm-stage` after updating the harness, then the `just vm-test` modes that match the change, as [AGENTS.md](AGENTS.md#vm-test-constraints) describes. Every mode streams the Mac’s thermal state to the VM.
 
 SkyLight and launchservicesd are implemented in Rust, and the [C versions are removed](#rust-skylight-overlay-on-the-debian-13-vm) after a side-by-side run on the VM. The configured prefix runs the Rust overlays (checkpoint 45). launchservicesd [answers command 110](#launchservices-command-110-on-the-debian-13-vm) with `success: false` (checkpoint 46). The VM's `mldr` carries the [shared region patch](#private-shared-cache-reservation-on-the-debian-13-vm), which passed 500 cache starts with no reservation failure (checkpoint 47).
 
@@ -14,7 +14,7 @@ The Apple Silicon-hosted Debian 13 x86_64 VM is the development host for the [pa
 
 The [December 10 bring-up archive](docs/archive/debian13-laptop.md) contains the original host setup, compatibility experiments, and checkpoints 1–32.
 
-The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4d-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](crates/skylight/src/lib.rs), Unix socket IPC, and ARGB8888 shared-memory buffers. Finder and the rest of the desktop shell are later milestones.
+The project runs unmodified Big Sur desktop apps through Darling. Smithay's [`a4d-windowserver`](crates/windowserver/Cargo.toml) presents their windows over native Wayland using a [SkyLight overlay](crates/skylight/src/lib.rs), Unix socket IPC, and ARGB8888 shared-memory buffers. Dock and the complete desktop session are later milestones.
 
 | Item | Pinned value or status |
 | --- | --- |
@@ -406,6 +406,26 @@ The [failed run before it](dist/logs/debian13-vm/sddm-session-20261212/sddm-sess
 - Xorg displays parsed from `:N`, which SDDM's `-displayfd` command line lacks.
 - `pgrep -x` with a 16-character process name.
 - A greeter that SDDM reused rather than restarted.
+
+### Three apps on the Debian 13 VM
+
+**Checkpoint 68, December 12.** [`just vm-test menus`](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/harness.log) ran Finder (90/109), TextEdit (113/106) and Calculator (133/100) on one DRM compositor on vt8. Each PID/window pair matched the [compositor’s activation and order records](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/wayland.log) and the PID matched [LaunchServices’ front app](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/launchservicesd.log). The runner checks the menu bar against checkpoint 65 and compares the keyboard result pixels in each frame.
+
+| Focus | Keyboard result |
+| --- | --- |
+| Calculator | [2 + 3 = displayed 5](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/calculator.png) |
+| Finder | [B selected Bravo.txt](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/finder.png) |
+| Calculator | [6 replaced 5 in the same window](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/calculator-return.png) |
+| TextEdit | [Typed aqua](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/textedit.png), then sent Command-Z |
+| Finder | [A selected Alpha.txt](dist/logs/debian13-vm/menus-20261212/finder-20261212-181017.xSq9iE/finder-return.png) |
+
+Finder exited 0 after Command-Q. All six menus runs sampled nominal thermals, restored tty1 and preserved stock dyld mtime. This checks switching by click. Menu commands and input after closing a focused window remain untested.
+
+The [first run](dist/logs/debian13-vm/menus-20261212/finder-20261212-180433.zNappc/harness.log) used the Finder diagnostic prefix for all three apps. Calculator, Finder and TextEdit took turns in front. The [last frame](dist/logs/debian13-vm/menus-20261212/finder-20261212-180433.zNappc/finder-return.png) also showed a TextEdit autosave warning. The runner now clicks inside the document instead of on its underline control and sends Command-Z after capturing the text.
+
+On [relaunch](dist/logs/debian13-vm/menus-20261212/finder-20261212-180649.1mgdto/wayland.log), Finder ordered FinderTest above the iCloud alert before the click. Neither [clicking the restored window’s close button](dist/logs/debian13-vm/menus-20261212/finder-20261212-180745.0JmsWI/harness.log) nor [pressing Return](dist/logs/debian13-vm/menus-20261212/finder-20261212-180827.k4RDRz/harness.log) released the expected window. Passing `-ApplePersistenceIgnoreState YES` to Finder let the test reach TextEdit again. [TextEdit](dist/logs/debian13-vm/menus-20261212/finder-20261212-180903.fobQc5/textedit/app.log) then took signal 11 in CoreImage’s `-[CIBlendKernel initWithString:extentType:]` before its document appeared. The cause is unresolved. The menus runner now requests fresh state for all three apps and checks each launcher PID individually so one surviving process cannot hide another’s exit.
+
+The DRM regression checks passed at nominal thermals. [`finder-browse`](dist/logs/debian13-vm/menus-20261212/finder-20261212-181145.xqguij/harness.log) matched checkpoint 65’s selection, keyboard, subfolder and return PNGs byte for byte. [`paired`](dist/logs/debian13-vm/menus-20261212/native-events-20261212-181240.3U1Gup/harness.log) started both apps on attempt one and matched all four PNGs. Both restored tty1 and preserved stock dyld mtime.
 
 ### Draft question for Darling upstream
 

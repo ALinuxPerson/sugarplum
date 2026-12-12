@@ -1,0 +1,109 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+18:04:36.605 vt: watchdog started deadline=600s
+18:04:36.918 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+elapsed_s=9 host_thermal=nominal
+elapsed_s=12 host_thermal=nominal
+screenshot ok 1280x800 name=snap-1874-1.png
+Window maximize skipped (drm backend)
+input[mouse] +0.022s device created
+input[mouse] +1.068s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (640, 398)
+Release at (640, 398)
+input[mouse] +1.290s delivered 1 pointer actions
+input[mouse] +1.486s teardown done in 0.045s
+elapsed_s=16 host_thermal=nominal
+screenshot ok 1280x800 name=snap-1874-2.png
+input[keys] +0.006s device created
+input[keys] +1.730s delivered 6 key events
+input[keys] +1.944s teardown done in 0.064s
+elapsed_s=19 host_thermal=nominal
+input[keys] +0.006s device created
+input[keys] +7.295s delivered 52 key events
+input[keys] +7.516s teardown done in 0.070s
+elapsed_s=28 host_thermal=nominal
+elapsed_s=28 host_thermal=nominal
+elapsed_s=28 host_thermal=nominal
+screenshot ok 1280x800 name=snap-1874-3.png
+input[keys] +0.006s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.455s teardown done in 0.056s
+screenshot ok 1280x800 name=snap-1874-4.png
+elapsed_s=33 host_thermal=nominal
+START textedit
+STARTUP textedit attempt=1 host_thermal=unknown timeout_s=35
+READY textedit pid/wid=111 106
+START calculator
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+READY calculator pid/wid=127 100
+Focus calculator pid=127 wid=100 at 350,96
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.044s
+input[keys] +0.006s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.418s teardown done in 0.057s
+screenshot ok 1280x800 name=snap-1874-5.png
+elapsed_s=52 host_thermal=nominal
+elapsed_s=52 host_thermal=nominal
+Focus finder pid=89 wid=109 at 950,350
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (950, 350)
+Release at (950, 350)
+input[mouse] +1.312s delivered 1 pointer actions
+input[mouse] +1.506s teardown done in 0.040s
+input[keys] +0.006s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.457s teardown done in 0.057s
+screenshot ok 1280x800 name=snap-1874-6.png
+elapsed_s=56 host_thermal=nominal
+elapsed_s=56 host_thermal=nominal
+Focus calculator-return pid=127 wid=100 at 350,96
+input[mouse] +0.014s device created
+input[mouse] +1.058s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.279s delivered 1 pointer actions
+input[mouse] +1.468s teardown done in 0.039s
+input[keys] +0.007s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.459s teardown done in 0.060s
+screenshot ok 1280x800 name=snap-1874-7.png
+elapsed_s=61 host_thermal=nominal
+Focus textedit pid=111 wid=106 at 500,90
+input[mouse] +0.006s device created
+input[mouse] +1.048s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 90)
+Release at (500, 90)
+input[mouse] +1.269s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.040s
+input[keys] +0.006s device created
+input[keys] +1.970s delivered 8 key events
+input[keys] +2.174s teardown done in 0.054s
+screenshot ok 1280x800 name=snap-1874-8.png
+elapsed_s=66 host_thermal=nominal
+elapsed_s=66 host_thermal=nominal
+Focus finder-return pid=89 wid=109 at 950,350
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (950, 350)
+Release at (950, 350)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.038s
+input[keys] +0.010s device created
+input[keys] +1.252s delivered 2 key events
+input[keys] +1.458s teardown done in 0.056s
+screenshot ok 1280x800 name=snap-1874-9.png
+elapsed_s=71 host_thermal=nominal
+Three-app focus sequence completed
+18:05:44.405 vt: restoring tty1
+18:05:45.876 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -4,6 +4,9 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 case ${1:-paired} in
+    menus)
+        export A4D_HARNESS_BACKEND=drm
+        command='A4D_HARNESS_MODE=menus A4D_HARNESS_FINDER_INPUT=1 A4D_HARNESS_CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
     finder-folder|finder-browse)
         goto=
         if [[ -n ${A4D_HARNESS_GOTO_PATH:-} ]]; then goto="A4D_HARNESS_GOTO_PATH=$(printf %q "$A4D_HARNESS_GOTO_PATH") "; fi
@@ -26,7 +29,7 @@ case ${1:-paired} in
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='A4D_SKYLIGHT_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;
     paired|calculator|layout-de) command="A4D_HARNESS_MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite|drm-smoke|sddm-session]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|suite|drm-smoke|sddm-session]" >&2; exit 2 ;;
 esac
 # Forward the compositor backend selection (A4D_HARNESS_BACKEND=drm just vm-test calculator).
 for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT; do

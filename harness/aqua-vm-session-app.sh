@@ -7,7 +7,7 @@
 # for its full window and prints machine-readable lines:
 #   APP=calculator HOST_PID=<timeout pid> PID=<darwin pid> WID=<window id> POS=<x,y> ELAPSED_US=<n>
 # Exits 1 when no session windowserver is live or the window never appears. Overlays are not reinstalled.
-# The launch environment is duplicated from aqua-vm-native-events.sh launch(). Add Finder/Dock cases to app_config.
+# The launch environment is duplicated from aqua-vm-apps.sh launch(). Add Finder/Dock cases to app_config.
 # Run from ~/aqua4darling-work/stage on the VM.
 set -Eeuo pipefail
 umask 077

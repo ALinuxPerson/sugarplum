@@ -25,6 +25,7 @@ export SUDO_ASKPASS=$stage/vm-askpass.sh
 # shellcheck source=harness/aqua-vm-backend.sh
 source "$stage/aqua-vm-backend.sh"
 echo "A4D_HARNESS_BACKEND=$(aqua_backend)"
+app_pids=()
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
@@ -40,6 +41,10 @@ cleanup() {
         wait "$binding_trace"
     fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
+    for child in "${app_pids[@]}"; do
+        kill "$child" 2>/dev/null
+        wait "$child"
+    done
     if [[ $(aqua_backend) == drm ]]; then
         aqua_backend_restore || { [[ $rc != 0 ]] || rc=1; }
     fi
@@ -167,11 +172,19 @@ sample_host
 folder=/Users/$(id -un)/FinderTest
 A4D_HARNESS_GOTO_PATH=${A4D_HARNESS_GOTO_PATH:-$folder}
 browse=${A4D_HARNESS_FINDER_BROWSE:-0}
+menus=0
+if [[ ${A4D_HARNESS_MODE:-} == menus ]]; then
+    [[ $(aqua_backend) == drm ]] || exit 2
+    menus=1
+    browse=1
+fi
 finder_timeout=45
 finder_args=()
 if [[ $browse == 1 ]]; then
     finder_timeout=135
-    finder_args=(-QuitMenuItem YES)
+    if ((menus)); then finder_timeout=240; fi
+    # A previous interrupted run may have saved FinderTest above the modal iCloud alert.
+    finder_args=(-QuitMenuItem YES -ApplePersistenceIgnoreState YES)
     alpha_point=${A4D_HARNESS_FINDER_ALPHA_POINT:-379,208}
     case ${A4D_HARNESS_FINDER_BROWSE_ARROW:-right} in
         right) browse_arrow=106 ;;
@@ -391,8 +404,8 @@ open_test_folder() {
     export SUDO_ASKPASS=$stage/vm-askpass.sh
     aqua_backend_maximize
     sleep 1
-    # Click OK in the iCloud Drive warning, then Command-Shift-G.
     kill -0 "$app" 2>/dev/null || return 0
+    # Click OK in the iCloud Drive warning, then Command-Shift-G.
     mouse 640,398
     wait_for_event "OP_RELEASE .*wid=$alert$" || return 0
     sleep 1
@@ -463,7 +476,17 @@ for ((i=0; i<80; i++)); do
         alert=$(sed -nE 's/.*OP_FLUSH .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
         if [[ -n $alert ]]; then
             open_test_folder "$alert"
-            if [[ $browse == 1 && -n ${first_folder_line:-} ]]; then
+            if ((menus)); then
+                if [[ -z ${first_folder_line:-} ]]; then
+                    snapshot finder-stopped
+                    echo "Finder did not reach Go to Folder" >&2
+                    exit 1
+                fi
+                # shellcheck source=harness/aqua-vm-menus.sh
+                source "$stage/aqua-vm-menus.sh"
+                run_menus
+                exit 0
+            elif [[ $browse == 1 && -n ${first_folder_line:-} ]]; then
                 browse_test_folder || echo 'Finder browse stopped before Command-Q' >&2
             fi
             break
@@ -471,6 +494,7 @@ for ((i=0; i<80; i++)); do
     fi
     sleep .25
 done
+if ((menus)); then echo "Finder alert never appeared" >&2; exit 1; fi
 if kill -0 "$app" 2>/dev/null; then
     aqua_snap "$sock" finder 8 || true
     if [[ ${browse_quit_stalled:-0} != 1 ]]; then

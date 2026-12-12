@@ -1,0 +1,107 @@
+#!/usr/bin/env bash
+# Sourced by aqua-vm-finder.sh after opening FinderTest on the 1280x800 DRM desktop.
+# shellcheck disable=SC2154,SC2034
+# shellcheck source=harness/aqua-vm-apps.sh
+source "$stage/aqua-vm-apps.sh"
+# shellcheck source=harness/aqua-vm-readiness.sh
+source "$stage/aqua-vm-readiness.sh"
+
+menu_apps_alive() {
+    local child
+    for child in "$app" "${app_pids[@]}"; do
+        kill -0 "$child" || return 1
+    done
+}
+
+menu_launch() {
+    local name=$1 executable=$2 images=$3 frame=$4 attempt_dir=$logs/$1
+    local event_path=native first started=$SECONDS deadline=0
+    mkdir "$attempt_dir"
+    first=$(( $(wc -l < "$logs/wayland.log") + 1 ))
+    launch "$name" "$executable" "$images" -ApplePersistenceIgnoreState YES
+    while :; do
+        startup_budget "$name" 1
+        menu_apps_alive
+        if owner=$(ready_window "${executable##*/}" "$attempt_dir" "$logs/wayland.log" "$first" "$frame"); then
+            echo "READY $name pid/wid=$owner"
+            return
+        fi
+        if ((SECONDS - started >= deadline)); then echo "$name startup timed out"; return 1; fi
+        sleep .25
+    done
+}
+
+# SHA-256 of raw RGBA regions on the pinned Big Sur desktop. Menu references
+# are from checkpoint 65. Check only the result, avoiding the cursor and caret.
+check_region() {
+    local image=$1 region=$2 expected=$3 actual
+    actual=$(timeout 5 convert "$logs/$image.png" -crop "$region" -depth 8 rgba:- | sha256sum)
+    echo "$image $region $actual"
+    if [[ ${actual%% *} != "$expected" ]]; then
+        echo "Unexpected pixels in $image $region, expected $expected" >&2
+        return 1
+    fi
+}
+
+check_menu_frame() {
+    local label=$1 bar
+    case $label in
+        calculator*) bar=a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3 ;;
+        finder*) bar=c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be ;;
+        textedit) bar=fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c ;;
+    esac
+    check_region "$label" 360x24+0+0 "$bar"
+    case $label in
+        calculator) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
+        calculator-return) check_region "$label" "$display_region" 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 ;;
+        finder) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
+        finder-return) check_region "$label" 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 ;;
+        textedit) check_region "$label" 26x20+122+140 b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 ;;
+    esac
+}
+
+menu_focus() {
+    local label=$1 pid=$2 wid=$3 point=$4 first active top front
+    shift 4
+    echo "Focus $label pid=$pid wid=$wid at $point"
+    mouse "$point"
+    first=$(( $(wc -l < "$logs/wayland.log") + 1 ))
+    keys "$@"
+    sleep .8
+    snapshot "$label"
+    sample_host
+    menu_apps_alive
+    active=$(sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+) .*/\1/p' "$logs/wayland.log" | tail -1)
+    if [[ $active != "$pid" ]]; then echo "Unexpected active pid=$active"; return 1; fi
+    wait_for_event "OP_FLUSH pid=$pid wid=$wid " "$first"
+    top=$(sed -nE 's/.*OP_ORDER pid=([0-9]+) wid=([0-9]+) place=1$/\1 \2/p' "$logs/wayland.log" | tail -1)
+    front=$(tail -n "+$((lines+1))" "$lsd" | sed -nE 's/.*tx aqua-set-front pid=([0-9]+) front=Some.*err=0$/\1/p' | tail -1)
+    echo "active=$active top=$top launchservices=$front"
+    [[ $top == "$pid $wid" && $front == "$pid" ]]
+    check_menu_frame "$label"
+}
+
+run_menus() {
+    local owner finder_pid finder_wid text_pid text_wid calc_pid calc_wid x y
+    local log=$logs/wayland.log
+    wait_for_event 'OP_TITLE .*title="FinderTest"$' "${first_folder_line:?}"
+    read -r finder_pid finder_wid < <(sed -nE 's/.*OP_TITLE pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
+    menu_launch textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
+    read -r text_pid text_wid <<< "$owner"
+    menu_launch calculator "$stage/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
+    read -r calc_pid calc_wid <<< "$owner"
+    sleep 1
+    read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+    local display_region="52x42+$((x+175))+$((y+30))"
+    menu_focus calculator "$calc_pid" "$calc_wid" "$((x+179)),$((y+45))" 3 -3 42 13 -13 -42 4 -4 13 -13
+    # Click exposed portions of overlapping windows. Type b to select Bravo.
+    menu_focus finder "$finder_pid" "$finder_wid" 950,350 48 -48
+    menu_focus calculator-return "$calc_pid" "$calc_wid" "$((x+179)),$((y+45))" 7 -7
+    menu_focus textedit "$text_pid" "$text_wid" 145,185 30 -30 16 -16 22 -22 30 -30
+    keys 125 44 -44 -125 # Undo the temporary edit.
+    menu_focus finder-return "$finder_pid" "$finder_wid" 950,350 30 -30
+    send_finder_quit
+    wait_for_finder_exit 48
+    wait "$app"
+    echo 'Three-app focus sequence completed'
+}

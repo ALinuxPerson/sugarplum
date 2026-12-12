@@ -1,0 +1,22 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+18:08:30.705 vt: watchdog started deadline=600s
+18:08:31.038 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+screenshot ok 1280x800 name=snap-4196-1.png
+elapsed_s=10 host_thermal=nominal
+Window maximize skipped (drm backend)
+screenshot ok 1280x800 name=snap-4196-2.png
+input[keys] +0.006s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.470s teardown done in 0.071s
+elapsed_s=13 host_thermal=nominal
+elapsed_s=16 host_thermal=nominal
+elapsed_s=19 host_thermal=nominal
+Missing Finder event: OP_RELEASE .*wid=107$
+18:08:47.001 vt: restoring tty1
+18:08:48.444 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

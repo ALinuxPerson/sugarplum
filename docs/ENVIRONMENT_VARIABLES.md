@@ -51,7 +51,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de`. `just vm-test` sets it from its argument. |
+| `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `A4D_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
 | `A4D_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/aqua4darling-work/stage/native-events`. |
 | `A4D_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/aqua4darling-work/backup-pre-native-events`. |

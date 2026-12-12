@@ -1,7 +1,7 @@
 //! Darwin ABI primitives shared by the framework adapters.
 
 use std::ffi::{CStr, c_void};
-use std::ptr::NonNull;
+use std::ptr::{NonNull, null_mut};
 
 pub use objc2_core_foundation::{CGPoint as Point, CGRect as Rect, CGSize as Size};
 
@@ -47,6 +47,44 @@ pub fn run_loop_schedule(operation: impl Fn() + Send + 'static, common_modes: bo
         run_loop.perform_block(mode.map(AsRef::as_ref), Some(&block));
     }
     run_loop.wake_up();
+}
+
+/// Observe the main run loop in the common modes for the given activity mask,
+/// repeating, at the given observer order. The observer lives for the process.
+///
+/// `handler` runs on the main thread inside the run loop callout.
+#[allow(unsafe_code)]
+pub fn run_loop_observe(activities: usize, order: isize, handler: impl Fn() + 'static) -> bool {
+    use objc2_core_foundation::kCFRunLoopCommonModes;
+    type Handler = block2::Block<dyn Fn(Raw, usize)>;
+    type Create = unsafe extern "C" fn(Raw, usize, u8, isize, *const Handler) -> Raw;
+    type Main = unsafe extern "C" fn() -> Raw;
+    type Add = unsafe extern "C" fn(Raw, Raw, Raw);
+    // These CoreFoundation functions are resolved late, like the other
+    // Darwin functions SkyLight uses, so SkyLight loads before CoreFoundation.
+    let (Some(create), Some(main), Some(add)) = (unsafe {
+        (
+            crate::darwin_fn!(c"CFRunLoopObserverCreateWithHandler", Create),
+            crate::darwin_fn!(c"CFRunLoopGetMain", Main),
+            crate::darwin_fn!(c"CFRunLoopAddObserver", Add),
+        )
+    }) else {
+        return false;
+    };
+    let Some(mode) = (unsafe { kCFRunLoopCommonModes }) else {
+        return false;
+    };
+    let block = block2::RcBlock::new(move |_observer: Raw, _activity: usize| handler());
+    // CoreFoundation copies the block. The observer keeps it for the process.
+    unsafe {
+        let observer = create(null_mut(), activities, 1, order, &*block);
+        if observer.is_null() {
+            return false;
+        }
+        let mode: Raw = std::ptr::from_ref(mode).cast_mut().cast();
+        add(main(), observer, mode);
+    }
+    true
 }
 
 pub fn main_after(operation: impl FnOnce() + Send + 'static, delay_ms: u64) {

@@ -1,16 +1,21 @@
 //! The process-local SkyLight window registry and corresponding IPC updates.
 
 use crate::bitmap::Bitmap;
+use crate::surface::{Backoff, Stats, Surfaces};
 use crate::{display::DISPLAY, runtime};
 use a4d_base::{
     AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
 };
 use a4d_sys::cf;
-use a4d_sys::darwin::{Point, Raw, Rect, Size};
+use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
 use a4d_sys::objc::Object;
+use objc2::msg_send;
+use objc2::runtime::{AnyClass, AnyObject};
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard, Once, OnceLock};
+use std::time::{Duration, Instant};
 
 const WINDOW_LIMIT: usize = 64;
 pub const DEFAULT_SIZE: Size = Size {
@@ -52,8 +57,11 @@ struct Window {
     resolution: f64,
     tags: [u8; 16],
     layer_context: Option<Object>,
+    surfaces: Surfaces<Object>,
     bitmap: Option<Bitmap>,
     flush_sequence: u32,
+    /// Hash of the last published frame, kept for windows with surfaces.
+    last_digest: Option<u64>,
 }
 
 fn registry() -> MutexGuard<'static, Registry> {
@@ -126,8 +134,10 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
                 resolution: 1.0,
                 tags: [0; 16],
                 layer_context: None,
+                surfaces: Surfaces::new(),
                 bitmap: None,
                 flush_sequence: 0,
+                last_digest: None,
             },
         );
         id
@@ -138,8 +148,13 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
 }
 
 pub fn order(id: u32, place: i32, relative_to: u32) {
-    if let Some(window) = registry().windows.get_mut(&id) {
+    let surfaces = registry().windows.get_mut(&id).is_some_and(|window| {
         window.ordered = place != 0;
+        place != 0 && window.surfaces.has_visible()
+    });
+    if surfaces {
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
     }
     runtime::send(AquaIpcMsg {
         arg0: place,
@@ -325,9 +340,26 @@ fn bitmap(window: &mut Window, id: u32) -> Option<&Bitmap> {
     window.bitmap.as_ref()
 }
 
+/// What a flush did with the window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Flushed {
+    /// Nothing was rendered or announced.
+    Nothing,
+    /// Rendered, but the frame equals the last published one, so nothing was sent.
+    Unchanged,
+    Published,
+}
+
 pub fn flush(id: u32) {
+    flush_frame(id, false);
+}
+
+/// Render and publish a window. With `suppress_unchanged`, a frame whose hash
+/// equals the last published one is not published, so an idle surface window
+/// sends nothing. Any published frame of a surface window records its hash.
+fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
     if RENDERING.with(|active| active.replace(true)) {
-        return;
+        return Flushed::Nothing;
     }
     struct Reset;
     impl Drop for Reset {
@@ -339,25 +371,44 @@ pub fn flush(id: u32) {
     let _render = RENDER_LOCK
         .lock()
         .unwrap_or_else(|poison| poison.into_inner());
+    resolve_surfaces(id);
     let render = {
         let mut state = registry();
         state.windows.get_mut(&id).and_then(|window| {
-            let layer = window.layer_context.clone()?;
+            let layer = window.layer_context.clone();
+            let surfaces: Vec<(Rect, Object)> = window
+                .surfaces
+                .visible()
+                .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
+                .collect();
+            if layer.is_none() && surfaces.is_empty() {
+                return None;
+            }
             (window.bounds.size.width >= 1.0 && window.bounds.size.height >= 1.0).then_some(())?;
-            Some((layer, bitmap(window, id)?.clone(), window.popup))
+            Some((layer, surfaces, bitmap(window, id)?.clone(), window.popup))
         })
     };
-    if let Some((layer, bitmap, popup)) = render {
-        bitmap.render(&layer, popup);
+    if let Some((layer, surfaces, bitmap, popup)) = render {
+        tracing::debug!(wid = id, surfaces = surfaces.len(), "rendering window");
+        bitmap.render(layer.as_ref(), popup, &surfaces);
     }
     let message = {
         let mut state = registry();
         let Some(window) = state.windows.get_mut(&id) else {
-            return;
+            return Flushed::Nothing;
         };
-        let Some(bitmap) = &window.bitmap else { return };
+        let Some(bitmap) = &window.bitmap else {
+            return Flushed::Nothing;
+        };
+        let digest = (!window.surfaces.is_empty()).then(|| bitmap.digest());
+        if suppress_unchanged && digest.is_some() && digest == window.last_digest {
+            return Flushed::Unchanged;
+        }
         if !bitmap.publish(id) {
-            return;
+            return Flushed::Nothing;
+        }
+        if digest.is_some() {
+            window.last_digest = digest;
         }
         window.flush_sequence = window.flush_sequence.wrapping_add(1);
         AquaIpcMsg {
@@ -369,17 +420,312 @@ pub fn flush(id: u32) {
         }
     };
     runtime::send(message);
+    Flushed::Published
 }
 
 pub fn repaint() {
-    let ids: Vec<_> = registry()
-        .windows
-        .iter()
-        .filter_map(|(&id, window)| window.layer_context.is_some().then_some(id))
-        .collect();
-    for id in ids {
+    for id in matching(|window| window.layer_context.is_some() || window.surfaces.has_visible()) {
         flush(id);
     }
+}
+
+fn matching(select: impl Fn(&Window) -> bool) -> Vec<u32> {
+    registry()
+        .windows
+        .iter()
+        .filter_map(|(&id, window)| select(window).then_some(id))
+        .collect()
+}
+
+/// Repaint only windows that have ordered-in bound surfaces, publishing only
+/// frames that changed. Returns the windows rendered and the frames published.
+pub fn repaint_surfaces() -> (usize, usize) {
+    let (mut rendered, mut published) = (0, 0);
+    for id in matching(|window| window.surfaces.has_visible()) {
+        match flush_frame(id, true) {
+            Flushed::Nothing => {}
+            Flushed::Unchanged => rendered += 1,
+            Flushed::Published => {
+                rendered += 1;
+                published += 1;
+            }
+        }
+    }
+    (rendered, published)
+}
+
+pub fn has_surface_windows() -> bool {
+    registry()
+        .windows
+        .values()
+        .any(|window| window.surfaces.has_visible())
+}
+
+// Dock commits CoreAnimation transactions without flushing its windows, so
+// nothing else tells us its layers changed. A run-loop observer, installed the
+// first time a surface binds so apps without surfaces never see it, runs when
+// the main loop is about to wait. Order 2_100_000 is after CoreAnimation's own
+// commit observer (2_000_000), so the commit has happened.
+//
+// Rendering can itself wake the loop inside Dock (layout, implicit
+// transactions), so a pass can never assume it was caused by a real change.
+// Two things bound the cost instead of a skip-our-own-pass flag, which would
+// drop a real commit that lands in the same iteration: a pass publishes only
+// frames whose hash differs from the last published one, and the interval
+// between passes backs off from 100 ms to 1 s while passes find nothing new.
+// A throttled tick is deferred to the end of the interval, not dropped.
+const OBSERVER_ACTIVITY_BEFORE_WAITING: usize = 0x20;
+const OBSERVER_ORDER: isize = 2_100_000;
+
+static OBSERVER: Once = Once::new();
+static SURFACE_PASS_PENDING: AtomicBool = AtomicBool::new(false);
+static OBSERVER_STATE: Mutex<ObserverState> = Mutex::new(ObserverState {
+    last_pass: None,
+    backoff: Backoff::new(),
+    stats: Stats::new(),
+});
+
+struct ObserverState {
+    last_pass: Option<Instant>,
+    backoff: Backoff,
+    stats: Stats,
+}
+
+fn observer_state() -> MutexGuard<'static, ObserverState> {
+    OBSERVER_STATE
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+}
+
+/// Observe at the fast interval again after a surface or window change.
+fn reset_observer_backoff() {
+    observer_state().backoff.reset();
+}
+
+fn install_observer() {
+    OBSERVER.call_once(|| {
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let installed = darwin::run_loop_observe(
+            OBSERVER_ACTIVITY_BEFORE_WAITING,
+            OBSERVER_ORDER,
+            move || tracing::dispatcher::with_default(&dispatch, observer_tick),
+        );
+        tracing::info!(installed, "surface run-loop observer");
+    });
+}
+
+fn observer_tick() {
+    if !has_surface_windows() || SURFACE_PASS_PENDING.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    let delay = {
+        let state = observer_state();
+        let interval = Duration::from_millis(state.backoff.interval_ms());
+        state.last_pass.map_or(Duration::ZERO, |last| {
+            interval.saturating_sub(last.elapsed())
+        })
+    };
+    let dispatch = tracing::dispatcher::get_default(Clone::clone);
+    darwin::main_after(
+        move || {
+            tracing::dispatcher::with_default(&dispatch, || {
+                darwin::autorelease_pool(observer_pass);
+                SURFACE_PASS_PENDING.store(false, Ordering::Release);
+            })
+        },
+        delay.as_millis() as u64,
+    );
+}
+
+fn observer_pass() {
+    let (rendered, published) = repaint_surfaces();
+    let mut state = observer_state();
+    let next = state.backoff.record(published > 0);
+    state.last_pass = Some(Instant::now());
+    tracing::debug!(
+        rendered,
+        published,
+        next_interval_ms = next,
+        "surface observer pass"
+    );
+    state.stats.record(published);
+    let elapsed = u64::try_from(
+        OBSERVER_EPOCH
+            .get_or_init(Instant::now)
+            .elapsed()
+            .as_millis(),
+    )
+    .unwrap_or(u64::MAX);
+    if let Some(summary) = state.stats.summary(elapsed) {
+        tracing::info!(
+            passes = summary.passes,
+            published = summary.published,
+            skipped = summary.skipped,
+            interval_ms = next,
+            "surface observer summary"
+        );
+    }
+}
+
+static OBSERVER_EPOCH: OnceLock<Instant> = OnceLock::new();
+
+fn with_surfaces<R>(id: u32, operation: impl FnOnce(&mut Surfaces<Object>) -> R) -> Option<R> {
+    registry()
+        .windows
+        .get_mut(&id)
+        .map(|window| operation(&mut window.surfaces))
+}
+
+pub fn add_surface(id: u32) -> Option<u32> {
+    let surface = with_surfaces(id, Surfaces::add)?;
+    tracing::info!(wid = id, sid = surface, "added surface");
+    Some(surface)
+}
+
+pub fn remove_surface(id: u32, surface: u32) -> bool {
+    // The context is released here, after the registry lock is gone.
+    let removed = with_surfaces(id, |surfaces| surfaces.remove(surface));
+    let ok = matches!(removed, Some(Ok(_)));
+    if ok {
+        tracing::info!(wid = id, sid = surface, "removed surface");
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
+    }
+    ok
+}
+
+pub fn set_surface_bounds(id: u32, surface: u32, bounds: Rect) -> bool {
+    let ok = with_surfaces(id, |surfaces| surfaces.set_bounds(surface, bounds))
+        .is_some_and(|r| r.is_ok());
+    if ok {
+        tracing::debug!(wid = id, sid = surface, ?bounds, "surface bounds");
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
+    }
+    ok
+}
+
+pub fn surface_bounds(id: u32, surface: u32) -> Option<Rect> {
+    with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.bounds))?.ok()
+}
+
+pub fn set_surface_opaque(id: u32, surface: u32, opaque: bool) -> bool {
+    with_surfaces(id, |surfaces| surfaces.set_opaque(surface, opaque)).is_some_and(|r| r.is_ok())
+}
+
+pub fn surface_opaque(id: u32, surface: u32) -> Option<bool> {
+    with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.opaque))?.ok()
+}
+
+pub fn set_surface_resolution(id: u32, surface: u32, resolution: f64) -> bool {
+    with_surfaces(id, |surfaces| surfaces.set_resolution(surface, resolution))
+        .is_some_and(|r| r.is_ok())
+}
+
+pub fn surface_resolution(id: u32, surface: u32) -> Option<f64> {
+    with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.resolution))?.ok()
+}
+
+pub fn order_surface(id: u32, surface: u32, place: i32, relative: u32) -> bool {
+    let ok = with_surfaces(id, |surfaces| surfaces.order(surface, place, relative))
+        .is_some_and(|r| r.is_ok());
+    if ok {
+        tracing::debug!(wid = id, sid = surface, place, relative, "ordered surface");
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
+    }
+    ok
+}
+
+/// `SLSBindSurface` kinds. Kind 4 names a `CAContext`; kind 1 names a window.
+pub const BIND_CONTEXT: i32 = 4;
+
+pub fn bind_surface(id: u32, surface: u32, kind: i32, target: u32) -> bool {
+    if kind != BIND_CONTEXT {
+        tracing::info!(
+            wid = id,
+            sid = surface,
+            kind,
+            target,
+            "surface bind kind not supported"
+        );
+        return with_surfaces(id, |surfaces| surfaces.get(surface).is_ok()).unwrap_or(false);
+    }
+    let context = if target == 0 {
+        None
+    } else {
+        find_context(target)
+    };
+    let found = context.is_some();
+    // Released after the registry lock is gone: deallocating a CAContext can
+    // call back into SkyLight.
+    let replaced = with_surfaces(id, |surfaces| surfaces.bind(surface, target, context));
+    let ok = matches!(replaced, Some(Ok(_)));
+    tracing::info!(
+        wid = id,
+        sid = surface,
+        context_id = target,
+        found,
+        ok,
+        "bound surface"
+    );
+    drop(replaced);
+    if ok {
+        if target != 0 {
+            install_observer();
+        }
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
+    }
+    ok
+}
+
+/// Attach contexts that were bound before QuartzCore listed them.
+fn resolve_surfaces(id: u32) {
+    let Some(pending) = with_surfaces(id, |surfaces| surfaces.unresolved()) else {
+        return;
+    };
+    for (surface, target) in pending {
+        if let Some(context) = find_context(target) {
+            tracing::info!(
+                wid = id,
+                sid = surface,
+                context_id = target,
+                "resolved surface context"
+            );
+            drop(with_surfaces(id, |surfaces| {
+                surfaces.resolve(surface, target, context)
+            }));
+        }
+    }
+}
+
+/// Find the live `CAContext` with this `contextId` among `+[CAContext allContexts]`.
+#[allow(unsafe_code)]
+fn find_context(context_id: u32) -> Option<Object> {
+    let class = AnyClass::get(c"CAContext")?;
+    objc2::rc::autoreleasepool(|_| {
+        // SAFETY: CAContext is QuartzCore's class. `allContexts` returns an
+        // NSArray of CAContext, each of which answers `contextId` with a u32.
+        unsafe {
+            let all: *mut AnyObject = msg_send![class, allContexts];
+            if all.is_null() {
+                return None;
+            }
+            let count: usize = msg_send![all, count];
+            for index in 0..count {
+                let context: *mut AnyObject = msg_send![all, objectAtIndex: index];
+                if context.is_null() {
+                    continue;
+                }
+                let found: u32 = msg_send![context, contextId];
+                if found == context_id {
+                    return Object::retain(context.cast());
+                }
+            }
+            None
+        }
+    })
 }
 
 /// Query the late-loaded CoreGraphics region ABI for a caller-owned region.

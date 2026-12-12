@@ -1,0 +1,41 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+22:35:51.817 vt: watchdog started deadline=600s
+22:35:52.132 vt: tty8 active
+elapsed_s=3 host_thermal=nominal
+elapsed_s=7 host_thermal=nominal
+elapsed_s=10 host_thermal=nominal
+screenshot ok 1280x800 name=snap-28862-1.png
+elapsed_s=13 host_thermal=nominal
+elapsed_s=16 host_thermal=nominal
+elapsed_s=19 host_thermal=nominal
+elapsed_s=22 host_thermal=nominal
+screenshot ok 1280x800 name=snap-28862-2.png
+elapsed_s=25 host_thermal=nominal
+elapsed_s=28 host_thermal=nominal
+elapsed_s=31 host_thermal=nominal
+elapsed_s=35 host_thermal=nominal
+elapsed_s=38 host_thermal=nominal
+elapsed_s=41 host_thermal=nominal
+elapsed_s=44 host_thermal=nominal
+elapsed_s=47 host_thermal=nominal
+Dock status=124
+STUB: SLSPostBroadcastNotification called
+STUB: SLSSetDockRectWithOrientation called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+2026-12-12 22:36:37.739 Dock[86:86] LaunchPad: -[LPAppManager(StoreSupport) _setupAppStoreXPCService]_block_invoke: app store xpc message error: Termination imminent
+DOCK_WINDOWS creates=2 flushes=278 titles=0
+22:36:38.414 vt: restoring tty1
+22:36:39.879 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

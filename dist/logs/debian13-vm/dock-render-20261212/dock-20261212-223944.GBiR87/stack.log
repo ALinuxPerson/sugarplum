@@ -1,0 +1,207 @@
+[New LWP 29565]
+[New LWP 29564]
+[New LWP 29552]
+[New LWP 29536]
+[New LWP 29535]
+[New LWP 29533]
+[New LWP 29531]
+[New LWP 29530]
+[New LWP 29529]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007f5c0ec2c9ff in ?? ()
+=== Thread 1 (29525, 29525, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7fffffdfe938      0x7fffffdfe938
+rbp            0x7fffffdfe9c0      0x7fffffdfe9c0
+rax            0xfffffffffffffe00  -512
+rdi            0x3ff               1023
+rsi            0x7fffffdfea28      140737486252584
+rdx            0x0                 0
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x307
+frame 0 0x7fffffdfe9c0 0x7f5c0ec788b5
+frame 1 0x7fffffdfeb40 0x7f5c0ec78b50
+frame 2 0x7fffffdfeba0 0x7f5c0ec66488
+frame 3 0x7fffffdfed20 0x7f5c0ec66292
+frame 4 0x7fffffdfed50 0x7f5c0ec66124
+frame 5 0x7fffffdfedd0 0x7fff20406c45
+frame 6 0x7fffffdfee50 0x7fff2040530b
+frame 7 0x7fffffdffba0 0x7fff20404710
+frame 8 0x7fffffdffc40 0x100159235
+frame 9 0x7fffffdffc60 0x7fff33799dae
+frame 10 0x7fffffdffca0 0x10015927c
+frame 11 0x7fffffdffce0 0x10015921d
+frame 12 0x7fffffdffd00 0x7fff33799dae
+frame 13 0x7fffffdffd40 0x100006d49
+frame 14 0x7fffffdffdb0 0x7f5c0e99d7c5
+frame 15 0x7fffffdffdc0 0x5
+=== Thread 2 (29525, 29565, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5bf2ce9f08      0x7f5bf2ce9f08
+rbp            0x7f5bf2ce9f70      0x7f5bf2ce9f70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5bf2ce9f30      140032892378928
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5bf2ce9f20      140032892378912
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x4607
+rdi memory: 00000000000000000000000000000000300f0a0e5c7f0000
+frame 0 0x7f5bf2ce9f70 0x7f5c0ec40f96
+frame 1 0x7f5bf2ce9fb0 0x7f5c0ec316ea
+frame 2 0x7f5bf2ce9ff0 0x0
+=== Thread 3 (29525, 29564, 0) ===
+rip            0x7f5c0ec40913      0x7f5c0ec40913
+rsp            0x7f5bfabd6bf8      0x7f5bfabd6bf8
+rbp            0x7f5bfabd6c60      0x7f5bfabd6c60
+rax            0xfffffffffffffe00  -512
+rdi            0x7f5c0e469458      140033353225304
+rsi            0x89                137
+rdx            0x1                 1
+r10            0x0                 0
+r8             0x0                 0
+r9             0xffffffff          4294967295
+Mach TLS owner: 0x4003
+rdi memory: 010000000100000000000000100000000000000000000000
+frame 0 0x7f5bfabd6c60 0x7f5c0ec55a45
+frame 1 0x7f5bfabd6cc0 0x7f5c0ec516ec
+frame 2 0x7f5bfabd6d10 0x7f5c0ec521e5
+frame 3 0x7f5bfabd6d80 0x7f5c0ec506c3
+frame 4 0x7f5bfabd6e20 0x7f5c0ec316ea
+frame 5 0x7f5bfabd6ee0 0x10001f727
+frame 6 0x7f5bfabd6f70 0x7f5c0e96dde6
+frame 7 0x7f5bfabd6f90 0x7f5c0e97658f
+frame 8 0x7f5bfabd6fb0 0x0
+frame 9 0x7f5bfabd6ff0 0x0
+=== Thread 4 (29525, 29552, 0) ===
+rip            0x7f5c0ec40913      0x7f5c0ec40913
+rsp            0x7f5c055fdb68      0x7f5c055fdb68
+rbp            0x7f5c055fdbd0      0x7f5c055fdbd0
+rax            0xfffffffffffffe00  -512
+rdi            0x1e                30
+rsi            0x7f5c055fdce0      140033203887328
+rdx            0x40                64
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x3103
+frame 0 0x7f5c055fdbd0 0x7f5c0ec40c23
+frame 1 0x7f5c055fdc40 0x7f5c0ec4ccd3
+frame 2 0x7f5c055fdc90 0x7f5c0ec316ea
+frame 3 0x7f5c055fdcd0 0x7f5c0f46d668
+frame 4 0x7f5c055fddd0 0x7f5c0f46c534
+frame 5 0x7f5c055fde20 0x7f5c0f46f6b1
+frame 6 0x7f5c055fdeb0 0x7f5c0f49eb95
+frame 7 0x7f5c055fdf70 0x7f5c0e96dde6
+frame 8 0x7f5c055fdf90 0x7f5c0e97658f
+frame 9 0x7f5c055fdfb0 0x0
+frame 10 0x7f5c055fdff0 0x0
+=== Thread 5 (29525, 29536, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c060cbf08      0x7f5c060cbf08
+rbp            0x7f5c060cbf70      0x7f5c060cbf70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5c060cbf30      140033215217456
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5c060cbf20      140033215217440
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x2003
+rdi memory: 000000000000000000000000000000000000000000000000
+frame 0 0x7f5c060cbf70 0x7f5c0ec40f96
+frame 1 0x7f5c060cbfb0 0x7f5c0ec316ea
+frame 2 0x7f5c060cbff0 0x0
+=== Thread 6 (29525, 29535, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c090abf08      0x7f5c090abf08
+rbp            0x7f5c090abf70      0x7f5c090abf70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5c090abf30      140033265418032
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5c090abf20      140033265418016
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x1f0b
+rdi memory: 0000000000000000000000000000000030df3f095c7f0000
+frame 0 0x7f5c090abf70 0x7f5c0ec40f96
+frame 1 0x7f5c090abfb0 0x7f5c0ec316ea
+frame 2 0x7f5c090abff0 0x0
+=== Thread 7 (29525, 29533, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c093fdf08      0x7f5c093fdf08
+rbp            0x7f5c093fdf70      0x7f5c093fdf70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5c093fdf30      140033268899632
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5c093fdf20      140033268899616
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x1c03
+rdi memory: 00000000000000000000000000000000309fcef25b7f0000
+frame 0 0x7f5c093fdf70 0x7f5c0ec40f96
+frame 1 0x7f5c093fdfb0 0x7f5c0ec316ea
+frame 2 0x7f5c093fdff0 0x0
+=== Thread 8 (29525, 29531, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c0e0a0f08      0x7f5c0e0a0f08
+rbp            0x7f5c0e0a0f70      0x7f5c0e0a0f70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5c0e0a0f30      140033349259056
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5c0e0a0f20      140033349259040
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x1503
+rdi memory: 0000000000000000000000000000000030bf0c065c7f0000
+frame 0 0x7f5c0e0a0f70 0x7f5c0ec40f96
+frame 1 0x7f5c0e0a0fb0 0x7f5c0ec316ea
+frame 2 0x7f5c0e0a0ff0 0x0
+=== Thread 9 (29525, 29530, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c0e442f08      0x7f5c0e442f08
+rbp            0x7f5c0e442f70      0x7f5c0e442f70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f5c0e442f30      140033353068336
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f5c0e442f20      140033353068320
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0xe03
+rdi memory: 0000000000000000000000000000000030bf0a095c7f0000
+frame 0 0x7f5c0e442f70 0x7f5c0ec40f96
+frame 1 0x7f5c0e442fb0 0x7f5c0ec316ea
+frame 2 0x7f5c0e442ff0 0x0
+=== Thread 10 (29525, 29529, 0) ===
+rip            0x7f5c0ec2c9ff      0x7f5c0ec2c9ff
+rsp            0x7f5c0e58eca8      0x7f5c0e58eca8
+rbp            0x7f5c0e58ecc0      0x7f5c0e58ecc0
+rax            0xfffffffffffffffc  -4
+rdi            0x3                 3
+rsi            0x7f5c0e455020      140033353142304
+rdx            0x10                16
+r10            0xffffffffffffffff  -1
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0xc03
+frame 0 0x7f5c0e58ecc0 0x7f5c0ec20340
+frame 1 0x7f5c0e58ed90 0x7f5c0ec1b530
+frame 2 0x7f5c0e58ee70 0x7f5c0ec430c5
+frame 3 0x7f5c0e58ee90 0x7f5c0ec4345b
+frame 4 0x7f5c0e58f580 0x7f5c0ec316ea
+frame 5 0x7f5c0e58f630 0x7f5c0eaa4920
+frame 6 0x7f5c0e597b80 0x7f5c0eaa4734
+frame 7 0x7f5c0e597bf0 0x7f5c0eae75b2
+frame 8 0x7f5c0e598120 0x7f5c0eae7379
+frame 9 0x7f5c0e598a20 0x0
+[Inferior 1 (process 29525) detached]

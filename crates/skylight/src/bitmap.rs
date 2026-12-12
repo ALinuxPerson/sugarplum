@@ -1,7 +1,7 @@
 //! QuartzCore readback and the pixel storage retained by each bitmap context.
 
 use a4d_base::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL, backing_path, darling_host_path};
-use a4d_sys::darwin::Size;
+use a4d_sys::darwin::{Point, Rect, Size};
 use a4d_sys::{cf, darwin::Raw, objc::Object};
 use memmap2::{MmapMut, MmapOptions};
 use objc2::encode::{Encoding, RefEncode};
@@ -88,6 +88,25 @@ impl Pixels {
     fn clear(&self) {
         // The render lock prevents overlapping readback work on this backing.
         unsafe { self.address.write_bytes(0, self.bytes) };
+    }
+
+    /// FNV-1a over the pixels as 64-bit words (the size is a multiple of 4 bytes,
+    /// so a trailing 32-bit word is folded in separately).
+    #[allow(unsafe_code)]
+    fn digest(&self) -> u64 {
+        const PRIME: u64 = 0x0000_0100_0000_01b3;
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+        let words = self.bytes / 8;
+        // Same raw volatile reads as `publish`: CoreGraphics owns these bytes.
+        for i in 0..words {
+            let word = unsafe { self.address.cast::<u64>().add(i).read_unaligned() };
+            hash = (hash ^ word).wrapping_mul(PRIME);
+        }
+        if !self.bytes.is_multiple_of(8) {
+            let tail = unsafe { self.address.cast::<u32>().add(self.bytes / 4 - 1).read() };
+            hash = (hash ^ u64::from(tail)).wrapping_mul(PRIME);
+        }
+        hash
     }
 
     #[allow(unsafe_code)]
@@ -208,57 +227,114 @@ impl Bitmap {
         self.width * BYTES_PER_PIXEL as usize
     }
 
+    /// A hash of the current pixels.
+    pub fn digest(&self) -> u64 {
+        self.pixels.digest()
+    }
+
     pub fn publish(&self, id: u32) -> bool {
         self.pixels.publish(id, self.width, self.height)
     }
 
+    /// Clear the bitmap, draw the window's layer context (if any), then each
+    /// surface rect bottom to top. Surface rects are window-relative with a
+    /// top-left origin, in the same points as the bitmap's pixels.
     #[allow(unsafe_code)]
-    pub fn render(&self, context: &Object, popup: bool) {
+    pub fn render(&self, context: Option<&Object>, popup: bool, surfaces: &[(Rect, Object)]) {
         self.pixels.clear();
         type ContextFn = unsafe extern "C" fn(Raw);
         let graph = self.context.as_raw();
+        let layer: *mut AnyObject = context.map_or(null_mut(), |context| {
+            let context: *mut AnyObject = context.as_raw().cast();
+            unsafe { msg_send![context, layer] }
+        });
+        if layer.is_null() && surfaces.is_empty() {
+            return;
+        }
+        unsafe {
+            if !layer.is_null() {
+                if let Some(save) = a4d_sys::darwin_fn!(c"CGContextSaveGState", ContextFn) {
+                    save(graph);
+                }
+                draw_layer(layer, graph);
+                // Software readback omits the menu material behind the labels.
+                // Composite a neutral backdrop behind the text, inside the rounded edges.
+                if popup && self.width > 12 && self.height > 12 {
+                    type Blend = unsafe extern "C" fn(Raw, i32);
+                    type Color = unsafe extern "C" fn(Raw, f64, f64, f64, f64);
+                    type Fill = unsafe extern "C" fn(Raw, Rect);
+                    if let (Some(blend), Some(color), Some(fill)) = (
+                        a4d_sys::darwin_fn!(c"CGContextSetBlendMode", Blend),
+                        a4d_sys::darwin_fn!(c"CGContextSetRGBFillColor", Color),
+                        a4d_sys::darwin_fn!(c"CGContextFillRect", Fill),
+                    ) {
+                        blend(graph, 21); // kCGBlendModeDestinationOver
+                        color(graph, 0.925, 0.925, 0.925, 1.0);
+                        fill(
+                            graph,
+                            Rect {
+                                origin: Point { x: 6.0, y: 6.0 },
+                                size: Size {
+                                    width: (self.width - 12) as f64,
+                                    height: (self.height - 12) as f64,
+                                },
+                            },
+                        );
+                    }
+                }
+                if let Some(restore) = a4d_sys::darwin_fn!(c"CGContextRestoreGState", ContextFn) {
+                    restore(graph);
+                }
+            }
+            for (rect, context) in surfaces {
+                self.render_surface(graph, *rect, context);
+            }
+            if let Some(flush) = a4d_sys::darwin_fn!(c"CGContextFlush", ContextFn) {
+                flush(graph);
+            }
+        }
+    }
+
+    /// Draw one surface's `CAContext` layer tree, clipped to its rect.
+    ///
+    /// CoreGraphics' bitmap origin is bottom-left, so the window-relative
+    /// top-left rect `(x, y, w, h)` maps to `(x, height - y - h)`. The bitmap
+    /// has one pixel per window point, so no further scale applies.
+    #[allow(unsafe_code)]
+    unsafe fn render_surface(&self, graph: Raw, rect: Rect, context: &Object) {
+        type ContextFn = unsafe extern "C" fn(Raw);
+        type Clip = unsafe extern "C" fn(Raw, Rect);
+        type Translate = unsafe extern "C" fn(Raw, f64, f64);
+        if rect.size.width < 1.0 || rect.size.height < 1.0 {
+            return;
+        }
         let context: *mut AnyObject = context.as_raw().cast();
         let layer: *mut AnyObject = unsafe { msg_send![context, layer] };
         if layer.is_null() {
             return;
         }
+        let bottom = self.height as f64 - rect.origin.y - rect.size.height;
+        let device = Rect {
+            origin: Point {
+                x: rect.origin.x,
+                y: bottom,
+            },
+            size: rect.size,
+        };
         unsafe {
-            if let Some(save) = a4d_sys::darwin_fn!(c"CGContextSaveGState", ContextFn) {
-                save(graph);
-            }
+            let (Some(save), Some(restore), Some(clip), Some(translate)) = (
+                a4d_sys::darwin_fn!(c"CGContextSaveGState", ContextFn),
+                a4d_sys::darwin_fn!(c"CGContextRestoreGState", ContextFn),
+                a4d_sys::darwin_fn!(c"CGContextClipToRect", Clip),
+                a4d_sys::darwin_fn!(c"CGContextTranslateCTM", Translate),
+            ) else {
+                return;
+            };
+            save(graph);
+            clip(graph, device);
+            translate(graph, device.origin.x, device.origin.y);
             draw_layer(layer, graph);
-            // Software readback omits the menu material behind the labels.
-            // Composite a neutral backdrop behind the text, inside the rounded edges.
-            if popup && self.width > 12 && self.height > 12 {
-                use a4d_sys::darwin::{Point, Rect};
-                type Blend = unsafe extern "C" fn(Raw, i32);
-                type Color = unsafe extern "C" fn(Raw, f64, f64, f64, f64);
-                type Fill = unsafe extern "C" fn(Raw, Rect);
-                if let (Some(blend), Some(color), Some(fill)) = (
-                    a4d_sys::darwin_fn!(c"CGContextSetBlendMode", Blend),
-                    a4d_sys::darwin_fn!(c"CGContextSetRGBFillColor", Color),
-                    a4d_sys::darwin_fn!(c"CGContextFillRect", Fill),
-                ) {
-                    blend(graph, 21); // kCGBlendModeDestinationOver
-                    color(graph, 0.925, 0.925, 0.925, 1.0);
-                    fill(
-                        graph,
-                        Rect {
-                            origin: Point { x: 6.0, y: 6.0 },
-                            size: Size {
-                                width: (self.width - 12) as f64,
-                                height: (self.height - 12) as f64,
-                            },
-                        },
-                    );
-                }
-            }
-            if let Some(restore) = a4d_sys::darwin_fn!(c"CGContextRestoreGState", ContextFn) {
-                restore(graph);
-            }
-            if let Some(flush) = a4d_sys::darwin_fn!(c"CGContextFlush", ContextFn) {
-                flush(graph);
-            }
+            restore(graph);
         }
     }
 }

@@ -149,6 +149,9 @@ pub const fn main_connection_id() -> u32 {
 pub mod bitmap;
 
 #[cfg(target_os = "macos")]
+pub mod surface;
+
+#[cfg(target_os = "macos")]
 pub mod window;
 
 #[cfg(target_os = "macos")]

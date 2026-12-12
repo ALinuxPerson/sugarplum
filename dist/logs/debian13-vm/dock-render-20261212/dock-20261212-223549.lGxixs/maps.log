@@ -1,0 +1,331 @@
+00010000-00012000 rw-p 00000000 00:00 0 
+100000000-100003000 r-xp 00008000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+100003000-100390000 r-xp 0000b000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+100390000-1003b8000 r--p 00398000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+1003b8000-100430000 rw-p 003c0000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+100430000-100438000 rw-p 00000000 00:00 0 
+100438000-100492000 r--p 00438000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+100492000-100493000 r--p 00492000 00:37 2098889                          /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
+100493000-100498000 r--p 00000000 00:00 0 
+5584cd86a000-5584cd8ee000 r--p 00000000 fd:00 3147555                    /usr/local/libexec/darling/usr/libexec/darling/mldr
+5584cd8ee000-5584cd93c000 r-xp 00084000 fd:00 3147555                    /usr/local/libexec/darling/usr/libexec/darling/mldr
+5584cd93c000-5584cd9a3000 r--p 000d2000 fd:00 3147555                    /usr/local/libexec/darling/usr/libexec/darling/mldr
+5584cd9a3000-5584cda44000 r--p 00138000 fd:00 3147555                    /usr/local/libexec/darling/usr/libexec/darling/mldr
+5584cda44000-5584cda47000 rw-p 001d9000 fd:00 3147555                    /usr/local/libexec/darling/usr/libexec/darling/mldr
+5584cda47000-5584cdaf4000 rw-p 00000000 00:00 0 
+5584dd49b000-5584dd4bc000 rw-p 00000000 00:00 0                          [heap]
+7f5990000000-7f5990021000 rw-p 00000000 00:00 0 
+7f5990021000-7f5994000000 ---p 00000000 00:00 0 
+7f5996afc000-7f5996afd000 ---p 00000000 00:00 0 
+7f5996afd000-7f5996b7d000 rw-p 00000000 00:00 0 
+7f5996b7d000-7f5996b7e000 ---p 00000000 00:00 0 
+7f5996b7e000-7f5996c00000 rw-p 00000000 00:00 0 
+7f5996c00000-7f5996d00000 rw-p 00000000 00:00 0 
+7f5996d65000-7f5996d66000 ---p 00000000 00:00 0 
+7f5996d66000-7f5996de6000 rw-p 00000000 00:00 0 
+7f5996de6000-7f5996de7000 ---p 00000000 00:00 0 
+7f5996de7000-7f5996e69000 rw-p 00000000 00:00 0 
+7f5996e69000-7f59976cc000 rw-p 00000000 00:00 0 
+7f59976cc000-7f5997ab4000 rw-s 00000000 00:20 769                        /tmp/aqua-win-86-101.shm
+7f5997ab4000-7f5997e9c000 rw-s 00000000 00:20 768                        /tmp/aqua-win-86-100.shm
+7f5997e9c000-7f5997ffc000 r--p 00000000 00:00 0 
+7f5997ffc000-7f5997ffd000 ---p 00000000 00:00 0 
+7f5997ffd000-7f599807d000 rw-p 00000000 00:00 0 
+7f599807d000-7f599807e000 ---p 00000000 00:00 0 
+7f599807e000-7f599ab00000 rw-p 00000000 00:00 0 
+7f599ab14000-7f599abf4000 r--p 00000000 00:37 1716357                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Times.ttc
+7f599abf4000-7f599b3db000 r--p 00000000 00:37 1716353                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFNS.ttf
+7f599b3db000-7f599b61b000 r--p 00000000 00:37 1716363                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Helvetica.ttc
+7f599b61b000-7f599b700000 r--p 00000000 00:37 1716361                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFCompactRounded.ttf
+7f599b700000-7f599b800000 rw-p 00000000 00:00 0 
+7f599b810000-7f599b868000 r--p 00000000 00:00 0 
+7f599b868000-7f599b951000 r--p 00000000 00:37 1716355                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFCompactItalic.ttf
+7f599b951000-7f599bc5f000 r--p 00000000 00:37 1716350                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/LucidaGrande.ttc
+7f599bc5f000-7f599bdf2000 r--p 00000000 00:37 1716356                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Courier.dfont
+7f599bdf2000-7f599c000000 r--p 00000000 00:37 1716344                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Menlo.ttc
+7f599c000000-7f599c021000 rw-p 00000000 00:00 0 
+7f599c021000-7f59a0000000 ---p 00000000 00:00 0 
+7f59a0000000-7f59a0021000 rw-p 00000000 00:00 0 
+7f59a0021000-7f59a4000000 ---p 00000000 00:00 0 
+7f59a4001000-7f59a4043000 r--p 00000000 00:00 0 
+7f59a4045000-7f59a4046000 ---p 00000000 00:00 0 
+7f59a4046000-7f59a4096000 rw-p 00000000 00:00 0 
+7f59a4096000-7f59a414f000 r--p 00000000 00:37 1716360                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Geneva.dfont
+7f59a414f000-7f59a6000000 r--s 00000000 00:37 1716715                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/share/icu/icudt66l.dat
+7f59a6000000-7f59a6800000 rw-p 00000000 00:00 0 
+7f59a680c000-7f59a6842000 r--p 00000000 00:37 1716348                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFNSMono.ttf
+7f59a6842000-7f59a6878000 rw-p 00000000 00:00 0 
+7f59a6878000-7f59a68a9000 r--p 00000000 00:37 1716352                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFNSMonoItalic.ttf
+7f59a68a9000-7f59a68b8000 r--p 00000000 00:37 1716359                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Keyboard.ttf
+7f59a68b8000-7f59a6a58000 r--p 00000000 00:37 1716351                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFCompact.ttf
+7f59a6a58000-7f59a7000000 r--p 00000000 00:37 1716347                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/HelveticaNeue.ttc
+7f59a7000000-7f59a8000000 rw-p 00000000 00:00 0 
+7f59a8000000-7f59a8021000 rw-p 00000000 00:00 0 
+7f59a8021000-7f59ac000000 ---p 00000000 00:00 0 
+7f59ac006000-7f59ac074000 rw-p 00000000 00:00 0 
+7f59ac074000-7f59ac207000 r--p 00000000 00:37 1716358                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFNSRounded.ttf
+7f59ac207000-7f59ac2fd000 r--p 00000000 00:37 1716362                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/SFNSItalic.ttf
+7f59ac2fd000-7f59ac2fe000 ---p 00000000 00:00 0 
+7f59ac2fe000-7f59ac600000 rw-p 00000000 00:00 0 
+7f59ac608000-7f59ac66b000 rw-p 00000000 00:00 0 
+7f59ac66b000-7f59ac6f4000 r--p 00000000 00:37 1716349                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Monaco.dfont
+7f59ac6f4000-7f59ac6f5000 ---p 00000000 00:00 0 
+7f59ac6f5000-7f59ac775000 rw-p 00000000 00:00 0 
+7f59ac775000-7f59ac776000 ---p 00000000 00:00 0 
+7f59ac776000-7f59ac7f8000 rw-p 00000000 00:00 0 
+7f59ac7f8000-7f59ac7f9000 ---p 00000000 00:00 0 
+7f59ac7f9000-7f59ac879000 rw-p 00000000 00:00 0 
+7f59ac879000-7f59ac87a000 ---p 00000000 00:00 0 
+7f59ac87a000-7f59ac8fc000 rw-p 00000000 00:00 0 
+7f59ac8fc000-7f59ac9bc000 rw-p 00000000 00:00 0 
+7f59ac9c0000-7f59ac9c1000 ---p 00000000 00:00 0 
+7f59ac9c1000-7f59ac9ce000 rw-p 00000000 00:00 0 
+7f59ac9ce000-7f59ac9cf000 r--p 00000000 00:00 0 
+7f59ac9cf000-7f59ac9d7000 rw-p 00000000 00:00 0 
+7f59ac9d7000-7f59aca0a000 r--p 00000000 00:37 1716354                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/TimesLTMM
+7f59aca0a000-7f59aca1e000 r--p 00000000 00:37 1716345                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/Symbol.ttf
+7f59aca1e000-7f59aca1f000 ---p 00000000 00:00 0 
+7f59aca1f000-7f59aca2c000 rw-p 00000000 00:00 0 
+7f59aca2c000-7f59aca2d000 ---p 00000000 00:00 0 
+7f59aca2d000-7f59acaad000 rw-p 00000000 00:00 0 
+7f59acaad000-7f59acaae000 ---p 00000000 00:00 0 
+7f59acaae000-7f59acab3000 rw-p 00000000 00:00 0 
+7f59acab3000-7f59acab5000 ---p 00000000 00:00 0 
+7f59acab5000-7f59acaba000 rw-p 00000000 00:00 0 
+7f59acaba000-7f59acabb000 ---p 00000000 00:00 0 
+7f59acabb000-7f59acabc000 r--p 00000000 00:00 0 
+7f59acabc000-7f59acad0000 rw-p 00000000 00:00 0 
+7f59acad0000-7f59acad1000 ---p 00000000 00:00 0 
+7f59acad1000-7f59acade000 rw-p 00000000 00:00 0 
+7f59acade000-7f59acadf000 ---p 00000000 00:00 0 
+7f59acadf000-7f59acafc000 rw-p 00000000 00:00 0 
+7f59acafc000-7f59acafd000 ---p 00000000 00:00 0 
+7f59acafd000-7f59acb7d000 rw-p 00000000 00:00 0 
+7f59acb7d000-7f59acb7e000 ---p 00000000 00:00 0 
+7f59acb7e000-7f59acc00000 rw-p 00000000 00:00 0 
+7f59acc00000-7f59ace00000 rw-p 00000000 00:00 0 
+7f59ace02000-7f59ace04000 r-xp 00000000 00:37 3187305                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libxcselect.dylib
+7f59ace04000-7f59ace05000 rw-p 00002000 00:37 3187305                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libxcselect.dylib
+7f59ace05000-7f59ace07000 r--p 00003000 00:37 3187305                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libxcselect.dylib
+7f59ace07000-7f59ace5b000 rw-p 00000000 00:00 0 
+7f59ace5b000-7f59ace5c000 ---p 00000000 00:00 0 
+7f59ace5c000-7f59ace6d000 rw-p 00000000 00:00 0 
+7f59ace6d000-7f59ace7a000 r-xp 00000000 00:00 0 
+7f59ace7a000-7f59ace87000 r-xp 00000000 00:37 3187111                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libobjc-trampolines.dylib
+7f59ace87000-7f59ace88000 r--p 0000d000 00:37 3187111                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libobjc-trampolines.dylib
+7f59ace88000-7f59acec8000 rw-p 00000000 00:00 0 
+7f59aceca000-7f59acecb000 r--p 00000000 00:00 0 
+7f59acecb000-7f59acecf000 rw-p 00000000 00:00 0 
+7f59acecf000-7f59aced0000 ---p 00000000 00:00 0 
+7f59aced0000-7f59aceee000 rw-p 00000000 00:00 0 
+7f59aceee000-7f59aceef000 ---p 00000000 00:00 0 
+7f59aceef000-7f59acefc000 rw-p 00000000 00:00 0 
+7f59acefc000-7f59acefd000 ---p 00000000 00:00 0 
+7f59acefd000-7f59acf7d000 rw-p 00000000 00:00 0 
+7f59acf7d000-7f59acf7e000 ---p 00000000 00:00 0 
+7f59acf7e000-7f59ad000000 rw-p 00000000 00:00 0 
+7f59ad000000-7f59b2100000 rw-p 00000000 00:00 0 
+7f59b2100000-7f59b2201000 rw-p 00000000 00:00 0 
+7f59b2201000-7f59b2209000 rw-p 00000000 00:00 0 
+7f59b2209000-7f59b220a000 r--p 00000000 00:37 1716346                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Fonts/LastResort.otf
+7f59b220a000-7f59b221e000 rw-p 00000000 00:00 0 
+7f59b221e000-7f59b2267000 rw-s 00000000 00:01 6624                       /memfd:darling-mach-sq-q (deleted)
+7f59b2267000-7f59b2288000 r--s 00000000 00:01 6623                       /memfd:darling-mach-sq-s (deleted)
+7f59b2288000-7f59b2298000 rw-p 00000000 00:00 0 
+7f59b2298000-7f59b2299000 ---p 00000000 00:00 0 
+7f59b2299000-7f59b22a6000 rw-p 00000000 00:00 0 
+7f59b22a6000-7f59b22a7000 ---p 00000000 00:00 0 
+7f59b22a7000-7f59b2327000 rw-p 00000000 00:00 0 
+7f59b2327000-7f59b2328000 ---p 00000000 00:00 0 
+7f59b2328000-7f59b23aa000 rw-p 00000000 00:00 0 
+7f59b23aa000-7f59b23be000 rw-p 00000000 00:00 0 
+7f59b23be000-7f59b23ee000 rw-p 00000000 00:00 0 
+7f59b23ee000-7f59b23ef000 ---p 00000000 00:00 0 
+7f59b23ef000-7f59b23fc000 rw-p 00000000 00:00 0 
+7f59b23fc000-7f59b23fd000 ---p 00000000 00:00 0 
+7f59b23fd000-7f59b247d000 rw-p 00000000 00:00 0 
+7f59b247d000-7f59b247e000 ---p 00000000 00:00 0 
+7f59b247e000-7f59b2500000 rw-p 00000000 00:00 0 
+7f59b2500000-7f59b2701000 rw-p 00000000 00:00 0 
+7f59b2701000-7f59b2702000 rw-p 00000000 00:00 0 
+7f59b2702000-7f59b2703000 rw-p 00000000 00:00 0 
+7f59b2703000-7f59b273f000 rw-p 00000000 00:00 0 
+7f59b273f000-7f59b2740000 r--s 00000000 00:2e 4                          /dev/shm/%.apple.shm.notification_center
+7f59b2740000-7f59b278b000 rw-p 00000000 00:00 0 
+7f59b278b000-7f59b278c000 ---p 00000000 00:00 0 
+7f59b278c000-7f59b2791000 rw-p 00000000 00:00 0 
+7f59b2791000-7f59b2793000 ---p 00000000 00:00 0 
+7f59b2793000-7f59b2798000 rw-p 00000000 00:00 0 
+7f59b2798000-7f59b2799000 ---p 00000000 00:00 0 
+7f59b2799000-7f59b279a000 r--p 00000000 00:00 0 
+7f59b279a000-7f59b279e000 rw-p 00000000 00:00 0 
+7f59b279e000-7f59b27a2000 r-xp 00000000 00:37 3169394                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreMIDI.framework/Versions/A/CoreMIDI
+7f59b27a2000-7f59b27a4000 rw-p 00004000 00:37 3169394                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreMIDI.framework/Versions/A/CoreMIDI
+7f59b27a4000-7f59b27ad000 r--p 00006000 00:37 3169394                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreMIDI.framework/Versions/A/CoreMIDI
+7f59b27ad000-7f59b27c4000 r-xp 00000000 00:37 3169508                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth
+7f59b27c4000-7f59b27cb000 rw-p 00017000 00:37 3169508                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth
+7f59b27cb000-7f59b27ff000 r--p 0001e000 00:37 3169508                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/IOBluetooth.framework/Versions/A/IOBluetooth
+7f59b27ff000-7f59b280d000 r-xp 00000000 00:37 3169412                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN
+7f59b280d000-7f59b2812000 rw-p 0000e000 00:37 3169412                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN
+7f59b2812000-7f59b2830000 r--p 00013000 00:37 3169412                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/Frameworks/CoreWLAN.framework/Versions/A/CoreWLAN
+7f59b2830000-7f59b2831000 r-xp 00000000 00:37 3170513                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/DebugSymbols.framework/Versions/A/DebugSymbols
+7f59b2831000-7f59b2832000 rw-p 00001000 00:37 3170513                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/DebugSymbols.framework/Versions/A/DebugSymbols
+7f59b2832000-7f59b2834000 r--p 00002000 00:37 3170513                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/DebugSymbols.framework/Versions/A/DebugSymbols
+7f59b2834000-7f59b2842000 r-xp 00000000 00:37 3187034                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkxld.dylib
+7f59b2842000-7f59b2843000 rw-p 0000e000 00:37 3187034                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkxld.dylib
+7f59b2843000-7f59b284e000 r--p 0000f000 00:37 3187034                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkxld.dylib
+7f59b284e000-7f59b286b000 r-xp 00000000 00:37 1715993                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightStock
+7f59b286b000-7f59b286d000 rw-p 0001d000 00:37 1715993                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightStock
+7f59b286d000-7f59b28ae000 r--p 0001f000 00:37 1715993                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightStock
+7f59b28ae000-7f59b28b1000 r-xp 00000000 00:37 3187031                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_configuration.dylib
+7f59b28b1000-7f59b28b2000 rw-p 00003000 00:37 3187031                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_configuration.dylib
+7f59b28b2000-7f59b28b6000 r--p 00004000 00:37 3187031                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_configuration.dylib
+7f59b28b6000-7f59b28c0000 r-xp 00000000 00:37 3187005                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_darwin.dylib
+7f59b28c0000-7f59b28c3000 rw-p 0000a000 00:37 3187005                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_darwin.dylib
+7f59b28c3000-7f59b28ca000 r--p 0000d000 00:37 3187005                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_darwin.dylib
+7f59b28ca000-7f59b28d4000 r-xp 00000000 00:37 3187018                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libunwind.dylib
+7f59b28d4000-7f59b28d5000 rw-p 0000a000 00:37 3187018                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libunwind.dylib
+7f59b28d5000-7f59b28dd000 r--p 0000b000 00:37 3187018                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libunwind.dylib
+7f59b28dd000-7f59b28de000 r-xp 00000000 00:37 3187029                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_networkextension.dylib
+7f59b28de000-7f59b28df000 rw-p 00001000 00:37 3187029                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_networkextension.dylib
+7f59b28df000-7f59b28e0000 r--p 00002000 00:37 3187029                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_networkextension.dylib
+7f59b28e0000-7f59b28e8000 r-xp 00000000 00:37 3187032                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_dnssd.dylib
+7f59b28e8000-7f59b28e9000 rw-p 00008000 00:37 3187032                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_dnssd.dylib
+7f59b28e9000-7f59b28ed000 r--p 00009000 00:37 3187032                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_dnssd.dylib
+7f59b28ed000-7f59b28fc000 r-xp 00000000 00:37 3187028                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcommonCrypto.dylib
+7f59b28fc000-7f59b28fe000 rw-p 0000f000 00:37 3187028                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcommonCrypto.dylib
+7f59b28fe000-7f59b2911000 r--p 00011000 00:37 3187028                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcommonCrypto.dylib
+7f59b2911000-7f59b2931000 r-xp 00000000 00:37 3187009                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libxpc.dylib
+7f59b2931000-7f59b293f000 rw-p 00020000 00:37 3187009                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libxpc.dylib
+7f59b293f000-7f59b297b000 r--p 0002e000 00:37 3187009                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libxpc.dylib
+7f59b297b000-7f59b297d000 r-xp 00000000 00:37 3187016                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_blocks.dylib
+7f59b297d000-7f59b297e000 rw-p 00002000 00:37 3187016                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_blocks.dylib
+7f59b297e000-7f59b2981000 r--p 00003000 00:37 3187016                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_blocks.dylib
+7f59b2981000-7f59b2982000 r-xp 00000000 00:37 3187014                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_duct.dylib
+7f59b2982000-7f59b2983000 rw-p 00001000 00:37 3187014                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_duct.dylib
+7f59b2983000-7f59b2984000 r--p 00002000 00:37 3187014                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_duct.dylib
+7f59b2984000-7f59b29aa000 r-xp 00000000 00:37 3187015                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_asl.dylib
+7f59b29aa000-7f59b29ac000 rw-p 00026000 00:37 3187015                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_asl.dylib
+7f59b29ac000-7f59b29c1000 r--p 00028000 00:37 3187015                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_asl.dylib
+7f59b29c1000-7f59b29c8000 r-xp 00000000 00:37 3187001                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_platform.dylib
+7f59b29c8000-7f59b29c9000 rw-p 00007000 00:37 3187001                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_platform.dylib
+7f59b29c9000-7f59b29d3000 r--p 00008000 00:37 3187001                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_platform.dylib
+7f59b29d3000-7f59b29de000 r-xp 00000000 00:37 3187002                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_pthread.dylib
+7f59b29de000-7f59b29df000 rw-p 0000b000 00:37 3187002                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_pthread.dylib
+7f59b29df000-7f59b29e0000 rw-p 00000000 00:00 0 
+7f59b29e0000-7f59b29ed000 r--p 0000c000 00:37 3187002                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_pthread.dylib
+7f59b29ed000-7f59b29f4000 r-xp 00000000 00:37 3187036                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libmacho.dylib
+7f59b29f4000-7f59b29f5000 rw-p 00007000 00:37 3187036                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libmacho.dylib
+7f59b29f5000-7f59b29fa000 r--p 00008000 00:37 3187036                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libmacho.dylib
+7f59b29fa000-7f59b2a5b000 r-xp 00000000 00:37 3187008                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdyld.dylib
+7f59b2a5b000-7f59b2a60000 rw-p 00061000 00:37 3187008                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdyld.dylib
+7f59b2a60000-7f59b2a61000 rw-p 00000000 00:00 0 
+7f59b2a61000-7f59b2ac7000 r--p 00066000 00:37 3187008                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdyld.dylib
+7f59b2ac7000-7f59b2ad0000 r-xp 00000000 00:37 3187012                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcompiler_rt.dylib
+7f59b2ad0000-7f59b2ad1000 rw-p 00009000 00:37 3187012                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcompiler_rt.dylib
+7f59b2ad1000-7f59b2ad2000 rw-p 00000000 00:00 0 
+7f59b2ad2000-7f59b2ae8000 r--p 0000a000 00:37 3187012                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcompiler_rt.dylib
+7f59b2ae8000-7f59b2af1000 r-xp 00000000 00:37 3187006                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/liblaunch.dylib
+7f59b2af1000-7f59b2af2000 rw-p 00009000 00:37 3187006                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/liblaunch.dylib
+7f59b2af2000-7f59b2afa000 r--p 0000a000 00:37 3187006                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/liblaunch.dylib
+7f59b2afa000-7f59b2b78000 r-xp 00000000 00:37 3187035                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdispatch.dylib
+7f59b2b78000-7f59b2b8f000 rw-p 0007e000 00:37 3187035                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdispatch.dylib
+7f59b2b8f000-7f59b2b91000 rw-p 00000000 00:00 0 
+7f59b2b91000-7f59b2bd1000 r--p 00095000 00:37 3187035                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libdispatch.dylib
+7f59b2bd1000-7f59b2bde000 r-xp 00000000 00:37 3187013                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_notify.dylib
+7f59b2bde000-7f59b2bdf000 rw-p 0000d000 00:37 3187013                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_notify.dylib
+7f59b2bdf000-7f59b2be6000 r--p 0000e000 00:37 3187013                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_notify.dylib
+7f59b2be6000-7f59b2c1c000 r-xp 00000000 00:37 3187011                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_info.dylib
+7f59b2c1c000-7f59b2c1e000 rw-p 00036000 00:37 3187011                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_info.dylib
+7f59b2c1e000-7f59b2c1f000 rw-p 00000000 00:00 0 
+7f59b2c1f000-7f59b2c47000 r--p 00038000 00:37 3187011                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_info.dylib
+7f59b2c47000-7f59b2c48000 r-xp 00000000 00:37 3187017                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkeymgr.dylib
+7f59b2c48000-7f59b2c49000 rw-p 00001000 00:37 3187017                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkeymgr.dylib
+7f59b2c49000-7f59b2c4a000 r--p 00002000 00:37 3187017                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libkeymgr.dylib
+7f59b2c4a000-7f59b2c50000 r-xp 00000000 00:37 3187003                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_trace.dylib
+7f59b2c50000-7f59b2c51000 rw-p 00006000 00:37 3187003                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_trace.dylib
+7f59b2c51000-7f59b2c59000 r--p 00007000 00:37 3187003                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_trace.dylib
+7f59b2c59000-7f59b2d0e000 r-xp 00000000 00:37 3187000                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_kernel.dylib
+7f59b2d0e000-7f59b2d19000 rw-p 000b5000 00:37 3187000                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_kernel.dylib
+7f59b2d19000-7f59b2d25000 rw-p 00000000 00:00 0 
+7f59b2d25000-7f59b2d26000 ---p 00000000 00:00 0 
+7f59b2d26000-7f59b31ef000 rw-p 00000000 00:00 0 
+7f59b31ef000-7f59b3286000 r--p 000c2000 00:37 3187000                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_kernel.dylib
+7f59b3286000-7f59b3337000 r-xp 00000000 00:37 3187004                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_c.dylib
+7f59b3337000-7f59b333d000 rw-p 000b1000 00:37 3187004                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_c.dylib
+7f59b333d000-7f59b333f000 rw-p 00000000 00:00 0 
+7f59b333f000-7f59b3399000 r--p 000b7000 00:37 3187004                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_c.dylib
+7f59b3399000-7f59b33c8000 r-xp 00000000 00:37 3187019                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_malloc.dylib
+7f59b33c8000-7f59b33cd000 rw-p 0002f000 00:37 3187019                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_malloc.dylib
+7f59b33cd000-7f59b33ce000 rw-p 00000000 00:00 0 
+7f59b33ce000-7f59b33e3000 r--p 00034000 00:37 3187019                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_malloc.dylib
+7f59b33e3000-7f59b3403000 r-xp 00000000 00:37 3187020                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_coretls.dylib
+7f59b3403000-7f59b3404000 rw-p 00020000 00:37 3187020                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_coretls.dylib
+7f59b3404000-7f59b3416000 r--p 00021000 00:37 3187020                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_coretls.dylib
+7f59b3416000-7f59b3418000 r-xp 00000000 00:37 1717371                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_eligibility.dylib
+7f59b3418000-7f59b3419000 rw-p 00002000 00:37 1717371                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_eligibility.dylib
+7f59b3419000-7f59b341a000 rw-p 00003000 00:37 1717371                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_eligibility.dylib
+7f59b341a000-7f59b341d000 r--p 00004000 00:37 1717371                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_eligibility.dylib
+7f59b341d000-7f59b341e000 r-xp 00000000 00:37 3187022                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_featureflags.dylib
+7f59b341e000-7f59b341f000 r--p 00001000 00:37 3187022                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libsystem_featureflags.dylib
+7f59b341f000-7f59b342a000 r-xp 00000000 00:37 3187010                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcopyfile.dylib
+7f59b342a000-7f59b342b000 rw-p 0000b000 00:37 3187010                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcopyfile.dylib
+7f59b342b000-7f59b342f000 r--p 0000c000 00:37 3187010                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libcopyfile.dylib
+7f59b342f000-7f59b3432000 r-xp 00000000 00:37 3187024                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libremovefile.dylib
+7f59b3432000-7f59b3433000 rw-p 00003000 00:37 3187024                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libremovefile.dylib
+7f59b3433000-7f59b3435000 r--p 00004000 00:37 3187024                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/system/libremovefile.dylib
+7f59b3435000-7f59b3437000 r-xp 00000000 00:37 3187097                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libSystem.B.dylib
+7f59b3437000-7f59b3438000 rw-p 00002000 00:37 3187097                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libSystem.B.dylib
+7f59b3438000-7f59b343b000 r--p 00003000 00:37 3187097                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libSystem.B.dylib
+7f59b343b000-7f59b354b000 r-xp 00000000 00:37 1715992                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+7f59b354b000-7f59b355a000 rw-p 00110000 00:37 1715992                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+7f59b355a000-7f59b355c000 rw-p 0011f000 00:37 1715992                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+7f59b355c000-7f59b355d000 rw-p 00000000 00:00 0 
+7f59b355d000-7f59b35f7000 r--p 00121000 00:37 1715992                    /home/alp/aqua4darling-work/prefix-finder-diag/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+7f59b35f7000-7f59b36f2000 r-xp 00000000 00:37 1717374                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/dyld
+7f59b36f2000-7f59b36f9000 r--p 000fb000 00:37 1717374                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/dyld
+7f59b36f9000-7f59b36ff000 rw-p 00102000 00:37 1717374                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/dyld
+7f59b36ff000-7f59b373f000 rw-p 00000000 00:00 0 
+7f59b373f000-7f59b3740000 ---p 00000000 00:00 0 
+7f59b3740000-7f59b377c000 rw-p 00000000 00:00 0 
+7f59b377c000-7f59b3838000 r--p 00109000 00:37 1717374                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/dyld
+7f59b3838000-7f59b3839000 r--p 001c5000 00:37 1717374                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/dyld
+7f59b3839000-7f59b383b000 rw-p 00000000 00:00 0 
+7f59b383b000-7f59b3863000 r--p 00000000 fd:00 2637082                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f59b3863000-7f59b39c6000 r-xp 00028000 fd:00 2637082                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f59b39c6000-7f59b3a1c000 r--p 0018b000 fd:00 2637082                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f59b3a1c000-7f59b3a20000 r--p 001e0000 fd:00 2637082                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f59b3a20000-7f59b3a22000 rw-p 001e4000 fd:00 2637082                    /usr/lib/x86_64-linux-gnu/libc.so.6
+7f59b3a22000-7f59b3a2f000 rw-p 00000000 00:00 0 
+7f59b3a2f000-7f59b3a40000 r--p 00000000 fd:00 2637085                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f59b3a40000-7f59b3abd000 r-xp 00011000 fd:00 2637085                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f59b3abd000-7f59b3b1d000 r--p 0008e000 fd:00 2637085                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f59b3b1d000-7f59b3b1e000 r--p 000ed000 fd:00 2637085                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f59b3b1e000-7f59b3b1f000 rw-p 000ee000 fd:00 2637085                    /usr/lib/x86_64-linux-gnu/libm.so.6
+7f59b3b1f000-7f59b3b20000 r--p 00000000 00:00 0 
+7f59b3b20000-7f59b3b21000 r-xp 00000000 00:37 1717373                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libaqua-app-metadata-test.dylib
+7f59b3b21000-7f59b3b22000 rw-p 00001000 00:37 1717373                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libaqua-app-metadata-test.dylib
+7f59b3b22000-7f59b3b23000 rw-p 00002000 00:37 1717373                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libaqua-app-metadata-test.dylib
+7f59b3b23000-7f59b3b24000 r--p 00003000 00:37 1717373                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libaqua-app-metadata-test.dylib
+7f59b3b24000-7f59b3b26000 r-xp 00000000 00:37 1717376                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libdarling_crash_trace.dylib
+7f59b3b26000-7f59b3b27000 rw-p 00002000 00:37 1717376                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libdarling_crash_trace.dylib
+7f59b3b27000-7f59b3b28000 rw-p 00003000 00:37 1717376                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libdarling_crash_trace.dylib
+7f59b3b28000-7f59b3b38000 rw-p 00000000 00:00 0 
+7f59b3b38000-7f59b3b39000 r--p 00004000 00:37 1717376                    /home/alp/aqua4darling-work/prefix-finder-diag/usr/lib/libdarling_crash_trace.dylib
+7f59b3b39000-7f59b3b3b000 rw-p 00000000 00:00 0 
+7f59b3b3b000-7f59b3b3f000 r--p 00000000 00:00 0                          [vvar]
+7f59b3b3f000-7f59b3b41000 r-xp 00000000 00:00 0                          [vdso]
+7f59b3b41000-7f59b3b42000 r--p 00000000 fd:00 2637079                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f59b3b42000-7f59b3b6a000 r-xp 00001000 fd:00 2637079                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f59b3b6a000-7f59b3b75000 r--p 00029000 fd:00 2637079                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f59b3b75000-7f59b3b77000 r--p 00034000 fd:00 2637079                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f59b3b77000-7f59b3b78000 rw-p 00036000 fd:00 2637079                    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f59b3b78000-7f59b3b79000 rw-p 00000000 00:00 0 
+7ffe98109000-7ffe98132000 rw-p 00000000 00:00 0                          [stack]
+7fff20000000-7fff7fca0000 r-xp 00000000 fd:00 1183237                    /home/alp/aqua4darling-work/media/dyld/dyld_shared_cache_x86_64
+7fff7fca0000-7fff80000000 ---p 00000000 00:00 0 
+7fff80000000-7fff8e268000 rw-p 5fca0000 fd:00 1183237                    /home/alp/aqua4darling-work/media/dyld/dyld_shared_cache_x86_64
+7fff8e268000-7fffc0000000 ---p 00000000 00:00 0 
+7fffc0000000-7fffe2edc000 r--p 6df08000 fd:00 1183237                    /home/alp/aqua4darling-work/media/dyld/dyld_shared_cache_x86_64
+7fffffdee000-7fffffe00000 rw-p 00000000 00:00 0 
+7fffffe00000-7fffffe01000 r--p 00000000 00:00 0 

@@ -12,6 +12,8 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
+| [`test-dsmos.sh`](test-dsmos.sh) | Offline checks of the mldr DSMOS decryption (patch `0002`): builds the patch's `dsmos.c` and Blowfish sources with [`test-dsmos.c`](test-dsmos.c), checks that a missing, 63-byte and case-flipped key are rejected and the `.env` `A4D_DSMOS_KEY` passes the key check, then decrypts two pages of the local Finder. The key is never printed. |
+| [`vm-stage-dsmos-key.sh`](vm-stage-dsmos-key.sh) | Writes `A4D_DSMOS_KEY` from `.env` to `~/aqua4darling-work/secrets/dsmos-key` on the VM (mode 0600, over stdin). Only `aqua-vm-finder.sh` reads it. |
 | [`vm-ssh.sh`](vm-ssh.sh) | Runs a command on the VM: `harness/vm-ssh.sh 'uname -a'`. |
 | [`vm-scp.sh`](vm-scp.sh) | Copies to or from the VM. Prefix remote paths with `vm:`, for example `harness/vm-scp.sh -r 'vm:aqua4darling-work/logs/<run>/*' /tmp/run/`. |
 | [`vm-stage.sh`](vm-stage.sh) | Copies the VM-side scripts below, the gdb sampler, and `vm-askpass.sh` to `~/aqua4darling-work/stage/`. |
@@ -25,7 +27,7 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 | Script | Purpose |
 | --- | --- |
 | [`aqua-vm-finder-services.sh`](aqua-vm-finder-services.sh) | Checks IOKit registrations in the idle Finder prefix. Requires a working IOSurfaceRoot control and records AppleSMC and DSMOS service matches. |
-| [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
+| [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Requires the staged DSMOS key and passes it to Finder only. Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
 | [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Set `FINDER_BINDINGS=1` to include framework symbol errors as described below. |
 | [`aqua-vm-paired-iokitd.sh`](aqua-vm-paired-iokitd.sh) | Runs the full paired TextEdit and Calculator workflow: typing, resize, close, and Calculator arithmetic afterward. It installs `stage/iokitd-patched` into the prefix and uses no IOSurface limit override. See [checkpoint 37](../HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm). |
 | [`aqua-vm-readiness.sh`](aqua-vm-readiness.sh) | Sourced by the native runner. Matches new windows by Darwin PID and window ID and extends startup deadlines when host pressure rises. |
@@ -85,6 +87,8 @@ harness/vm-ssh.sh 'CHECK_FINDER_PAGE=1 CHECK_FREADLINK=1 bash ~/aqua4darling-wor
 ```
 
 Find `[finder_page]` in the run’s `app.log`. The offsets apply only to the SHA-256-checked 20G1443 universal Finder. The tracer reads the disk page at Intel slice offset `0x4000` plus `0x16e000` during initialization. On SIGILL within that page it counts differing bytes and prints the two bytes at page offset `0x138`. A zero count means the entire mapped page matches the file. A missing report is inconclusive.
+
+Without a fault the tracer also prints one line from its constructor, after the loader mapped the page and before Finder's initializers: `[finder_page] init page=<address> differences=<n> bytes135=<16 hex digits>`. With the `mldr` that decrypts protected segments, expect `differences` above zero and `bytes135=554889e5415653e8`. Zero differences means the page is still the file's bytes.
 
 ### Finder service check
 

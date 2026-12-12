@@ -1,0 +1,10 @@
+MODE=layout-de AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=de
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=83 106 start=1797044857.488055 end=1797044862.912553 elapsed_us=5389634
+()
+Press at (499, 185)
+Release at (499, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed layout-de typing sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

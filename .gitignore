@@ -16,3 +16,6 @@ dist/experiments/big-sur-cache/overlays/
 
 # Local secrets (A4D_* runtime keys)
 .env
+
+# Built mldr ELF copied out of the build volume
+dist/mldr/

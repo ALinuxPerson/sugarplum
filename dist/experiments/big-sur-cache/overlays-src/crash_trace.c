@@ -101,6 +101,20 @@ static void prepare_finder_page(void) {
     close(fd);
     if (n == sizeof(finder_disk_page))
         finder_live_page = (uintptr_t)_dyld_get_image_header(0) + 0x16e000;
+    if (!finder_live_page) return;
+
+    // Inserted-library constructors run after mldr mapped (and decrypted) the page and before Finder's initializers.
+    const volatile unsigned char *live = (const volatile unsigned char *)finder_live_page;
+    unsigned differences = 0;
+    for (size_t i = 0; i < sizeof(finder_disk_page); ++i)
+        differences += live[i] != finder_disk_page[i];
+    char report[160];
+    snprintf(report, sizeof(report), "[finder_page] init page=%p differences=%u bytes135=", (void *)finder_live_page, differences);
+    size_t len = strlen(report);
+    for (int i = 0; i < 8; ++i)
+        len += (size_t)snprintf(report + len, sizeof(report) - len, "%02x", live[0x135 + i]);
+    snprintf(report + len, sizeof(report) - len, "\n");
+    emit(report);
 }
 
 static void check_finder_page(uintptr_t pc) {

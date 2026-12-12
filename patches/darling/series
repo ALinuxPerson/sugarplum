@@ -11,3 +11,6 @@ src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch
 
 # mldr re-executed itself only when the commpage was taken, so the Linux stack could sit where dyld maps a private shared cache
 0001-mldr-probe-private-shared-region.patch
+
+# mldr mapped the file bytes of SG_PROTECTED_VERSION_1 (DSMOS) segments as is, so Finder, Dock and SystemUIServer ran encrypted code
+0002-mldr-decrypt-dsmos-protected-segments.patch

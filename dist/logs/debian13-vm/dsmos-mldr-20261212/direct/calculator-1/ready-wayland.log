@@ -1,0 +1,24 @@
+2026-12-12T03:08:01.596613Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=3
+2026-12-12T03:08:05.307770Z  INFO a4d_windowserver::ipc: client connected (total=2)
+2026-12-12T03:08:05.316043Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=109 layout=us
+2026-12-12T03:08:05.316170Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=100 pos=(0,0) size=240x320
+2026-12-12T03:08:05.349451Z  INFO a4d_windowserver::ipc: OP_TITLE pid=109 wid=100 title=""
+2026-12-12T03:08:06.078860Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=101 pos=(0,0) size=1x1
+2026-12-12T03:08:06.078890Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=101 rect=(0,0,1280x24)
+2026-12-12T03:08:06.078895Z  INFO a4d_windowserver::ipc: OP_TITLE pid=109 wid=101 title="Menubar"
+2026-12-12T03:08:06.096464Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=102 pos=(0,0) size=1280x24
+2026-12-12T03:08:06.132992Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=103 pos=(0,0) size=1280x24
+2026-12-12T03:08:06.133078Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=104 pos=(0,0) size=1280x24
+2026-12-12T03:08:06.133092Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=105 pos=(0,0) size=1280x24
+2026-12-12T03:08:06.133095Z  INFO a4d_windowserver::ipc: OP_CREATE pid=109 wid=106 pos=(0,0) size=1280x24
+2026-12-12T03:08:06.133124Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T03:08:06.247420Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T03:08:06.363003Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=100 rect=(0,0,326x215)
+2026-12-12T03:08:06.372308Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T03:08:06.372326Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=109 previous=Some(86)
+2026-12-12T03:08:06.372380Z  INFO a4d_windowserver::ipc: OP_MOVE pid=109 wid=100 (171,157)
+2026-12-12T03:08:06.439313Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=86 wid=106 pos=(118,54) size=586x476 stride=2344 seq=4
+2026-12-12T03:08:07.529737Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=109 wid=100 rect=(171,157,232x321)
+2026-12-12T03:08:07.538415Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=109 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+2026-12-12T03:08:07.538443Z  INFO a4d_windowserver::ipc: OP_MOVE pid=109 wid=100 (171,51)
+2026-12-12T03:08:07.538496Z  INFO a4d_windowserver::ipc: OP_ORDER pid=109 wid=100 place=1

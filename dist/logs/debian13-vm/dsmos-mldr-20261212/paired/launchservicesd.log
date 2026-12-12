@@ -1,0 +1,26 @@
+2026-12-12T03:06:47.961175Z  INFO a4d_launchservicesd::service: listening on Mach service service=com.apple.coreservices.launchservicesd
+2026-12-12T03:06:50.353928Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368603537072 codes=[] asns=[4294967382]
+2026-12-12T03:06:50.355108Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368603537072 codes=[512, 513, 561] asns=[4294967382]
+2026-12-12T03:06:50.371917Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368600388688 codes=[] asns=[4294967382]
+2026-12-12T03:06:50.375815Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368600388688 codes=[784] asns=[4294967382]
+2026-12-12T03:06:50.377952Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368600388688 codes=[515, 536, 537, 784] asns=[4294967382]
+2026-12-12T03:06:50.514298Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368603549440 codes=[640] asns=[]
+2026-12-12T03:06:53.662879Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368605674624 codes=[] asns=[4294967382]
+2026-12-12T03:06:53.667858Z  INFO a4d_launchservicesd::service: tx register_notification pid=86 clientid=140368605674624 codes=[260, 273, 561, 562] asns=[4294967382]
+2026-12-12T03:06:55.996752Z  INFO a4d_launchservicesd::service: tx aqua-set-front pid=86 front=Some(4097) err=0
+2026-12-12T03:06:57.196456Z  INFO a4d_launchservicesd::service: notify code=513 pid=86 clientid=140368603537072 affected=0x1001 msgid=1
+2026-12-12T03:06:57.223481Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423644355312 codes=[] asns=[4294967406]
+2026-12-12T03:06:57.224662Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423644355312 codes=[512, 513, 561] asns=[4294967406]
+2026-12-12T03:06:57.243222Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423662201728 codes=[] asns=[4294967406]
+2026-12-12T03:06:57.245888Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423662201728 codes=[784] asns=[4294967406]
+2026-12-12T03:06:57.249509Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423662201728 codes=[515, 536, 537, 784] asns=[4294967406]
+2026-12-12T03:06:57.341596Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423644362352 codes=[640] asns=[]
+2026-12-12T03:07:02.508947Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423559417168 codes=[] asns=[4294967406]
+2026-12-12T03:07:02.517676Z  INFO a4d_launchservicesd::service: tx register_notification pid=110 clientid=140423559417168 codes=[260, 273, 561, 562] asns=[4294967406]
+2026-12-12T03:07:04.405689Z  INFO a4d_launchservicesd::service: tx aqua-set-front pid=110 front=Some(4098) err=0
+2026-12-12T03:07:11.511345Z  INFO a4d_launchservicesd::service: notify code=513 pid=110 clientid=140423644355312 affected=0x1002 msgid=1
+2026-12-12T03:07:11.512834Z  INFO a4d_launchservicesd::service: notify code=512 pid=86 clientid=140368603537072 affected=0x1001 msgid=2
+2026-12-12T03:07:11.512911Z  INFO a4d_launchservicesd::service: tx aqua-set-front pid=86 front=Some(4097) err=0
+2026-12-12T03:07:29.145104Z  INFO a4d_launchservicesd::service: notify code=513 pid=86 clientid=140368603537072 affected=0x1001 msgid=3
+2026-12-12T03:07:29.147954Z  INFO a4d_launchservicesd::service: notify code=512 pid=110 clientid=140423644355312 affected=0x1002 msgid=2
+2026-12-12T03:07:29.148018Z  INFO a4d_launchservicesd::service: tx aqua-set-front pid=110 front=Some(4098) err=0

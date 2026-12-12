@@ -1,0 +1,93 @@
+harness/vm-stage.sh
+=== calculator 11:06:21
+harness/vm-test.sh "$1"
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-110621.ivyl87
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=86 100 start=1797044784.678658 end=1797044790.714920 elapsed_us=5975619
+()
+Press at (351, 96)
+Release at (351, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+=== calculator rc=0
+=== paired 11:06:46
+harness/vm-test.sh "$1"
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-110646.X4EZRd
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797044809.478814 end=1797044816.073833 elapsed_us=6555549
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=110 100 start=1797044816.145024 end=1797044824.271454 elapsed_us=8088257
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (351, 96)
+Release at (351, 96)
+Press at (500, 184)
+Release at (500, 184)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 529)
+Release at (784, 597)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 67)
+Release at (131, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (351, 97)
+Release at (351, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+=== paired rc=0
+=== layout-de 11:07:34
+harness/vm-test.sh "$1"
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-110734.EwxDCm
+MODE=layout-de AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=de
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=83 106 start=1797044857.488055 end=1797044862.912553 elapsed_us=5389634
+()
+Press at (499, 185)
+Release at (499, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed layout-de typing sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+=== layout-de rc=0
+=== direct 11:07:53
+harness/vm-test.sh "$1"
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-110753.KaeHmh
+MODE=paired AQUA_EVENT_PATH=direct AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797044876.022555 end=1797044881.510587 elapsed_us=5437476
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797044881.604189 end=1797044887.740607 elapsed_us=6092041
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (499, 185)
+Release at (499, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 527)
+Release at (784, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 68)
+Release at (131, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (351, 97)
+Release at (351, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+=== direct rc=0
+=== stress 11:08:42
+mldr sha256: 517cccf47bfa04f90e01c28268acc6aca7447bc1f38412fc749c8664029beed7
+attempts=500 reserving=500 failed=0 ok=500
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+log: /home/alp/aqua4darling-work/logs/cache-reserve-dsmos-mldr-20261212-110843.log
+=== stress rc=0

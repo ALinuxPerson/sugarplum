@@ -22,7 +22,7 @@ The server is [Smithay](crates/windowserver/), currently nested on KDE Wayland. 
 
 ## Later goals
 
-Most of these extend the desktop session after milestone 7, and the table says when each can start. Each is possible, but they differ in cost and risk. Tahoe comes last, once the rest of the code has matured.
+Most of these extend the desktop session after milestone 7, and the table says when each can start. Each is possible, but they differ in cost and risk. The newer macOS releases come last, once the rest of the code has matured, with macOS 27 on ARM64 at the very end.
 
 | Order | Goal | Start after | Cost and main risk |
 | --- | --- | --- | --- |
@@ -38,6 +38,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 17. | [Install from your own macOS media](#17-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
 | 18. | [GPU acceleration](#18-gpu-acceleration) | 7, or sooner if a [trigger](#18-gpu-acceleration) appears | Large, in stages. Metal is the hardest. |
 | 19. | [Newer macOS, one release at a time, up to Tahoe](#19-newer-macos-one-release-at-a-time-up-to-tahoe) | 8–18 mature | Very large, split into five steps. The loader first, then SkyLight at every step, then Liquid Glass. |
+| 20. | [macOS 27 Golden Gate on ARM64](#20-macos-27-golden-gate-on-arm64) | 19 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 ### 8. Retina scaling
 
@@ -186,6 +187,24 @@ Each intermediate release is a stepping stone, not a supported target. Support o
 Start once goals 8–18 work on Big Sur. Until then, keep Big Sur-specific details in SkyLight behind clear boundaries, such as display mode layouts and private call signatures, so each release can replace them without a rewrite. Make the remaining goals rely on macOS services rather than on particular apps or panes, so they survive changes such as the move to System Settings.
 
 **Done for each step:** the four controls and `finder-browse` pass on that release, then the goals reached so far, with the blockers found recorded in the handoff. **Done:** the same on Tahoe.
+
+### 20. macOS 27 Golden Gate on ARM64
+
+macOS 27 Golden Gate runs only on Apple Silicon, so it is not one more step of goal 19. It also moves the whole project to a second architecture: ARM64 Linux running Apple's arm64e binaries. Apple's system apps are already universal (`x86_64 arm64e`) in Big Sur, and Tahoe still ships both, so change one thing at a time:
+
+1. **New architecture, same release.** Run Tahoe's arm64e build on ARM64 Linux until the four controls, `finder-browse` and the goals reached so far pass, as they already do on x86_64.
+2. **Same architecture, new release.** Then move to Golden Gate the way goal 19 moves between releases.
+
+What the ARM64 port needs:
+
+- **An ARM64 Darling.** Upstream support is experimental, though Darling has shown Xcode running on ARM64 Linux ([analysis](docs/analysis/ANALYSIS.md#where-darling-stands-2026-12-07)). Rebase the [patch series](patches/darling/series) and the loader work onto it.
+- **arm64e and pointer authentication.** Apple's system binaries are arm64e and use pointer authentication instructions. Some of those fault on CPUs without the feature, so the Linux machine needs an ARMv8.3 or newer CPU with pointer authentication, such as Apple Silicon. Check how Linux's per-process keys work with dyld signing pointers in the private shared region.
+- **16 KB pages.** Apple Silicon macOS uses 16 KB pages. Darling must report 16 KB even on Linux kernels with 4 KB pages, and every mapping must keep 16 KB alignment.
+- **Our own code on ARM64.** Build the SkyLight and launchservicesd overlays as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `a4d-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](dist/experiments/big-sur-cache/build-compat-overlays.sh) and the cross-build container.
+- **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#18-gpu-acceleration).
+- **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
+
+**Done:** On ARM64 Linux, Tahoe's arm64e build passes the four controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.
 
 ## Reliable startup
 

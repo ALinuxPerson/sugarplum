@@ -257,6 +257,7 @@ done
 test -S "$sock"
 grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
+images+=:/usr/lib/libFosl_dynamic.dylib
 images+=:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")
 if [[ -s $stage/finder-images.txt ]]; then
     cp "$stage/finder-images.txt" "$logs/"

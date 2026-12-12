@@ -44,7 +44,9 @@ fn receive(message: AquaIpcMsg) {
         x: message.x.into(),
         y: message.y.into(),
     };
-    let Some(bounds) = window::update_pointer(message.wid, point) else {
+    let Some(bounds) =
+        window::input_bounds(message.wid, point, message.op != a4d_base::OP_KEYBOARD_KEY)
+    else {
         return;
     };
     let relative = Point {
@@ -64,6 +66,10 @@ fn receive(message: AquaIpcMsg) {
         direct_input(message, relative.x, bounds.size.height - relative.y);
     } else {
         let (data, dragging) = input(message, relative, true);
+        if data.as_ref().is_some_and(|event| event.kind == 1) && window::is_menubar(message.wid) {
+            on_main(move || appkit::track_menu(point), false);
+            return;
+        }
         if let Some(data) = data
             && event::enqueue(data)
             && (message.op != OP_POINTER_MOTION || dragging)

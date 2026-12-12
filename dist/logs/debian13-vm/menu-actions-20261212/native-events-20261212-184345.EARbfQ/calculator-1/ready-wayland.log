@@ -1,0 +1,22 @@
+2026-12-12T10:43:52.622697Z  INFO a4d_windowserver::ipc: client connected (total=1)
+2026-12-12T10:43:52.623060Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=85 layout=us
+2026-12-12T10:43:52.623155Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=100 pos=(0,0) size=240x320
+2026-12-12T10:43:52.631802Z  INFO a4d_windowserver::ipc: OP_TITLE pid=85 wid=100 title=""
+2026-12-12T10:43:52.752800Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=101 pos=(0,0) size=1x1
+2026-12-12T10:43:52.752863Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=101 rect=(0,0,1280x24)
+2026-12-12T10:43:52.752878Z  INFO a4d_windowserver::ipc: OP_TITLE pid=85 wid=101 title="Menubar"
+2026-12-12T10:43:52.761362Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=102 pos=(0,0) size=1280x24
+2026-12-12T10:43:52.795463Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=103 pos=(0,0) size=1280x24
+2026-12-12T10:43:52.795481Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=104 pos=(0,0) size=1280x24
+2026-12-12T10:43:52.795484Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=105 pos=(0,0) size=1280x24
+2026-12-12T10:43:52.795486Z  INFO a4d_windowserver::ipc: OP_CREATE pid=85 wid=106 pos=(0,0) size=1280x24
+2026-12-12T10:43:52.796381Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T10:43:52.862735Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=101 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T10:43:52.928834Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=100 rect=(0,0,326x215)
+2026-12-12T10:43:52.928907Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(0,0) size=326x215 stride=1304 seq=1
+2026-12-12T10:43:52.928945Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=85 previous=None
+2026-12-12T10:43:52.928993Z  INFO a4d_windowserver::ipc: OP_MOVE pid=85 wid=100 (171,157)
+2026-12-12T10:43:53.500514Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=85 wid=100 rect=(171,157,232x321)
+2026-12-12T10:43:53.509325Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=85 wid=100 pos=(171,157) size=232x321 stride=928 seq=2
+2026-12-12T10:43:53.509341Z  INFO a4d_windowserver::ipc: OP_MOVE pid=85 wid=100 (171,51)
+2026-12-12T10:43:53.509427Z  INFO a4d_windowserver::ipc: OP_ORDER pid=85 wid=100 place=1

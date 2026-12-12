@@ -1,0 +1,80 @@
+2026-12-12T10:50:23.374929Z  INFO a4d_skylight::runtime: virtual display backend initialized width=1280 height=800
+2026-12-12T10:50:23.404588Z  INFO a4d_skylight::event: SLSGetEventPort cid=65537 port=20739
+2026-12-12T10:50:23.454362Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T10:50:26.126936Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T10:50:26.126993Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T10:50:26.881717Z  INFO a4d_skylight: connected to aqua-windowserver socket /Volumes/SystemRoot/home/alp/aqua4darling-work/logs/finder-20261212-184947.YWdGTY/ws.sock
+2026-12-12T10:50:26.883696Z  INFO a4d_skylight::window: created window wid=100 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 240.0, height: 320.0 } }
+2026-12-12T10:50:27.157858Z  INFO a4d_skylight::window: created window wid=101 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1.0, height: 1.0 } }
+2026-12-12T10:50:27.172923Z  INFO a4d_skylight::window: created window wid=102 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T10:50:27.210323Z  INFO a4d_skylight::window: created window wid=103 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T10:50:27.212099Z  INFO a4d_skylight::window: created window wid=104 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T10:50:27.212632Z  INFO a4d_skylight::window: created window wid=105 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T10:50:27.213212Z  INFO a4d_skylight::window: created window wid=106 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T10:50:27.439585Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:27.439673Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:28.290153Z  INFO a4d_skylight::keyboard: keyboard layout xkb="us" wanted=Some("com.apple.keylayout.US") current=Some("com.apple.keylayout.US") uchr=Some(5032)
+2026-12-12T10:50:28.291264Z  INFO a4d_skylight::appkit: app activation requested=true before=true
+2026-12-12T10:50:28.294136Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T10:50:28.396959Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:28.396989Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:28.443285Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:28.443305Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:30.952856Z  INFO a4d_skylight::runtime: selected event path path="native"
+2026-12-12T10:50:32.655484Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:32.655533Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:32.720969Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:32.720993Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.007373Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.007415Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.074543Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.074573Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.087756Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.087787Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.366998Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.367020Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.436324Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.436359Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.670275Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.670331Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.697829Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.697885Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:33.706840Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:33.706876Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:36.718116Z  INFO a4d_skylight::window: created window wid=107 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 240.0, height: 320.0 } }
+2026-12-12T10:50:39.999479Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:39.999515Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:46.559372Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:46.559477Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:50:49.963738Z  INFO a4d_skylight::appkit: app activation requested=false before=true
+2026-12-12T10:50:49.974627Z  INFO a4d_skylight::appkit: app activation complete active=false key_window=0
+2026-12-12T10:50:49.975717Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:50:49.975732Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:06.538998Z  INFO a4d_skylight::appkit: app activation requested=true before=false
+2026-12-12T10:51:06.550768Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T10:51:06.579787Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:06.579852Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:08.208227Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:08.208293Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:08.264515Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:08.264533Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:11.201839Z  INFO a4d_skylight::appkit: app activation requested=false before=true
+2026-12-12T10:51:11.211287Z  INFO a4d_skylight::appkit: app activation complete active=false key_window=0
+2026-12-12T10:51:11.212840Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:11.212854Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:22.764181Z  INFO a4d_skylight::appkit: app activation requested=true before=false
+2026-12-12T10:51:22.795159Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T10:51:22.833676Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:22.833755Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:25.641316Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:25.641339Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:25.698019Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:25.698054Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:28.571049Z  INFO a4d_skylight::appkit: app activation requested=false before=true
+2026-12-12T10:51:28.577781Z  INFO a4d_skylight::appkit: app activation complete active=false key_window=0
+2026-12-12T10:51:28.578735Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:28.578744Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T10:51:33.701863Z  INFO a4d_skylight::appkit: app activation requested=true before=false
+2026-12-12T10:51:33.776535Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T10:51:33.804022Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T10:51:33.804106Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"

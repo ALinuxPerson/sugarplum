@@ -1,0 +1,41 @@
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+18:46:48.288 vt: watchdog started deadline=600s
+18:46:48.646 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=86 100 start=1797072409.259492 end=1797072414.041683 elapsed_us=4736525
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.476s teardown done in 0.055s
+input[keys] +0.007s device created
+input[keys] +2.209s delivered 10 key events
+input[keys] +2.433s teardown done in 0.073s
+screenshot ok 1280x800 name=snap-12482-1.png
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (246, 12)
+Release at (246, 12)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.472s teardown done in 0.052s
+screenshot ok 1280x800 name=snap-12482-2.png
+input[mouse] +0.006s device created
+input[mouse] +1.056s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (266, 59)
+Release at (266, 59)
+input[mouse] +1.280s delivered 1 pointer actions
+input[mouse] +1.475s teardown done in 0.043s
+screenshot ok 1280x800 name=snap-12482-3.png
+/home/alp/aqua4darling-work/stage/aqua-vm-native-events.sh: line 235: kill: (12648) - No such process
+18:47:06.943 vt: restoring tty1
+18:47:08.412 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+Darling container is not running
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+ProductName:    macOS
+ProductVersion: 11.7.11
+BuildVersion:   20G1443
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

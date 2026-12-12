@@ -246,12 +246,7 @@ impl InputRouter {
                 let target = self
                     .keyboard_focus
                     .filter(|key| ipc.windows.get(key).is_some_and(|win| win.mapped))
-                    .or_else(|| {
-                        ipc.visible_windows()
-                            .rev()
-                            .find(|win| !win.is_menubar())
-                            .map(|win| (win.pid, win.wid))
-                    });
+                    .or_else(|| ipc.front_window());
                 self.send(
                     ipc,
                     OP_KEYBOARD_KEY,

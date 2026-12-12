@@ -3,7 +3,7 @@
 # The caller supplies probe, work, event_path, sock, attempt_dir and the app_pids array.
 # shellcheck disable=SC2154,SC2034
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
-selection=$core:$(paste -sd: "$probe/calculator-boundary-selection.txt")
+selection=$core:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 calc=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection
 launch() {
     local name=$1 executable=$2 images=$3

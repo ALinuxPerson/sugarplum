@@ -28,6 +28,7 @@ S _kSLWindowRimStyleWhite
 T _SLDisplayBounds
 T _SLDisplayCopyAllDisplayModes
 T _SLDisplayCopyColorSpace
+T _SLDisplayIsActive
 T _SLDisplayModeGetIOFlags
 T _SLDisplayModeGetPixelsHigh
 T _SLDisplayModeGetPixelsWide
@@ -58,6 +59,7 @@ T _SLEventSetTimestamp
 T _SLEventSetType
 T _SLEventSetWindowLocation
 T _SLEventSourceButtonState
+T _SLGetDisplaysWithPoint
 T _SLGetDisplaysWithRect
 T _SLMainDisplayID
 T _SLSClearWindowTags
@@ -75,9 +77,11 @@ T _SLSDisplayGetPotentialHeadroom
 T _SLSDisplayGetPreferHDR10
 T _SLSDisplayGetPriorVBLTimeInNanoseconds
 T _SLSDisplayGetReferenceHeadroom
+T _SLSFindWindowAndOwner
 T _SLSFlushWindow
 T _SLSFlushWindowContentRegion
 T _SLSGetActiveDisplayList
+T _SLSGetCurrentCursorLocation
 T _SLSGetCurrentDisplayMode
 T _SLSGetDenyWindowServerConnections
 T _SLSGetDisplayBounds
@@ -104,6 +108,7 @@ T _SLSNewWindowWithOpaqueShape
 T _SLSNewWindowWithOpaqueShapeAndContext
 T _SLSOrderFrontConditionally
 T _SLSOrderWindow
+T _SLSOrderWindowList
 T _SLSReenableUpdateTokenWithSeed
 T _SLSReleaseWindow
 T _SLSServerIsConnected

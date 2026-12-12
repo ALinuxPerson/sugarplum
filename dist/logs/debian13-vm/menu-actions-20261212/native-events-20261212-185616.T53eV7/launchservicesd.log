@@ -1,0 +1,10 @@
+2026-12-12T10:56:17.299517Z  INFO a4d_launchservicesd::service: listening on Mach service service=com.apple.coreservices.launchservicesd
+2026-12-12T10:56:20.027560Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984158883952 codes=[] asns=[4294967381]
+2026-12-12T10:56:20.029324Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984158883952 codes=[512, 513, 561] asns=[4294967381]
+2026-12-12T10:56:20.038218Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984159916976 codes=[] asns=[4294967381]
+2026-12-12T10:56:20.039289Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984159916976 codes=[784] asns=[4294967381]
+2026-12-12T10:56:20.040339Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984159916976 codes=[515, 536, 537, 784] asns=[4294967381]
+2026-12-12T10:56:20.122431Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984235427168 codes=[640] asns=[]
+2026-12-12T10:56:23.397488Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984163129360 codes=[] asns=[4294967381]
+2026-12-12T10:56:23.401819Z  INFO a4d_launchservicesd::service: tx register_notification pid=85 clientid=139984163129360 codes=[260, 273, 561, 562] asns=[4294967381]
+2026-12-12T10:56:24.438090Z  INFO a4d_launchservicesd::service: tx aqua-set-front pid=85 front=Some(4097) err=0

@@ -213,7 +213,7 @@ impl Bitmap {
     }
 
     #[allow(unsafe_code)]
-    pub fn render(&self, context: &Object) {
+    pub fn render(&self, context: &Object, popup: bool) {
         self.pixels.clear();
         type ContextFn = unsafe extern "C" fn(Raw);
         let graph = self.context.as_raw();
@@ -227,6 +227,32 @@ impl Bitmap {
                 save(graph);
             }
             draw_layer(layer, graph);
+            // Software readback omits the menu material behind the labels.
+            // Composite a neutral backdrop behind the text, inside the rounded edges.
+            if popup && self.width > 12 && self.height > 12 {
+                use a4d_sys::darwin::{Point, Rect};
+                type Blend = unsafe extern "C" fn(Raw, i32);
+                type Color = unsafe extern "C" fn(Raw, f64, f64, f64, f64);
+                type Fill = unsafe extern "C" fn(Raw, Rect);
+                if let (Some(blend), Some(color), Some(fill)) = (
+                    a4d_sys::darwin_fn!(c"CGContextSetBlendMode", Blend),
+                    a4d_sys::darwin_fn!(c"CGContextSetRGBFillColor", Color),
+                    a4d_sys::darwin_fn!(c"CGContextFillRect", Fill),
+                ) {
+                    blend(graph, 21); // kCGBlendModeDestinationOver
+                    color(graph, 0.925, 0.925, 0.925, 1.0);
+                    fill(
+                        graph,
+                        Rect {
+                            origin: Point { x: 6.0, y: 6.0 },
+                            size: Size {
+                                width: (self.width - 12) as f64,
+                                height: (self.height - 12) as f64,
+                            },
+                        },
+                    );
+                }
+            }
             if let Some(restore) = a4d_sys::darwin_fn!(c"CGContextRestoreGState", ContextFn) {
                 restore(graph);
             }

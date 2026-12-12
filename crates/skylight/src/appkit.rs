@@ -31,6 +31,7 @@ struct Tracking {
 }
 
 thread_local! {
+    static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
     static LAUNCH_SERVICES: RefCell<Option<(xpc::Owned, xpc::SerialQueue)>> = const { RefCell::new(None) };
     static TRACKING: RefCell<Tracking> = const { RefCell::new(Tracking {
         window: 0, polling: false, events: VecDeque::new(),
@@ -47,6 +48,74 @@ pub fn open_application() {
         },
         false,
     );
+}
+
+pub(crate) fn tracking_title(title: &str) -> bool {
+    MENU_TITLE.with_borrow(|current| current.as_deref() == Some(title))
+}
+
+#[allow(unsafe_code)]
+pub(crate) fn track_menu(point: Point) {
+    // Called on the main run loop. Big Sur backs NSMenu with NSCarbonMenuImpl.
+    // HIToolbox _GetMenuTitleBounds (0x7fff28a2e127) takes the current bar
+    // (NULL), a borrowed MenuRef and a QuickDraw Rect in global coordinates.
+    type Bounds = unsafe extern "C" fn(Raw, Raw, *mut [i16; 4]) -> i32;
+    unsafe {
+        let Some(bounds) = a4d_sys::darwin_fn!(c"_GetMenuTitleBounds", Bounds) else {
+            return;
+        };
+        let app = application();
+        if app.is_null() {
+            return;
+        }
+        let active: bool = msg_send![app, isActive];
+        if !active {
+            return;
+        }
+        let bar: Id = msg_send![app, mainMenu];
+        if bar.is_null() {
+            return;
+        }
+        let count: isize = msg_send![bar, numberOfItems];
+
+        for index in 0..count {
+            let item: Id = msg_send![bar, itemAtIndex: index];
+            let menu: Id = msg_send![item, submenu];
+            if menu.is_null() {
+                continue;
+            }
+            let implementation: Id = msg_send![menu, _menuImpl];
+            if implementation.is_null() {
+                continue;
+            }
+            let handle: Raw = msg_send![implementation, _principalMenuRef];
+            if handle.is_null() {
+                continue;
+            }
+            let mut rect = [0i16; 4];
+            let status = bounds(null_mut(), handle, &mut rect);
+            let [top, left, bottom, right] = rect;
+            if status == 0
+                && (left..right).contains(&(point.x as i16))
+                && (top..bottom).contains(&(point.y as i16))
+            {
+                // NSMenu takes a bottom-left screen point with a nil view.
+                let at = Point {
+                    x: left.into(),
+                    y: f64::from(crate::display::DISPLAY.height) - f64::from(bottom),
+                };
+                let nil: Id = null_mut();
+                let title: Id = msg_send![menu, title];
+                let previous = MENU_TITLE.replace(cf::read_string(title.cast()));
+                let choice: bool =
+                    msg_send![menu, popUpMenuPositioningItem: nil, atLocation: at, inView: nil];
+                MENU_TITLE.set(previous);
+                tracing::debug!(index, choice, "menu selection");
+                schedule_repaint();
+                break;
+            }
+        }
+    }
 }
 
 pub fn schedule_repaint() {

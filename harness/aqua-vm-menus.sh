@@ -46,22 +46,26 @@ check_region() {
 check_menu_frame() {
     local label=$1 bar
     case $label in
-        calculator*) bar=a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3 ;;
-        finder*) bar=c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be ;;
-        textedit) bar=fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c ;;
+        calculator*|scientific|basic|closed|restored) bar=a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3 ;;
+        finder*|list|icons) bar=c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be ;;
+        textedit|undone) bar=fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c ;;
     esac
     check_region "$label" 360x24+0+0 "$bar"
     case $label in
-        calculator) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
-        calculator-return) check_region "$label" "$display_region" 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 ;;
-        finder) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
+        calculator|basic) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
+        calculator-return|closed) check_region "$label" "$display_region" 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 ;;
+        finder|icons) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
         finder-return) check_region "$label" 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 ;;
+        scientific) check_region "$label" 320x180+180+170 479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 ;;
+        list) check_region "$label" 190x65+336+194 d3bcfbdf1005b607b0e17df5b8c284a5e78d447b66fe484cdddbf08a1382101e ;;
+        undone) check_region "$label" 22x20+126+140 3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea ;;
+        restored) check_region "$label" "$display_region" 48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0 ;;
         textedit) check_region "$label" 26x20+122+140 b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 ;;
     esac
 }
 
 menu_focus() {
-    local label=$1 pid=$2 wid=$3 point=$4 first active top front
+    local label=$1 pid=$2 wid=$3 point=$4 first
     shift 4
     echo "Focus $label pid=$pid wid=$wid at $point"
     mouse "$point"
@@ -71,6 +75,11 @@ menu_focus() {
     snapshot "$label"
     sample_host
     menu_apps_alive
+    check_front "$label" "$pid" "$wid" "$first"
+}
+
+check_front() {
+    local label=$1 pid=$2 wid=$3 first=$4 active top front
     active=$(sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+) .*/\1/p' "$logs/wayland.log" | tail -1)
     if [[ $active != "$pid" ]]; then echo "Unexpected active pid=$active"; return 1; fi
     wait_for_event "OP_FLUSH pid=$pid wid=$wid " "$first"
@@ -81,8 +90,28 @@ menu_focus() {
     check_menu_frame "$label"
 }
 
+# The title and item must be separate clicks. Require a newly ordered
+# popup for this process, then its dismissal and the command's visible result.
+menu_action() {
+    local label=$1 pid=$2 title=$3 item=$4 first popup
+    echo "Menu $label pid=$pid title=$title item=$item"
+    first=$(( $(wc -l < "$log") + 1 ))
+    mouse "$title"
+    wait_for_event "OP_ORDER pid=$pid wid=[0-9]+ place=1$" "$first"
+    popup=$(tail -n "+$first" "$log" | sed -nE "s/.*OP_ORDER pid=$pid wid=([0-9]+) place=1$/\1/p" | head -1)
+    sleep .6
+    snapshot "$label-open"
+    first=$(( $(wc -l < "$log") + 1 ))
+    mouse "$item"
+    wait_for_event "OP_ORDER pid=$pid wid=$popup place=0$" "$first"
+    sleep 1
+    snapshot "$label"
+    menu_apps_alive
+    check_menu_frame "$label"
+}
+
 run_menus() {
-    local owner finder_pid finder_wid text_pid text_wid calc_pid calc_wid x y
+    local owner finder_pid finder_wid text_pid text_wid calc_pid calc_wid x y first
     local log=$logs/wayland.log
     wait_for_event 'OP_TITLE .*title="FinderTest"$' "${first_folder_line:?}"
     read -r finder_pid finder_wid < <(sed -nE 's/.*OP_TITLE pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
@@ -94,11 +123,31 @@ run_menus() {
     read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
     local display_region="52x42+$((x+175))+$((y+30))"
     menu_focus calculator "$calc_pid" "$calc_wid" "$((x+179)),$((y+45))" 3 -3 42 13 -13 -42 4 -4 13 -13
-    # Click exposed portions of overlapping windows. Type b to select Bravo.
+    # View > Scientific, then restore Basic before switching applications.
+    menu_action scientific "$calc_pid" 245,12 266,59
+    menu_action basic "$calc_pid" 245,12 260,36
+    # Type B to select Bravo, then switch View to List and back to Icons.
     menu_focus finder "$finder_pid" "$finder_wid" 950,350 48 -48
+    menu_action list "$finder_pid" 218,12 249,58
+    menu_action icons "$finder_pid" 218,12 249,36
     menu_focus calculator-return "$calc_pid" "$calc_wid" "$((x+179)),$((y+45))" 7 -7
     menu_focus textedit "$text_pid" "$text_wid" 145,185 30 -30 16 -16 22 -22 30 -30
-    keys 125 44 -44 -125 # Undo the temporary edit.
+    menu_action undone "$text_pid" 180,12 216,36 # Edit > Undo Typing
+
+    # Close by pointer. Even a modifier release could activate the next
+    # keyboard target, so verify ownership before sending any key.
+    first=$(( $(wc -l < "$log") + 1 ))
+    mouse 132,68
+    wait_for_event "OP_RELEASE pid=$text_pid wid=$text_wid$" "$first"
+    wait_for_event "OP_APP_ACTIVATE pid=$calc_pid previous=Some\($text_pid\)" "$first"
+    sleep .8
+    snapshot closed
+    check_front closed "$calc_pid" "$calc_wid" "$first"
+    first=$(( $(wc -l < "$log") + 1 ))
+    keys 8 -8 # Append 7 to Calculator's 6 without clicking it.
+    sleep .8
+    snapshot restored
+    check_front restored "$calc_pid" "$calc_wid" "$first"
     menu_focus finder-return "$finder_pid" "$finder_wid" 950,350 30 -30
     send_finder_quit
     wait_for_finder_exit 48

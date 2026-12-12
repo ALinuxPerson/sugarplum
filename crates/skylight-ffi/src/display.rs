@@ -33,9 +33,19 @@ abi! {
     fn SLSGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
+    fn SLGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        if (0.0..f64::from(DISPLAY.width)).contains(&point.x)
+            && (0.0..f64::from(DISPLAY.height)).contains(&point.y) {
+            unsafe { SLSGetActiveDisplayList(max, displays, count) }
+        } else {
+            unsafe { write_out(count, 0) };
+            0
+        }
+    }
     fn SLGetDisplaysWithRect(_: Rect, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
+    fn SLDisplayIsActive(id: u32) -> u32 { u32::from(id == DISPLAY.id) }
     fn SLDisplayBounds(_: u32) -> Rect {
         initialize_display();
         Rect {

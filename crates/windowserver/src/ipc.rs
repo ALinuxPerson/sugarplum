@@ -232,12 +232,7 @@ impl IpcServer {
                 changed |= self.windows.len() != count;
                 if self.active_pid == Some(pid) {
                     self.active_pid = None;
-                    let next = self
-                        .visible_windows()
-                        .rev()
-                        .find(|win| !win.is_menubar())
-                        .map(|win| win.pid);
-                    if let Some(next) = next {
+                    if let Some((next, _)) = self.front_window() {
                         self.activate(next);
                     }
                     changed = true;
@@ -433,9 +428,15 @@ impl IpcServer {
                 true
             }
             OP_RELEASE => {
+                let front = self.active_pid == Some(msg.pid) && self.front_window() == Some(key);
                 self.windows.remove(&key);
                 self.order.retain(|&item| item != key);
                 tracing::info!("OP_RELEASE pid={} wid={}", msg.pid, msg.wid);
+                // AppKit can close its last document without disconnecting.
+                // Activate the same window owner that will receive the next key.
+                if front && let Some((next, _)) = self.front_window() {
+                    self.activate(next);
+                }
                 true
             }
             OP_SCREENSHOT => {
@@ -509,6 +510,13 @@ impl IpcServer {
             .filter(visible)
             .filter(|win| !win.is_menubar())
             .chain(windows.filter(visible).filter(|win| win.is_menubar()))
+    }
+
+    pub fn front_window(&self) -> Option<WindowKey> {
+        self.visible_windows()
+            .rev()
+            .find(|win| !win.is_menubar())
+            .map(|win| (win.pid, win.wid))
     }
 
     pub fn window_at(&self, x: i32, y: i32) -> Option<WindowKey> {

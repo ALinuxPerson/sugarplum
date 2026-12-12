@@ -25,6 +25,7 @@ pub const DEFAULT_BOUNDS: Rect = Rect {
 static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
     windows: BTreeMap::new(),
     next_id: 100,
+    pointer_window: 0,
     pointer: Point { x: 0.0, y: 0.0 },
 });
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -36,11 +37,14 @@ thread_local! {
 struct Registry {
     windows: BTreeMap<u32, Window>,
     next_id: u32,
+    pointer_window: u32,
     pointer: Point,
 }
 
 struct Window {
     bounds: Rect,
+    menubar: bool,
+    popup: bool,
     ordered: bool,
     backing_type: i32,
     opaque: bool,
@@ -113,6 +117,8 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
             id,
             Window {
                 bounds,
+                menubar: false,
+                popup: false,
                 ordered: false,
                 backing_type: if backing_type == 0 { 2 } else { backing_type },
                 opaque: true,
@@ -142,7 +148,15 @@ pub fn order(id: u32, place: i32, relative_to: u32) {
     });
 }
 
+pub fn is_menubar(id: u32) -> bool {
+    Registry::get(id, false, |window| window.menubar)
+}
+
 pub fn title(id: u32, title: &str) {
+    if let Some(window) = registry().windows.get_mut(&id) {
+        window.menubar = title == "Menubar";
+        window.popup = crate::appkit::tracking_title(title);
+    }
     let mut message = packet(OP_TITLE, id);
     let bytes = title.as_bytes();
     let length = bytes.len().min(message.text.len() - 1);
@@ -184,10 +198,30 @@ pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: 
     runtime::send(geometry_packet(OP_SHAPE, id, bounds));
 }
 
-pub fn update_pointer(id: u32, pointer: Point) -> Option<Rect> {
+pub(crate) fn input_bounds(id: u32, pointer: Point, update: bool) -> Option<Rect> {
     let mut state = registry();
-    state.pointer = pointer;
+    if update {
+        state.pointer = pointer;
+        state.pointer_window = id;
+    }
     state.windows.get(&id).map(|window| window.bounds)
+}
+
+// The compositor knows the stacking order across processes. Only answer
+// hits at the last pointer position it delivered to this client.
+pub fn pointer_hit(point: Point) -> Option<(u32, Point)> {
+    let state = registry();
+    let id = state.pointer_window;
+    let rect = state.windows.get(&id)?.bounds;
+    let local = Point {
+        x: point.x - rect.origin.x,
+        y: point.y - rect.origin.y,
+    };
+    (point.x == state.pointer.x
+        && point.y == state.pointer.y
+        && (0.0..rect.size.width).contains(&local.x)
+        && (0.0..rect.size.height).contains(&local.y))
+    .then_some((id, local))
 }
 
 pub fn pointer() -> Point {
@@ -310,11 +344,11 @@ pub fn flush(id: u32) {
         state.windows.get_mut(&id).and_then(|window| {
             let layer = window.layer_context.clone()?;
             (window.bounds.size.width >= 1.0 && window.bounds.size.height >= 1.0).then_some(())?;
-            Some((layer, bitmap(window, id)?.clone()))
+            Some((layer, bitmap(window, id)?.clone(), window.popup))
         })
     };
-    if let Some((layer, bitmap)) = render {
-        bitmap.render(&layer);
+    if let Some((layer, bitmap, popup)) = render {
+        bitmap.render(&layer, popup);
     }
     let message = {
         let mut state = registry();

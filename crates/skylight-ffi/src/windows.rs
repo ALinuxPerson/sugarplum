@@ -79,6 +79,27 @@ abi! {
         with_logging(|| window::order(id, place, relative));
         0
     }
+    fn SLSOrderWindowList(_: u32, ids: *const u32, places: *const i32,
+        relatives: *const u32, count: u32) -> i32 {
+        if count == 0 || ids.is_null() || places.is_null() || relatives.is_null() {
+            return 1000;
+        }
+        with_logging(|| {
+            for i in 0..count as usize {
+                // Big Sur 0x7fff24b4709e receives three parallel arrays of
+                // count 32-bit values. Place 2 orders above all windows.
+                let (id, place, relative) = unsafe {
+                    (ids.add(i).read(), places.add(i).read(), relatives.add(i).read())
+                };
+                if place == 2 {
+                    window::order(id, 1, 0);
+                } else {
+                    window::order(id, place, relative);
+                }
+            }
+        });
+        0
+    }
     fn SLSOrderFrontConditionally(cid: u32, id: u32, _: u64) -> i32 {
         unsafe { SLSOrderWindow(cid, id, 1, 0) }
     }
@@ -99,6 +120,23 @@ abi! {
         0
     }
     fn SLSGetWindowSize(id: u32) -> Size { window::bounds(id).size }
+    fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
+        // Big Sur writes a CGPoint (two doubles).
+        unsafe { write_out(point, window::pointer()) };
+        0
+    }
+    fn SLSFindWindowAndOwner(_: u32, _: u32, _: u32, _: u8, point: *const Point,
+        local: *mut Point, wid: *mut u32, owner: *mut u32) -> i32 {
+        // Big Sur 20G1443, 0x7fff24b47d12: CGPoint in/out and two 32-bit IDs.
+        let Some(point) = (unsafe { point.as_ref() }).copied() else { return 1000 };
+        let (id, relative) = window::pointer_hit(point).unwrap_or((0, point));
+        unsafe {
+            write_out(local, relative);
+            write_out(wid, id);
+            write_out(owner, if id == 0 { 0 } else { a4d_skylight::main_connection_id() });
+        }
+        0
+    }
     fn SLSCurrentInputPointerPosition() -> Point { window::pointer() }
     fn SLSReleaseWindow(_: u32, id: u32) -> i32 {
         with_logging(|| window::release(id));

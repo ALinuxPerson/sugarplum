@@ -31,14 +31,15 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 10. | [loginwindow runs the session](#10-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
 | 11. | [Linux apps beside Mac apps](#11-linux-apps-beside-mac-apps) | 6 | Large. Mostly our own code, so the risk is low. |
 | 12. | [Notifications](#12-notifications) | 7, and 11 for Linux apps | Medium. NotificationCenter is largely SwiftUI. |
-| 13. | [Settings and menu extras control Linux](#13-settings-and-menu-extras-control-linux) | 7 | Large, but each setting is separate. Bluetooth is the hardest. |
-| 14. | [Finder and Linux share files and apps](#14-finder-and-linux-share-files-and-apps) | 7, and 11 for Linux apps | Large. Mostly our own code, in [launchservicesd](crates/launchservicesd/) and bridges. |
-| 15. | [loginwindow is the login screen](#15-loginwindow-is-the-login-screen) | 10 | Large. Authorization and directory services, security, and isolating users from each other. |
-| 16. | [Apple boot screen](#16-apple-boot-screen) | 15 | Small. Recreated on Linux, not run. |
-| 17. | [Install from your own macOS media](#17-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
-| 18. | [GPU acceleration](#18-gpu-acceleration) | 7, or sooner if a [trigger](#18-gpu-acceleration) appears | Large, in stages. Metal is the hardest. |
-| 19. | [Newer macOS, one release at a time, up to Tahoe](#19-newer-macos-one-release-at-a-time-up-to-tahoe) | 8–18 mature | Very large, split into five steps. The loader first, then SkyLight at every step, then Liquid Glass. |
-| 20. | [macOS 27 Golden Gate on ARM64](#20-macos-27-golden-gate-on-arm64) | 19 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
+| 13. | [Linux tray icons in the menu bar](#13-linux-tray-icons-in-the-menu-bar) | 7 and 11 | Medium. Mostly our own code. |
+| 14. | [Settings and menu extras control Linux](#14-settings-and-menu-extras-control-linux) | 7 | Large, but each setting is separate. Bluetooth is the hardest. |
+| 15. | [Finder and Linux share files and apps](#15-finder-and-linux-share-files-and-apps) | 7, and 11 for Linux apps | Large. Mostly our own code, in [launchservicesd](crates/launchservicesd/) and bridges. |
+| 16. | [loginwindow is the login screen](#16-loginwindow-is-the-login-screen) | 10 | Large. Authorization and directory services, security, and isolating users from each other. |
+| 17. | [Apple boot screen](#17-apple-boot-screen) | 16 | Small. Recreated on Linux, not run. |
+| 18. | [Install from your own macOS media](#18-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
+| 19. | [GPU acceleration](#19-gpu-acceleration) | 7, or sooner if a [trigger](#19-gpu-acceleration) appears | Large, in stages. Metal is the hardest. |
+| 20. | [Newer macOS, one release at a time, up to Tahoe](#20-newer-macos-one-release-at-a-time-up-to-tahoe) | 8–19 mature | Very large, split into five steps. The loader first, then SkyLight at every step, then Liquid Glass. |
+| 21. | [macOS 27 Golden Gate on ARM64](#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 ### 8. Retina scaling
 
@@ -46,7 +47,7 @@ SkyLight reports a 1280×800 display at 1× scale ([display.rs](crates/skylight/
 
 1. **Right size.** In the winit backend, scale the desktop by the host window's scale factor, the same way the DRM backend uses [`Layout::fit`](crates/windowserver/src/scene.rs), and map pointer input through the same layout. The UI is the right size but blurry or blocky, because it is still drawn at 1×.
 2. **Sharp text and images.** Report a 2× display mode: 1280×800 points backed by 2560×1600 pixels. AppKit then sets a backing scale factor of 2 and draws every window at double resolution, as on a Retina Mac. SkyLight's window buffers, shared-memory sizes and `renderInContext:` readback must work in pixels, while window frames and input stay in points. The compositor draws 2× buffers 1:1 on the physical display and uses Apple's 2× cursors.
-3. **Fractional host scales.** For a host scale such as 1.5, render at 2× and let the compositor scale down, which is how macOS's own "looks like" display modes work. Offer those modes, and a choice of desktop size, in the Displays pane once [goal 13](#13-settings-and-menu-extras-control-linux) connects it.
+3. **Fractional host scales.** For a host scale such as 1.5, render at 2× and let the compositor scale down, which is how macOS's own "looks like" display modes work. Offer those modes, and a choice of desktop size, in the Displays pane once [goal 14](#14-settings-and-menu-extras-control-linux) connects it.
 
 **Done:** On a HiDPI host the menu bar and windows are the same physical size as native apps. Text is sharp at 2× and at a fractional host scale. Clicks land on the right controls at every scale. The four controls and `finder-browse` pass at 1× and 2×, and screenshots are saved at full pixel resolution.
 
@@ -88,7 +89,20 @@ In Big Sur, apps post notifications through the UserNotifications framework to t
 
 **Done:** A Mac test app and a Linux app (`notify-send`, then a real app such as Thunderbird) both show banners in Apple's style. Clicking one activates the right app, an action button reaches the app that posted it, and both stay in the panel grouped by app.
 
-### 13. Settings and menu extras control Linux
+### 13. Linux tray icons in the menu bar
+
+Linux apps put status icons in the system tray, such as a chat app's unread badge, a download client or a VPN toggle. They should appear as menu extras on the right of the Mac menu bar, beside Apple's own.
+
+Mac apps' own status items (`NSStatusItem`) come first. They are small windows in the menu bar that SkyLight places, so they arrive with milestone 7's menu extras work. Linux tray icons then use the same mechanism:
+
+1. **Tray host.** A host service registers as the freedesktop tray watcher and host (StatusNotifierItem over D-Bus, `org.kde.StatusNotifierWatcher`). KDE and Qt apps, Electron apps and GTK apps through libayatana-appindicator use it. Old X11 tray icons (XEmbed) from Xwayland apps go through a converter such as KDE's `xembedsniproxy`.
+2. **One status item per icon.** Each tray icon becomes an `NSStatusItem`, owned by the app's [bridge app](#11-linux-apps-beside-mac-apps) from goal 11. Tray-only apps without windows get a bridge app with no Dock tile. Icons arrive as theme icon names or raw pixels. Turn monochrome "symbolic" icons into template images so they match the menu bar's light and dark appearance, and keep colored icons as they are.
+3. **Clicks and menus.** A left click sends `Activate`, and scrolling sends `Scroll`. The item's menu comes from DBusMenu and is rebuilt as an `NSMenu`, with submenus, check marks, radio items, disabled items and icons, and it updates live when the app changes it. Tooltips, and "needs attention" icons, are passed through. Passive items are hidden, as Linux trays do.
+4. **No duplicates.** Linux applets that repeat Apple's own extras, such as the network or volume applet, would show twice once [goal 14](#14-settings-and-menu-extras-control-linux) connects Apple's extras. Hide those by default and let the user choose.
+
+**Done:** A Mac app's status item appears and opens its menu. A Linux tray app, for example a chat or download client, shows its icon in the menu bar. Its menu opens with working check marks and submenus, a menu change appears without restarting, and clicking the icon raises its window. The icon follows light and dark menu bar appearance, and quitting the app removes it.
+
+### 14. Settings and menu extras control Linux
 
 Apple's System Preferences panes and ControlCenter's menu extras should change and show the Linux settings behind them, so the session needs no Linux settings app. Implement each setting once, at the macOS service the panes, menu extras and other apps all read, rather than inside one pane:
 
@@ -104,9 +118,19 @@ Apple's System Preferences panes and ControlCenter's menu extras should change a
 
 Go roughly in table order: the compositor already owns displays and keyboard layouts, and Bluetooth has the largest private API. Changes made on the Linux side must show up on the Mac side without a restart, and the other way round.
 
-**Done:** Changing the resolution in Displays changes the DRM mode. The ControlCenter volume slider changes PipeWire's volume, and a change made with `wpctl` moves the slider. The Wi-Fi menu lists networks and joins one. The battery percentage matches UPower on real hardware.
+**An aqua4darling pane.** Settings that have no Apple equivalent get their own preference pane, an `aqua4darling.prefPane` bundle installed in the prefix's `/Library/PreferencePanes`. System Preferences lists it with other third-party panes. It holds:
 
-### 14. Finder and Linux share files and apps
+- Linux integration: which [tray icons](#13-linux-tray-icons-in-the-menu-bar) to hide, notification forwarding, and how [Linux app frames](#11-linux-apps-beside-mac-apps) are drawn, overall and per app.
+- The default session for the [login screen](#16-loginwindow-is-the-login-screen).
+- Display overrides that Displays can't express, such as the desktop scale on a fractional host.
+- Diagnostics: log level, collecting logs into one archive, and an About section with the Darling commit, patch series, macOS build and cache identity.
+- Repairing the install by running the [setup command](#18-install-from-your-own-macos-media) again.
+
+Keep one configuration file on the Linux side, such as `~/.config/aqua4darling/config.toml`, as the source of truth. The pane edits it, and the windowserver and bridges reload it without a restart. The same settings then also work from Linux without the Mac UI. Changes that need root, such as the login screen defaults, go through a Linux helper authorized by polkit. Settings that Apple's panes already cover stay in Apple's panes. On Big Sur, System Preferences loads third-party panes into its own process. Ventura's System Settings still lists them, but shows them from a separate process, which needs the same cross-process view hosting as SwiftUI's remote views.
+
+**Done:** Changing the resolution in Displays changes the DRM mode. The ControlCenter volume slider changes PipeWire's volume, and a change made with `wpctl` moves the slider. The Wi-Fi menu lists networks and joins one. The battery percentage matches UPower on real hardware. The aqua4darling pane appears in System Preferences, and hiding a tray icon there removes it from the menu bar without a restart.
+
+### 15. Finder and Linux share files and apps
 
 Finder and Linux apps should treat the same disks, files and apps as one system.
 
@@ -118,7 +142,7 @@ Finder and Linux apps should treat the same disks, files and apps as one system.
 
 **Done:** A USB drive appears on the desktop, opens and ejects. A file deleted in Finder appears in Dolphin's Trash and the other way round. "Open With" for a text file lists Kate beside TextEdit, and an `.odt` file opens LibreOffice by default. Spotlight finds a Linux app by name and launches it.
 
-### 15. loginwindow is the login screen
+### 16. loginwindow is the login screen
 
 Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM must still check passwords, and Darling is not a security boundary, so keep the privileged part on Linux. Use [LightDM](https://github.com/canonical/lightdm) as the display manager and make the Darling side its greeter, running as an unprivileged greeter user. LightDM is chosen over greetd because it supports fast user switching and lists the installed sessions. A shim, such as an OpenDirectory node or an authorization plugin, sends the user name and password from loginwindow to a small Linux helper that speaks LightDM's greeter protocol. LightDM runs PAM and starts the chosen session, which for aqua4darling starts goal 10. This goal touches the most private services of any of them: SecurityAgent, authd, opendirectoryd and the FileVault UI.
 
@@ -131,13 +155,13 @@ Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM 
 
 **Done:** The VM boots to loginwindow's user list. A wrong password shakes the field, and the right one opens the desktop. Two users log in at the same time, switch back and forth without either session closing, and neither can open the other's windowserver socket or window buffers. One user picks KDE Plasma from the session menu and the other picks aqua4darling. Log Out returns to loginwindow. A text console login still works if the greeter crashes.
 
-### 16. Apple boot screen
+### 17. Apple boot screen
 
 Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is no macOS code to run here. Recreate its look instead. A Plymouth theme shows the logo and progress bar. It then hands the display to `a4d-windowserver` without a blank frame (`plymouth quit --retain-splash`, as display managers do), so the logo stays up until loginwindow appears. Hide the boot loader menu and kernel messages. Extract the logo from the user's own installer media at install time, as [extract-media.sh](scripts/extract-media.sh) does for other Apple resources, and never commit it.
 
 **Done:** From power-on the screen shows the logo and progress bar, then loginwindow, with no text console or flicker.
 
-### 17. Install from your own macOS media
+### 18. Install from your own macOS media
 
 One command turns a Debian machine into an aqua4darling machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](HANDOFF.md) and the [clean-VM row](#supporting-work-and-when-to-prioritize-it) below.
 
@@ -148,7 +172,7 @@ One command turns a Debian machine into an aqua4darling machine from the user's 
 
 **Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
 
-### 18. GPU acceleration
+### 19. GPU acceleration
 
 Today the compositor is GPU-accelerated (GLES through EGL on virgl), but Mac apps draw on the CPU. CoreGraphics renders into shared memory, Core Animation layers are flattened through `renderInContext:`, and the compositor uploads every frame as a texture. Apple's own OpenGL and Metal frameworks can't be used, because they load GPU driver bundles that talk to Apple's kernel drivers. Darling's own implementations have to stand in for them, backed by the Linux GPU stack. Do this in stages, and measure before each one.
 
@@ -162,7 +186,7 @@ Today the compositor is GPU-accelerated (GLES through EGL on virgl), but Mac app
 
 **Done:** All four controls and `finder-browse` pass with GPU-backed windows. A test OpenGL app and a test Metal app render correctly, and frame times beat the measurements from stage 1.
 
-### 19. Newer macOS, one release at a time, up to Tahoe
+### 20. Newer macOS, one release at a time, up to Tahoe
 
 macOS 26 Tahoe is the last macOS with Intel builds, so it is the newest version this x86_64 design can ever run. The [analysis](docs/analysis/ANALYSIS.md) advised against switching. This goal replaces that advice, but the costs it lists still apply.
 
@@ -171,10 +195,10 @@ Move one release at a time: Big Sur 11, Monterey 12, Ventura 13, Sonoma 14, Sequ
 | Step | Main expected work |
 | --- | --- |
 | Monterey 12 | Loader: the new dyld and the shared cache split across several subcache files. The pinned Darling dyld and the [cache probe](dist/experiments/big-sur-cache/build-probe.sh) only read a single Big Sur cache. |
-| Ventura 13 | The cache moves into the OS cryptex. System Settings, rewritten in SwiftUI, replaces System Preferences, which affects [goal 13](#13-settings-and-menu-extras-control-linux). |
-| Sonoma 14 | Desktop widgets, and a redesigned login and lock screen for [goal 15](#15-loginwindow-is-the-login-screen). |
+| Ventura 13 | The cache moves into the OS cryptex. System Settings, rewritten in SwiftUI, replaces System Preferences, which affects [goal 14](#14-settings-and-menu-extras-control-linux). |
+| Sonoma 14 | Desktop widgets, and a redesigned login and lock screen for [goal 16](#16-loginwindow-is-the-login-screen). |
 | Sequoia 15 | Window tiling, and further SkyLight changes. |
-| Tahoe 26 | Liquid Glass builds the whole look on backdrop effects, which needs stages 4 and 5 of [GPU acceleration](#18-gpu-acceleration). Finder, Dock and ControlCenter use much more SwiftUI and many more private frameworks. |
+| Tahoe 26 | Liquid Glass builds the whole look on backdrop effects, which needs stages 4 and 5 of [GPU acceleration](#19-gpu-acceleration). Finder, Dock and ControlCenter use much more SwiftUI and many more private frameworks. |
 
 Every step also needs:
 
@@ -184,16 +208,16 @@ Every step also needs:
 
 Each intermediate release is a stepping stone, not a supported target. Support one macOS version at a time, as the analysis recommends. At each step, get the four controls and `finder-browse` passing, then the goals reached so far, then move on. Don't fix problems that only matter for that release's own polish. If a step passes quickly, try skipping the next release. If it fails, step back to the skipped release.
 
-Start once goals 8–18 work on Big Sur. Until then, keep Big Sur-specific details in SkyLight behind clear boundaries, such as display mode layouts and private call signatures, so each release can replace them without a rewrite. Make the remaining goals rely on macOS services rather than on particular apps or panes, so they survive changes such as the move to System Settings.
+Start once goals 8–19 work on Big Sur. Until then, keep Big Sur-specific details in SkyLight behind clear boundaries, such as display mode layouts and private call signatures, so each release can replace them without a rewrite. Make the remaining goals rely on macOS services rather than on particular apps or panes, so they survive changes such as the move to System Settings.
 
 **Done for each step:** the four controls and `finder-browse` pass on that release, then the goals reached so far, with the blockers found recorded in the handoff. **Done:** the same on Tahoe.
 
-### 20. macOS 27 Golden Gate on ARM64
+### 21. macOS 27 Golden Gate on ARM64
 
-macOS 27 Golden Gate runs only on Apple Silicon, so it is not one more step of goal 19. It also moves the whole project to a second architecture: ARM64 Linux running Apple's arm64e binaries. Apple's system apps are already universal (`x86_64 arm64e`) in Big Sur, and Tahoe still ships both, so change one thing at a time:
+macOS 27 Golden Gate runs only on Apple Silicon, so it is not one more step of goal 20. It also moves the whole project to a second architecture: ARM64 Linux running Apple's arm64e binaries. Apple's system apps are already universal (`x86_64 arm64e`) in Big Sur, and Tahoe still ships both, so change one thing at a time:
 
 1. **New architecture, same release.** Run Tahoe's arm64e build on ARM64 Linux until the four controls, `finder-browse` and the goals reached so far pass, as they already do on x86_64.
-2. **Same architecture, new release.** Then move to Golden Gate the way goal 19 moves between releases.
+2. **Same architecture, new release.** Then move to Golden Gate the way goal 20 moves between releases.
 
 What the ARM64 port needs:
 
@@ -201,7 +225,7 @@ What the ARM64 port needs:
 - **arm64e and pointer authentication.** Apple's system binaries are arm64e and use pointer authentication instructions. Some of those fault on CPUs without the feature, so the Linux machine needs an ARMv8.3 or newer CPU with pointer authentication, such as Apple Silicon. Check how Linux's per-process keys work with dyld signing pointers in the private shared region.
 - **16 KB pages.** Apple Silicon macOS uses 16 KB pages. Darling must report 16 KB even on Linux kernels with 4 KB pages, and every mapping must keep 16 KB alignment.
 - **Our own code on ARM64.** Build the SkyLight and launchservicesd overlays as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `a4d-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](dist/experiments/big-sur-cache/build-compat-overlays.sh) and the cross-build container.
-- **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#18-gpu-acceleration).
+- **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#19-gpu-acceleration).
 - **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
 
 **Done:** On ARM64 Linux, Tahoe's arm64e build passes the four controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.

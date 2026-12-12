@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Mac-side driver: runs `vm-test.sh finder-folder` once per path typed into Finder's Go to Folder
 # dialog (GOTO_PATH) and classifies each run as assert (LinkBinding::resolveBinding
-# `_linkedBinding != this`), opened (Finder still alive, status 124) or other.
+# `_linkedBinding != this`), timeout (status 124) or other.
 # Copies each remote run dir to dist/logs/debian13-vm/ and appends a TSV summary there.
 # Usage: harness/finder-goto-bisect.sh PATH...
 set -u
@@ -32,10 +32,10 @@ for p in "$@"; do
         local_dir=$out/$(basename "$remote")
         if [[ -d $local_dir ]]; then
             cp "$tmp" "$local_dir/vm-test.log"
-            if grep -Eq '_linkedBinding != this|LinkBinding' "$local_dir/app.log" 2>/dev/null; then
+            if grep -Fq '_linkedBinding != this' "$local_dir/app.log" 2>/dev/null; then
                 result=assert
             elif [[ $status == 124 ]]; then
-                result=opened
+                result=timeout
             else
                 result=other
             fi

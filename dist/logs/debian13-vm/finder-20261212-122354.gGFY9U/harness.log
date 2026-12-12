@@ -1,0 +1,59 @@
+elapsed_s=0 host_thermal=fair
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+elapsed_s=3 host_thermal=fair
+elapsed_s=6 host_thermal=fair
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+()
+Press at (642, 399)
+Release at (642, 399)
+elapsed_s=12 host_thermal=fair
+elapsed_s=12 host_thermal=fair
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=17 host_thermal=fair
+elapsed_s=26 host_thermal=fair
+elapsed_s=26 host_thermal=fair
+elapsed_s=26 host_thermal=fair
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=32 host_thermal=fair
+elapsed_s=32 host_thermal=fair
+elapsed_s=34 host_thermal=fair
+elapsed_s=37 host_thermal=fair
+Missing Finder event: OP_TITLE .*title="FinderTest"$
+Finder browse stopped before Command-Q
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=40 host_thermal=fair
+elapsed_s=43 host_thermal=fair
+elapsed_s=46 host_thermal=fair
+Missing Finder event: OP_TITLE .*title="FinderTest"$
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+elapsed_s=88 host_thermal=fair
+Finder status=124
+[crash_trace] #17: 0x00000001005fec30 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x5fec30, ? +0x0)
+[crash_trace] #18: 0x00000001004fb9f9 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x4fb9f9, ? +0x0)
+[crash_trace] #19: 0x00000001001700a4 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x1700a4, ? +0x0)
+[crash_trace] #20: 0x000000010016f55b (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x16f55b, ? +0x0)
+[crash_trace] #21: 0x0000000100060160 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x60160, ? +0x0)
+[crash_trace] #22: 0x000000010005ff61 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x5ff61, ? +0x0)
+[crash_trace] #23: 0x0000000100617636 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x617636, ? +0x0)
+[crash_trace] #24: 0x00000001003c62e2 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x3c62e2, ? +0x0)
+[crash_trace] #25: 0x00000001003c2cee (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x3c2cee, ? +0x0)
+[crash_trace] #26: 0x00000001000575c4 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x575c4, ? +0x0)
+[crash_trace] #27: 0x0000000100056ee4 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x56ee4, ? +0x0)
+[crash_trace] #28: 0x0000000100055ae3 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x55ae3, ? +0x0)
+[crash_trace] #29: 0x00000001000926c4 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x926c4, ? +0x0)
+[crash_trace] #30: 0x000000010009206c (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x9206c, ? +0x0)
+[crash_trace] #31: 0x0000000100360940 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x360940, ? +0x0)
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -1,0 +1,374 @@
+harness/vm-test.sh "$1"
+SUMMARY=/home/alp/aqua4darling-work/logs/startup-suite.o46caJ
+CONTROL=calculator RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124640.rXXVEB
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=87 100 start=1797050802.672996 end=1797050806.902462 elapsed_us=4183218
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=2
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124655.fid6ZU
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797050817.754913 end=1797050822.525079 elapsed_us=4701380
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=3
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124710.t4ztY2
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797050833.172301 end=1797050837.929276 elapsed_us=4694569
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=4
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124726.yqtZlY
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=86 100 start=1797050848.465290 end=1797050853.635859 elapsed_us=5106194
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=5
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124742.vN2YOb
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=87 100 start=1797050864.540796 end=1797050868.545273 elapsed_us=3942579
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=6
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124757.xG0yjo
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797050880.096611 end=1797050885.055988 elapsed_us=4900288
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=7
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124814.EF5mxj
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797050898.301159 end=1797050905.007638 elapsed_us=6627474
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=8
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124835.GNR3oE
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797050919.656204 end=1797050926.304939 elapsed_us=6523967
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=9
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124856.43GiFV
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=84 100 start=1797050940.014642 end=1797050945.363081 elapsed_us=5289383
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=calculator RUN=10
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124914.tSewTH
+MODE=calculator AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=87 100 start=1797050958.003811 end=1797050963.548608 elapsed_us=5450553
+()
+Press at (349, 95)
+Release at (349, 95)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-124933.CDBWs0
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797050976.035743 end=1797050982.324907 elapsed_us=6214443
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797050982.452682 end=1797050993.675215 elapsed_us=11165644
+()
+Both windows ready, TextEdit pid=85 wid=106
+Press at (349, 95)
+Release at (349, 95)
+Press at (502, 185)
+Release at (502, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 528)
+Release at (784, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 68)
+Release at (131, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 96)
+Release at (350, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=2
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125028.xFVSRR
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797051031.060313 end=1797051038.065793 elapsed_us=6945215
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=108 100 start=1797051038.167432 end=1797051048.885185 elapsed_us=10667099
+()
+Both windows ready, TextEdit pid=85 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (502, 185)
+Release at (502, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 527)
+Release at (784, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 68)
+Release at (131, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 96)
+Release at (350, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=3
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125123.Dmlfys
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797051086.105741 end=1797051091.863517 elapsed_us=5707774
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=110 100 start=1797051091.953359 end=1797051102.837957 elapsed_us=10709169
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (502, 186)
+Release at (502, 186)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 527)
+Release at (784, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 67)
+Release at (131, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 97)
+Release at (350, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=4
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125218.wjF6Rn
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=87 106 start=1797051142.625068 end=1797051149.581067 elapsed_us=6894677
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797051149.685444 end=1797051160.710582 elapsed_us=10934759
+()
+Both windows ready, TextEdit pid=87 wid=106
+Press at (350, 97)
+Release at (350, 97)
+Press at (502, 186)
+Release at (502, 186)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 528)
+Release at (784, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (131, 68)
+Release at (131, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (351, 96)
+Release at (351, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=5
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125314.VXhxEG
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797051197.075065 end=1797051204.202262 elapsed_us=7075428
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=108 100 start=1797051204.296251 end=1797051214.691481 elapsed_us=10339956
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (351, 96)
+Release at (351, 96)
+Press at (500, 185)
+Release at (500, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (701, 528)
+Release at (785, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 68)
+Release at (132, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 96)
+Release at (350, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=6
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125407.MlwboX
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797051250.596570 end=1797051255.961979 elapsed_us=5303897
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797051256.064089 end=1797051266.035235 elapsed_us=9907770
+()
+Both windows ready, TextEdit pid=84 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (502, 185)
+Release at (502, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 527)
+Release at (784, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 67)
+Release at (132, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 97)
+Release at (350, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=7
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125501.ampuWs
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797051305.771224 end=1797051313.508363 elapsed_us=7680771
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+SLOW calculator attempt=1 at=1797051326.054964
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+READY calculator attempt=1 pid/wid=110 100 start=1797051313.611297 end=1797051329.144938 elapsed_us=15328883
+()
+Both windows ready, TextEdit pid=84 wid=106
+Press at (350, 97)
+Release at (350, 97)
+Press at (499, 184)
+Release at (499, 184)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (703, 528)
+Release at (783, 596)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 68)
+Release at (132, 68)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 96)
+Release at (350, 96)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=8
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125604.OpOJJI
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797051368.060188 end=1797051375.673983 elapsed_us=7555407
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797051375.770211 end=1797051386.549580 elapsed_us=10714646
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (500, 185)
+Release at (500, 185)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (702, 527)
+Release at (784, 595)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (132, 67)
+Release at (132, 67)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Press at (350, 97)
+Release at (350, 97)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed paired input, resize, close, and Calculator return sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+CONTROL=paired RUN=9
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261212-125701.gzpPcZ
+MODE=paired AQUA_EVENT_PATH=native AQUA_KEYBOARD_LAYOUT=us
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797051424.786342 end=1797051431.840885 elapsed_us=6996807
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+SLOW calculator attempt=1 at=1797051444.312737
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+READY calculator attempt=1 pid/wid=109 100 start=1797051431.943873 end=1797051446.921126 elapsed_us=14913726
+()
+Both windows ready, TextEdit pid=86 wid=106
+Press at (350, 96)
+Release at (350, 96)
+Press at (502, 186)
+Release at (502, 186)
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Traceback (most recent call last):
+  File "/home/alp/aqua4darling-work/stage/aqua-vm-paired-mouse.py", line 63, in <module>
+    move(tx, ty)
+    ~~~~^^^^^^^^
+  File "/home/alp/aqua4darling-work/stage/aqua-vm-paired-mouse.py", line 49, in move
+    raise RuntimeError(f"pointer at {position}, expected {(tx, ty)}")
+RuntimeError: pointer at (3381, 535), expected (702, 528)
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+Darling container is not running
+Darwin debian 25.4.0 Darwin Kernel Version 25.4.0 x86_64
+ProductName:    macOS
+ProductVersion: 11.7.11
+BuildVersion:   20G1443
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+error: recipe `vm-test` failed on line 29 with exit code 1
+exit=1

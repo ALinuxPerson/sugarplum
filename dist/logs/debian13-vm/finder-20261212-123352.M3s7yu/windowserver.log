@@ -1,0 +1,222 @@
+2026-12-12T04:33:59.637092Z  INFO a4d_windowserver::ipc: listening on unix socket /home/alp/aqua4darling-work/logs/finder-20261212-123352.M3s7yu/ws.sock
+2026-12-12T04:33:59.639283Z  INFO a4d_windowserver: keyboard layout us
+2026-12-12T04:33:59.641287Z  INFO backend_winit: smithay::backend::winit: Initializing a winit backend
+2026-12-12T04:33:59.902363Z  INFO backend_winit{window=94106445447776}: smithay::backend::egl::display: Successfully selected EGL platform: PLATFORM_WAYLAND_KHR
+2026-12-12T04:33:59.964551Z  INFO backend_winit{window=94106445447776}: smithay::backend::egl::display: EGL Initialized
+2026-12-12T04:33:59.964680Z  INFO backend_winit{window=94106445447776}: smithay::backend::egl::display: EGL Version: (1, 5)
+2026-12-12T04:33:59.965503Z  INFO backend_winit{window=94106445447776}: smithay::backend::egl::display: Supported EGL display extensions: ["EGL_ANDROID_blob_cache", "EGL_ANDROID_native_fence_sync", "EGL_EXT_buffer_age", "EGL_EXT_config_select_group", "EGL_EXT_image_dma_buf_import", "EGL_EXT_image_dma_buf_import_modifiers", "EGL_EXT_present_opaque", "EGL_EXT_surface_compression", "EGL_EXT_swap_buffers_with_damage", "EGL_KHR_cl_event2", "EGL_KHR_config_attribs", "EGL_KHR_context_flush_control", "EGL_KHR_create_context", "EGL_KHR_create_context_no_error", "EGL_KHR_fence_sync", "EGL_KHR_get_all_proc_addresses", "EGL_KHR_gl_colorspace", "EGL_KHR_gl_renderbuffer_image", "EGL_KHR_gl_texture_2D_image", "EGL_KHR_gl_texture_3D_image", "EGL_KHR_gl_texture_cubemap_image", "EGL_KHR_image_base", "EGL_KHR_no_config_context", "EGL_KHR_reusable_sync", "EGL_KHR_surfaceless_context", "EGL_KHR_swap_buffers_with_damage", "EGL_EXT_pixel_format_float", "EGL_KHR_wait_sync", "EGL_MESA_configless_context", "EGL_MESA_drm_image", "EGL_MESA_gl_interop", "EGL_MESA_image_dma_buf_export", "EGL_MESA_query_driver", "EGL_MESA_x11_native_visual_id", "EGL_WL_bind_wayland_display", "EGL_WL_create_wayland_buffer_from_image", ""]
+2026-12-12T04:33:59.971573Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context: smithay::backend::egl::display: Selected color format: PixelFormat { hardware_accelerated: true, color_bits: 30, alpha_bits: 2, depth_bits: 24, stencil_bits: 8, stereoscopy: false, multisampling: None, srgb: false }
+2026-12-12T04:33:59.985686Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}: smithay::backend::egl::context: EGL context created priority=None
+2026-12-12T04:33:59.995678Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}:renderer_gles2: smithay::backend::renderer::gles: Initializing OpenGL ES Renderer
+2026-12-12T04:33:59.995755Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}:renderer_gles2: smithay::backend::renderer::gles: GL Version: "OpenGL ES 3.0 Mesa 25.0.7-2+deb13u1"
+2026-12-12T04:33:59.995917Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}:renderer_gles2: smithay::backend::renderer::gles: GL Vendor: "Mesa"
+2026-12-12T04:33:59.995989Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}:renderer_gles2: smithay::backend::renderer::gles: GL Renderer: "virgl (Apple M3)"
+2026-12-12T04:33:59.996048Z  INFO backend_winit{window=94106445447776}:egl{platform="PLATFORM_WAYLAND_KHR" version=(1, 5)}:egl_context{ptr=94106445339856}:renderer_gles2: smithay::backend::renderer::gles: Supported GL Extensions: ["GL_EXT_blend_minmax", "GL_EXT_multi_draw_arrays", "GL_EXT_texture_filter_anisotropic", "GL_EXT_texture_compression_s3tc", "GL_EXT_texture_compression_dxt1", "GL_EXT_texture_compression_rgtc", "GL_EXT_texture_format_BGRA8888", "GL_OES_compressed_ETC1_RGB8_texture", "GL_OES_depth24", "GL_OES_element_index_uint", "GL_OES_fbo_render_mipmap", "GL_OES_mapbuffer", "GL_OES_rgb8_rgba8", "GL_OES_standard_derivatives", "GL_OES_stencil8", "GL_OES_texture_3D", "GL_OES_texture_float", "GL_OES_texture_float_linear", "GL_OES_texture_half_float", "GL_OES_texture_half_float_linear", "GL_OES_texture_npot", "GL_OES_vertex_half_float", "GL_EXT_draw_instanced", "GL_EXT_texture_sRGB_decode", "GL_OES_EGL_image", "GL_OES_depth_texture", "GL_OES_packed_depth_stencil", "GL_EXT_texture_type_2_10_10_10_REV", "GL_OES_get_program_binary", "GL_APPLE_texture_max_level", "GL_EXT_discard_framebuffer", "GL_EXT_read_format_bgra", "GL_EXT_texture_storage", "GL_NV_pack_subimage", "GL_EXT_frag_depth", "GL_NV_fbo_color_attachments", "GL_OES_EGL_image_external", "GL_OES_EGL_sync", "GL_OES_vertex_array_object", "GL_ANGLE_pack_reverse_row_order", "GL_ANGLE_texture_compression_dxt3", "GL_ANGLE_texture_compression_dxt5", "GL_EXT_occlusion_query_boolean", "GL_EXT_texture_rg", "GL_EXT_unpack_subimage", "GL_NV_draw_buffers", "GL_NV_read_buffer", "GL_NV_read_depth", "GL_NV_read_depth_stencil", "GL_NV_read_stencil", "GL_APPLE_sync", "GL_EXT_draw_buffers", "GL_EXT_instanced_arrays", "GL_EXT_map_buffer_range", "GL_EXT_shadow_samplers", "GL_KHR_debug", "GL_KHR_texture_compression_astc_ldr", "GL_NV_pixel_buffer_object", "GL_OES_depth_texture_cube_map", "GL_OES_required_internalformat", "GL_OES_surfaceless_context", "GL_EXT_color_buffer_float", "GL_EXT_debug_label", "GL_EXT_separate_shader_objects", "GL_EXT_shader_integer_mix", "GL_EXT_base_instance", "GL_EXT_compressed_ETC1_RGB8_sub_texture", "GL_EXT_draw_buffers_indexed", "GL_EXT_draw_elements_base_vertex", "GL_EXT_polygon_offset_clamp", "GL_EXT_render_snorm", "GL_EXT_texture_border_clamp", "GL_KHR_context_flush_control", "GL_OES_draw_buffers_indexed", "GL_OES_draw_elements_base_vertex", "GL_OES_texture_border_clamp", "GL_OES_texture_stencil8", "GL_EXT_blend_func_extended", "GL_EXT_float_blend", "GL_EXT_texture_sRGB_R8", "GL_EXT_texture_sRGB_RG8", "GL_KHR_no_error", "GL_KHR_texture_compression_astc_sliced_3d", "GL_OES_EGL_image_external_essl3", "GL_EXT_conservative_depth", "GL_EXT_multisampled_render_to_texture", "GL_EXT_multisampled_render_to_texture2", "GL_EXT_texture_compression_s3tc_srgb", "GL_MESA_shader_integer_functions", "GL_EXT_clip_control", "GL_EXT_color_buffer_half_float", "GL_EXT_texture_compression_bptc", "GL_KHR_parallel_shader_compile", "GL_EXT_EGL_image_storage", "GL_EXT_texture_shadow_lod", "GL_MESA_framebuffer_flip_y", "GL_EXT_depth_clamp", "GL_MESA_sampler_objects", "GL_EXT_EGL_image_storage_compression", "GL_EXT_texture_storage_compression", "GL_MESA_bgra", ""]
+2026-12-12T04:34:00.065801Z  INFO a4d_windowserver: Smithay nested Wayland compositor started (window=1280x800)
+2026-12-12T04:34:09.769317Z  INFO a4d_windowserver::ipc: client connected (total=1)
+2026-12-12T04:34:09.772567Z  INFO a4d_windowserver::ipc: OP_KEYBOARD_LAYOUT pid=93 layout=us
+2026-12-12T04:34:09.773822Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=100 pos=(0,0) size=1x1
+2026-12-12T04:34:09.774360Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=93 wid=100 rect=(0,0,1280x24)
+2026-12-12T04:34:09.785131Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=100 title="Menubar"
+2026-12-12T04:34:09.852710Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=101 pos=(0,0) size=1280x24
+2026-12-12T04:34:10.038212Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=102 pos=(0,0) size=1280x24
+2026-12-12T04:34:10.048303Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=103 pos=(0,0) size=1280x24
+2026-12-12T04:34:10.048451Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=104 pos=(0,0) size=1280x24
+2026-12-12T04:34:10.048461Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=105 pos=(0,0) size=1280x24
+2026-12-12T04:34:10.048851Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=1
+2026-12-12T04:34:10.188642Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=2
+2026-12-12T04:34:11.088980Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=106 pos=(0,0) size=240x320
+2026-12-12T04:34:11.173023Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=106 title=""
+2026-12-12T04:34:11.867171Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=93 wid=106 rect=(0,0,1280x800)
+2026-12-12T04:34:11.876720Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=1
+2026-12-12T04:34:11.876844Z  INFO a4d_windowserver::ipc: OP_APP_ACTIVATE pid=93 previous=None
+2026-12-12T04:34:11.877178Z  INFO a4d_windowserver::ipc: OP_MOVE pid=93 wid=106 (0,0)
+2026-12-12T04:34:13.340043Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=107 pos=(0,0) size=240x320
+2026-12-12T04:34:13.360127Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=107 title=""
+2026-12-12T04:34:13.595060Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=93 wid=107 rect=(0,0,260x284)
+2026-12-12T04:34:13.614186Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=107 pos=(0,0) size=260x284 stride=1040 seq=1
+2026-12-12T04:34:13.614249Z  INFO a4d_windowserver::ipc: OP_MOVE pid=93 wid=107 (510,148)
+2026-12-12T04:34:13.614463Z  INFO a4d_windowserver::ipc: OP_ORDER pid=93 wid=107 place=1
+2026-12-12T04:34:13.661250Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=2
+2026-12-12T04:34:13.675693Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=107 pos=(510,148) size=260x284 stride=1040 seq=2
+2026-12-12T04:34:14.031723Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=3
+2026-12-12T04:34:14.050523Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=107 pos=(510,148) size=260x284 stride=1040 seq=3
+2026-12-12T04:34:17.574739Z DEBUG a4d_windowserver: pointer at 0,43
+2026-12-12T04:34:17.641726Z DEBUG a4d_windowserver: pointer at 61,105
+2026-12-12T04:34:17.725328Z DEBUG a4d_windowserver: pointer at 129,173
+2026-12-12T04:34:17.812083Z DEBUG a4d_windowserver: pointer at 197,241
+2026-12-12T04:34:17.889553Z DEBUG a4d_windowserver: pointer at 265,309
+2026-12-12T04:34:17.967306Z DEBUG a4d_windowserver: pointer at 333,377
+2026-12-12T04:34:18.053017Z DEBUG a4d_windowserver: pointer at 397,398
+2026-12-12T04:34:18.133028Z DEBUG a4d_windowserver: pointer at 457,398
+2026-12-12T04:34:18.209405Z DEBUG a4d_windowserver: pointer at 517,398
+2026-12-12T04:34:18.296393Z DEBUG a4d_windowserver: pointer at 577,398
+2026-12-12T04:34:18.375861Z DEBUG a4d_windowserver: pointer at 637,398
+2026-12-12T04:34:18.453935Z DEBUG a4d_windowserver: pointer at 640,398
+2026-12-12T04:34:18.575813Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=4
+2026-12-12T04:34:18.575857Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=107 pos=(510,148) size=260x284 stride=1040 seq=4
+2026-12-12T04:34:18.660685Z  INFO a4d_windowserver::ipc: OP_RELEASE pid=93 wid=107
+2026-12-12T04:34:18.660715Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=5
+2026-12-12T04:34:23.368085Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=6
+2026-12-12T04:34:23.480236Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=7
+2026-12-12T04:34:25.107988Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=108 pos=(0,0) size=240x320
+2026-12-12T04:34:25.143015Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=108 title="Go to Folder"
+2026-12-12T04:34:25.302044Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=3
+2026-12-12T04:34:25.313870Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=4
+2026-12-12T04:34:25.340703Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=93 wid=108 rect=(0,0,429x151)
+2026-12-12T04:34:25.350614Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(0,0) size=429x151 stride=1716 seq=1
+2026-12-12T04:34:25.350721Z  INFO a4d_windowserver::ipc: OP_MOVE pid=93 wid=108 (425,181)
+2026-12-12T04:34:25.350735Z  INFO a4d_windowserver::ipc: OP_ORDER pid=93 wid=108 place=1
+2026-12-12T04:34:25.456327Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=8
+2026-12-12T04:34:25.456372Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=2
+2026-12-12T04:34:27.868201Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=9
+2026-12-12T04:34:27.889094Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=3
+2026-12-12T04:34:28.232206Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=10
+2026-12-12T04:34:28.248953Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=4
+2026-12-12T04:34:28.359841Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=11
+2026-12-12T04:34:28.359868Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=5
+2026-12-12T04:34:28.471414Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=12
+2026-12-12T04:34:28.484474Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=6
+2026-12-12T04:34:28.595022Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=13
+2026-12-12T04:34:28.607634Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=7
+2026-12-12T04:34:28.710524Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=14
+2026-12-12T04:34:28.710550Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=8
+2026-12-12T04:34:28.831996Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=15
+2026-12-12T04:34:28.844386Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=9
+2026-12-12T04:34:28.955905Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=16
+2026-12-12T04:34:28.968384Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=10
+2026-12-12T04:34:29.071439Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=17
+2026-12-12T04:34:29.084068Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=11
+2026-12-12T04:34:29.195931Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=18
+2026-12-12T04:34:29.208523Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=12
+2026-12-12T04:34:29.318712Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=19
+2026-12-12T04:34:29.331990Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=13
+2026-12-12T04:34:29.433735Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=20
+2026-12-12T04:34:29.445748Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=14
+2026-12-12T04:34:29.556282Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=21
+2026-12-12T04:34:29.568368Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=15
+2026-12-12T04:34:29.679157Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=22
+2026-12-12T04:34:29.692568Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=16
+2026-12-12T04:34:29.794283Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=23
+2026-12-12T04:34:29.806975Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=17
+2026-12-12T04:34:29.925331Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=24
+2026-12-12T04:34:29.925366Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=18
+2026-12-12T04:34:30.039112Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=25
+2026-12-12T04:34:30.039158Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=19
+2026-12-12T04:34:30.159639Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=26
+2026-12-12T04:34:30.171779Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=20
+2026-12-12T04:34:30.283212Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=27
+2026-12-12T04:34:30.283241Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=21
+2026-12-12T04:34:30.396859Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=28
+2026-12-12T04:34:30.410321Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=22
+2026-12-12T04:34:30.521518Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=29
+2026-12-12T04:34:30.535529Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=23
+2026-12-12T04:34:30.646411Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=30
+2026-12-12T04:34:30.658453Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=24
+2026-12-12T04:34:30.768544Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=31
+2026-12-12T04:34:30.780443Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=25
+2026-12-12T04:34:30.883914Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=32
+2026-12-12T04:34:30.897188Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=26
+2026-12-12T04:34:31.010028Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=33
+2026-12-12T04:34:31.010064Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=27
+2026-12-12T04:34:31.125083Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=34
+2026-12-12T04:34:31.142609Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=28
+2026-12-12T04:34:31.253098Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=35
+2026-12-12T04:34:31.265406Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=29
+2026-12-12T04:34:31.369245Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=36
+2026-12-12T04:34:31.369279Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=30
+2026-12-12T04:34:31.492174Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=37
+2026-12-12T04:34:31.504038Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=31
+2026-12-12T04:34:31.616558Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=38
+2026-12-12T04:34:31.629865Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=32
+2026-12-12T04:34:31.733243Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=39
+2026-12-12T04:34:31.746097Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=33
+2026-12-12T04:34:31.857228Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=40
+2026-12-12T04:34:31.870319Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=34
+2026-12-12T04:34:31.973364Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=41
+2026-12-12T04:34:31.985510Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=35
+2026-12-12T04:34:32.097075Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=42
+2026-12-12T04:34:32.109425Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=36
+2026-12-12T04:34:32.221576Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=43
+2026-12-12T04:34:32.234208Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=37
+2026-12-12T04:34:32.338650Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=44
+2026-12-12T04:34:32.352553Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=38
+2026-12-12T04:34:32.465074Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=45
+2026-12-12T04:34:32.478601Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=39
+2026-12-12T04:34:32.588999Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=46
+2026-12-12T04:34:32.603324Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=40
+2026-12-12T04:34:32.708096Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=47
+2026-12-12T04:34:32.720875Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=41
+2026-12-12T04:34:32.824205Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=48
+2026-12-12T04:34:32.836972Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=42
+2026-12-12T04:34:32.948521Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=49
+2026-12-12T04:34:32.961493Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=43
+2026-12-12T04:34:33.072059Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=50
+2026-12-12T04:34:33.086554Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=44
+2026-12-12T04:34:33.188854Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=51
+2026-12-12T04:34:33.202467Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=45
+2026-12-12T04:34:33.312361Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=52
+2026-12-12T04:34:33.326450Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=46
+2026-12-12T04:34:33.428103Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=53
+2026-12-12T04:34:33.442553Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=47
+2026-12-12T04:34:33.554273Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=54
+2026-12-12T04:34:33.575669Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=48
+2026-12-12T04:34:34.265143Z  WARN calloop::loop_logic: [calloop] Received an event for non-existence source: TokenInner { id: 3, version: 20, sub_id: 0 }
+2026-12-12T04:34:34.305877Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=55
+2026-12-12T04:34:34.381042Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=49
+2026-12-12T04:34:34.866784Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=56
+2026-12-12T04:34:34.866886Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=50
+2026-12-12T04:34:36.998352Z  WARN calloop::loop_logic: [calloop] Received an event for non-existence source: TokenInner { id: 3, version: 21, sub_id: 0 }
+2026-12-12T04:34:37.055195Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=57
+2026-12-12T04:34:37.086547Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=51
+2026-12-12T04:34:43.815991Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=58
+2026-12-12T04:34:43.856228Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=108 pos=(425,181) size=429x151 stride=1716 seq=52
+2026-12-12T04:34:44.106369Z  INFO a4d_windowserver::ipc: OP_RELEASE pid=93 wid=108
+2026-12-12T04:34:44.904235Z  INFO a4d_windowserver::ipc: OP_CREATE pid=93 wid=109 pos=(0,0) size=240x320
+2026-12-12T04:34:44.940462Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=109 title=""
+2026-12-12T04:34:45.094523Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=109 title="Window"
+2026-12-12T04:34:46.584897Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=109 title="FinderTest"
+2026-12-12T04:34:47.611398Z  INFO a4d_windowserver::ipc: OP_SHAPE pid=93 wid=109 rect=(0,0,920x436)
+2026-12-12T04:34:47.647029Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(0,0) size=920x436 stride=3680 seq=1
+2026-12-12T04:34:47.647161Z  INFO a4d_windowserver::ipc: OP_MOVE pid=93 wid=109 (180,110)
+2026-12-12T04:34:47.647301Z  INFO a4d_windowserver::ipc: OP_ORDER pid=93 wid=109 place=1
+2026-12-12T04:34:47.681344Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=59
+2026-12-12T04:34:47.716827Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=2
+2026-12-12T04:34:57.237338Z DEBUG a4d_windowserver: pointer at 610,367
+2026-12-12T04:34:57.309976Z DEBUG a4d_windowserver: pointer at 551,309
+2026-12-12T04:34:57.386186Z DEBUG a4d_windowserver: pointer at 483,241
+2026-12-12T04:34:57.472375Z DEBUG a4d_windowserver: pointer at 418,206
+2026-12-12T04:34:57.557035Z DEBUG a4d_windowserver: pointer at 378,208
+2026-12-12T04:34:57.746205Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=60
+2026-12-12T04:34:57.784447Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=3
+2026-12-12T04:35:04.246845Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=61
+2026-12-12T04:35:04.276817Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=4
+2026-12-12T04:35:04.384790Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=62
+2026-12-12T04:35:04.400441Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=5
+2026-12-12T04:35:10.855832Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=63
+2026-12-12T04:35:10.910450Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=6
+2026-12-12T04:35:13.352211Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=64
+2026-12-12T04:35:13.376496Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=7
+2026-12-12T04:35:13.503480Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=5
+2026-12-12T04:35:13.519026Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=6
+2026-12-12T04:35:13.519119Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=65
+2026-12-12T04:35:13.536816Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=8
+2026-12-12T04:35:13.730899Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=109 title="Subfolder"
+2026-12-12T04:35:13.811409Z  INFO a4d_windowserver::ipc: OP_ORDER pid=93 wid=109 place=1
+2026-12-12T04:35:13.835783Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=66
+2026-12-12T04:35:13.907908Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=9
+2026-12-12T04:35:13.985303Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=7
+2026-12-12T04:35:13.999728Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=8
+2026-12-12T04:35:19.969193Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=67
+2026-12-12T04:35:20.007958Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=10
+2026-12-12T04:35:20.095969Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=9
+2026-12-12T04:35:20.196234Z  INFO a4d_windowserver::ipc: OP_TITLE pid=93 wid=109 title="FinderTest"
+2026-12-12T04:35:20.275427Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=10
+2026-12-12T04:35:20.275533Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=11
+2026-12-12T04:35:20.330979Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=68
+2026-12-12T04:35:20.349195Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=11
+2026-12-12T04:35:26.597446Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=106 pos=(0,0) size=1280x800 stride=5120 seq=69
+2026-12-12T04:35:26.623289Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=109 pos=(180,110) size=920x436 stride=3680 seq=12
+2026-12-12T04:35:26.708413Z  INFO a4d_windowserver::ipc: OP_FLUSH pid=93 wid=100 pos=(0,0) size=1280x24 stride=5120 seq=12
+2026-12-12T04:35:26.853482Z DEBUG a4d_windowserver::ipc: client read closed: Connection reset by peer (os error 104)
+2026-12-12T04:35:26.855548Z  INFO a4d_windowserver::ipc: client disconnected (remaining=0)

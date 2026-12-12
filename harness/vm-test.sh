@@ -3,17 +3,27 @@
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 case ${1:-paired} in
-    finder-folder)
+    finder-folder|finder-browse)
         goto=
         if [[ -n ${GOTO_PATH:-} ]]; then goto="GOTO_PATH=$(printf %q "$GOTO_PATH") "; fi
         trace=
         if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then trace='FINDER_BINDING_TRACE=1 '; fi
-        command="${goto}${trace}FINDER_INPUT=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
+        browse=
+        if [[ $1 == finder-browse ]]; then
+            browse='FINDER_BROWSE=1 '
+            if [[ -n ${FINDER_ALPHA_POINT:-} ]]; then
+                browse+="FINDER_ALPHA_POINT=$(printf %q "$FINDER_ALPHA_POINT") "
+            fi
+            if [[ -n ${FINDER_BROWSE_ARROW:-} ]]; then
+                browse+="FINDER_BROWSE_ARROW=$(printf %q "$FINDER_BROWSE_ARROW") "
+            fi
+        fi
+        command="${goto}${trace}${browse}FINDER_INPUT=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh" ;;
     finder) command='CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='AQUA_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;
     paired|calculator|layout-de) command="MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|suite]" >&2; exit 2 ;;
 esac
 if [[ $(uname -s) != Darwin ]]; then
     exec "$here/vm-ssh.sh" "$command"

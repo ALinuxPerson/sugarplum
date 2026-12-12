@@ -1,0 +1,11 @@
+--- /usr/local/libexec/darling/System/Library/LaunchDaemons/com.apple.FileCoordination.plist	2026-12-07 18:25:32.000000000 +0800
++++ System/Library/LaunchDaemons/com.apple.FileCoordination.plist	2026-12-12 12:25:45.775726396 +0800
+@@ -27,8 +27,6 @@
+ 			<key>HostSpecialPort</key>
+ 			<integer>30</integer>
+ 		</dict>
+-		<key>com.apple.ProgressReporting</key>
+-		<true/>
+ 	</dict>
+ 	<key>POSIXSpawnType</key>
+ 	<string>Interactive</string>

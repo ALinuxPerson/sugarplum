@@ -1,0 +1,59 @@
+[New LWP 49527]
+[New LWP 49512]
+[New LWP 49497]
+[New LWP 49449]
+[New LWP 49448]
+[New LWP 49447]
+[New LWP 49441]
+[New LWP 49440]
+[New LWP 49439]
+[New LWP 49438]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007fa65024e9ff in ?? ()
+FINDER_BINDING_TRACE_READY pid=49425 cache_uuid=189a6052c4843fd580ef60e6747735c8
+LSSharedFileListInsertItemURL.call thread=7 ptid=(49425, 49447, 0) list=0x7fa64b731390 devices_list=0x7fa64b731390 places_list=0x7fa64b54ffa0 display_name=0x7fff8743dce8 url=0x7fa62dc400f0 pc=0x7fff23aeaa2f
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+  item_url 0x7fa62dc400f0: 0x11dffff8004da09 0x400001d80 0x800010000010001 0x7fff8743f0a8 0x0 0x0 0x0 0x0
+  item_url.original 0x7fff8743f0a8: 0x7fff8004c568 0x7c8 0x7fff23c27724 0x15
+  item_url.original text='x-apple-finder:icloud'
+LSSharedFileListInsertItemURL.call thread=12 ptid=(49425, 49637, 0) list=0x7fa64b54ffa0 devices_list=0x7fa64b731390 places_list=0x7fa64b54ffa0 display_name=0x7fff8743dce8 url=0x7fa62dc400f0 pc=0x7fff23aeaa2f
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+  item_url 0x7fa62dc400f0: 0x11dffff8004da09 0x700001d80 0x800010000010001 0x7fff8743f0a8 0x0 0x0 0x0 0x0
+  item_url.original 0x7fff8743f0a8: 0x7fff8004c568 0x7c8 0x7fff23c27724 0x15
+  item_url.original text='x-apple-finder:icloud'
+LSSharedFileListInsertItemURL.return thread=7 ptid=(49425, 49447, 0) item=0x7fa640115220 pc=0x7fff23aeaa34
+LSSharedFileListInsertItemURL.return thread=12 ptid=(49425, 49637, 0) item=0x7fa64b3e23b0 pc=0x7fff23aeaa34
+TFSInfo.C1 thread=7 ptid=(49425, 49447, 0) this=0x7fa64f4c66f8 virtual_type=0x11 item=0x7fa640115220 caller=0x7fff23b212cc
+  item 0x7fa640115220: 0x21dffff80e6f32d 0x7fa6401c76f0 0x0 0x0 0x11dffff8004c541 0x10000078c
+TFSInfo.C1 thread=12 ptid=(49425, 49637, 0) this=0x7fa64b3cc6f8 virtual_type=0x12 item=0x7fa64b3e23b0 caller=0x7fff23b212cc
+  item 0x7fa64b3e23b0: 0x21dffff80e6f32d 0x7fa64b32cf60 0x0 0x0 0x11dffff8004c541 0x100000790
+TFSInfo.FetchISIcon.call thread=7 ptid=(49425, 49447, 0) this=0x7fa64f4c66f8 effective_type=0x11 item=0x7fa640115220 display_name=0x7fff8743dce8 icon=0x903 property=0x0 caller=0x7fff23b212cc
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+TFSInfo.FetchISIcon.call thread=12 ptid=(49425, 49637, 0) this=0x7fa64b3cc6f8 effective_type=0x12 item=0x7fa64b3e23b0 display_name=0x7fff8743dce8 icon=0x903 property=0x0 caller=0x7fff23b212cc
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+ISIconFactory.initWithBinding.call thread=7 ptid=(49425, 49447, 0) factory=0x7fa64b360670 binding=0x7fa64b660e90
+ISIconFactory.initWithBinding.call thread=12 ptid=(49425, 49637, 0) factory=0x7fa64b360670 binding=0x7fa62b8ecb60
+LSSharedFileListInsertItemURL.call thread=7 ptid=(49425, 49447, 0) list=0x7fa64b731390 devices_list=0x7fa64b731390 places_list=0x7fa64b54ffa0 display_name=0x7fff8743dce8 url=0x7fa62dc400f0 pc=0x7fff23aeaa2f
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+  item_url 0x7fa62dc400f0: 0x11dffff8004da09 0x800001d80 0x800010000010001 0x7fff8743f0a8 0x0 0x0 0x0 0x0
+  item_url.original 0x7fff8743f0a8: 0x7fff8004c568 0x7c8 0x7fff23c27724 0x15
+  item_url.original text='x-apple-finder:icloud'
+LSSharedFileListInsertItemURL.return thread=7 ptid=(49425, 49447, 0) item=0x7fa64b54b720 pc=0x7fff23aeaa34
+TFSInfo.C1 thread=7 ptid=(49425, 49447, 0) this=0x7fa64b632e78 virtual_type=0x11 item=0x7fa64b54b720 caller=0x7fff23b212cc
+  item 0x7fa64b54b720: 0x21dffff80e6f32d 0x7fa64b54f980 0x0 0x0 0x600000001 0x7fa64b54b510
+TFSInfo.FetchISIcon.call thread=7 ptid=(49425, 49447, 0) this=0x7fa64b632e78 effective_type=0x11 item=0x7fa64b54b720 display_name=0x7fff8743dce8 icon=0x903 property=0x0 caller=0x7fff23b212cc
+  display_name 0x7fff8743dce8: 0x7fff8004c568 0x7c8 0x7fff23c24d6e 0x6
+  display_name text='iCloud'
+ISIconFactory.initWithBinding.call thread=7 ptid=(49425, 49447, 0) factory=0x7fa64b360670 binding=0x7fa62c73b950
+
+Thread 1 "mldr" received signal SIGINT, Interrupt.
+0x00007fa65024e9ff in ?? ()
+[Inferior 1 (process 49425) detached]

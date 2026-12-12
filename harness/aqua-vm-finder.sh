@@ -21,12 +21,16 @@ logs=$(mktemp -d "$work/logs/finder-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "LOGS=$logs"
 exec > >(tee "$logs/harness.log") 2>&1
 sock=$logs/ws.sock
-stock=/usr/local/libexec/darling/usr/lib/dyld
+stock_root=/usr/local/libexec/darling
+stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
 # shellcheck disable=SC2329 # Invoked by the EXIT trap.
 cleanup() {
     rc=$?
     set +e
+    if [[ ${kde_shortcuts_need_restore:-0} == 1 ]] && ! restore_kde_shortcuts; then
+        [[ $rc != 0 ]] || rc=1
+    fi
     if [[ -n ${binding_trace:-} ]]; then
         kill -INT "$binding_trace" 2>/dev/null
         wait "$binding_trace"
@@ -67,9 +71,111 @@ sample_host() {
         done
     fi
 }
+stage_data_volume() {
+    local data=$DPREFIX/System/Volumes/Data directory name target link
+    local entries=()
+    for directory in "$DPREFIX" "$DPREFIX/System" "$DPREFIX/System/Volumes" "$data"; do
+        if [[ -L $directory || ( -e $directory && ! -d $directory ) ]]; then
+            echo "Unexpected Finder prefix path: $directory" >&2
+            return 1
+        fi
+    done
+    for name in Applications Developer Library Network System Users Volumes bin cores dev etc home opt private proc sbin tmp usr var; do
+        if [[ ! -e $DPREFIX/$name && ! -L $DPREFIX/$name && ! -e $stock_root/$name && ! -L $stock_root/$name ]]; then
+            continue
+        fi
+        target=../../../$name
+        link=$data/$name
+        if [[ -L $link && $(readlink -- "$link") == "$target" ]]; then
+            continue
+        fi
+        if [[ -e $link || -L $link ]]; then
+            echo "Unexpected existing Finder Data entry: $link" >&2
+            return 1
+        fi
+        entries+=("$name")
+    done
+    # The upper directory masks Darling's lower Data symlink. Resolve each
+    # forwarder from inside the mounted Darling root to include both layers.
+    (umask 022; mkdir -p -- "$data")
+    for name in "${entries[@]}"; do
+        ln -sT -- "../../../$name" "$data/$name"
+    done
+}
+stage_progress_configuration() {
+    /usr/bin/python3 - "$stock_root" "$DPREFIX" <<'PY'
+import os
+from pathlib import Path
+import plistlib
+import sys
+import tempfile
+
+stock_root, prefix = map(Path, sys.argv[1:])
+path = Path("System/Library/LaunchDaemons/com.apple.FileCoordination.plist")
+destination = prefix / path
+service = "com.apple.ProgressReporting"
+
+def load_plist(file):
+    with file.open("rb") as stream:
+        return plistlib.load(stream)
+
+for parent in (prefix, prefix / "System", prefix / "System/Library", destination.parent):
+    if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
+        sys.exit(f"Unexpected Finder prefix path: {parent}")
+
+expected = load_plist(stock_root / path)
+services = expected.get("MachServices")
+if not isinstance(services, dict) or services.get(service) is not True:
+    sys.exit(f"Expected enabled {service} in the stock file coordination plist")
+del services[service]
+expected_bytes = plistlib.dumps(expected)
+
+if not os.path.lexists(destination):
+    os.umask(0o022)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=destination.parent) as staged:
+        staged.write(expected_bytes)
+        staged.flush()
+        os.fchmod(staged.fileno(), 0o644)
+        try:
+            os.link(staged.name, destination)
+        except FileExistsError:
+            pass  # A concurrent install must pass the same verification.
+
+if destination.is_symlink() or not destination.is_file():
+    sys.exit(f"Unexpected Finder file coordination path: {destination}")
+if plistlib.dumps(load_plist(destination)) != expected_bytes:
+    sys.exit(f"Conflicting Finder file coordination plist: {destination}")
+print(f"Finder file coordination plist verified: omitted only MachServices.{service}")
+PY
+}
 sample_host
 folder=/Users/$(id -un)/FinderTest
 GOTO_PATH=${GOTO_PATH:-$folder}
+browse=${FINDER_BROWSE:-0}
+finder_timeout=45
+finder_args=()
+if [[ $browse == 1 ]]; then
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    finder_timeout=135
+    finder_args=(-QuitMenuItem YES)
+    alpha_point=${FINDER_ALPHA_POINT:-379,208}
+    case ${FINDER_BROWSE_ARROW:-right} in
+        right) browse_arrow=106 ;;
+        down) browse_arrow=108 ;;
+        *) echo 'FINDER_BROWSE_ARROW must be right or down' >&2; exit 2 ;;
+    esac
+    if [[ ! $alpha_point =~ ^[0-9]{1,4},[0-9]{1,3}$ ]]; then
+        echo 'FINDER_ALPHA_POINT must be an x,y compositor coordinate' >&2
+        exit 2
+    fi
+    if [[ $GOTO_PATH != "$folder" ]]; then
+        echo "The Finder browse test expects $folder" >&2
+        exit 2
+    fi
+fi
 if [[ $GOTO_PATH != /* || ! $GOTO_PATH =~ ^[A-Za-z0-9/._\ -]+$ ]]; then
     echo "Invalid GOTO_PATH '$GOTO_PATH': must start with / and use only [A-Za-z0-9/._ -]" >&2
     exit 2
@@ -77,7 +183,32 @@ fi
 echo "goto_path=$GOTO_PATH"
 mkdir -p "$DPREFIX$folder/Subfolder"
 touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
-timeout -k 3 25 darling shell uname -a </dev/null > "$logs/setup.log" 2>&1
+if [[ ${FINDER_DATA_MAPPING:-1} == 1 ]]; then
+    stage_data_volume
+fi
+stage_progress_configuration >> "$logs/setup.log" 2>&1
+timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
+if [[ ${FINDER_DATA_MAPPING:-1} == 1 ]]; then
+    # shellcheck disable=SC2016 # Expanded inside Darling's bash.
+    timeout -k 2 10 darling shell /bin/bash -c '
+        set -eu
+        data=/System/Volumes/Data
+        folder=$1
+        if [[ ! -d $data || -L $data ]]; then
+            echo "Finder Data verification failed: $data is not a real directory" >&2
+            exit 1
+        fi
+        for name in Alpha.txt Bravo.txt Subfolder; do
+            root_path=$folder/$name
+            data_path=$data$root_path
+            if [[ ! -r $root_path || ! -r $data_path || ! $root_path -ef $data_path ]]; then
+                echo "Finder Data verification failed: $root_path and $data_path do not resolve to the same readable entry" >&2
+                exit 1
+            fi
+        done
+        printf "Finder Data directory verified: %s and %s%s resolve to the same FinderTest entries\n" "$folder" "$data" "$folder"
+    ' finder-data "$folder" </dev/null >> "$logs/setup.log" 2>&1
+fi
 # Darling resets the system version on boot. Restore the same identity as the controls.
 version=/System/Library/CoreServices/SystemVersion.plist
 probe=$stage/dist/experiments/big-sur-cache
@@ -108,30 +239,88 @@ if [[ ${CHECK_FINDER_PAGE:-0} == 1 ]]; then
     test -f "$stage/libfinder-page-trace.dylib"
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
-timeout -k 3 45 darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 \
+timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 \
     DYLD_PRINT_LIBRARIES=1 AQUA_EVENT_PATH=native "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "AQUA_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
     DYLD_INSERT_LIBRARIES="$tracer":/usr/lib/libaqua-app-metadata-test.dylib \
     "A4D_DSMOS_KEY=$dsmos_key" \
-    "$exe" -NSWindowHostsLayersInWindowServer NO "$folder" </dev/null > "$logs/app.log" 2>&1 &
+    "$exe" -NSWindowHostsLayersInWindowServer NO "${finder_args[@]}" "$folder" </dev/null > "$logs/app.log" 2>&1 &
 app=$!
 # The optional input sequence is specific to the configured VM's US keyboard.
 keys() {
     kill -0 "$app" 2>/dev/null || return 1
     timeout -k 2 12 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
 }
+block_kde_shortcuts() {
+    timeout -k 1 3 gdbus call --session --dest org.kde.kglobalaccel \
+        --object-path /kglobalaccel --method org.kde.KGlobalAccel.blockGlobalShortcuts "$1"
+}
+restore_kde_shortcuts() {
+    if ! block_kde_shortcuts false; then
+        echo 'Failed to restore KDE global shortcuts' >&2
+        return 1
+    fi
+    kde_shortcuts_need_restore=0
+    echo 'KDE global shortcuts restored'
+}
+send_finder_quit() {
+    local status=0
+    # Restore even if the request reaches KDE but its reply times out.
+    kde_shortcuts_need_restore=1
+    if block_kde_shortcuts true; then
+        echo 'KDE global shortcuts blocked for Finder Command-Q'
+        keys 125 16 -16 -125 || status=$?
+    else
+        status=$?
+        echo 'Failed to block KDE global shortcuts for Finder Command-Q' >&2
+    fi
+    restore_kde_shortcuts || return 1
+    return "$status"
+}
 wait_for_event() {
-    local pattern=$1 n
-    for ((n=0; n<24; n++)); do
+    local pattern=$1 first_line=${2:-1} checks=${3:-24} n
+    for ((n=0; n<checks; n++)); do
         sample_host
         kill -0 "$app" 2>/dev/null || return 1
-        grep -Eq "$pattern" "$logs/wayland.log" && return 0
+        tail -n "+$first_line" "$logs/wayland.log" | grep -E "$pattern" >/dev/null && return 0
         sleep .2
     done
     echo "Missing Finder event: $pattern"
     return 1
+}
+mouse() {
+    local point x y
+    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$logs/wayland.log" | tail -1)
+    read -r x y <<< "${point:-0 372}"
+    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$logs/wayland.log" "$x" "$y" "$@"
+}
+snapshot() {
+    timeout -k 2 8 spectacle -a -b -n -o "$logs/$1.png" && [[ -s $logs/$1.png ]]
+}
+sample_finder_stack() {
+    local stack_log=$1 maps_log=$2 pid
+    kill -0 "$app" 2>/dev/null || return 0
+    if [[ -n ${binding_trace:-} ]] && kill -0 "$binding_trace" 2>/dev/null; then
+        return 0
+    fi
+    pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
+    if [[ $pid =~ ^[0-9]+$ ]]; then
+        local -x SUDO_ASKPASS=$stage/vm-askpass.sh
+        timeout -k 2 5 sudo -A cat "/proc/$pid/maps" > "$logs/$maps_log" 2>&1 || true
+        timeout -k 2 12 sudo -A gdb -q -nx -batch -iex 'set debuginfod enabled off' \
+            -p "$pid" -x "$stage/aqua-vm-lock-sample.gdb" > "$logs/$stack_log" 2>&1 || true
+    fi
+}
+wait_for_finder_exit() {
+    local checks=$1 n
+    for ((n=0; n<checks; n++)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || return 0
+        sleep .25
+    done
+    ! kill -0 "$app" 2>/dev/null
 }
 # Print evdev keycodes (press positive, release negative) for a US layout.
 path_keys() {
@@ -179,15 +368,13 @@ start_binding_trace() {
     return 1
 }
 open_test_folder() {
-    local point x y alert=$1
+    local alert=$1
     export SUDO_ASKPASS=$stage/vm-askpass.sh
     gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
     sleep 1
-    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$logs/wayland.log" | tail -1)
-    read -r x y <<< "${point:-0 372}"
     # Click OK in the iCloud Drive warning, then Command-Shift-G.
     kill -0 "$app" 2>/dev/null || return 0
-    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$logs/wayland.log" "$x" "$y" 640,398
+    mouse 640,398
     wait_for_event "OP_RELEASE .*wid=$alert$" || return 0
     sleep 1
     timeout -k 2 8 spectacle -a -b -n -o "$logs/after-alert.png" || true
@@ -202,10 +389,47 @@ open_test_folder() {
     if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then
         start_binding_trace
     fi
+    if [[ $browse == 1 ]]; then
+        first_folder_line=$(( $(wc -l < "$logs/wayland.log") + 1 ))
+    fi
     keys 28 -28
     sleep 3
     if kill -0 "$app" 2>/dev/null; then
         timeout -k 2 8 spectacle -a -b -n -o "$logs/after-return.png" || true
+    fi
+}
+browse_test_folder() {
+    local first_line
+    wait_for_event 'OP_TITLE .*title="FinderTest"$' "$first_folder_line" || return 1
+    snapshot browse-folder || return 1
+    echo "Finder browse pointer click at $alpha_point"
+    mouse "$alpha_point" || return 1
+    sleep .8
+    snapshot browse-selected || return 1
+    keys "$browse_arrow" "-$browse_arrow" || return 1
+    sleep .8
+    snapshot browse-keyboard || return 1
+    keys 31 -31 || return 1
+    sleep .5
+    first_line=$(( $(wc -l < "$logs/wayland.log") + 1 ))
+    keys 125 24 -24 -125 || return 1
+    wait_for_event 'OP_TITLE .*title="Subfolder"$' "$first_line" || return 1
+    sleep .8
+    snapshot browse-subfolder || return 1
+    first_line=$(( $(wc -l < "$logs/wayland.log") + 1 ))
+    keys 125 26 -26 -125 || return 1
+    wait_for_event 'OP_TITLE .*title="FinderTest"$' "$first_line" || return 1
+    sleep .8
+    snapshot browse-return || return 1
+    send_finder_quit || return 1
+    browse_quit_sent=1
+    echo 'Finder browse sent Command-Q'
+    if wait_for_finder_exit 48; then return 0; fi
+    browse_quit_stalled=1
+    echo 'Finder remains alive 12 seconds after Command-Q'
+    sample_finder_stack stack.log maps.log
+    if ! wait_for_finder_exit 24; then
+        sample_finder_stack stack-late.log maps-late.log
     fi
 }
 desktop_seen=0
@@ -220,6 +444,9 @@ for ((i=0; i<80; i++)); do
         alert=$(sed -nE 's/.*OP_FLUSH .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
         if [[ -n $alert ]]; then
             open_test_folder "$alert"
+            if [[ $browse == 1 && -n ${first_folder_line:-} ]]; then
+                browse_test_folder || echo 'Finder browse stopped before Command-Q' >&2
+            fi
             break
         fi
     fi
@@ -227,10 +454,11 @@ for ((i=0; i<80; i++)); do
 done
 if kill -0 "$app" 2>/dev/null; then
     timeout -k 2 8 spectacle -a -b -n -o "$logs/finder.png" || true
-    if [[ -z ${binding_trace:-} ]] || ! kill -0 "$binding_trace" 2>/dev/null; then
-        pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
-        if [[ $pid =~ ^[0-9]+$ ]]; then
-            SUDO_ASKPASS=$stage/vm-askpass.sh timeout -k 2 12 sudo -A gdb -nx -batch -ex 'thread apply all bt' -p "$pid" > "$logs/stack.log" 2>&1 || true
+    if [[ ${browse_quit_stalled:-0} != 1 ]]; then
+        sample_finder_stack stack.log maps.log
+        if [[ $browse == 1 && -n ${first_folder_line:-} ]] &&
+            ! wait_for_event 'OP_TITLE .*title="FinderTest"$' "$first_folder_line" 30; then
+            sample_finder_stack stack-late.log maps-late.log
         fi
     fi
 fi
@@ -239,4 +467,15 @@ wait "$app" || rc=$?
 sample_host
 echo "Finder status=$rc"
 tail -15 "$logs/app.log" | cut -c1-240
+if [[ $browse == 1 && $rc == 0 ]]; then
+    if [[ ${browse_quit_stalled:-0} == 1 ]]; then
+        echo 'Finder exited after the 12-second quit wait' >&2
+        rc=1
+    elif [[ ${browse_quit_sent:-0} == 1 ]]; then
+        echo 'Finder browse completed the input sequence and Finder exited cleanly'
+    else
+        echo 'Finder exited before the browse input sequence completed' >&2
+        rc=1
+    fi
+fi
 exit "$rc"

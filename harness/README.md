@@ -9,11 +9,11 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | Script | Purpose |
 | --- | --- |
 | [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test, service probe and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
-| [`extract-finder-icons.sh`](extract-finder-icons.sh) | Mounts the local installer read-only on macOS, checks the OTA build and extracts CoreTypes and icon framework resources into gitignored media. |
-| [`finder-goto-bisect.sh`](finder-goto-bisect.sh) | Mac-side driver. Runs `just vm-test finder-folder` once per path argument with `GOTO_PATH` set, copies each remote run directory to `dist/logs/debian13-vm/` and classifies it as `assert` (LinkBinding `_linkedBinding != this`), `opened` or `other`. Records Finder status, host thermal states and the stock dyld mtime check in a timestamped TSV beside the logs. |
+| [`extract-finder-icons.sh`](extract-finder-icons.sh) | Mounts the local installer read-only on macOS, checks the OTA build and extracts CoreTypes and icon framework resources into gitignored media. Use `--glyphs` to extract CoreGlyphs and CoreGlyphsPrivate bundles instead. |
+| [`finder-goto-bisect.sh`](finder-goto-bisect.sh) | Mac-side driver. Runs `just vm-test finder-folder` once per path argument with `GOTO_PATH` set, copies each remote run directory to `dist/logs/debian13-vm/` and classifies it as `assert` (LinkBinding `_linkedBinding != this`), `timeout` (status 124) or `other`. Records Finder status, host thermal states and the stock dyld mtime check in a timestamped TSV beside the logs. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`host-thermal.sh`](host-thermal.sh) | The one script for host thermals: Foundation thermal state, OS thermal pressure, `pmset` CPU limits, Low Power Mode, power source and load. `--state`, `--level`, `--watch` and `--wait` (exponential backoff with a timeout, only while `serious` or `critical`) cover scripted use. Needs no sudo. |
-| [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `finder`, `finder-folder`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
+| [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `finder`, `finder-folder`, `finder-browse`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
 | [`test-dsmos.sh`](test-dsmos.sh) | Offline checks of the mldr DSMOS decryption (patch `0002`): builds the patch's `dsmos.c` and Blowfish sources with [`test-dsmos.c`](test-dsmos.c), checks that a missing, 63-byte and case-flipped key are rejected and the `.env` `A4D_DSMOS_KEY` passes the key check, then decrypts two pages of the local Finder. The key is never printed. |
 | [`vm-stage-dsmos-key.sh`](vm-stage-dsmos-key.sh) | Writes `A4D_DSMOS_KEY` from `.env` to `~/aqua4darling-work/secrets/dsmos-key` on the VM (mode 0600, over stdin). Only `aqua-vm-finder.sh` reads it. |
@@ -67,6 +67,10 @@ harness/vm-scp.sh dist/experiments/big-sur-cache/finder-images.txt dist/experime
 
 Run `just vm-test finder` from the Mac for a bounded launch with host thermal samples. After boot the runner copies the same staged [SystemVersion.plist](../dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) as the native controls. It checks `sw_vers` for 11.7.11 and 20G1443 before launching Finder. The diagnostic exits with Finder’s status, including 124 at the timeout.
 
+Before boot the runner prepares a real `System/Volumes/Data` directory in the Finder prefix. Its relative links forward standard top-level paths to the merged Darling root. The runner reuses matching links and stops on a conflicting entry. The guest verifies that `Alpha.txt`, `Bravo.txt` and `Subfolder` resolve to the same entries through both paths and records the check in `setup.log`. Set `FINDER_DATA_MAPPING=0` when invoking the VM script directly to skip preparation and verification. Existing mappings stay in place.
+
+The Finder runner also stages the stock `com.apple.FileCoordination.plist` in the isolated prefix before launchd starts, with only `com.apple.ProgressReporting` removed from `MachServices`. It checks every remaining plist entry with Python and records the verification in `setup.log`. A matching prefix copy is reused.
+
 The command sets `CHECK_FREADLINK=1`. This tests regular files, truncated and full targets, unlinked symlinks and invalid descriptors. Invoke the VM script directly without `CHECK_FREADLINK` to skip that test. The runner uses AppKit, RemoteViewServices, the Calculator boundary file and optional `stage/finder-images.txt`. The folder path is a command-line argument. Inspect the results before assuming Finder opened it.
 
 For the icon resource experiment on an idle Finder prefix, extract the resources on the Mac and copy only the three resource trees. Existing files are preserved. Keep the extracted Apple data under gitignored media.
@@ -86,9 +90,27 @@ find CoreServices/CoreTypes.bundle -name "*.icns" -size +0c | wc -l
 sha256sum CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns PrivateFrameworks/IconFoundation.framework/Resources/Assets.car'
 ```
 
+Run `harness/extract-finder-icons.sh --glyphs` on the Mac to extract the two Big Sur glyph bundles into `media/20G1443/finder-icons/20G1443__MacOS/System/Library/CoreServices/`. The extractor checks each bundle for a nonempty `Assets.car`.
+
+```bash
+set -o pipefail
+COPYFILE_DISABLE=1 tar --no-xattrs --no-fflags -C media/20G1443/finder-icons/20G1443__MacOS/System/Library/CoreServices -cf - CoreGlyphs{,Private}.bundle | harness/vm-ssh.sh 'set -e
+cd aqua4darling-work/prefix-finder-diag/System/Library/CoreServices
+tar --skip-old-files -xf -
+for bundle in CoreGlyphs.bundle CoreGlyphsPrivate.bundle; do
+  test -n "$(find "$bundle" -name Assets.car -type f -size +0c -print)"
+done'
+```
+
 Use `just vm-test finder-folder` after staging the resources. This opt-in test uses the existing mouse and US keyboard helpers. It recognizes the observed iCloud alert geometry, clicks OK, waits for that window to close, sends Command-Shift-G and waits for the Go to Folder title. It enters `/Users/alp/FinderTest`, captures `go-to-folder.png` and presses Return. Check the screenshot, subsequent window events and `app.log` before counting the folder as open. Set `GOTO_PATH` to type another path (it must start with `/` and use only letters, digits and `/._ -`), for example `GOTO_PATH=/ just vm-test finder-folder`. The runner takes `after-return.png` three seconds after Return if Finder is still alive. A status of 124 only means the bounded launcher timed out.
 
 After `just vm-stage`, run `FINDER_BINDING_TRACE=1 just vm-test finder-folder` for the virtual item and URL trace in `binding-trace.log`. This requires gdb with Python on the VM. The runner waits for the debugger to verify the pinned cache and install breakpoints before it presses Return. The debugger records up to 64 ordinary hits per breakpoint, captures a stack on self-link and detaches. The debugger session has a 20-second deadline. Correlate the item, icon binding and resolution using the pointers and thread IDs in the log. Supported CFURL and CFString layouts produce text alongside bounded raw memory reads.
+
+Run `just vm-test finder-browse` for the 135-second browse sequence. This mode captures the folder, clicks Alpha at the observed compositor coordinates `379,208`, captures the selection, presses Right and captures again. Set `FINDER_ALPHA_POINT=x,y` if `Alpha.txt` moves in `browse-folder.png`, or `FINDER_BROWSE_ARROW=down` for a vertical layout. The runner selects Subfolder by typing `s`, opens it with Command-O, then uses Command-[ to return and Command-Q to quit. It requires fresh window titles after both navigation commands. Inspect the five `browse-*.png` screenshots to confirm the visible contents and selections. Finder must exit cleanly within 12 seconds of Command-Q to complete a run. Run the sequence again to check relaunch.
+
+KDE’s Activity Switcher uses Meta-Q. Browse mode blocks global KDE shortcuts just while it sends Command-Q, restores them immediately and records both D-Bus confirmations in `harness.log`.
+
+When Finder remains alive after the input sequence, the runner saves frame pointers and the process mappings in `stack.log` and `maps.log`. In browse mode it checks for a fresh FinderTest title for another six seconds and collects `stack-late.log` and `maps-late.log` if the title still has not arrived. If Command-Q stalls, the runner saves the first sample after the 12-second quit wait and a second six seconds later if Finder is still alive.
 
 For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
 

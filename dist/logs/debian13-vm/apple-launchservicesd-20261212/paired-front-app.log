@@ -1,0 +1,7 @@
+2026-12-12 23:32:32+08 [TextEdit (84)]: com.apple.processmanager/front-35286506 Info: CHECKIN: pid=84
+2026-12-12 23:32:32+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: CHECKIN:0x0-0x1001 84 com.apple.TextEdit
+2026-12-12 23:32:32+08 [TextEdit (84)]: com.apple.hiservices/processmgr Debug: _RegisterApplication(), setting bringForward to false since application was not launched by LS.
+2026-12-12 23:32:32+08 [TextEdit (84)]: com.apple.processmanager/front-35286506 Info: BringForward: pid=84 asn=0x0-0x1001 bringForward=0 foreground=1 uiElement=0 launchedByLS=0 modifiersCount=1 allDisabled=0
+2026-12-12 23:32:34+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: Picked new front app App:"TextEdit" asn:0x0-1001 pid:84 refs=6 @ 0x7f15cd50d200 because nobody was in front or expected and we signalled ready, so sending it kLSNotifyBringForwardRequest
+2026-12-12 23:32:34+08 [TextEdit (84)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyBringForwardRequest { "LSDoNotBFIfFrontApplicationSeedIsChanged"=true, "LSFrontApplicationSeed"=100 } notificationID=100000 id=0x7f1be81104f0
+2026-12-12 23:32:34+08 [TextEdit (84)]: com.apple.hiservices/processmgr Debug: HIServicesLSNotificationCallbackFunc(), got kLSNotifyBringForwardRequest and bringing this app forward, options=0 .

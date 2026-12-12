@@ -1,0 +1,17 @@
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=winit
+STARTUP calculator attempt=1 host_thermal=unknown timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=83 100 start=1797089526.989030 end=1797089531.491070 elapsed_us=4433127
+()
+input[mouse] +0.018s device created
+input[mouse] +1.061s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (350, 95)
+Release at (350, 95)
+input[mouse] +1.282s delivered 1 pointer actions
+input[mouse] +1.487s teardown done in 0.054s
+input[keys] +0.007s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.430s teardown done in 0.069s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Completed standalone Calculator input sequence
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

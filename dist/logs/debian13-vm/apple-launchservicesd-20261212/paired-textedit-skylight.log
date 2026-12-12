@@ -1,0 +1,5 @@
+2026-12-12T15:32:32.219385Z  INFO a4d_skylight::runtime: virtual display backend initialized width=1280 height=800
+2026-12-12T15:32:32.261097Z  INFO a4d_skylight::event: SLSGetEventPort cid=65537 port=21515
+2026-12-12T15:32:32.315454Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T15:32:34.955971Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T15:32:34.956236Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"

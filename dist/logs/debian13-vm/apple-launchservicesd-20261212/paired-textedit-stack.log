@@ -1,0 +1,102 @@
+[New LWP 37319]
+[New LWP 37285]
+[New LWP 37267]
+
+warning: Target and debugger are in different PID namespaces; thread lists and other data are likely unreliable.  Connect to gdbserver inside the container.
+[Thread debugging using libthread_db enabled]
+Using host libthread_db library "/lib/x86_64-linux-gnu/libthread_db.so.1".
+0x00007f1be8a199ff in ?? ()
+=== Thread 1 (37262, 37262, 0) ===
+rip            0x7f1be8a199ff      0x7f1be8a199ff
+rsp            0x7fffffdfe268      0x7fffffdfe268
+rbp            0x7fffffdfe2f0      0x7fffffdfe2f0
+rax            0xfffffffffffffe00  -512
+rdi            0x3ff               1023
+rsi            0x7fffffdfe358      140737486250840
+rdx            0x0                 0
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x307
+frame 0 0x7fffffdfe2f0 0x7f1be8a658b5
+frame 1 0x7fffffdfe470 0x7f1be8a65b50
+frame 2 0x7fffffdfe4d0 0x7f1be8a53488
+frame 3 0x7fffffdfe650 0x7f1be8a53292
+frame 4 0x7fffffdfe680 0x7f1be8a53124
+frame 5 0x7fffffdfe700 0x7fff20406c45
+frame 6 0x7fffffdfe780 0x7fff2040530b
+frame 7 0x7fffffdff4d0 0x7fff20404710
+frame 8 0x7fffffdff570 0x7fff288b11f3
+frame 9 0x7fffffdff5c0 0x7fff288b0f55
+frame 10 0x7fffffdff640 0x7fff288b0cf3
+frame 11 0x7fffffdff660 0x7fff22b38ad2
+frame 12 0x7fffffdffa40 0x7fff22b372a5
+frame 13 0x7fffffdffcb0 0x7fff22b295c9
+frame 14 0x7fffffdffd40 0x7fff22afd7cc
+frame 15 0x7fffffdffd90 0x7f1be878a7c5
+frame 16 0x7fffffdffda0 0x3
+=== Thread 2 (37262, 37319, 0) ===
+rip            0x7f1be8a199ff      0x7f1be8a199ff
+rsp            0x7f1bcdcb1598      0x7f1bcdcb1598
+rbp            0x7f1bcdcb1620      0x7f1bcdcb1620
+rax            0xfffffffffffffe00  -512
+rdi            0x3f8               1016
+rsi            0x7f1bcdcb1688      139757393483400
+rdx            0x0                 0
+r10            0x0                 0
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0xa507
+frame 0 0x7f1bcdcb1620 0x7f1be8a658b5
+frame 1 0x7f1bcdcb17a0 0x7f1be8a65b50
+frame 2 0x7f1bcdcb1800 0x7f1be8a5639d
+frame 3 0x7f1bcdcb1d00 0x7f1be8a532eb
+frame 4 0x7f1bcdcb1e80 0x7f1be8a53292
+frame 5 0x7f1bcdcb1eb0 0x7f1be8a53124
+frame 6 0x7f1bcdcb1f30 0x7fff20406c45
+frame 7 0x7f1bcdcb1fb0 0x7fff2040530b
+frame 8 0x7f1bcdcb2d00 0x7fff20404710
+frame 9 0x7f1bcdcb2da0 0x7fff22cbeb7a
+frame 10 0x7f1bcdcb2f70 0x7f1be875ade6
+frame 11 0x7f1bcdcb2f90 0x7f1be876358f
+frame 12 0x7f1bcdcb2fb0 0x0
+frame 13 0x7f1bcdcb2ff0 0x0
+=== Thread 3 (37262, 37285, 0) ===
+rip            0x7f1be8a199ff      0x7f1be8a199ff
+rsp            0x7f1bdbc20f08      0x7f1bdbc20f08
+rbp            0x7f1bdbc20f70      0x7f1bdbc20f70
+rax            0xfffffffffffffdfc  -516
+rdi            0x7f1bdbc20f30      139757627772720
+rsi            0x0                 0
+rdx            0x0                 0
+r10            0x7f1bdbc20f20      139757627772704
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0x3007
+rdi memory: 000000000000000000000000000000000000000000000000
+frame 0 0x7f1bdbc20f70 0x7f1be8a2df96
+frame 1 0x7f1bdbc20fb0 0x7f1be8a1e6ea
+frame 2 0x7f1bdbc20ff0 0x0
+=== Thread 4 (37262, 37267, 0) ===
+rip            0x7f1be8a199ff      0x7f1be8a199ff
+rsp            0x7f1be839aca8      0x7f1be839aca8
+rbp            0x7f1be839acc0      0x7f1be839acc0
+rax            0xfffffffffffffffc  -4
+rdi            0x3                 3
+rsi            0x7f1be8506020      139757838426144
+rdx            0x10                16
+r10            0xffffffffffffffff  -1
+r8             0x0                 0
+r9             0x0                 0
+Mach TLS owner: 0xf03
+frame 0 0x7f1be839acc0 0x7f1be8a0d340
+frame 1 0x7f1be839ad90 0x7f1be8a08530
+frame 2 0x7f1be839ae70 0x7f1be8a300c5
+frame 3 0x7f1be839ae90 0x7f1be8a3045b
+frame 4 0x7f1be839b580 0x7f1be8a1e6ea
+frame 5 0x7f1be839b630 0x7f1be8891920
+frame 6 0x7f1be83a3b80 0x7f1be8891734
+frame 7 0x7f1be83a3bf0 0x7f1be88d45b2
+frame 8 0x7f1be83a4120 0x7f1be88d4379
+frame 9 0x7f1be83a4a20 0x0
+[Inferior 1 (process 37262) detached]

@@ -9,11 +9,14 @@
 # source with -dynamiclib -install_name
 # /System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard
 # -compatibility_version 1.0.0 -current_version 505.100.9 and the flags below, plus
-# stage/apple-lsd/libapple-lsd-shim.dylib built from apple-lsd-shim.c:
+# stage/apple-lsd/libapple-lsd-shim.dylib built from apple-lsd-shim.c. A SkyLight
+# placed in stage/apple-lsd is installed into the experiment prefix only. Build
+# the shim with:
 #   clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -dynamiclib \
-#     -install_name /usr/local/libexec/libapple-lsd-shim.dylib apple-lsd-shim.c -lbsm
-# The daemon's stderr goes to the run logs as
-# apple-lsd.stderr. A4D_HARNESS_LSD_EXTRA_IMAGES appends colon-separated shared
+#     -fblocks -install_name /usr/local/libexec/libapple-lsd-shim.dylib apple-lsd-shim.c -lbsm
+# The daemon's stderr, including the shim's request trace, goes to the run logs
+# as apple-lsd.stderr. A4D_HARNESS_MODE picks another native events mode
+# (default calculator). A4D_HARNESS_LSD_EXTRA_IMAGES appends colon-separated shared
 # cache images to the daemon's list.
 set -Eeuo pipefail
 umask 022
@@ -71,7 +74,7 @@ chmod 644 "$prefix/$job"
 rm -f "$hostlog"
 marker=$(mktemp)
 status=0
-A4D_HARNESS_MODE=calculator \
+A4D_HARNESS_MODE=${A4D_HARNESS_MODE:-calculator} \
     A4D_HARNESS_NATIVE_EVENTS_ARTIFACTS=$stage/apple-lsd \
     A4D_HARNESS_NATIVE_EVENTS_BACKUP=$work/backup-apple-lsd \
     A4D_HARNESS_ATTEMPTS=${A4D_HARNESS_ATTEMPTS:-2} \

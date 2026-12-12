@@ -19,6 +19,7 @@ macro_rules! abi {
 mod display;
 mod events;
 mod logging;
+mod process;
 mod spaces;
 mod surfaces;
 mod windows;

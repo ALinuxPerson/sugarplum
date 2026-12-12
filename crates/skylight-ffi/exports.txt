@@ -184,6 +184,7 @@ T _SLSWindowIsOrderedIn
 T _SLSessionCopyCurrentDictionary
 T _SLWindowContextCreate
 T _SLWindowServerCFMachPort
+T __SLPSSetFrontProcessWithOptions
 T __SLSDefaultConnection
 T _aqua_appkit_open_application
 T _aqua_appkit_post_input

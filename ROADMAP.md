@@ -40,7 +40,7 @@ Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for bu
 
 ## Finder first experiment
 
-The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and Dock. Extraction establishes availability only. [Finder accepts a path in Go to Folder](HANDOFF.md#finder-registration-and-first-desktop-frame). Resume at step 3 with `just vm-test finder-folder`. Identify the virtual item that triggers the LaunchServices `LinkBinding::resolveBinding` assertion after Return. Folder contents, selection, keyboard navigation and relaunch remain open.
+The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and Dock. Extraction establishes availability only. [Finder accepts a path in Go to Folder](HANDOFF.md#finder-registration-and-first-desktop-frame). Resume at step 3 with `just vm-test finder-folder`. The LaunchServices `LinkBinding::resolveBinding` assertion after Return [occurs for every tested path](HANDOFF.md#finder-registration-and-first-desktop-frame). Identify the virtual type and LSSharedFileList item whose icon fetch reaches the self-referencing binding. Folder contents, selection, keyboard navigation and relaunch remain open.
 
 1. Create a disposable local folder with known filenames and a subfolder. Use a separate test prefix based on the working configuration. Preserve the [Calculator image list](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) and record Finder additions separately.
 2. Launch Finder under a timeout. Record the last successful stage and first blocking dependency, from image loading through service registration, window creation, first visible contents and input. Save a trace or thread sample on failure.

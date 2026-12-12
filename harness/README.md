@@ -10,6 +10,7 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | --- | --- |
 | [`build-finder-compat.sh`](build-finder-compat.sh) | Builds the Intel Finder eligibility overlay with the XPC empty-array constructor and Linux x86_64 descriptor readlink wrapper. Checks both exports and the fixup format and builds the descriptor test, service probe and optional Finder page comparison tracer. Deploy only to the Darling Finder prefix. |
 | [`extract-finder-icons.sh`](extract-finder-icons.sh) | Mounts the local installer read-only on macOS, checks the OTA build and extracts CoreTypes and icon framework resources into gitignored media. |
+| [`finder-goto-bisect.sh`](finder-goto-bisect.sh) | Mac-side driver. Runs `just vm-test finder-folder` once per path argument with `GOTO_PATH` set, copies each remote run directory to `dist/logs/debian13-vm/` and classifies it as `assert` (LinkBinding `_linkedBinding != this`), `opened` or `other`. Records Finder status, host thermal states and the stock dyld mtime check in a timestamped TSV beside the logs. |
 | [`finder-cache-paths.py`](finder-cache-paths.py) | Lists image paths after checking the local Big Sur cache UUID. |
 | [`vm-test.sh`](vm-test.sh) | Runs the `just vm-test` modes (`paired`, `calculator`, `layout-de`, `direct`, `finder`, `finder-folder`, `suite`) from the Mac. Streams Foundation thermal states every three seconds over the test SSH connection. |
 | [`test-readiness.sh`](test-readiness.sh) | Offline Bash 5 checks for deadline changes, missing telemetry and stale or unrelated frames. |
@@ -83,7 +84,7 @@ find CoreServices/CoreTypes.bundle -name "*.icns" -size +0c | wc -l
 sha256sum CoreServices/CoreTypes.bundle/Contents/Resources/GenericFolderIcon.icns PrivateFrameworks/IconFoundation.framework/Resources/Assets.car'
 ```
 
-Use `just vm-test finder-folder` after staging the resources. This opt-in test uses the existing mouse and US keyboard helpers. It recognizes the observed iCloud alert geometry, clicks OK, waits for that window to close, sends Command-Shift-G and waits for the Go to Folder title. It enters `/Users/alp/FinderTest`, captures `go-to-folder.png` and presses Return. Check the screenshot, subsequent window events and `app.log` before counting the folder as open. A status of 124 only means the bounded launcher timed out.
+Use `just vm-test finder-folder` after staging the resources. This opt-in test uses the existing mouse and US keyboard helpers. It recognizes the observed iCloud alert geometry, clicks OK, waits for that window to close, sends Command-Shift-G and waits for the Go to Folder title. It enters `/Users/alp/FinderTest`, captures `go-to-folder.png` and presses Return. Check the screenshot, subsequent window events and `app.log` before counting the folder as open. Set `GOTO_PATH` to type another path (it must start with `/` and use only letters, digits and `/._ -`), for example `GOTO_PATH=/ just vm-test finder-folder`. The runner takes `after-return.png` three seconds after Return if Finder is still alive. A status of 124 only means the bounded launcher timed out.
 
 For incremental discovery, stage the cache index and run the bounded helper. Preserve any new staged additions before replacing the list.
 

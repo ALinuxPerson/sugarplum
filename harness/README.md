@@ -25,7 +25,7 @@ Start them with `harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/<script>'` wh
 | Script | Purpose |
 | --- | --- |
 | [`aqua-vm-finder.sh`](aqua-vm-finder.sh) | Checks the Finder executable hash, creates a test folder and launches Finder for up to 45 seconds in `prefix-finder-diag`. Captures a screenshot and attempts a stack sample if still running after 20 seconds. |
-| [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Stops on other errors. |
+| [`aqua-vm-finder-images.sh`](aqua-vm-finder-images.sh) | Runs up to 16 Finder probes, appending one cache-verified missing image per retry to the staged Finder list. Set `FINDER_BINDINGS=1` to include framework symbol errors as described below. |
 | [`aqua-vm-paired-iokitd.sh`](aqua-vm-paired-iokitd.sh) | Runs the full paired TextEdit and Calculator workflow: typing, resize, close, and Calculator arithmetic afterward. It installs `stage/iokitd-patched` into the prefix and uses no IOSurface limit override. See [checkpoint 37](../HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm). |
 | [`aqua-vm-readiness.sh`](aqua-vm-readiness.sh) | Sourced by the native runner. Matches new windows by Darwin PID and window ID and extends startup deadlines when host pressure rises. |
 | [`aqua-vm-startup-suite.sh`](aqua-vm-startup-suite.sh) | Runs ten standalone, ten paired, one German and one direct control on the configured VM with `AQUA_ATTEMPTS=1`. Stops at the first failed command. The printed summary links each control to its run directory. Inspect the PNGs before counting passes. |
@@ -66,4 +66,10 @@ For incremental discovery, stage the cache index and run the bounded helper. Pre
 python3 harness/finder-cache-paths.py > /private/tmp/a4d-cache-paths
 harness/vm-scp.sh /private/tmp/a4d-cache-paths vm:aqua4darling-work/stage/
 harness/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-finder-images.sh'
+```
+
+With `FINDER_BINDINGS=1`, the same 16-launch limit covers missing libraries and missing framework symbols. For a missing symbol the runner tries the framework dyld names under `Expected in`. For the specific NSError mismatch with CoreFoundation it tries the importing framework instead. Each addition must match a pinned cache path exactly. The runner stops on unrecognized paths, already selected images and non-framework symbol errors. Inspect the trace when a framework lives inside another framework in Big Sur, as QuickLookUI does inside Quartz.
+
+```sh
+harness/vm-ssh.sh 'FINDER_BINDINGS=1 CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder-images.sh'
 ```

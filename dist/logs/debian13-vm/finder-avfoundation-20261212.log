@@ -1,0 +1,470 @@
+logs/finder-20261212-102730.K86w7o
+dyld: loaded: <390AFB86-D7D1-37CD-8340-518A3E934D26> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_NSError
+  Referenced from: /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+  Expected in: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102743.sYM12m
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AVFCore.framework/Versions/A/AVFCore
+  Referenced from: /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+  Referenced from: /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102747.7nzK8B
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+  Referenced from: /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+  Referenced from: /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102750.9xhD8Q
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AirPlaySync.framework/Versions/A/AirPlaySync
+  Referenced from: /System/Library/PrivateFrameworks/AVFCore.framework/Versions/A/AVFCore
+  Referenced from: /System/Library/PrivateFrameworks/AVFCore.framework/Versions/A/AVFCore
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102754.ibfeSk
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Quagga.framework/Versions/A/Quagga
+  Referenced from: /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+  Referenced from: /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102757.HT9F2s
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+  Referenced from: /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+  Referenced from: /System/Library/PrivateFrameworks/AVFCapture.framework/Versions/A/AVFCapture
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102801.CUBKH3
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CMCaptureCore.framework/Versions/A/CMCaptureCore
+  Referenced from: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+  Referenced from: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102805.1lQ5o0
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CMImaging.framework/Versions/A/CMImaging
+  Referenced from: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+  Referenced from: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102808.2AfXMl
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _kCMIOSampleBufferAttachmentKey_HostTime
+  Referenced from: /System/Library/PrivateFrameworks/CMCapture.framework/Versions/A/CMCapture (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/CoreMediaIO.framework/Versions/A/CoreMediaIO
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102818.qq61GJ
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_NSError
+  Referenced from: /System/Library/Frameworks/QuickLookThumbnailing.framework/Versions/A/QuickLookThumbnailing
+  Expected in: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102832.YUuXE1
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$__SFSharablePasswordReceiver
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/SafariServices.framework/Versions/A/SafariServices
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102848.wBEJH0
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_TMBackupDataSource
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/TimeMachine.framework/Versions/A/TimeMachine
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102852.DZJi5C
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_QLInlinePreviewController
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/QuickLookUI.framework/Versions/A/QuickLookUI
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102917.lbLw2w
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_QLThumbnail
+  Referenced from: /System/Library/Frameworks/Quartz.framework/Versions/A/Frameworks/QuickLookUI.framework/Versions/A/QuickLookUI (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/QuickLook.framework/Versions/A/QuickLook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102925.4ZqM07
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _kMMPropertyAccountQuotaInfo
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102929.sAQT58
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AccountsDaemon.framework/Versions/A/AccountsDaemon
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102933.D1hORy
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AppleIDSSOAuthentication.framework/Versions/A/AppleIDSSOAuthentication
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102936.tDMLrE
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CloudPhotoServicesConfiguration.framework/Versions/A/CloudPhotoServicesConfiguration
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102940.PqCPB8
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CloudServices.framework/Versions/A/CloudServices
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102943.OsDrEZ
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/FindMyDevice.framework/Versions/A/FindMyDevice
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102947.fe8Jcq
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth
+  Referenced from: /System/Library/PrivateFrameworks/AccountsDaemon.framework/Versions/A/AccountsDaemon
+  Referenced from: /System/Library/PrivateFrameworks/AccountsDaemon.framework/Versions/A/AccountsDaemon
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102950.ljwKaA
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/OctagonTrust.framework/Versions/A/OctagonTrust
+  Referenced from: /System/Library/PrivateFrameworks/CloudServices.framework/Versions/A/CloudServices
+  Referenced from: /System/Library/PrivateFrameworks/CloudServices.framework/Versions/A/CloudServices
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102954.iiJz8d
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/FMCoreLite.framework/Versions/A/FMCoreLite
+  Referenced from: /System/Library/PrivateFrameworks/FindMyDevice.framework/Versions/A/FindMyDevice
+  Referenced from: /System/Library/PrivateFrameworks/FindMyDevice.framework/Versions/A/FindMyDevice
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-102957.jC51oW
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _kAOSAccountStatusCodeKey
+  Referenced from: /System/Library/PrivateFrameworks/AOSAccounts.framework/Versions/A/AOSAccounts (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/AOSKit.framework/Versions/A/AOSKit
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103001.tnS8dj
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_SGTSearchField
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/Suggestions.framework/Versions/A/Suggestions
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103005.Quo113
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _kABFirstNamePhoneticProperty
+  Referenced from: /System/Library/PrivateFrameworks/Suggestions.framework/Versions/A/Suggestions (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103009.YDYxjk
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ContactsPersistence.framework/Versions/A/ContactsPersistence
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103013.yfQ21b
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AddressBookCore.framework/Versions/A/AddressBookCore
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103016.HNsyfN
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103020.maXMhU
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ContactsFoundation.framework/Versions/A/ContactsFoundation
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103023.wClqlJ
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ToneKit.framework/Versions/A/ToneKit
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103027.Kx2AYQ
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ToneLibrary.framework/Versions/A/ToneLibrary
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+  Referenced from: /System/Library/Frameworks/AddressBook.framework/Versions/A/AddressBook
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103030.xfGs60
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/vCard.framework/Versions/A/vCard
+  Referenced from: /System/Library/PrivateFrameworks/ContactsPersistence.framework/Versions/A/ContactsPersistence
+  Referenced from: /System/Library/PrivateFrameworks/ContactsPersistence.framework/Versions/A/ContactsPersistence
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103034.6fdzHl
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CalendarAgentLink.framework/Versions/A/CalendarAgentLink
+  Referenced from: /System/Library/PrivateFrameworks/AddressBookCore.framework/Versions/A/AddressBookCore
+  Referenced from: /System/Library/PrivateFrameworks/AddressBookCore.framework/Versions/A/AddressBookCore
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103037.mNeiWU
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/PersonaKit.framework/Versions/A/PersonaKit
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103041.7qsoJs
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreRecents.framework/Versions/A/CoreRecents
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103044.LB805s
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/FamilyCircle.framework/Versions/A/FamilyCircle
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103048.RkeAeq
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _CFPhoneNumberCreate
+  Referenced from: /System/Library/PrivateFrameworks/ContactsFoundation.framework/Versions/A/ContactsFoundation (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/PhoneNumbers.framework/Versions/A/PhoneNumbers
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103052.bqLW4T
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_FLFollowUpController
+  Referenced from: /System/Library/PrivateFrameworks/FamilyCircle.framework/Versions/A/FamilyCircle (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/CoreFollowUp.framework/Versions/A/CoreFollowUp
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103104.m1YUL2
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _OBJC_CLASS_$_FLFollowUpController
+  Referenced from: /System/Library/PrivateFrameworks/FamilyCircle.framework/Versions/A/FamilyCircle (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/CoreFollowUp.framework/Versions/A/CoreFollowUp
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103107.sDnoa1
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _CNActionBundleIdentifierFaceTime
+  Referenced from: /System/Library/PrivateFrameworks/ContactsUICore.framework/Versions/A/ContactsUICore (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/Contacts.framework/Versions/A/Contacts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103111.8Gx1wg
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/AppleLDAP.framework/Versions/A/AppleLDAP
+  Referenced from: /System/Library/Frameworks/Contacts.framework/Versions/A/Contacts
+  Referenced from: /System/Library/Frameworks/Contacts.framework/Versions/A/Contacts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103114.Harw4Y
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions
+  Referenced from: /System/Library/Frameworks/Contacts.framework/Versions/A/Contacts
+  Referenced from: /System/Library/Frameworks/Contacts.framework/Versions/A/Contacts
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103118.iVcPM9
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport
+  Referenced from: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions
+  Referenced from: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103121.NSgYMW
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ProactiveEventTracker.framework/Versions/A/ProactiveEventTracker
+  Referenced from: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions
+  Referenced from: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103125.ocmrcP
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/InternationalTextSearch.framework/Versions/A/InternationalTextSearch
+  Referenced from: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport
+  Referenced from: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103130.eXZFc0
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/RTCReporting.framework/Versions/A/RTCReporting
+  Referenced from: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport
+  Referenced from: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103135.W4H5x6
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _ASAttributeCompatibilityVersion
+  Referenced from: /System/Library/PrivateFrameworks/ProactiveSupport.framework/Versions/A/ProactiveSupport (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/MobileAsset.framework/Versions/A/MobileAsset
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103140.ochIgL
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _SZExtractorHashTypeSHA1
+  Referenced from: /System/Library/PrivateFrameworks/MobileAsset.framework/Versions/A/MobileAsset
+  Expected in: /System/Library/PrivateFrameworks/StreamingZip.framework/Versions/A/StreamingZip
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103146.sVYPCp
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _IPMessageTypeEmail
+  Referenced from: /System/Library/PrivateFrameworks/CoreSuggestions.framework/Versions/A/CoreSuggestions (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/DataDetectorsNaturalLanguage.framework/Versions/A/DataDetectorsNaturalLanguage
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103153.ZCdAib
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/ResponseKit.framework/Versions/A/ResponseKit
+  Referenced from: /System/Library/PrivateFrameworks/DataDetectorsNaturalLanguage.framework/Versions/A/DataDetectorsNaturalLanguage
+  Referenced from: /System/Library/PrivateFrameworks/DataDetectorsNaturalLanguage.framework/Versions/A/DataDetectorsNaturalLanguage
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103159.m27IzT
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _kNLMessageIntentAttributeKeywordsKey
+  Referenced from: /System/Library/PrivateFrameworks/ResponseKit.framework/Versions/A/ResponseKit (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/NLP.framework/Versions/A/NLP
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103206.eIRn5g
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/Montreal.framework/Versions/A/Montreal
+  Referenced from: /System/Library/PrivateFrameworks/NLP.framework/Versions/A/NLP
+  Referenced from: /System/Library/PrivateFrameworks/NLP.framework/Versions/A/NLP
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103213.MR0k2y
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: __ZTIN8Espresso11base_kernelE
+  Referenced from: /System/Library/PrivateFrameworks/Montreal.framework/Versions/A/Montreal (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/PrivateFrameworks/Espresso.framework/Versions/A/Espresso
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103218.yGxEX4
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _PDFDocumentDidEndPageWriteNotification
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103231.DPo9R8
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Symbol not found: _PDFDocumentDidEndPageWriteNotification
+  Referenced from: /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder (which was built for Mac OS X 11.7)
+  Expected in: /System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103235.Rp6I59
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+dyld: Library not loaded: /System/Library/PrivateFrameworks/CorePDF.framework/Versions/A/CorePDF
+  Referenced from: /System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit
+  Referenced from: /System/Library/Frameworks/PDFKit.framework/Versions/A/PDFKit
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=134
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103238.7TZhsz
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+[crash_trace] signal=4 code=1 si_addr=0x000000010016e138 tid=0x7fe5b4fb3180
+[crash_trace] pc : 0x000000010016e138 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x16e138, ? +0x0)
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=132
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+logs/finder-20261212-103302.mYj8An
+dyld: loaded: <2C4E94A8-C729-35ED-9FAA-BF8CA015BF97> /System/Library/Frameworks/AVFoundation.framework/Versions/A/AVFoundation
+[crash_trace] signal=4 code=1 si_addr=0x000000010016e138 tid=0x7f51a835b180
+[crash_trace] pc : 0x000000010016e138 (/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder +0x16e138, ? +0x0)
+regular=1 truncated=1 full=1 detached=1 invalid=1
+Finder status=132
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

@@ -24,7 +24,7 @@ sock=$logs/ws.sock
 export SUDO_ASKPASS=$stage/vm-askpass.sh
 # shellcheck source=harness/aqua-vm-backend.sh
 source "$stage/aqua-vm-backend.sh"
-echo "AQUA_BACKEND=$(aqua_backend)"
+echo "A4D_HARNESS_BACKEND=$(aqua_backend)"
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
@@ -75,7 +75,7 @@ trap 'exit 143' TERM
 sample_host() {
     local sample state
     local states=(nominal fair serious critical)
-    if [[ ${AQUA_THERMAL_STREAM:-0} == 1 ]]; then
+    if [[ ${A4D_HARNESS_THERMAL_STREAM:-0} == 1 ]]; then
         while IFS= read -r -t 0.01 -u 3 sample; do
             case $sample in
                 [0-3]) state=${states[sample]} ;;
@@ -165,41 +165,41 @@ PY
 }
 sample_host
 folder=/Users/$(id -un)/FinderTest
-GOTO_PATH=${GOTO_PATH:-$folder}
-browse=${FINDER_BROWSE:-0}
+A4D_HARNESS_GOTO_PATH=${A4D_HARNESS_GOTO_PATH:-$folder}
+browse=${A4D_HARNESS_FINDER_BROWSE:-0}
 finder_timeout=45
 finder_args=()
 if [[ $browse == 1 ]]; then
     finder_timeout=135
     finder_args=(-QuitMenuItem YES)
-    alpha_point=${FINDER_ALPHA_POINT:-379,208}
-    case ${FINDER_BROWSE_ARROW:-right} in
+    alpha_point=${A4D_HARNESS_FINDER_ALPHA_POINT:-379,208}
+    case ${A4D_HARNESS_FINDER_BROWSE_ARROW:-right} in
         right) browse_arrow=106 ;;
         down) browse_arrow=108 ;;
-        *) echo 'FINDER_BROWSE_ARROW must be right or down' >&2; exit 2 ;;
+        *) echo 'A4D_HARNESS_FINDER_BROWSE_ARROW must be right or down' >&2; exit 2 ;;
     esac
     if [[ ! $alpha_point =~ ^[0-9]{1,4},[0-9]{1,3}$ ]]; then
-        echo 'FINDER_ALPHA_POINT must be an x,y compositor coordinate' >&2
+        echo 'A4D_HARNESS_FINDER_ALPHA_POINT must be an x,y compositor coordinate' >&2
         exit 2
     fi
-    if [[ $GOTO_PATH != "$folder" ]]; then
+    if [[ $A4D_HARNESS_GOTO_PATH != "$folder" ]]; then
         echo "The Finder browse test expects $folder" >&2
         exit 2
     fi
 fi
-if [[ $GOTO_PATH != /* || ! $GOTO_PATH =~ ^[A-Za-z0-9/._\ -]+$ ]]; then
-    echo "Invalid GOTO_PATH '$GOTO_PATH': must start with / and use only [A-Za-z0-9/._ -]" >&2
+if [[ $A4D_HARNESS_GOTO_PATH != /* || ! $A4D_HARNESS_GOTO_PATH =~ ^[A-Za-z0-9/._\ -]+$ ]]; then
+    echo "Invalid A4D_HARNESS_GOTO_PATH '$A4D_HARNESS_GOTO_PATH': must start with / and use only [A-Za-z0-9/._ -]" >&2
     exit 2
 fi
-echo "goto_path=$GOTO_PATH"
+echo "goto_path=$A4D_HARNESS_GOTO_PATH"
 mkdir -p "$DPREFIX$folder/Subfolder"
 touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
-if [[ ${FINDER_DATA_MAPPING:-1} == 1 ]]; then
+if [[ ${A4D_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
     stage_data_volume
 fi
 stage_progress_configuration >> "$logs/setup.log" 2>&1
 timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
-if [[ ${FINDER_DATA_MAPPING:-1} == 1 ]]; then
+if [[ ${A4D_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
     # shellcheck disable=SC2016 # Expanded inside Darling's bash.
     timeout -k 2 10 darling shell /bin/bash -c '
         set -eu
@@ -227,11 +227,11 @@ timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays$ver
 timeout -k 2 10 darling shell sw_vers </dev/null >> "$logs/setup.log" 2>&1
 grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
 grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
-if [[ ${CHECK_FREADLINK:-0} == 1 ]]; then
+if [[ ${A4D_HARNESS_CHECK_FREADLINK:-0} == 1 ]]; then
     timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/freadlink-probe" </dev/null
 fi
 aqua_backend_enter "$logs/compositor.pid"
-AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug \
+A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug \
     aqua_backend_exec "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
 echo "$ws" > "$logs/compositor.pid"
@@ -250,17 +250,17 @@ if [[ -s $stage/finder-images.txt ]]; then
     images+=:$(paste -sd: "$logs/finder-images.txt")
 fi
 tracer=/usr/lib/libdarling_crash_trace.dylib
-if [[ ${CHECK_FINDER_PAGE:-0} == 1 ]]; then
+if [[ ${A4D_HARNESS_CHECK_FINDER_PAGE:-0} == 1 ]]; then
     test -f "$stage/libfinder-page-trace.dylib"
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
-timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 \
-    DYLD_PRINT_LIBRARIES=1 AQUA_EVENT_PATH=native "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-    "AQUA_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
+timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
+    DYLD_PRINT_LIBRARIES=1 A4D_SKYLIGHT_EVENT_PATH=native "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+    "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
     DYLD_INSERT_LIBRARIES="$tracer":/usr/lib/libaqua-app-metadata-test.dylib \
-    "A4D_DSMOS_KEY=$dsmos_key" \
+    "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO "${finder_args[@]}" "$folder" </dev/null > "$logs/app.log" 2>&1 &
 app=$!
 # shellcheck source=harness/aqua-vm-input.sh
@@ -400,12 +400,12 @@ open_test_folder() {
     keys 125 42 34 -34 -42 -125
     wait_for_event 'OP_TITLE .*title="Go to Folder"' || return 0
     sleep 1
-    # Select the previous entry and type $GOTO_PATH.
+    # Select the previous entry and type $A4D_HARNESS_GOTO_PATH.
     # shellcheck disable=SC2046 # path_keys output is word-split on purpose.
-    keys 125 30 -30 -125 $(path_keys "$GOTO_PATH")
+    keys 125 30 -30 -125 $(path_keys "$A4D_HARNESS_GOTO_PATH")
     sample_host
     aqua_snap "$sock" go-to-folder 8 || true
-    if [[ ${FINDER_BINDING_TRACE:-0} == 1 ]]; then
+    if [[ ${A4D_HARNESS_FINDER_BINDING_TRACE:-0} == 1 ]]; then
         start_binding_trace
     fi
     if [[ $browse == 1 ]]; then
@@ -459,7 +459,7 @@ for ((i=0; i<80; i++)); do
         desktop_seen=1
         aqua_snap "$sock" desktop 8 || true
     fi
-    if [[ ${FINDER_INPUT:-0} == 1 && $folder == /Users/alp/FinderTest ]]; then
+    if [[ ${A4D_HARNESS_FINDER_INPUT:-0} == 1 && $folder == /Users/alp/FinderTest ]]; then
         alert=$(sed -nE 's/.*OP_FLUSH .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
         if [[ -n $alert ]]; then
             open_test_folder "$alert"

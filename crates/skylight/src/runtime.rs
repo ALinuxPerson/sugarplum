@@ -52,7 +52,8 @@ fn receive(message: AquaIpcMsg) {
         y: point.y - bounds.origin.y,
     };
     let direct = *DIRECT.get_or_init(|| {
-        let direct = std::env::var_os("AQUA_EVENT_PATH").is_some_and(|value| value == "direct");
+        let direct =
+            std::env::var_os("A4D_SKYLIGHT_EVENT_PATH").is_some_and(|value| value == "direct");
         tracing::info!(
             path = if direct { "direct" } else { "native" },
             "selected event path"

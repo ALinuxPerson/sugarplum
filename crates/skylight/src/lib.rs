@@ -45,7 +45,7 @@ impl Client {
                     self.warned = false;
                     tracing::info!("connected to aqua-windowserver socket {}", path.display());
                     if !self.sent_open_application
-                        && std::env::var_os("AQUA_SEND_OPEN_APPLICATION").as_deref()
+                        && std::env::var_os("A4D_SKYLIGHT_SEND_OPEN_APPLICATION").as_deref()
                             == Some("1".as_ref())
                     {
                         self.sent_open_application = true;
@@ -70,7 +70,7 @@ impl Client {
 }
 
 fn socket_path() -> PathBuf {
-    std::env::var_os("AQUA_WINDOWSERVER_SOCK")
+    std::env::var_os("A4D_SKYLIGHT_WINDOWSERVER_SOCK")
         .filter(|path| !path.is_empty())
         .map_or_else(|| darling_host_path(Path::new(SOCKET_PATH)), PathBuf::from)
 }

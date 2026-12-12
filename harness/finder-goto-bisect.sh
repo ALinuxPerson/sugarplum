@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mac-side driver: runs `vm-test.sh finder-folder` once per path typed into Finder's Go to Folder
-# dialog (GOTO_PATH) and classifies each run as assert (LinkBinding::resolveBinding
+# dialog (A4D_HARNESS_GOTO_PATH) and classifies each run as assert (LinkBinding::resolveBinding
 # `_linkedBinding != this`), timeout (status 124) or other.
 # Copies each remote run dir to dist/logs/debian13-vm/ and appends a TSV summary there.
 # Usage: harness/finder-goto-bisect.sh PATH...
@@ -19,7 +19,7 @@ tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
 for p in "$@"; do
     set +e
-    GOTO_PATH=$p "$here/vm-test.sh" finder-folder 2>&1 | tee "$tmp"
+    A4D_HARNESS_GOTO_PATH=$p "$here/vm-test.sh" finder-folder 2>&1 | tee "$tmp"
     rc=${PIPESTATUS[0]}
     remote=$(sed -n 's/^LOGS=//p' "$tmp" | head -1 | tr -d '\r')
     status=$(sed -n 's/^Finder status=\([0-9]*\).*/\1/p' "$tmp" | tail -1)

@@ -12,7 +12,7 @@ for ((n=0; n<16; n++)); do
     trace=$logs/app.log
     if grep -q 'Reason: image not found' "$trace"; then
         path=$(sed -n 's/^dyld: Library not loaded: //p' "$trace")
-    elif [[ ${FINDER_BINDINGS:-0} == 1 ]] && grep -q '^dyld: Symbol not found:' "$trace"; then
+    elif [[ ${A4D_HARNESS_FINDER_BINDINGS:-0} == 1 ]] && grep -q '^dyld: Symbol not found:' "$trace"; then
         # The abort payload repeats dyld's report. Read only the first one.
         path=$(sed -n '/^  Expected in: /{s///;p;q;}' "$trace")
         # Darling frameworks may import NSError from the already selected

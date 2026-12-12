@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # cross-build-inner.sh - runs inside the arm64 Debian 13 container as root.
 # Cross-compiles Darling for x86_64 Linux. Driven by env:
-#   JOBS, COMMIT, MODE (full|configure|targets), TARGETS, BASE_IMAGE_DIGEST
+#   A4D_CROSS_BUILD_{JOBS,COMMIT,MODE (full|configure|targets),TARGETS,BASE_IMAGE_DIGEST}
 set -Eeuo pipefail
 
-JOBS="${JOBS:-$(nproc)}"
-COMMIT="${COMMIT:?COMMIT is required}"
-MODE="${MODE:-full}"
-TARGETS="${TARGETS:-}"
-BASE_IMAGE_DIGEST="${BASE_IMAGE_DIGEST:-unknown}"
+JOBS="${A4D_CROSS_BUILD_JOBS:-$(nproc)}"
+COMMIT="${A4D_CROSS_BUILD_COMMIT:?COMMIT is required}"
+MODE="${A4D_CROSS_BUILD_MODE:-full}"
+TARGETS="${A4D_CROSS_BUILD_TARGETS:-}"
+BASE_IMAGE_DIGEST="${A4D_CROSS_BUILD_BASE_IMAGE_DIGEST:-unknown}"
 
 SRC=/work/darling
 PATCHDIR=/patches/darling

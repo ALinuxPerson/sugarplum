@@ -77,9 +77,11 @@ fn parse_arg_list(args: impl IntoIterator<Item = String>) -> Result<Args, String
     })
 }
 
-/// The log file the subscriber appends to: `AQUA_LOG_FILE`, else the default.
+const LOG_FILE_VAR: &str = "A4D_WINDOWSERVER_LOG_FILE";
+
+/// The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else the default.
 fn log_file_path() -> PathBuf {
-    env::var_os("AQUA_LOG_FILE")
+    env::var_os(LOG_FILE_VAR)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(default_log_file)
@@ -109,7 +111,7 @@ fn default_screenshot_dir(log_file: &Path) -> PathBuf {
 
 fn keyboard_layout_from_env() -> String {
     let non_empty = |name: &str| env::var(name).ok().filter(|v| !v.trim().is_empty());
-    let raw = non_empty("AQUA_KEYBOARD_LAYOUT").or_else(|| {
+    let raw = non_empty("A4D_WINDOWSERVER_KEYBOARD_LAYOUT").or_else(|| {
         non_empty("XKB_DEFAULT_LAYOUT").map(|layout| match non_empty("XKB_DEFAULT_VARIANT") {
             Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
             None => layout,
@@ -128,7 +130,7 @@ fn first_entry(value: &str) -> &str {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    a4d_logging::init(&[default_log_file()])?;
+    a4d_logging::init(LOG_FILE_VAR, &[default_log_file()])?;
 
     let args = parse_args()?;
     let screenshot_dir = args

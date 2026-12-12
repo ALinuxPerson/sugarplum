@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline checks (Mac) for the mldr DSMOS decryption in patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch.
 # Extracts the new dsmos/blowfish sources from the patch, builds them with harness/test-dsmos.c and checks key
-# rejection (missing, 63 bytes, case-flipped) and acceptance of A4D_DSMOS_KEY from .env, then decrypts two Finder
+# rejection (missing, 63 bytes, case-flipped) and acceptance of DARLING_DSMOS_KEY from .env, then decrypts two Finder
 # pages from media/. The key is read from .env, passed through the environment and never printed.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
@@ -22,22 +22,22 @@ clang -Wall -Wextra -I"$src" "$root/harness/test-dsmos.c" "$src/dsmos.c" "$src/m
 
 key=
 if [[ -f $root/.env ]]; then
-    key=$(sed -nE 's/^(export[[:space:]]+)?A4D_DSMOS_KEY=(.*)$/\2/p' "$root/.env" | tail -n 1)
+    key=$(sed -nE 's/^(export[[:space:]]+)?DARLING_DSMOS_KEY=(.*)$/\2/p' "$root/.env" | tail -n 1)
     key=${key#[\"\']}
     key=${key%[\"\']}
 fi
 
-out=$(env -u A4D_DSMOS_KEY "$tmp/test-dsmos" init || true)
+out=$(env -u DARLING_DSMOS_KEY "$tmp/test-dsmos" init || true)
 check "missing key rejected" ENOKEY "$out"
 if [[ -z $key ]]; then
-    echo "SKIP key tests: A4D_DSMOS_KEY not found in .env"; exit 1
+    echo "SKIP key tests: DARLING_DSMOS_KEY not found in .env"; exit 1
 fi
-out=$(A4D_DSMOS_KEY=${key%?} "$tmp/test-dsmos" init || true)
+out=$(DARLING_DSMOS_KEY=${key%?} "$tmp/test-dsmos" init || true)
 check "63-byte key rejected" EINVAL "$out"
 flipped=$(printf %s "$key" | tr 'A-Za-z' 'a-zA-Z')
-out=$(A4D_DSMOS_KEY=$flipped "$tmp/test-dsmos" init || true)
+out=$(DARLING_DSMOS_KEY=$flipped "$tmp/test-dsmos" init || true)
 check "case-flipped key rejected" EKEYREJECTED "$out"
-out=$(A4D_DSMOS_KEY=$key "$tmp/test-dsmos" init || true)
+out=$(DARLING_DSMOS_KEY=$key "$tmp/test-dsmos" init || true)
 check ".env key accepted (key check)" ok "$out"
 if [[ $out != ok ]]; then
     echo "The .env key fails the key check; skipping the Finder page checks."
@@ -48,5 +48,5 @@ if [[ ! -f $finder ]]; then
     echo "SKIP Finder page checks: media/ is absent"; exit "$fail"
 fi
 check "Finder SHA-256" "$finder_sha" "$(shasum -a 256 "$finder" | cut -d' ' -f1)"
-if A4D_DSMOS_KEY=$key "$tmp/test-dsmos" finder "$finder"; then echo "PASS Finder pages"; else echo "FAIL Finder pages"; fail=1; fi
+if DARLING_DSMOS_KEY=$key "$tmp/test-dsmos" finder "$finder"; then echo "PASS Finder pages"; else echo "FAIL Finder pages"; fail=1; fi
 exit "$fail"

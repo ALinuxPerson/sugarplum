@@ -4,10 +4,10 @@ set -euo pipefail
 # shellcheck source=harness/aqua-vm-readiness.sh
 source "$(dirname "$0")/aqua-vm-readiness.sh"
 name=calculator attempt=1 deadline=0
-AQUA_THERMAL_STREAM=0
+A4D_HARNESS_THERMAL_STREAM=0
 startup_budget "$name" "$attempt"
 [[ $deadline == 35 ]]
-AQUA_THERMAL_STREAM=1
+A4D_HARNESS_THERMAL_STREAM=1
 startup_budget "$name" "$attempt" 3<<<1
 [[ $deadline == 45 ]]
 startup_budget "$name" "$attempt" 3<<<2

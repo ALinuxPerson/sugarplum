@@ -2,16 +2,16 @@
 # Run the roadmap controls sequentially without hiding a failed first launch.
 set -euo pipefail
 work=$HOME/aqua4darling-work
-export AQUA_ATTEMPTS=1 AQUA_KEYBOARD_LAYOUT=us
+export A4D_HARNESS_ATTEMPTS=1 A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us
 summary=$(mktemp "$work/logs/startup-suite.XXXXXX")
 echo "SUMMARY=$summary"
 exec > >(tee "$summary") 2>&1
 for test in calculator paired layout-de direct; do
     count=1
-    export MODE=$test AQUA_EVENT_PATH=native
+    export A4D_HARNESS_MODE=$test A4D_SKYLIGHT_EVENT_PATH=native
     case $test in
         calculator|paired) count=10 ;;
-        direct) MODE=paired; AQUA_EVENT_PATH=direct ;;
+        direct) A4D_HARNESS_MODE=paired; A4D_SKYLIGHT_EVENT_PATH=direct ;;
     esac
     for ((n=1; n<=count; n++)); do
         echo "CONTROL=$test RUN=$n"

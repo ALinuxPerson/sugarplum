@@ -1,6 +1,6 @@
 // Test driver for harness/test-dsmos.sh: links mldr's dsmos.c and mldr_blowfish.c.
-// Usage: test-dsmos init            (key from A4D_DSMOS_KEY, may be unset)
-//        test-dsmos finder <file>   (key from A4D_DSMOS_KEY; Finder fat file with the x86_64 slice at 0x4000)
+// Usage: test-dsmos init            (key from DARLING_DSMOS_KEY, may be unset)
+//        test-dsmos finder <file>   (key from DARLING_DSMOS_KEY; Finder fat file with the x86_64 slice at 0x4000)
 // The key is never printed.
 #include <stdio.h>
 #include <stdlib.h>

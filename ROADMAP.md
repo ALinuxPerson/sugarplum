@@ -35,7 +35,7 @@ On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binari
 | `MODE=calculator` | [Full keypad, Calculator menu and 5](dist/logs/debian13-vm/mldr-region-calculator-20261211.png) |
 | Default native pair | Type in TextEdit, resize and close it, then [return to Calculator and get 5](dist/logs/debian13-vm/mldr-region-paired-calculator-return-20261211.png). |
 | `MODE=layout-de` | TextEdit shows [German key mapping](dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png), including `qwertz y"`. |
-| `AQUA_EVENT_PATH=direct` | Complete the [same paired sequence](dist/logs/debian13-vm/mldr-region-direct-calculator-return-20261211.png) through the alternate input path. |
+| `A4D_SKYLIGHT_EVENT_PATH=direct` | Complete the [same paired sequence](dist/logs/debian13-vm/mldr-region-direct-calculator-return-20261211.png) through the alternate input path. |
 
 Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for build checks, isolation and cleanup. Compare stock dyld mtime before and after every run. Save logs and screenshots in [VM evidence](dist/logs/debian13-vm/) and link them from the handoff. Keep Apple media local.
 
@@ -55,7 +55,7 @@ The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mo
 2. Add `--backend drm` beside winit: a libseat session, udev device discovery, GBM and EGL with the existing GLES renderer on virgl, and Pixman on dumb buffers if EGL on GBM fails. Steps 2–4 are implemented, and checkpoint 64 found EGL on GBM working, so the Pixman fallback is not built. Use the connector's preferred mode and draw the 1280×800 desktop at the largest integer scale that fits, centered. Stop rendering while the session is paused.
 3. Read input through libinput: the existing keyboard layout selection, relative and absolute pointers clamped to the desktop, a software cursor and VT switch keys. The uinput helpers and the QEMU tablet reach the compositor directly.
 4. Write a PNG of the composed frame on request through the compositor's IPC, replacing Spectacle.
-5. Select the backend in the native and Finder runners. On DRM skip the KDE maximize, shortcut blocking and Spectacle steps. Accept the milestone with all four controls and `finder-browse`. Checkpoint 65 passed them with `AQUA_BACKEND=drm`.
+5. Select the backend in the native and Finder runners. On DRM skip the KDE maximize, shortcut blocking and Spectacle steps. Accept the milestone with all four controls and `finder-browse`. Checkpoint 65 passed them on the DRM backend (`A4D_HARNESS_BACKEND=drm`).
 6. Register an aqua4darling session with SDDM: a `/usr/share/wayland-sessions/` entry and a launcher that starts the windowserver on the DRM backend. Under SDDM libseat uses the logind session, so seatd is not needed. Verify login from the greeter, a launched Calculator, and logout back to SDDM. Automated tests keep using the separate VT. [Milestone 7](#milestones) extends the launcher to start Finder and Dock.
 
 ## Supporting work and when to prioritize it

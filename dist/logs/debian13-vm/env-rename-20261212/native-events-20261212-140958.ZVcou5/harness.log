@@ -1,0 +1,61 @@
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=direct A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+14:10:00.930 vt: watchdog started deadline=600s
+14:10:01.196 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=86 106 start=1797055801.845401 end=1797055806.479120 elapsed_us=4597920
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=109 100 start=1797055806.539623 end=1797055814.830747 elapsed_us=8243339
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=86 wid=106
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.479s teardown done in 0.056s
+input[keys] +0.012s device created
+input[keys] +2.218s delivered 10 key events
+input[keys] +2.444s teardown done in 0.074s
+input[mouse] +0.014s device created
+input[mouse] +1.057s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.278s delivered 1 pointer actions
+input[mouse] +1.480s teardown done in 0.051s
+input[keys] +0.011s device created
+input[keys] +3.176s delivered 18 key events
+input[keys] +3.409s teardown done in 0.082s
+screenshot ok 1280x800 name=snap-78869-1.png
+input[mouse] +0.009s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.301s delivered 1 pointer actions
+input[mouse] +2.521s teardown done in 0.069s
+screenshot ok 1280x800 name=snap-78869-2.png
+input[keys] +0.012s device created
+input[keys] +1.495s delivered 4 key events
+input[keys] +1.708s teardown done in 0.063s
+input[mouse] +0.013s device created
+input[mouse] +1.057s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.278s delivered 1 pointer actions
+input[mouse] +1.480s teardown done in 0.051s
+screenshot ok 1280x800 name=snap-78869-3.png
+input[mouse] +0.012s device created
+input[mouse] +1.055s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.276s delivered 1 pointer actions
+input[mouse] +1.470s teardown done in 0.043s
+input[keys] +0.012s device created
+input[keys] +2.215s delivered 10 key events
+input[keys] +2.436s teardown done in 0.070s
+screenshot ok 1280x800 name=snap-78869-4.png
+Completed paired input, resize, close, and Calculator return sequence
+14:10:40.529 vt: restoring tty1
+14:10:42.038 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

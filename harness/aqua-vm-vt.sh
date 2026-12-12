@@ -7,14 +7,14 @@
 #                                         active), log the KDE session's Active state, stop the watchdog. Prints
 #                                         VT_RESTORE_FAILED if tty1 is still not active.
 # The watchdog (setsid, survives SSH loss) does the same restore when the runner PID disappears or
-# AQUA_VT_DEADLINE seconds (default 600) pass. Runners install:
+# A4D_HARNESS_VT_DEADLINE seconds (default 600) pass. Runners install:
 #   trap aqua_vt_restore EXIT; trap 'exit 130' INT; trap 'exit 143' TERM; trap 'exit 129' HUP
 # Needs SUDO_ASKPASS (the runners set it to $stage/vm-askpass.sh) and bash 5.
 # shellcheck disable=SC2154  # $stage comes from the sourcing runner
 
-AQUA_VT_NUM=
-AQUA_VT_PIDFILE=
-AQUA_VT_WATCHDOG_FILE=
+aqua_vt_num=
+aqua_vt_pidfile=
+aqua_vt_watchdog_file=
 
 # True when the process exists and is not a zombie (kill -0 succeeds on unreaped children).
 aqua_vt_alive() {
@@ -41,7 +41,7 @@ aqua_vt_kde_active() {
 
 aqua_vt_stop_compositor() {
     local pid
-    pid=$(cat "$AQUA_VT_PIDFILE" 2>/dev/null || true)
+    pid=$(cat "$aqua_vt_pidfile" 2>/dev/null || true)
     [[ -n $pid ]] && aqua_vt_alive "$pid" || return 0
     kill -TERM "$pid" 2>/dev/null || true
     local _
@@ -62,9 +62,9 @@ aqua_vt_enter() {
         aqua_vt_log "tty$vt is in use"
         return 1
     fi
-    AQUA_VT_NUM=$vt
-    AQUA_VT_PIDFILE=$pidfile
-    AQUA_VT_WATCHDOG_FILE=$(mktemp /tmp/aqua-vt-watchdog.XXXXXX)
+    aqua_vt_num=$vt
+    aqua_vt_pidfile=$pidfile
+    aqua_vt_watchdog_file=$(mktemp /tmp/aqua-vt-watchdog.XXXXXX)
     # shellcheck disable=SC2016  # the watchdog body expands its own variables
     setsid bash -c '
         echo "$BASHPID" > "$5"
@@ -78,9 +78,9 @@ aqua_vt_enter() {
             kill -KILL "$pid" 2>/dev/null || true
         fi
         [[ $(cat /sys/class/tty/tty0/active) == tty1 ]] || timeout 5 sudo -A chvt 1
-    ' watchdog "$$" "$pidfile" "${AQUA_VT_DEADLINE:-600}" "${SUDO_ASKPASS:-$stage/vm-askpass.sh}" "$AQUA_VT_WATCHDOG_FILE" \
+    ' watchdog "$$" "$pidfile" "${A4D_HARNESS_VT_DEADLINE:-600}" "${SUDO_ASKPASS:-$stage/vm-askpass.sh}" "$aqua_vt_watchdog_file" \
         </dev/null >/dev/null 2>&1 &
-    aqua_vt_log "watchdog started deadline=${AQUA_VT_DEADLINE:-600}s"
+    aqua_vt_log "watchdog started deadline=${A4D_HARNESS_VT_DEADLINE:-600}s"
     sudo -A chvt "$vt" || { aqua_vt_log "chvt $vt failed"; return 1; }
     local _
     for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -92,7 +92,7 @@ aqua_vt_enter() {
 }
 
 aqua_vt_restore() {
-    [[ -n $AQUA_VT_NUM ]] || return 0
+    [[ -n $aqua_vt_num ]] || return 0
     local rc=0
     aqua_vt_log "restoring tty1"
     aqua_vt_stop_compositor
@@ -100,7 +100,7 @@ aqua_vt_restore() {
     sleep 0.5
     if [[ $(aqua_vt_active) != tty1 ]]; then
         local pid
-        pid=$(cat "$AQUA_VT_PIDFILE" 2>/dev/null || true)
+        pid=$(cat "$aqua_vt_pidfile" 2>/dev/null || true)
         [[ -z $pid ]] || kill -KILL "$pid" 2>/dev/null || true
         sleep 1
         timeout 5 sudo -A chvt 1 || true
@@ -112,12 +112,12 @@ aqua_vt_restore() {
         printf 'VT_RESTORE_FAILED active=%s\n' "$(aqua_vt_active)"
         rc=1
     fi
-    if [[ -f $AQUA_VT_WATCHDOG_FILE ]]; then
+    if [[ -f $aqua_vt_watchdog_file ]]; then
         local wd
-        wd=$(cat "$AQUA_VT_WATCHDOG_FILE" 2>/dev/null || true)
+        wd=$(cat "$aqua_vt_watchdog_file" 2>/dev/null || true)
         [[ -z $wd ]] || kill -- "-$wd" 2>/dev/null || true
-        rm -f "$AQUA_VT_WATCHDOG_FILE"
+        rm -f "$aqua_vt_watchdog_file"
     fi
-    AQUA_VT_NUM=
+    aqua_vt_num=
     return "$rc"
 }

@@ -197,11 +197,11 @@ index 0000000..172ec0b
 +
 +// Apple's "Don't Steal Mac OS X" segment encryption. XNU decrypts the pages of a segment with
 +// SG_PROTECTED_VERSION_1 in its pager (unprotect_dsmos_segment in bsd/kern/mach_loader.c); mldr maps the
-+// file as is, so it decrypts them after mapping. The key comes from A4D_DSMOS_KEY and is never stored in
++// file as is, so it decrypts them after mapping. The key comes from DARLING_DSMOS_KEY and is never stored in
 +// the build or on disk by mldr.
 +
 +#define MLDR_SG_PROTECTED_VERSION_1 0x8
-+#define MLDR_DSMOS_KEY_ENV "A4D_DSMOS_KEY"
++#define MLDR_DSMOS_KEY_ENV "DARLING_DSMOS_KEY"
 +#define MLDR_DSMOS_KEY_LEN 64
 +#define MLDR_DSMOS_PAGE_SIZE 4096
 +// APPLE_UNPROTECTED_HEADER_SIZE: slice bytes below this offset are plaintext

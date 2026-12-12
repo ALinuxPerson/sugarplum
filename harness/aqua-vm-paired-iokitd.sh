@@ -59,7 +59,7 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-AQUA_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 for ((i=0; i<50; i++)); do
     grep -q 'Smithay nested Wayland compositor started' "$ws" && break
@@ -74,8 +74,8 @@ launch() {
     local name=$1 executable=$2 images=$3
     echo "START $name"
     timeout -k 3 150 darling shell /usr/bin/env \
-        STUB_VERBOSE=1 AQUA_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 \
-        "AQUA_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+        STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 \
+        "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
         DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \

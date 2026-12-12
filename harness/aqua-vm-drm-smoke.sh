@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bare-compositor smoke test of `a4d-windowserver --backend drm` on a spare VT (default vt8; KDE stays on tty1).
 # Runs on the VM from ~/aqua4darling-work/stage. Needs seatd, the staged binary at
-# $AQUA_WINDOWSERVER_BIN (default ~/aqua4darling-work/bin/a4d-windowserver) and sudo (askpass) for chvt, debugfs
+# $A4D_HARNESS_WINDOWSERVER_BIN (default ~/aqua4darling-work/bin/a4d-windowserver) and sudo (askpass) for chvt, debugfs
 # and the uinput helper. Logs go to ~/aqua4darling-work/logs/drm-smoke-<timestamp>.XXXXXX/ (harness.log,
 # windowserver.log, client.log, drm-state.log, and desktop.png, output.png, after-resume.png, after-vtkey.png).
 # Steps: enter the VT and start the compositor; save DRM debugfs state; start the test window; take desktop and
@@ -12,8 +12,8 @@ set -Eeuo pipefail
 umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
-windowserver=${AQUA_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
-vt=${AQUA_VT:-8}
+windowserver=${A4D_HARNESS_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
+vt=${A4D_HARNESS_VT:-8}
 stock=/usr/local/libexec/darling/usr/lib/dyld
 logs=$(mktemp -d "$work/logs/drm-smoke-$(date +%Y%m%d-%H%M%S).XXXXXX")
 sock=/tmp/aqua-windowserver-drm-smoke.sock
@@ -83,7 +83,7 @@ aqua_vt_enter "$vt" "$pidfile" || fail "could not enter vt $vt"
 
 log "step 1: start the compositor"
 rm -f "$sock"
-env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=seatd RUST_LOG=info,a4d_windowserver=debug AQUA_LOG_FILE="$ws_log" \
+env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=seatd RUST_LOG=info,a4d_windowserver=debug A4D_WINDOWSERVER_LOG_FILE="$ws_log" \
     "$windowserver" --backend drm --socket "$sock" --width 1280 --height 800 --screenshot-dir "$logs" \
     > "$logs/compositor.out" 2>&1 &
 echo $! > "$pidfile"

@@ -6,7 +6,7 @@
 set -u
 export SUDO_ASKPASS=$HOME/aqua4darling-work/stage/vm-askpass.sh
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
-out=${OUT:-$HOME/aqua4darling-work/logs/vt-roundtrip-$(date +%Y%m%d-%H%M%S)}
+out=${A4D_HARNESS_VT_ROUNDTRIP_OUT:-$HOME/aqua4darling-work/logs/vt-roundtrip-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out"
 exec > >(tee "$out/roundtrip.log") 2>&1
 restore() { [ "$(cat /sys/class/tty/tty0/active)" = tty1 ] || { echo "trap: restoring tty1"; sudo -A chvt 1; }; }

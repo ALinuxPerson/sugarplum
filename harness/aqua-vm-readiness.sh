@@ -32,7 +32,7 @@ ready_window() {
 thermal_state=unknown
 startup_budget() {
     local name=$1 attempt=$2 sample seconds
-    if [[ ${AQUA_THERMAL_STREAM:-0} == 1 ]]; then
+    if [[ ${A4D_HARNESS_THERMAL_STREAM:-0} == 1 ]]; then
         while IFS= read -r -t 0.01 -u 3 sample; do
             case $sample in
                 0) thermal_state=nominal ;;

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Sourced by the VM runners to pick the compositor backend with AQUA_BACKEND (winit, the default, or drm).
+# Sourced by the VM runners to pick the compositor backend with A4D_HARNESS_BACKEND (winit, the default, or drm).
 # Requires $stage, $logs and SUDO_ASKPASS from the runner. On drm it sources aqua-vm-vt.sh (VT safety) and the
-# compositor runs on a spare VT (AQUA_VT, default 8) with seatd; screenshots then come from the compositor's
+# compositor runs on a spare VT (A4D_HARNESS_VT, default 8) with seatd; screenshots then come from the compositor's
 # OP_SCREENSHOT instead of Spectacle, and KDE window maximizing is skipped.
 #   aqua_backend                      the validated backend name
 #   aqua_backend_started_pattern      log line that says the compositor is up
@@ -14,10 +14,10 @@
 #                                     screenshot through aqua-vm-screenshot.py, moved from a flat temporary name)
 # shellcheck disable=SC2154  # $stage and $logs come from the sourcing runner
 
-case ${AQUA_BACKEND:-winit} in
+case ${A4D_HARNESS_BACKEND:-winit} in
     winit | drm) ;;
     *)
-        echo "AQUA_BACKEND must be winit or drm (got '${AQUA_BACKEND}')" >&2
+        echo "A4D_HARNESS_BACKEND must be winit or drm (got '${A4D_HARNESS_BACKEND}')" >&2
         return 2
         ;;
 esac
@@ -27,7 +27,7 @@ aqua_backend_python=${aqua_backend_python:-/usr/bin/python3}
 aqua_snap_count=0
 
 aqua_backend() {
-    printf '%s' "${AQUA_BACKEND:-winit}"
+    printf '%s' "${A4D_HARNESS_BACKEND:-winit}"
 }
 
 if [[ $(aqua_backend) == drm ]]; then
@@ -45,7 +45,7 @@ aqua_backend_started_pattern() {
 
 aqua_backend_enter() {
     [[ $(aqua_backend) == drm ]] || return 0
-    aqua_vt_enter "${AQUA_VT:-8}" "$1" || { echo "could not enter VT ${AQUA_VT:-8}" >&2; return 1; }
+    aqua_vt_enter "${A4D_HARNESS_VT:-8}" "$1" || { echo "could not enter VT ${A4D_HARNESS_VT:-8}" >&2; return 1; }
 }
 
 aqua_backend_exec() {

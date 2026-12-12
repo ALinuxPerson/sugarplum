@@ -5,10 +5,13 @@ use std::process::ExitCode;
 mod service;
 
 fn main() -> Result<ExitCode, Box<dyn std::error::Error>> {
-    a4d_logging::init(&[
-        PathBuf::from("/var/log/aqua4darling-launchservicesd.log"),
-        PathBuf::from("/tmp/aqua4darling-launchservicesd.log"),
-    ])?;
+    a4d_logging::init(
+        "A4D_LAUNCHSERVICESD_LOG_FILE",
+        &[
+            PathBuf::from("/var/log/aqua4darling-launchservicesd.log"),
+            PathBuf::from("/tmp/aqua4darling-launchservicesd.log"),
+        ],
+    )?;
     Ok(run())
 }
 

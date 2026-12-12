@@ -37,13 +37,13 @@ export PATH=$tmp/bin:$PATH STUB_ARGS=$tmp/args STUB_OUT=$tmp/out
 
 run() { # run BACKEND SNIPPET: source the helper in a fresh shell
     local backend=$1 snippet=$2
-    AQUA_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/aqua-vm-backend.sh'; $snippet"
+    A4D_HARNESS_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/aqua-vm-backend.sh'; $snippet"
 }
 
 # Unknown backend is rejected, default is winit.
-if AQUA_BACKEND=x11 bash -c "source '$here/aqua-vm-backend.sh'" 2>"$tmp/err"; then fail "x11 accepted"; fi
-grep -q 'AQUA_BACKEND must be winit or drm' "$tmp/err" || fail "no rejection message"
-[[ $(env -u AQUA_BACKEND bash -c "source '$here/aqua-vm-backend.sh'; aqua_backend") == winit ]] || fail "default"
+if A4D_HARNESS_BACKEND=x11 bash -c "source '$here/aqua-vm-backend.sh'" 2>"$tmp/err"; then fail "x11 accepted"; fi
+grep -q 'A4D_HARNESS_BACKEND must be winit or drm' "$tmp/err" || fail "no rejection message"
+[[ $(env -u A4D_HARNESS_BACKEND bash -c "source '$here/aqua-vm-backend.sh'; aqua_backend") == winit ]] || fail "default"
 echo "ok backend selection"
 
 # Started patterns.

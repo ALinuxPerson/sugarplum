@@ -108,17 +108,16 @@ wait_pattern() {
     printf 'Timed out waiting for %s\n' "$regexp"
     return 1
 }
+# shellcheck source=harness/aqua-vm-input.sh
+source "$stage/aqua-vm-input.sh"
 snap() {
     timeout -k 2 10 spectacle -a -b -n -o "$logs/$1.png"
 }
 mouse() {
-    local point x y
-    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$ws" | tail -1)
-    read -r x y <<< "${point:-0 372}"
-    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$ws" "$x" "$y" "$@"
+    aqua_input 18 mouse "$ws" "$@"
 }
 keys() {
-    timeout -k 2 10 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
+    aqua_input 10 keys "$@"
 }
 sample() {
     local tag=$1 name host_pid

@@ -2,7 +2,7 @@
 
 **Goal** — Run unmodified Intel Big Sur 11.7.11 (`20G1443`) apps and desktop shell on Debian 13 x86_64 through Darling and Apple's frameworks. A user should be able to browse a folder in Finder, launch Calculator from the Dock, switch to TextEdit and back, and use the focused app's menus in one native Wayland session.
 
-**Startup status** — [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) passed all 22 controls without retries. **Finder** — [Checkpoint 61](HANDOFF.md#finder-registration-and-first-desktop-frame) browsed a folder and relaunched cleanly. **Next** — menus across Finder, TextEdit and Calculator.
+**Startup status** — [Checkpoint 48](HANDOFF.md#startup-timing-on-the-debian-13-vm) passed all 22 controls without retries. **Finder** — [Checkpoint 61](HANDOFF.md#finder-registration-and-first-desktop-frame) browsed a folder and relaunched cleanly. **Next** — move the windowserver from nested KDE to [DRM/KMS on its own VT](#owned-display-stack), then menus across Finder, TextEdit and Calculator.
 
 This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns the VM setup, commands and dated evidence. The [feasibility analysis](docs/analysis/ANALYSIS.md) explains the original design choices. Update the status here when a checkpoint demonstrates the corresponding result.
 
@@ -13,11 +13,12 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | 1. Apple apps on Wayland | Verified on the configured VM | [Calculator](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) displays `5` after `2 + 3 =`. [TextEdit and Calculator](HANDOFF.md#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) share a compositor, accept input and switch menu bars with focus. |
 | 2. Reliable startup | Verified on the configured VM | Both controls pass repeatedly on the first launch. Every failed attempt leaves enough evidence to classify it. See the [acceptance test](#reliable-startup). |
 | 3. Finder | [Verified on the configured VM](HANDOFF.md#finder-registration-and-first-desktop-frame) | Open a local folder, show its actual contents, select with the pointer, navigate with the keyboard, quit and repeat after relaunch. |
-| 4. Menus across apps | Planned | Switch among Finder, TextEdit and Calculator. Open a menu and invoke an observable action in each. Closing the focused window restores the correct owner and input target. |
-| 5. Dock | Planned | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
-| 6. Desktop session | Planned | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time and evaluate ControlCenter last. |
+| 4. Owned display stack | Planned | `a4d-windowserver` drives the VM's virtio-gpu through DRM/KMS and reads input through libinput on its own VT under seatd, while KDE stays logged in on tty1. It draws its own cursor and saves screenshots from its own frame. All four controls and `finder-browse` pass on this backend without KDE shortcut blocking, window maximizing or Spectacle. SDDM lists an aqua4darling session that starts the windowserver and returns to the greeter on logout. See the [plan](#owned-display-stack). |
+| 5. Menus across apps | Planned | Switch among Finder, TextEdit and Calculator. Open a menu and invoke an observable action in each. Closing the focused window restores the correct owner and input target. |
+| 6. Dock | Planned | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
+| 7. Desktop session | Planned | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time and evaluate ControlCenter last. |
 
-The current server is [Smithay running nested on KDE Wayland](crates/windowserver/). [Rust SkyLight](crates/skylight/) sends window updates over a Unix socket with shared-memory pixels. [launchservicesd](crates/launchservicesd/) tracks application state. Keep this path through the shell milestones. Apple's WindowServer, X11/Xephyr, native Linux app integration, Spaces and Mission Control are outside the first session target.
+The server is [Smithay](crates/windowserver/), currently nested on KDE Wayland. [Rust SkyLight](crates/skylight/) sends window updates over a Unix socket with shared-memory pixels. [launchservicesd](crates/launchservicesd/) tracks application state. KDE's shortcuts, window management and the host cursor now interfere with the tests, so milestone 4 moves the server onto DRM/KMS and later milestones run on that backend. Keep the nested winit backend for development until the DRM backend passes the controls. Apple's WindowServer, X11/Xephyr, native Linux app integration, Spaces and Mission Control are outside the first session target.
 
 ## Reliable startup
 
@@ -46,6 +47,17 @@ The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and D
 2. Launch Finder under a timeout. Record the last successful stage and first blocking dependency, from image loading through service registration, window creation, first visible contents and input. Save a trace or thread sample on failure.
 3. Address one demonstrated dependency at a time. Verify private call signatures against the pinned cache, rerun Finder and the controls, then test relaunch. Defer desktop icons, search, cloud services and previews until a local folder works.
 
+## Owned display stack
+
+The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mode follows the UTM window, 3420×2148 on December 12. KDE holds DRM master on tty1 through SDDM. The windowserver takes a free VT instead, so the KDE session survives every run.
+
+1. Install seatd on the VM. First check that a VT round trip without our compositor (`chvt 2`, then `chvt 1`) gives KDE its output and input back. The runner must restore tty1 on every exit path, including timeouts.
+2. Add `--backend drm` beside winit: a libseat session, udev device discovery, GBM and EGL with the existing GLES renderer on virgl, and Pixman on dumb buffers if EGL on GBM fails. Use the connector's preferred mode and draw the 1280×800 desktop at the largest integer scale that fits, centered. Stop rendering while the session is paused.
+3. Read input through libinput: the existing keyboard layout selection, relative and absolute pointers clamped to the desktop, a software cursor and VT switch keys. The uinput helpers and the QEMU tablet reach the compositor directly.
+4. Write a PNG of the composed frame on request through the compositor's IPC, replacing Spectacle.
+5. Select the backend in the native and Finder runners. On DRM skip the KDE maximize, shortcut blocking and Spectacle steps. Accept the milestone with all four controls and `finder-browse`.
+6. Register an aqua4darling session with SDDM: a `/usr/share/wayland-sessions/` entry and a launcher that starts the windowserver on the DRM backend. Under SDDM libseat uses the logind session, so seatd is not needed. Verify login from the greeter, a launched Calculator, and logout back to SDDM. Automated tests keep using the separate VT. [Milestone 7](#milestones) extends the launcher to start Finder and Dock.
+
 ## Supporting work and when to prioritize it
 
 | Trigger | Work |
@@ -53,5 +65,5 @@ The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and D
 | Rebuilding on a clean VM | Document or restore the missing staged input helpers and probe build steps. Verify the [startup metadata workaround](HANDOFF.md#paired-startup-lock-cycle-on-the-debian-13-vm) and [patched iokitd](HANDOFF.md#iosurfaceroot-service-wait-on-the-debian-13-vm) in a fresh prefix. Track removal of the probe separately. |
 | Loader hardening or another reservation failure | Report exhausted retries. Evaluate retaining the reservation from `mldr` through dyld takeover using the [loader notes](HANDOFF.md#loader-follow-up). Repeat the 500-start stress test and all four controls. |
 | Slow startup or incorrect app state | Time [command 110](HANDOFF.md#launchservices-command-110-on-the-debian-13-vm) before implementing Darling XPC shared memory and a live session page. Trace commands 200, 320, 370, 450 and 520 when a client needs their real replies. |
-| A control stops in an input helper | The uinput key helper can outlive its 10-second limit after delivering keys, and the mouse helper can start from a stale position when the pointer rests outside the nested compositor ([checkpoint 61](HANDOFF.md#finder-registration-and-first-desktop-frame)). Bring both helpers into the repository, bound device teardown and recover the pointer position before a drag. |
+| A control stops in an input helper | [Checkpoint 62](HANDOFF.md#input-helpers-in-the-repository) moved both helpers into the repository with an absolute pointer, bounded teardown and a slow-exit record. If `INPUT_HELPER_SLOW_EXIT` appears, classify the hang from the helper's timestamps. If a press lands wrong, compare the calibration line with the compositor log before changing an app. |
 | Missing interaction or stalled drawing | Add wheel events for scrolling, investigate activation when focus tests fail, and sample the process-wide render lock on a stall. Require evidence of a cross-process rendering need before expanding beyond software readback. |

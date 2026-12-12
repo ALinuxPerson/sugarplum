@@ -1,0 +1,71 @@
+2026-12-12T05:22:51.346690Z  INFO a4d_skylight::runtime: virtual display backend initialized width=1280 height=800
+2026-12-12T05:22:51.384224Z  INFO a4d_skylight::event: SLSGetEventPort cid=65537 port=11011
+2026-12-12T05:22:51.470881Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T05:22:53.300855Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T05:22:53.300909Z  INFO a4d_skylight_ffi: STUB symbol="SLSCoordinatedLocalNotificationCenter"
+2026-12-12T05:22:54.089875Z  INFO a4d_skylight: connected to aqua-windowserver socket /Volumes/SystemRoot/tmp/aqua-paired-vm.9Js7To/windowserver.sock
+2026-12-12T05:22:54.090234Z  INFO a4d_skylight::window: created window wid=100 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 240.0, height: 320.0 } }
+2026-12-12T05:22:54.354622Z  INFO a4d_skylight::window: created window wid=101 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1.0, height: 1.0 } }
+2026-12-12T05:22:54.386095Z  INFO a4d_skylight::window: created window wid=102 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T05:22:54.422977Z  INFO a4d_skylight::window: created window wid=103 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T05:22:54.426558Z  INFO a4d_skylight::window: created window wid=104 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T05:22:54.427286Z  INFO a4d_skylight::window: created window wid=105 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T05:22:54.427796Z  INFO a4d_skylight::window: created window wid=106 bounds=CGRect { origin: CGPoint { x: 0.0, y: 0.0 }, size: CGSize { width: 1280.0, height: 24.0 } }
+2026-12-12T05:22:54.955309Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:22:54.956929Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:22:56.602372Z  INFO a4d_skylight::keyboard: keyboard layout xkb="us" wanted=Some("com.apple.keylayout.US") current=Some("com.apple.keylayout.US") uchr=Some(5032)
+2026-12-12T05:22:56.604285Z  INFO a4d_skylight::appkit: app activation requested=true before=true
+2026-12-12T05:22:56.608881Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T05:22:56.725067Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:22:56.725134Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:22:56.853607Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:22:56.853643Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:22:59.061842Z  INFO a4d_skylight::runtime: selected event path path="native"
+2026-12-12T05:23:00.766641Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:00.766690Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:00.831572Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:00.831593Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.099323Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.099341Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.166383Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.166425Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.182031Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.182052Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.459727Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.459756Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.528634Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.528655Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.719309Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.719324Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.766608Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.766626Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:01.780278Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:01.780293Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:03.515569Z  INFO a4d_skylight::appkit: app activation requested=false before=true
+2026-12-12T05:23:03.534154Z  INFO a4d_skylight::appkit: app activation complete active=false key_window=0
+2026-12-12T05:23:03.536271Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:03.536288Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:20.346823Z  INFO a4d_skylight::appkit: app activation requested=true before=false
+2026-12-12T05:23:20.350676Z  INFO a4d_skylight::appkit: app activation complete active=true key_window=100
+2026-12-12T05:23:20.352667Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:20.352729Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.029447Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.029469Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.099188Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.099220Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.385327Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.385344Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.454657Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.454691Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.463413Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.463444Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.751573Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.751610Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.820853Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.820890Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:22.993840Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:22.993865Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:23.059408Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:23.059435Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"
+2026-12-12T05:23:23.063274Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetPriorVBLTimeInNanoseconds"
+2026-12-12T05:23:23.063294Z  INFO a4d_skylight_ffi: STUB symbol="SLSDisplayGetCurrentVBLDeltaInNanoseconds"

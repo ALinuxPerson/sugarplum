@@ -2,5 +2,5 @@
 # Copies the VM-side harness scripts and the askpass helper to ~/aqua4darling-work/stage on the VM.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
-"$here/vm-scp.sh" "$here"/aqua-vm-*.sh "$here"/aqua-vm-*.gdb "$here/vm-askpass.sh" vm:aqua4darling-work/stage/
-"$here/vm-ssh.sh" 'chmod 700 ~/aqua4darling-work/stage/vm-askpass.sh ~/aqua4darling-work/stage/aqua-vm-*.sh'
+"$here/vm-scp.sh" "$here"/aqua-vm-*.sh "$here"/aqua-vm-*.gdb "$here"/aqua-vm-*.py "$here/vm-askpass.sh" vm:aqua4darling-work/stage/
+"$here/vm-ssh.sh" 'chmod 700 ~/aqua4darling-work/stage/vm-askpass.sh ~/aqua4darling-work/stage/aqua-vm-*.sh ~/aqua4darling-work/stage/aqua-vm-*.py'

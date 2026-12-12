@@ -131,6 +131,8 @@ launch() {
 }
 # shellcheck source=harness/aqua-vm-readiness.sh
 source "$stage/aqua-vm-readiness.sh"
+# shellcheck source=harness/aqua-vm-input.sh
+source "$stage/aqua-vm-input.sh"
 capture_startup() {
     local label=$1 host_pid
     tail -n "+$first_line" "$ws" > "$attempt_dir/$label-wayland.log"
@@ -210,13 +212,10 @@ snap() {
     timeout -k 2 10 spectacle -a -b -n -o "$logs/$1.png"
 }
 mouse() {
-    local point x y
-    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$ws" | tail -1)
-    read -r x y <<< "${point:-0 372}"
-    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$ws" "$x" "$y" "$@"
+    aqua_input 18 mouse "$ws" "$@"
 }
 keys() {
-    timeout -k 2 10 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
+    aqua_input 10 keys "$@"
 }
 if [[ $mode == calculator ]]; then
     start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'

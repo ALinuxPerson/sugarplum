@@ -248,10 +248,12 @@ timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 AQUA_SE
     "A4D_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO "${finder_args[@]}" "$folder" </dev/null > "$logs/app.log" 2>&1 &
 app=$!
+# shellcheck source=harness/aqua-vm-input.sh
+source "$stage/aqua-vm-input.sh"
 # The optional input sequence is specific to the configured VM's US keyboard.
 keys() {
     kill -0 "$app" 2>/dev/null || return 1
-    timeout -k 2 12 sudo -A /usr/bin/python3 "$stage/aqua-input.py" "$@"
+    aqua_input 12 keys "$@"
 }
 block_kde_shortcuts() {
     timeout -k 1 3 gdbus call --session --dest org.kde.kglobalaccel \
@@ -291,10 +293,7 @@ wait_for_event() {
     return 1
 }
 mouse() {
-    local point x y
-    point=$(sed -nE 's/.*pointer at ([0-9]+),([0-9]+).*/\1 \2/p' "$logs/wayland.log" | tail -1)
-    read -r x y <<< "${point:-0 372}"
-    timeout -k 2 18 sudo -A /usr/bin/python3 "$stage/aqua-vm-paired-mouse.py" "$logs/wayland.log" "$x" "$y" "$@"
+    aqua_input 18 mouse "$logs/wayland.log" "$@"
 }
 snapshot() {
     timeout -k 2 8 spectacle -a -b -n -o "$logs/$1.png" && [[ -s $logs/$1.png ]]

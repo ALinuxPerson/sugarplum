@@ -1,0 +1,90 @@
+elapsed_s=0 host_thermal=nominal
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+elapsed_s=3 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+()
+input[mouse] +0.006s device created
+input[mouse] +1.053s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (640, 397)
+Release at (640, 397)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.475s teardown done in 0.047s
+elapsed_s=12 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.006s device created
+input[keys] +1.730s delivered 6 key events
+input[keys] +1.937s teardown done in 0.057s
+elapsed_s=16 host_thermal=nominal
+elapsed_s=16 host_thermal=nominal
+input[keys] +0.006s device created
+input[keys] +7.291s delivered 52 key events
+input[keys] +7.503s teardown done in 0.061s
+elapsed_s=25 host_thermal=nominal
+elapsed_s=25 host_thermal=nominal
+elapsed_s=25 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.006s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.464s teardown done in 0.065s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+elapsed_s=32 host_thermal=nominal
+elapsed_s=32 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+Finder browse pointer click at 379,208
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.05219*abs-1.0 y=0.03273*abs-55.0 samples=[((26214, 26214), (1367, 803)), ((39321, 39321), (2051, 1232))]
+Press at (380, 207)
+Release at (380, 207)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.464s teardown done in 0.044s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.006s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.455s teardown done in 0.056s
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.006s device created
+input[keys] +1.249s delivered 2 key events
+input[keys] +1.459s teardown done in 0.060s
+input[keys] +0.006s device created
+input[keys] +1.488s delivered 4 key events
+input[keys] +1.687s teardown done in 0.049s
+elapsed_s=45 host_thermal=nominal
+elapsed_s=45 host_thermal=nominal
+elapsed_s=45 host_thermal=nominal
+elapsed_s=45 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+input[keys] +0.006s device created
+input[keys] +1.488s delivered 4 key events
+input[keys] +1.706s teardown done in 0.068s
+elapsed_s=49 host_thermal=nominal
+"applications.menu"  not found in  QList("/etc/xdg/menus")
+()
+KDE global shortcuts blocked for Finder Command-Q
+input[keys] +0.006s device created
+input[keys] +1.489s delivered 4 key events
+input[keys] +1.686s teardown done in 0.046s
+()
+KDE global shortcuts restored
+Finder browse sent Command-Q
+elapsed_s=53 host_thermal=nominal
+elapsed_s=53 host_thermal=nominal
+Finder status=0
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+STUB: SLPSModifyConnectionNotifications called
+Finder browse completed the input sequence and Finder exited cleanly
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

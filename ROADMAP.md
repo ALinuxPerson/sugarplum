@@ -28,6 +28,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 
 | Order | Goal | Start after | Cost and main risk |
 | --- | --- | --- | --- |
+| 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 7 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
 | 10. | [loginwindow runs the session](docs/roadmap-backlog.md#10-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
@@ -45,7 +46,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–21, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–23, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 
@@ -81,7 +82,7 @@ Later alpha versions each add goals until the 1.0 scope is reached.
 
 ### Beta (`1.0.0-beta.1`)
 
-**1.0 scope:** goals 8–16, 18 and 22, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
+**1.0 scope:** goals 8–16, 18, 22 and 23, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
 
 To enter beta:
 

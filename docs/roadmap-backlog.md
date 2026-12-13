@@ -2,6 +2,19 @@
 
 Detailed plans for post-milestone-7 goals, Apple bundled app tiers, and post-1.0 release maintenance, split from [ROADMAP.md](../ROADMAP.md).
 
+### 23. Idiomatic Rust
+
+The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up first after milestone 7, before later goals add more IPC messages and SkyLight calls.
+
+1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in [`a4d-base`](../crates/base/src/lib.rs). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
+2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.
+3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
+4. **Review the rest.** The first survey did not review `a4d-sys` or `a4d-logging`, and only searched the DRM and winit backends.
+
+The `abi!` signatures keep Apple's integer widths. Convert to Rust types just inside that boundary.
+
+**Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the four controls and `finder-browse`.
+
 ### 8. Retina scaling
 
 SkyLight reports a 1280×800 display at 1× scale ([display.rs](../crates/skylight/src/display.rs)). The DRM backend enlarges the desktop by the largest whole-number factor that fits, but the winit backend draws it 1:1 ([`Layout::identity`](../crates/windowserver/src/winit.rs)). On a HiDPI monitor the nested desktop therefore looks tiny.

@@ -1,0 +1,12 @@
+Dec 13 13:14:55 debian iconservicesd[7]: Sandbox failed to initialize with error: com.apple.iconservicesd: profile not found
+Dec 13 13:14:55 debian iconservicesd[7]: sandbox initialization failed: com.apple.iconservicesd: profile not found
+Dec 13 13:15:08 debian iconservicesagent[122]: iconservicesagent launched.
+Dec 13 13:15:08 debian iconservicesagent[122]: Failed to enable quarantine.
+Dec 13 13:15:19 debian iconservicesagent[150]: iconservicesagent launched.
+Dec 13 13:15:19 debian iconservicesagent[150]: Failed to enable quarantine.
+Dec 13 13:15:29 debian iconservicesagent[177]: iconservicesagent launched.
+Dec 13 13:15:29 debian iconservicesagent[177]: Failed to enable quarantine.
+Dec 13 13:15:40 debian iconservicesagent[206]: iconservicesagent launched.
+Dec 13 13:15:40 debian iconservicesagent[206]: Failed to enable quarantine.
+Dec 13 13:15:50 debian iconservicesagent[220]: iconservicesagent launched.
+Dec 13 13:15:50 debian iconservicesagent[220]: Failed to enable quarantine.

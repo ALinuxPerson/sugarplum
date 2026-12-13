@@ -1,0 +1,358 @@
+2026-12-13 13:27:56+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Info: connectToCoreServicesD Instantiating local (non-coreservicesd based) SCSession, for in-process calls.
+2026-12-13 13:27:56+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Info: SCSession SCSession( id=100, this=0x0x7f19fe30b3e0 option=0) created, forUID=0 mach_port_t=0x0.
+2026-12-13 13:27:56+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Debug: getStatus CarbonCore.framework: Connected to coreservicesd.
+2026-12-13 13:27:56+08 [iconservicesd (7)]: com.apple.iconservices/default Info: Cache path: file:///Library/Caches/com.apple.iconservices.store/
+2026-12-13 13:27:56+08 [iconservicesd (7)]: com.apple.iconservices/default Debug: Stating IconServices store service with name: com.apple.iconservices.store.
+	Store path: /Library/Caches/com.apple.iconservices.store
+2026-12-13 13:28:08+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/TextEdit.app/
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.libcoreservices/default Error: bootstrap_look_up returned unknown error code
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.libcoreservices/default Error: access: /var/folders/zz/zyxvpxvq6csfxvn_n00003x00000z8/: 2; attempting to recreate
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.libcoreservices/default Error: bootstrap_look_up returned unknown error code
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Stating IconServices agent service with name: com.apple.iconservices
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.libcoreservices/default Error: access: /var/folders/zz/zyxvpxvq6csfxvn_n00003x00000z8/: 2; attempting to recreate
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.libcoreservices/default Error: bootstrap_look_up returned unknown error code
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Store index at: file:///var/db/aqua-icon-cache/com.apple.iconservices/store.index
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: direct message handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe30ee90: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe30ee90: connected (with send port 0 and receive port 4867)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe30ee90: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: connected (with send port 10499 and receive port 10243)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe4047a0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe4047a0: connected (with send port 1547 and receive port 2567)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe4047a0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c4214ff0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c4214ff0: connected (with send port 0 and receive port 9731)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c4214ff0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Accepting connection <NSXPCConnection: 0x7fd9c3204730> connection on mach service named com.apple.iconservices from pid 90
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c32042c0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c32042c0: connected (with send port 9475 and receive port 9219)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c32042c0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe30ee90: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19f9904150: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19f9904150: connected (with send port 3595 and receive port 4103)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19f9904150: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b1610630> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.defaults/User Defaults Debug: found no value for key IconServicesMainThreadPrepareDelay in CFPrefsSearchListSource<0x7f99b6612740> (Domain: com.apple.dock, Container: (null))
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b1610630> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b171f7d0> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/default Debug: Failed to open store index with errno: 2
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/default Debug: Failed to open store index with errno: 2
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: not-found
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/trace Debug: PREPARE_IMAGE: <ISBundleIcon: 0x7f99b1610630> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b171f7d0> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c32042c0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-10813 at _LSCopyLocalDatabase:709
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/db Debug: LS DB needs to be mapped into process 125 for UID 1000 (existing DB @ 0x0).
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: void xpc_connection_set_target_uid(xpc_connection_t, uid_t) (at /work/darling/src/external/libxpc/src/connection.m:1486)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3209020: direct message handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3209020: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3209020: connected (with send port 6147 and receive port 7939)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3209020: handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreservicesstore/default Debug: Creating CSStore from XPC coder with length 864256
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreservicesstore/default Debug: Checked CSStore data with lengths 864256/805428/860608
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreservicesstore/default Debug: Checked CSStore data with lengths 864256/805428/860608
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/db Debug: Loaded LS database with sequence number 28
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/db Debug: Client database updated - seq#: 28
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Processing generation request from 90 icon: <ISBundleIcon: 0x7fd9c3206bf0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) image descriptor: <ISImageDescriptor: 0x7fd9c3206680> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7fd9c3206bf0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7fd9c3206680> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: not-found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ISA_GENERATEING_IMAGE for <ISBundleIcon: 0x7fd9c3206bf0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) : <ISImageDescriptor: 0x7fd9c360dac0> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CarbonCore/coreservicesdaemon Info: connectToCoreServicesD Instantiating local (non-coreservicesd based) SCSession, for in-process calls.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CarbonCore/coreservicesdaemon Info: SCSession SCSession( id=100, this=0x0x7fd9bed05940 option=0) created, forUID=1000 mach_port_t=0x0.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CarbonCore/coreservicesdaemon Debug: getStatus CarbonCore.framework: Connected to coreservicesd.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Creating binding evaluator for bundle info: ID=(null), name=TextEdit.app, CC=????, vers=(null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Running evaluator 0x7fd9c347ad40
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding user preferences
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping strong binding binding due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping weak binding due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 0 bindings found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding and sorting bundles
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ TextEdit on / (B:0x1c, C:0x0) (null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 1 bindings found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping xcode-select matching due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ TextEdit on / (B:0x1c, C:0x0) (null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Best binding found for evaluator 0x7fd9c347b0b0: TextEdit on / (B:0x1c, C:0x0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c347ad40
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c347b0b0
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Creating binding evaluator for bundle info: ID=(null), name=TextEdit.app, CC=????, vers=(null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Running evaluator 0x7fd9c347ae70
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding user preferences
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping strong binding binding due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping weak binding due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 0 bindings found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding and sorting bundles
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ TextEdit on / (B:0x1c, C:0x0) (null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 1 bindings found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping xcode-select matching due to options
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ TextEdit on / (B:0x1c, C:0x0) (null)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Best binding found for evaluator 0x7fd9c347b1e0: TextEdit on / (B:0x1c, C:0x0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c347ae70
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c347b1e0
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector iconDictionaryWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property iconDictionary
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Got plist data 0x7fd9c32070f0 for unit 4c from database 0x7fd9be00aa00
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Getting plist hint for data 0x7fd9c32070f0
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Got values for keys { CFBundlePrimaryIcon } from CF SPI (fast path).
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector _persistentIdentifierWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property persistentIdentifier
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector developerTypeWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property developerType
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Alert: forcing direct access mode on for this process. It's slower, uses more memory, and doesn't respond to changes immediately. Update your sandbox profile to allow cfprefsd access!
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614ff0: direct message handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614ff0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614820: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614ff0: connected (with send port 6659 and receive port 7171)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614820: connected (with send port 6411 and receive port 6411)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614ff0: handler got event 3 (sent)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c3614820: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c35059e0: handler got event 1 (connected)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c35059e0: connected (with send port 7171 and receive port 6659)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c35059e0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.iconservicesagent, user: alp, kCFPreferencesCurrentHost, /Library/Managed Preferences/alp/com.apple.iconservicesagent.plist, managed: 1 } (0x7fd9c4217490)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Managed Preferences/alp/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: Managed preferences are disabled for alp
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.iconservicesagent, user: kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Managed Preferences/com.apple.iconservicesagent.plist, managed: 1 } (0x7fd9c4217490)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Managed Preferences/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: Managed preferences are disabled for kCFPreferencesAnyUser
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.iconservicesagent, user: alp, kCFPreferencesCurrentHost, /Users/alp/Library/Preferences/ByHost/com.apple.iconservicesagent.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist, managed: 0 } (0x7fd9c4217490)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/com.apple.iconservicesagent.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/com.apple.iconservicesagent.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.iconservicesagent, user: alp, kCFPreferencesAnyHost, /Users/alp/Library/Preferences/com.apple.iconservicesagent.plist, managed: 0 } (0x7fd9c4217f80)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { kCFPreferencesAnyApplication, user: alp, kCFPreferencesCurrentHost, /Library/Managed Preferences/alp/.GlobalPreferences.plist, managed: 1 } (0x7fd9c4217f80)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Managed Preferences/alp/.GlobalPreferences.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: xpc_object_t xpc_copy_entitlement_for_token(const char *, audit_token_t *) (at /work/darling/src/external/libxpc/src/misc.m:180)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { kCFPreferencesAnyApplication, user: alp, kCFPreferencesCurrentHost, /Users/alp/Library/Preferences/ByHost/.GlobalPreferences.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist, managed: 0 } (0x7fd9c4218410)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/.GlobalPreferences.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/.GlobalPreferences.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { kCFPreferencesAnyApplication, user: alp, kCFPreferencesAnyHost, /Users/alp/Library/Preferences/.GlobalPreferences.plist, managed: 0 } (0x7fd9c4218590)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/.GlobalPreferences_m.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: no cache for { kCFPreferencesAnyApplication, alp, kCFPreferencesAnyHost, /Users/alp/Library/Preferences/.GlobalPreferences.plist, managed: 0 }, loading from /Users/alp/Library/Preferences/.GlobalPreferences.plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Error: rejecting read of { kCFPreferencesAnyApplication, alp, kCFPreferencesAnyHost, /Users/alp/Library/Preferences/.GlobalPreferences.plist, managed: 0 } from process 125 (iconservicesagent) because accessing preferences outside an application's container requires user-preference-read or file-read-data sandbox access
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.iconservicesagent, user: kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Preferences/com.apple.iconservicesagent.plist, managed: 0 } (0x7fd9c4219020)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Preferences/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Preferences/com.apple.iconservicesagent.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { kCFPreferencesAnyApplication, user: kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Preferences/.GlobalPreferences.plist, managed: 0 } (0x7fd9c42191b0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: no cache for { kCFPreferencesAnyApplication, kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Preferences/.GlobalPreferences.plist, managed: 0 }, loading from /Library/Preferences/.GlobalPreferences.plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Error: rejecting read of { kCFPreferencesAnyApplication, kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Preferences/.GlobalPreferences.plist, managed: 0 } from process 125 (iconservicesagent) because accessing preferences outside an application's container requires user-preference-read or file-read-data sandbox access
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsManagedSource<0x7fd9c3611640> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsManagedSource<0x7fd9c36116c0> (Domain: com.apple.iconservicesagent, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9c3612550> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9c36125d0> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsManagedSource<0x7fd9c3612740> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9c36127c0> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Alert: Couldn't read values in CFPrefsPlistSource<0x7fd9c3612840> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No): accessing preferences outside an application's container requires user-preference-read or file-read-data sandbox access
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9c3612990> (Domain: com.apple.iconservicesagent, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Alert: Couldn't read values in CFPrefsPlistSource<0x7fd9c3612b10> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No): accessing preferences outside an application's container requires user-preference-read or file-read-data sandbox access
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleLanguages in CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Info: using backstop value (
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9c3611470 </System/Library/CoreServices> (executable, loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9c3611470 </System/Library/CoreServices> (executable, loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9c360e820 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Using ~ resources
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c360e820 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleLanguages in CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Info: using backstop value (
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.foundation/general Debug: Lookup of 'AppleLocale' from current preferences failed (app preferences do not contain the key; falling back to generation via preferred languages)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.foundation/general Debug: Lookup of 'AppleLanguages' from current preferences failed (app preferences do not contain the key); likely falling back to default locale identifier as current
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleLanguages in CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Info: using backstop value (
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: setting new value (
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: setting new value macintosh for key NSInterfaceStyle in CFPrefsSource<0x7fd9c360ff60> (Domain: Volatile, User: , ByHost: No, Container: , Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: setting new value (
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CUIShowDebugLogs in CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Unable to find image with name AppIcon-1016 in catalog at URL: file:///System/Applications/TextEdit.app/Contents/Resources/Assets.car.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c360e820 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c360e820 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9c350e090 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c350e090 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Unable to find image with name AppIcon-1016 in catalog at URL: file:///System/Applications/TextEdit.app/Contents/Resources/Assets.car.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c350e090 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c350e090 </System/Applications/TextEdit.app> (not loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGAllowDebuggingDefaults in CFPrefsPlistSource<0x7fd9c3612840> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleFontSmoothing in CFPrefsPlistSource<0x7fd9c3612990> (Domain: com.apple.iconservicesagent, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleFontSmoothing in CFPrefsPlistSource<0x7fd9c36125d0> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleFontSmoothing in CFPrefsPlistSource<0x7fd9c36127c0> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key AppleFontSmoothing in CFPrefsPlistSource<0x7fd9c3612840> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Info: Copying asset catalog backed CGImage's CGImageBlockSet
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextHighlight2xScaledImages in CFPrefsPlistSource<0x7fd9c3612990> (Domain: com.apple.iconservicesagent, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextHighlight2xScaledImages in CFPrefsPlistSource<0x7fd9c36125d0> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextHighlight2xScaledImages in CFPrefsPlistSource<0x7fd9c36127c0> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextHighlight2xScaledImages in CFPrefsPlistSource<0x7fd9c3612840> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextTrackImageDrawing in CFPrefsPlistSource<0x7fd9c3612990> (Domain: com.apple.iconservicesagent, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextTrackImageDrawing in CFPrefsPlistSource<0x7fd9c36125d0> (Domain: com.apple.iconservicesagent, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextTrackImageDrawing in CFPrefsPlistSource<0x7fd9c36127c0> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key CGContextTrackImageDrawing in CFPrefsPlistSource<0x7fd9c3612840> (Domain: kCFPreferencesAnyApplication, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Info: MTLDeviceArrayInitialize()
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Error: IOSurface.framework versus IOSurface.kext version mismatch
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: setting new value 0 for key METAL_DEVICE_WRAPPER_TYPE in CFPrefsSource<0x7fd9c360ff60> (Domain: Volatile, User: , ByHost: No, Container: , Contents Need Refresh: No)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: looked up value 0 for key METAL_DEVICE_WRAPPER_TYPE in CFPrefsSource<0x7fd9c360ff60> (Domain: Volatile, User: , ByHost: No, Container: , Contents Need Refresh: No) via CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c35059e0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.Metal, user: alp, kCFPreferencesCurrentHost, /Library/Managed Preferences/alp/com.apple.Metal.plist, managed: 1 } (0x7fd9c360ebb0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Managed Preferences/alp/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.Metal, user: kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Managed Preferences/com.apple.Metal.plist, managed: 1 } (0x7fd9c360ebb0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Managed Preferences/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.Metal, user: alp, kCFPreferencesCurrentHost, /Users/alp/Library/Preferences/ByHost/com.apple.Metal.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist, managed: 0 } (0x7fd9c360ebb0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/com.apple.Metal.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/ByHost/com.apple.Metal.4EDDA9FE-4D02-4D85-9E77-A85B86C949E3.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.Metal, user: alp, kCFPreferencesAnyHost, /Users/alp/Library/Preferences/com.apple.Metal.plist, managed: 0 } (0x7fd9c360ebb0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Users/alp/Library/Preferences/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Process 125 (iconservicesagent) sent a request related to { com.apple.Metal, user: kCFPreferencesAnyUser, kCFPreferencesCurrentHost, /Library/Preferences/com.apple.Metal.plist, managed: 0 } (0x7fd9c360ebb0)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Preferences/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/cfprefsd Debug: Couldn't open /Library/Preferences/com.apple.Metal.plist due to No such file or directory
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsManagedSource<0x7fd9bed051d0> (Domain: com.apple.Metal, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsManagedSource<0x7fd9bed05d50> (Domain: com.apple.Metal, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9bed072a0> (Domain: com.apple.Metal, User: kCFPreferencesCurrentUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9bed07320> (Domain: com.apple.Metal, User: kCFPreferencesCurrentUser, ByHost: No, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: CFPrefsPlistSource<0x7fd9bed07510> (Domain: com.apple.Metal, User: kCFPreferencesAnyUser, ByHost: Yes, Container: (null), Contents Need Refresh: No) loaded: an empty base plist and no additional changes from the base plist
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key UseMetalTelemetry in CFPrefsSearchListSource<0x7fd9bed071b0> (Domain: com.apple.Metal, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9c3611470 </System/Library/CoreServices> (executable, loaded)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key MetalForceCaptureEnabled in CFPrefsSearchListSource<0x7fd9c36121c0> (Domain: com.apple.iconservicesagent, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Info: +[MTLIOAccelDevice registerDevices]
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Error: Unable to locate MetalPluginName property or is of the wrong type
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Error: +[MTLIOAccelDevice registerDevices]: Zero Metal services found
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: (default)/(default) Info: MTLDeviceArrayInitialize(): 0 Metal devices
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.defaults/User Defaults Debug: found no value for key deviceNameMatch in CFPrefsSearchListSource<0x7fd9bed071b0> (Domain: com.apple.Metal, Container: (null))
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreimage/api Error: No Metal renderer available.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreimage/api Error: No Software-OpenCL renderer available.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreimage/render Error: Unable to load library: dlopen(/System/Library/Frameworks/CoreImage.framework/Versions/A/Frameworks/libWrapGL.dylib, 1): image not found.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.coreimage/api Error: -[CIContext initWithOptions:] No supported back-end renderer is usable.
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Generated image for icon <ISBundleIcon: 0x7fd9c3206bf0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) -- Validation token DB UUID 675E6856-FF07-46D0-81EA-BD043B68B003 seq No 28
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Failed to open cache file for mapping at path: /Library/Caches/com.apple.iconservices.store/27BDE63E-7D46-3B8D-9645-8C3F8D1E964C.isdata error: 2
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ADDING_NEW_STORE_ENTRY with UUID: 27BDE63E-7D46-3B8D-9645-8C3F8D1E964C
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: created reply context 0x7fd9c35118f0 (with handler 0x7fd9c350f9a0 and queue 0x7fd9c4211430)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe4047a0: handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Returning data with UUID: 27BDE63E-7D46-3B8D-9645-8C3F8D1E964C
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ADDED_INDEX_ITEM: E28427C5-F440-0C7C-10C8-9516C381086C
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:09+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: async reply handler got event 2 (received)
+2026-12-13 13:28:09+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: destroying reply context 0x7fd9c35118f0 (with handler 0x7fd9c350f9a0 and queue 0x7fd9c4211430)
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/TextEdit.app/
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b62779a0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b62779a0> Bundle URL: file:///System/Applications/TextEdit.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b62ad400> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: 27BDE63E-7D46-3B8D-9645-8C3F8D1E964C
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:11+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b150de20> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b150de20> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b150fa90> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: not-found
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/trace Debug: PREPARE_IMAGE: <ISBundleIcon: 0x7f99b150de20> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b150fa90> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c32042c0: handler got event 2 (received)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Processing generation request from 90 icon: <ISBundleIcon: 0x7fd9c35092a0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) image descriptor: <ISImageDescriptor: 0x7fd9c3507410> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7fd9c35092a0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7fd9c3507410> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: not-found
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ISA_GENERATEING_IMAGE for <ISBundleIcon: 0x7fd9c35092a0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) : <ISImageDescriptor: 0x7fd9c4219570> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Creating binding evaluator for bundle info: ID=(null), name=Calculator.app, CC=????, vers=(null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Running evaluator 0x7fd9c30f7d40
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding user preferences
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping strong binding binding due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping weak binding due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 0 bindings found
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding and sorting bundles
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ Calculator on / (B:0x18, C:0x0) (null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 1 bindings found
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping xcode-select matching due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ Calculator on / (B:0x18, C:0x0) (null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Best binding found for evaluator 0x7fd9c30f80b0: Calculator on / (B:0x18, C:0x0)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c30f7d40
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c30f80b0
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Creating binding evaluator for bundle info: ID=(null), name=Calculator.app, CC=????, vers=(null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Running evaluator 0x7fd9c30f7e70
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding user preferences
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping strong binding binding due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping weak binding due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 0 bindings found
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Adding and sorting bundles
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ Calculator on / (B:0x18, C:0x0) (null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: 1 bindings found
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Skipping xcode-select matching due to options
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Truncating a list of bindings to max 1 known-good ones.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: +++ Calculator on / (B:0x18, C:0x0) (null)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Best binding found for evaluator 0x7fd9c30f81e0: Calculator on / (B:0x18, C:0x0)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c30f7e70
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/binding Debug: Destroying binding evaluator 0x7fd9c30f81e0
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector iconDictionaryWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property iconDictionary
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Got plist data 0x7fd9c32088e0 for unit 40 from database 0x7fd9be00aa00
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Getting plist hint for data 0x7fd9c32088e0
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/default Debug: Got values for keys { CFBundlePrimaryIcon } from CF SPI (fast path).
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector _persistentIdentifierWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property persistentIdentifier
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.launchservices/record Debug: Invoking selector developerTypeWithContext:tableID:unitID:unitBytes: on <LSApplicationRecord 0x7fd9c3505610> to get the value for property developerType
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9be904200 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9be904200 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Unable to find image with name AppIcon-1016 in catalog at URL: file:///System/Applications/Calculator.app/Contents/Resources/Assets.car.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9be904200 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9be904200 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Language lookup at CFBundle 0x7fd9bed07db0 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9bed07db0 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Unable to find image with name AppIcon-1016 in catalog at URL: file:///System/Applications/Calculator.app/Contents/Resources/Assets.car.
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9bed07db0 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.CFBundle/resources Debug: Resource lookup at CFBundle 0x7fd9bed07db0 </System/Applications/Calculator.app> (not loaded)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Info: Copying asset catalog backed CGImage's CGImageBlockSet
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Generated image for icon <ISBundleIcon: 0x7fd9c35092a0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) -- Validation token DB UUID 675E6856-FF07-46D0-81EA-BD043B68B003 seq No 28
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Failed to open cache file for mapping at path: /Library/Caches/com.apple.iconservices.store/EB2752E7-D39D-31BE-9DAC-F90FC7C776B1.isdata error: 2
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ADDING_NEW_STORE_ENTRY with UUID: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: created reply context 0x7fd9bed07d40 (with handler 0x7fd9bed0c490 and queue 0x7fd9c4211430)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/default Debug: Returning data with UUID: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: com.apple.iconservices/trace Debug: ADDED_INDEX_ITEM: DB808E44-D174-0A23-0F23-C0322FC4E4D0
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:15+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:15+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7f19fe4047a0: handler got event 2 (received)
+2026-12-13 13:28:15+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: connection 0x7fd9c42117c0: async reply handler got event 2 (received)
+2026-12-13 13:28:15+08 [iconservicesagent (125)]: org.darlinghq.libxpc/connection Debug: destroying reply context 0x7fd9bed07d40 (with handler 0x7fd9bed0c490 and queue 0x7fd9c4211430)
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b1723020> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b1723020> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b1707070> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:18+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b6250fe0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b6250fe0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b62aa920> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:30+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b16132f0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b16132f0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b16082f0> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:33+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b1520c90> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b1520c90> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b1520470> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:38+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/Calculator.app/
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/default Debug: Registered <ISBundleIcon: 0x7f99b15209f0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null)
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP: <ISBundleIcon: 0x7f99b15209f0> Bundle URL: file:///System/Applications/Calculator.app/ type: (null) tag: (null) tag class: (null) - <ISImageDescriptor: 0x7f99b1522bc0> - (128.00, 128.00)@1x digest: E5C0E164-7C67-3A0B-A541-A63DD8B5362B
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/trace Debug: STORE_LOOKUP_RESULT: found
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/trace Debug: SATISFIED_PERSISTENT_CACHE: EB2752E7-D39D-31BE-9DAC-F90FC7C776B1
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match
+2026-12-13 13:28:42+08 [Dock (90)]: com.apple.iconservices/default Debug: VALIDATION_TOKEN_ASSMENT: valid - LSDB state match

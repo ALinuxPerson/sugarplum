@@ -1,0 +1,115 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+13:26:29.565 vt: watchdog started deadline=600s
+13:26:29.926 vt: tty8 active
+elapsed_s=3 host_thermal=nominal
+elapsed_s=5 host_thermal=nominal
+elapsed_s=8 host_thermal=nominal
+SESSION daemon_host_pid/start_ticks=108436 8090589 dock=89
+screenshot ok 1280x800 name=snap-108357-1.png
+APP com.apple.dock 89 4097
+LIST baseline verified
+CYCLE 1 normal elapsed_s=13
+elapsed_s=13 host_thermal=nominal
+START textedit
+STARTUP textedit attempt=1 host_thermal=unknown timeout_s=35
+READY textedit pid/wid=117 106
+APP com.apple.dock 89 4097
+APP com.apple.TextEdit 117 8194
+FRONT 8194
+LIST textedit verified
+FOCUS expected=117 active=117
+screenshot ok 1280x800 name=snap-108357-2.png
+START calc-1
+STARTUP calc-1 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-1 pid/wid=144 100
+FOCUS expected=144 active=144
+APP com.apple.dock 89 4097
+APP com.apple.TextEdit 117 8194
+APP com.apple.calculator 144 12291
+FRONT 12291
+LIST calc-1-live verified
+screenshot ok 1280x800 name=snap-108357-3.png
+input[mouse] +0.006s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.276s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.039s
+FOCUS expected=117 active=117
+APP com.apple.dock 89 4097
+APP com.apple.TextEdit 117 8194
+APP com.apple.calculator 144 12291
+FRONT 8194
+LIST switched verified
+screenshot ok 1280x800 name=snap-108357-4.png
+input[keys] +0.006s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.716s teardown done in 0.075s
+Exit 108696 status=0
+APP com.apple.dock 89 4097
+APP com.apple.calculator 144 12291
+FRONT 12291
+LIST after-textedit verified
+FOCUS expected=144 active=144
+screenshot ok 1280x800 name=snap-108357-5.png
+input[keys] +0.006s device created
+input[keys] +1.491s delivered 4 key events
+input[keys] +1.713s teardown done in 0.072s
+Exit 108812 status=0
+APP com.apple.dock 89 4097
+LIST calc-1-gone verified
+screenshot ok 1280x800 name=snap-108357-6.png
+REMOVED cycle=1 pid=144 asn=12291
+CYCLE 2 forced elapsed_s=35
+elapsed_s=35 host_thermal=nominal
+elapsed_s=35 host_thermal=nominal
+elapsed_s=35 host_thermal=nominal
+START calc-2
+STARTUP calc-2 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-2 pid/wid=179 100
+FOCUS expected=179 active=179
+APP com.apple.dock 89 4097
+APP com.apple.calculator 179 16388
+FRONT 16388
+LIST calc-2-live verified
+Forced Calculator exit pid=179 host=109086
+Exit 109080 status=137
+APP com.apple.dock 89 4097
+LIST calc-2-gone verified
+screenshot ok 1280x800 name=snap-108357-7.png
+REMOVED cycle=2 pid=179 asn=16388
+CYCLE 3 normal elapsed_s=43
+elapsed_s=43 host_thermal=nominal
+START calc-3
+STARTUP calc-3 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-3 pid/wid=202 100
+FOCUS expected=202 active=202
+APP com.apple.dock 89 4097
+APP com.apple.calculator 202 20485
+FRONT 20485
+LIST calc-3-live verified
+input[keys] +0.006s device created
+input[keys] +1.492s delivered 4 key events
+input[keys] +1.698s teardown done in 0.055s
+Exit 109217 status=0
+APP com.apple.dock 89 4097
+LIST calc-3-gone verified
+screenshot ok 1280x800 name=snap-108357-8.png
+REMOVED cycle=3 pid=202 asn=20485
+elapsed_s=63 host_thermal=nominal
+elapsed_s=63 host_thermal=nominal
+elapsed_s=63 host_thermal=nominal
+elapsed_s=63 host_thermal=nominal
+APP com.apple.dock 89 4097
+LIST settled verified
+screenshot ok 1280x800 name=snap-108357-9.png
+Lifecycle list checks completed. Inspect Dock frames and server resource samples.
+LOOKUP com.apple.calculator file:///System/Applications/Calculator.app/
+LOOKUP com.apple.TextEdit file:///System/Applications/TextEdit.app/
+13:27:31.439 vt: restoring tty1
+13:27:33.098 vt: tty1 active session=3 Active=yes
+DATABASE starts=1 dock_loads=1 save_errors=0 aborts=0 registration_errors=0
+ICONS job=iconservicesd starts=1 service_announcements=1
+ICONS job=iconservicesagent starts=1 service_announcements=1
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

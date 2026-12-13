@@ -1,0 +1,6 @@
+Dec 13 13:27:56 debian iconservicesd[7]: sandbox initialization failed: Operation not supported
+Dec 13 13:28:09 debian iconservicesagent[125]: iconservicesagent launched.
+Dec 13 13:28:09 debian iconservicesagent[125]: sandbox initialization failed: Operation not supported
+Dec 13 13:28:09 debian iconservicesagent[125]: [CL_INVALID_DEVICE] : OpenCL Fatal Error : Failed to load the CPU device library: dlopen(/System/Library/Frameworks/OpenCL.framework/Libraries/libcldcpuengine.dylib, 6): image not found
+Dec 13 13:28:09 debian iconservicesagent[125]: [CL_INVALID_DEVICE] : OpenCL Fatal Error : Failed to load compute device plugins!
+Dec 13 13:28:09 debian iconservicesagent[125]: [CL_INVALID_VALUE] : OpenCL Error : Failed to retrieve device ids! Unable to initialize runtime!

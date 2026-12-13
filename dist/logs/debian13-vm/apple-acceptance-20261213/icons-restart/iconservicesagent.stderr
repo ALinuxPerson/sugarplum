@@ -1,0 +1,12 @@
+Starting /System/Library/CoreServices/iconservicesagent pid=123
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active
+[icons] cache directory /var/db/aqua-icon-cache/ after EIO
+[icons] com.apple.iconservicesagent unsupported, Darling marker=0x7f82531aad80
+[icons] cache directory /var/db/aqua-icon-cache/ after EIO
+[icons] 0x7f82513061f0 peer pid=89
+[icons] 0x7f82513061f0 handled peer
+[icons] 0x7f8252908fc0 message pid=-1
+[icons] 0x7f8252908fc0 handled message

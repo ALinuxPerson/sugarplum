@@ -1,0 +1,2 @@
+LOOKUP com.apple.calculator file:///System/Applications/Calculator.app/
+LOOKUP com.apple.TextEdit file:///System/Applications/TextEdit.app/

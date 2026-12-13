@@ -1,0 +1,15 @@
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=122
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-2 errno=103
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=150
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-2 errno=103
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=177
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-2 errno=103
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=206
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-2 errno=103
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=220
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-2 errno=103

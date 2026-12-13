@@ -35,14 +35,14 @@ case ${1:-paired} in
     finder) command='A4D_HARNESS_CHECK_FREADLINK=1 bash ~/aqua4darling-work/stage/aqua-vm-finder.sh' ;;
     sddm-session) command='bash ~/aqua4darling-work/stage/aqua-vm-sddm-session.sh install && bash ~/aqua4darling-work/stage/aqua-vm-sddm-session.sh check' ;;
     drm-smoke) command='bash ~/aqua4darling-work/stage/aqua-vm-drm-smoke.sh' ;;
-    apple-lifecycle|apple-bundles|apple-db)
+    apple-lifecycle|apple-bundles|apple-db|apple-icons)
         export A4D_HARNESS_BACKEND=drm
         command="bash ~/aqua4darling-work/stage/aqua-vm-apple-lsd.sh ${1#apple-}" ;;
     apple-suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh --apple-lsd' ;;
     suite) command='bash ~/aqua4darling-work/stage/aqua-vm-startup-suite.sh' ;;
     direct) command='A4D_SKYLIGHT_EVENT_PATH=direct bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh' ;;
     paired|calculator|layout-de) command="A4D_HARNESS_MODE=${1:-paired} bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|suite|drm-smoke|sddm-session|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|suite|drm-smoke|sddm-session|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
 if [[ -n $apple_mode ]]; then
     command="${command%/*}/aqua-vm-apple-lsd.sh $apple_mode"

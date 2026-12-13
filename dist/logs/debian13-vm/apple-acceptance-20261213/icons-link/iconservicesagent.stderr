@@ -1,0 +1,45 @@
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=129
+dyld: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+abort_with_payload: reason: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation; code: 4
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=155
+dyld: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+abort_with_payload: reason: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation; code: 4
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=185
+dyld: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+abort_with_payload: reason: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation; code: 4
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=209
+dyld: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+abort_with_payload: reason: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation; code: 4
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=222
+dyld: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation
+abort_with_payload: reason: Symbol not found: _SANDBOX_CHECK_ALLOW_APPROVAL
+  Referenced from: /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation (which was built for Mac OS X 11.7)
+  Expected in: /usr/lib/libSystem.B.dylib
+ in /System/Library/Frameworks/CoreFoundation.framework/Versions/A/CoreFoundation; code: 4

@@ -9,8 +9,9 @@ umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
 if [[ ${1:-} == --apple-lsd ]]; then
-    if [[ ${2:-} == db ]]; then
-        export DPREFIX=$work/prefix-apple-db
+    if [[ ${2:-} == db || ${2:-} == icons ]]; then
+        export DPREFIX=$work/prefix-apple-$2
+        database_mode=$2
         set -- --apple-lsd bundles
     else
         export DPREFIX=$work/prefix-apple-lsd-finder
@@ -60,7 +61,9 @@ app_pids=()
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
-if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+if [[ -n ${database_mode:-} ]]; then
+    system_log=$DPREFIX/var/log/system.log
+    system_offset=$(stat -c %s "$system_log" 2>/dev/null || echo 0)
     trace=$DPREFIX/var/log/libtrace_messages.log
     offset=$(stat -c %s "$trace" 2>/dev/null || echo 0)
 fi
@@ -83,12 +86,23 @@ cleanup() {
         done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
     fi
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
-    if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+    if [[ -n ${database_mode:-} ]]; then
+        if [[ $database_mode == icons ]]; then
+            grep -aF '[icons]' "$logs/app.log" > "$logs/icons-client.log"
+            tail -c "+$((system_offset + 1))" "$system_log" | grep -ai iconservices > "$logs/icons-system.log"
+            for file in "$DPREFIX"/var/log/iconservices*.stderr; do
+                if [[ -f $file ]]; then cp "$file" "$logs/"; fi
+            done
+            tail -c "+$((offset + 1))" "$trace" | grep -ai iconservices > "$logs/icons.log"
+        fi
         cp "$DPREFIX/var/log/apple-db.stderr" "$logs/apple-db.stderr" || rc=1
         tail -c "+$((offset + 1))" "$trace" | grep -aE '\[(lsd|Dock|apple-db-query) \(' > "$logs/db-trace.log" || rc=1
         if [[ $rc == 0 ]]; then
             python3 "$stage/aqua-vm-dock-events.py" "$logs" > "$logs/dock-events.log" || rc=1
             bash "$stage/aqua-vm-check-db.sh" "$logs" || rc=1
+            if [[ $database_mode == icons ]]; then
+                bash "$stage/aqua-vm-check-icons.sh" "$logs" || rc=1
+            fi
         fi
     fi
     rm -f "$sock"
@@ -153,7 +167,9 @@ fi
 cp "$stage/dock-images.txt" "$logs/"
 images+=:$(paste -sd: "$logs/dock-images.txt")
 db_library=
-if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+icon_library=
+if [[ ${database_mode:-} == icons ]]; then icon_library=:/usr/local/libexec/libapple-icons-cache.dylib; fi
+if [[ -n ${database_mode:-} ]]; then
     db_library=:/usr/local/libexec/libapple-db-shim.dylib
 fi
 timeout -k 3 "$dock_timeout" darling shell /usr/bin/env "A4D_SKYLIGHT_APPLE_LSD=${A4D_SKYLIGHT_APPLE_LSD:-0}" STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
@@ -161,7 +177,7 @@ timeout -k 3 "$dock_timeout" darling shell /usr/bin/env "A4D_SKYLIGHT_APPLE_LSD=
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$db_library" \
+    "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$db_library$icon_library" \
     "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES </dev/null > "$logs/app.log" 2>&1 &
 app=$!
@@ -170,7 +186,7 @@ if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
     # shellcheck source=harness/aqua-vm-lifecycle.sh
     source "$stage/aqua-vm-lifecycle.sh"
     run_lifecycle "$2"
-    if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+    if [[ -n ${database_mode:-} ]]; then
         # Query from a new client with neither app running in the process list.
         timeout -k 2 15 darling shell /usr/bin/env DYLD_SHARED_REGION=private \
             "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

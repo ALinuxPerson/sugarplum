@@ -1,0 +1,25 @@
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=120
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=146
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=167
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=203
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active
+Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=218
+[crash_trace] installed
+[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
+[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
+[crash_trace] os_log re-entrancy guard active

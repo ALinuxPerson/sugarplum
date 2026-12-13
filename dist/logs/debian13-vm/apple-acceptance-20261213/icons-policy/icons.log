@@ -1,0 +1,3 @@
+2026-12-13 13:14:55+08 [iconservicesd (7)]: com.apple.iconservices/default Info: Cache path: file:///Library/Caches/com.apple.iconservices.store
+2026-12-13 13:15:08+08 [Dock (88)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/TextEdit.app/
+2026-12-13 13:15:08+08 [Dock (88)]: com.apple.iconservices/default Alert: Failed to get cache path with error: 5.

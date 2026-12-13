@@ -1,0 +1,33 @@
+2026-12-13 13:26:29+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Info: connectToCoreServicesD Instantiating local (non-coreservicesd based) SCSession, for in-process calls.
+2026-12-13 13:26:29+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Info: SCSession SCSession( id=100, this=0x0x7fcc46006eb0 option=0) created, forUID=0 mach_port_t=0x0.
+2026-12-13 13:26:29+08 [iconservicesd (7)]: com.apple.CarbonCore/coreservicesdaemon Debug: getStatus CarbonCore.framework: Connected to coreservicesd.
+2026-12-13 13:26:29+08 [iconservicesd (7)]: com.apple.iconservices/default Info: Cache path: file:///Library/Caches/com.apple.iconservices.store/
+2026-12-13 13:26:29+08 [iconservicesd (7)]: com.apple.iconservices/default Debug: Stating IconServices store service with name: com.apple.iconservices.store.
+	Store path: /Library/Caches/com.apple.iconservices.store
+2026-12-13 13:26:41+08 [Dock (89)]: com.apple.iconservices/default Debug: Creating Bundle icon for URL: file:///System/Applications/TextEdit.app/
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: com.apple.iconservices/default Debug: Stating IconServices agent service with name: com.apple.iconservices
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/stubs Info: libxpc stub called: _Bool _xpc_runtime_is_app_sandboxed(void) (at /work/darling/src/external/libxpc/src/runtime.m:70)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: com.apple.CarbonCore/coreservicesdaemon Info: connectToCoreServicesD Instantiating local (non-coreservicesd based) SCSession, for in-process calls.
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: com.apple.CarbonCore/coreservicesdaemon Info: SCSession SCSession( id=100, this=0x0x7f4b72214ba0 option=0) created, forUID=0 mach_port_t=0x0.
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: com.apple.CarbonCore/coreservicesdaemon Debug: getStatus CarbonCore.framework: Connected to coreservicesd.
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: com.apple.iconservices/default Debug: Store index at: file:///var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/C/com.apple.iconservices/store.index
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b72106670: direct message handler got event 3 (sent)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44f06ea0: handler got event 1 (connected)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44f06ea0: connected (with send port 0 and receive port 3843)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44f06ea0: handler got event 2 (received)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b72106670: handler got event 1 (connected)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b72106670: connected (with send port 3331 and receive port 3587)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b72106670: handler got event 3 (sent)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44a05ee0: handler got event 1 (connected)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44a05ee0: connected (with send port 1547 and receive port 4871)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: connection 0x7fcc44a05ee0: handler got event 2 (received)
+2026-12-13 13:26:41+08 [iconservicesd (7)]: org.darlinghq.libxpc/connection Debug: message successfully sent
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: message expecting reply successfully sent
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b7210b460: handler got event 1 (connected)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b7210b460: connected (with send port 0 and receive port 10499)
+2026-12-13 13:26:41+08 [iconservicesagent (122)]: org.darlinghq.libxpc/connection Debug: connection 0x7f4b7210b460: handler got event 2 (received)

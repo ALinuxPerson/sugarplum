@@ -1,0 +1,3 @@
+Dec 13 13:22:59 debian iconservicesagent[7]: iconservicesagent launched.
+Dec 13 13:22:59 debian iconservicesagent[7]: sandbox initialization failed: Operation not supported
+Dec 13 13:22:59 debian iconservicesd[8]: sandbox initialization failed: Operation not supported

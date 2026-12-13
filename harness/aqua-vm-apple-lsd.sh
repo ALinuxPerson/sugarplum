@@ -28,9 +28,14 @@ base=$work/prefix-calculator-vm
 prefix=$work/prefix-apple-lsd
 case ${1:-native-events} in
     native-events|paired|calculator) runner=native-events ;;
-    db)
+    db|icons)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-db
+        if [[ $1 == icons ]]; then
+            base=$prefix
+            prefix=$work/prefix-apple-icons
+            test -d "$base"
+        fi
         runner=dock
         echo "7edf911d454f62118915abd889929affb2b4d4516b26022fadfdaf5ecaac97c9  $stage/apple-lsd/lsd" | sha256sum -c -
         test -s "$stage/apple-lsd/com.apple.lsd.plist" ;;
@@ -49,7 +54,12 @@ if [[ ! -d $prefix ]]; then
     echo "Copying $base to $prefix"
     DPREFIX=$base timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
     copy=$(mktemp -d "$prefix.XXXXXX")
-    cp -a "$base/." "$copy/"
+    if [[ ${1:-} == icons ]]; then
+        # Keep checkpoint 82's database and bundles, skip multi-GB historical logs.
+        tar -C "$base" --exclude='./var/log/*' -cf - . | tar -C "$copy" -xpf -
+    else
+        cp -a "$base/." "$copy/"
+    fi
     mv -T "$copy" "$prefix"
 fi
 export DPREFIX=$prefix
@@ -94,7 +104,7 @@ rm -f "$hostlog"
 if [[ $runner != native-events ]]; then
     install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
     install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
-    if [[ $1 == db ]]; then
+    if [[ $1 == db || $1 == icons ]]; then
         # Use Big Sur's system job and the same cache selection as the process manager.
         install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"
         install -m 0755 "$stage/apple-lsd/libapple-db-shim.dylib" "$prefix/usr/local/libexec/"
@@ -126,8 +136,11 @@ with open(target, "wb") as f:
     plistlib.dump(job, f)
 PY
         chmod 644 "$prefix/${job%/*}/com.apple.lsd.plist"
+        if [[ $1 == icons ]]; then
+            bash "$stage/aqua-vm-icons.sh" "$prefix$wrapper"
+        fi
     fi
-    if [[ $1 == bundles || $1 == db ]]; then
+    if [[ $1 == bundles || $1 == db || $1 == icons ]]; then
         # Dock resolves application URLs inside the prefix. Never overwrite
         # an existing bundle or follow a symlink into another installation.
         apps=$prefix/System/Applications

@@ -130,7 +130,7 @@ One command turns a Debian machine into an aqua4darling machine from the user's 
 2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](../scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
 3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
 4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
-5. Later, offer a live ISO that asks for the installer file on first boot.
+5. Later, offer a live image (the Mirabelle installer, [names and releases](#names-and-releases)) that boots with no Apple files, takes the user's installer, prepares it once, then offers **Try it** or **Install now**. It waits for [goal 11](#11-linux-apps-beside-mac-apps), so that our compositor can show the setup app and a Linux installer such as Calamares.
 
 **Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
 
@@ -269,3 +269,23 @@ The example assumes `main` supports Tahoe on x86_64 and macOS 28 on ARM64, and m
 
 The Tahoe line is not affected by any of this. It only has to keep passing its tests on every merge to `main`.
 
+
+## Names and releases
+
+Settled on December 13, 2026. Nothing has been renamed yet, so the docs and code still say aqua4darling.
+
+### Decided
+
+- **Sugarplum** is the desktop environment, and the project's new name.
+- **Mirabelle** is the Linux distribution built around it.
+- A new Mirabelle major release goes with a new major macOS release.
+- Sugarplum and Mirabelle ship together. Their major numbers need not match, so Sugarplum can make a major release for breaking changes that don't come from a new macOS.
+- Mirabelle stays on Debian stable.
+- The user provides the decryption key.
+- Mirabelle codenames are dog breeds in A to Z order, starting with Akita, and a new cycle starts after Z. Point releases keep the codename. The list is kept out of Git.
+- The project stays non-commercial and never distributes Apple's files. Mirabelle asks the user for a legitimate Apple installer: `InstallAssistant.pkg` for Intel, and probably an IPSW for [ARM64](#21-macos-27-golden-gate-on-arm64).
+
+### Open
+
+- Debian already has an unrelated [`sugarplum`](https://packages.debian.org/source/trixie/sugarplum) package, so package names need to avoid it.
+- A quick web search is not a trademark clearance. Check `SUGARPLUM` (including US registration 4610398) and `MIRABELLE` before anything is public. Mirabelle has not been searched at all.

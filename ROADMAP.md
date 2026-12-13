@@ -74,7 +74,7 @@ The first version someone else can install and try:
 - A first version of the [installer](docs/roadmap-backlog.md#18-install-from-your-own-macos-media). Nobody else can try the project without it, and it is how the project avoids distributing Apple files.
 - A way to collect logs for bug reports, and a list of known issues.
 - Tested on the development VM and at least one real machine.
-- The project's own name and a license, settled before anything is public.
+- The new name, [Sugarplum](docs/roadmap-backlog.md#names-and-releases), applied across the project after a trademark check, and a license. Both before anything is public.
 
 Later alpha versions each add goals until the 1.0 scope is reached.
 

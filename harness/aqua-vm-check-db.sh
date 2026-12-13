@@ -9,6 +9,7 @@ test -s "$trace" && test -s "$stderr" || { echo 'Missing apple-db evidence' >&2;
 starts=$(grep -acE '\[lsd \([0-9]+\)\].*lsd starting with schema' "$trace" || true)
 loads=$(grep -acE '\[Dock \([0-9]+\)\].*Loaded LS database with sequence number' "$trace" || true)
 failures=$(grep -acE '\[lsd \([0-9]+\)\].*(_LSSessionSave: error|Failed atomic move)' "$trace" || true)
+registrations=$(grep -acE '\[lsd \([0-9]+\)\].*Error (-?[0-9]+ )?registering path /System/Applications/(Calculator|TextEdit)\.app:' "$trace" || true)
 aborts=$(grep -acF '[crash_trace] signal=6 ' "$stderr" || true)
-echo "DATABASE starts=$starts dock_loads=$loads save_errors=$failures aborts=$aborts"
-[[ $starts == 1 && $loads -gt 0 && $failures == 0 && $aborts == 0 ]]
+echo "DATABASE starts=$starts dock_loads=$loads save_errors=$failures aborts=$aborts registration_errors=$registrations"
+[[ $starts == 1 && $loads -gt 0 && $failures == 0 && $aborts == 0 && $registrations == 0 ]]

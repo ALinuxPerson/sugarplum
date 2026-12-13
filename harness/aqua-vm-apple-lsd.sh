@@ -97,6 +97,7 @@ if [[ $runner != native-events ]]; then
     if [[ $1 == db ]]; then
         # Use Big Sur's system job and the same cache selection as the process manager.
         install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"
+        install -m 0755 "$stage/apple-lsd/libapple-db-shim.dylib" "$prefix/usr/local/libexec/"
         dbwrapper=/usr/local/libexec/apple-db.sh
         sed '$d' "$prefix$wrapper" > "$prefix$dbwrapper"
         # +[_LSDefaults userContainerURL] checks this before calling _dirhelper.
@@ -108,6 +109,7 @@ if [[ $runner != native-events ]]; then
         [[ $(realpath -m "$vault") == "$vault" ]]
         (umask 077; mkdir -p "$vault")
         cat >> "$prefix$dbwrapper" <<'SH'
+export DYLD_INSERT_LIBRARIES=$DYLD_INSERT_LIBRARIES:/usr/local/libexec/libapple-db-shim.dylib
 export LS_DATABASE_DIR=/var/db/aqua-lsd
 exec /usr/libexec/lsd runAsRoot
 SH

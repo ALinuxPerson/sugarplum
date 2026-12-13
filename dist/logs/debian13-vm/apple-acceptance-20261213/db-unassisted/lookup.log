@@ -1,0 +1,11 @@
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/db Debug: Loaded LS database with sequence number 28
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/binding Debug: +++ Calculator on / (B:0x18, C:0x0) (null)
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-43 at _LSBundleCreateNode:1492
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Launch Services generated an error at _LSBundleCreateNode:1492, converting to OSStatus -43: Error Domain=NSOSStatusErrorDomain Code=-43 "fnfErr: File not found" UserInfo={_LSLine=1492, _LSFunction=_LSBundleCreateNode}
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/binding Debug: not found: Calculator on / (B:0x18, C:0x0) FILTERED
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-10661 at runEvaluator:1508
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/binding Debug: +++ TextEdit on / (B:0x1c, C:0x0) (null)
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-43 at _LSBundleCreateNode:1492
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Launch Services generated an error at _LSBundleCreateNode:1492, converting to OSStatus -43: Error Domain=NSOSStatusErrorDomain Code=-43 "fnfErr: File not found" UserInfo={_LSLine=1492, _LSFunction=_LSBundleCreateNode}
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/binding Debug: not found: TextEdit on / (B:0x1c, C:0x0) FILTERED
+2026-12-13 12:55:27+08 [apple-db-query (219)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-10661 at runEvaluator:1508

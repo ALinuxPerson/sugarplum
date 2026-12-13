@@ -1,0 +1,114 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+13:00:36.105 vt: watchdog started deadline=600s
+13:00:36.475 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+elapsed_s=9 host_thermal=nominal
+elapsed_s=12 host_thermal=nominal
+SESSION daemon_host_pid/start_ticks=94556 7935258 dock=84
+screenshot ok 1280x800 name=snap-94495-1.png
+APP com.apple.dock 84 4097
+LIST baseline verified
+CYCLE 1 normal elapsed_s=14
+START textedit
+STARTUP textedit attempt=1 host_thermal=unknown timeout_s=35
+READY textedit pid/wid=114 106
+APP com.apple.dock 84 4097
+APP com.apple.TextEdit 114 8194
+FRONT 8194
+LIST textedit verified
+FOCUS expected=114 active=114
+screenshot ok 1280x800 name=snap-94495-2.png
+START calc-1
+STARTUP calc-1 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-1 pid/wid=137 100
+FOCUS expected=137 active=137
+APP com.apple.dock 84 4097
+APP com.apple.TextEdit 114 8194
+APP com.apple.calculator 137 12291
+FRONT 12291
+LIST calc-1-live verified
+screenshot ok 1280x800 name=snap-94495-3.png
+input[mouse] +0.006s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.471s teardown done in 0.047s
+FOCUS expected=114 active=114
+APP com.apple.dock 84 4097
+APP com.apple.TextEdit 114 8194
+APP com.apple.calculator 137 12291
+FRONT 8194
+LIST switched verified
+screenshot ok 1280x800 name=snap-94495-4.png
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.705s teardown done in 0.065s
+Exit 94958 status=0
+APP com.apple.dock 84 4097
+APP com.apple.calculator 137 12291
+FRONT 12291
+LIST after-textedit verified
+FOCUS expected=137 active=137
+screenshot ok 1280x800 name=snap-94495-5.png
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.701s teardown done in 0.060s
+Exit 95069 status=0
+APP com.apple.dock 84 4097
+LIST calc-1-gone verified
+screenshot ok 1280x800 name=snap-94495-6.png
+REMOVED cycle=1 pid=137 asn=12291
+CYCLE 2 forced elapsed_s=36
+elapsed_s=36 host_thermal=nominal
+elapsed_s=36 host_thermal=nominal
+elapsed_s=36 host_thermal=nominal
+START calc-2
+STARTUP calc-2 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-2 pid/wid=172 100
+FOCUS expected=172 active=172
+APP com.apple.dock 84 4097
+APP com.apple.calculator 172 16388
+FRONT 16388
+LIST calc-2-live verified
+Forced Calculator exit pid=172 host=95353
+Exit 95347 status=137
+APP com.apple.dock 84 4097
+LIST calc-2-gone verified
+screenshot ok 1280x800 name=snap-94495-7.png
+REMOVED cycle=2 pid=172 asn=16388
+CYCLE 3 normal elapsed_s=45
+elapsed_s=45 host_thermal=nominal
+START calc-3
+STARTUP calc-3 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-3 pid/wid=196 100
+FOCUS expected=196 active=196
+APP com.apple.dock 84 4097
+APP com.apple.calculator 196 20485
+FRONT 20485
+LIST calc-3-live verified
+input[keys] +0.006s device created
+input[keys] +1.491s delivered 4 key events
+input[keys] +1.704s teardown done in 0.062s
+Exit 95490 status=0
+APP com.apple.dock 84 4097
+LIST calc-3-gone verified
+screenshot ok 1280x800 name=snap-94495-8.png
+REMOVED cycle=3 pid=196 asn=20485
+elapsed_s=65 host_thermal=nominal
+elapsed_s=65 host_thermal=nominal
+elapsed_s=65 host_thermal=nominal
+elapsed_s=65 host_thermal=nominal
+elapsed_s=65 host_thermal=nominal
+APP com.apple.dock 84 4097
+LIST settled verified
+screenshot ok 1280x800 name=snap-94495-9.png
+Lifecycle list checks completed. Inspect Dock frames and server resource samples.
+LOOKUP com.apple.calculator file:///System/Applications/Calculator.app/
+LOOKUP com.apple.TextEdit file:///System/Applications/TextEdit.app/
+13:01:39.322 vt: restoring tty1
+13:01:40.812 vt: tty1 active session=3 Active=yes
+DATABASE starts=1 dock_loads=1 save_errors=0 aborts=0 registration_errors=0
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

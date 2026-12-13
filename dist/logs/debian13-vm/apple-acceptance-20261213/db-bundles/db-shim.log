@@ -1,0 +1,33 @@
+[db-bundle] method=^{__CFBundle=}24@0:8^@16
+[db-bundle] /System/Library/CoreServices/CoreTypes.bundle error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/DiskImageMounter.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Dock.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Finder.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Installer.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Applications/Calculator.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f378081b0
+[db-bundle] /System/Applications/Calculator.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f378081b0
+[db-bundle] /System/Applications/TextEdit.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f37d09c90
+[db-bundle] /System/Applications/TextEdit.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f37d09c90
+[db-bundle] /System/Library/CoreServices/DiskImageMounter.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Finder.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Installer.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/CoreTypes.bundle error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Library/CoreServices/Dock.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /System/Applications/Calculator.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f378081b0
+[db-bundle] /System/Applications/Calculator.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f378081b0
+[db-bundle] /System/Applications/TextEdit.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f37d09c90
+[db-bundle] /System/Applications/TextEdit.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] CFBundleCreate=0x7f5f37d09c90
+[db-bundle] /Applications/System Preferences.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /Applications/Utilities/Console.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-bundle] /Applications/TextEdit.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}
+[db-file] replace failed: Error Domain=NSCocoaErrorDomain Code=512 "The file “com.apple.LaunchServices-2549-v2.csstore” couldn’t be saved in the folder “com.apple.LaunchServices.dv”." UserInfo={NSFileOriginalItemLocationKey=file:///var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2.csstore, NSURL=file:///var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2.csstore, NSFileNewItemLocationKey=file:///var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2(46d0b97b~).csstore, NSUnderlyingError=0x7f5f37913360 {Error Domain=NSCocoaErrorDomain Code=512 "The file “com.apple.LaunchServices-2549-v2.csstore” couldn’t be saved in the folder “com.apple.LaunchServices.dv”." UserInfo={NSURL=file:///var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2.csstore, NSFilePath=/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2.csstore, NSUnderlyingError=0x7f5f379100c0 {Error Domain=NSPOSIXErrorDomain Code=78 "Function not implemented"}}}}
+[db-file] replaced /var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv/com.apple.LaunchServices-2549-v2.csstore with rename after ENOSYS
+[db-bundle] /System/Library/CoreServices/Dock.app error=Error Domain=NSOSStatusErrorDomain Code=-10659 "(null)" UserInfo={_LSLine=2219, _LSFunction=-[FSNode(Bundles) copyCFBundleWithError:]}

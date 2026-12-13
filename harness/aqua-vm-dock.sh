@@ -85,7 +85,7 @@ cleanup() {
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
     if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
         cp "$DPREFIX/var/log/apple-db.stderr" "$logs/apple-db.stderr" || rc=1
-        tail -c "+$((offset + 1))" "$trace" | grep -aE '\[(lsd|Dock) \(' > "$logs/db-trace.log" || rc=1
+        tail -c "+$((offset + 1))" "$trace" | grep -aE '\[(lsd|Dock|apple-db-query) \(' > "$logs/db-trace.log" || rc=1
         if [[ $rc == 0 ]]; then
             python3 "$stage/aqua-vm-dock-events.py" "$logs" > "$logs/dock-events.log" || rc=1
             bash "$stage/aqua-vm-check-db.sh" "$logs" || rc=1
@@ -152,12 +152,16 @@ if [[ -s $stage/finder-images.txt ]]; then
 fi
 cp "$stage/dock-images.txt" "$logs/"
 images+=:$(paste -sd: "$logs/dock-images.txt")
+db_library=
+if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+    db_library=:/usr/local/libexec/libapple-db-shim.dylib
+fi
 timeout -k 3 "$dock_timeout" darling shell /usr/bin/env "A4D_SKYLIGHT_APPLE_LSD=${A4D_SKYLIGHT_APPLE_LSD:-0}" STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
     DYLD_PRINT_LIBRARIES=1 A4D_SKYLIGHT_EVENT_PATH=native "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
+    "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$db_library" \
     "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES </dev/null > "$logs/app.log" 2>&1 &
 app=$!
@@ -166,6 +170,17 @@ if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
     # shellcheck source=harness/aqua-vm-lifecycle.sh
     source "$stage/aqua-vm-lifecycle.sh"
     run_lifecycle "$2"
+    if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+        # Query from a new client with neither app running in the process list.
+        timeout -k 2 15 darling shell /usr/bin/env DYLD_SHARED_REGION=private \
+            "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
+            "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
+            "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib$db_library" \
+            "/Volumes/SystemRoot$stage/apple-lsd/apple-db-query" </dev/null \
+            > "$logs/db-query.log" 2> "$logs/db-query.stderr"
+        cat "$logs/db-query.log"
+        session_alive
+    fi
     exit 0
 fi
 sample_dock_stack() {

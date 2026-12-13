@@ -1,0 +1,5 @@
+2026-12-13 12:54:28+08 [lsd (98)]: com.apple.launchservices/default Info: lsd starting with schema version 2549 for effective user 0
+2026-12-13 12:54:28+08 [lsd (98)]: com.apple.launchservices/db Debug: Loaded LS database with sequence number 28
+2026-12-13 12:54:28+08 [lsd (98)]: com.apple.launchservices/db Error: Error registering path /System/Library/CoreServices/Dock.app: 4294956479
+2026-12-13 12:54:28+08 [lsd (98)]: com.apple.launchservices/db Error: Error registering path /System/Library/CoreServices/Finder.app: 4294956479
+2026-12-13 12:54:28+08 [Dock (86)]: com.apple.launchservices/db Debug: Loaded LS database with sequence number 28

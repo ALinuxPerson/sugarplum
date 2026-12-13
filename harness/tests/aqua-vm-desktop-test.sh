@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling.
+# shellcheck disable=SC2034,SC2154 # shared runner variables
+set -Eeuo pipefail
+work=$HOME/aqua4darling-work
+stage=$work/stage
+logs=$1
+log=$logs/wayland.log
+sock=$work/session/windowserver.sock
+probe=$stage/dist/experiments/big-sur-cache
+export DPREFIX=$work/prefix-apple-desktop A4D_HARNESS_BACKEND=drm
+source "$stage/aqua-vm-backend.sh"
+source "$stage/aqua-vm-dock-launch.sh"
+source "$stage/aqua-vm-menus.sh"
+trap 'echo "Desktop failed at line $LINENO"; aqua_snap "$sock" failure 8 || true' ERR
+sample_host() {
+    local deadline=0
+    startup_budget desktop 1
+}
+keys() { aqua_input 12 keys "$@"; }
+mouse() { aqua_input 18 mouse "$log" "$@"; }
+snapshot() { aqua_snap "$sock" "$1" 10; }
+wait_for_event() {
+    local pattern=$1 first=${2:-1} checks=${3:-50} n
+    for ((n=0; n<checks; n++)); do
+        if tail -n "+$first" "$log" | grep -E "$pattern" >/dev/null; then return; fi
+        sleep .2
+    done
+    echo "Missing event $pattern" >&2
+    return 1
+}
+front() {
+    local name=$1 label=$2 pid
+    list_front "$logs/$label.list"
+    test "$(lsd_app_count "com.apple.$name" "$logs/$label.list")" = 1
+    pid=$(lsd_app_field "com.apple.$name" 3 "$logs/$label.list")
+    echo "$label pid=$pid active=$(ws_active_pid)"
+    test "$pid" = "$(ws_active_pid)"
+    test "$(lsd_front_asn "$logs/$label.list")" = "$(lsd_app_field "com.apple.$name" 4 "$logs/$label.list")"
+}
+quit_front() {
+    local id=$1 n
+    local rbs=$DPREFIX/var/log/apple-runningboardd.stderr first=1
+    if [[ $id == calculator ]]; then first=$(( $(wc -l < "$rbs") + 1 )); fi
+    keys 125 16 -16 -125
+    for ((n=0; n<20; n++)); do
+        sleep .5
+        # No application owns the menu bar after the last foreground app quits.
+        timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/apple-lsd/apple-lsd-list" \
+            </dev/null > "$logs/quit-$id.list" 2> "$logs/quit-$id.list.stderr"
+        test "$(lsd_app_count com.apple.dock "$logs/quit-$id.list")" = 1
+        if [[ $id == calculator ]]; then
+            # A Dock launch can leave a stale ASN until logout. Require a clean
+            # waitpid result from this launch and a fresh list on next login.
+            if tail -n "+$first" "$rbs" | grep -Fx "[aqua-rbs] exited pid=$calc_pid status=0"; then
+                echo "Calculator entries after exit: $(lsd_app_count com.apple.calculator "$logs/quit-$id.list")"
+                return
+            fi
+        elif [[ $(lsd_app_count "com.apple.$id" "$logs/quit-$id.list") == 0 ]]; then
+            return
+        fi
+    done
+    ps -C mldr,darling,darlingserver -o pid,ppid,stat,comm > "$logs/quit-processes.txt" || true
+    cat "$logs/quit-$id.list"
+    return 1
+}
+sample_host
+wait_for_event 'OP_LEVEL .*level=20' 1 350
+wait_for_event 'OP_FLUSH .*pos=\(510,148\) size=260x284' 1 250
+app=$(cat "$logs/Finder/host.pid")
+app_pids=("$(cat "$logs/Dock/host.pid")")
+sleep 1
+snapshot desktop
+mouse 640,398
+sleep 1
+keys 125 42 34 -34 -42 -125
+wait_for_event 'OP_TITLE .*title="Go to Folder"'
+sleep 1
+# shellcheck disable=SC2046
+keys 125 30 -30 -125 $(path_keys /Users/alp/FinderTest)
+keys 28 -28
+wait_for_event 'OP_TITLE .*title="FinderTest"'
+sleep 2
+mouse 950,350
+keys 125 2 -2 -125 # Icons, including after an interrupted List test
+keys 48 -48
+sleep 1
+snapshot finder
+front finder finder
+test "$(lsd_app_count com.apple.dock "$logs/finder.list")" = 1
+test "$(lsd_app_count com.apple.calculator "$logs/finder.list")" = 0
+test "$(lsd_app_count com.apple.TextEdit "$logs/finder.list")" = 0
+finder_pid=$(ws_active_pid)
+check_menu_frame finder
+menu_action list "$finder_pid" 218,12 249,58
+menu_action icons "$finder_pid" 218,12 249,36
+sample_host
+tile=$(find_calc_tile "$logs/icons.png")
+read -r _ tx ty <<< "$tile"
+aqua_input 18 mouse --hover "$log" "$tx,$ty"
+wait_for_event 'OP_FLUSH .*size=232x321' 1 225
+sleep 1
+keys 3 -3 42 13 -13 -42 4 -4 13 -13
+sleep 1
+snapshot calculator
+front calculator calculator
+calc_pid=$(ws_active_pid)
+read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$calc_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+display_region="52x42+$((x+175))+$((y+30))"
+check_menu_frame calculator
+menu_action scientific "$calc_pid" 245,12 266,59
+menu_action basic "$calc_pid" 245,12 260,36
+menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection" 'OP_FLUSH.*586x476'
+sleep 1
+mouse 145,185
+keys 30 -30 16 -16 22 -22 30 -30
+sleep 1
+snapshot textedit
+front TextEdit textedit
+check_menu_frame textedit
+menu_action undone "$(ws_active_pid)" 180,12 216,36
+tile=$(find_calc_tile "$logs/undone.png")
+read -r _ tx ty <<< "$tile"
+aqua_input 18 mouse --hover "$log" "$tx,$ty"
+sleep 2
+front calculator reactivated
+test "$(ws_active_pid)" = "$calc_pid"
+keys 7 -7
+sleep 1
+snapshot calculator-return
+check_menu_frame calculator-return
+quit_front calculator
+snapshot after-quit
+mouse 145,185
+sleep 1
+front TextEdit returned
+quit_front TextEdit
+mouse 950,350
+sleep 1
+front finder final
+quit_front finder
+kill -0 "${app_pids[0]}"
+sample_host

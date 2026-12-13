@@ -6,7 +6,7 @@
 # Defaults need no variables. A4D_HARNESS_* overrides exist for the offline test (test-sddm-session.sh):
 #   A4D_HARNESS_WORK               work directory (default $HOME/aqua4darling-work)
 #   A4D_HARNESS_WINDOWSERVER_BIN   compositor binary (default $work/bin/a4d-windowserver)
-#   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-apple-session)
+#   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-apple-desktop)
 # Layout: $work/logs/session-<stamp>.XXXXXX/{session.log,wayland.log,windowserver.log}, symlink $work/session/current
 # pointing at it, socket $work/session/windowserver.sock, pid $work/session/windowserver.pid.
 set -u
@@ -14,7 +14,7 @@ umask 077
 PATH=$PATH:/usr/local/bin:/usr/bin:/bin
 work=${A4D_HARNESS_WORK:-$HOME/aqua4darling-work}
 bin=${A4D_HARNESS_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
-DPREFIX=${DPREFIX:-$work/prefix-apple-session}
+DPREFIX=${DPREFIX:-$work/prefix-apple-desktop}
 export DPREFIX
 session=$work/session
 sock=$session/windowserver.sock
@@ -60,6 +60,9 @@ env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind \
 ws_pid=$!
 echo "$ws_pid" > "$pidfile"
 slog "windowserver pid=$ws_pid"
+# The compositor owns the session lifetime. Start both clients on its socket.
+bash "$work/stage/aqua-vm-desktop.sh" "$logdir" "$sock" "$ws_pid" >> "$log" 2>&1 &
+desktop=$!
 rc=0
 while :; do
     wait "$ws_pid"
@@ -72,9 +75,18 @@ if [[ -n $killer ]]; then
     wait "$killer" 2>/dev/null || true
 fi
 trap '' TERM HUP INT
+kill -TERM "$desktop" 2>/dev/null || true
+wait "$desktop" 2>/dev/null || true
 slog "cleanup: darling shutdown (DPREFIX=$DPREFIX)"
 timeout -k 2 10 darling shutdown </dev/null >> "$log" 2>&1
-slog "cleanup: darling shutdown status=$?"
+shutdown_rc=$?
+slog "cleanup: darling shutdown status=$shutdown_rc"
+if [[ $rc == 0 ]]; then rc=$shutdown_rc; fi
+# Only remove backing files for windows observed by this session.
+while read -r owner wid; do
+    file=/tmp/aqua-win-$owner-$wid.shm
+    if [[ -f $file && -O $file && ! -L $file ]]; then rm -f "$file"; fi
+done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logdir/wayland.log" | sort -u)
 rm -f "$sock" "$pidfile"
 slog "cleanup: removed $sock"
 slog "session end status=$rc"

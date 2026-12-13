@@ -1,6 +1,6 @@
 # aqua4darling handoff
 
-> Keep this file concise and current—update it in place rather than appending a chronological log. Historical checkpoints (33–86) are archived in [checkpoints.md](docs/archive/checkpoints.md), and December 10 laptop bring-up (checkpoints 1–32) is in [debian13-laptop.md](docs/archive/debian13-laptop.md).
+> Keep this file concise and current—update it in place rather than appending a chronological log. Historical checkpoints (33–87) are archived in [checkpoints.md](docs/archive/checkpoints.md), and December 10 laptop bring-up (checkpoints 1–32) is in [debian13-laptop.md](docs/archive/debian13-laptop.md).
 
 ## Where to resume
 
@@ -10,7 +10,8 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 - **Controls & Finder:** All four startup controls (`calculator`, `paired`, `layout-de`, `direct`) and `finder-browse` pass on both `winit` and `drm` (`A4D_HARNESS_BACKEND=drm just vm-test <mode>`). SDDM `aqua4darling` session login/logout works ([Checkpoint 67](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm)).
 - **Menus & Dock:** Menu actions and focus restoration work across Finder, TextEdit, and Calculator ([Checkpoint 69](docs/archive/checkpoints.md#menu-commands-and-close-on-drm)). Checkpoint 86 ([checkpoints.md](docs/archive/checkpoints.md#dock-tiles-persistent-launch-and-reactivation-on-drm)) fixed duplicate Dock tiles and stale indicators (`just vm-test icons`) and verified Milestone 6 end-to-end (`just vm-test dock-launch`: persistent Calculator tile click-to-launch, Finder focus with Dock overlay, Dock reactivation of the same Calculator instance, menu ownership, and `2 + 3 = 5` keyboard input).
 - **Apple `launchservicesd` & `IconServices`:** Apple's `launchservicesd` is the default across `just vm-stage`, `just vm-test`, and SDDM ([Checkpoint 84](docs/archive/checkpoints.md#promoting-apples-launchservicesd)); the Rust `launchservicesd` fallback has been removed ([Checkpoint 85](docs/archive/checkpoints.md#removing-the-rust-launchservicesd-fallback)). TextEdit and Calculator icons render in the isolated DB copy ([Checkpoint 83](docs/archive/checkpoints.md#big-sur-iconservices-on-drm)).
-- **Next:** Checkpoint 87 — Milestone 7 Desktop session: start Finder and Dock together from a fresh session, launch Calculator from Dock, switch to TextEdit and back with working menus, quit and restart cleanly.
+- **Desktop:** [Checkpoint 87](docs/archive/checkpoints.md#desktop-login-and-restart-on-drm) passed two consecutive SDDM login, app, quit and logout cycles with `just vm-test desktop-session`. Finder and Dock start automatically. The harness dismisses Finder’s iCloud alert and starts TextEdit. Host thermal state was nominal and stock dyld mtime was unchanged. Evidence under `logs/vm/debian13-vm/desktop-20261213/` (runs ending `192552.iesURV` and `192810.Z73Mv8`).
+- **Next:** Investigate the stale LaunchServices entry after a Dock-launched Calculator exits. Command 310 still lists the exited PID until logout. Test relaunch within one login. Then add SystemUIServer menu extras individually and evaluate ControlCenter last.
 
 **Environment variable names.** Runtime keys use `A4D_*` / `DARLING_*` per [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md). A repo-root `.env` must define `DARLING_DSMOS_KEY`.
 
@@ -23,7 +24,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 
 ## Active runtime workflow
 
-- Current VM runners use `~/aqua4darling-work/bin/a4d-windowserver` and isolated prefix `~/aqua4darling-work/prefix-calculator-vm`.
+- The SDDM desktop uses `~/aqua4darling-work/prefix-apple-desktop`, seeded from the idle Dock launch control. Native controls use `~/aqua4darling-work/bin/a4d-windowserver` and isolated prefix `~/aqua4darling-work/prefix-calculator-vm`.
 - Runtime logs and screenshots are kept locally in gitignored `logs/vm/` (and build logs in `logs/build/`).
 - Keep the [verified cache selection](config/cache-allowlists/calculator-boundary-selection.txt), [patched dyld](patches/dyld/cache-probe-verified.patch), [overlays](overlays/build-compat-overlays.sh), and Apple UI and ICU/ATS resources together in the isolated runtime setup.
 - Install `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix; keep stock `/usr/local/libexec/darling` unchanged.
@@ -36,7 +37,7 @@ Run `just` from the repository root for the [recipe list](Justfile):
 - `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `overlays/build-compat-overlays.sh`.
 - `just extract-media --media InstallAssistant.pkg` — extracts Big Sur `20G1443` media into `media/20G1443/`.
 - `just vm-stage` — stages harness scripts and `apple-lsd` artifacts onto the Debian VM.
-- `just vm-test [mode]` — runs VM verification (`paired`, `calculator`, `layout-de`, `direct`, `finder-browse`, `menus`, `dock`, `icons`, `dock-launch`, `sddm-session`, `suite`, etc.).
+- `just vm-test [mode]` — runs VM verification (`paired`, `calculator`, `layout-de`, `direct`, `finder-browse`, `menus`, `dock`, `icons`, `dock-launch`, `desktop-session`, `sddm-session`, `suite`, etc.).
 
 ## Build and packaging
 

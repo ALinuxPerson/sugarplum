@@ -2,12 +2,12 @@
 # VM side: launch an app into the running aqua4darling SDDM session (aqua4darling-session.sh). Usage:
 #   aqua-vm-session-app.sh calculator
 # Uses the session socket $work/session/windowserver.sock and writes app.log/skylight.log into the session log
-# directory $work/session/current/<app>/. Boots $work/prefix-apple-session, copies the
-# staged SystemVersion.plist, starts the app detached, waits (bounded, host-thermal-aware like the native runner)
+# directory $work/session/current/<app>/. Uses the running desktop prefix,
+# starts the app detached, waits (bounded, host-thermal-aware like the native runner)
 # for its full window and prints machine-readable lines:
 #   APP=calculator HOST_PID=<timeout pid> PID=<darwin pid> WID=<window id> POS=<x,y> ELAPSED_US=<n>
 # Exits 1 when no session windowserver is live or the window never appears. Overlays are not reinstalled.
-# The launch environment is duplicated from aqua-vm-apps.sh launch(). Add Finder/Dock cases to app_config.
+# The launch environment is duplicated from aqua-vm-apps.sh launch().
 # Run from ~/aqua4darling-work/stage on the VM.
 set -Eeuo pipefail
 umask 077
@@ -29,8 +29,13 @@ logdir=$(readlink -f "$session/current") || die 'no session/current'
 ws=$logdir/wayland.log
 [[ -f $ws ]] || die "missing $ws"
 
-export DPREFIX=$work/prefix-apple-session
-bash "$stage/aqua-vm-apple-lsd.sh" session
+export DPREFIX=$work/prefix-apple-desktop
+for ((i=0; i<180; i++)); do
+    if grep -q 'OP_FLUSH .*size=260x284' "$ws" && grep -q 'OP_LEVEL .*level=20' "$ws"; then break; fi
+    kill -0 "$pid" 2>/dev/null || die 'compositor stopped'
+    sleep .25
+done
+((i < 180)) || die "desktop not ready"
 echo "DPREFIX=$DPREFIX"
 
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
@@ -48,17 +53,6 @@ app_config() {
 app_config
 attempt_dir=$logdir/$app
 mkdir -p "$attempt_dir"
-setup=$attempt_dir/setup.log
-echo "session logs: $logdir"
-timeout -k 2 10 darling shutdown </dev/null > "$setup" 2>&1 || true
-{
-    timeout -k 3 25 darling shell uname -a </dev/null
-    timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
-    timeout -k 2 10 darling shell sw_vers </dev/null
-} >> "$setup" 2>&1
-# The shutdown above does not touch the compositor: it only knew the previous apps.
-kill -0 "$pid" 2>/dev/null || die 'session windowserver exited during prefix boot'
-
 first_line=$(( $(wc -l < "$ws") + 1 ))
 setsid timeout -k 3 300 darling shell /usr/bin/env \
     STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "A4D_SKYLIGHT_EVENT_PATH=$event_path" \

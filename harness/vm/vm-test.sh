@@ -36,6 +36,9 @@ case ${1:-paired} in
         export A4D_HARNESS_BACKEND=drm
         command=$dock ;;
     finder) command="A4D_HARNESS_CHECK_FREADLINK=1 $finder" ;;
+    desktop-session)
+        session="bash $stage/aqua-vm-sddm-session.sh"
+        command="$session install && $session desktop && $session desktop" ;;
     sddm-session) command="bash $stage/aqua-vm-sddm-session.sh install && bash $stage/aqua-vm-sddm-session.sh check" ;;
     drm-smoke) command='bash ~/aqua4darling-work/stage/aqua-vm-drm-smoke.sh' ;;
     lifecycle|bundles|db|icons|dock-launch)
@@ -44,7 +47,7 @@ case ${1:-paired} in
     suite) command=$suite ;;
     direct) command="A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=direct $native" ;;
     paired|calculator|layout-de) command="A4D_HARNESS_MODE=${1:-paired} $native" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
 # Forward the compositor backend selection (A4D_HARNESS_BACKEND=drm just vm-test calculator).
 for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT A4D_HARNESS_DOCK_TIMEOUT; do

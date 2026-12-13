@@ -1,5 +1,5 @@
-// Isolated com.apple.runningboard XPC server for prefix-apple-dock-launch
-// (--apple-lsd dock-launch only). Handles handshakeWithRequest:,
+// Isolated com.apple.runningboard XPC server for Dock launch and desktop prefixes.
+// Handles handshakeWithRequest:,
 // acquireAssertionWithDescriptor:error:, void_invalidateAssertionWithIdentifier:error:,
 // and executeLaunchRequest:identifier:error: by spawning the target macOS bundle
 // with the staged Big Sur dyld/SkyLight runtime environment via posix_spawn.
@@ -8,7 +8,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
-#include <signal.h>
+#include <sys/wait.h>
 #include <spawn.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -528,6 +528,20 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
         return;
     }
 
+    // Collect this launch without blocking the XPC connection or consuming
+    // another request's exit status. Keep the result in the session evidence.
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        int status = 0;
+        pid_t result;
+        do {
+            result = waitpid(child_pid, &status, 0);
+        } while (result < 0 && errno == EINTR);
+        if (result < 0) {
+            fprintf(stderr, "[aqua-rbs] waitpid pid=%d: %s\n", child_pid, strerror(errno));
+        } else {
+            fprintf(stderr, "[aqua-rbs] exited pid=%d status=%d\n", child_pid, status);
+        }
+    });
     fprintf(stderr, "[aqua-rbs] spawned pid=%d exe=%s bundle=%s\n",
             child_pid, execPath.UTF8String, bundleId ? bundleId.UTF8String : "(null)");
 
@@ -612,7 +626,6 @@ static void handle_message(xpc_connection_t conn, xpc_object_t msg) {
 }
 
 int main(void) {
-    signal(SIGCHLD, SIG_IGN);
     fprintf(stderr, "[aqua-rbs] starting com.apple.runningboard pid=%d uid=%d\n", getpid(), geteuid());
 
     dispatch_queue_t q = dispatch_queue_create("org.darlinghq.runningboardd.connections", DISPATCH_QUEUE_CONCURRENT);

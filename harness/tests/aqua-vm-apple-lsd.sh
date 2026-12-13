@@ -13,7 +13,7 @@ case ${1:-native-events} in
     native-events) runner=native-events ;;
     paired|calculator|layout-de) runner=native-events; export A4D_HARNESS_MODE=$1 ;;
     session) runner=session ;;
-    db|icons|dock-launch)
+    db|icons|dock-launch|desktop)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-db
         if [[ $1 == icons ]]; then
@@ -23,6 +23,11 @@ case ${1:-native-events} in
         elif [[ $1 == dock-launch ]]; then
             base=$work/prefix-apple-icons
             prefix=$work/prefix-apple-dock-launch
+            test -d "$base"
+        elif [[ $1 == desktop ]]; then
+            base=$work/prefix-apple-dock-launch
+            prefix=$work/prefix-apple-desktop
+            set -- dock-launch
             test -d "$base"
         fi
         runner=dock
@@ -198,6 +203,7 @@ PY
             chmod 0755 "$apps/Calculator.app/Contents/MacOS/Calculator" "$apps/TextEdit.app/Contents/MacOS/TextEdit"
         fi
     fi
+    if [[ $prefix == "$work/prefix-apple-desktop" ]]; then exit 0; fi
     exec bash "$stage/aqua-vm-$runner.sh" --apple-lsd "$1"
 fi
 marker=$(mktemp)

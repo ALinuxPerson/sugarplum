@@ -2,7 +2,7 @@
 
 # No.
 
-**But** Apple's own Calculator, TextEdit, Finder and Dock already run on Linux, on our development VM.
+**But** on our Linux development VM, you can log in to Finder and the Dock, launch Calculator and switch between apps.
 
 _Last updated: December 13, 2026._
 
@@ -17,7 +17,7 @@ aqua4darling is an attempt to use the macOS desktop on a Linux computer. The app
 | Question | Answer |
 | --- | --- |
 | Can it run Mac apps? | **Yes**, a few, on our development VM. |
-| Can it run a whole desktop session? | **Not yet.** This is what we're working on now. |
+| Can it run a whole desktop session? | **A basic session on the VM.** Finder and the Dock start together at login. |
 | Can you try it? | **No.** There is no installer. |
 | Can you use it every day? | **No.** |
 
@@ -33,11 +33,11 @@ All of this has been checked on one virtual machine running Debian 13.
 
 ## What doesn't work yet
 
-- **A full session.** Logging in does not yet give you Finder and the Dock together, ready to use.
+- **Desktop polish.** Finder shows an iCloud warning at login. Calculator can still appear in the running app list after it quits.
 - **Installing it.** Setting it up takes developer work.
 - **Real computers.** The desktop hasn't been tested outside the virtual machine.
 - **Sharp text on high-resolution screens.** Retina-style scaling isn't done.
-- **Polish.** For example, Finder shows placeholder icons for text files and lists iCloud Drive twice.
+- **Finder icons.** Finder shows placeholder icons for text files and lists iCloud Drive twice.
 - **Most other apps and system features.** If it isn't listed under "What works today", assume it doesn't.
 
 ## When does the answer change?

@@ -11,30 +11,40 @@ cleanup() { [[ -z ${pid:-} ]] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp";
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-for f in aqua4darling-session.sh aqua-vm-session-app.sh aqua-vm-sddm-session.sh test-sddm-session.sh; do
-    bash -n "$here/$f"
+scripts=("$here/../session/aqua4darling-session.sh" "$here/aqua-vm-session-app.sh" "$here/aqua-vm-sddm-session.sh"
+         "$here/aqua-vm-desktop.sh" "$here/aqua-vm-desktop-test.sh" "$here/aqua-vm-dock-setup.sh" "$here/test-sddm-session.sh")
+for f in "${scripts[@]}"; do
+    bash -n "$f"
 done
 echo 'bash -n ok'
 if command -v shellcheck >/dev/null; then
-    shellcheck -x -e SC1091 "$here/aqua4darling-session.sh" "$here/aqua-vm-session-app.sh" "$here/aqua-vm-sddm-session.sh" "$here/test-sddm-session.sh"
+    shellcheck -x -e SC1091 "${scripts[@]}"
     echo 'shellcheck clean'
 else
     echo 'shellcheck not installed; skipped'
 fi
 
-desktop=$here/sddm/aqua4darling.desktop
+desktop=$here/../session/sddm/aqua4darling.desktop
 for want in 'Name=aqua4darling' 'Exec=/usr/local/bin/aqua4darling-session' 'TryExec=/usr/local/bin/aqua4darling-session' \
     'DesktopNames=aqua4darling' 'Type=Application' '[Desktop Entry]'; do
     grep -qxF -- "$want" "$desktop" || fail "desktop file lacks '$want'"
 done
 grep -q '^Comment=.' "$desktop" || fail 'desktop file lacks Comment'
-conf=$here/sddm/aqua4darling-sddm.conf
+conf=$here/../session/sddm/aqua4darling-sddm.conf
 grep -qxF '[Users]' "$conf" || fail 'conf lacks [Users]'
 grep -qxF 'ReuseSession=false' "$conf" || fail 'conf lacks ReuseSession=false'
 grep -q '^#' "$conf" || fail 'conf lacks an explanatory comment'
 echo 'desktop file and conf ok'
 
-mkdir "$tmp/bin" "$tmp/work" "$tmp/out"
+mkdir "$tmp/bin" "$tmp/work" "$tmp/out" "$tmp/work/stage"
+cat > "$tmp/work/stage/aqua-vm-desktop.sh" <<'STUB'
+#!/usr/bin/env bash
+[[ -d $1 && $2 == "$A4D_HARNESS_WORK/session/windowserver.sock" ]] || exit 1
+kill -0 "$3" || exit 1
+echo "$3" > "$FAKE_OUT/desktop"
+trap 'echo stopped > "$FAKE_OUT/stopped"; exit 0' TERM
+while :; do sleep .1; done
+STUB
 if ! command -v timeout >/dev/null; then
     command -v gtimeout >/dev/null || fail 'need timeout or gtimeout'
     printf '#!/bin/sh\nexec gtimeout "$@"\n' > "$tmp/bin/timeout"
@@ -42,6 +52,7 @@ fi
 cat > "$tmp/bin/darling" <<'STUB'
 #!/bin/sh
 echo "darling $* DPREFIX=$DPREFIX" >> "$FAKE_OUT/darling"
+exit "${FAKE_SHUTDOWN_STATUS:-0}"
 STUB
 cat > "$tmp/ws" <<'STUB'
 #!/bin/sh
@@ -66,7 +77,7 @@ chmod +x "$tmp/bin/"* "$tmp/ws"
 export PATH=$tmp/bin:$PATH FAKE_OUT=$tmp/out
 export A4D_HARNESS_WORK=$tmp/work A4D_HARNESS_WINDOWSERVER_BIN=$tmp/ws DPREFIX=$tmp/prefix
 export DISPLAY=:9 WAYLAND_DISPLAY=wayland-9 XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0
-launcher=$here/aqua4darling-session.sh
+launcher=$here/../session/aqua4darling-session.sh
 work=$tmp/work
 
 # 1. The fake exits with status 3 right away.
@@ -95,12 +106,13 @@ grep -qx "darling shutdown DPREFIX=$tmp/prefix" "$tmp/out/darling" || fail 'darl
 echo 'exit status, environment, arguments, log, symlink and cleanup ok'
 
 # 2. SIGTERM is forwarded and the fake's status is returned. A stale socket is removed first.
-rm -f "$tmp/out/darling" "$tmp/out/term" "$tmp/out/up"
+rm -f "$tmp/out/darling" "$tmp/out/term" "$tmp/out/up" "$tmp/out/desktop" "$tmp/out/stopped"
 : > "$work/session/windowserver.sock"
 env FAKE_MODE=wait bash "$launcher" &
 pid=$!
-for _ in $(seq 1 100); do [[ -f $tmp/out/up ]] && break; sleep 0.1; done
+for _ in $(seq 1 100); do [[ -f $tmp/out/up && -s $tmp/out/desktop ]] && break; sleep 0.1; done
 [[ -f $tmp/out/up ]] || fail 'fake windowserver did not start'
+cmp "$tmp/out/desktop" "$work/session/windowserver.pid" || fail 'wrong desktop compositor'
 kill -TERM "$pid"
 status=0
 wait "$pid" || status=$?
@@ -110,7 +122,8 @@ pid=
 [[ -f $tmp/out/darling ]] || fail 'darling shutdown not run after SIGTERM'
 [[ ! -e $work/session/windowserver.sock ]] || fail 'socket not removed after SIGTERM'
 grep -qF 'received SIGTERM' "$work/session/current/session.log" || fail 'forwarding not logged'
-echo 'SIGTERM forwarding ok'
+[[ -f $tmp/out/stopped ]] || fail 'desktop supervisor did not stop'
+echo 'desktop lifecycle and SIGTERM forwarding ok'
 
 # 3. A live windowserver owning the pid file makes the launcher refuse.
 sleep 30 &
@@ -132,4 +145,9 @@ if [[ -x /bin/bash && $(uname -s) == Darwin ]]; then
     [[ $status == 5 ]] || fail "launcher under /bin/bash returned $status"
     echo 'launcher ok under /bin/bash'
 fi
+# A successful compositor exit must not mask a failed prefix shutdown.
+status=0
+FAKE_STATUS=0 FAKE_SHUTDOWN_STATUS=9 bash "$launcher" || status=$?
+[[ $status == 9 ]] || fail "launcher masked shutdown status ($status)"
+grep -qF 'darling shutdown status=9' "$cur/session.log" || fail 'shutdown status missing'
 echo 'test-sddm-session: all checks passed'

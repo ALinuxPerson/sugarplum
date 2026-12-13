@@ -3,7 +3,7 @@
 # Runs on the VM as root, stdlib only: sudo -A /usr/bin/python3 -I aqua-vm-input.py SUBCOMMAND ...
 #
 #   keys [--deadline S] CODE...          evdev key codes, positive = press, negative = release (1..126)
-#   mouse [--deadline S] LOG POINT...    POINT is X,Y (move, click) or X,Y,X2,Y2 (press, drag, release) in
+#   mouse [--deadline S] [--hover] LOG POINT...    POINT is X,Y (move, click) or X,Y,X2,Y2 (press, drag, release) in
 #                                        compositor coordinates. LOG is the compositor log with "pointer at X,Y" lines.
 #   park [--deadline S] FX,FY            move the absolute pointer to screen fractions 0..1 and exit
 #
@@ -311,6 +311,8 @@ def run_mouse(device, args):
     for start, end in args.points:
         device.check_deadline()
         position = pointer.settle(*start)
+        if args.hover:
+            time.sleep(0.6)  # Let a Dock tile redraw after pointer entry.
         print(f"Press at {position}", flush=True)
         device.emit(EV_KEY, BTN_LEFT, 1)
         device.buttons.add(BTN_LEFT)
@@ -358,6 +360,7 @@ def build_parser():
     keys.add_argument("codes", nargs="+", metavar="CODE")
     mouse = sub.add_parser("mouse")
     mouse.add_argument("--deadline", type=float, default=15.0)
+    mouse.add_argument("--hover", action="store_true", help="pause over each target before pressing")
     mouse.add_argument("log", metavar="LOG")
     mouse.add_argument("points", nargs="+", metavar="POINT")
     park = sub.add_parser("park")

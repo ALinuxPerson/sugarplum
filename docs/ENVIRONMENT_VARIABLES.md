@@ -60,7 +60,7 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
 | `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
-| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-session`. |
+| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-desktop`. |
 
 ### Finder runners
 

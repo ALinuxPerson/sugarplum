@@ -57,7 +57,8 @@ check_menu_frame() {
         finder|icons) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
         finder-return) check_region "$label" 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 ;;
         scientific) check_region "$label" 320x180+180+170 479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 ;;
-        list) check_region "$label" 190x65+336+194 d3bcfbdf1005b607b0e17df5b8c284a5e78d447b66fe484cdddbf08a1382101e ;;
+        # Compare all three names and the selection, excluding IconServices thumbnails.
+        list) check_region "$label" 150x65+360+194 15a23650b935a9c60f1aa74fa96308801742dc8a19a5c90f56241d00d75e2e51 ;;
         undone) check_region "$label" 22x20+126+140 3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea ;;
         restored) check_region "$label" "$display_region" 48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0 ;;
         textedit) check_region "$label" 26x20+122+140 b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 ;;

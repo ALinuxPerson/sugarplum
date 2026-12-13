@@ -45,6 +45,8 @@ install_file() {
 
 case ${1:-} in
     install)
+        [[ ! -e $session/windowserver.pid ]] || { echo "Session pid file present" >&2; exit 1; }
+        bash "$stage/aqua-vm-apple-lsd.sh" desktop
         sudo -A install -d -o root -g root -m 0755 "$desktop_dir"
         install_file 0755 "$launcher_src" "$launcher_dst"
         install_file 0644 "$desktop_src" "$desktop_dst"
@@ -57,8 +59,8 @@ case ${1:-} in
         sudo -A rm -f "$launcher_dst" "$desktop_dst" "$conf_dst"
         echo "removed $launcher_dst $desktop_dst $conf_dst"
         exit 0 ;;
-    check) ;;
-    *) echo "Usage: $0 {install|uninstall|check}" >&2; exit 2 ;;
+    check|desktop) mode=$1 ;;
+    *) echo "Usage: $0 {install|uninstall|check|desktop}" >&2; exit 2 ;;
 esac
 
 logs=$(mktemp -d "$work/logs/sddm-session-$(date +%Y%m%d-%H%M%S).XXXXXX")
@@ -202,6 +204,21 @@ ensure_kde() {
     return 1
 }
 
+# On this VM SDDM starts a separate PAM wallet helper for every login. With
+# no Plasma startup handshake it can keep a logged-out test scope alive forever.
+finish_wallet_helper() {
+    local id=$1 pid scope
+    [[ $id =~ ^[0-9]+$ && $id != "$kde_id" ]] || return 1
+    [[ $(loginctl show-session "$id" -p Desktop --value) == aqua4darling ]] || return 1
+    [[ $(loginctl show-session "$id" -p State --value) == closing ]] || return 1
+    scope=/sys/fs/cgroup/user.slice/user-$(id -u).slice/session-$id.scope
+    pid=$(cat "$scope/cgroup.procs") || return 1
+    [[ $pid =~ ^[0-9]+$ && $(readlink "/proc/$pid/exe") == /usr/bin/kwalletd6 ]] || return 1
+    grep -zxq -- '--pam-login' "/proc/$pid/cmdline" || return 1
+    log "stopping idle PAM wallet helper in closed test session $id"
+    loginctl kill-session --signal=KILL "$id"
+}
+
 finish() {
     local rc=$? p _ r
     trap - EXIT
@@ -214,7 +231,11 @@ finish() {
         if ws_alive; then kill -KILL "$p" 2>/dev/null || true; log "SIGKILL windowserver"; fi
     fi
     if [[ -n $new_id ]] && session_exists "$new_id"; then
-        for _ in 1 2 3 4 5 6 7 8 9 10; do session_exists "$new_id" || break; sleep 0.5; done
+        for _ in 1 2 3 4 5 6 7 8 9 10; do
+            session_exists "$new_id" || break
+            finish_wallet_helper "$new_id" || true
+            sleep 0.5
+        done
         session_exists "$new_id" && { log "terminating session $new_id"; sudo -A loginctl terminate-session "$new_id" || true; }
     fi
     restore_state_conf || rc=1
@@ -223,6 +244,7 @@ finish() {
     dump_sessions > "$logs/sessions-final.txt"
     if [[ -n $ws_logdir && -d $ws_logdir ]]; then
         mkdir -p "$logs/session"
+        cp "$work/prefix-apple-desktop/var/log/apple-runningboardd.stderr" "$logs/runningboardd.log" 2>/dev/null || true
         cp -a "$ws_logdir/." "$logs/session/" 2>/dev/null || true
     fi
     if [[ -f $watchdog_file ]]; then
@@ -386,7 +408,7 @@ new_session_found() {
     done < <(dump_sessions)
     return 1
 }
-compositor_up() { [[ -f $session/current/wayland.log ]] && grep -q 'Smithay DRM compositor started' "$session/current/wayland.log"; }
+compositor_up() { ws_alive && [[ -S $sock && -f $session/current/wayland.log ]] && grep -q 'Smithay DRM compositor started' "$session/current/wayland.log"; }
 
 step_e() {
     wait_for 'new aqua4darling logind session' 45 new_session_found || return 1
@@ -409,6 +431,10 @@ snap() { # snap NAME [flags]: PNG from the session compositor, copied into $logs
 }
 
 step_f() {
+    if [[ $mode == desktop ]]; then
+        timeout -k 3 190 bash "$stage/aqua-vm-desktop-test.sh" "$ws_logdir"
+        return $?
+    fi
     local out calc_pos x y
     out=$(bash "$stage/aqua-vm-session-app.sh" calculator) || { printf '%s\n' "$out"; return 1; }
     printf '%s\n' "$out" | tee "$logs/session-app.txt"
@@ -450,6 +476,8 @@ step_g() {
     else
         log "session $new_id removed"
     fi
+    [[ ! -e $sock && ! -e $session/windowserver.pid ]] || return 1
+    grep -q 'cleanup: darling shutdown status=0' "$ws_logdir/session.log" || return 1
     wait_for 'greeter or KDE after logout' 30 greeter_after_logout || return 1
     sleep 3
     log "after logout: active VT=$(active_tty) greeter pids: $(greeter_pids | tr '\n' ' ')"
@@ -473,7 +501,7 @@ run_step b 'preselect aqua4darling in state.conf' step_b
 run_step c 'SwitchToGreeter and greeter capture' step_c
 run_step d 'type password and Return' step_d
 run_step e 'aqua4darling logind session and compositor up' step_e
-run_step f 'Calculator 2+3= and screenshots' step_f
+run_step f "$mode application checks" step_f
 run_step g 'Ctrl+Alt+Backspace logout, then greeter or KDE' step_g
 run_step h 'return to KDE on tty1' step_h
 ((failed == 0))

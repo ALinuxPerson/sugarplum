@@ -6,7 +6,7 @@ aqua4darling aims to run Apple's macOS Big Sur desktop and apps on Linux, using 
 
 # No.
 
-**But** Apple's own Calculator, TextEdit, Finder and Dock already run on Linux, on our development VM.
+**But** on our Linux development VM, you can log in to Finder and the Dock, launch Calculator and switch between apps.
 
 [What works, what doesn't, and what "yes" means →](docs/ARE_WE_DESKTOP_YET.md)
 
@@ -16,9 +16,7 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ### Full desktop session
 
-![Placeholder for a full desktop session with Finder and the Dock](docs/screenshots/placeholder.svg)
-
-_Not working yet: Finder and the Dock together from a fresh login._
+![Calculator showing 5 above a Finder folder and the Dock after login](docs/screenshots/desktop-session.png)
 
 ### Calculator and the Dock
 

@@ -12,7 +12,7 @@ for bad in "keys 0" "keys 127" "mouse /dev/null 1" "park 2,0"; do
     [[ $status == 2 ]] || { echo "FAIL usage exit for '$bad': $status"; exit 1; }
 done
 echo 'usage errors exit 2'
-for script in aqua-vm-input.sh aqua-vm-apps.sh aqua-vm-menus.sh aqua-vm-finder.sh aqua-vm-native-events.sh aqua-vm-paired-iokitd.sh aqua-vm-iosurface-wait.sh vm-stage.sh test-input.sh; do
+for script in aqua-vm-input.sh aqua-vm-apps.sh aqua-vm-menus.sh aqua-vm-finder.sh aqua-vm-native-events.sh aqua-vm-paired-iokitd.sh aqua-vm-iosurface-wait.sh ../vm/vm-stage.sh aqua-vm-desktop-test.sh test-input.sh; do
     bash -n "$here/$script"
 done
 if command -v shellcheck >/dev/null; then

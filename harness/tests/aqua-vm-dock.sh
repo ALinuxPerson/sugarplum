@@ -150,53 +150,7 @@ sample_host() {
 }
 sample_host
 if [[ ${dock_mode:-} == dock-launch ]]; then
-    prefs=$DPREFIX/Users/alp/Library/Preferences
-    mkdir -p "$prefs"
-    python3 -I - "$prefs/com.apple.dock.plist" <<'PY'
-import plistlib, sys
-plist = {
-    "persistent-apps": [
-        {
-            "tile-data": {
-                "file-data": {
-                    "_CFURLString": "/System/Applications/Calculator.app",
-                    "_CFURLStringType": 0,
-                },
-                "file-label": "Calculator",
-                "bundle-identifier": "com.apple.calculator",
-            },
-            "tile-type": "file-tile",
-        }
-    ],
-    "persistent-others": [],
-    "show-recents": False,
-    "mod-count": 1,
-    "version": 1,
-}
-with open(sys.argv[1], "wb") as f:
-    plistlib.dump(plist, f)
-PY
-    mkdir -p "$DPREFIX/var/db"
-    rbs_images="/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")"
-    cat > "$DPREFIX/var/db/aqua-runningboard.env" <<EOF
-HOME=/Users/alp
-USER=alp
-LOGNAME=alp
-PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
-STUB_VERBOSE=1
-A4D_SKYLIGHT_STUB_VERBOSE=1
-A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1
-A4D_SKYLIGHT_EVENT_PATH=native
-A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock
-A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/rbs-child-skylight.log
-A4D_RBS_CHILD_LOG=/Volumes/SystemRoot$logs/rbs-child.log
-DYLD_SHARED_REGION=private
-DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld
-DARLING_DYLD_CACHE_PROBE_IMAGE=$rbs_images
-OBJC_DISABLE_PREOPTIMIZATION=YES
-DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
-EOF
-    chmod 644 "$DPREFIX/var/db/aqua-runningboard.env"
+    source "$stage/aqua-vm-dock-setup.sh"
 fi
 timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
 # Darling resets the system version on boot. Restore the same identity as the controls.

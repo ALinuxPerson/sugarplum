@@ -375,26 +375,6 @@ wait_for_finder_exit() {
     done
     ! kill -0 "$app" 2>/dev/null
 }
-# Print evdev keycodes (press positive, release negative) for a US layout.
-path_keys() {
-    local str=$1 i c code
-    local -A map=([a]=30 [b]=48 [c]=46 [d]=32 [e]=18 [f]=33 [g]=34 [h]=35 [i]=23 [j]=36
-        [k]=37 [l]=38 [m]=50 [n]=49 [o]=24 [p]=25 [q]=16 [r]=19 [s]=31 [t]=20 [u]=22
-        [v]=47 [w]=17 [x]=45 [y]=21 [z]=44 [1]=2 [2]=3 [3]=4 [4]=5 [5]=6 [6]=7 [7]=8
-        [8]=9 [9]=10 [0]=11 ['/']=53 ['.']=52 ['-']=12 [' ']=57)
-    for ((i=0; i<${#str}; i++)); do
-        c=${str:i:1}
-        if [[ $c == _ ]]; then
-            echo "42 12 -12 -42"
-        elif [[ $c == [A-Z] ]]; then
-            code=${map[${c,,}]}
-            echo "42 $code -$code -42"
-        else
-            code=${map[$c]}
-            echo "$code -$code"
-        fi
-    done
-}
 start_binding_trace() {
     local pid n
     pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')

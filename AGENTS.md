@@ -104,6 +104,11 @@ Guidance for coding agents working in `aqua4darling`.
 - SSH username: `alp`
 - SSH password: `123456`
 
+## Replacing Apple Components
+
+- **Try Apple's binary first.** Before writing a replacement for an Apple daemon, framework or app, run Apple's own from the Big Sur media in an isolated prefix. Extract it from the installer if `media/` does not have it: standalone daemons are not in the dyld shared cache, and [`scripts/extract-media.sh`](scripts/extract-media.sh) does not extract them by default.
+- **Record what blocks it** in [`HANDOFF.md`](HANDOFF.md). If you write a replacement, note which blockers it avoids, and try Apple's again once they are cleared.
+
 ## Darling Changes
 
 aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.

@@ -1,8 +1,0 @@
-Starting /System/Library/CoreServices/iconservicesd pid=7
-[crash_trace] installed
-[crash_trace] os_log re-entrancy guard active
-[icons] com.apple.iconservicesd unsupported, Darling marker=0x7fcc468ecd80
-[icons] 0x7fcc44f06ea0 peer pid=122
-[icons] 0x7fcc44f06ea0 handled peer
-[icons] 0x7fcc44a05ee0 message pid=-1
-[icons] 0x7fcc44a05ee0 handled message

@@ -14,7 +14,7 @@ build-darling *args:
 
 # Build and check the Big Sur compatibility overlays on macOS
 build-overlays:
-    bash dist/experiments/big-sur-cache/build-compat-overlays.sh
+    bash overlays/build-compat-overlays.sh
 
 # Extract Big Sur media with --media PKG or --ota-zip ZIP
 extract-media +args:
@@ -22,12 +22,8 @@ extract-media +args:
 
 # Copy the test harness to the configured Debian VM
 vm-stage:
-    harness/vm-stage.sh
+    harness/vm/vm-stage.sh
 
 # Run the paired TextEdit and Calculator native Wayland test on the configured VM
 vm-test mode="paired":
-    harness/vm-test.sh "$1"
-
-# Archive older Git-tracked VM evidence, or check the staged batch count
-archive-vm-logs *args:
-    python3 harness/archive-vm-logs.py "$@"
+    harness/vm/vm-test.sh "$1"

@@ -1,6 +1,0 @@
-Starting /System/Library/CoreServices/iconservicesagent runAsRoot pid=123
-[crash_trace] installed
-[icons] init library=/usr/lib/system/libquarantine.dylib result=-1 errno=0
-[icons] apply library=/usr/lib/system/libquarantine.dylib result=0 errno=0
-[crash_trace] os_log re-entrancy guard active
-[icons] com.apple.iconservicesagent unsupported, Darling marker=0x7fcade7f9d80

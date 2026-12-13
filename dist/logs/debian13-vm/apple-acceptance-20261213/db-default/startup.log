@@ -1,4 +1,0 @@
-2026-12-13 08:06:56+08 [lsd (96)]: com.apple.launchservices/default Info: lsd starting with schema version 2549 for effective user 0
-2026-12-13 08:06:56+08 [lsd (96)]: com.apple.libcoreservices/default Error: bootstrap_look_up returned unknown error code
-2026-12-13 08:06:56+08 [lsd (96)]: com.apple.launchservices/default Error: +[_LSDefaults userContainerURL]: _dirhelper failed to get the path to DIRHELPER_USER_LOCAL
-2026-12-13 08:06:56+08 [lsd (96)]: com.apple.launchservices/default Error: Could not get user container URL! Must abort.

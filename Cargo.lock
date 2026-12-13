@@ -7,15 +7,6 @@ name = "a4d-base"
 version = "0.1.0"
 
 [[package]]
-name = "a4d-launchservicesd"
-version = "0.1.0"
-dependencies = [
- "a4d-logging",
- "a4d-sys",
- "tracing",
-]
-
-[[package]]
 name = "a4d-logging"
 version = "0.1.0"
 dependencies = [

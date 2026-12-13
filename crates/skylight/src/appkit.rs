@@ -1,7 +1,7 @@
 //! AppKit scheduling, activation, and the direct input compatibility path.
 
 use crate::{input::EventData, runtime, window};
-use a4d_sys::{cf, darwin, objc, xpc};
+use a4d_sys::{cf, darwin, objc};
 use darwin::{Point, Raw};
 use objc::Object;
 use objc2::msg_send;
@@ -32,7 +32,6 @@ struct Tracking {
 
 thread_local! {
     static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
-    static LAUNCH_SERVICES: RefCell<Option<(xpc::Owned, xpc::SerialQueue)>> = const { RefCell::new(None) };
     static TRACKING: RefCell<Tracking> = const { RefCell::new(Tracking {
         window: 0, polling: false, events: VecDeque::new(),
     }) };
@@ -383,8 +382,7 @@ pub fn activate(active: bool) {
     }
     unsafe {
         // AppKit consults the menu bar owner while handling activation.
-        let apple_lsd = std::env::var_os("A4D_SKYLIGHT_APPLE_LSD").is_some_and(|v| v == "1");
-        if active && apple_lsd {
+        if active {
             let status = set_current_front();
             tracing::info!(?status, "reported front app to Apple launchservicesd");
         }
@@ -403,9 +401,6 @@ pub fn activate(active: bool) {
             let window: Id = msg_send![app, keyWindow];
             if window.is_null() {
                 focus_first_window(app);
-            }
-            if !apple_lsd {
-                notify_launchservices();
             }
         }
         let window: Id = msg_send![app, keyWindow];
@@ -464,44 +459,6 @@ pub fn set_current_front() -> Option<i32> {
         let asn = current();
         (!asn.is_null()).then(|| set(-2, asn, null_mut()))
     }
-}
-
-#[allow(unsafe_code)]
-fn notify_launchservices() {
-    extern "C" fn ignore_event(_: Raw, _: Raw, _: Raw) {}
-    #[allow(unsafe_code)]
-    extern "C" fn log_reply(_: Raw, _: Raw, reply: Raw) {
-        let reply =
-            unsafe { xpc::Borrowed::from_raw(reply) }.and_then(xpc::Dictionary::from_object);
-        tracing::debug!(error = ?reply.map(|dict| dict.int(c"err")), "launchservicesd aqua-set-front reply");
-    }
-    LAUNCH_SERVICES.with(|state| {
-        let mut state = state.borrow_mut();
-        if state.is_none() {
-            let queue = xpc::SerialQueue::new("aqua.lsd-front");
-            let Some(connection) =
-                xpc::Connection::connect(c"com.apple.coreservices.launchservicesd", &queue)
-            else {
-                return;
-            };
-            unsafe {
-                connection
-                    .connection()
-                    .set_handler(ignore_event, null_mut())
-            };
-            connection.connection().resume();
-            *state = Some((connection, queue));
-        }
-        if let Some((connection, queue)) = state.as_ref() {
-            let request = xpc::Dictionary::create();
-            request
-                .dictionary()
-                .set_string(c"darling-op", c"aqua-set-front");
-            connection
-                .connection()
-                .send_with_reply(request.dictionary(), queue, log_reply);
-        }
-    });
 }
 
 #[cfg(test)]

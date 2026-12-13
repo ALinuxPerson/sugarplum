@@ -7,7 +7,6 @@ edition = "2024"
 
 [workspace.dependencies]
 a4d-base = { path = "crates/base" }
-a4d-launchservicesd = { path = "crates/launchservicesd" }
 a4d-logging = { path = "crates/logging" }
 a4d-skylight = { path = "crates/skylight" }
 a4d-skylight-ffi = { path = "crates/skylight-ffi" }

@@ -8,11 +8,10 @@ media/
 *.sock
 **/target/
 dist/windowserver/
+dist/overlays/
+dist/dyld-cache-probe
 dist/*.tar.zst
-dist/full-build-console.log
-dist/logs/cross-build-*.log
-dist/experiments/big-sur-cache/dyld-cache-probe
-dist/experiments/big-sur-cache/overlays/
+/logs/
 
 # Local secrets (A4D_* runtime keys)
 .env

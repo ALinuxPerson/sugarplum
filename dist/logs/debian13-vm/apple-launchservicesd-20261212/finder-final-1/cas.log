@@ -1,3 +1,0 @@
-2026-12-13 00:06:49+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: CHECKIN:0x0-0x1001 90 com.apple.finder
-2026-12-13 00:06:49+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: Making App:"Finder" asn:0x0-1001 pid:90 refs=8 @ 0x7fb966c131b0 into menu bar owning process, oldOwner=App:NULL
-2026-12-13 00:06:49+08 [Finder (90)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyBecameFrontmost { "LSMenuBarOwnerASN"=ASN:0x0-0x1001:, "CFBundleIdentifier"="com.apple.finder", "LSMenuBarOwnerApplicationSeed"=101, "LSAS

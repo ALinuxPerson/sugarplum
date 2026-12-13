@@ -6,7 +6,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 - Read [`HANDOFF.md`](HANDOFF.md) first for the latest logs and verified framework state, [`ROADMAP.md`](ROADMAP.md) for priorities and acceptance tests, and [`ANALYSIS.md`](docs/analysis/ANALYSIS.md) for overall architecture context.
 - **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
-- **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](HANDOFF.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](HANDOFF.md#paired-startup-lock-cycle-on-the-debian-13-vm).
+- **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](docs/archive/checkpoints.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](docs/archive/checkpoints.md#paired-startup-lock-cycle-on-the-debian-13-vm).
 
 ## Agent Roles (Orchestrator / Coder)
 
@@ -27,30 +27,28 @@ Guidance for coding agents working in `aqua4darling`.
 - [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`. Prefix Rust crate package names with `a4d-`.
 - Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. The workspace denies `unsafe_code`. Scope any exception to the operation that needs it and document the reason and safety assumptions.
 - [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs) and IPC types in [`crates/base/`](crates/base/src/lib.rs).
-- [`crates/launchservicesd/`](crates/launchservicesd/src/service.rs) — Clean-room `launchservicesd` Mach/XPC responder (`com.apple.coreservices.launchservicesd`), including command 410 listener notifications.
 - [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
 - [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling on Debian 13 and runs a CLI smoke test.
-- [`dist/experiments/big-sur-cache/`](dist/experiments/big-sur-cache/):
-  - [`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) — Verified Big Sur shared-cache image allowlist (`270` lines plus `4` core frameworks prepended by test runners).
-  - [`build-probe.sh`](dist/experiments/big-sur-cache/build-probe.sh) & [`cache-probe-verified.patch`](dist/experiments/big-sur-cache/cache-probe-verified.patch) — Builds `dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
-  - [`build-compat-overlays.sh`](dist/experiments/big-sur-cache/build-compat-overlays.sh) — Builds `x86_64` Mach-O overlays. `SkyLight` (layered over `SkyLightStock`) and `launchservicesd` come from the Rust crates. Other overlays come from [`overlays-src/`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c):
-    - [`libsystem_eligibility_compat.c`](dist/experiments/big-sur-cache/overlays-src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
-    - [`crash_trace.c`](dist/experiments/big-sur-cache/overlays-src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
-    - [`SystemVersion.plist`](dist/experiments/big-sur-cache/overlays-src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
-    - [`app_startup_metadata_probe.c`](dist/experiments/big-sur-cache/overlays-src/app_startup_metadata_probe.c) — Opt-in startup probe for the paired workflow. Build and launch settings are in the handoff.
-    - [`iosurface_service_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_service_probe.c) — Standalone `IOSurfaceRoot` lookup diagnostic. [`iosurface_limits_probe.c`](dist/experiments/big-sur-cache/overlays-src/iosurface_limits_probe.c) is the superseded limit override, kept for the archive.
-- [`dist/logs/debian13-vm/`](dist/logs/debian13-vm/) — Runtime logs and screenshots for the active Debian 13 VM.
-- [`harness/`](harness/README.md) — Workflow scripts agents wrote and kept: VM `ssh`/`scp`/staging helpers and VM-side test runners. The README describes each script.
-- **Gitignored (never commit)**: `media/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/*.tar.zst`, `dist/full-build-console.log`, `dist/logs/cross-build-*.log`, `dist/experiments/big-sur-cache/dyld-cache-probe`, `dist/experiments/big-sur-cache/overlays/`.
+- [`config/cache-allowlists/`](config/cache-allowlists/) — Verified Big Sur shared-cache image allowlists ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt), `dock-images.txt`, `finder-images.txt`).
+- [`patches/dyld/`](patches/dyld/) — [`build-probe.sh`](patches/dyld/build-probe.sh) & [`cache-probe-verified.patch`](patches/dyld/cache-probe-verified.patch) build `dist/dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
+- [`overlays/`](overlays/) — [`build-compat-overlays.sh`](overlays/build-compat-overlays.sh) builds `x86_64` Mach-O overlays into `dist/overlays/`. `SkyLight` (layered over `SkyLightStock`) comes from the Rust crate. Other overlays come from [`overlays/src/`](overlays/src/crash_trace.c):
+  - [`libsystem_eligibility_compat.c`](overlays/src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
+  - [`crash_trace.c`](overlays/src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
+  - [`SystemVersion.plist`](overlays/src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
+  - [`app_startup_metadata_probe.c`](overlays/src/app_startup_metadata_probe.c) — Opt-in startup probe for the paired workflow.
+  - [`iosurface_service_probe.c`](overlays/src/iosurface_service_probe.c) — Standalone `IOSurfaceRoot` lookup diagnostic. [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is the superseded limit override, kept for the archive.
+- [`harness/`](harness/README.md) — Organized into `vm/`, `tests/`, `shims/`, `tools/`, and `session/`. The README describes each script.
+- `logs/` — Gitignored local runtime (`logs/vm/`) and build (`logs/build/`) logs and screenshots.
+- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/*.tar.zst`.
 
 ## Build & Verification Workflows
 
 1. **Mach-O Overlays (run locally on macOS)**:
    ```bash
-   bash dist/experiments/big-sur-cache/build-compat-overlays.sh
+   bash overlays/build-compat-overlays.sh
    cargo test --target x86_64-apple-darwin -p a4d-skylight -p a4d-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
@@ -68,7 +66,7 @@ Guidance for coding agents working in `aqua4darling`.
    - Output ELF goes to `dist/windowserver/a4d-windowserver` (~5.8 MB).
 
 3. **Experimental `dyld-cache-probe`**:
-   - Rebuilt via `dist/experiments/big-sur-cache/build-probe.sh`.
+   - Rebuilt via `patches/dyld/build-probe.sh`.
    - Deploy **only** into the isolated experiment prefix (`$DPREFIX/usr/lib/dyld`), never into `/usr/local/libexec/darling/usr/lib/dyld`.
 
 ## Wayland & IPC / SHM Contract
@@ -83,7 +81,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## VM Test Constraints
 
-- **Native Wayland only**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `A4D_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`aqua-vm-vt.sh`](harness/aqua-vm-vt.sh).
+- **Native Wayland only**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `A4D_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`aqua-vm-vt.sh`](harness/tests/aqua-vm-vt.sh).
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.
@@ -92,7 +90,7 @@ Guidance for coding agents working in `aqua4darling`.
   - Say which modes ran. A single pass shows that the change works, not that startup is reliable.
 - **Verify after every remote run**: compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
 - Keep probes bounded and clean up their background processes and sockets.
-- **Check the host's thermal state**: The VM runs on a Mac (macOS) that throttles under thermal pressure, which slows the VM and everything in it. Use [`harness/host-thermal.sh`](harness/host-thermal.sh) on the Mac for this. **Do not write your own thermal check or sampler**; if it is missing something, extend it. Run it before a run (no arguments for the full report) and note the state (`nominal`, `fair`, `serious`, `critical`). `just vm-test` already uses it to stream the state to the VM during the run; for other long runs use `--watch`. `nominal` and `fair` are not blockers: run, and do not wait or rerun just to reach `nominal`. Only `serious` and `critical` are significant: use `--wait` before starting or rerunning, which backs off exponentially until the state is `fair` or better, or times out. Do not read a timeout, slow startup, or missed deadline as a product failure, or a pass under light load as proof of reliability, without that context. If the state reached `serious` or `critical`, record it with the result, and rerun after the host cools before concluding a regression or a fix. Raw-run evidence in [`HANDOFF.md`](HANDOFF.md) should say what the thermal state was.
+- **Check the host's thermal state**: The VM runs on a Mac (macOS) that throttles under thermal pressure, which slows the VM and everything in it. Use [`harness/host-thermal.sh`](harness/vm/host-thermal.sh) on the Mac for this. **Do not write your own thermal check or sampler**; if it is missing something, extend it. Run it before a run (no arguments for the full report) and note the state (`nominal`, `fair`, `serious`, `critical`). `just vm-test` already uses it to stream the state to the VM during the run; for other long runs use `--watch`. `nominal` and `fair` are not blockers: run, and do not wait or rerun just to reach `nominal`. Only `serious` and `critical` are significant: use `--wait` before starting or rerunning, which backs off exponentially until the state is `fair` or better, or times out. Do not read a timeout, slow startup, or missed deadline as a product failure, or a pass under light load as proof of reliability, without that context. If the state reached `serious` or `critical`, record it with the result, and rerun after the host cools before concluding a regression or a fix. Raw-run evidence in [`HANDOFF.md`](HANDOFF.md) should say what the thermal state was.
 - **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/aqua4darling-work/`.
 - **Required runtime settings for Big Sur AppKit**:
   - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
@@ -114,9 +112,9 @@ Guidance for coding agents working in `aqua4darling`.
 aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.
 
 - **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every patch in the series is like this.
-- **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](dist/experiments/big-sur-cache/calculator-boundary-selection.txt) or an app's own list), not Darling.
+- **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt) or an app's own list), not Darling.
 - **Deciding where a fix goes**, in order:
-  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why SkyLight and launchservicesd are crates here, not Darling patches.
+  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why SkyLight is a crate here, not a Darling patch.
   2. If it must change Darling's core, add one minimal patch per issue to the series with a one-line reason. Write it so upstream could accept it, offer it upstream, and drop it when a pin bump brings in the fix.
   3. If it is a whole Darling subsystem, such as the ARM64 port, Metal on Vulkan or XPC shared memory, use upstream's work, patch only the blockers our runners hit, and record the dependency in [`ROADMAP.md`](ROADMAP.md). Taking over such a subsystem is a deliberate decision recorded in the roadmap, made only if upstream stalls and the roadmap cannot move without it.
 - **Third-party Mac apps** follow the same rules: a failure in a shared runtime piece our session depends on is in scope, preferably fixed upstream. A failure only in a Darling component we bypass is not.
@@ -129,8 +127,8 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
 ## Runtime Logging
 
 - Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`a4d-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
-- Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE`, `A4D_SKYLIGHT_LOG_FILE` or `A4D_LAUNCHSERVICESD_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
-- WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, launchservicesd uses `/var/log/aqua4darling-launchservicesd.log` with a `/tmp` fallback, and SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
+- Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE` or `A4D_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
+- WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
 
 ## Tooling & Repo Conventions
 
@@ -143,5 +141,8 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
   - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
 - **Harness scripts**: When you write a script during your work that would help automate the workflow later (a VM runner, a sampler, a deploy or log-collection helper), put it in [`harness/`](harness/README.md) rather than leaving it in a scratch directory or only on the VM. Give it a header comment and add a line for it to [`harness/README.md`](harness/README.md), which describes the harness's purpose and every script in it. Keep VM credentials limited to the development VM login above.
-- **Documentation integrity**: Save VM probe logs and screenshots under `dist/logs/debian13-vm/`, update [`HANDOFF.md`](HANDOFF.md) with observed evidence only, and verify **0 broken local Markdown links** before committing.
-- **VM evidence retention**: Keep at most five completed evidence batches uncompressed in Git. Put each batch in one top-level directory under `dist/logs/debian13-vm/`. After staging new evidence, run `just archive-vm-logs` to move older batches into `dist/logs/debian13-evidence.tar.zstd` and update their citations. Stage the archive, removed paths, and updated Markdown, then run `just archive-vm-logs --check` before committing. The VM evidence CI check enforces the same limit. See [Debian 13 evidence](dist/logs/README.md) for retrieval commands.
+- **Documentation integrity**: Save VM probe logs and screenshots locally under gitignored `logs/vm/` (never commit logs or evidence to Git), record only observed facts, and verify **0 broken local Markdown links** (`python3 scripts/check-md-links.py`) before committing.
+- **Preventing Markdown bloat**: Keep root docs short and scannable; do not paste raw logs or append chronological histories to them:
+  - [`HANDOFF.md`](HANDOFF.md) (~100-line soft cap): update **in place** to reflect only the current state, active workflow, and next step. When a checkpoint is superseded or detailed notes are worth keeping, archive them to [`docs/archive/checkpoints.md`](docs/archive/checkpoints.md) (the designated append-only archive) and leave a one-line summary + link in `HANDOFF.md`.
+  - [`ROADMAP.md`](ROADMAP.md) (~200-line soft cap): keep milestones, release stages, and near-term engineering notes here. Put detailed post-milestone-7 or speculative plans in [`docs/roadmap-backlog.md`](docs/roadmap-backlog.md).
+  - [`AGENTS.md`](AGENTS.md) (~160-line soft cap): keep only current conventions and layout; prune obsolete workarounds as soon as they are resolved.

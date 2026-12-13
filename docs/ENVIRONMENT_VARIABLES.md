@@ -12,8 +12,8 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Read by | Values |
 | --- | --- | --- |
-| `DARLING_DSMOS_KEY` | `mldr`, with patch [`0002`](../patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch) | The 64-byte key for protected segments, needed to launch Finder. Keep it in the gitignored repo-root `.env`. [`test-dsmos.sh`](../harness/test-dsmos.sh) and [`vm-stage-dsmos-key.sh`](../harness/vm-stage-dsmos-key.sh) read it from that file. Never log or commit it. |
-| `DARLING_DYLD_CACHE_PROBE_IMAGE` | The [experimental dyld](../dist/experiments/big-sur-cache/build-probe.sh) | Colon-separated absolute paths of the images to load from the Big Sur cache. Also needs `DYLD_SHARED_REGION=private` and `DYLD_SHARED_CACHE_DIR`. |
+| `DARLING_DSMOS_KEY` | `mldr`, with patch [`0002`](../patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch) | The 64-byte key for protected segments, needed to launch Finder. Keep it in the gitignored repo-root `.env`. [`test-dsmos.sh`](../harness/tests/test-dsmos.sh) and [`vm-stage-dsmos-key.sh`](../harness/vm/vm-stage-dsmos-key.sh) read it from that file. Never log or commit it. |
+| `DARLING_DYLD_CACHE_PROBE_IMAGE` | The [experimental dyld](../patches/dyld/build-probe.sh) | Colon-separated absolute paths of the images to load from the Big Sur cache. Also needs `DYLD_SHARED_REGION=private` and `DYLD_SHARED_CACHE_DIR`. |
 
 ## Compositor (`a4d-windowserver`)
 
@@ -28,17 +28,10 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`. |
 | `A4D_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
-| `A4D_SKYLIGHT_APPLE_LSD` | The Apple daemon runners set `1` to report compositor activation through `_LSSetFrontApplication`. Default `0` uses the Rust daemon’s private request. |
-| `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](../HANDOFF.md#app-activation-on-the-debian-13-vm). |
+| `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](archive/checkpoints.md#app-activation-on-the-debian-13-vm). |
 | `A4D_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
 | `A4D_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
 | `A4D_SKYLIGHT_LOG_FILE` | Log file path. Default `/tmp/aqua4darling-skylight-<pid>.log`. |
-
-## launchservicesd
-
-| Variable | Values and default |
-| --- | --- |
-| `A4D_LAUNCHSERVICESD_LOG_FILE` | Log file path. Default `/var/log/aqua4darling-launchservicesd.log`, falling back to `/tmp/aqua4darling-launchservicesd.log`. |
 
 ## Harness
 
@@ -48,11 +41,10 @@ The [harness README](../harness/README.md) describes the scripts.
 
 ### Native event runner
 
-[`aqua-vm-native-events.sh`](../harness/aqua-vm-native-events.sh) also reads `A4D_SKYLIGHT_EVENT_PATH` (default `native`) and `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes them on.
+[`aqua-vm-native-events.sh`](../harness/tests/aqua-vm-native-events.sh) also reads `A4D_SKYLIGHT_EVENT_PATH` (default `native`) and `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes them on.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_LSD` | LaunchServices daemon selection for `just vm-stage`, `just vm-test` and SDDM: `apple` (default) or `rust` fallback. |
 | `A4D_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
 | `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `A4D_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
@@ -65,10 +57,10 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
+| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
-| `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
-| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-session` (or `$A4D_HARNESS_WORK/prefix-calculator-vm` when `A4D_HARNESS_LSD=rust`). |
+| `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
+| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-session`. |
 
 ### Finder runners
 
@@ -80,10 +72,10 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_FINDER_ALPHA_POINT` | `x,y` of `Alpha.txt` in compositor coordinates. Default `379,208`. |
 | `A4D_HARNESS_FINDER_BROWSE_ARROW` | `right` (default) or `down`. |
 | `A4D_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
-| `A4D_HARNESS_FINDER_BINDINGS` | `1` makes [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) add images for missing framework symbols. |
+| `A4D_HARNESS_FINDER_BINDINGS` | `1` makes [`aqua-vm-finder-images.sh`](../harness/tests/aqua-vm-finder-images.sh) add images for missing framework symbols. |
 | `A4D_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
-| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
-| `A4D_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) probes and whose image list it extends. |
+| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/tests/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
+| `A4D_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`aqua-vm-finder-images.sh`](../harness/tests/aqua-vm-finder-images.sh) probes and whose image list it extends. |
 | `A4D_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
 | `A4D_HARNESS_CHECK_FINDER_PAGE` | `1` runs the [initializer page check](../harness/README.md#finder-initializer-page-check). |
 
@@ -91,17 +83,17 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`aqua-vm-backend.sh`](../harness/aqua-vm-backend.sh). |
+| `A4D_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`aqua-vm-backend.sh`](../harness/tests/aqua-vm-backend.sh). |
 | `A4D_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. VT 1 (KDE) and 2 (SDDM's greeter) are refused. |
 | `A4D_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to tty1. Default `600`. |
-| `A4D_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`aqua-vm-vt-roundtrip.sh`](../harness/aqua-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/aqua4darling-work/logs/`. |
+| `A4D_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`aqua-vm-vt-roundtrip.sh`](../harness/tests/aqua-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/aqua4darling-work/logs/`. |
 | `A4D_HARNESS_THERMAL_STREAM` | `1` reads host thermal states from file descriptor 3. Set by `vm-test`; don't set it by hand. |
 
 ## Builds
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../dist/experiments/big-sur-cache/build-compat-overlays.sh). Default `overlays/` beside the script. |
+| `A4D_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
 
 [`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `A4D_CROSS_BUILD_JOBS`, `A4D_CROSS_BUILD_COMMIT`, `A4D_CROSS_BUILD_MODE`, `A4D_CROSS_BUILD_TARGETS` and `A4D_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 

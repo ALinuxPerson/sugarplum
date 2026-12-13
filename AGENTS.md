@@ -130,6 +130,15 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
 - Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE` or `A4D_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
 - WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
 
+## GitHub Issues & Project
+
+The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/13) tracks status. [`ROADMAP.md`](ROADMAP.md) and its backlog still own plans and **Done** tests. The orchestrator keeps issues current with `gh`.
+
+- **Working**: set the issue **In progress** when you start and reference it in commits (`Refs #n`). Close it (or use `Closes #n`) only after its **Done** test is verified, with a short comment on what ran. Then move issues it was blocking out of **Blocked**.
+- **New work or defects**: check for an existing issue first. Give a new one a milestone (`0.1.0 Alpha`, `1.0.0-beta.1`, `After 1.0`; none for unscheduled defects), labels (`goal`, `release-gate`, `bug`, `enhancement`, `documentation`, `area:*`), and in the project a Status (Backlog, Ready, In progress, Blocked, Done), Priority (P0 current milestone, P1 next release requirement, P2 the rest), Size and, for goals, Roadmap order. Use sub-issues and "blocked by" for dependencies, and split a goal only when work on it starts.
+- **Roadmap changes**: update the matching issues, milestones, order and dependencies in the same task.
+- Never put Apple files, raw logs or credentials in issues. Ask before deleting issues, milestones, labels, fields or views.
+
 ## Tooling & Repo Conventions
 
 - **Environment variables**: name them after whatever reads them. Every variable is listed in [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md); update it with any change.

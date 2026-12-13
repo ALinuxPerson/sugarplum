@@ -4,7 +4,7 @@ Detailed plans for post-milestone-7 goals, Apple bundled app tiers, and post-1.0
 
 ### 23. Idiomatic Rust
 
-The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up first after milestone 7, before later goals add more IPC messages and SkyLight calls.
+The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up first after milestone 7, before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
 
 1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in [`a4d-base`](../crates/base/src/lib.rs). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.

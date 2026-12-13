@@ -1,7 +1,9 @@
 //! IPC delivery and the process-wide SkyLight runtime.
 
 use crate::{Client, appkit, event, input::Input, keyboard, window};
-use a4d_base::{AquaIpcMsg, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION};
+use a4d_base::{
+    AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
+};
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, Once, OnceLock};
 
@@ -143,6 +145,22 @@ pub fn request_layout(name: String) {
 
 pub fn open_application() {
     appkit::open_application();
+}
+
+pub fn activate_pid(target_pid: u32) {
+    send(AquaIpcMsg {
+        magic: 0,
+        op: OP_ACTIVATE_PID,
+        wid: 0,
+        pid: 0,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        arg0: target_pid as i32,
+        seq: 0,
+        text: [0; 24],
+    });
 }
 
 pub fn session_dictionary() -> a4d_sys::cf::Object {

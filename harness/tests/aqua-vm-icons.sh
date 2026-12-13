@@ -2,7 +2,7 @@
 # Wrap Big Sur's system IconServices jobs in the isolated Apple database copy.
 set -euo pipefail
 work=$HOME/aqua4darling-work
-[[ $DPREFIX == "$work/prefix-apple-icons" && ! -L $DPREFIX ]]
+[[ ( $DPREFIX == "$work/prefix-apple-icons" || $DPREFIX == "$work/prefix-apple-dock-launch" ) && ! -L $DPREFIX ]]
 stage=$work/stage/apple-lsd
 install -m 0755 "$stage"/libapple-icons-{shim,cache}.dylib "$DPREFIX/usr/local/libexec/"
 mkdir -p "$DPREFIX/var/db/aqua-icon-cache"

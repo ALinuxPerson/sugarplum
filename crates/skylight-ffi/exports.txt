@@ -71,7 +71,11 @@ T _SLGetDisplaysWithPoint
 T _SLGetDisplaysWithRect
 T _SLGetOnlineDisplayList
 T _SLMainDisplayID
+T _SLPSEqualProcess
+T _SLPSGetCurrentProcess
+T _SLPSGetFrontProcess
 T _SLPSSetFrontProcess
+T _SLPSSetFrontProcessWithOptions
 T _SLSAddSurface
 T _SLSAddWindowsToSpaces
 T _SLSBindSurface
@@ -185,6 +189,9 @@ T _SLSWindowIsOrderedIn
 T _SLSessionCopyCurrentDictionary
 T _SLWindowContextCreate
 T _SLWindowServerCFMachPort
+T __SLPSEqualProcess
+T __SLPSGetCurrentProcess
+T __SLPSGetFrontProcess
 T __SLPSSetFrontProcessWithOptions
 T __SLSDefaultConnection
 T _aqua_appkit_open_application

@@ -20,6 +20,8 @@ pub const OP_ORDER: u32 = 4;
 pub const OP_TITLE: u32 = 5;
 pub const OP_FLUSH: u32 = 6;
 pub const OP_RELEASE: u32 = 7;
+pub const OP_LEVEL: u32 = 8;
+pub const OP_ACTIVATE_PID: u32 = 9;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
@@ -138,6 +140,8 @@ mod tests {
             OP_TITLE,
             OP_FLUSH,
             OP_RELEASE,
+            OP_LEVEL,
+            OP_ACTIVATE_PID,
             OP_POINTER_MOTION,
             OP_POINTER_BUTTON,
             OP_KEYBOARD_KEY,

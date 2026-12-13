@@ -1,7 +1,8 @@
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_APP_ACTIVATE, OP_CREATE, OP_FLUSH,
-    OP_KEYBOARD_LAYOUT, OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_SCREENSHOT, OP_SHAPE,
-    OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, backing_path,
+    AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
+    OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE, OP_ORDER, OP_POINTER_MOTION,
+    OP_RELEASE, OP_SCREENSHOT, OP_SHAPE, OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT,
+    backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -11,6 +12,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
+/// `kCGDockWindowLevel`.
+pub const DOCK_LEVEL: i32 = 20;
+
 pub struct AquaWindow {
     pub pid: u32,
     pub wid: u32,
@@ -19,6 +23,7 @@ pub struct AquaWindow {
     pub w: u32,
     pub h: u32,
     pub stride: u32,
+    pub level: i32,
     pub mapped: bool,
     pub explicitly_hidden: bool,
     pub title: String,
@@ -39,6 +44,7 @@ impl AquaWindow {
             w: 0,
             h: 0,
             stride: 0,
+            level: 0,
             mapped: false,
             explicitly_hidden: false,
             title: String::new(),
@@ -53,6 +59,33 @@ impl AquaWindow {
 impl AquaWindow {
     pub fn is_menubar(&self) -> bool {
         self.title == "Menubar"
+    }
+
+    pub fn is_dock(&self) -> bool {
+        self.level == DOCK_LEVEL
+    }
+
+    pub fn is_focusable(&self) -> bool {
+        !self.is_menubar() && !self.is_dock()
+    }
+
+    fn pixel_opaque(&self, dx: i64, dy: i64) -> bool {
+        if !self.is_dock() {
+            return true;
+        }
+        let (Ok(x), Ok(y)) = (usize::try_from(dx), usize::try_from(dy)) else {
+            return false;
+        };
+        let Some(offset) = y
+            .checked_mul(self.stride as usize)
+            .and_then(|row| row.checked_add(x.checked_mul(4)?.checked_add(3)?))
+        else {
+            return false;
+        };
+        self.mmap
+            .as_ref()
+            .and_then(|mmap| mmap.get(offset))
+            .is_some_and(|&alpha| alpha != 0)
     }
 }
 
@@ -345,7 +378,7 @@ impl IpcServer {
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
                 win.explicitly_hidden = msg.arg0 == 0;
                 win.mapped = msg.arg0 != 0;
-                let first = win.mapped && !win.is_menubar();
+                let first = win.mapped && win.is_focusable();
                 self.order.retain(|&item| item != key);
                 let relative = self.order.iter().position(|&item| item == (msg.pid, msg.w));
                 let index = match (msg.arg0, relative) {
@@ -423,7 +456,7 @@ impl IpcServer {
                     win.stride,
                     msg.seq
                 );
-                let first = win.mapped && !win.is_menubar();
+                let first = win.mapped && win.is_focusable();
                 self.note_launch(msg.pid, first);
                 true
             }
@@ -437,6 +470,51 @@ impl IpcServer {
                 if front && let Some((next, _)) = self.front_window() {
                     self.activate(next);
                 }
+                true
+            }
+            OP_LEVEL => {
+                if let Some(win) = self.windows.get_mut(&key) {
+                    win.level = msg.arg0;
+                    tracing::info!(
+                        "OP_LEVEL pid={} wid={} level={}",
+                        msg.pid,
+                        msg.wid,
+                        win.level
+                    );
+                    true
+                } else {
+                    false
+                }
+            }
+            OP_ACTIVATE_PID => {
+                let target = u32::try_from(msg.arg0).unwrap_or(0);
+                if target == 0 {
+                    return false;
+                }
+                let raised: Vec<WindowKey> = self
+                    .order
+                    .iter()
+                    .copied()
+                    .filter(|k| {
+                        k.0 == target
+                            && self
+                                .windows
+                                .get(k)
+                                .is_some_and(|w| w.mapped && w.is_focusable())
+                    })
+                    .collect();
+                if raised.is_empty() {
+                    tracing::info!(
+                        "OP_ACTIVATE_PID requester={} target={} (no focusable windows)",
+                        msg.pid,
+                        target
+                    );
+                    return false;
+                }
+                self.order.retain(|k| !raised.contains(k));
+                self.order.extend(raised);
+                tracing::info!("OP_ACTIVATE_PID requester={} target={}", msg.pid, target);
+                self.activate(target);
                 true
             }
             OP_SCREENSHOT => {
@@ -508,14 +586,32 @@ impl IpcServer {
         windows
             .clone()
             .filter(visible)
-            .filter(|win| !win.is_menubar())
-            .chain(windows.filter(visible).filter(|win| win.is_menubar()))
+            .filter(|win| !win.is_menubar() && win.level < DOCK_LEVEL)
+            .chain(
+                windows
+                    .clone()
+                    .filter(visible)
+                    .filter(|win| !win.is_menubar() && win.level == DOCK_LEVEL),
+            )
+            .chain(windows.clone().filter(visible).filter(|win| win.is_menubar()))
+            .chain(
+                windows
+                    .filter(visible)
+                    .filter(|win| !win.is_menubar() && win.level > DOCK_LEVEL),
+            )
     }
 
     pub fn front_window(&self) -> Option<WindowKey> {
         self.visible_windows()
             .rev()
-            .find(|win| !win.is_menubar())
+            .find(|win| win.is_focusable())
+            .map(|win| (win.pid, win.wid))
+    }
+
+    pub fn front_window_for(&self, pid: u32) -> Option<WindowKey> {
+        self.visible_windows()
+            .rev()
+            .find(|win| win.pid == pid && win.is_focusable())
             .map(|win| (win.pid, win.wid))
     }
 
@@ -525,7 +621,9 @@ impl IpcServer {
             .find(|win| {
                 let dx = i64::from(x) - i64::from(win.x);
                 let dy = i64::from(y) - i64::from(win.y);
-                (0..i64::from(win.w)).contains(&dx) && (0..i64::from(win.h)).contains(&dy)
+                (0..i64::from(win.w)).contains(&dx)
+                    && (0..i64::from(win.h)).contains(&dy)
+                    && win.pixel_opaque(dx, dy)
             })
             .map(|win| (win.pid, win.wid))
     }
@@ -587,5 +685,107 @@ impl IpcServer {
 impl Drop for IpcServer {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.socket_path);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    static TEST_COUNTER: AtomicU32 = AtomicU32::new(1);
+
+    fn temp_server() -> IpcServer {
+        let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let path = std::env::temp_dir().join(format!("a4d-ipc-test-{}-{id}.sock", std::process::id()));
+        IpcServer::bind(&path).expect("bind test ipc socket")
+    }
+
+    fn msg(op: u32, pid: u32, wid: u32, arg0: i32) -> AquaIpcMsg {
+        AquaIpcMsg {
+            magic: AQUA_MAGIC,
+            op,
+            wid,
+            pid,
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            arg0,
+            seq: 0,
+            text: [0; 24],
+        }
+    }
+
+    fn add_window(
+        server: &mut IpcServer,
+        pid: u32,
+        wid: u32,
+        title: &str,
+        level: i32,
+        bounds: (i32, i32, u32, u32),
+    ) {
+        let key = (pid, wid);
+        let mut win = AquaWindow::new(pid, wid);
+        win.title = title.to_string();
+        win.level = level;
+        win.x = bounds.0;
+        win.y = bounds.1;
+        win.w = bounds.2;
+        win.h = bounds.3;
+        win.stride = bounds.2 * 4;
+        win.mapped = true;
+        win.presented = true;
+        server.windows.insert(key, win);
+        server.order.push(key);
+    }
+
+    #[test]
+    fn visible_windows_use_four_tiers() {
+        let mut server = temp_server();
+        add_window(&mut server, 10, 100, "Popup", 101, (0, 0, 100, 100));
+        add_window(&mut server, 10, 101, "Menubar", 24, (0, 0, 1280, 24));
+        add_window(&mut server, 20, 100, "Dock", DOCK_LEVEL, (0, 0, 1280, 800));
+        add_window(&mut server, 10, 102, "Normal", 0, (100, 100, 200, 200));
+        server.active_pid = Some(10);
+
+        let ordered: Vec<(u32, u32)> = server
+            .visible_windows()
+            .map(|win| (win.pid, win.wid))
+            .collect();
+        assert_eq!(ordered, vec![(10, 102), (20, 100), (10, 101), (10, 100)]);
+        assert_eq!(server.front_window(), Some((10, 100)));
+    }
+
+    #[test]
+    fn dock_transparent_pixels_pass_through_to_window_below() {
+        let mut server = temp_server();
+        add_window(&mut server, 10, 100, "App", 0, (0, 0, 100, 100));
+        add_window(&mut server, 20, 101, "Dock", DOCK_LEVEL, (0, 0, 100, 100));
+
+        let mut buf = memmap2::MmapMut::map_anon(100 * 100 * 4).expect("anon mmap");
+        // Mark row 90, col 50 opaque in Dock shelf (alpha = 255).
+        let opaque_offset = (90 * 100 + 50) * 4 + 3;
+        buf[opaque_offset] = 255;
+        server.windows.get_mut(&(20, 101)).unwrap().mmap =
+            Some(buf.make_read_only().expect("readonly mmap"));
+
+        assert_eq!(server.window_at(50, 10), Some((10, 100)));
+        assert_eq!(server.window_at(50, 90), Some((20, 101)));
+    }
+
+    #[test]
+    fn activate_pid_raises_target_windows_and_updates_active_pid() {
+        let mut server = temp_server();
+        add_window(&mut server, 10, 100, "Calculator", 0, (100, 100, 200, 200));
+        add_window(&mut server, 20, 100, "Finder", 0, (100, 100, 400, 400));
+        add_window(&mut server, 30, 101, "Dock", DOCK_LEVEL, (0, 0, 1280, 800));
+        server.active_pid = Some(20);
+
+        let changed = server.handle_msg(msg(OP_ACTIVATE_PID, 30, 0, 10));
+        assert!(changed);
+        assert_eq!(server.active_pid, Some(10));
+        assert_eq!(server.front_window(), Some((10, 100)));
+        assert_eq!(server.front_window_for(20), Some((20, 100)));
     }
 }

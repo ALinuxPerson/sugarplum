@@ -1,0 +1,317 @@
+#!/usr/bin/env bash
+# Checkpoint 86 Part 2A Dock click-to-launch probe and reactivation/focus integration helper.
+# Sourced by aqua-vm-dock.sh for --apple-lsd dock-launch.
+# Caller sets work, stage, logs, sock, probe, dsmos_key, DPREFIX, app, app_pids, ws, images.
+# shellcheck disable=SC2154,SC2034
+
+event_path=native
+# shellcheck source=harness/aqua-vm-apps.sh
+source "$stage/aqua-vm-apps.sh"
+# shellcheck source=harness/aqua-vm-readiness.sh
+source "$stage/aqua-vm-readiness.sh"
+# shellcheck source=harness/aqua-vm-input.sh
+source "$stage/aqua-vm-input.sh"
+
+list_front() {
+    local out=$1
+    timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/apple-lsd/apple-lsd-list" front \
+        </dev/null > "$out" 2> "$out.stderr"
+}
+
+lsd_app_count() {
+    awk -v id="$1" '$1 == "APP" && $2 == id { c++ } END { print c + 0 }' "$2"
+}
+
+lsd_app_field() {
+    awk -v id="$1" -v col="$2" '$1 == "APP" && $2 == id { print $col; exit }' "$3"
+}
+
+lsd_front_asn() {
+    awk '$1 == "FRONT" { print $2; exit }' "$1"
+}
+
+ws_active_pid() {
+    sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+).*/\1/p' "$logs/wayland.log" | tail -1
+}
+
+find_calc_tile() {
+    local png=$1
+    python3 -I - "$png" <<'PY'
+import subprocess, sys
+
+raw = subprocess.check_output(
+    ["convert", sys.argv[1], "-crop", "1280x100+0+700", "+repage", "-depth", "8", "rgb:-"]
+)
+assert len(raw) == 1280 * 100 * 3, len(raw)
+xs = ys = count = 0
+for idx in range(0, len(raw), 3):
+    r, g, b = raw[idx], raw[idx + 1], raw[idx + 2]
+    if r > 200 and 100 < g < 185 and b < 60:
+        px = idx // 3
+        xs += px % 1280
+        ys += 700 + px // 1280
+        count += 1
+if count < 20:
+    sys.exit(1)
+print(f"{count} {xs // count} {ys // count}")
+PY
+}
+
+pick_finder_click() {
+    local finder_pid=$1 first_line=$2
+    python3 -I - "$logs/wayland.log" "$finder_pid" "$first_line" <<'PY'
+import re, sys
+
+log_path, target_pid, first_line = sys.argv[1], sys.argv[2], int(sys.argv[3])
+pat = re.compile(
+    r"OP_FLUSH pid=(\d+) wid=(\d+) pos=\((-?\d+),(-?\d+)\) size=(\d+)x(\d+) "
+)
+preferred = None
+fallback = None
+with open(log_path, "r", encoding="utf-8", errors="replace") as f:
+    for idx, line in enumerate(f, 1):
+        if idx < first_line:
+            continue
+        m = pat.search(line)
+        if not m or m.group(1) != target_pid:
+            continue
+        wid, fx, fy, fw, fh = (int(m.group(i)) for i in range(2, 7))
+        if fh <= 40:
+            continue
+        entry = (wid, fx, fy, fw, fh)
+        if (fw, fh) != (1280, 800):
+            preferred = entry
+        else:
+            fallback = entry
+
+chosen = preferred or fallback
+if chosen is None:
+    sys.exit(1)
+wid, fx, fy, fw, fh = chosen
+if (fw, fh) == (1280, 800):
+    cx, cy = 900, 300
+else:
+    cx = max(fx + 10, min(fx + 120, fx + fw - 10))
+    cy = max(fy + 10, min(fy + 80, min(fy + fh - 10, 680)))
+print(f"{wid} {fx} {fy} {fw} {fh} {cx} {cy}")
+PY
+}
+
+run_dock_launch() {
+    local dock_pid= deadline tile tile_count tile_x tile_y i
+    local launched=0 calc_first_line attempt_dir calc_host_pid= owner
+    local calc_pid calc_asn finder_test finder_dir finder_images finder_first_line finder_host_pid
+    local finder_pid= finder_asn= non_desktop_deadline click_info wid fx fy fw fh cx cy
+    local react_tile react_count react_x react_y react_ws_line
+
+    deadline=$((SECONDS + 90))
+    while ((SECONDS < deadline)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || { echo 'Dock died before level=20 flush' >&2; return 1; }
+        dock_pid=$(sed -nE 's/.*OP_LEVEL pid=([0-9]+) wid=101 level=20.*/\1/p' "$logs/wayland.log" | tail -1)
+        if [[ -n $dock_pid ]] && grep -Eq "OP_FLUSH pid=$dock_pid wid=101 " "$logs/wayland.log"; then
+            break
+        fi
+        dock_pid=
+        sleep .5
+    done
+    if [[ -z $dock_pid ]]; then
+        echo 'Timed out waiting for Dock OP_LEVEL pid=... wid=101 level=20 + OP_FLUSH' >&2
+        return 1
+    fi
+    grep -Eq "OP_LEVEL pid=$dock_pid wid=101 level=20" "$logs/wayland.log"
+    echo "DOCK_READY pid=$dock_pid"
+    sleep 1
+
+    tile=
+    for ((i = 0; i < 6; i++)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || { echo 'Dock died before persistent snap' >&2; return 1; }
+        aqua_snap "$sock" persistent 10
+        if tile=$(find_calc_tile "$logs/persistent.png"); then
+            break
+        fi
+        sleep 2
+    done
+    if [[ -z $tile ]]; then
+        echo 'Failed to locate persistent Calculator Dock tile (>=20 orange pixels)' >&2
+        return 1
+    fi
+    read -r tile_count tile_x tile_y <<< "$tile"
+    echo "DOCK_CALC_TILE phase=persistent count=$tile_count x=$tile_x y=$tile_y"
+    list_front "$logs/baseline.list" || true
+    test -s "$logs/baseline.list"
+
+    # Phase A: Click Calculator's persistent Dock tile and verify launch via RunningBoard.
+    aqua_input 18 mouse "$logs/wayland.log" "$tile_x,$tile_y"
+    deadline=$((SECONDS + 45))
+    while ((SECONDS < deadline)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || { echo 'Dock died after persistent tile click' >&2; return 1; }
+        list_front "$logs/launch-click.list" || true
+        if [[ $(lsd_app_count com.apple.calculator "$logs/launch-click.list") == 1 ]] \
+            && grep -Eq 'OP_FLUSH.*size=232x321' "$logs/wayland.log"; then
+            launched=1
+            break
+        fi
+        sleep .5
+    done
+    echo "LAUNCH_CLICK launched=$launched"
+    if (( ! launched )); then
+        echo 'Failed to launch Calculator by clicking its persistent Dock tile' >&2
+        aqua_snap "$sock" after-launch-click 10 || true
+        return 1
+    fi
+    sleep 1
+    aqua_snap "$sock" after-launch-click 10
+    aqua_snap "$sock" calc-running 10
+    list_front "$logs/calc-running.list"
+
+    if [[ $(lsd_app_count com.apple.calculator "$logs/calc-running.list") != 1 ]]; then
+        echo 'Expected exactly 1 com.apple.calculator entry in calc-running.list' >&2
+        cat "$logs/calc-running.list" >&2
+        return 1
+    fi
+    calc_pid=$(lsd_app_field com.apple.calculator 3 "$logs/calc-running.list")
+    calc_asn=$(lsd_app_field com.apple.calculator 4 "$logs/calc-running.list")
+    if [[ $(lsd_front_asn "$logs/calc-running.list") != "$calc_asn" ]]; then
+        echo "Expected FRONT=$calc_asn after Dock launch, got '$(lsd_front_asn "$logs/calc-running.list")'" >&2
+        cat "$logs/calc-running.list" >&2
+        return 1
+    fi
+    if [[ $(ws_active_pid) != "$calc_pid" ]]; then
+        echo "Expected compositor active_pid=$calc_pid after Dock launch, got '$(ws_active_pid)'" >&2
+        return 1
+    fi
+    echo "CALC_RUNNING pid=$calc_pid asn=$calc_asn"
+
+    # Phase B: Launch and focus Finder, then reactivate Calculator from its Dock tile and type 2 + 3 =.
+    finder_test=$DPREFIX/Users/alp/FinderTest
+    mkdir -p "$finder_test/Subfolder"
+    [[ -e $finder_test/Alpha.txt ]] || : > "$finder_test/Alpha.txt"
+    [[ -e $finder_test/Bravo.txt ]] || : > "$finder_test/Bravo.txt"
+
+    finder_dir=$logs/finder
+    mkdir -p "$finder_dir"
+    finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
+    finder_first_line=$(($(wc -l < "$logs/wayland.log") + 1))
+    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
+        A4D_SKYLIGHT_EVENT_PATH=native "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+        "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$finder_dir/skylight.log" DYLD_SHARED_REGION=private \
+        "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
+        "DARLING_DYLD_CACHE_PROBE_IMAGE=$finder_images" OBJC_DISABLE_PREOPTIMIZATION=YES \
+        DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
+        "DARLING_DSMOS_KEY=$dsmos_key" \
+        /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder \
+        -NSWindowHostsLayersInWindowServer NO -QuitMenuItem YES -ApplePersistenceIgnoreState YES /Users/alp/FinderTest \
+        </dev/null > "$finder_dir/app.log" 2>&1 &
+    finder_host_pid=$!
+    app_pids+=("$finder_host_pid")
+
+    deadline=$((SECONDS + 90))
+    while ((SECONDS < deadline)); do
+        sample_host
+        kill -0 "$app" 2>/dev/null || { echo 'Dock died waiting for Finder' >&2; return 1; }
+        kill -0 "$finder_host_pid" 2>/dev/null || { echo 'Finder exited during startup' >&2; return 1; }
+        list_front "$logs/finder-started.list" || true
+        if [[ $(lsd_app_count com.apple.finder "$logs/finder-started.list") -ge 1 ]]; then
+            finder_pid=$(lsd_app_field com.apple.finder 3 "$logs/finder-started.list")
+            finder_asn=$(lsd_app_field com.apple.finder 4 "$logs/finder-started.list")
+            if pick_finder_click "$finder_pid" "$finder_first_line" >/dev/null 2>&1; then
+                break
+            fi
+        fi
+        finder_pid=
+        sleep .5
+    done
+    if [[ -z $finder_pid ]]; then
+        echo 'Timed out waiting for Finder non-menubar OP_FLUSH' >&2
+        return 1
+    fi
+
+    # Prefer a non-1280x800 FinderTest or modal alert window if it flushes shortly after Desktop.
+    click_info=$(pick_finder_click "$finder_pid" "$finder_first_line")
+    read -r wid fx fy fw fh cx cy <<< "$click_info"
+    if ((fw == 1280 && fh == 800)); then
+        non_desktop_deadline=$((SECONDS + 5))
+        while ((SECONDS < non_desktop_deadline)); do
+            click_info=$(pick_finder_click "$finder_pid" "$finder_first_line")
+            read -r wid fx fy fw fh cx cy <<< "$click_info"
+            if ((fw != 1280 || fh != 800)); then
+                break
+            fi
+            sleep .5
+        done
+    fi
+
+    aqua_input 18 mouse "$logs/wayland.log" "$cx,$cy"
+    sleep 1.5
+    list_front "$logs/finder-focused.list"
+    aqua_snap "$sock" finder-focused 10
+    if [[ $(ws_active_pid) != "$finder_pid" ]]; then
+        echo "Expected compositor active_pid=$finder_pid after Finder click, got '$(ws_active_pid)'" >&2
+        return 1
+    fi
+    if [[ $(lsd_front_asn "$logs/finder-focused.list") != "$finder_asn" ]]; then
+        echo "Expected FRONT=$finder_asn after Finder click, got '$(lsd_front_asn "$logs/finder-focused.list")'" >&2
+        cat "$logs/finder-focused.list" >&2
+        return 1
+    fi
+    echo "FINDER_FOCUSED pid=$finder_pid asn=$finder_asn wid=$wid size=${fw}x${fh} click=$cx,$cy"
+
+    if react_tile=$(find_calc_tile "$logs/finder-focused.png"); then
+        read -r react_count react_x react_y <<< "$react_tile"
+    else
+        react_count=0
+        react_x=$tile_x
+        react_y=$tile_y
+    fi
+    echo "DOCK_CALC_TILE phase=reactivate count=$react_count x=$react_x y=$react_y"
+
+    react_ws_line=$(($(wc -l < "$logs/wayland.log") + 1))
+    aqua_input 18 mouse "$logs/wayland.log" "$react_x,$react_y"
+    sleep 2
+    aqua_snap "$sock" reactivated 10
+    list_front "$logs/reactivated.list"
+
+    if ! tail -n "+$react_ws_line" "$logs/wayland.log" \
+        | grep -Eq "OP_ACTIVATE_PID.*target=$calc_pid|OP_APP_ACTIVATE pid=$calc_pid"; then
+        echo "Missing OP_ACTIVATE_PID/OP_APP_ACTIVATE for calc_pid=$calc_pid after Dock click" >&2
+        return 1
+    fi
+    if [[ $(ws_active_pid) != "$calc_pid" ]]; then
+        echo "Expected compositor active_pid=$calc_pid after Dock click, got '$(ws_active_pid)'" >&2
+        return 1
+    fi
+    if [[ $(lsd_app_count com.apple.calculator "$logs/reactivated.list") != 1 ]]; then
+        echo 'Expected single com.apple.calculator entry after Dock reactivation' >&2
+        cat "$logs/reactivated.list" >&2
+        return 1
+    fi
+    if [[ $(lsd_app_field com.apple.calculator 3 "$logs/reactivated.list") != "$calc_pid" ]] \
+        || [[ $(lsd_app_field com.apple.calculator 4 "$logs/reactivated.list") != "$calc_asn" ]] \
+        || [[ $(lsd_front_asn "$logs/reactivated.list") != "$calc_asn" ]]; then
+        echo "Expected Calculator pid=$calc_pid asn=$calc_asn FRONT=$calc_asn in reactivated.list" >&2
+        cat "$logs/reactivated.list" >&2
+        return 1
+    fi
+    echo "CALC_REACTIVATED pid=$calc_pid asn=$calc_asn"
+
+    # Send '2 + 3 =' directly without clicking Calculator's window.
+    aqua_input 10 keys 3 -3 42 13 -13 -42 4 -4 13 -13
+    sleep 1
+    aqua_snap "$sock" reactivated-5 10
+
+    kill -0 "$app" 2>/dev/null || { echo 'Dock died during reactivation test' >&2; return 1; }
+    if [[ -n $calc_host_pid ]]; then
+        kill -0 "$calc_host_pid" 2>/dev/null || { echo 'Calculator host exited during reactivation test' >&2; return 1; }
+    fi
+    list_front "$logs/after-keys.list"
+    if [[ $(lsd_app_count com.apple.calculator "$logs/after-keys.list") != 1 ]] \
+        || [[ $(lsd_front_asn "$logs/after-keys.list") != "$calc_asn" ]]; then
+        echo 'Calculator failed to remain single/front after keyboard input' >&2
+        cat "$logs/after-keys.list" >&2
+        return 1
+    fi
+    echo 'Completed Dock launch probe and reactivation/focus sequence'
+}

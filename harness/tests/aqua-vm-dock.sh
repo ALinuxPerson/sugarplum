@@ -9,9 +9,11 @@ umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
 if [[ ${1:-} == --apple-lsd ]]; then
-    if [[ ${2:-} == db || ${2:-} == icons ]]; then
+    if [[ ${2:-} == db || ${2:-} == icons || ${2:-} == dock-launch ]]; then
         export DPREFIX=$work/prefix-apple-$2
-        database_mode=$2
+        database_mode=icons
+        if [[ $2 == db ]]; then database_mode=db; fi
+        dock_mode=$2
         set -- --apple-lsd bundles
     else
         export DPREFIX=$work/prefix-apple-lsd-finder
@@ -28,6 +30,7 @@ if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
     [[ ${1:-} == --apple-lsd ]] || exit 2
     test -x "$stage/apple-lsd/apple-lsd-list"
     dock_timeout=540
+    if [[ ${dock_mode:-} == dock-launch ]]; then dock_timeout=300; fi
 fi
 if [[ ! $dock_timeout =~ ^[0-9]+$ ]] || ((dock_timeout < 10 || dock_timeout > 600)); then
     echo "A4D_HARNESS_DOCK_TIMEOUT must be an integer from 10 to 600 (got '$dock_timeout')" >&2
@@ -97,10 +100,18 @@ cleanup() {
         fi
         cp "$DPREFIX/var/log/apple-db.stderr" "$logs/apple-db.stderr" || rc=1
         tail -c "+$((offset + 1))" "$trace" | grep -aE '\[(lsd|Dock|apple-db-query) \(' > "$logs/db-trace.log" || rc=1
+        if [[ ${dock_mode:-} == dock-launch ]]; then
+            tail -c "+$((offset + 1))" "$trace" | grep -aiE 'RunningBoard|RBSLaunch|LSOpen|executeLaunch' > "$logs/launch-trace.log" || true
+            if [[ -f $DPREFIX/var/log/apple-runningboardd.stderr ]]; then
+                cp "$DPREFIX/var/log/apple-runningboardd.stderr" "$logs/runningboardd.stderr" || rc=1
+            fi
+        fi
         if [[ $rc == 0 ]]; then
-            python3 "$stage/aqua-vm-dock-events.py" "$logs" > "$logs/dock-events.log" || rc=1
+            if [[ ${dock_mode:-} != dock-launch ]]; then
+                python3 "$stage/aqua-vm-dock-events.py" "$logs" > "$logs/dock-events.log" || rc=1
+            fi
             bash "$stage/aqua-vm-check-db.sh" "$logs" || rc=1
-            if [[ $database_mode == icons ]]; then
+            if [[ $database_mode == icons && ${dock_mode:-} != dock-launch ]]; then
                 bash "$stage/aqua-vm-check-icons.sh" "$logs" || rc=1
             fi
         fi
@@ -138,6 +149,55 @@ sample_host() {
     fi
 }
 sample_host
+if [[ ${dock_mode:-} == dock-launch ]]; then
+    prefs=$DPREFIX/Users/alp/Library/Preferences
+    mkdir -p "$prefs"
+    python3 -I - "$prefs/com.apple.dock.plist" <<'PY'
+import plistlib, sys
+plist = {
+    "persistent-apps": [
+        {
+            "tile-data": {
+                "file-data": {
+                    "_CFURLString": "/System/Applications/Calculator.app",
+                    "_CFURLStringType": 0,
+                },
+                "file-label": "Calculator",
+                "bundle-identifier": "com.apple.calculator",
+            },
+            "tile-type": "file-tile",
+        }
+    ],
+    "persistent-others": [],
+    "show-recents": False,
+    "mod-count": 1,
+    "version": 1,
+}
+with open(sys.argv[1], "wb") as f:
+    plistlib.dump(plist, f)
+PY
+    mkdir -p "$DPREFIX/var/db"
+    rbs_images="/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")"
+    cat > "$DPREFIX/var/db/aqua-runningboard.env" <<EOF
+HOME=/Users/alp
+USER=alp
+LOGNAME=alp
+PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+STUB_VERBOSE=1
+A4D_SKYLIGHT_STUB_VERBOSE=1
+A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1
+A4D_SKYLIGHT_EVENT_PATH=native
+A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock
+A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/rbs-child-skylight.log
+A4D_RBS_CHILD_LOG=/Volumes/SystemRoot$logs/rbs-child.log
+DYLD_SHARED_REGION=private
+DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld
+DARLING_DYLD_CACHE_PROBE_IMAGE=$rbs_images
+OBJC_DISABLE_PREOPTIMIZATION=YES
+DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
+EOF
+    chmod 644 "$DPREFIX/var/db/aqua-runningboard.env"
+fi
 timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
 # Darling resets the system version on boot. Restore the same identity as the controls.
 version=/System/Library/CoreServices/SystemVersion.plist
@@ -168,7 +228,11 @@ cp "$stage/dock-images.txt" "$logs/"
 images+=:$(paste -sd: "$logs/dock-images.txt")
 db_library=
 icon_library=
+prefs_library=
 if [[ ${database_mode:-} == icons ]]; then icon_library=:/usr/local/libexec/libapple-icons-cache.dylib; fi
+if [[ ${dock_mode:-} == dock-launch ]]; then
+    prefs_library=:/usr/local/libexec/libapple-dock-prefs-shim.dylib
+fi
 if [[ -n ${database_mode:-} ]]; then
     db_library=:/usr/local/libexec/libapple-db-shim.dylib
 fi
@@ -177,12 +241,18 @@ timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLI
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$db_library$icon_library" \
+    "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$db_library$icon_library$prefs_library" \
     "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES </dev/null > "$logs/app.log" 2>&1 &
 app=$!
 if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
     app_pids=("$app")
+    if [[ ${dock_mode:-} == dock-launch ]]; then
+        # shellcheck source=harness/aqua-vm-dock-launch.sh
+        source "$stage/aqua-vm-dock-launch.sh"
+        run_dock_launch
+        exit 0
+    fi
     # shellcheck source=harness/aqua-vm-lifecycle.sh
     source "$stage/aqua-vm-lifecycle.sh"
     run_lifecycle "$2"

@@ -4,7 +4,7 @@ use crate::bitmap::Bitmap;
 use crate::surface::{Backoff, Stats, Surfaces};
 use crate::{display::DISPLAY, runtime};
 use a4d_base::{
-    AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
+    AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_LEVEL, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
 };
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
@@ -277,8 +277,20 @@ pub fn set_opaque(id: u32, opaque: bool) {
 }
 
 pub fn set_level(id: u32, level: i32) {
-    if let Some(window) = registry().windows.get_mut(&id) {
-        window.level = level;
+    let found = {
+        let mut state = registry();
+        if let Some(window) = state.windows.get_mut(&id) {
+            window.level = level;
+            true
+        } else {
+            false
+        }
+    };
+    if found {
+        runtime::send(AquaIpcMsg {
+            arg0: level,
+            ..packet(OP_LEVEL, id)
+        });
     }
 }
 

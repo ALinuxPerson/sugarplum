@@ -13,12 +13,16 @@ case ${1:-native-events} in
     native-events) runner=native-events ;;
     paired|calculator|layout-de) runner=native-events; export A4D_HARNESS_MODE=$1 ;;
     session) runner=session ;;
-    db|icons)
+    db|icons|dock-launch)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-db
         if [[ $1 == icons ]]; then
             base=$prefix
             prefix=$work/prefix-apple-icons
+            test -d "$base"
+        elif [[ $1 == dock-launch ]]; then
+            base=$work/prefix-apple-icons
+            prefix=$work/prefix-apple-dock-launch
             test -d "$base"
         fi
         runner=dock
@@ -121,7 +125,7 @@ install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
 install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
 if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
-    if [[ $1 == db || $1 == icons ]]; then
+    if [[ $1 == db || $1 == icons || $1 == dock-launch ]]; then
         # Use Big Sur's system job and the same cache selection as the process manager.
         install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"
         install -m 0755 "$stage/apple-lsd/libapple-db-shim.dylib" "$prefix/usr/local/libexec/"
@@ -153,11 +157,32 @@ with open(target, "wb") as f:
     plistlib.dump(job, f)
 PY
         chmod 644 "$prefix/${job%/*}/com.apple.lsd.plist"
-        if [[ $1 == icons ]]; then
+        if [[ $1 == icons || $1 == dock-launch ]]; then
             bash "$stage/aqua-vm-icons.sh" "$prefix$wrapper"
+            if [[ $1 == dock-launch ]]; then
+                test -s "$stage/apple-lsd/libapple-dock-prefs-shim.dylib"
+                install -m 0755 "$stage/apple-lsd/libapple-dock-prefs-shim.dylib" "$prefix/usr/local/libexec/libapple-dock-prefs-shim.dylib"
+                test -s "$stage/apple-lsd/aqua-runningboardd"
+                install -m 0755 "$stage/apple-lsd/aqua-runningboardd" "$prefix/usr/local/libexec/aqua-runningboardd"
+                rm -f "$prefix/var/log/apple-runningboardd.stderr"
+                python3 -I - /usr/local/libexec/darling/System/Library/LaunchDaemons/com.apple.runningboard.plist "$prefix/System/Library/LaunchDaemons/com.apple.runningboard.plist" <<'PY'
+import plistlib, sys
+source, target = sys.argv[1:]
+with open(source, "rb") as f:
+    job = plistlib.load(f)
+assert job["Label"] == "com.apple.runningboard"
+job.pop("Program", None)
+job["ProgramArguments"] = ["/usr/local/libexec/aqua-runningboardd"]
+job["UserName"] = "alp"
+job["StandardOutPath"] = job["StandardErrorPath"] = "/var/log/apple-runningboardd.stderr"
+with open(target, "wb") as f:
+    plistlib.dump(job, f)
+PY
+                chmod 644 "$prefix/System/Library/LaunchDaemons/com.apple.runningboard.plist"
+            fi
         fi
     fi
-    if [[ $1 == bundles || $1 == db || $1 == icons ]]; then
+    if [[ $1 == bundles || $1 == db || $1 == icons || $1 == dock-launch ]]; then
         # Dock resolves application URLs inside the prefix. Never overwrite
         # an existing bundle or follow a symlink into another installation.
         apps=$prefix/System/Applications
@@ -169,6 +194,9 @@ PY
             if [[ ! -e $dest ]]; then cp -a "$src" "$dest"; fi
             diff -qr --no-dereference "$src" "$dest"
         done
+        if [[ $1 == dock-launch ]]; then
+            chmod 0755 "$apps/Calculator.app/Contents/MacOS/Calculator" "$apps/TextEdit.app/Contents/MacOS/TextEdit"
+        fi
     fi
     exec bash "$stage/aqua-vm-$runner.sh" --apple-lsd "$1"
 fi

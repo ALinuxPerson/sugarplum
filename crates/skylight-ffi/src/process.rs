@@ -1,65 +1,117 @@
-use a4d_skylight::{runtime, set_current_front};
-use a4d_sys::darwin::{self, Raw};
+use a4d_skylight::{
+    process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber},
+    runtime,
+};
 
-use super::logging::with_logging;
+use super::{logging::with_logging, write_out};
 
-/// `ProcessSerialNumber` as Carbon lays it out.
-#[repr(C)]
-struct ProcessSerialNumber {
-    high: u32,
-    low: u32,
-}
+// Apple's CoreGraphics re-exports CPS process helpers to SkyLight's SLPS
+// exports, and WindowServer tells LaunchServices about front process changes
+// before LaunchServices notifies apps that gained and lost the menu bar.
+abi! {
+    // Big Sur 20G1443 at 0x7fff24d35f5a compares two PSNs via _LSCompareASNsLong.
+    fn _SLPSEqualProcess(a: *const ProcessSerialNumber, b: *const ProcessSerialNumber) -> bool {
+        let (Some(a), Some(b)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
+            return false;
+        };
+        process::equal(*a, *b)
+    }
 
-/// `kLSDefaultSessionID`.
-const CURRENT_SESSION: i32 = -2;
+    // Big Sur 20G1443 at 0x7fff24d35f88 jumps directly to _SLPSEqualProcess.
+    fn SLPSEqualProcess(a: *const ProcessSerialNumber, b: *const ProcessSerialNumber) -> bool {
+        unsafe { _SLPSEqualProcess(a, b) }
+    }
 
-/// The low word of the `kCurrentProcess` serial number.
-const CURRENT_PROCESS: u32 = 2;
-
-type SetFrontApplication = unsafe extern "C" fn(i32, u32, u32, Raw) -> i32;
-
-// The signatures are read from the Big Sur shared cache. `None` means
-// LaunchServices is not loaded.
-#[allow(unsafe_code)]
-unsafe fn set_front(psn: &ProcessSerialNumber) -> Option<i32> {
-    if psn.high == 0 && psn.low == CURRENT_PROCESS {
-        set_current_front()
-    } else {
-        let set = darwin::symbol(c"_LSSetFrontApplicationLong")?;
-        unsafe {
-            let set: SetFrontApplication = std::mem::transmute(set.as_ptr());
-            Some(set(
-                CURRENT_SESSION,
-                psn.high,
-                psn.low,
-                std::ptr::null_mut(),
-            ))
+    // Big Sur 20G1443 at 0x7fff24d35dec resolves the calling process's PSN.
+    fn _SLPSGetCurrentProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        if psn.is_null() {
+            return PROC_NOT_FOUND;
+        }
+        match process::current() {
+            Some(value) => {
+                unsafe { write_out(psn, value) };
+                0
+            }
+            None => {
+                unsafe { write_out(psn, ProcessSerialNumber::default()) };
+                PROC_NOT_FOUND
+            }
         }
     }
-}
 
-// Apple's WindowServer tells LaunchServices about a front process change, and
-// launchservicesd then notifies the apps that gained and lost the menu bar.
-abi! {
+    // Big Sur 20G1443 at 0x7fff24d35e71 jumps directly to _SLPSGetCurrentProcess.
+    fn SLPSGetCurrentProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        unsafe { _SLPSGetCurrentProcess(psn) }
+    }
+
+    // Big Sur 20G1443 at 0x7fff24d35f92 resolves the frontmost process's PSN.
+    fn _SLPSGetFrontProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        if psn.is_null() {
+            return PROC_NOT_FOUND;
+        }
+        match process::front() {
+            Some(value) => {
+                unsafe { write_out(psn, value) };
+                0
+            }
+            None => PROC_NOT_FOUND,
+        }
+    }
+
+    // Big Sur 20G1443 at 0x7fff24d35fef jumps directly to _SLPSGetFrontProcess.
+    fn SLPSGetFrontProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        unsafe { _SLPSGetFrontProcess(psn) }
+    }
+
     // Big Sur 20G1443 at 0x7fff24d36152 clears esi and edx, then jumps
     // to the options variant with the caller's PSN pointer unchanged.
     fn SLPSSetFrontProcess(psn: *const ProcessSerialNumber) -> i32 {
         unsafe { _SLPSSetFrontProcessWithOptions(psn, 0, 0) }
     }
 
-    fn _SLPSSetFrontProcessWithOptions(psn: *const ProcessSerialNumber, window: u32, options: u32) -> i32 {
+    // Big Sur 20G1443 at 0x7fff24d36148 jumps directly to _SLPSSetFrontProcessWithOptions.
+    fn SLPSSetFrontProcessWithOptions(
+        psn: *const ProcessSerialNumber,
+        window: u32,
+        options: u32,
+    ) -> i32 {
+        unsafe { _SLPSSetFrontProcessWithOptions(psn, window, options) }
+    }
+
+    fn _SLPSSetFrontProcessWithOptions(
+        psn: *const ProcessSerialNumber,
+        window: u32,
+        options: u32,
+    ) -> i32 {
         with_logging(|| {
             let Some(psn) = (unsafe { psn.as_ref() }) else {
                 return 1001;
             };
-            let Some(status) = (unsafe { set_front(psn) }) else {
+            let Some(status) = process::set_front(*psn) else {
                 return 0;
             };
-            tracing::info!(high = psn.high, low = psn.low, window, options, status, "set front process");
+            tracing::info!(
+                high = psn.high,
+                low = psn.low,
+                window,
+                options,
+                status,
+                "set front process"
+            );
             // The compositor activates an app once it maps a window, so activate
             // the app's own process here as WindowServer would.
             if psn.high == 0 && psn.low == CURRENT_PROCESS {
                 runtime::request_activation(true);
+            } else if status == 0
+                && let Some(pid) = process::pid_for_psn(*psn)
+            {
+                tracing::info!(
+                    pid,
+                    high = psn.high,
+                    low = psn.low,
+                    "requesting compositor activation"
+                );
+                runtime::activate_pid(pid);
             }
             0
         })

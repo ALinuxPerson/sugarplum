@@ -201,7 +201,7 @@ impl InputRouter {
                 if event.button_code() == BTN_LEFT {
                     self.pointer_grab = if pressed { target } else { None };
                     if let Some(key) =
-                        target.filter(|key| pressed && !ipc.windows[key].is_menubar())
+                        target.filter(|key| pressed && ipc.windows[key].is_focusable())
                     {
                         self.keyboard_focus = Some(key);
                         outcome.redraw |= ipc.activate(key.0);
@@ -245,7 +245,13 @@ impl InputRouter {
                 }
                 let target = self
                     .keyboard_focus
-                    .filter(|key| ipc.windows.get(key).is_some_and(|win| win.mapped))
+                    .filter(|key| {
+                        ipc.windows
+                            .get(key)
+                            .is_some_and(|win| win.mapped && win.is_focusable())
+                            && ipc.active_pid.is_none_or(|active| active == key.0)
+                    })
+                    .or_else(|| ipc.active_pid.and_then(|active| ipc.front_window_for(active)))
                     .or_else(|| ipc.front_window());
                 self.send(
                     ipc,

@@ -1,15 +1,19 @@
 // Isolated com.apple.runningboard XPC server for Dock launch and desktop prefixes.
-// Handles handshakeWithRequest:,
-// acquireAssertionWithDescriptor:error:, void_invalidateAssertionWithIdentifier:error:,
-// and executeLaunchRequest:identifier:error: by spawning the target macOS bundle
-// with the staged Big Sur dyld/SkyLight runtime environment via posix_spawn.
+// Handles handshakeWithRequest:, acquireAssertionWithDescriptor:error:,
+// void_invalidateAssertionWithIdentifier:error:, async_invalidateAssertionWithIdentifier:,
+// executeLaunchRequest:identifier:error:,
+// void_subscribeToProcessStateChangesWithConfiguration:error:, and
+// async_unsubscribeFromProcessStateChangesWithIdentifier:, and broadcasts
+// async_observedProcessExitEvents:completion: when spawned children exit.
 #import <Foundation/Foundation.h>
 #include <bsm/libbsm.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <libproc.h>
+#include <pthread.h>
 #include <sys/wait.h>
 #include <spawn.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -64,6 +68,18 @@ extern void xpc_connection_get_audit_token(xpc_connection_t connection, audit_to
 
 static int64_t g_next_index = 0;
 static int64_t g_acquire_count = 0;
+
+typedef struct {
+    xpc_connection_t conn;
+    pid_t peer_pid;
+    int64_t identifier;
+    int64_t events;
+} monitor_sub_t;
+
+static pthread_mutex_t g_monitors_lock = PTHREAD_MUTEX_INITIALIZER;
+static monitor_sub_t *g_monitors = NULL;
+static size_t g_monitors_count = 0;
+static size_t g_monitors_cap = 0;
 
 static xpc_object_t archive_object_into_dict(xpc_object_t parent, id obj) {
     int64_t idx = __atomic_add_fetch(&g_next_index, 1, __ATOMIC_RELAXED);
@@ -232,7 +248,7 @@ static id unarchive_from_containers(xpc_object_t val, xpc_object_t c0, xpc_objec
             continue;
         }
         u.requiresSecureCoding = YES;
-        NSSet *classes = [NSSet setWithObjects:[NSArray class], [NSDictionary class], [NSString class], nil];
+        NSSet *classes = [NSSet setWithObjects:[NSArray class], [NSDictionary class], [NSString class], [NSNumber class], nil];
         id obj = [u decodeObjectOfClasses:classes forKey:[NSString stringWithUTF8String:idx]];
         [u finishDecoding];
         [u release];
@@ -379,6 +395,207 @@ static NSDictionary<NSString *, NSString *> *load_base_env(void) {
         env[key] = val;
     }
     return env;
+}
+
+static bool get_xpc_int64(xpc_object_t dict, const char *key, int64_t *out) {
+    if (!dict || xpc_get_type(dict) != XPC_TYPE_DICTIONARY) {
+        return false;
+    }
+    xpc_object_t val = xpc_dictionary_get_value(dict, key);
+    if (!val) {
+        return false;
+    }
+    xpc_type_t t = xpc_get_type(val);
+    if (t == XPC_TYPE_INT64) {
+        *out = xpc_int64_get_value(val);
+        return true;
+    }
+    if (t == XPC_TYPE_UINT64) {
+        *out = (int64_t)xpc_uint64_get_value(val);
+        return true;
+    }
+    return false;
+}
+
+static void remove_monitors_for_connection(xpc_connection_t conn) {
+    pthread_mutex_lock(&g_monitors_lock);
+    size_t out = 0;
+    for (size_t i = 0; i < g_monitors_count; i++) {
+        if (g_monitors[i].conn == conn) {
+            xpc_release(g_monitors[i].conn);
+        } else {
+            g_monitors[out++] = g_monitors[i];
+        }
+    }
+    g_monitors_count = out;
+    pthread_mutex_unlock(&g_monitors_lock);
+}
+
+static void subscribe_monitor(xpc_connection_t conn, xpc_object_t cfg) {
+    if (!cfg || xpc_get_type(cfg) != XPC_TYPE_DICTIONARY) {
+        return;
+    }
+    int64_t identifier = 0;
+    int64_t events = 0;
+    (void)get_xpc_int64(cfg, "_identifier", &identifier);
+    (void)get_xpc_int64(cfg, "_events", &events);
+    pid_t peer_pid = xpc_connection_get_pid(conn);
+
+    pthread_mutex_lock(&g_monitors_lock);
+    bool found = false;
+    for (size_t i = 0; i < g_monitors_count; i++) {
+        if (g_monitors[i].conn == conn && g_monitors[i].identifier == identifier) {
+            g_monitors[i].peer_pid = peer_pid;
+            g_monitors[i].events = events;
+            found = true;
+            break;
+        }
+    }
+    if (!found) {
+        if (g_monitors_count == g_monitors_cap) {
+            size_t new_cap = g_monitors_cap ? g_monitors_cap * 2 : 8;
+            monitor_sub_t *grown = realloc(g_monitors, new_cap * sizeof(*grown));
+            if (grown) {
+                g_monitors = grown;
+                g_monitors_cap = new_cap;
+            }
+        }
+        if (g_monitors_count < g_monitors_cap) {
+            g_monitors[g_monitors_count++] = (monitor_sub_t){
+                .conn = (xpc_connection_t)xpc_retain(conn),
+                .peer_pid = peer_pid,
+                .identifier = identifier,
+                .events = events,
+            };
+        }
+    }
+    pthread_mutex_unlock(&g_monitors_lock);
+    fprintf(stderr, "[aqua-rbs] subscribe monitor peer=%d id=%lld events=%lld\n",
+            peer_pid, (long long)identifier, (long long)events);
+}
+
+static void unsubscribe_monitor(xpc_connection_t conn, xpc_object_t msg) {
+    pid_t peer_pid = xpc_connection_get_pid(conn);
+    xpc_object_t arg0 = xpc_dictionary_get_value(msg, "rbs_argument_0");
+    bool has_id = false;
+    int64_t identifier = 0;
+    if (arg0) {
+        xpc_type_t t = xpc_get_type(arg0);
+        if (t == XPC_TYPE_INT64) {
+            identifier = xpc_int64_get_value(arg0);
+            has_id = true;
+        } else if (t == XPC_TYPE_UINT64) {
+            identifier = (int64_t)xpc_uint64_get_value(arg0);
+            has_id = true;
+        } else if (t == XPC_TYPE_DICTIONARY) {
+            id obj = unarchive_from_containers(arg0, msg, NULL, NULL);
+            if ([obj isKindOfClass:[NSNumber class]]) {
+                identifier = [(NSNumber *)obj longLongValue];
+                has_id = true;
+            }
+        }
+    }
+    if (!has_id) {
+        remove_monitors_for_connection(conn);
+        fprintf(stderr, "[aqua-rbs] unsubscribe monitor peer=%d id=-1\n", peer_pid);
+        return;
+    }
+
+    pthread_mutex_lock(&g_monitors_lock);
+    size_t out = 0;
+    for (size_t i = 0; i < g_monitors_count; i++) {
+        if (g_monitors[i].conn == conn && g_monitors[i].identifier == identifier) {
+            xpc_release(g_monitors[i].conn);
+        } else {
+            g_monitors[out++] = g_monitors[i];
+        }
+    }
+    g_monitors_count = out;
+    pthread_mutex_unlock(&g_monitors_lock);
+    fprintf(stderr, "[aqua-rbs] unsubscribe monitor peer=%d id=%lld\n",
+            peer_pid, (long long)identifier);
+}
+
+static xpc_object_t create_exit_events_message(int status, xpc_object_t exit_handle) {
+    xpc_object_t exit_ctx = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(exit_ctx, "bsx_class", "RBSProcessExitContext");
+    bool voluntary = WIFEXITED(status) && WEXITSTATUS(status) == 0;
+    xpc_dictionary_set_int64(exit_ctx, "_type", voluntary ? 1 : 2);
+    xpc_dictionary_set_int64(exit_ctx, "_legacyCode", (int64_t)status);
+    if (!voluntary) {
+        xpc_object_t exit_status = xpc_dictionary_create(NULL, NULL, 0);
+        xpc_dictionary_set_string(exit_status, "bsx_class", "RBSProcessExitStatus");
+        int64_t domain = WIFSIGNALED(status) ? 2 : 0;
+        int64_t code = WIFSIGNALED(status) ? (int64_t)WTERMSIG(status) : (int64_t)WEXITSTATUS(status);
+        xpc_dictionary_set_int64(exit_status, "_domain", domain);
+        xpc_dictionary_set_int64(exit_status, "_code", code);
+        xpc_dictionary_set_value(exit_ctx, "_status", exit_status);
+        xpc_release(exit_status);
+    }
+
+    xpc_object_t exit_event = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(exit_event, "bsx_class", "RBSProcessExitEvent");
+    xpc_dictionary_set_value(exit_event, "_process", exit_handle);
+    xpc_dictionary_set_value(exit_event, "_context", exit_ctx);
+    xpc_release(exit_ctx);
+
+    xpc_object_t events_arr = xpc_array_create(NULL, 0);
+    xpc_array_append_value(events_arr, exit_event);
+    xpc_release(exit_event);
+
+    xpc_object_t msg = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(msg, "rbs_selector", "async_observedProcessExitEvents:completion:");
+    xpc_dictionary_set_value(msg, "rbs_argument_0", events_arr);
+    xpc_release(events_arr);
+    return msg;
+}
+
+static void notify_monitors_of_exit(pid_t child_pid, int status, xpc_object_t exit_handle) {
+    if (!exit_handle) {
+        return;
+    }
+    xpc_connection_t *targets = NULL;
+    pid_t *pids = NULL;
+    size_t n_targets = 0;
+
+    pthread_mutex_lock(&g_monitors_lock);
+    if (g_monitors_count > 0) {
+        targets = calloc(g_monitors_count, sizeof(*targets));
+        pids = calloc(g_monitors_count, sizeof(*pids));
+        if (targets && pids) {
+            for (size_t i = 0; i < g_monitors_count; i++) {
+                if ((g_monitors[i].events & 1) == 0) {
+                    continue;
+                }
+                bool seen = false;
+                for (size_t j = 0; j < n_targets; j++) {
+                    if (targets[j] == g_monitors[i].conn) {
+                        seen = true;
+                        break;
+                    }
+                }
+                if (!seen) {
+                    targets[n_targets] = (xpc_connection_t)xpc_retain(g_monitors[i].conn);
+                    pids[n_targets] = g_monitors[i].peer_pid;
+                    n_targets++;
+                }
+            }
+        }
+    }
+    pthread_mutex_unlock(&g_monitors_lock);
+
+    for (size_t i = 0; i < n_targets; i++) {
+        xpc_object_t msg = create_exit_events_message(status, exit_handle);
+        if (msg) {
+            xpc_connection_send_message(targets[i], msg);
+            fprintf(stderr, "[aqua-rbs] sent exit event pid=%d status=%d to peer=%d\n",
+                    child_pid, status, pids[i]);
+            xpc_release(msg);
+        }
+        xpc_release(targets[i]);
+    }
+    free(targets);
+    free(pids);
 }
 
 static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_object_t reply) {
@@ -528,6 +745,23 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
         return;
     }
 
+    uid_t peer_uid = xpc_connection_get_euid(conn);
+    gid_t peer_gid = xpc_connection_get_egid(conn);
+    xpc_object_t handle = create_process_handle(
+        child_pid, peer_uid, peer_gid, req_identity,
+        bundleId ? bundleId.UTF8String : NULL,
+        bundlePath ? bundlePath.UTF8String : NULL,
+        execPath.UTF8String);
+    xpc_dictionary_set_value(reply, "return-value", handle);
+    xpc_release(handle);
+
+    xpc_object_t exit_handle = create_process_handle(
+        child_pid, peer_uid, peer_gid, req_identity,
+        bundleId ? bundleId.UTF8String : NULL,
+        bundlePath ? bundlePath.UTF8String : NULL,
+        execPath.UTF8String);
+    void *raw_exit_handle = (void *)exit_handle;
+
     // Collect this launch without blocking the XPC connection or consuming
     // another request's exit status. Keep the result in the session evidence.
     dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
@@ -540,20 +774,14 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
             fprintf(stderr, "[aqua-rbs] waitpid pid=%d: %s\n", child_pid, strerror(errno));
         } else {
             fprintf(stderr, "[aqua-rbs] exited pid=%d status=%d\n", child_pid, status);
+            notify_monitors_of_exit(child_pid, status, (xpc_object_t)raw_exit_handle);
+        }
+        if (raw_exit_handle) {
+            xpc_release((xpc_object_t)raw_exit_handle);
         }
     });
     fprintf(stderr, "[aqua-rbs] spawned pid=%d exe=%s bundle=%s\n",
             child_pid, execPath.UTF8String, bundleId ? bundleId.UTF8String : "(null)");
-
-    uid_t peer_uid = xpc_connection_get_euid(conn);
-    gid_t peer_gid = xpc_connection_get_egid(conn);
-    xpc_object_t handle = create_process_handle(
-        child_pid, peer_uid, peer_gid, req_identity,
-        bundleId ? bundleId.UTF8String : NULL,
-        bundlePath ? bundlePath.UTF8String : NULL,
-        execPath.UTF8String);
-    xpc_dictionary_set_value(reply, "return-value", handle);
-    xpc_release(handle);
 
     xpc_object_t attrs = xpc_dictionary_get_value(ctx, "_attributes");
     bool has_attrs = false;
@@ -574,26 +802,28 @@ static void handle_execute_launch(xpc_connection_t conn, xpc_object_t msg, xpc_o
 static void handle_message(xpc_connection_t conn, xpc_object_t msg) {
     xpc_type_t t = xpc_get_type(msg);
     if (t == XPC_TYPE_ERROR) {
+        remove_monitors_for_connection(conn);
         return;
     }
     if (t != XPC_TYPE_DICTIONARY) {
         return;
     }
 
-    xpc_object_t reply = xpc_dictionary_create_reply(msg);
-    if (!reply) {
-        return;
-    }
-
     const char *sel = xpc_dictionary_get_string(msg, "rbs_selector");
+    xpc_object_t reply = xpc_dictionary_create_reply(msg);
     if (!sel) {
-        xpc_release(reply);
-        xpc_connection_cancel(conn);
+        if (reply) {
+            xpc_release(reply);
+            xpc_connection_cancel(conn);
+        }
         return;
     }
 
     @autoreleasepool {
         if (strcmp(sel, "handshakeWithRequest:") == 0) {
+            if (!reply) {
+                return;
+            }
             fprintf(stderr, "[aqua-rbs] handshakeWithRequest: from pid=%d\n", xpc_connection_get_pid(conn));
             xpc_object_t resp = handshake_response_create(conn);
             if (resp) {
@@ -601,6 +831,9 @@ static void handle_message(xpc_connection_t conn, xpc_object_t msg) {
                 xpc_release(resp);
             }
         } else if (strcmp(sel, "acquireAssertionWithDescriptor:error:") == 0) {
+            if (!reply) {
+                return;
+            }
             xpc_object_t arg0 = xpc_dictionary_get_value(msg, "rbs_argument_0");
             if (!arg0 || xpc_get_type(arg0) != XPC_TYPE_DICTIONARY) {
                 archive_error_reply(reply, "RBSAssertionErrorDomain", 2, "Cannot acquire an assertion with no attributes");
@@ -610,19 +843,35 @@ static void handle_message(xpc_connection_t conn, xpc_object_t msg) {
                 xpc_release(assert_id);
             }
         } else if (strcmp(sel, "void_invalidateAssertionWithIdentifier:error:") == 0) {
+            if (!reply) {
+                return;
+            }
             fprintf(stderr, "[aqua-rbs] void_invalidateAssertionWithIdentifier:error: from pid=%d\n",
                     xpc_connection_get_pid(conn));
+        } else if (strcmp(sel, "async_invalidateAssertionWithIdentifier:") == 0) {
+            // Fire-and-forget assertion invalidation from launchservicesd; assertions are stateless here.
         } else if (strcmp(sel, "executeLaunchRequest:identifier:error:") == 0) {
+            if (!reply) {
+                return;
+            }
             handle_execute_launch(conn, msg, reply);
+        } else if (strcmp(sel, "void_subscribeToProcessStateChangesWithConfiguration:error:") == 0) {
+            subscribe_monitor(conn, xpc_dictionary_get_value(msg, "rbs_argument_0"));
+        } else if (strcmp(sel, "async_unsubscribeFromProcessStateChangesWithIdentifier:") == 0) {
+            unsubscribe_monitor(conn, msg);
         } else {
             fprintf(stderr, "[aqua-rbs] unimplemented selector=%s from pid=%d\n",
                     sel, xpc_connection_get_pid(conn));
-            archive_error_reply(reply, "RBSServiceErrorDomain", 501, "The server has no implementation for this message");
+            if (reply) {
+                archive_error_reply(reply, "RBSServiceErrorDomain", 501, "The server has no implementation for this message");
+            }
         }
     }
 
-    xpc_connection_send_message(conn, reply);
-    xpc_release(reply);
+    if (reply) {
+        xpc_connection_send_message(conn, reply);
+        xpc_release(reply);
+    }
 }
 
 int main(void) {

@@ -50,10 +50,8 @@ quit_front() {
             </dev/null > "$logs/quit-$id.list" 2> "$logs/quit-$id.list.stderr"
         test "$(lsd_app_count com.apple.dock "$logs/quit-$id.list")" = 1
         if [[ $id == calculator ]]; then
-            # A Dock launch can leave a stale ASN until logout. Require a clean
-            # waitpid result from this launch and a fresh list on next login.
-            if tail -n "+$first" "$rbs" | grep -Fx "[aqua-rbs] exited pid=$calc_pid status=0"; then
-                echo "Calculator entries after exit: $(lsd_app_count com.apple.calculator "$logs/quit-$id.list")"
+            if tail -n "+$first" "$rbs" | grep -Fx "[aqua-rbs] exited pid=$calc_pid status=0" \
+                && [[ $(lsd_app_count com.apple.calculator "$logs/quit-$id.list") == 0 ]]; then
                 return
             fi
         elif [[ $(lsd_app_count "com.apple.$id" "$logs/quit-$id.list") == 0 ]]; then
@@ -130,7 +128,25 @@ sleep 1
 snapshot calculator-return
 check_menu_frame calculator-return
 quit_front calculator
+sleep 1.5
 snapshot after-quit
+relaunch_line=$(( $(wc -l < "$log") + 1 ))
+tile=$(find_calc_tile "$logs/after-quit.png")
+read -r _ tx ty <<< "$tile"
+aqua_input 18 mouse --hover "$log" "$tx,$ty"
+wait_for_event 'OP_FLUSH .*size=232x321' "$relaunch_line" 225
+sleep 1
+keys 3 -3 42 13 -13 -42 4 -4 13 -13
+sleep 1
+snapshot calculator-relaunch
+front calculator relaunched
+relaunch_pid=$(ws_active_pid)
+test "$relaunch_pid" != "$calc_pid"
+read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$relaunch_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+display_region="52x42+$((x+175))+$((y+30))"
+check_menu_frame calculator-relaunch
+calc_pid=$relaunch_pid
+quit_front calculator
 mouse 145,185
 sleep 1
 front TextEdit returned

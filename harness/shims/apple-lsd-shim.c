@@ -2,12 +2,18 @@
 // darlingserver stamps every audit token with audit session 0, while
 // getaudit_addr in the same prefix reports session 100000. The daemon takes a
 // session id from each place and aborts when they disagree. It also sends the
-// daemon's asynchronous replies, which Darling drops, and traces requests.
+// daemon's asynchronous replies, which Darling drops, allows com.apple.runningboard
+// mach-lookup when RunningBoard is staged, and traces requests.
 #include <bsm/libbsm.h>
+#include <stdarg.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <xpc/xpc.h>
+
+extern int sandbox_check(pid_t pid, const char *operation, int type, ...);
 
 // Apple's daemon logs its replies but not its requests, so log both, and note
 // when the handler returns: a request with no reply shows up as a gap.
@@ -61,10 +67,34 @@ static void a4d_send_reply(xpc_object_t reply) {
     }
 }
 
+static int a4d_sandbox_check(pid_t pid, const char *operation, int type, ...) {
+    if ((type & 0xff) == 0) {
+        return sandbox_check(pid, operation, type);
+    }
+    va_list ap;
+    va_start(ap, type);
+    if (pid == getpid() && operation && strcmp(operation, "mach-lookup") == 0 &&
+        (type & 0xff) == 2) {
+        const char *svc = va_arg(ap, const char *);
+        va_end(ap);
+        if (svc && strcmp(svc, "com.apple.runningboard") == 0 &&
+            access("/usr/local/libexec/aqua-runningboardd", X_OK) == 0) {
+            fprintf(stderr, "[lsd-trace] sandbox_check pid=%d op=mach-lookup(%s) -> 0\n",
+                    pid, svc);
+            return 0;
+        }
+        return sandbox_check(pid, operation, type, svc);
+    }
+    uintptr_t arg = va_arg(ap, uintptr_t);
+    va_end(ap);
+    return sandbox_check(pid, operation, type, arg);
+}
+
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement, *original; } interpose[] = {
     {(const void *)a4d_set_event_handler, (const void *)xpc_connection_set_event_handler},
     {(const void *)a4d_send_reply, (const void *)xpc_dictionary_send_reply},
     {(const void *)a4d_send_message, (const void *)xpc_connection_send_message},
     {(const void *)a4d_audit_token_to_asid, (const void *)audit_token_to_asid},
+    {(const void *)a4d_sandbox_check, (const void *)sandbox_check},
 };

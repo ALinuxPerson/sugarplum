@@ -33,7 +33,7 @@ All of this has been checked on one virtual machine running Debian 13.
 
 ## What doesn't work yet
 
-- **Desktop polish.** Finder shows an iCloud warning at login. Calculator can still appear in the running app list after it quits.
+- **Desktop polish.** Finder shows an iCloud warning at login.
 - **Installing it.** Setting it up takes developer work.
 - **Real computers.** The desktop hasn't been tested outside the virtual machine.
 - **Sharp text on high-resolution screens.** Retina-style scaling isn't done.

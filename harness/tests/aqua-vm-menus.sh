@@ -52,7 +52,7 @@ check_menu_frame() {
     esac
     check_region "$label" 360x24+0+0 "$bar"
     case $label in
-        calculator|basic) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
+        calculator|calculator-relaunch|basic) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
         calculator-return|closed) check_region "$label" "$display_region" 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 ;;
         finder|icons) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
         finder-return) check_region "$label" 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 ;;

@@ -16,14 +16,11 @@ use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
-enum Storage {
-    Shared(UnsafeCell<MmapMut>),
-    Heap(Box<[UnsafeCell<u32>]>),
-}
-
-// CoreGraphics retains the stable address for the life of the context.
+// CoreGraphics draws into a private heap buffer while the compositor reads the
+// shared mapping. Completed non-empty frames are copied into `shared` on publish.
 struct Pixels {
-    storage: Storage,
+    _draw: Box<[UnsafeCell<u32>]>,
+    shared: Option<UnsafeCell<MmapMut>>,
     address: *mut u8,
     bytes: usize,
 }
@@ -38,6 +35,13 @@ unsafe impl Sync for Pixels {}
 static FILE_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 impl Pixels {
+    fn draw_buffer(bytes: usize) -> (Box<[UnsafeCell<u32>]>, *mut u8) {
+        debug_assert_eq!(bytes % 4, 0);
+        let draw: Box<[_]> = (0..bytes / 4).map(|_| UnsafeCell::new(0u32)).collect();
+        let address = draw.as_ptr().cast_mut().cast();
+        (draw, address)
+    }
+
     #[allow(unsafe_code)]
     fn shared(path: &Path, bytes: usize) -> io::Result<Self> {
         let sequence = FILE_SEQUENCE.fetch_add(1, Ordering::Relaxed);
@@ -53,11 +57,12 @@ impl Pixels {
             file.set_len(bytes as u64)?;
             // A new inode per resize keeps older mappings valid until their
             // graphics contexts and the compositor release them.
-            let mut mapping = unsafe { MmapOptions::new().len(bytes).map_mut(&file) }?;
-            let address = mapping.as_mut_ptr();
+            let mapping = unsafe { MmapOptions::new().len(bytes).map_mut(&file) }?;
             std::fs::rename(&staging, path)?;
+            let (draw, address) = Self::draw_buffer(bytes);
             Ok(Self {
-                storage: Storage::Shared(UnsafeCell::new(mapping)),
+                _draw: draw,
+                shared: Some(UnsafeCell::new(mapping)),
                 address,
                 bytes,
             })
@@ -76,10 +81,11 @@ impl Pixels {
                 Err(error) => tracing::warn!(wid = id, %error, "shared backing unavailable"),
             }
         }
-        let heap: Box<[_]> = (0..bytes / 4).map(|_| UnsafeCell::new(0u32)).collect();
+        let (draw, address) = Self::draw_buffer(bytes);
         Self {
-            address: heap.as_ptr().cast_mut().cast(),
-            storage: Storage::Heap(heap),
+            _draw: draw,
+            shared: None,
+            address,
             bytes,
         }
     }
@@ -118,14 +124,13 @@ impl Pixels {
         if !painted {
             return false;
         }
-        match &self.storage {
-            Storage::Shared(mapping) => {
-                let map = unsafe { &*mapping.get() };
-                if let Err(error) = map.flush() {
-                    tracing::debug!(wid = id, %error, "backing flush failed");
-                }
+        if let Some(mapping) = &self.shared {
+            let map = unsafe { &mut *mapping.get() };
+            let len = self.bytes.min(map.len());
+            unsafe { std::ptr::copy_nonoverlapping(self.address, map.as_mut_ptr(), len) };
+            if let Err(error) = map.flush() {
+                tracing::debug!(wid = id, %error, "backing flush failed");
             }
-            Storage::Heap(heap) => debug_assert_eq!(heap.len() * 4, self.bytes),
         }
         if tracing::enabled!(tracing::Level::DEBUG) {
             let _ = (|| -> io::Result<()> {
@@ -459,5 +464,24 @@ mod tests {
         // new file's contents.
         assert_eq!(unsafe { old.address.add(63).read_volatile() }, 0x11);
         assert_eq!(unsafe { new.address.read_volatile() }, 0);
+    }
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn clear_does_not_overwrite_published_shared_backing() {
+        let path =
+            std::env::temp_dir().join(format!("a4d-clear-test-{}.shm", std::process::id()));
+        let pixels = Pixels::shared(&path, 64).expect("shared backing");
+        unsafe { pixels.address.write_bytes(0x22, 64) };
+        assert!(pixels.publish(1, 4, 4));
+        assert_eq!(std::fs::read(&path).expect("published bytes"), vec![0x22; 64]);
+
+        pixels.clear();
+        assert!((0..64).all(|i| unsafe { pixels.address.add(i).read_volatile() == 0 }));
+        assert_eq!(std::fs::read(&path).expect("after clear"), vec![0x22; 64]);
+
+        assert!(!pixels.publish(1, 4, 4));
+        assert_eq!(std::fs::read(&path).expect("after skipped publish"), vec![0x22; 64]);
+        std::fs::remove_file(&path).expect("remove test backing");
     }
 }

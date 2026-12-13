@@ -245,6 +245,7 @@ finish() {
     if [[ -n $ws_logdir && -d $ws_logdir ]]; then
         mkdir -p "$logs/session"
         cp "$work/prefix-apple-desktop/var/log/apple-runningboardd.stderr" "$logs/runningboardd.log" 2>/dev/null || true
+        cp "$work/prefix-apple-desktop/var/log/apple-launchservicesd.stderr" "$logs/launchservicesd.log" 2>/dev/null || true
         cp -a "$ws_logdir/." "$logs/session/" 2>/dev/null || true
     fi
     if [[ -f $watchdog_file ]]; then

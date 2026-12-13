@@ -4,7 +4,11 @@ set -euo pipefail
 umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
-export DPREFIX=$work/prefix-finder-diag
+if [[ ${1:-} == --apple-lsd ]]; then
+    export DPREFIX=$work/prefix-apple-lsd-finder
+else
+    export DPREFIX=$work/prefix-finder-diag
+fi
 XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
@@ -61,6 +65,7 @@ cleanup() {
         done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
     fi
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
+    if [[ -n ${cas_log:-} ]]; then apple_focus_log > "$logs/cas.log"; fi
     rm -f "$sock"
     after=$(stat -c %y "$stock")
     echo "Stock dyld mtime before=$prior after=$after"
@@ -70,6 +75,21 @@ cleanup() {
 lsd=$DPREFIX/var/log/aqua4darling-launchservicesd.log
 if [[ ! -f $lsd && -f $DPREFIX/private/var/log/aqua4darling-launchservicesd.log ]]; then
     lsd=$DPREFIX/private/var/log/aqua4darling-launchservicesd.log
+fi
+if [[ ${1:-} == --apple-lsd ]]; then
+    lsd=$DPREFIX/var/log/apple-launchservicesd.stderr
+    cas_log=$DPREFIX/var/log/libtrace_messages.log
+    read -r cas_inode cas_start < <(stat -c "%i %s" "$cas_log" 2>/dev/null || echo "0 0")
+    # Read only this run's check-ins and ownership changes, excluding the
+    # unrelated system log and the previous run's front app.
+    apple_focus_log() {
+        # Darling rotates libtrace at midnight.
+        local offset=$cas_start
+        if [[ $(stat -c %i "$cas_log") != "$cas_inode" ]]; then offset=0; fi
+        tail -c "+$((offset + 1))" "$cas_log" |
+            grep -aE 'launchservices/cas .* (CHECKIN:0x|Making App:.*into menu bar owning process|Calling block with kLSNotify(Became|Lost)Frontmost)' |
+            cut -c1-240
+    }
 fi
 lines=0
 if [[ -f $lsd ]]; then lines=$(wc -l < "$lsd"); fi
@@ -268,7 +288,7 @@ if [[ ${A4D_HARNESS_CHECK_FINDER_PAGE:-0} == 1 ]]; then
     test -f "$stage/libfinder-page-trace.dylib"
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
-timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
+timeout -k 3 "$finder_timeout" darling shell /usr/bin/env "A4D_SKYLIGHT_APPLE_LSD=${A4D_SKYLIGHT_APPLE_LSD:-0}" STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
     DYLD_PRINT_LIBRARIES=1 A4D_SKYLIGHT_EVENT_PATH=native "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

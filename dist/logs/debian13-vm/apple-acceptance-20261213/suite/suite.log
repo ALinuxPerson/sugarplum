@@ -1,0 +1,973 @@
+ff89217c259dc7af95d2fda58ec3609815ca9dbde8d7a026cd2806301551dbe5  /home/alp/aqua4darling-work/stage/apple-lsd/SkyLight
+130d88446c9c62f549bb8ddea2bef13dd40402e80e1ffb5eea62f851ca562833  /home/alp/aqua4darling-work/stage/apple-lsd/launchservicesd
+43afe169c59e08b1d75d40dd13f7245b1d3579d2c2564f01cef55d20f5e4a9cf  /home/alp/aqua4darling-work/stage/apple-lsd/RunningBoard
+26a8cda5c83054da3700bddd6012bac9999a1cc4f8afd802afc26ecd090a3599  /home/alp/aqua4darling-work/stage/apple-lsd/libapple-lsd-shim.dylib
+CONTROL=calculator RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073811.qNTggz
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:38:14.450 vt: watchdog started deadline=600s
+07:38:14.688 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=83 100 start=1797118695.261004 end=1797118701.243990 elapsed_us=5904773
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.040s
+input[keys] +0.007s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.436s teardown done in 0.075s
+screenshot ok 1280x800 name=snap-54002-1.png
+Completed standalone Calculator input sequence
+07:38:27.642 vt: restoring tty1
+07:38:29.464 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073811.qNTggz
+CONTROL=calculator RUN=2
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073830.RgLqYt
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:38:32.797 vt: watchdog started deadline=600s
+07:38:33.075 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=84 100 start=1797118713.720890 end=1797118719.081182 elapsed_us=5316010
+Window maximize skipped (drm backend)
+input[mouse] +0.053s device created
+input[mouse] +1.097s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.318s delivered 1 pointer actions
+input[mouse] +1.509s teardown done in 0.041s
+input[keys] +0.007s device created
+input[keys] +2.209s delivered 10 key events
+input[keys] +2.421s teardown done in 0.062s
+screenshot ok 1280x800 name=snap-54439-1.png
+Completed standalone Calculator input sequence
+07:38:45.988 vt: restoring tty1
+07:38:47.599 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073830.RgLqYt
+CONTROL=calculator RUN=3
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073848.kwmIyS
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:38:51.103 vt: watchdog started deadline=600s
+07:38:51.267 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=86 100 start=1797118731.927272 end=1797118736.437346 elapsed_us=4464860
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.037s
+input[keys] +0.009s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.438s teardown done in 0.076s
+screenshot ok 1280x800 name=snap-54833-1.png
+Completed standalone Calculator input sequence
+07:39:02.835 vt: restoring tty1
+07:39:04.360 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073848.kwmIyS
+CONTROL=calculator RUN=4
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073905.xkgbeP
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:39:07.527 vt: watchdog started deadline=600s
+07:39:07.847 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118748.432076 end=1797118752.920907 elapsed_us=4439445
+Window maximize skipped (drm backend)
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.473s teardown done in 0.052s
+input[keys] +0.008s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.431s teardown done in 0.070s
+screenshot ok 1280x800 name=snap-55221-1.png
+Completed standalone Calculator input sequence
+07:39:19.333 vt: restoring tty1
+07:39:20.934 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073905.xkgbeP
+CONTROL=calculator RUN=5
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073921.uqKvzM
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:39:24.049 vt: watchdog started deadline=600s
+07:39:24.368 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118765.063624 end=1797118770.696938 elapsed_us=5546661
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.467s teardown done in 0.045s
+input[keys] +0.006s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.428s teardown done in 0.068s
+screenshot ok 1280x800 name=snap-55584-1.png
+Completed standalone Calculator input sequence
+07:39:37.099 vt: restoring tty1
+07:39:38.663 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073921.uqKvzM
+CONTROL=calculator RUN=6
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073939.UaunEP
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:39:41.950 vt: watchdog started deadline=600s
+07:39:42.241 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118782.827876 end=1797118787.936694 elapsed_us=5038497
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.470s teardown done in 0.047s
+input[keys] +0.006s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.414s teardown done in 0.053s
+screenshot ok 1280x800 name=snap-56036-1.png
+Completed standalone Calculator input sequence
+07:39:54.358 vt: restoring tty1
+07:39:55.948 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073939.UaunEP
+CONTROL=calculator RUN=7
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-073956.ghJzZ0
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:39:58.989 vt: watchdog started deadline=600s
+07:39:59.274 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118799.864871 end=1797118805.383018 elapsed_us=5445387
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.465s teardown done in 0.044s
+input[keys] +0.006s device created
+input[keys] +2.209s delivered 10 key events
+input[keys] +2.422s teardown done in 0.063s
+screenshot ok 1280x800 name=snap-56404-1.png
+Completed standalone Calculator input sequence
+07:40:11.804 vt: restoring tty1
+07:40:13.350 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-073956.ghJzZ0
+CONTROL=calculator RUN=8
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074014.C9q6Rx
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:40:16.449 vt: watchdog started deadline=600s
+07:40:16.803 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118817.467039 end=1797118822.890861 elapsed_us=5377348
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.452s teardown done in 0.029s
+input[keys] +0.006s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.418s teardown done in 0.058s
+screenshot ok 1280x800 name=snap-56778-1.png
+Completed standalone Calculator input sequence
+07:40:29.301 vt: restoring tty1
+07:40:30.798 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074014.C9q6Rx
+CONTROL=calculator RUN=9
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074031.sjl5VD
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:40:34.039 vt: watchdog started deadline=600s
+07:40:34.285 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=86 100 start=1797118834.952961 end=1797118840.538458 elapsed_us=5499874
+Window maximize skipped (drm backend)
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.477s teardown done in 0.056s
+input[keys] +0.006s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.447s teardown done in 0.087s
+screenshot ok 1280x800 name=snap-57169-1.png
+Completed standalone Calculator input sequence
+07:40:46.989 vt: restoring tty1
+07:40:48.493 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074031.sjl5VD
+CONTROL=calculator RUN=10
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074049.iNnutf
+A4D_HARNESS_MODE=calculator A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:40:51.564 vt: watchdog started deadline=600s
+07:40:51.896 vt: tty8 active
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=85 100 start=1797118852.596564 end=1797118857.990727 elapsed_us=5344082
+Window maximize skipped (drm backend)
+input[mouse] +0.008s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.467s teardown done in 0.044s
+input[keys] +0.008s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.415s teardown done in 0.055s
+screenshot ok 1280x800 name=snap-57582-1.png
+Completed standalone Calculator input sequence
+07:41:04.570 vt: restoring tty1
+07:41:06.109 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074049.iNnutf
+CONTROL=paired RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074106.ExskER
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:41:09.305 vt: watchdog started deadline=600s
+07:41:09.572 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797118870.188939 end=1797118875.936522 elapsed_us=5715888
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=114 100 start=1797118875.998173 end=1797118884.031254 elapsed_us=7963938
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=84 wid=106
+input[mouse] +0.009s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.491s teardown done in 0.067s
+input[keys] +0.018s device created
+input[keys] +2.221s delivered 10 key events
+input[keys] +2.433s teardown done in 0.062s
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.484s teardown done in 0.063s
+input[keys] +0.007s device created
+input[keys] +3.171s delivered 18 key events
+input[keys] +3.376s teardown done in 0.055s
+screenshot ok 1280x800 name=snap-57973-1.png
+input[mouse] +0.014s device created
+input[mouse] +1.058s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.303s delivered 1 pointer actions
+input[mouse] +2.493s teardown done in 0.039s
+screenshot ok 1280x800 name=snap-57973-2.png
+input[keys] +0.007s device created
+input[keys] +1.489s delivered 4 key events
+input[keys] +1.698s teardown done in 0.059s
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.040s
+screenshot ok 1280x800 name=snap-57973-3.png
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.453s teardown done in 0.032s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.409s teardown done in 0.049s
+screenshot ok 1280x800 name=snap-57973-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:41:49.189 vt: restoring tty1
+07:41:50.797 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074106.ExskER
+CONTROL=paired RUN=2
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074151.8kcQLn
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:41:54.192 vt: watchdog started deadline=600s
+07:41:54.472 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=87 106 start=1797118915.062750 end=1797118921.291562 elapsed_us=6128965
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=116 100 start=1797118921.426804 end=1797118930.382034 elapsed_us=8914912
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=87 wid=106
+input[mouse] +0.010s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.275s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.037s
+input[keys] +0.010s device created
+input[keys] +2.213s delivered 10 key events
+input[keys] +2.431s teardown done in 0.067s
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.469s teardown done in 0.049s
+input[keys] +0.007s device created
+input[keys] +3.174s delivered 18 key events
+input[keys] +3.386s teardown done in 0.062s
+screenshot ok 1280x800 name=snap-58706-1.png
+input[mouse] +0.007s device created
+input[mouse] +1.030s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.276s delivered 1 pointer actions
+input[mouse] +2.479s teardown done in 0.052s
+screenshot ok 1280x800 name=snap-58706-2.png
+input[keys] +0.007s device created
+input[keys] +1.488s delivered 4 key events
+input[keys] +1.715s teardown done in 0.076s
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.040s
+screenshot ok 1280x800 name=snap-58706-3.png
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.458s teardown done in 0.037s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.409s teardown done in 0.049s
+screenshot ok 1280x800 name=snap-58706-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:42:35.409 vt: restoring tty1
+07:42:37.022 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074151.8kcQLn
+CONTROL=paired RUN=3
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074237.SOyJkm
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:42:40.141 vt: watchdog started deadline=600s
+07:42:40.269 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=nominal timeout_s=35
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797118960.884906 end=1797118966.706917 elapsed_us=5784703
+STARTUP calculator attempt=1 host_thermal=nominal timeout_s=35
+START calculator
+READY calculator attempt=1 pid/wid=114 100 start=1797118966.779789 end=1797118975.025161 elapsed_us=8199908
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=84 wid=106
+input[mouse] +0.010s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.478s teardown done in 0.055s
+input[keys] +0.007s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.431s teardown done in 0.070s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.455s teardown done in 0.033s
+input[keys] +0.007s device created
+input[keys] +3.171s delivered 18 key events
+input[keys] +3.385s teardown done in 0.064s
+screenshot ok 1280x800 name=snap-59381-1.png
+input[mouse] +0.007s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.297s delivered 1 pointer actions
+input[mouse] +2.488s teardown done in 0.040s
+screenshot ok 1280x800 name=snap-59381-2.png
+input[keys] +0.008s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.714s teardown done in 0.074s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.451s teardown done in 0.029s
+screenshot ok 1280x800 name=snap-59381-3.png
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.469s teardown done in 0.048s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.420s teardown done in 0.060s
+screenshot ok 1280x800 name=snap-59381-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:43:20.121 vt: restoring tty1
+07:43:21.685 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074237.SOyJkm
+CONTROL=paired RUN=4
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074322.wnAd4e
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:43:25.121 vt: watchdog started deadline=600s
+07:43:25.324 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797119005.971569 end=1797119011.910297 elapsed_us=5881758
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=116 100 start=1797119011.982073 end=1797119019.658750 elapsed_us=7634514
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=84 wid=106
+input[mouse] +0.010s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.275s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.049s
+input[keys] +0.007s device created
+input[keys] +2.214s delivered 10 key events
+input[keys] +2.422s teardown done in 0.058s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.473s teardown done in 0.051s
+input[keys] +0.008s device created
+input[keys] +3.171s delivered 18 key events
+input[keys] +3.395s teardown done in 0.072s
+screenshot ok 1280x800 name=snap-60058-1.png
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.296s delivered 1 pointer actions
+input[mouse] +2.493s teardown done in 0.046s
+screenshot ok 1280x800 name=snap-60058-2.png
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.697s teardown done in 0.056s
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.045s
+screenshot ok 1280x800 name=snap-60058-3.png
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.461s teardown done in 0.040s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.408s teardown done in 0.048s
+screenshot ok 1280x800 name=snap-60058-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:44:04.378 vt: restoring tty1
+07:44:05.931 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074322.wnAd4e
+CONTROL=paired RUN=5
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074406.jXgViC
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:44:09.059 vt: watchdog started deadline=600s
+07:44:09.391 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797119049.994238 end=1797119055.852603 elapsed_us=5820033
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=116 100 start=1797119055.926177 end=1797119064.512163 elapsed_us=8478456
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.010s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.470s teardown done in 0.045s
+input[keys] +0.008s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.431s teardown done in 0.070s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.458s teardown done in 0.037s
+input[keys] +0.008s device created
+input[keys] +3.173s delivered 18 key events
+input[keys] +3.406s teardown done in 0.083s
+screenshot ok 1280x800 name=snap-60721-1.png
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.295s delivered 1 pointer actions
+input[mouse] +2.479s teardown done in 0.033s
+screenshot ok 1280x800 name=snap-60721-2.png
+input[keys] +0.007s device created
+input[keys] +1.489s delivered 4 key events
+input[keys] +1.696s teardown done in 0.057s
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.457s teardown done in 0.036s
+screenshot ok 1280x800 name=snap-60721-3.png
+input[mouse] +0.006s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.269s delivered 1 pointer actions
+input[mouse] +1.449s teardown done in 0.029s
+input[keys] +0.007s device created
+input[keys] +2.209s delivered 10 key events
+input[keys] +2.421s teardown done in 0.062s
+screenshot ok 1280x800 name=snap-60721-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:44:49.053 vt: restoring tty1
+07:44:50.618 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074406.jXgViC
+CONTROL=paired RUN=6
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074451.kTC74I
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:44:54.051 vt: watchdog started deadline=600s
+07:44:54.192 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797119094.805347 end=1797119100.633350 elapsed_us=5782645
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=117 100 start=1797119100.705470 end=1797119108.783314 elapsed_us=8033719
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.012s device created
+input[mouse] +1.056s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.477s teardown done in 0.049s
+input[keys] +0.007s device created
+input[keys] +2.210s delivered 10 key events
+input[keys] +2.437s teardown done in 0.077s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.483s teardown done in 0.060s
+input[keys] +0.023s device created
+input[keys] +3.191s delivered 18 key events
+input[keys] +3.405s teardown done in 0.063s
+screenshot ok 1280x800 name=snap-61386-1.png
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.301s delivered 1 pointer actions
+input[mouse] +2.495s teardown done in 0.044s
+screenshot ok 1280x800 name=snap-61386-2.png
+input[keys] +0.009s device created
+input[keys] +1.491s delivered 4 key events
+input[keys] +1.691s teardown done in 0.049s
+input[mouse] +0.010s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.464s teardown done in 0.041s
+screenshot ok 1280x800 name=snap-61386-3.png
+input[mouse] +0.007s device created
+input[mouse] +1.049s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.270s delivered 1 pointer actions
+input[mouse] +1.460s teardown done in 0.040s
+input[keys] +0.008s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.439s teardown done in 0.077s
+screenshot ok 1280x800 name=snap-61386-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:45:34.175 vt: restoring tty1
+07:45:35.758 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074451.kTC74I
+CONTROL=paired RUN=7
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074536.xgIC6j
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:45:38.978 vt: watchdog started deadline=600s
+07:45:39.240 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797119139.887013 end=1797119145.642857 elapsed_us=5718720
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=114 100 start=1797119145.706754 end=1797119155.038932 elapsed_us=9264894
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.012s device created
+input[mouse] +1.056s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.489s teardown done in 0.061s
+input[keys] +0.009s device created
+input[keys] +2.213s delivered 10 key events
+input[keys] +2.467s teardown done in 0.103s
+input[mouse] +0.009s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.273s delivered 1 pointer actions
+input[mouse] +1.457s teardown done in 0.034s
+input[keys] +0.008s device created
+input[keys] +3.174s delivered 18 key events
+input[keys] +3.394s teardown done in 0.069s
+screenshot ok 1280x800 name=snap-62070-1.png
+input[mouse] +0.009s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.279s delivered 1 pointer actions
+input[mouse] +2.477s teardown done in 0.048s
+screenshot ok 1280x800 name=snap-62070-2.png
+input[keys] +0.009s device created
+input[keys] +1.492s delivered 4 key events
+input[keys] +1.705s teardown done in 0.063s
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.471s teardown done in 0.044s
+screenshot ok 1280x800 name=snap-62070-3.png
+input[mouse] +0.008s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.461s teardown done in 0.038s
+input[keys] +0.008s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.433s teardown done in 0.071s
+screenshot ok 1280x800 name=snap-62070-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:46:20.337 vt: restoring tty1
+07:46:21.897 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074536.xgIC6j
+CONTROL=paired RUN=8
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074622.sby8Pw
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:46:24.886 vt: watchdog started deadline=600s
+07:46:25.064 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=83 106 start=1797119185.655439 end=1797119191.408769 elapsed_us=5711382
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=115 100 start=1797119191.473812 end=1797119199.020151 elapsed_us=7507244
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=83 wid=106
+input[mouse] +0.011s device created
+input[mouse] +1.056s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.468s teardown done in 0.041s
+input[keys] +0.009s device created
+input[keys] +2.214s delivered 10 key events
+input[keys] +2.445s teardown done in 0.081s
+input[mouse] +0.017s device created
+input[mouse] +1.062s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.283s delivered 1 pointer actions
+input[mouse] +1.483s teardown done in 0.047s
+input[keys] +0.008s device created
+input[keys] +3.174s delivered 18 key events
+input[keys] +3.393s teardown done in 0.068s
+screenshot ok 1280x800 name=snap-62739-1.png
+input[mouse] +0.009s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.300s delivered 1 pointer actions
+input[mouse] +2.498s teardown done in 0.048s
+screenshot ok 1280x800 name=snap-62739-2.png
+input[keys] +0.008s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.692s teardown done in 0.051s
+input[mouse] +0.009s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.453s teardown done in 0.030s
+screenshot ok 1280x800 name=snap-62739-3.png
+input[mouse] +0.008s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.462s teardown done in 0.041s
+input[keys] +0.008s device created
+input[keys] +2.211s delivered 10 key events
+input[keys] +2.416s teardown done in 0.055s
+screenshot ok 1280x800 name=snap-62739-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:47:04.206 vt: restoring tty1
+07:47:05.708 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074622.sby8Pw
+CONTROL=paired RUN=9
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074706.fcVxjQ
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:47:08.854 vt: watchdog started deadline=600s
+07:47:09.150 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=85 106 start=1797119229.734099 end=1797119235.499689 elapsed_us=5734072
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=117 100 start=1797119235.562177 end=1797119244.825204 elapsed_us=9216368
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=85 wid=106
+input[mouse] +0.009s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.049s
+input[keys] +0.009s device created
+input[keys] +2.213s delivered 10 key events
+input[keys] +2.428s teardown done in 0.064s
+input[mouse] +0.009s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.477s teardown done in 0.054s
+input[keys] +0.008s device created
+input[keys] +3.173s delivered 18 key events
+input[keys] +3.389s teardown done in 0.066s
+screenshot ok 1280x800 name=snap-63357-1.png
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.298s delivered 1 pointer actions
+input[mouse] +2.487s teardown done in 0.038s
+screenshot ok 1280x800 name=snap-63357-2.png
+input[keys] +0.008s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.694s teardown done in 0.053s
+input[mouse] +0.008s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.044s
+screenshot ok 1280x800 name=snap-63357-3.png
+input[mouse] +0.009s device created
+input[mouse] +1.051s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.272s delivered 1 pointer actions
+input[mouse] +1.459s teardown done in 0.036s
+input[keys] +0.009s device created
+input[keys] +2.212s delivered 10 key events
+input[keys] +2.435s teardown done in 0.073s
+screenshot ok 1280x800 name=snap-63357-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:47:50.089 vt: restoring tty1
+07:47:51.713 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074706.fcVxjQ
+CONTROL=paired RUN=10
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074752.1ojH0m
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:47:55.105 vt: watchdog started deadline=600s
+07:47:55.282 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797119275.920870 end=1797119283.057157 elapsed_us=7079539
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=114 100 start=1797119283.144851 end=1797119293.253474 elapsed_us=10051996
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=84 wid=106
+input[mouse] +0.012s device created
+input[mouse] +1.057s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.278s delivered 1 pointer actions
+input[mouse] +1.482s teardown done in 0.053s
+input[keys] +0.014s device created
+input[keys] +2.219s delivered 10 key events
+input[keys] +2.451s teardown done in 0.081s
+input[mouse] +0.011s device created
+input[mouse] +1.054s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.275s delivered 1 pointer actions
+input[mouse] +1.468s teardown done in 0.041s
+input[keys] +0.011s device created
+input[keys] +3.177s delivered 18 key events
+input[keys] +3.394s teardown done in 0.067s
+screenshot ok 1280x800 name=snap-63990-1.png
+input[mouse] +0.009s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.301s delivered 1 pointer actions
+input[mouse] +2.498s teardown done in 0.046s
+screenshot ok 1280x800 name=snap-63990-2.png
+input[keys] +0.011s device created
+input[keys] +1.494s delivered 4 key events
+input[keys] +1.712s teardown done in 0.068s
+input[mouse] +0.011s device created
+input[mouse] +1.055s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.276s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.039s
+screenshot ok 1280x800 name=snap-63990-3.png
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.463s teardown done in 0.038s
+input[keys] +0.010s device created
+input[keys] +2.213s delivered 10 key events
+input[keys] +2.434s teardown done in 0.071s
+screenshot ok 1280x800 name=snap-63990-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:48:39.546 vt: restoring tty1
+07:48:41.114 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074752.1ojH0m
+CONTROL=layout-de RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074841.m7CWLb
+A4D_HARNESS_MODE=layout-de A4D_SKYLIGHT_EVENT_PATH=native A4D_WINDOWSERVER_KEYBOARD_LAYOUT=de A4D_HARNESS_BACKEND=drm
+07:48:44.520 vt: watchdog started deadline=600s
+07:48:44.837 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797119325.446601 end=1797119332.906159 elapsed_us=7410321
+Window maximize skipped (drm backend)
+input[mouse] +0.013s device created
+input[mouse] +1.058s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.279s delivered 1 pointer actions
+input[mouse] +1.481s teardown done in 0.052s
+input[keys] +0.016s device created
+input[keys] +3.426s delivered 20 key events
+input[keys] +3.659s teardown done in 0.083s
+screenshot ok 1280x800 name=snap-64661-1.png
+Completed layout-de typing sequence
+07:49:01.038 vt: restoring tty1
+07:49:02.599 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074841.m7CWLb
+CONTROL=direct RUN=1
+LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-074904.IWCCEB
+A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=direct A4D_WINDOWSERVER_KEYBOARD_LAYOUT=us A4D_HARNESS_BACKEND=drm
+07:49:07.816 vt: watchdog started deadline=600s
+07:49:08.178 vt: tty8 active
+STARTUP textedit attempt=1 host_thermal=fair timeout_s=45
+START textedit
+READY textedit attempt=1 pid/wid=84 106 start=1797119348.866673 end=1797119356.179784 elapsed_us=7266265
+STARTUP calculator attempt=1 host_thermal=fair timeout_s=45
+START calculator
+READY calculator attempt=1 pid/wid=114 100 start=1797119356.266164 end=1797119367.820277 elapsed_us=11475956
+Window maximize skipped (drm backend)
+Both windows ready, TextEdit pid=84 wid=106
+input[mouse] +0.015s device created
+input[mouse] +1.040s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.262s delivered 1 pointer actions
+input[mouse] +1.459s teardown done in 0.047s
+input[keys] +0.011s device created
+input[keys] +2.216s delivered 10 key events
+input[keys] +2.439s teardown done in 0.072s
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.481s teardown done in 0.056s
+input[keys] +0.012s device created
+input[keys] +3.177s delivered 18 key events
+input[keys] +3.397s teardown done in 0.069s
+screenshot ok 1280x800 name=snap-65107-1.png
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (702, 528)
+Release at (784, 596)
+input[mouse] +2.304s delivered 1 pointer actions
+input[mouse] +2.510s teardown done in 0.056s
+screenshot ok 1280x800 name=snap-65107-2.png
+input[keys] +0.011s device created
+input[keys] +1.494s delivered 4 key events
+input[keys] +1.723s teardown done in 0.079s
+input[mouse] +0.010s device created
+input[mouse] +1.053s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (132, 68)
+Release at (132, 68)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.465s teardown done in 0.040s
+screenshot ok 1280x800 name=snap-65107-3.png
+input[mouse] +0.014s device created
+input[mouse] +1.057s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (350, 96)
+Release at (350, 96)
+input[mouse] +1.278s delivered 1 pointer actions
+input[mouse] +1.463s teardown done in 0.034s
+input[keys] +0.012s device created
+input[keys] +2.215s delivered 10 key events
+input[keys] +2.427s teardown done in 0.061s
+screenshot ok 1280x800 name=snap-65107-4.png
+Completed paired input, resize, close, and Calculator return sequence
+07:49:53.638 vt: restoring tty1
+07:49:55.241 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800
+APPLE_LSD status=0 logs=/home/alp/aqua4darling-work/logs/native-events-20261213-074904.IWCCEB
+All input sequences completed. Inspect the screenshots for results.

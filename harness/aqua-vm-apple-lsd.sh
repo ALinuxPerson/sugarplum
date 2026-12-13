@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Experiment: run the standalone Calculator control against Apple's own Big Sur
-# launchservicesd instead of ours. Works only in a copy of the Calculator prefix
-# (~/aqua4darling-work/prefix-apple-lsd, made on first use). Runs on the VM from
+# Experiment: run native events or Finder/menus/Dock against Apple's own Big Sur
+# launchservicesd instead of ours. Uses copies of Calculator or Finder
+# (prefix-apple-lsd or prefix-apple-lsd-finder, made on first use). Runs from
 # ~/aqua4darling-work/stage with a thinned x86_64 daemon at
 # stage/apple-lsd/launchservicesd and stage/apple-lsd/RunningBoard, an empty
 # dylib with RunningBoard's install name (the daemon imports nothing from it, and
@@ -25,6 +25,15 @@ stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 base=$work/prefix-calculator-vm
 prefix=$work/prefix-apple-lsd
+case ${1:-native-events} in
+    native-events|paired|calculator) runner=native-events ;;
+    finder-browse|menus|dock|lifecycle|bundles)
+        base=$work/prefix-finder-diag
+        prefix=$work/prefix-apple-lsd-finder
+        runner=finder
+        if [[ $1 == dock || $1 == lifecycle || $1 == bundles ]]; then runner=dock; fi ;;
+    *) exit 2 ;;
+esac
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
 test -f "$daemon"
@@ -32,9 +41,12 @@ test -f "$stage/apple-lsd/RunningBoard"
 if [[ ! -d $prefix ]]; then
     echo "Copying $base to $prefix"
     DPREFIX=$base timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
-    cp -a "$base" "$prefix"
+    copy=$(mktemp -d "$prefix.XXXXXX")
+    cp -a "$base/." "$copy/"
+    mv -T "$copy" "$prefix"
 fi
 export DPREFIX=$prefix
+export A4D_SKYLIGHT_APPLE_LSD=1
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
 rb=$prefix/System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A
 mkdir -p "$rb"
@@ -72,6 +84,24 @@ with open(target, "wb") as f:
 PY
 chmod 644 "$prefix/$job"
 rm -f "$hostlog"
+if [[ $runner != native-events ]]; then
+    install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
+    install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+    if [[ $1 == bundles ]]; then
+        # Dock resolves application URLs inside the prefix. Never overwrite
+        # an existing bundle or follow a symlink into another installation.
+        apps=$prefix/System/Applications
+        [[ ! -L $prefix/System && ! -L $apps ]]
+        mkdir -p "$apps"
+        for src in "$stage/media/20G1443/root/System/Applications/Calculator.app" "$stage/textedit/TextEdit.app"; do
+            dest=$apps/${src##*/}
+            [[ ! -L $dest ]]
+            if [[ ! -e $dest ]]; then cp -a "$src" "$dest"; fi
+            diff -qr --no-dereference "$src" "$dest"
+        done
+    fi
+    exec bash "$stage/aqua-vm-$runner.sh" --apple-lsd "$1"
+fi
 marker=$(mktemp)
 status=0
 A4D_HARNESS_MODE=${A4D_HARNESS_MODE:-calculator} \

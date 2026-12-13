@@ -1,0 +1,12 @@
+[lsd-trace] rx conn=0x7f3eb5104650 <OS_xpc_dictionary: 0x7f3eb51041a0> {
+	command: <OS_xpc_int64: 500>
+		ApplicationType: <OS_xpc_string: UIElement>
+		CFBundleIdentifier: <OS_xpc_string: com.apple.dock>
+	session: <OS_xpc_int64: 100000>
+[lsd-trace] tx conn=0x7f3eb5104650 <OS_xpc_dictionary: 0x7f3eb510b120> {
+	success: <OS_xpc_bool: TRUE>
+		pid: <OS_xpc_int64: 85>
+		CFBundleIdentifier: <OS_xpc_string: com.apple.dock>
+		LSASN: <OS_xpc_dictionary: 0x7f3eb5122a60> {
+			com.apple.coreservices.asn.lo: <OS_xpc_uint64: 4097>
+		ApplicationType: <OS_xpc_string: UIElement>

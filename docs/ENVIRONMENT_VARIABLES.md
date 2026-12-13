@@ -28,6 +28,7 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`. |
 | `A4D_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
+| `A4D_SKYLIGHT_APPLE_LSD` | The isolated Apple daemon runner sets `1` to report compositor activation through `_LSSetFrontApplication`. Default `0` uses the Rust daemon’s private request. |
 | `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](../HANDOFF.md#app-activation-on-the-debian-13-vm). |
 | `A4D_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
 | `A4D_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
@@ -51,6 +52,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
+| `A4D_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
 | `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `A4D_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
 | `A4D_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/aqua4darling-work/stage/native-events`. |
@@ -79,7 +81,7 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
 | `A4D_HARNESS_FINDER_BINDINGS` | `1` makes [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) add images for missing framework symbols. |
 | `A4D_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
-| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. |
+| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
 | `A4D_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`aqua-vm-finder-images.sh`](../harness/aqua-vm-finder-images.sh) probes and whose image list it extends. |
 | `A4D_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
 | `A4D_HARNESS_CHECK_FINDER_PAGE` | `1` runs the [initializer page check](../harness/README.md#finder-initializer-page-check). |

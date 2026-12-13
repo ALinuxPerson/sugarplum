@@ -84,7 +84,11 @@ check_front() {
     if [[ $active != "$pid" ]]; then echo "Unexpected active pid=$active"; return 1; fi
     wait_for_event "OP_FLUSH pid=$pid wid=$wid " "$first"
     top=$(sed -nE 's/.*OP_ORDER pid=([0-9]+) wid=([0-9]+) place=1$/\1 \2/p' "$logs/wayland.log" | tail -1)
-    front=$(tail -n "+$((lines+1))" "$lsd" | sed -nE 's/.*tx aqua-set-front pid=([0-9]+) front=Some.*err=0$/\1/p' | tail -1)
+    if [[ -n ${cas_log:-} ]]; then
+        front=$(apple_focus_log | sed -nE 's/.*Making App:.* pid:([0-9]+) .*into menu bar owning process.*/\1/p' | tail -1)
+    else
+        front=$(tail -n "+$((lines+1))" "$lsd" | sed -nE 's/.*tx aqua-set-front pid=([0-9]+) front=Some.*err=0$/\1/p' | tail -1)
+    fi
     echo "active=$active top=$top launchservices=$front"
     [[ $top == "$pid $wid" && $front == "$pid" ]]
     check_menu_frame "$label"

@@ -1,0 +1,90 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+goto_path=/Users/alp/FinderTest
+regular=1 truncated=1 full=1 detached=1 invalid=1
+23:53:17.613 vt: watchdog started deadline=600s
+23:53:17.977 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+elapsed_s=9 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-1.png
+Window maximize skipped (drm backend)
+input[mouse] +0.006s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (640, 398)
+Release at (640, 398)
+input[mouse] +1.277s delivered 1 pointer actions
+input[mouse] +1.474s teardown done in 0.045s
+elapsed_s=14 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-2.png
+input[keys] +0.006s device created
+input[keys] +1.732s delivered 6 key events
+input[keys] +1.957s teardown done in 0.075s
+elapsed_s=17 host_thermal=nominal
+input[keys] +0.006s device created
+input[keys] +7.308s delivered 52 key events
+input[keys] +7.520s teardown done in 0.060s
+elapsed_s=26 host_thermal=nominal
+elapsed_s=26 host_thermal=nominal
+elapsed_s=26 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-3.png
+input[keys] +0.006s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.461s teardown done in 0.062s
+screenshot ok 1280x800 name=snap-43562-4.png
+elapsed_s=31 host_thermal=nominal
+elapsed_s=31 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-5.png
+Finder browse pointer click at 379,208
+input[mouse] +0.007s device created
+input[mouse] +1.050s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (379, 208)
+Release at (379, 208)
+input[mouse] +1.271s delivered 1 pointer actions
+input[mouse] +1.466s teardown done in 0.045s
+screenshot ok 1280x800 name=snap-43562-6.png
+input[keys] +0.006s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.461s teardown done in 0.063s
+screenshot ok 1280x800 name=snap-43562-7.png
+input[keys] +0.007s device created
+input[keys] +1.248s delivered 2 key events
+input[keys] +1.474s teardown done in 0.076s
+input[keys] +0.006s device created
+input[keys] +1.488s delivered 4 key events
+input[keys] +1.698s teardown done in 0.059s
+elapsed_s=41 host_thermal=nominal
+elapsed_s=41 host_thermal=nominal
+elapsed_s=41 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-8.png
+input[keys] +0.006s device created
+input[keys] +1.488s delivered 4 key events
+input[keys] +1.694s teardown done in 0.055s
+elapsed_s=44 host_thermal=nominal
+screenshot ok 1280x800 name=snap-43562-9.png
+KDE shortcut blocking skipped (drm backend)
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.718s teardown done in 0.076s
+Finder browse sent Command-Q
+elapsed_s=47 host_thermal=nominal
+Finder status=0
+STUB: SLPixelAccessRelease called
+STUB: SLPixelAccessRelease called
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_begin(void) (at /work/darling/src/external/libxpc/src/transaction.m:71)
+STUB: SLSCopyActiveMenuBarDisplayIdentifier called
+STUB: SLSGetDisplayForUUID called
+STUB: SLSCopyActiveMenuBarDisplayIdentifier called
+STUB: SLSCopyActiveMenuBarDisplayIdentifier called
+STUB: SLSGetDisplayForUUID called
+STUB: SLSCopyActiveMenuBarDisplayIdentifier called
+STUB: SLSSetMenuBars called
+STUB: SLSSecondsSinceLastInputEvent called
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+libxpc stub called: void xpc_transaction_end(void) (at /work/darling/src/external/libxpc/src/transaction.m:76)
+Finder browse completed the input sequence and Finder exited cleanly
+23:54:01.425 vt: restoring tty1
+23:54:02.873 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

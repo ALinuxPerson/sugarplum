@@ -71,6 +71,7 @@ T _SLGetDisplaysWithPoint
 T _SLGetDisplaysWithRect
 T _SLGetOnlineDisplayList
 T _SLMainDisplayID
+T _SLPSSetFrontProcess
 T _SLSAddSurface
 T _SLSAddWindowsToSpaces
 T _SLSBindSurface

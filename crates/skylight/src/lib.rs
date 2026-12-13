@@ -173,4 +173,4 @@ mod appkit;
 pub mod runtime;
 
 #[cfg(target_os = "macos")]
-pub use appkit::schedule_repaint;
+pub use appkit::{schedule_repaint, set_current_front};

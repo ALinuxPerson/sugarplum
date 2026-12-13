@@ -8,12 +8,21 @@ set -euo pipefail
 umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
-export DPREFIX=$work/prefix-finder-diag
+if [[ ${1:-} == --apple-lsd ]]; then
+    export DPREFIX=$work/prefix-apple-lsd-finder
+else
+    export DPREFIX=$work/prefix-finder-diag
+fi
 XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
 dock_timeout=${A4D_HARNESS_DOCK_TIMEOUT:-45}
+if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
+    [[ ${1:-} == --apple-lsd && ${A4D_SKYLIGHT_APPLE_LSD:-0} == 1 ]] || exit 2
+    test -x "$stage/apple-lsd/apple-lsd-list"
+    dock_timeout=540
+fi
 if [[ ! $dock_timeout =~ ^[0-9]+$ ]] || ((dock_timeout < 10 || dock_timeout > 600)); then
     echo "A4D_HARNESS_DOCK_TIMEOUT must be an integer from 10 to 600 (got '$dock_timeout')" >&2
     exit 2
@@ -75,6 +84,9 @@ lsd=$DPREFIX/var/log/aqua4darling-launchservicesd.log
 if [[ ! -f $lsd && -f $DPREFIX/private/var/log/aqua4darling-launchservicesd.log ]]; then
     lsd=$DPREFIX/private/var/log/aqua4darling-launchservicesd.log
 fi
+if [[ ${1:-} == --apple-lsd ]]; then
+    lsd=$DPREFIX/var/log/apple-launchservicesd.stderr
+fi
 lines=0
 if [[ -f $lsd ]]; then lines=$(wc -l < "$lsd"); fi
 trap cleanup EXIT
@@ -123,7 +135,7 @@ if [[ -s $stage/finder-images.txt ]]; then
 fi
 cp "$stage/dock-images.txt" "$logs/"
 images+=:$(paste -sd: "$logs/dock-images.txt")
-timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
+timeout -k 3 "$dock_timeout" darling shell /usr/bin/env "A4D_SKYLIGHT_APPLE_LSD=${A4D_SKYLIGHT_APPLE_LSD:-0}" STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
     DYLD_PRINT_LIBRARIES=1 A4D_SKYLIGHT_EVENT_PATH=native "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
@@ -132,6 +144,13 @@ timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 A4D_SKYLI
     "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES </dev/null > "$logs/app.log" 2>&1 &
 app=$!
+if [[ ${2:-} == lifecycle || ${2:-} == bundles ]]; then
+    app_pids=("$app")
+    # shellcheck source=harness/aqua-vm-lifecycle.sh
+    source "$stage/aqua-vm-lifecycle.sh"
+    run_lifecycle "$2"
+    exit 0
+fi
 sample_dock_stack() {
     local stack_log=$1 maps_log=$2 pid
     kill -0 "$app" 2>/dev/null || return 0

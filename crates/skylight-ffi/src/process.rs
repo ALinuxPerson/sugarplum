@@ -1,4 +1,4 @@
-use a4d_skylight::runtime;
+use a4d_skylight::{runtime, set_current_front};
 use a4d_sys::darwin::{self, Raw};
 
 use super::logging::with_logging;
@@ -17,21 +17,13 @@ const CURRENT_SESSION: i32 = -2;
 const CURRENT_PROCESS: u32 = 2;
 
 type SetFrontApplication = unsafe extern "C" fn(i32, u32, u32, Raw) -> i32;
-type SetFrontApplicationAsn = unsafe extern "C" fn(i32, Raw, Raw) -> i32;
-type CurrentApplicationAsn = unsafe extern "C" fn() -> Raw;
 
 // The signatures are read from the Big Sur shared cache. `None` means
 // LaunchServices is not loaded.
 #[allow(unsafe_code)]
 unsafe fn set_front(psn: &ProcessSerialNumber) -> Option<i32> {
     if psn.high == 0 && psn.low == CURRENT_PROCESS {
-        let current = darwin::symbol(c"_LSGetCurrentApplicationASN")?;
-        let set = darwin::symbol(c"_LSSetFrontApplication")?;
-        unsafe {
-            let current: CurrentApplicationAsn = std::mem::transmute(current.as_ptr());
-            let set: SetFrontApplicationAsn = std::mem::transmute(set.as_ptr());
-            Some(set(CURRENT_SESSION, current(), std::ptr::null_mut()))
-        }
+        set_current_front()
     } else {
         let set = darwin::symbol(c"_LSSetFrontApplicationLong")?;
         unsafe {
@@ -49,6 +41,12 @@ unsafe fn set_front(psn: &ProcessSerialNumber) -> Option<i32> {
 // Apple's WindowServer tells LaunchServices about a front process change, and
 // launchservicesd then notifies the apps that gained and lost the menu bar.
 abi! {
+    // Big Sur 20G1443 at 0x7fff24d36152 clears esi and edx, then jumps
+    // to the options variant with the caller's PSN pointer unchanged.
+    fn SLPSSetFrontProcess(psn: *const ProcessSerialNumber) -> i32 {
+        unsafe { _SLPSSetFrontProcessWithOptions(psn, 0, 0) }
+    }
+
     fn _SLPSSetFrontProcessWithOptions(psn: *const ProcessSerialNumber, window: u32, options: u32) -> i32 {
         with_logging(|| {
             let Some(psn) = (unsafe { psn.as_ref() }) else {

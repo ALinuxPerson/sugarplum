@@ -1,0 +1,4 @@
+STUB: SLPSSetFrontProcess called
+2026-12-13 00:01:19+08 [Calculator (140)]: com.apple.hiservices/processmgr Debug: _RegisterApplication(), setting bringForward to true since application was not launched by LS.
+2026-12-13 00:01:19+08 [Calculator (140)]: com.apple.hiservices/processmgr Debug: _RegisterApplication(), bringing application 0x-0-0x3003 forward at launch time
+2026-12-13 00:01:19+08 [Calculator (140)]: com.apple.processmanager/front-35286506 Info: SetFrontProcess: asn=0x0-0x3003 options=0

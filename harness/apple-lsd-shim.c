@@ -6,6 +6,7 @@
 #include <bsm/libbsm.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <xpc/xpc.h>
 
 // Apple's daemon logs its replies but not its requests, so log both, and note
@@ -25,6 +26,21 @@ static void a4d_set_event_handler(xpc_connection_t connection, xpc_handler_t han
 }
 
 static void a4d_send_message(xpc_connection_t connection, xpc_object_t message) {
+    // Direct harness launches lack an LS front reservation. Big Sur strips
+    // this transient key from check-in requests, so supply it in the returned
+    // process dictionary that HIApplication reads during registration.
+    // Command 360 also returns process dictionaries, marked "cacheable".
+    if (xpc_get_type(message) == XPC_TYPE_DICTIONARY &&
+        !xpc_dictionary_get_value(message, "cacheable")) {
+        xpc_object_t info = xpc_dictionary_get_value(message, "result");
+        if (info && xpc_get_type(info) == XPC_TYPE_DICTIONARY &&
+            xpc_dictionary_get_value(info, "LSASN")) {
+            const char *type = xpc_dictionary_get_string(info, "ApplicationType");
+            if (type && strcmp(type, "Foreground") == 0) {
+                xpc_dictionary_set_bool(info, "LSWantsToComeForwardAtRegistrationTimeKey", true);
+            }
+        }
+    }
     a4d_log("tx", connection, message);
     xpc_connection_send_message(connection, message);
 }

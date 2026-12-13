@@ -1,0 +1,10 @@
+2026-12-12 23:57:23+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: CHECKIN:0x0-0x1001 91 com.apple.finder
+2026-12-12 23:57:25+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: Making App:"Finder" asn:0x0-1001 pid:91 refs=8 @ 0x7f6703f2d5b0 into menu bar owning process, oldOwner=App:NULL
+2026-12-12 23:57:25+08 [Finder (91)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyBecameFrontmost { "LSMenuBarOwnerASN"=ASN:0x0-0x1001:, "CFBundleIdentifier"="com.apple.finder", "LSMenuBarOwnerApplicationSeed"=101, "LSAS
+2026-12-12 23:57:49+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: CHECKIN:0x0-0x2002 118 com.apple.TextEdit
+2026-12-12 23:57:53+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: Making App:"TextEdit" asn:0x0-2002 pid:118 refs=8 @ 0x7f6703f47ae0 into menu bar owning process, oldOwner=App:"Finder" asn:0x0-1001 pid:91 refs=7 @ 0x7f6703f2
+2026-12-12 23:57:53+08 [TextEdit (118)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyBecameFrontmost { "LSOtherASN"=ASN:0x0-0x1001:, "LSMenuBarOwnerASN"=ASN:0x0-0x2002:, "LSMenuBarOwnerApplicationSeed"=102, "ApplicationT
+2026-12-12 23:57:54+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: CHECKIN:0x0-0x3003 136 com.apple.calculator
+2026-12-12 23:57:58+08 [launchservicesd (13)]: com.apple.launchservices/cas Info: Making App:"Calculator" asn:0x0-3003 pid:136 refs=8 @ 0x7f6703f3dcb0 into menu bar owning process, oldOwner=App:"TextEdit" asn:0x0-2002 pid:118 refs=7 @ 0x7f6
+2026-12-12 23:57:58+08 [Calculator (136)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyBecameFrontmost { "LSOtherASN"=ASN:0x0-0x2002:, "LSMenuBarOwnerASN"=ASN:0x0-0x3003:, "LSMenuBarOwnerApplicationSeed"=103, "Applicatio
+2026-12-12 23:57:58+08 [TextEdit (118)]: com.apple.launchservices/cas Debug: Calling block with kLSNotifyLostFrontmost { "LSOtherASN"=ASN:0x0-0x2002:, "LSMenuBarOwnerASN"=ASN:0x0-0x3003:, "LSMenuBarOwnerApplicationSeed"=103, "ApplicationTyp

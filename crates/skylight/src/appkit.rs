@@ -382,6 +382,12 @@ pub fn activate(active: bool) {
         return;
     }
     unsafe {
+        // AppKit consults the menu bar owner while handling activation.
+        let apple_lsd = std::env::var_os("A4D_SKYLIGHT_APPLE_LSD").is_some_and(|v| v == "1");
+        if active && apple_lsd {
+            let status = set_current_front();
+            tracing::info!(?status, "reported front app to Apple launchservicesd");
+        }
         let previous: bool = msg_send![app, isActive];
         tracing::info!(requested = active, before = previous, "app activation");
         if std::env::var_os("A4D_SKYLIGHT_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
@@ -398,7 +404,9 @@ pub fn activate(active: bool) {
             if window.is_null() {
                 focus_first_window(app);
             }
-            notify_launchservices();
+            if !apple_lsd {
+                notify_launchservices();
+            }
         }
         let window: Id = msg_send![app, keyWindow];
         // A deactivated app has no key window, which logs as 0.
@@ -438,6 +446,23 @@ unsafe fn focus_first_window(app: Id) {
                 break;
             }
         }
+    }
+}
+
+/// Report this process as frontmost in the default LaunchServices session.
+#[allow(unsafe_code)]
+pub fn set_current_front() -> Option<i32> {
+    type CurrentApplicationAsn = unsafe extern "C" fn() -> Raw;
+    type SetFrontApplication = unsafe extern "C" fn(i32, Raw, Raw) -> i32;
+    let current = darwin::symbol(c"_LSGetCurrentApplicationASN")?;
+    let set = darwin::symbol(c"_LSSetFrontApplication")?;
+    // Big Sur x86_64 signatures from the cache. The borrowed ASN is used
+    // synchronously and -2 selects kLSDefaultSessionID.
+    unsafe {
+        let current: CurrentApplicationAsn = std::mem::transmute(current.as_ptr());
+        let set: SetFrontApplication = std::mem::transmute(set.as_ptr());
+        let asn = current();
+        (!asn.is_null()).then(|| set(-2, asn, null_mut()))
     }
 }
 

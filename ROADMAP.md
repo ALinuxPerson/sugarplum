@@ -39,6 +39,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 16. | [loginwindow is the login screen](docs/roadmap-backlog.md#16-loginwindow-is-the-login-screen) | 10 | Large. Authorization and directory services, security, and isolating users from each other. |
 | 17. | [Apple boot screen](docs/roadmap-backlog.md#17-apple-boot-screen) | 16 | Small. Recreated on Linux, not run. |
 | 18. | [Install from your own macOS media](docs/roadmap-backlog.md#18-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
+| 22. | [Mirabelle live image](docs/roadmap-backlog.md#22-mirabelle-live-image) | 11 and 18 | Medium to large. Image building, the setup app and installing to disk safely. |
 | 19. | [GPU acceleration](docs/roadmap-backlog.md#19-gpu-acceleration) | 7, or sooner if a [trigger](docs/roadmap-backlog.md#19-gpu-acceleration) appears | Large, in stages. Metal is the hardest. |
 | 20. | [Newer macOS, one release at a time, up to Tahoe](docs/roadmap-backlog.md#20-newer-macos-one-release-at-a-time-up-to-tahoe) | 8–19 mature | Very large, split into five steps. The loader first, then SkyLight at every step, then Liquid Glass. |
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
@@ -80,7 +81,7 @@ Later alpha versions each add goals until the 1.0 scope is reached.
 
 ### Beta (`1.0.0-beta.1`)
 
-**1.0 scope:** goals 8–16 and 18, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
+**1.0 scope:** goals 8–16, 18 and 22, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
 
 To enter beta:
 

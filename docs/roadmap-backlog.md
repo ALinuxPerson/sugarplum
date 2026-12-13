@@ -130,9 +130,20 @@ One command turns a Debian machine into an aqua4darling machine from the user's 
 2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](../scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
 3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
 4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
-5. Later, offer a live image (the Mirabelle installer, [names and releases](#names-and-releases)) that boots with no Apple files, takes the user's installer, prepares it once, then offers **Try it** or **Install now**. It waits for [goal 11](#11-linux-apps-beside-mac-apps), so that our compositor can show the setup app and a Linux installer such as Calamares.
 
 **Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
+
+### 22. Mirabelle live image
+
+Mirabelle, the [Linux distribution built around Sugarplum](#names-and-releases), is a Debian stable live image that contains no Apple files. It waits for [goal 11](#11-linux-apps-beside-mac-apps), so that our compositor can show Linux apps before any Apple files exist, and for the setup command from [goal 18](#18-install-from-your-own-macos-media).
+
+1. Build the image from Debian stable with the packages from goal 18.
+2. Boot into a full-screen setup app: language, keyboard and network, then a check of graphics, memory and space before anything large is downloaded.
+3. Take the user's `InstallAssistant.pkg` and decryption key, check that the build is supported, and prepare the desktop with goal 18's setup command.
+4. Offer **Try it** or **Install now**. Try mode runs from the stick and keeps an install icon on screen.
+5. Install to disk with an existing installer such as [Calamares](https://calamares.io/) instead of our own partitioner. Reuse the prepared files, and leave the internal disk alone until the user confirms. If the stick is too small, ask for a second drive.
+
+**Done:** On a blank VM, the image boots, takes the installer and key, and reaches a working session in try mode. After a reboot it doesn't prepare the files again. Installing from that session leads to a working session on the VM's disk, and a scan of the image finds no Apple files.
 
 ### 19. GPU acceleration
 

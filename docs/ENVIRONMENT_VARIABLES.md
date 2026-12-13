@@ -57,10 +57,13 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
+| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh) and [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh). Default `$HOME/aqua4darling-work`. For the offline tests only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
 | `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
 | `A4D_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
+| `A4D_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh) keeps regardless of age. Default `5`. |
+| `A4D_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |
+| `A4D_HARNESS_GC_TMP` | Directory it cleans window and run files from. Default `/tmp`. For the offline test only. |
 | `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-desktop`. |
 
 ### Finder runners

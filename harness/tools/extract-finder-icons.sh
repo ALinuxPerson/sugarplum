@@ -1,11 +1,19 @@
 #!/usr/bin/env bash
 # Extract additional Big Sur resources or the process manager for older media trees on macOS.
 set -euo pipefail
+glyphs=0
+menu_extra=
 case $#:${1:-} in
-    0:) glyphs=0 ;;
+    0:) ;;
     1:--glyphs) glyphs=1 ;;
-    1:--launchservicesd|1:--eject) glyphs=0 ;;
-    *) echo "Usage: $0 [--glyphs|--launchservicesd|--eject]" >&2; exit 2 ;;
+    1:--launchservicesd) ;;
+    1:--eject) menu_extra=Eject ;;
+    2:--menu-extra)
+        case ${2:-} in
+            Eject|TimeMachine|VPN) menu_extra=$2 ;;
+            *) echo "Unsupported menu extra: ${2:-} (expected Eject, TimeMachine, or VPN)" >&2; exit 2 ;;
+        esac ;;
+    *) echo "Usage: $0 [--glyphs|--launchservicesd|--eject|--menu-extra Eject|TimeMachine|VPN]" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/../.."
 out=$PWD/media/20G1443/finder-icons
@@ -27,9 +35,9 @@ export TMPDIR="$work"
 archives=("$mount"/com_apple_MobileAsset_MacSoftwareUpdate/*.zip)
 info=$(ipsw ota info "${archives[0]}" 2>&1)
 [[ $info == *20G1443* ]] || { echo 'Expected Big Sur 20G1443' >&2; exit 1; }
-if [[ ${1:-} == --eject ]]; then
+if [[ -n $menu_extra ]]; then
     out=$PWD/media/20G1443/menu-extras
-    pattern='^System/Library/CoreServices/Menu Extras/Eject\.menu/'
+    pattern="^System/Library/CoreServices/Menu Extras/${menu_extra}\.menu/"
 elif [[ ${1:-} == --launchservicesd ]]; then
     out=$PWD/media/20G1443/launchservices
     pattern='^System/Library/CoreServices/launchservicesd$'
@@ -40,8 +48,8 @@ else
 fi
 ipsw ota extract "${archives[0]}" --pattern "$pattern" --confirm --output "$out"
 library=$out/20G1443__MacOS/System/Library
-if [[ ${1:-} == --eject ]]; then
-    test -s "$library/CoreServices/Menu Extras/Eject.menu/Contents/MacOS/Eject"
+if [[ -n $menu_extra ]]; then
+    test -s "$library/CoreServices/Menu Extras/$menu_extra.menu/Contents/MacOS/$menu_extra"
 elif [[ ${1:-} == --launchservicesd ]]; then
     test -s "$library/CoreServices/launchservicesd"
 elif ((glyphs)); then

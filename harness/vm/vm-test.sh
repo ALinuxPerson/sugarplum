@@ -37,15 +37,23 @@ case ${1:-paired} in
         command=$dock ;;
     finder) command="A4D_HARNESS_CHECK_FREADLINK=1 $finder" ;;
     systemuiserver)
+        menu_extra=${A4D_HARNESS_MENU_EXTRA:-eject}
+        case $menu_extra in
+            eject) bundle_name=Eject ;;
+            timemachine) bundle_name=TimeMachine ;;
+            *) echo "Unsupported A4D_HARNESS_MENU_EXTRA: $menu_extra (expected eject or timemachine)" >&2; exit 2 ;;
+        esac
         root=$(cd "$here/../.." && pwd)
         media="$root/media/20G1443"
         core=System/Library/CoreServices
-        eject="$media/menu-extras/20G1443__MacOS/$core/Menu Extras/Eject.menu"
-        if [[ ! -s $eject/Contents/MacOS/Eject ]]; then "$here/../tools/extract-finder-icons.sh" --eject; fi
-        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "$eject" \
+        extra_bundle="$media/menu-extras/20G1443__MacOS/$core/Menu Extras/$bundle_name.menu"
+        if [[ ! -s $extra_bundle/Contents/MacOS/$bundle_name ]]; then
+            "$here/../tools/extract-finder-icons.sh" --menu-extra "$bundle_name"
+        fi
+        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "$extra_bundle" \
             "$root/config/cache-allowlists/systemuiserver-images.txt" vm:aqua4darling-work/stage/ || exit 1
         session="bash $stage/aqua-vm-sddm-session.sh"
-        command="$session install && $session systemuiserver" ;;
+        command="$session install && A4D_HARNESS_MENU_EXTRA=$(printf %q "$menu_extra") $session systemuiserver" ;;
     desktop-session)
         session="bash $stage/aqua-vm-sddm-session.sh"
         command="$session install && $session desktop && $session desktop" ;;
@@ -60,7 +68,7 @@ case ${1:-paired} in
     *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|systemuiserver|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
 # Forward the compositor backend selection (A4D_HARNESS_BACKEND=drm just vm-test calculator).
-for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT A4D_HARNESS_DOCK_TIMEOUT; do
+for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT A4D_HARNESS_DOCK_TIMEOUT A4D_HARNESS_MENU_EXTRA; do
     if [[ -n ${!name:-} ]]; then command="$name=$(printf %q "${!name}") $command"; fi
 done
 if [[ $(uname -s) != Darwin ]]; then

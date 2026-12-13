@@ -1,4 +1,4 @@
-# Historical VM verification checkpoints (33–89)
+# Historical VM verification checkpoints (33–90)
 
 Archived from `HANDOFF.md`. Historical citations to `dist/logs/debian13-evidence.tar.zstd` or `dist/logs/debian13-vm/` predate moving logs to the gitignored `logs/` directory.
 
@@ -637,3 +637,12 @@ The transcript records the draft and no posting or reply.
 - The native status popup entered HIToolbox without displaying a menu in run `214105.ngJuqo`. For registered status windows the overlay presents the supplied NSMenu through the same AppKit popup API used for app menus. Keeping the popup at status level prevents its first frame from activating SystemUIServer and closing the menu.
 - Runs `214517.nhHCGc` and `214702.xjEIYA` showed Eject at the right of Finder’s bar. A click opened the disabled “No Drives” row and the second click dismissed it. The latter run checked all three screenshot regions and Finder ownership against LaunchServices and the compositor. No physical drive operation was tested. Evidence is under `logs/vm/debian13-vm/systemuiserver-20261213/`. Host thermals were nominal and stock dyld mtime was unchanged.
 - The final build also passed the DRM `paired` control (`214827.7R4FI6`) and both `desktop-session` logins (`214915.TMaFP0`, `215155.D97aTu`). All reported nominal host thermals and unchanged stock dyld mtime. These controls used the default client set without SystemUIServer. The Mac wrapper exited successfully on the final run.
+
+### TimeMachine menu extra on DRM
+
+**Checkpoint 90, December 13, 2026.** Verified Apple's `TimeMachine.menu` (`com.apple.menuextra.TimeMachine`, `AppleTimeMachineExtra`) individually through `SystemUIServer` in the opt-in DRM SDDM test session, extending `extract-finder-icons.sh` (`--menu-extra`) and wiring `A4D_HARNESS_MENU_EXTRA` (`eject` default, or `timemachine`) across `vm-test.sh`, `aqua-vm-sddm-session.sh`, and `aqua-vm-desktop-test.sh`:
+
+- All 20 `TimeMachine.menu` Mach-O dependencies (`TimeMachine`, `Backup`, `DiskImages`, `libcsfde`, `libCoreStorage`, `DiskArbitration`, `SystemConfiguration`, `SystemUIPlugin`, etc., plus Darling's `libSystem.B.dylib`) were already covered by existing cache allowlists; no additions to `systemuiserver-images.txt`, `SkyLight`, or `a4d-windowserver` were needed.
+- After the initial discovery pass (`sddm-session-20261213-222825.q8fVVc`), locked-in region hashes (`260x130+1020+0`) and offline checks (`test-sddm-session.sh` `shellcheck clean`, `bash -n`) passed after `just vm-stage` with `nominal` host thermals and unchanged stock `dyld` mtime (`2026-12-07 19:50:45 +0800`):
+  - `A4D_HARNESS_MENU_EXTRA=timemachine just vm-test systemuiserver` (`LOGS=/home/alp/aqua4darling-work/logs/sddm-session-20261213-223232.LdS3WC`, `SDDM_SESSION_CHECK PASS`): loaded `TimeMachine.menu`, rendered `AppleTimeMachineExtra` at `(1242,0) 38x24`, opened the `(1038,19) 236x98` menu ("Time Machine Not Configured", "Enter Time Machine", "Open Time Machine Preferences…"), dismissed cleanly back to identical closed pixels, and kept Finder foreground (`pid=89`) before, during tracking, and after.
+  - `just vm-test systemuiserver` (`LOGS=/home/alp/aqua4darling-work/logs/sddm-session-20261213-223416.VGvxBw`, `SDDM_SESSION_CHECK PASS`): default `Eject.menu` regression passed. Evidence under `logs/vm/debian13-vm/systemuiserver-timemachine-20261213/`.

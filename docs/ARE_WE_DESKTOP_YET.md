@@ -31,6 +31,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Dock** shows up, launches Calculator, and brings it back after you switch to Finder.
 - **Menu bar** follows the app you're using, and menu commands work in Finder, TextEdit and Calculator.
 - **Eject** opens and closes in a separate desktop test. The VM shows “No Drives”. Ejecting a disk is untested.
+- **Time Machine** opens and closes in a separate desktop test. The VM shows “Time Machine Not Configured”, “Enter Time Machine”, and “Open Time Machine Preferences…”. Selecting those items and configuring backups are untested.
 
 ## What doesn't work yet
 

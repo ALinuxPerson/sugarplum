@@ -70,40 +70,63 @@ app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
 snapshot desktop
 if [[ ${2:-} == systemuiserver ]]; then
+    menu_extra=${3:-${A4D_HARNESS_MENU_EXTRA:-eject}}
+    case $menu_extra in
+        eject)
+            exec_name=Eject
+            title=EjectExtra
+            open_snap=eject-menu
+            region=100x55+1180+0
+            closed=178f36508aa36c0abee0dc789b052d1d1e973f9f615d121157fc1414aa0a0cfc
+            # The pinned VM has no removable drives. Verify Apple's disabled No Drives row.
+            open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63
+            ;;
+        timemachine)
+            exec_name=TimeMachine
+            title=AppleTimeMachineExtra
+            open_snap=timemachine-menu
+            region=260x130+1020+0
+            closed=16d4b8a30ec208eef6c67ffdb8cb44872bf01f57696977379bfda5756eb030b3
+            # Verify Apple's unconfigured Time Machine menu (Not Configured / Enter / Preferences).
+            open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df
+            ;;
+        *)
+            echo "Unsupported menu extra: $menu_extra" >&2
+            exit 2
+            ;;
+    esac
     mouse 640,398
     sleep 1
     front finder before-extra
     dsmos_key=$(< "$work/secrets/dsmos-key")
     test "${#dsmos_key}" = 64
     images="$selection:$(cat "$stage"/{finder,dock,systemuiserver}-images.txt | paste -sd: -)"
-    extra='/System/Library/CoreServices/Menu Extras/Eject.menu'
+    extra="/System/Library/CoreServices/Menu Extras/$exec_name.menu"
     start_desktop_client SystemUIServer "$images" '' -menuExtras "(\"$extra\")"
     ui=$!
     # Big Sur can defer loading extras for 20 seconds when CGSMenuBarExists is false.
-    wait_for_event 'OP_TITLE .*title="EjectExtra"' 1 225
+    wait_for_event "OP_TITLE .*title=\"$title\"" 1 225
     kill -0 "$ui"
-    grep -F " $extra/Contents/MacOS/Eject" "$logs/SystemUIServer/app.log"
+    grep -F " $extra/Contents/MacOS/$exec_name" "$logs/SystemUIServer/app.log"
     front finder systemuiserver
     owner=$(lsd_app_field com.apple.systemuiserver 3 "$logs/systemuiserver.list")
     [[ $owner =~ ^[0-9]+$ ]]
-    wait_for_event "OP_TITLE pid=$owner .*title=\"EjectExtra\""
+    wait_for_event "OP_TITLE pid=$owner .*title=\"$title\""
     wait_for_event "OP_FLUSH pid=$owner .*pos=\(1242,0\) size=38x24"
     sleep 1
     snapshot systemuiserver
-    closed=178f36508aa36c0abee0dc789b052d1d1e973f9f615d121157fc1414aa0a0cfc
-    check_region systemuiserver 100x55+1180+0 "$closed"
+    check_region systemuiserver "$region" "$closed"
     first=$(( $(wc -l < "$log") + 1 ))
     mouse 1260,12
     wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
     sleep 1
-    snapshot eject-menu
-    # The pinned VM has no removable drives. Verify Apple's disabled No Drives row.
-    check_region eject-menu 100x55+1180+0 ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63
+    snapshot "$open_snap"
+    check_region "$open_snap" "$region" "$open_hash"
     front finder tracking
     mouse 1260,12
     sleep 1
     snapshot dismissed
-    check_region dismissed 100x55+1180+0 "$closed"
+    check_region dismissed "$region" "$closed"
     kill -0 "$ui"
     menu_apps_alive
     front finder after-extra

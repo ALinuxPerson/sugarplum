@@ -38,6 +38,8 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ![Eject menu showing No Drives while Finder retains the menu bar](docs/screenshots/eject-menu.png)
 
+![Time Machine menu showing Time Machine Not Configured while Finder retains the menu bar](docs/screenshots/timemachine-menu.png)
+
 ---
 
 _aqua4darling is an independent project, not affiliated with or endorsed by Apple Inc. It does not distribute Apple software, and Apple owns its trademarks and the artwork shown in the screenshots. You are responsible for complying with Apple's license terms. The software is provided as is, without warranty. See [Legal](docs/LEGAL.md)._

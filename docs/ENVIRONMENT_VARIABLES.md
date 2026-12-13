@@ -37,7 +37,7 @@ Set a variable in the environment of the process that reads it:
 
 The [harness README](../harness/README.md) describes the scripts.
 
-`just vm-test` runs on the Mac and forwards only `A4D_HARNESS_BACKEND`, `A4D_HARNESS_VT`, `A4D_HARNESS_GOTO_PATH`, `A4D_HARNESS_FINDER_BINDING_TRACE`, `A4D_HARNESS_FINDER_ALPHA_POINT`, `A4D_HARNESS_FINDER_BROWSE_ARROW` and `A4D_HARNESS_DOCK_TIMEOUT` from your environment to the VM. Set the others on the VM command line, for example `harness/vm-ssh.sh 'A4D_HARNESS_ATTEMPTS=1 bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `A4D_HARNESS_BACKEND`, `A4D_HARNESS_VT`, `A4D_HARNESS_DOCK_TIMEOUT`, `A4D_HARNESS_MENU_EXTRA`, `A4D_HARNESS_GOTO_PATH`, `A4D_HARNESS_FINDER_BINDING_TRACE`, `A4D_HARNESS_FINDER_ALPHA_POINT` and `A4D_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm-ssh.sh 'A4D_HARNESS_ATTEMPTS=1 bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -60,6 +60,7 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
 | `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
+| `A4D_HARNESS_MENU_EXTRA` | `eject` (default) or `timemachine`. Selects which Big Sur menu extra `just vm-test systemuiserver` loads individually in the test SDDM session. |
 | `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-desktop`. |
 
 ### Finder runners

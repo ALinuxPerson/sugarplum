@@ -111,5 +111,6 @@ The [harness README](../harness/README.md) describes the scripts.
 | `RUST_LOG` | Log filter for the Rust components. Default `info`. |
 | `LIBSEAT_BACKEND` | Set to `seatd` by the DRM runners for the compositor's libseat session. The SDDM session launcher sets `logind` so the compositor uses the logind session SDDM created, because seatd would otherwise be picked first. |
 | `STUB_VERBOSE` | Any value makes Darling's stock stubs print their calls. |
+| `LS_DATABASE_DIR` | Big Sur LaunchServices user container override. The isolated `apple-db` job sets it to `/var/db/aqua-lsd` for `lsd` to bypass a failed `_dirhelper` lookup. |
 | `DYLD_SHARED_REGION`, `DYLD_SHARED_CACHE_DIR`, `DYLD_INSERT_LIBRARIES`, `OBJC_DISABLE_PREOPTIMIZATION` | [Required for Big Sur AppKit](../AGENTS.md#vm-test-constraints). |
 | `AR` | Set to Apple's `ar` for Mac tests if GNU binutils comes first in `PATH`. |

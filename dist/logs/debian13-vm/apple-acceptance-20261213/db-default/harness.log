@@ -1,0 +1,52 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+elapsed_s=0 host_thermal=nominal
+08:06:53.127 vt: watchdog started deadline=600s
+08:06:53.514 vt: tty8 active
+elapsed_s=8 host_thermal=nominal
+elapsed_s=8 host_thermal=nominal
+elapsed_s=10 host_thermal=nominal
+elapsed_s=13 host_thermal=nominal
+elapsed_s=16 host_thermal=nominal
+elapsed_s=19 host_thermal=nominal
+elapsed_s=22 host_thermal=nominal
+elapsed_s=25 host_thermal=nominal
+elapsed_s=28 host_thermal=nominal
+elapsed_s=31 host_thermal=nominal
+elapsed_s=34 host_thermal=nominal
+elapsed_s=37 host_thermal=nominal
+elapsed_s=40 host_thermal=nominal
+elapsed_s=43 host_thermal=nominal
+elapsed_s=46 host_thermal=nominal
+elapsed_s=50 host_thermal=nominal
+elapsed_s=53 host_thermal=nominal
+elapsed_s=56 host_thermal=nominal
+elapsed_s=59 host_thermal=nominal
+elapsed_s=62 host_thermal=nominal
+elapsed_s=65 host_thermal=nominal
+08:07:54.282 vt: restoring tty1
+08:07:55.798 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

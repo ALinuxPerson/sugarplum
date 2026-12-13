@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Check the database daemon independently of the launchservicesd process list.
+# Also accepts completed apple-db run directories for offline replay.
+set -eu
+run=${1:?Supply an apple-db run directory}
+trace=$run/db-trace.log
+stderr=$run/apple-db.stderr
+test -s "$trace" && test -s "$stderr" || { echo 'Missing apple-db evidence' >&2; exit 1; }
+starts=$(grep -acE '\[lsd \([0-9]+\)\].*lsd starting with schema' "$trace" || true)
+loads=$(grep -acE '\[Dock \([0-9]+\)\].*Loaded LS database with sequence number' "$trace" || true)
+failures=$(grep -acE '\[lsd \([0-9]+\)\].*(_LSSessionSave: error|Failed atomic move)' "$trace" || true)
+aborts=$(grep -acF '[crash_trace] signal=6 ' "$stderr" || true)
+echo "DATABASE starts=$starts dock_loads=$loads save_errors=$failures aborts=$aborts"
+[[ $starts == 1 && $loads -gt 0 && $failures == 0 && $aborts == 0 ]]

@@ -1,0 +1,2 @@
+[apple-db] uid 0 local directory /var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/
+2026-12-13 08:12:33+08 [lsd (97)]: com.apple.launchservices/default Error: Failed to create data vault URL for user 0: 45 Operation not supported

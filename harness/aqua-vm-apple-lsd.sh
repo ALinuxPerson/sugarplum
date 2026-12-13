@@ -17,7 +17,8 @@
 # The daemon's stderr, including the shim's request trace, goes to the run logs
 # as apple-lsd.stderr. A4D_HARNESS_MODE picks another native events mode
 # (default calculator). A4D_HARNESS_LSD_EXTRA_IMAGES appends colon-separated shared
-# cache images to the daemon's list.
+# cache images to the daemon's list. The db mode uses prefix-apple-db and also
+# needs stage/apple-lsd/{lsd,com.apple.lsd.plist} from Big Sur's system job.
 set -Eeuo pipefail
 umask 022
 work=$HOME/aqua4darling-work
@@ -27,6 +28,12 @@ base=$work/prefix-calculator-vm
 prefix=$work/prefix-apple-lsd
 case ${1:-native-events} in
     native-events|paired|calculator) runner=native-events ;;
+    db)
+        base=$work/prefix-finder-diag
+        prefix=$work/prefix-apple-db
+        runner=dock
+        echo "7edf911d454f62118915abd889929affb2b4d4516b26022fadfdaf5ecaac97c9  $stage/apple-lsd/lsd" | sha256sum -c -
+        test -s "$stage/apple-lsd/com.apple.lsd.plist" ;;
     finder-browse|menus|dock|lifecycle|bundles)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-lsd-finder
@@ -87,7 +94,38 @@ rm -f "$hostlog"
 if [[ $runner != native-events ]]; then
     install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
     install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
-    if [[ $1 == bundles ]]; then
+    if [[ $1 == db ]]; then
+        # Use Big Sur's system job and the same cache selection as the process manager.
+        install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"
+        dbwrapper=/usr/local/libexec/apple-db.sh
+        sed '$d' "$prefix$wrapper" > "$prefix$dbwrapper"
+        # +[_LSDefaults userContainerURL] checks this before calling _dirhelper.
+        mkdir -p "$prefix/var/db/aqua-lsd"
+        # Big Sur __user_local_dirname(0, 0, ...) on the configured VM.
+        # Darwin's vault creation operation returns ENOTSUP on this prefix.
+        # Use a private ordinary directory for this isolated test database.
+        vault=$prefix/var/folders/zz/zyxvpxvq6csfxvn_n0000000000000/0/com.apple.LaunchServices.dv
+        [[ $(realpath -m "$vault") == "$vault" ]]
+        (umask 077; mkdir -p "$vault")
+        cat >> "$prefix$dbwrapper" <<'SH'
+export LS_DATABASE_DIR=/var/db/aqua-lsd
+exec /usr/libexec/lsd runAsRoot
+SH
+        rm -f "$prefix/var/log/apple-db.stderr"
+        python3 -I - "$stage/apple-lsd/com.apple.lsd.plist" "$prefix/${job%/*}/com.apple.lsd.plist" "$dbwrapper" <<'PY'
+import plistlib, sys
+source, target, wrapper = sys.argv[1:]
+with open(source, "rb") as f:
+    job = plistlib.load(f)
+assert job["Label"] == "com.apple.lsd" and job["ProgramArguments"] == ["/usr/libexec/lsd", "runAsRoot"]
+job["ProgramArguments"] = ["/bin/bash", wrapper]
+job["StandardOutPath"] = job["StandardErrorPath"] = "/var/log/apple-db.stderr"
+with open(target, "wb") as f:
+    plistlib.dump(job, f)
+PY
+        chmod 644 "$prefix/${job%/*}/com.apple.lsd.plist"
+    fi
+    if [[ $1 == bundles || $1 == db ]]; then
         # Dock resolves application URLs inside the prefix. Never overwrite
         # an existing bundle or follow a symlink into another installation.
         apps=$prefix/System/Applications

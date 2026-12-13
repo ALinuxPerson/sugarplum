@@ -1,0 +1,16 @@
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/default Info: lsd starting with schema version 2549 for effective user 0
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/default Debug: +[_LSDefaults userContainerURL]: got user container URL /var/db/aqua-lsd from environment variable
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/default Error: Failed to create data vault URL for user 0: 2 No such file or directory
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-10817 at _LSRegisterBundleNode:1713
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/error Debug: Launch Services generated an error at _LSRegisterBundleNode:1713, converting to OSStatus -10817: Error Domain=NSOSStatusErrorDomain Code=-10817 "kLSDataErr: Not used in 10.4 and later" UserInfo={_LSLine=1713, _LSFunction=_LSRegisterBundleNode}
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/db Error: Error registering path /System/Applications/Calculator.app: 4294956479
+2026-12-13 08:08:22+08 [lsd (98)]: com.apple.launchservices/db Error: Error registering path /System/Applications/TextEdit.app: 4294956479
+2026-12-13 08:08:22+08 [Dock (85)]: com.apple.coreservicesstore/default Debug: Checked CSStore data with lengths 1048576/776760/806588
+2026-12-13 08:08:22+08 [Dock (85)]: com.apple.launchservices/default Error: LaunchServices: store <_CSStore 0x7f738a10d010> { p = 0x7f738417e000, gen = 227, length = 1048576/806588/776760 } or url (null) was nil: (null)
+2026-12-13 08:08:22+08 [Dock (85)]: com.apple.launchservices/default Error: LaunchServices: Database mapping failed, process cannot lookup com.apple.lsd.mapdb port by name.
+2026-12-13 08:08:22+08 [Dock (85)]: com.apple.launchservices/default Error: Failed to create data vault URL for user 1000: 2 No such file or directory
+2026-12-13 08:08:22+08 [Dock (85)]: com.apple.coreservicesstore/default Debug: Checked CSStore data with lengths 786432/755412/772988
+2026-12-13 08:08:24+08 [lsd (98)]: com.apple.launchservices/db Error: _LSSessionSave: error saving database for UID 0: (null)
+2026-12-13 08:08:24+08 [Dock (85)]: com.apple.launchservices/error Debug: Constructing NSError NSOSStatusErrorDomain/-10817 at _LSRegisterBundleNode:1713
+2026-12-13 08:08:24+08 [Dock (85)]: com.apple.launchservices/error Debug: Launch Services generated an error at _LSRegisterBundleNode:1713, converting to OSStatus -10817: Error Domain=NSOSStatusErrorDomain Code=-10817 "kLSDataErr: Not used in 10.4 and later" UserInfo={_LSLine=1713, _LSFunction=_LSRegisterBundleNode}
+2026-12-13 08:08:35+08 [Dock (85)]: com.apple.launchservices/default Error: LaunchServices: store <_CSStore 0x7f73783193d0> { p = 0x7f7372ae6000, gen = 263, length = 1048576/808708/778880 } or url (null) was nil: (null)

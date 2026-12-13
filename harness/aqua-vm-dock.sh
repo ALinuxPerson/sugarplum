@@ -9,7 +9,12 @@ umask 077
 work=$HOME/aqua4darling-work
 stage=$work/stage
 if [[ ${1:-} == --apple-lsd ]]; then
-    export DPREFIX=$work/prefix-apple-lsd-finder
+    if [[ ${2:-} == db ]]; then
+        export DPREFIX=$work/prefix-apple-db
+        set -- --apple-lsd bundles
+    else
+        export DPREFIX=$work/prefix-apple-lsd-finder
+    fi
 else
     export DPREFIX=$work/prefix-finder-diag
 fi
@@ -55,6 +60,10 @@ app_pids=()
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
+if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+    trace=$DPREFIX/var/log/libtrace_messages.log
+    offset=$(stat -c %s "$trace" 2>/dev/null || echo 0)
+fi
 # shellcheck disable=SC2329 # Invoked by the EXIT trap.
 cleanup() {
     rc=$?
@@ -74,6 +83,14 @@ cleanup() {
         done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
     fi
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
+    if [[ $DPREFIX == "$work/prefix-apple-db" ]]; then
+        cp "$DPREFIX/var/log/apple-db.stderr" "$logs/apple-db.stderr" || rc=1
+        tail -c "+$((offset + 1))" "$trace" | grep -aE '\[(lsd|Dock) \(' > "$logs/db-trace.log" || rc=1
+        if [[ $rc == 0 ]]; then
+            python3 "$stage/aqua-vm-dock-events.py" "$logs" > "$logs/dock-events.log" || rc=1
+            bash "$stage/aqua-vm-check-db.sh" "$logs" || rc=1
+        fi
+    fi
     rm -f "$sock"
     after=$(stat -c %y "$stock")
     echo "Stock dyld mtime before=$prior after=$after"

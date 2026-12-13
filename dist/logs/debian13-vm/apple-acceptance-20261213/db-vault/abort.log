@@ -1,0 +1,6 @@
+[crash_trace] signal=6 code=0 si_addr=0x0000000000000000 tid=0x7f49d677d000
+[crash_trace] #00: 0x00007f49da6d0dd8 (/usr/lib/system/libsystem_kernel.dylib +0x4edd8, sys_pthread_kill +0x18)
+[crash_trace] #01: 0x00007f49da6c16ea (/usr/lib/system/libsystem_kernel.dylib +0x3f6ea, _darling_bsd_syscall +0x3c)
+[crash_trace] #02: 0x00007f49dad580ad (/usr/lib/system/libsystem_c.dylib +0xa90ad, abort +0x6d)
+[crash_trace] #03: 0x00007fff20936286 (/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/LaunchServices.framework/Versions/A/LaunchServices +0x112286, ___ZL16_LSDatabaseRemapP11_LSDatabase_block_invoke +0x576)
+[crash_trace] #04: 0x00007f49da53a69e (/usr/lib/system/libdispatch.dylib +0x1769e, _dispatch_call_block_and_release +0x1e)

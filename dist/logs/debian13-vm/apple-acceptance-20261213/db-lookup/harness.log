@@ -1,0 +1,112 @@
+A4D_HARNESS_BACKEND=drm
+elapsed_s=0 host_thermal=nominal
+08:11:11.109 vt: watchdog started deadline=600s
+08:11:11.438 vt: tty8 active
+elapsed_s=4 host_thermal=nominal
+elapsed_s=6 host_thermal=nominal
+elapsed_s=9 host_thermal=nominal
+elapsed_s=12 host_thermal=nominal
+SESSION daemon_host_pid/start_ticks=76469 6198769 dock=85
+screenshot ok 1280x800 name=snap-76411-1.png
+APP com.apple.dock 85 4097
+LIST baseline verified
+CYCLE 1 normal elapsed_s=16
+elapsed_s=16 host_thermal=nominal
+START textedit
+STARTUP textedit attempt=1 host_thermal=unknown timeout_s=35
+READY textedit pid/wid=116 106
+APP com.apple.dock 85 4097
+APP com.apple.TextEdit 116 8194
+FRONT 8194
+LIST textedit verified
+FOCUS expected=116 active=116
+screenshot ok 1280x800 name=snap-76411-2.png
+START calc-1
+STARTUP calc-1 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-1 pid/wid=141 100
+FOCUS expected=141 active=141
+APP com.apple.dock 85 4097
+APP com.apple.TextEdit 116 8194
+APP com.apple.calculator 141 12291
+FRONT 12291
+LIST calc-1-live verified
+screenshot ok 1280x800 name=snap-76411-3.png
+input[mouse] +0.007s device created
+input[mouse] +1.052s calibration x=0.02609*abs-216.0 y=0.01640*abs-138.0 samples=[((26214, 26214), (468, 292)), ((39321, 39321), (810, 507))]
+Press at (500, 185)
+Release at (500, 185)
+input[mouse] +1.274s delivered 1 pointer actions
+input[mouse] +1.477s teardown done in 0.052s
+FOCUS expected=116 active=116
+APP com.apple.dock 85 4097
+APP com.apple.TextEdit 116 8194
+APP com.apple.calculator 141 12291
+FRONT 8194
+LIST switched verified
+screenshot ok 1280x800 name=snap-76411-4.png
+input[keys] +0.007s device created
+input[keys] +1.490s delivered 4 key events
+input[keys] +1.696s teardown done in 0.055s
+Exit 76773 status=0
+APP com.apple.dock 85 4097
+APP com.apple.calculator 141 12291
+FRONT 12291
+LIST after-textedit verified
+FOCUS expected=141 active=141
+screenshot ok 1280x800 name=snap-76411-5.png
+input[keys] +0.012s device created
+input[keys] +1.498s delivered 4 key events
+input[keys] +1.702s teardown done in 0.052s
+Exit 76893 status=0
+APP com.apple.dock 85 4097
+LIST calc-1-gone verified
+screenshot ok 1280x800 name=snap-76411-6.png
+REMOVED cycle=1 pid=141 asn=12291
+CYCLE 2 forced elapsed_s=40
+elapsed_s=40 host_thermal=nominal
+elapsed_s=40 host_thermal=nominal
+elapsed_s=40 host_thermal=nominal
+START calc-2
+STARTUP calc-2 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-2 pid/wid=176 100
+FOCUS expected=176 active=176
+APP com.apple.dock 85 4097
+APP com.apple.calculator 176 16388
+FRONT 16388
+LIST calc-2-live verified
+Forced Calculator exit pid=176 host=77196
+Exit 77190 status=137
+APP com.apple.dock 85 4097
+LIST calc-2-gone verified
+screenshot ok 1280x800 name=snap-76411-7.png
+REMOVED cycle=2 pid=176 asn=16388
+CYCLE 3 normal elapsed_s=48
+elapsed_s=48 host_thermal=nominal
+START calc-3
+STARTUP calc-3 attempt=1 host_thermal=nominal timeout_s=35
+READY calc-3 pid/wid=200 100
+FOCUS expected=200 active=200
+APP com.apple.dock 85 4097
+APP com.apple.calculator 200 20485
+FRONT 20485
+LIST calc-3-live verified
+input[keys] +0.007s device created
+input[keys] +1.489s delivered 4 key events
+input[keys] +1.704s teardown done in 0.064s
+Exit 77336 status=0
+APP com.apple.dock 85 4097
+LIST calc-3-gone verified
+screenshot ok 1280x800 name=snap-76411-8.png
+REMOVED cycle=3 pid=200 asn=20485
+elapsed_s=68 host_thermal=nominal
+elapsed_s=68 host_thermal=nominal
+elapsed_s=68 host_thermal=nominal
+elapsed_s=68 host_thermal=nominal
+elapsed_s=68 host_thermal=nominal
+APP com.apple.dock 85 4097
+LIST settled verified
+screenshot ok 1280x800 name=snap-76411-9.png
+Lifecycle list checks completed. Inspect Dock frames and server resource samples.
+08:12:17.080 vt: restoring tty1
+08:12:18.481 vt: tty1 active session=3 Active=yes
+Stock dyld mtime before=2026-12-07 19:50:45.000000000 +0800 after=2026-12-07 19:50:45.000000000 +0800

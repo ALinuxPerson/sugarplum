@@ -1,0 +1,13 @@
+2026-12-13 08:14:05+08 Dock 84 Creation com.apple.TextEdit 115 8194
+2026-12-13 08:14:09+08 Dock 84 Ready com.apple.TextEdit 115 8194
+2026-12-13 08:14:14+08 Dock 84 Creation com.apple.calculator 154 12291
+2026-12-13 08:14:18+08 Dock 84 Ready com.apple.calculator 154 12291
+2026-12-13 08:14:26+08 Dock 84 Death com.apple.TextEdit 115 8194
+2026-12-13 08:14:29+08 Dock 84 Death com.apple.calculator 154 12291
+2026-12-13 08:14:32+08 Dock 84 Creation com.apple.calculator 222 16388
+2026-12-13 08:14:38+08 Dock 84 Ready com.apple.calculator 222 16388
+2026-12-13 08:14:41+08 Dock 84 Death com.apple.calculator 222 16388
+2026-12-13 08:14:44+08 Dock 84 Creation com.apple.calculator 270 20485
+2026-12-13 08:14:49+08 Dock 84 Ready com.apple.calculator 270 20485
+2026-12-13 08:14:54+08 Dock 84 Death com.apple.calculator 270 20485
+Verified 4 app registrations against 12 Dock callbacks

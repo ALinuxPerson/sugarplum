@@ -1,33 +1,18 @@
 #!/usr/bin/env bash
-# Experiment: run native events or Finder/menus/Dock against Apple's own Big Sur
-# launchservicesd instead of ours. Uses copies of Calculator or Finder
-# (prefix-apple-lsd or prefix-apple-lsd-finder, made on first use). Runs from
-# ~/aqua4darling-work/stage with a thinned x86_64 daemon at
-# stage/apple-lsd/launchservicesd and stage/apple-lsd/RunningBoard, an empty
-# dylib with RunningBoard's install name (the daemon imports nothing from it, and
-# Apple's needs launchd SPI that Darling lacks), built on the Mac from an empty
-# source with -dynamiclib -install_name
-# /System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard
-# -compatibility_version 1.0.0 -current_version 505.100.9 and the flags below, plus
-# stage/apple-lsd/libapple-lsd-shim.dylib built from apple-lsd-shim.c. A SkyLight
-# placed in stage/apple-lsd is installed into the experiment prefix only. Build
-# the shim with:
-#   clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -dynamiclib \
-#     -fblocks -install_name /usr/local/libexec/libapple-lsd-shim.dylib apple-lsd-shim.c -lbsm
-# The daemon's stderr, including the shim's request trace, goes to the run logs
-# as apple-lsd.stderr. A4D_HARNESS_MODE picks another native events mode
-# (default calculator). A4D_HARNESS_LSD_EXTRA_IMAGES appends colon-separated shared
-# cache images to the daemon's list. The db mode uses prefix-apple-db and also
-# needs stage/apple-lsd/{lsd,com.apple.lsd.plist} from Big Sur's system job.
+# Configure Apple's process manager for native events, SDDM, Finder and Dock.
+# build-apple-lsd.sh stages the daemon, RunningBoard, SkyLight and the shim.
+# The session case prepares its prefix without starting a second compositor.
 set -Eeuo pipefail
 umask 022
 work=$HOME/aqua4darling-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 base=$work/prefix-calculator-vm
-prefix=$work/prefix-apple-lsd
+prefix=$work/prefix-apple-session
 case ${1:-native-events} in
-    native-events|paired|calculator) runner=native-events ;;
+    native-events) runner=native-events ;;
+    paired|calculator|layout-de) runner=native-events; export A4D_HARNESS_MODE=$1 ;;
+    session) runner=session ;;
     db|icons)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-db
@@ -39,7 +24,7 @@ case ${1:-native-events} in
         runner=dock
         echo "7edf911d454f62118915abd889929affb2b4d4516b26022fadfdaf5ecaac97c9  $stage/apple-lsd/lsd" | sha256sum -c -
         test -s "$stage/apple-lsd/com.apple.lsd.plist" ;;
-    finder-browse|menus|dock|lifecycle|bundles)
+    finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-lsd-finder
         runner=finder
@@ -48,17 +33,49 @@ case ${1:-native-events} in
 esac
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
-test -f "$daemon"
-test -f "$stage/apple-lsd/RunningBoard"
+for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
+    test -s "$stage/apple-lsd/$file" || { echo "Missing $file. Run just vm-stage." >&2; exit 1; }
+done
+[[ ! -L $prefix ]]
 if [[ ! -d $prefix ]]; then
-    echo "Copying $base to $prefix"
-    DPREFIX=$base timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
+    echo "Preparing $prefix from $base" >&2
+    test -d "$base"
     copy=$(mktemp -d "$prefix.XXXXXX")
-    if [[ ${1:-} == icons ]]; then
-        # Keep checkpoint 82's database and bundles, skip multi-GB historical logs.
-        tar -C "$base" --exclude='./var/log/*' -cf - . | tar -C "$copy" -xpf -
+    if [[ $runner == native-events || $runner == session ]]; then
+        # Darling requires an empty directory on its first boot.
+        (
+            export DPREFIX=$copy
+            stock=/usr/local/libexec/darling/usr/lib/dyld
+            before=$(stat -c %y "$stock")
+            trap 'timeout -k 2 10 darling shutdown </dev/null || true' EXIT
+            timeout -k 3 30 darling shell uname -a </dev/null
+            # Host certificate import continues after the first shell returns.
+            # An early shutdown can strand certsIndex.data.<pid> on the next boot.
+            anchors=$copy/System/Library/Security/Certificates.bundle/Contents/Resources
+            for ((i=0; i<100; i++)); do
+                if [[ -s $anchors/certsIndex.data && -s $anchors/certsTable.data && -s $copy/Library/Keychains/System.keychain ]]; then break; fi
+                sleep .2
+            done
+            test -s "$anchors/certsIndex.data" && test -s "$anchors/certsTable.data" || {
+                echo 'Darling host certificate import did not finish' >&2
+                exit 1
+            }
+            timeout -k 2 10 darling shutdown </dev/null
+            trap - EXIT
+            after=$(stat -c %y "$stock")
+            echo "Initialized $copy stock dyld before=$before after=$after"
+            [[ $before == "$after" ]]
+        ) >&2
+        # Only immutable Big Sur resources and compatibility binaries. Darling
+        # creates accounts, preferences, caches and launchd state on first boot.
+        (cd "$base" && cp -a --parents System/Library/{ColorSync,Fonts,Frameworks,"Keyboard Layouts",PrivateFrameworks,CoreServices/SystemAppearance.bundle} \
+            usr/share/icu usr/lib/{libdarling_crash_trace.dylib,system/libsystem_eligibility.dylib} "$copy/")
+        install -D -m 0755 "$probe/dyld-cache-probe" "$copy/usr/lib/dyld"
+        install -D -m 0755 "$stage/iokitd-patched" "$copy/usr/sbin/iokitd"
+        install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$copy/usr/lib/"
     else
-        cp -a "$base/." "$copy/"
+        DPREFIX=$base timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
+        tar -C "$base" --exclude='./var/log/*' -cf - . | tar -C "$copy" -xpf -
     fi
     mv -T "$copy" "$prefix"
 fi
@@ -101,9 +118,10 @@ with open(target, "wb") as f:
 PY
 chmod 644 "$prefix/$job"
 rm -f "$hostlog"
+install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
+install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
-    install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
-    install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
     if [[ $1 == db || $1 == icons ]]; then
         # Use Big Sur's system job and the same cache selection as the process manager.
         install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"

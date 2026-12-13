@@ -28,7 +28,7 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`. |
 | `A4D_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
-| `A4D_SKYLIGHT_APPLE_LSD` | The isolated Apple daemon runner sets `1` to report compositor activation through `_LSSetFrontApplication`. Default `0` uses the Rust daemon’s private request. |
+| `A4D_SKYLIGHT_APPLE_LSD` | The Apple daemon runners set `1` to report compositor activation through `_LSSetFrontApplication`. Default `0` uses the Rust daemon’s private request. |
 | `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](../HANDOFF.md#app-activation-on-the-debian-13-vm). |
 | `A4D_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
 | `A4D_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
@@ -52,6 +52,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Values and default |
 | --- | --- |
+| `A4D_HARNESS_LSD` | LaunchServices daemon selection for `just vm-stage`, `just vm-test` and SDDM: `apple` (default) or `rust` fallback. |
 | `A4D_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
 | `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `A4D_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
@@ -67,7 +68,7 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/aqua4darling-session.sh). Default `$HOME/aqua4darling-work`. For the offline test only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
 | `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
-| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-calculator-vm`. |
+| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-session` (or `$A4D_HARNESS_WORK/prefix-calculator-vm` when `A4D_HARNESS_LSD=rust`). |
 
 ### Finder runners
 

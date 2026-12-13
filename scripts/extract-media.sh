@@ -18,11 +18,12 @@ KNOWN_MEDIA=(
   "ee6cbf2707337e05bdacef36bc3052945d1b28393174dc6d53be633f8cc3dcc4|macOS Big Sur 11.7.11 (20G1443)|20G1443"
 )
 
-DEFAULT_APP_REGEX='^System/(Applications/Calculator\.app|Library/CoreServices/(Finder|Dock|SystemUIServer|ControlCenter)\.app|Library/PrivateFrameworks/SkyLight\.framework/Versions/A/Resources/WindowServer$)'
+DEFAULT_APP_REGEX='^System/(Applications/Calculator\.app|Library/CoreServices/launchservicesd$|Library/CoreServices/(Finder|Dock|SystemUIServer|ControlCenter)\.app|Library/PrivateFrameworks/SkyLight\.framework/Versions/A/Resources/WindowServer$)'
 DYLD_RANGE='payload\.00[34]$'
 
-# The six binaries that must exist (relative to the OTA root).
+# The binaries that must exist (relative to the OTA root).
 MAIN_BINARIES=(
+  System/Library/CoreServices/launchservicesd
   System/Applications/Calculator.app/Contents/MacOS/Calculator
   System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
   System/Library/CoreServices/Dock.app/Contents/MacOS/Dock

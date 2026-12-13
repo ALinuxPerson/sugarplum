@@ -6,7 +6,7 @@
 # Defaults need no variables. A4D_HARNESS_* overrides exist for the offline test (test-sddm-session.sh):
 #   A4D_HARNESS_WORK               work directory (default $HOME/aqua4darling-work)
 #   A4D_HARNESS_WINDOWSERVER_BIN   compositor binary (default $work/bin/a4d-windowserver)
-#   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-calculator-vm)
+#   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-apple-session)
 # Layout: $work/logs/session-<stamp>.XXXXXX/{session.log,wayland.log,windowserver.log}, symlink $work/session/current
 # pointing at it, socket $work/session/windowserver.sock, pid $work/session/windowserver.pid.
 set -u
@@ -14,7 +14,7 @@ umask 077
 PATH=$PATH:/usr/local/bin:/usr/bin:/bin
 work=${A4D_HARNESS_WORK:-$HOME/aqua4darling-work}
 bin=${A4D_HARNESS_WINDOWSERVER_BIN:-$work/bin/a4d-windowserver}
-DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
+DPREFIX=${DPREFIX:-$work/prefix-apple-session}
 export DPREFIX
 session=$work/session
 sock=$session/windowserver.sock
@@ -72,6 +72,9 @@ if [[ -n $killer ]]; then
     wait "$killer" 2>/dev/null || true
 fi
 trap '' TERM HUP INT
+# The greeter does not inherit SSH runner variables. The app helper records
+# an explicit Rust selection in this session's private log directory.
+if [[ -f $logdir/rust-lsd ]]; then DPREFIX=$work/prefix-calculator-vm; fi
 slog "cleanup: darling shutdown (DPREFIX=$DPREFIX)"
 timeout -k 2 10 darling shutdown </dev/null >> "$log" 2>&1
 slog "cleanup: darling shutdown status=$?"

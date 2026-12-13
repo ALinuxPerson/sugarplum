@@ -2,7 +2,7 @@
 # VM side: launch an app into the running aqua4darling SDDM session (aqua4darling-session.sh). Usage:
 #   aqua-vm-session-app.sh calculator
 # Uses the session socket $work/session/windowserver.sock and writes app.log/skylight.log into the session log
-# directory $work/session/current/<app>/. Boots the prefix ($DPREFIX, default $work/prefix-calculator-vm), copies the
+# directory $work/session/current/<app>/. Boots the prefix selected by A4D_HARNESS_LSD, copies the
 # staged SystemVersion.plist, starts the app detached, waits (bounded, host-thermal-aware like the native runner)
 # for its full window and prints machine-readable lines:
 #   APP=calculator HOST_PID=<timeout pid> PID=<darwin pid> WID=<window id> POS=<x,y> ELAPSED_US=<n>
@@ -15,7 +15,6 @@ work=$HOME/aqua4darling-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
-export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
 session=$work/session
 sock=$session/windowserver.sock
 event_path=${A4D_SKYLIGHT_EVENT_PATH:-native}
@@ -29,6 +28,19 @@ if [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then die "no live session wind
 logdir=$(readlink -f "$session/current") || die 'no session/current'
 ws=$logdir/wayland.log
 [[ -f $ws ]] || die "missing $ws"
+
+case ${A4D_HARNESS_LSD:-apple} in
+    apple)
+        [[ ! -e $logdir/rust-lsd ]] || die 'Rust session already selected'
+        export DPREFIX=$work/prefix-apple-session A4D_SKYLIGHT_APPLE_LSD=1
+        bash "$stage/aqua-vm-apple-lsd.sh" session ;;
+    rust)
+        [[ ! -e $logdir/apple-lsd ]] || die 'Apple session already selected'
+        export DPREFIX=$work/prefix-calculator-vm A4D_SKYLIGHT_APPLE_LSD=0 ;;
+    *) die 'Expected A4D_HARNESS_LSD=apple or rust' ;;
+esac
+touch "$logdir/${A4D_HARNESS_LSD:-apple}-lsd"
+echo "DPREFIX=$DPREFIX A4D_SKYLIGHT_APPLE_LSD=$A4D_SKYLIGHT_APPLE_LSD"
 
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 selection=$core:$(paste -sd: "$probe/calculator-boundary-selection.txt")
@@ -58,7 +70,7 @@ kill -0 "$pid" 2>/dev/null || die 'session windowserver exited during prefix boo
 
 first_line=$(( $(wc -l < "$ws") + 1 ))
 setsid timeout -k 3 300 darling shell /usr/bin/env \
-    STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "A4D_SKYLIGHT_EVENT_PATH=$event_path" \
+    "A4D_SKYLIGHT_APPLE_LSD=$A4D_SKYLIGHT_APPLE_LSD" STUB_VERBOSE=1 A4D_SKYLIGHT_STUB_VERBOSE=1 A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "A4D_SKYLIGHT_EVENT_PATH=$event_path" \
     "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
     DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

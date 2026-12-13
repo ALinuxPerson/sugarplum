@@ -3,6 +3,11 @@
 # to ~/aqua4darling-work/stage on the VM.
 set -e
 here=$(cd "$(dirname "$0")" && pwd)
+case ${A4D_HARNESS_LSD:-apple} in
+    apple) "$here/build-apple-lsd.sh" ;;
+    rust) ;;
+    *) echo 'Expected A4D_HARNESS_LSD=apple or rust' >&2; exit 2 ;;
+esac
 "$here/vm-scp.sh" "$here"/aqua-vm-*.sh "$here"/aqua-vm-*.gdb "$here"/aqua-vm-*.py "$here/vm-askpass.sh" vm:aqua4darling-work/stage/
 "$here/vm-scp.sh" "$here/../dist/experiments/big-sur-cache/dock-images.txt" vm:aqua4darling-work/stage/
 "$here/vm-ssh.sh" 'mkdir -p ~/aqua4darling-work/stage/sddm'

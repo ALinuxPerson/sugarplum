@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Extract only Big Sur icon resources for the isolated Finder experiment on macOS.
+# Extract additional Big Sur resources or the process manager for older media trees on macOS.
 set -euo pipefail
 case $#:${1:-} in
     0:) glyphs=0 ;;
     1:--glyphs) glyphs=1 ;;
-    *) echo "Usage: $0 [--glyphs]" >&2; exit 2 ;;
+    1:--launchservicesd) glyphs=0 ;;
+    *) echo "Usage: $0 [--glyphs|--launchservicesd]" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/.."
 out=$PWD/media/20G1443/finder-icons
@@ -26,14 +27,19 @@ export TMPDIR="$work"
 archives=("$mount"/com_apple_MobileAsset_MacSoftwareUpdate/*.zip)
 info=$(ipsw ota info "${archives[0]}" 2>&1)
 [[ $info == *20G1443* ]] || { echo 'Expected Big Sur 20G1443' >&2; exit 1; }
-if ((glyphs)); then
+if [[ ${1:-} == --launchservicesd ]]; then
+    out=$PWD/media/20G1443/launchservices
+    pattern='^System/Library/CoreServices/launchservicesd$'
+elif ((glyphs)); then
     pattern='System/Library/CoreServices/CoreGlyphs(Private)?\.bundle/'
 else
     pattern='System/Library/(CoreServices/CoreTypes\.bundle/Contents/(Resources/|Info\.plist$)|PrivateFrameworks/(IconServices|IconFoundation)\.framework/Versions/A/Resources/)'
 fi
 ipsw ota extract "${archives[0]}" --pattern "$pattern" --confirm --output "$out"
 library=$out/20G1443__MacOS/System/Library
-if ((glyphs)); then
+if [[ ${1:-} == --launchservicesd ]]; then
+    test -s "$library/CoreServices/launchservicesd"
+elif ((glyphs)); then
     for bundle in "$library"/CoreServices/CoreGlyphs{,Private}.bundle; do
         if [[ ! -d $bundle || -z $(find "$bundle" -type f -name Assets.car -size +0c -print) ]]; then
             echo "Missing nonempty Assets.car in $bundle" >&2

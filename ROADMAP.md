@@ -37,6 +37,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 13. | [Linux tray icons in the menu bar](docs/roadmap-backlog.md#13-linux-tray-icons-in-the-menu-bar) | 7 and 11 | Medium. Mostly our own code. |
 | 14. | [Settings and menu extras control Linux](docs/roadmap-backlog.md#14-settings-and-menu-extras-control-linux) | 7 | Large, but each setting is separate. Bluetooth is the hardest. |
 | 15. | [Finder and Linux share files and apps](docs/roadmap-backlog.md#15-finder-and-linux-share-files-and-apps) | 7, and 11 for Linux apps | Large. Mostly our own code, in LaunchServices shims and bridges. |
+| 24. | [Custom icons and appearance](docs/roadmap-backlog.md#24-custom-icons-and-appearance) | 7, and 14 for the settings pane | Medium. Icon caching, and telling running apps about changes. |
 | 16. | [loginwindow is the login screen](docs/roadmap-backlog.md#16-loginwindow-is-the-login-screen) | 10 | Large. Authorization and directory services, security, and isolating users from each other. |
 | 17. | [Apple boot screen](docs/roadmap-backlog.md#17-apple-boot-screen) | 16 | Small. Recreated on Linux, not run. |
 | 18. | [Install from your own macOS media](docs/roadmap-backlog.md#18-install-from-your-own-macos-media) | 7 for a first version | Medium. Packaging and a clean-machine test. |
@@ -46,7 +47,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–23, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–24, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 
@@ -82,7 +83,7 @@ Later alpha versions each add goals until the 1.0 scope is reached.
 
 ### Beta (`1.0.0-beta.1`)
 
-**1.0 scope:** goals 8–16, 18, 22 and 23, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it) and the macOS upgrades (20 and 21) come after 1.0.
+**1.0 scope:** goals 8–16, 18, 22 and 23, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it), the macOS upgrades (20 and 21) and custom icons and appearance (24) come after 1.0.
 
 To enter beta:
 

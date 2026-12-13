@@ -116,6 +116,22 @@ Finder and Linux apps should treat the same disks, files and apps as one system.
 
 **Done:** A USB drive appears on the desktop, opens and ejects. A file deleted in Finder appears in Dolphin's Trash and the other way round. "Open With" for a text file lists Kate beside TextEdit, and an `.odt` file opens LibreOffice by default. Spotlight finds a Linux app by name and launches it.
 
+### 24. Custom icons and appearance
+
+Let the desktop use other icons, and follow the Linux theme's light or dark mode and colors. Apple's frameworks keep drawing the UI. Icons are converted on the user's machine from themes installed there, and the project ships no Apple files.
+
+1. **System icons from a Linux theme.** Convert a freedesktop icon theme (Breeze, Papirus and so on) to `.icns` and use it for folders, document types, Trash and disks in the prefix's copy of `CoreTypes.bundle`. Keep Apple's originals, use them where the theme has no match, and restore them when theming is turned off.
+2. **App icons.** Optionally replace a Mac app's icon with the theme's icon for its Linux counterpart, without editing Apple's app bundles if macOS custom icons are enough.
+3. **Per-item custom icons.** Check that Apple's own way works: pasting an icon in Get Info on a file, folder or app, and `NSWorkspace`'s `setIcon:forFile:`, including after a relaunch.
+4. **Icon cache.** Clear or invalidate the IconServices cache when icons change. IconServices has [only been verified in an isolated test prefix](archive/checkpoints.md#big-sur-iconservices-on-drm), and Finder still shows placeholders for text files, so both come first.
+5. **Light and dark.** Map the Linux color scheme to `AppleInterfaceStyle`.
+6. **Accent and highlight color.** Map the Linux accent color to the nearest of Big Sur's fixed accents (`AppleAccentColor`), and the selection color to `AppleHighlightColor`, which takes any RGB value.
+7. **Settings.** Read the Linux values through the XDG desktop portal or the KDE and GNOME settings. The [aqua4darling session](#14-settings-and-menu-extras-control-linux) may have neither running, so `config.toml` can also set them. Running apps must update without a restart, which depends on Apple's distributed notifications working.
+
+**Out of scope:** full color palettes, control shapes and window decorations from Qt or GTK themes, and replacing the sidebar and toolbar glyphs in Apple's asset catalogs.
+
+**Done:** Switching the Linux icon theme changes Finder's folder and document icons and the Dock's Trash, and turning theming off restores Apple's. A custom icon pasted onto a folder survives a relaunch. Changing light or dark mode, the accent color and the highlight color on the Linux side updates open Finder and TextEdit windows without a restart.
+
 ### 16. loginwindow is the login screen
 
 Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM must still check passwords, and Darling is not a security boundary, so keep the privileged part on Linux. Use [LightDM](https://github.com/canonical/lightdm) as the display manager and make the Darling side its greeter, running as an unprivileged greeter user. LightDM is chosen over greetd because it supports fast user switching and lists the installed sessions. A shim, such as an OpenDirectory node or an authorization plugin, sends the user name and password from loginwindow to a small Linux helper that speaks LightDM's greeter protocol. LightDM runs PAM and starts the chosen session, which for aqua4darling starts goal 10. This goal touches the most private services of any of them: SecurityAgent, authd, opendirectoryd and the FileVault UI.

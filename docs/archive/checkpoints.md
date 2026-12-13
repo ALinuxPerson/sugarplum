@@ -1,4 +1,4 @@
-# Historical VM verification checkpoints (33–85)
+# Historical VM verification checkpoints (33–89)
 
 Archived from `HANDOFF.md`. Historical citations to `dist/logs/debian13-evidence.tar.zstd` or `dist/logs/debian13-vm/` predate moving logs to the gitignored `logs/` directory.
 
@@ -626,3 +626,14 @@ The transcript records the draft and no posting or reply.
 - **VM verification and regressions:** With `nominal` pre/post host thermals and unchanged stock `dyld` mtime (`2026-12-07 19:50:45 +0800`) after `just vm-stage`:
   - `just vm-test desktop-session` passed both consecutive SDDM logins (`SDDM_SESSION_CHECK PASS`; evidence in `logs/vm/debian13-vm/desktop-relaunch-20261213/sddm-session-201253.KLFlXj` on session `1490`, Calculator `pid=162` then relaunched `pid=232`, and `sddm-session-20261213-201530.QMtt9g` on session `1493`, Calculator `pid=161` then relaunched `pid=232`). Both runs recorded `sandbox_check pid=14 op=mach-lookup(com.apple.runningboard) -> 0`, `subscribe monitor peer=14 id=1 events=1`, `async_observedProcessExitEvents:completion:`, `0` `unimplemented selector=` lines, `0` `DARLING_DSMOS_KEY`/`123456` matches across `runningboardd.log` and `rbs-child.log`, zero Calculator registrations in `quit-calculator.list`, two-dot `after-quit.png`, and `5` in `calculator-relaunch.png`.
   - Regression controls passed: `just vm-test dock-launch` (`LOGS=/home/alp/aqua4darling-work/logs/dock-20261213-201936.zz2V1q`, `DATABASE starts=1 dock_loads=1 save_errors=0 aborts=0 registration_errors=0`) and `A4D_HARNESS_BACKEND=drm just vm-test paired` (`LOGS=/home/alp/aqua4darling-work/logs/native-events-20261213-202022.VWi9iu`, TextEdit `5.15` s, Calculator `7.49` s, `APPLE_LSD status=0`).
+
+
+### SystemUIServer and Eject on DRM
+
+**Checkpoint 89, December 13, 2026.** The opt-in `just vm-test systemuiserver` mode starts Apple's original SystemUIServer after Finder and Dock in the isolated SDDM desktop. It requests only Apple's Eject.menu through the `menuExtras` argument. The ControlCenter framework is a linked dependency. The ControlCenter app was not started.
+
+- Big Sur can defer loading extras for 20 seconds when `CGSMenuBarExists` is false. In run `213454.bta8Ru`, Eject loaded and AppKit then called `CFRelease(NULL)` from its status-item transaction path. SkyLight now returns a distinct owned CF object for each transaction and applies status window operations immediately.
+- The first status frame precedes sorted registration. Tagging the window before that frame preserves Finder focus. The registered window is anchored at the right edge of the display. Only one slot is implemented.
+- The native status popup entered HIToolbox without displaying a menu in run `214105.ngJuqo`. For registered status windows the overlay presents the supplied NSMenu through the same AppKit popup API used for app menus. Keeping the popup at status level prevents its first frame from activating SystemUIServer and closing the menu.
+- Runs `214517.nhHCGc` and `214702.xjEIYA` showed Eject at the right of Finder’s bar. A click opened the disabled “No Drives” row and the second click dismissed it. The latter run checked all three screenshot regions and Finder ownership against LaunchServices and the compositor. No physical drive operation was tested. Evidence is under `logs/vm/debian13-vm/systemuiserver-20261213/`. Host thermals were nominal and stock dyld mtime was unchanged.
+- The final build also passed the DRM `paired` control (`214827.7R4FI6`) and both `desktop-session` logins (`214915.TMaFP0`, `215155.D97aTu`). All reported nominal host thermals and unchanged stock dyld mtime. These controls used the default client set without SystemUIServer. The Mac wrapper exited successfully on the final run.

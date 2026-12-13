@@ -30,6 +30,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Finder** opens a folder, shows what's in it, and lets you select and move around.
 - **Dock** shows up, launches Calculator, and brings it back after you switch to Finder.
 - **Menu bar** follows the app you're using, and menu commands work in Finder, TextEdit and Calculator.
+- **Eject** opens and closes in a separate desktop test. The VM shows “No Drives”. Ejecting a disk is untested.
 
 ## What doesn't work yet
 

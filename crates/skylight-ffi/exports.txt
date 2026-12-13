@@ -181,6 +181,7 @@ T _SLSSpaceSetAbsoluteLevel
 T _SLSSpaceSetName
 T _SLSSpaceSetOwners
 T _SLSTileSpaceMoveSpacersForSizeFenced
+T _SLSTransactionCreate
 T _SLSTransactionSystemStatusBarRegisterReplicantWindow
 T _SLSTransactionSystemStatusBarRegisterSortedWindow
 T _SLSTransactionSystemStatusBarSetSelectedContentFrame

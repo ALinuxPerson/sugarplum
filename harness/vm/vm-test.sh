@@ -36,6 +36,16 @@ case ${1:-paired} in
         export A4D_HARNESS_BACKEND=drm
         command=$dock ;;
     finder) command="A4D_HARNESS_CHECK_FREADLINK=1 $finder" ;;
+    systemuiserver)
+        root=$(cd "$here/../.." && pwd)
+        media="$root/media/20G1443"
+        core=System/Library/CoreServices
+        eject="$media/menu-extras/20G1443__MacOS/$core/Menu Extras/Eject.menu"
+        if [[ ! -s $eject/Contents/MacOS/Eject ]]; then "$here/../tools/extract-finder-icons.sh" --eject; fi
+        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "$eject" \
+            "$root/config/cache-allowlists/systemuiserver-images.txt" vm:aqua4darling-work/stage/ || exit 1
+        session="bash $stage/aqua-vm-sddm-session.sh"
+        command="$session install && $session systemuiserver" ;;
     desktop-session)
         session="bash $stage/aqua-vm-sddm-session.sh"
         command="$session install && $session desktop && $session desktop" ;;
@@ -47,7 +57,7 @@ case ${1:-paired} in
     suite) command=$suite ;;
     direct) command="A4D_HARNESS_MODE=paired A4D_SKYLIGHT_EVENT_PATH=direct $native" ;;
     paired|calculator|layout-de) command="A4D_HARNESS_MODE=${1:-paired} $native" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|direct|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|systemuiserver|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
 # Forward the compositor backend selection (A4D_HARNESS_BACKEND=drm just vm-test calculator).
 for name in A4D_HARNESS_BACKEND A4D_HARNESS_VT A4D_HARNESS_DOCK_TIMEOUT; do

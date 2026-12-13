@@ -49,6 +49,7 @@ struct Registry {
 struct Window {
     bounds: Rect,
     menubar: bool,
+    status_item: bool,
     popup: bool,
     ordered: bool,
     backing_type: i32,
@@ -126,6 +127,7 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
             Window {
                 bounds,
                 menubar: false,
+                status_item: false,
                 popup: false,
                 ordered: false,
                 backing_type: if backing_type == 0 { 2 } else { backing_type },
@@ -170,7 +172,13 @@ pub fn is_menubar(id: u32) -> bool {
 pub fn title(id: u32, title: &str) {
     if let Some(window) = registry().windows.get_mut(&id) {
         window.menubar = title == "Menubar";
-        window.popup = crate::appkit::tracking_title(title);
+        window.popup = crate::appkit::tracking_status() || crate::appkit::tracking_title(title);
+    }
+    // SystemUIServer identifies the extra before its first flush, but only
+    // registers it in the following AppKit pre-commit action. Keep the first
+    // frame from activating this background process.
+    if crate::appkit::tracking_status() || title.starts_with("com.apple.menuextra.") {
+        set_level(id, a4d_base::STATUS_LEVEL);
     }
     let mut message = packet(OP_TITLE, id);
     let bytes = title.as_bytes();
@@ -179,13 +187,43 @@ pub fn title(id: u32, title: &str) {
     runtime::send(message);
 }
 
-pub fn move_to(id: u32, origin: Option<Point>) {
-    if let Some(origin) = origin
-        && let Some(window) = registry().windows.get_mut(&id)
-    {
-        window.bounds.origin = origin;
+// AppKit parks a registered item offscreen and expects SkyLight to
+// position it. The first menu extra occupies the rightmost slot.
+fn status_origin(width: f64) -> Point {
+    Point {
+        x: (f64::from(DISPLAY.width) - width).max(0.0),
+        y: 0.0,
     }
-    let origin = origin.unwrap_or_default();
+}
+
+pub fn status_item(id: u32, registered: bool) {
+    let origin = {
+        let mut state = registry();
+        let Some(window) = state.windows.get_mut(&id) else {
+            return;
+        };
+        window.status_item = registered;
+        window.bounds.origin
+    };
+    if registered {
+        crate::appkit::install_status_menu();
+        set_level(id, a4d_base::STATUS_LEVEL);
+        move_to(id, Some(origin));
+    }
+    order(id, i32::from(registered), 0);
+}
+
+pub fn move_to(id: u32, origin: Option<Point>) {
+    let mut point = origin.unwrap_or_default();
+    if let Some(window) = registry().windows.get_mut(&id) {
+        if window.status_item {
+            point = status_origin(window.bounds.size.width);
+        }
+        if origin.is_some() || window.status_item {
+            window.bounds.origin = point;
+        }
+    }
+    let origin = point;
     runtime::send(AquaIpcMsg {
         x: origin.x as i32,
         y: origin.y as i32,
@@ -199,7 +237,9 @@ pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: 
         let mut state = registry();
         if let Some(window) = state.windows.get_mut(&id) {
             window.bounds.size = region.size;
-            if !window_coordinates {
+            if window.status_item {
+                window.bounds.origin = status_origin(region.size.width);
+            } else if !window_coordinates {
                 window.bounds.origin = Point {
                     x: region.origin.x + offset.x,
                     y: region.origin.y + offset.y,

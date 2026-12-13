@@ -64,6 +64,23 @@ unsafe fn update_tags(id: u32, tags: *const u64, bits: u32, clear: bool) -> i32 
 }
 
 abi! {
+    // Big Sur NSCGSStatusItemMark releases the transaction after commit.
+    // Our window operations are immediate, but each transaction still needs
+    // a distinct CF object with Create ownership.
+    fn SLSTransactionCreate(_: u32) -> Raw {
+        cf::dictionary(&[]).into_raw()
+    }
+    fn SLSTransactionSystemStatusBarRegisterSortedWindow(
+        _: Raw, id: u32, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
+    ) -> i32 {
+        with_logging(|| window::status_item(id, true));
+        0
+    }
+    fn SLSTransactionSystemStatusBarUnregisterWindow(_: Raw, id: u32) -> i32 {
+        with_logging(|| window::status_item(id, false));
+        0
+    }
+
     fn SLSNewWindow(_: u32, backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
         unsafe { create(backing, x, y, region, id) }
     }

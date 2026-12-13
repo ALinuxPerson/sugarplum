@@ -59,8 +59,22 @@ case ${1:-} in
         sudo -A rm -f "$launcher_dst" "$desktop_dst" "$conf_dst"
         echo "removed $launcher_dst $desktop_dst $conf_dst"
         exit 0 ;;
+    systemuiserver)
+        mode=$1
+        core=$work/prefix-apple-desktop/System/Library/CoreServices
+        [[ ! -e $session/windowserver.pid && $(realpath "$core") == "$core" && ! -L "$core/Menu Extras" ]]
+        mkdir -p "$core/Menu Extras"
+        for bundle in SystemUIServer.app "Menu Extras/Eject.menu"; do
+            src=$stage/${bundle##*/}
+            dest=$core/$bundle
+            [[ ! -L $dest ]]
+            if [[ ! -e $dest ]]; then cp -a "$src" "$dest"; fi
+            diff -qr --no-dereference "$src" "$dest"
+            binary=$dest/Contents/MacOS/${src##*/}
+            chmod 755 "${binary%.*}"
+        done ;;
     check|desktop) mode=$1 ;;
-    *) echo "Usage: $0 {install|uninstall|check|desktop}" >&2; exit 2 ;;
+    *) echo "Usage: $0 {install|uninstall|check|desktop|systemuiserver}" >&2; exit 2 ;;
 esac
 
 logs=$(mktemp -d "$work/logs/sddm-session-$(date +%Y%m%d-%H%M%S).XXXXXX")
@@ -432,8 +446,8 @@ snap() { # snap NAME [flags]: PNG from the session compositor, copied into $logs
 }
 
 step_f() {
-    if [[ $mode == desktop ]]; then
-        timeout -k 3 190 bash "$stage/aqua-vm-desktop-test.sh" "$ws_logdir"
+    if [[ $mode == desktop || $mode == systemuiserver ]]; then
+        timeout -k 3 190 bash "$stage/aqua-vm-desktop-test.sh" "$ws_logdir" "$mode"
         return $?
     fi
     local out calc_pos x y

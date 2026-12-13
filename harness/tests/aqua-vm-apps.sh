@@ -20,3 +20,24 @@ launch() {
         "$executable" -NSWindowHostsLayersInWindowServer NO "$@" </dev/null > "$attempt_dir/app.log" 2>&1 &
     app_pids+=("$!")
 }
+
+# CoreServices clients in the SDDM session. The caller also supplies logs and dsmos_key.
+start_desktop_client() {
+    local name=$1 images=$2 extra=$3
+    shift 3
+    local diagnostics=()
+    if [[ $name == SystemUIServer ]]; then
+        diagnostics=(A4D_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1)
+    fi
+    mkdir "$logs/$name"
+    darling shell /usr/bin/env "${diagnostics[@]}" A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 A4D_SKYLIGHT_EVENT_PATH=native \
+        "A4D_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+        "A4D_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log" \
+        DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
+        "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
+        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$extra" \
+        "DARLING_DSMOS_KEY=$dsmos_key" "/System/Library/CoreServices/$name.app/Contents/MacOS/$name" \
+        -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES "$@" \
+        </dev/null > "$logs/$name/app.log" 2>&1 &
+    echo "$!" > "$logs/$name/host.pid"
+}

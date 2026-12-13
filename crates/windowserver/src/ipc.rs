@@ -66,7 +66,7 @@ impl AquaWindow {
     }
 
     pub fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock()
+        !self.is_menubar() && !self.is_dock() && self.level != a4d_base::STATUS_LEVEL
     }
 
     fn pixel_opaque(&self, dx: i64, dy: i64) -> bool {
@@ -754,6 +754,24 @@ mod tests {
             .map(|win| (win.pid, win.wid))
             .collect();
         assert_eq!(ordered, vec![(10, 102), (20, 100), (10, 101), (10, 100)]);
+        assert_eq!(server.front_window(), Some((10, 100)));
+    }
+
+    #[test]
+    fn status_item_overlays_menu_without_taking_keyboard_focus() {
+        let mut server = temp_server();
+        add_window(&mut server, 10, 100, "Normal", 0, (100, 100, 200, 200));
+        add_window(&mut server, 10, 101, "Menubar", 24, (0, 0, 1280, 24));
+        add_window(
+            &mut server,
+            20,
+            100,
+            "Item",
+            a4d_base::STATUS_LEVEL,
+            (1242, 0, 38, 24),
+        );
+        server.active_pid = Some(10);
+        assert_eq!(server.visible_windows().last().unwrap().pid, 20);
         assert_eq!(server.front_window(), Some((10, 100)));
     }
 

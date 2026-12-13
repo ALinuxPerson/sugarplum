@@ -100,7 +100,5 @@ stub!(
     SLSSpaceClientDrivenMoveSpacersToPointFenced,
     SLSTileSpaceMoveSpacersForSizeFenced,
     SLSTransactionSystemStatusBarRegisterReplicantWindow,
-    SLSTransactionSystemStatusBarRegisterSortedWindow,
     SLSTransactionSystemStatusBarSetSelectedContentFrame,
-    SLSTransactionSystemStatusBarUnregisterWindow,
 );

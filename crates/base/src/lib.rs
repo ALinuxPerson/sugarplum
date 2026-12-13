@@ -2,6 +2,8 @@
 
 use std::path::PathBuf;
 
+/// Big Sur kCGStatusWindowLevel.
+pub const STATUS_LEVEL: i32 = 25;
 pub const FRAME_LEN: usize = 64;
 pub const SOCKET_PATH: &str = "/tmp/aqua-windowserver.sock";
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";

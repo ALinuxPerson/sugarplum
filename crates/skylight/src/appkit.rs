@@ -31,6 +31,7 @@ struct Tracking {
 }
 
 thread_local! {
+    static STATUS_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
     static TRACKING: RefCell<Tracking> = const { RefCell::new(Tracking {
         window: 0, polling: false, events: VecDeque::new(),
@@ -51,6 +52,74 @@ pub fn open_application() {
 
 pub(crate) fn tracking_title(title: &str) -> bool {
     MENU_TITLE.with_borrow(|current| current.as_deref() == Some(title))
+}
+
+pub(crate) fn tracking_status() -> bool {
+    STATUS_TRACKING.get()
+}
+
+static STATUS_POPUP: OnceLock<Option<Imp>> = OnceLock::new();
+
+#[allow(unsafe_code)]
+pub(crate) fn install_status_menu() {
+    STATUS_POPUP.get_or_init(|| {
+        // Big Sur NSStatusItem's -popUpStatusItemMenu: takes one NSMenu*
+        // and returns void. Install only after a sorted item registers.
+        unsafe {
+            objc::replace_method(
+                c"NSStatusItem",
+                c"popUpStatusItemMenu:",
+                std::mem::transmute::<*const (), Imp>(status_menu as *const ()),
+            )
+        }
+    });
+}
+
+#[allow(unsafe_code)]
+unsafe extern "C-unwind" fn status_menu(item: Id, selector: Sel, menu: Id) {
+    // AppKit invokes this on the main thread during mouseDown:. Its native
+    // placement uses status-bar metrics that our display doesn't provide.
+    unsafe {
+        let event: Id = msg_send![application(), currentEvent];
+        let id: isize = msg_send![event, windowNumber];
+        if id > 0
+            && window::level(id as u32) == a4d_base::STATUS_LEVEL
+            && let Some(menu) = Object::retain(menu.cast())
+        {
+            let rect = window::bounds(id as u32);
+            let at = Point {
+                x: rect.origin.x,
+                y: f64::from(crate::display::DISPLAY.height) - rect.origin.y - rect.size.height,
+            };
+            runtime::on_main(
+                move || {
+                    let menu: Id = menu.as_raw().cast();
+                    let previous = STATUS_TRACKING.replace(true);
+                    popup(menu, at);
+                    STATUS_TRACKING.set(previous);
+                },
+                false,
+            );
+        } else if let Some(Some(original)) = STATUS_POPUP.get() {
+            type Popup = unsafe extern "C-unwind" fn(Id, Sel, Id);
+            std::mem::transmute::<Imp, Popup>(*original)(item, selector, menu);
+        }
+    }
+}
+
+#[allow(unsafe_code)]
+unsafe fn popup(menu: Id, at: Point) {
+    // Both callers supply a live NSMenu on the main run loop.
+    unsafe {
+        let nil: Id = null_mut();
+        let title: Id = msg_send![menu, title];
+        let previous = MENU_TITLE.replace(cf::read_string(title.cast()));
+        let choice: bool =
+            msg_send![menu, popUpMenuPositioningItem: nil, atLocation: at, inView: nil];
+        MENU_TITLE.set(previous);
+        tracing::debug!(choice, "menu selection");
+        schedule_repaint();
+    }
 }
 
 #[allow(unsafe_code)]
@@ -103,14 +172,7 @@ pub(crate) fn track_menu(point: Point) {
                     x: left.into(),
                     y: f64::from(crate::display::DISPLAY.height) - f64::from(bottom),
                 };
-                let nil: Id = null_mut();
-                let title: Id = msg_send![menu, title];
-                let previous = MENU_TITLE.replace(cf::read_string(title.cast()));
-                let choice: bool =
-                    msg_send![menu, popUpMenuPositioningItem: nil, atLocation: at, inView: nil];
-                MENU_TITLE.set(previous);
-                tracing::debug!(index, choice, "menu selection");
-                schedule_repaint();
+                popup(menu, at);
                 break;
             }
         }

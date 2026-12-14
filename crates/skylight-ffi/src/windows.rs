@@ -1,4 +1,4 @@
-use a4d_skylight::{schedule_repaint, window};
+use a4d_skylight::{runtime, schedule_repaint, window};
 use a4d_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},
@@ -138,7 +138,8 @@ abi! {
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
-        unsafe { write_out(point, window::pointer()) };
+        let position = with_logging(runtime::pointer_position).unwrap_or_default();
+        unsafe { write_out(point, position) };
         0
     }
     fn SLSFindWindowAndOwner(_: u32, _: u32, _: u32, _: u8, point: *const Point,
@@ -153,7 +154,9 @@ abi! {
         }
         0
     }
-    fn SLSCurrentInputPointerPosition() -> Point { window::pointer() }
+    fn SLSCurrentInputPointerPosition() -> Point {
+        with_logging(runtime::pointer_position).unwrap_or_default()
+    }
     fn SLSReleaseWindow(_: u32, id: u32) -> i32 {
         with_logging(|| window::release(id));
         0

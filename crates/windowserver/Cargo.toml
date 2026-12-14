@@ -13,5 +13,6 @@ a4d-logging.workspace = true
 calloop.workspace = true
 memmap2.workspace = true
 png.workspace = true
+rustix.workspace = true
 smithay.workspace = true
 tracing.workspace = true

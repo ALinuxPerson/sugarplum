@@ -101,7 +101,7 @@ pub fn run(
             } else if size.w <= 0 || size.h <= 0 {
                 Err(Failure::new(ERR_RENDER, "window has no size"))
             } else {
-                let cursor = request.wants_cursor().then_some(router.pointer);
+                let cursor = request.wants_cursor().then_some(ipc.pointer.position);
                 screenshot::render_desktop(
                     backend.renderer(),
                     &mut scene,

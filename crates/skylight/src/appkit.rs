@@ -540,7 +540,7 @@ pub fn set_current_front() -> Option<i32> {
 mod tests {
     use super::*;
     use crate::input::Input;
-    use a4d_base::{AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON};
+    use a4d_base::{AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, input::InputSnapshot};
 
     // The tests message real AppKit classes, which production code finds at
     // runtime in the host app. An empty block is enough to load the framework.
@@ -580,7 +580,17 @@ mod tests {
         };
         let point = Point { x: 12.0, y: 34.0 };
         Input::new()
-            .build(message, point, 0, false)
+            .build(
+                message,
+                point,
+                InputSnapshot {
+                    buttons: 1,
+                    event_number: 1,
+                    click_count: 1,
+                    ..InputSnapshot::default()
+                },
+                false,
+            )
             .expect("input event")
     }
 

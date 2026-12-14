@@ -63,6 +63,7 @@ dependencies = [
  "calloop 0.14.5",
  "memmap2",
  "png",
+ "rustix 1.1.6",
  "smithay",
  "tracing",
 ]

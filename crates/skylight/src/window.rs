@@ -30,7 +30,6 @@ pub const DEFAULT_BOUNDS: Rect = Rect {
 
 static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
     windows: BTreeMap::new(),
-    pointer: Point { x: 0.0, y: 0.0 },
 });
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
 
@@ -40,7 +39,6 @@ thread_local! {
 
 struct Registry {
     windows: BTreeMap<u32, Window>,
-    pointer: Point,
 }
 
 struct Window {
@@ -241,12 +239,8 @@ pub(crate) fn apply_geometry(reply: AquaIpcMsg) {
     }
 }
 
-pub(crate) fn input_bounds(id: u32, pointer: Point, update: bool) -> Option<Rect> {
-    let mut state = registry();
-    if update {
-        state.pointer = pointer;
-    }
-    state.windows.get(&id).map(|window| window.bounds)
+pub(crate) fn input_bounds(id: u32) -> Option<Rect> {
+    registry().windows.get(&id).map(|window| window.bounds)
 }
 
 pub fn hit(point: Point) -> Option<(u32, u32, Point)> {
@@ -265,9 +259,6 @@ pub fn hit(point: Point) -> Option<(u32, u32, Point)> {
     Some((reply.wid, reply.w, local))
 }
 
-pub fn pointer() -> Point {
-    registry().pointer
-}
 pub fn bounds(id: u32) -> Option<Rect> {
     runtime::request(packet(OP_WINDOW_BOUNDS, id)).map(reply_bounds)
 }

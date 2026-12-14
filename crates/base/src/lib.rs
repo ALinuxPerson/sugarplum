@@ -1,5 +1,6 @@
 //! Wire protocol between SkyLight and WindowServer.
 
+pub mod input;
 pub mod spaces;
 
 use std::path::PathBuf;
@@ -65,6 +66,8 @@ pub const OP_WINDOW_RESOLUTION: u32 = 17;
 pub const OP_WINDOW_TAGS: u32 = 18;
 /// Spaces request. The header's `w` holds the byte length of its JSON payload.
 pub const OP_SPACES: u32 = 19;
+/// Query the session pointer. Reply: logical position in x/y and input snapshot in text.
+pub const OP_POINTER_STATE: u32 = 20;
 /// Spaces reply. Echoes `seq`; `arg0` is the Spaces status and `w` is the payload length.
 pub const OP_SPACES_REPLY: u32 = 109;
 /// Reply to a request. Echoes `seq`, with zero in `arg0` on success.
@@ -237,8 +240,11 @@ mod tests {
             OP_WINDOW_OPACITY,
             OP_WINDOW_RESOLUTION,
             OP_WINDOW_TAGS,
+            OP_SPACES,
+            OP_POINTER_STATE,
             OP_REPLY,
             OP_REPLY_FRAME,
+            OP_SPACES_REPLY,
         ];
         let mut sorted = ops.to_vec();
         sorted.sort_unstable();

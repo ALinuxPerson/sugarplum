@@ -10,6 +10,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - WindowServer, not the app, translates keycodes with the keyboard layout and tracks dead-key state (we use `UCKeyTranslate` with the current TIS source's `uchr` data). **[inferred]** **[run]**
 - With the native event bridge, Big Sur TextEdit accepts uppercase input after Caps Lock was enabled in another app. SkyLight produces the translated text and sets the Caps Lock flag on each event from the state sent by the compositor. **[run]**
 - A control's mouse-down runs a nested event loop inside `nextEventMatchingMask:`, so drag and release must arrive through the same run loop. **[run]**
+- `SLSGetCurrentCursorLocation` writes a pair of doubles through its second argument and returns zero. `SLSCurrentInputPointerPosition` returns the same pair by value. Both read the same shared cursor location and fall back to the default point when it is unavailable. **[binary]**
+- `SLEventSourceButtonState` takes a source and a button index, checks the shared state for indexes 0 through 31, and returns a Boolean. **[binary]**
+- In the pinned Darling VM, a `mach_absolute_time` sample converted to nanoseconds fell between Linux `CLOCK_MONOTONIC` samples taken just before and after it. Linux `CLOCK_MONOTONIC_RAW` was about 558 ms ahead. WindowServer uses `CLOCK_MONOTONIC` for event timestamps so they can be compared with events created in SkyLight. **[run]**
 
 ## Activation
 

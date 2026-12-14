@@ -697,3 +697,13 @@ On DRM, `paired` (`150920.vGf6BT`) held right Shift in Calculator, clicked into 
 The nested winit `direct` control (`151046.VvpcDd`) typed `aqua text`, resized and closed TextEdit, and returned to Calculator for `2 + 3 = 5`. Both apps started on the first attempt with nominal host thermals and unchanged stock dyld mtime.
 
 All 49 WindowServer tests passed on Debian. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. The Mach-O build verified its load commands and exports. Evidence is under `logs/vm/debian13-vm/goal25-modifiers-20261214/`.
+
+### Shared pointer and mouse state on DRM
+
+**Checkpoint 98, December 14, 2026 (#40).** Any registered client can query the session pointer and held mouse buttons. WindowServer counts clicks and stamps input when it handles it, before sending it to SkyLight. All 51 WindowServer tests passed on Debian, including two registered clients querying the same position and button state without a window, and click counts resetting with time or distance.
+
+Isolated DRM `paired` (`152332.W507zF`) started TextEdit and Calculator on their first attempts. TextEdit showed `AQUA` with right Shift held across an app switch and `aqua text` after clearing the modifiers. It resized and closed, and Calculator displayed `5` after focus returned. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
+
+Isolated DRM `direct` (`152438.uJP0sv`) also started both apps on their first attempts, typed, resized and closed TextEdit, and showed `5` in Calculator. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
+
+The Mach-O build verified its load commands and exports. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. Evidence is under `logs/vm/debian13-vm/goal25-pointer-20261214/`.

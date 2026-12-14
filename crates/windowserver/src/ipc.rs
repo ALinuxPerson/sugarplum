@@ -2,11 +2,11 @@ use a4d_base::spaces::{Error as SpaceError, MAX_PAYLOAD_LEN};
 use a4d_base::{
     APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
     OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL,
-    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_REPLY, OP_REPLY_FRAME, OP_SCREENSHOT,
-    OP_SHAPE, OP_SPACES, OP_SPACES_REPLY, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT,
-    OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION, OP_WINDOW_TAGS,
-    SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE, WINDOW_ORDERED,
-    backing_path,
+    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_POINTER_STATE, OP_RELEASE, OP_REPLY, OP_REPLY_FRAME,
+    OP_SCREENSHOT, OP_SHAPE, OP_SPACES, OP_SPACES_REPLY, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE,
+    OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION,
+    OP_WINDOW_TAGS, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE,
+    WINDOW_ORDERED, backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -210,6 +210,7 @@ pub struct IpcServer {
     keyboard_layout: String,
     screenshots: VecDeque<ScreenshotRequest>,
     spaces: crate::space::Model,
+    pub(crate) pointer: crate::input::Pointer,
 }
 
 impl IpcServer {
@@ -242,6 +243,7 @@ impl IpcServer {
             keyboard_layout: "us".to_string(),
             screenshots: VecDeque::new(),
             spaces: crate::space::Model::default(),
+            pointer: crate::input::Pointer::default(),
         })
     }
 
@@ -448,6 +450,10 @@ impl IpcServer {
                     reply.x = win.x;
                     reply.y = win.y;
                 }
+            }
+            OP_POINTER_STATE if registered && msg.seq != 0 => {
+                (reply.x, reply.y) = self.pointer.position;
+                self.pointer.snapshot(None).write(&mut reply);
             }
             OP_APP_POLICY | OP_ACTIVATE_PID | OP_SCREENSHOT => return self.handle_msg(msg),
             OP_SHAPE | OP_MOVE if registered && msg.seq != 0 => {
@@ -1203,6 +1209,39 @@ mod tests {
             Ok(())
         );
         assert_eq!(exchange_space(&mut server, &mut b, 20, Current), Ok(1_u64));
+    }
+
+    #[test]
+    fn app_sockets_share_pointer_position_and_buttons_without_a_window() {
+        use crate::input::InputRouter;
+        use a4d_base::input::InputSnapshot;
+
+        let mut server = temp_server();
+        let mut a = UnixStream::connect(&server.socket_path).unwrap();
+        let mut b = UnixStream::connect(&server.socket_path).unwrap();
+        exchange(&mut server, &mut a, msg(OP_CONNECT, 10, 0, 0));
+        exchange(&mut server, &mut b, msg(OP_CONNECT, 20, 0, 0));
+        let mut input = InputRouter::new(false);
+        input.set_pointer(&mut server, (640, 400));
+        input.motion_to(&mut server, (150, 200));
+        let first = exchange(&mut server, &mut a, msg(OP_POINTER_STATE, 10, 0, 0));
+        let time = InputSnapshot::read(&first).timestamp_ns;
+        assert_eq!((first.x, first.y), (150, 200));
+        assert_ne!(time, 0);
+        input.pointer_button(&mut server, 0x111, true, time + 1);
+        input.pointer_button(&mut server, 0x112, true, time + 2);
+        input.pointer_button(&mut server, 0x111, false, time + 3);
+        for (client, pid) in [(&mut a, 10), (&mut b, 20)] {
+            let reply = exchange(&mut server, client, msg(OP_POINTER_STATE, pid, 0, 0));
+            assert_eq!((reply.x, reply.y, reply.arg0), (150, 200, 0));
+            let state = InputSnapshot::read(&reply);
+            assert_eq!(state.timestamp_ns, time + 3);
+            assert!(state.is_pressed(2));
+            assert!(!state.is_pressed(1));
+        }
+        input.release_all(&mut server);
+        let reply = exchange(&mut server, &mut b, msg(OP_POINTER_STATE, 20, 0, 0));
+        assert_eq!(InputSnapshot::read(&reply).buttons, 0);
     }
 
     #[test]

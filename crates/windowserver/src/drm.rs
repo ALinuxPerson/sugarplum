@@ -26,6 +26,7 @@ use smithay::reexports::drm::control::connector::State as ConnectorState;
 use smithay::reexports::drm::control::{Device as ControlDevice, Mode, ModeTypeFlags, connector, crtc};
 use smithay::reexports::gbm::Device as GbmDevice;
 use smithay::reexports::input::Libinput;
+use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Transform};
 
@@ -127,7 +128,7 @@ fn pick_output(drm: &DrmDevice) -> Result<Output, Box<dyn Error>> {
 }
 
 pub fn run(
-    ipc: IpcServer,
+    mut ipc: IpcServer,
     width: u32,
     height: u32,
     screenshot_dir: &Path,
@@ -251,7 +252,7 @@ pub fn run(
         .map_err(insert_error)?;
 
     let mut router = InputRouter::new(true);
-    router.set_pointer((desktop.0 / 2, desktop.1 / 2));
+    router.set_pointer(&mut ipc, (desktop.0 / 2, desktop.1 / 2));
     let mut state = State {
         ipc,
         renderer,
@@ -316,7 +317,7 @@ impl State {
                 self.pending_output.push(request);
                 self.needs_redraw = true;
             } else {
-                let cursor = request.wants_cursor().then_some(self.router.pointer);
+                let cursor = request.wants_cursor().then_some(self.ipc.pointer.position);
                 let result = screenshot::render_desktop(
                     &mut self.renderer,
                     &mut self.scene,
@@ -344,7 +345,7 @@ impl State {
                 &self.scene,
                 &self.ipc,
                 &self.layout,
-                Some(self.router.pointer),
+                Some(self.ipc.pointer.position),
             )?;
             frame.finish()?
         };
@@ -439,6 +440,13 @@ impl State {
             InputEvent::Keyboard { ref event, .. }
                 if crate::input::is_modifier(event.key_code().raw())
                     && event.count() > u32::from(event.state() == KeyState::Pressed) =>
+            {
+                return;
+            }
+            // Libinput reports the seat-wide count for a button across devices.
+            InputEvent::PointerButton { ref event, .. }
+                if event.seat_button_count()
+                    > u32::from(event.button_state() == ButtonState::Pressed) =>
             {
                 return;
             }

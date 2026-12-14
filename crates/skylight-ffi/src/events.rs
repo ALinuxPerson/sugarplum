@@ -105,6 +105,6 @@ abi! {
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {
-        runtime::button_pressed(button)
+        with_logging(|| runtime::button_pressed(button))
     }
 }

@@ -6,6 +6,7 @@ use a4d_base::{
     AQUA_MAGIC, AquaIpcMsg, INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL,
     INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT, INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL,
     INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+    input::{InputSnapshot, MOUSE_BUTTON_COUNT, mouse_button},
 };
 use smithay::backend::input::{
     ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
@@ -129,12 +130,83 @@ impl HeldInputs {
     }
 }
 
+/// Stamp events in the host monotonic time domain shared with Darling.
+fn event_time_ns() -> u64 {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Click {
+    button: u32,
+    timestamp_ns: u64,
+    position: (i32, i32),
+    count: u32,
+}
+
+#[derive(Default)]
+pub(crate) struct Pointer {
+    pub(crate) position: (i32, i32),
+    buttons: u32,
+    event_number: u32,
+    numbers: [u32; MOUSE_BUTTON_COUNT],
+    counts: [u32; MOUSE_BUTTON_COUNT],
+    last_click: Option<Click>,
+    timestamp_ns: u64,
+}
+
+impl Pointer {
+    pub(crate) fn snapshot(&self, button: Option<u32>) -> InputSnapshot {
+        let (event_number, click_count) = button
+            .map(|button| (self.numbers[button as usize], self.counts[button as usize]))
+            .unwrap_or_default();
+        InputSnapshot {
+            timestamp_ns: self.timestamp_ns,
+            buttons: self.buttons,
+            event_number,
+            click_count,
+        }
+    }
+
+    fn button(&mut self, button: u32, pressed: bool, timestamp_ns: u64) {
+        self.timestamp_ns = timestamp_ns;
+        if pressed {
+            self.buttons |= 1 << button;
+            let count = self
+                .last_click
+                .filter(|last| {
+                    last.button == button
+                        && timestamp_ns.saturating_sub(last.timestamp_ns) <= 500_000_000
+                        && last.position.0.abs_diff(self.position.0) < 4
+                        && last.position.1.abs_diff(self.position.1) < 4
+                })
+                .map_or(1, |last| last.count.saturating_add(1));
+            self.event_number = self.event_number.wrapping_add(1);
+            self.numbers[button as usize] = self.event_number;
+            self.counts[button as usize] = count;
+            self.last_click = Some(Click {
+                button,
+                timestamp_ns,
+                position: self.position,
+                count,
+            });
+        } else {
+            self.buttons &= !(1 << button);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.buttons = 0;
+        self.last_click = None;
+        self.numbers.fill(0);
+        self.counts.fill(0);
+    }
+}
+
 pub struct InputRouter {
     forwarded: HeldInputs,
-    pub pointer: (i32, i32),
     pointer_f: (f64, f64),
     keyboard_focus: Option<WindowKey>,
-    pointer_grab: Option<WindowKey>,
     held_modifiers: u32,
     caps_lock: bool,
     swallowed: HashSet<u32>,
@@ -146,10 +218,8 @@ impl InputRouter {
     pub fn new(hotkeys: bool) -> Self {
         Self {
             forwarded: HeldInputs::default(),
-            pointer: (0, 0),
             pointer_f: (0.0, 0.0),
             keyboard_focus: None,
-            pointer_grab: None,
             held_modifiers: 0,
             caps_lock: false,
             swallowed: HashSet::new(),
@@ -158,13 +228,12 @@ impl InputRouter {
     }
 
     /// Place the pointer without sending anything (initial position).
-    pub fn set_pointer(&mut self, pos: (i32, i32)) {
-        self.pointer = pos;
+    pub fn set_pointer(&mut self, ipc: &mut IpcServer, pos: (i32, i32)) {
+        ipc.pointer.position = pos;
         self.pointer_f = (f64::from(pos.0), f64::from(pos.1));
     }
 
     fn reset(&mut self) {
-        self.pointer_grab = None;
         self.held_modifiers = 0;
         self.swallowed.clear();
     }
@@ -204,15 +273,60 @@ impl InputRouter {
 
     /// Move the pointer to a logical desktop position.
     pub fn motion_to(&mut self, ipc: &mut IpcServer, pos: (i32, i32)) -> Outcome {
-        self.pointer = pos;
-        self.pointer_f = (f64::from(pos.0), f64::from(pos.1));
+        ipc.pointer.position = pos;
+        ipc.pointer.timestamp_ns = event_time_ns();
         tracing::debug!("pointer at {},{}", pos.0, pos.1);
-        let target = self.pointer_grab.or_else(|| ipc.window_at(pos.0, pos.1));
+        let target = self
+            .forwarded
+            .held
+            .get(&(
+                OP_POINTER_BUTTON,
+                BTN_LEFT + ipc.pointer.buttons.trailing_zeros(),
+            ))
+            .copied()
+            .filter(|key| ipc.windows.contains_key(key))
+            .or_else(|| ipc.window_at(pos.0, pos.1));
         let mut outcome = Outcome {
             moved: true,
             ..Outcome::default()
         };
         self.send(ipc, OP_POINTER_MOTION, 0, 0, target, &mut outcome);
+        outcome
+    }
+
+    pub(crate) fn pointer_button(
+        &mut self,
+        ipc: &mut IpcServer,
+        code: u32,
+        pressed: bool,
+        timestamp_ns: u64,
+    ) -> Outcome {
+        let mut outcome = Outcome::default();
+        let Some(button) = mouse_button(code) else {
+            return outcome;
+        };
+        ipc.pointer.button(button, pressed, timestamp_ns);
+        let pos = ipc.pointer.position;
+        let previous = self.forwarded.held.get(&(OP_POINTER_BUTTON, code)).copied();
+        let target = if pressed {
+            ipc.window_at(pos.0, pos.1)
+        } else {
+            previous
+        };
+        if let Some(key) =
+            target.filter(|key| code == BTN_LEFT && pressed && ipc.windows[key].is_focusable())
+        {
+            self.keyboard_focus = Some(key);
+            outcome.redraw |= ipc.activate(key.0);
+        }
+        self.send(
+            ipc,
+            OP_POINTER_BUTTON,
+            code,
+            i32::from(pressed),
+            target,
+            &mut outcome,
+        );
         outcome
     }
 
@@ -228,35 +342,21 @@ impl InputRouter {
         match event {
             InputEvent::PointerMotionAbsolute { event, .. } => {
                 let pos = map_absolute(&event);
+                self.set_pointer(ipc, pos);
                 return self.motion_to(ipc, pos);
             }
             InputEvent::PointerButton { event, .. } => {
-                let pressed = event.state() == ButtonState::Pressed;
-                let pointer = self.pointer;
-                let target = self
-                    .pointer_grab
-                    .or_else(|| ipc.window_at(pointer.0, pointer.1));
-                if event.button_code() == BTN_LEFT {
-                    self.pointer_grab = if pressed { target } else { None };
-                    if let Some(key) =
-                        target.filter(|key| pressed && ipc.windows[key].is_focusable())
-                    {
-                        self.keyboard_focus = Some(key);
-                        outcome.redraw |= ipc.activate(key.0);
-                    }
-                }
-                self.send(
+                return self.pointer_button(
                     ipc,
-                    OP_POINTER_BUTTON,
                     event.button_code(),
-                    i32::from(pressed),
-                    target,
-                    &mut outcome,
+                    event.state() == ButtonState::Pressed,
+                    event_time_ns(),
                 );
             }
             InputEvent::Keyboard { event, .. } => {
                 let pressed = event.state() == KeyState::Pressed;
                 let raw = event.key_code().raw();
+                ipc.pointer.timestamp_ns = event_time_ns();
                 let evdev = raw.saturating_sub(XKB_OFFSET);
                 self.update_modifier(evdev, pressed);
                 if self.hotkeys {
@@ -302,8 +402,11 @@ impl InputRouter {
     /// Release forwarded input and clear held state when the backend loses access to input.
     pub fn release_all(&mut self, ipc: &mut IpcServer) {
         for ((op, code), target) in self.forwarded.drain() {
+            ipc.pointer.timestamp_ns = event_time_ns();
             if op == OP_KEYBOARD_KEY {
                 self.update_modifier(code.saturating_sub(XKB_OFFSET), false);
+            } else if let Some(button) = mouse_button(code) {
+                ipc.pointer.button(button, false, ipc.pointer.timestamp_ns);
             }
             if !ipc.windows.contains_key(&target) {
                 continue;
@@ -313,26 +416,34 @@ impl InputRouter {
                 target.0,
                 target.1
             );
-            ipc.send_input(target, self.message(op, code, 0));
+            ipc.send_input(target, self.message(&ipc.pointer, op, code, 0));
         }
+        ipc.pointer.reset();
         self.reset();
     }
 
-    fn message(&self, op: u32, code: u32, pressed: i32) -> AquaIpcMsg {
-        AquaIpcMsg {
+    fn message(&self, pointer: &Pointer, op: u32, code: u32, pressed: i32) -> AquaIpcMsg {
+        let mut message = AquaIpcMsg {
             magic: AQUA_MAGIC,
             op,
             wid: 0,
             pid: 0,
-            x: self.pointer.0,
-            y: self.pointer.1,
+            x: pointer.position.0,
+            y: pointer.position.1,
             w: code,
             h: (self.held_modifiers & !INPUT_CAPS_LOCK)
                 | if self.caps_lock { INPUT_CAPS_LOCK } else { 0 },
             arg0: pressed,
             seq: 0,
             text: [0; 24],
-        }
+        };
+        let button = match op {
+            OP_POINTER_BUTTON => mouse_button(code),
+            OP_POINTER_MOTION => (pointer.buttons != 0).then(|| pointer.buttons.trailing_zeros()),
+            _ => None,
+        };
+        pointer.snapshot(button).write(&mut message);
+        message
     }
 
     fn send(
@@ -351,7 +462,7 @@ impl InputRouter {
         if op != OP_POINTER_MOTION {
             self.forwarded.record(op, code, pressed != 0, target);
         }
-        ipc.send_input(target, self.message(op, code, pressed));
+        ipc.send_input(target, self.message(&ipc.pointer, op, code, pressed));
     }
 }
 
@@ -361,6 +472,37 @@ mod tests {
 
     fn layout() -> Layout {
         Layout::fit((3420, 2148), (1280, 800))
+    }
+
+    #[test]
+    fn click_sequences_use_position_and_time_even_without_a_recipient() {
+        let mut pointer = Pointer {
+            position: (10, 20),
+            ..Pointer::default()
+        };
+        let ms = 1_000_000;
+        pointer.button(0, true, 1000 * ms);
+        pointer.button(0, false, 1050 * ms);
+        assert_eq!(
+            pointer.snapshot(Some(0)),
+            InputSnapshot {
+                timestamp_ns: 1050 * ms,
+                buttons: 0,
+                event_number: 1,
+                click_count: 1,
+            }
+        );
+        pointer.position.0 = 13;
+        pointer.button(0, true, 1400 * ms);
+        let second = pointer.snapshot(Some(0));
+        assert_eq!((second.event_number, second.click_count), (2, 2));
+        pointer.button(0, false, 1450 * ms);
+        pointer.position.0 = 17;
+        pointer.button(0, true, 1500 * ms);
+        assert_eq!(pointer.snapshot(Some(0)).click_count, 1);
+        pointer.button(0, false, 1550 * ms);
+        pointer.button(0, true, 2100 * ms);
+        assert_eq!(pointer.snapshot(Some(0)).click_count, 1);
     }
 
     #[test]
@@ -434,18 +576,35 @@ mod tests {
     #[test]
     fn caps_lock_snapshot_survives_release_and_session_pause() {
         let mut router = InputRouter::new(false);
-        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, 0);
+        assert_eq!(
+            router
+                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
+                .h,
+            0
+        );
         router.update_modifier(KEY_CAPSLOCK, true);
         router.update_modifier(KEY_CAPSLOCK, true);
         router.update_modifier(KEY_CAPSLOCK, false);
         assert_eq!(
-            router.message(OP_POINTER_BUTTON, BTN_LEFT, 1).h,
+            router
+                .message(&Pointer::default(), OP_POINTER_BUTTON, BTN_LEFT, 1)
+                .h,
             INPUT_CAPS_LOCK
         );
         router.reset();
-        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, INPUT_CAPS_LOCK);
+        assert_eq!(
+            router
+                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
+                .h,
+            INPUT_CAPS_LOCK
+        );
         router.update_modifier(KEY_CAPSLOCK, true);
-        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, 0);
+        assert_eq!(
+            router
+                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
+                .h,
+            0
+        );
     }
 
     #[test]
@@ -462,20 +621,42 @@ mod tests {
             (KEY_RIGHTMETA, INPUT_RIGHT_COMMAND),
         ] {
             router.update_modifier(key, true);
-            assert_eq!(router.message(OP_KEYBOARD_KEY, key + XKB_OFFSET, 1).h, bit);
+            assert_eq!(
+                router
+                    .message(&Pointer::default(), OP_KEYBOARD_KEY, key + XKB_OFFSET, 1)
+                    .h,
+                bit
+            );
             router.update_modifier(key, false);
-            assert_eq!(router.message(OP_KEYBOARD_KEY, key + XKB_OFFSET, 0).h, 0);
+            assert_eq!(
+                router
+                    .message(&Pointer::default(), OP_KEYBOARD_KEY, key + XKB_OFFSET, 0)
+                    .h,
+                0
+            );
         }
         router.update_modifier(KEY_LEFTSHIFT, true);
         router.update_modifier(KEY_RIGHTSHIFT, true);
         assert_eq!(
-            router.message(OP_POINTER_BUTTON, BTN_LEFT, 1).h,
+            router
+                .message(&Pointer::default(), OP_POINTER_BUTTON, BTN_LEFT, 1)
+                .h,
             INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT
         );
         router.update_modifier(KEY_LEFTSHIFT, false);
-        assert_eq!(router.message(OP_POINTER_MOTION, 0, 0).h, INPUT_RIGHT_SHIFT);
+        assert_eq!(
+            router
+                .message(&Pointer::default(), OP_POINTER_MOTION, 0, 0)
+                .h,
+            INPUT_RIGHT_SHIFT
+        );
         router.reset();
-        assert_eq!(router.message(OP_POINTER_MOTION, 0, 0).h, 0);
+        assert_eq!(
+            router
+                .message(&Pointer::default(), OP_POINTER_MOTION, 0, 0)
+                .h,
+            0
+        );
     }
 
     #[test]

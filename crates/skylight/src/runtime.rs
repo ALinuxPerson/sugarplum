@@ -3,7 +3,7 @@
 use crate::{Client, appkit, event, input::Input, keyboard, window};
 use a4d_base::{
     APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
-    OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
+    OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, OP_POINTER_STATE, input::InputSnapshot,
 };
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, Once, OnceLock};
@@ -92,9 +92,7 @@ fn receive(message: AquaIpcMsg) {
         x: message.x.into(),
         y: message.y.into(),
     };
-    let Some(bounds) =
-        window::input_bounds(message.wid, point, message.op != a4d_base::OP_KEYBOARD_KEY)
-    else {
+    let Some(bounds) = window::input_bounds(message.wid) else {
         return;
     };
     let relative = Point {
@@ -132,18 +130,26 @@ fn input(
     point: Point,
     native: bool,
 ) -> (Option<crate::input::EventData>, bool) {
-    let mut input = INPUT.lock().unwrap_or_else(|poison| poison.into_inner());
-    (
-        input.build(message, point, darwin::mach_time_ns(), native),
-        input.dragging(),
-    )
+    let snapshot = InputSnapshot::read(&message);
+    let data = INPUT
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .build(message, point, snapshot, native);
+    (data, snapshot.buttons != 0)
+}
+
+pub fn pointer_position() -> Option<Point> {
+    let reply = request(AquaIpcMsg::new(OP_POINTER_STATE))?;
+    Some(Point {
+        x: reply.x.into(),
+        y: reply.y.into(),
+    })
 }
 
 pub fn button_pressed(button: u32) -> bool {
-    INPUT
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .pressed(button)
+    button < a4d_base::input::MOUSE_BUTTON_COUNT as u32
+        && request(AquaIpcMsg::new(OP_POINTER_STATE))
+            .is_some_and(|reply| InputSnapshot::read(&reply).is_pressed(button))
 }
 
 pub fn on_main(operation: impl Fn() + Send + 'static, common_modes: bool) {

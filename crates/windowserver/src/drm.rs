@@ -141,8 +141,8 @@ pub fn run(
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
 
-    let (mut session, notifier) = LibSeatSession::new().with_context(|e| {
-        format!(
+    let (mut session, notifier) = LibSeatSession::new().map_err(|e| {
+        anyhow!(
             "could not open a seat session: {e}; start seatd and set LIBSEAT_BACKEND=seatd \
              (the user needs the seatd group, e.g. video)"
         )

@@ -44,7 +44,8 @@ pub const APP_POLICY_REGULAR: i32 = 0;
 pub const APP_POLICY_UI_ELEMENT: i32 = 1;
 /// Register (arg0 = 1) or remove (0) a sorted menu-bar window.
 pub const OP_STATUS_ITEM: u32 = 11;
-/// Register an app socket. The reply carries its connection ID in `w`.
+/// Register an app socket. The reply carries its connection ID in `w`
+/// and the session's display configuration in `text`.
 pub const OP_CONNECT: u32 = 12;
 /// Query the accepted geometry of a global window ID in `wid`.
 pub const OP_WINDOW_BOUNDS: u32 = 13;
@@ -68,6 +69,9 @@ pub const OP_WINDOW_TAGS: u32 = 18;
 pub const OP_SPACES: u32 = 19;
 /// Query the session pointer. Reply: logical position in x/y and input snapshot in text.
 pub const OP_POINTER_STATE: u32 = 20;
+/// Query the visible Dock in top-left desktop coordinates (x/y/w/h).
+/// In the reply `text`, two little-endian i32s hold orientation and reason.
+pub const OP_DOCK_BOUNDS: u32 = 21;
 /// Spaces reply. Echoes `seq`; `arg0` is the Spaces status and `w` is the payload length.
 pub const OP_SPACES_REPLY: u32 = 109;
 /// Reply to a request. Echoes `seq`, with zero in `arg0` on success.
@@ -105,6 +109,35 @@ pub const OP_SCREENSHOT: u32 = 105;
 pub const SCREENSHOT_CURSOR: i32 = 1;
 /// `OP_SCREENSHOT` request flag: capture the output buffer instead of the desktop.
 pub const SCREENSHOT_OUTPUT: i32 = 2;
+
+pub const MAIN_DISPLAY_ID: u32 = 1;
+
+/// The fixed logical desktop mode for a WindowServer session. Output scaling
+/// and letterboxing are compositor details and do not change this mode.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct DisplayConfig {
+    pub width: u32,
+    pub height: u32,
+    pub refresh_hz: u32,
+}
+
+impl DisplayConfig {
+    pub fn write(self, reply: &mut AquaIpcMsg) {
+        reply.text[..4].copy_from_slice(&self.width.to_le_bytes());
+        reply.text[4..8].copy_from_slice(&self.height.to_le_bytes());
+        reply.text[8..12].copy_from_slice(&self.refresh_hz.to_le_bytes());
+    }
+
+    pub fn read(reply: &AquaIpcMsg) -> Self {
+        let read =
+            |offset: usize| u32::from_le_bytes(reply.text[offset..offset + 4].try_into().unwrap());
+        Self {
+            width: read(0),
+            height: read(4),
+            refresh_hz: read(8),
+        }
+    }
+}
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -242,6 +275,7 @@ mod tests {
             OP_WINDOW_TAGS,
             OP_SPACES,
             OP_POINTER_STATE,
+            OP_DOCK_BOUNDS,
             OP_REPLY,
             OP_REPLY_FRAME,
             OP_SPACES_REPLY,

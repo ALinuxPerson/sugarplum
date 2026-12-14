@@ -4,8 +4,9 @@ pub mod display;
 pub mod event_queue;
 pub mod space;
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_CONNECT, OP_KEYBOARD_LAYOUT,
-    OP_POINTER_MOTION, OP_REPLY, OP_REPLY_FRAME, OP_SPACES_REPLY, SOCKET_PATH, darling_host_path,
+    AQUA_MAGIC, AquaIpcMsg, DisplayConfig, FRAME_LEN, OP_APP_POLICY, OP_CONNECT,
+    OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, OP_REPLY, OP_REPLY_FRAME, OP_SPACES_REPLY, SOCKET_PATH,
+    darling_host_path,
 };
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -26,6 +27,7 @@ struct Connection {
 pub struct Client {
     connection: Option<Connection>,
     connection_id: Option<u32>,
+    display: Option<DisplayConfig>,
     sequence: u32,
     warned: bool,
     sent_open_application: bool,
@@ -36,6 +38,7 @@ impl Client {
         Self {
             connection: None,
             connection_id: None,
+            display: None,
             sequence: 0,
             warned: false,
             sent_open_application: false,
@@ -164,6 +167,15 @@ impl Client {
                 app_policy,
             )?;
             self.connection_id = Some(reply.w);
+            let config = DisplayConfig::read(&reply);
+            if config.width != 0 && config.height != 0 {
+                tracing::info!(
+                    width = config.width,
+                    height = config.height,
+                    "received virtual display mode"
+                );
+                self.display = Some(config);
+            }
         }
         self.connection_id
     }
@@ -173,6 +185,7 @@ impl Client {
             let _ = connection.stream.shutdown(Shutdown::Both);
         }
         self.connection_id = None;
+        self.display = None;
     }
 }
 

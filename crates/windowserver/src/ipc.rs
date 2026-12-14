@@ -1,12 +1,12 @@
 use a4d_base::spaces::{Error as SpaceError, MAX_PAYLOAD_LEN};
 use a4d_base::{
-    APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
-    OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL,
-    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_POINTER_STATE, OP_RELEASE, OP_REPLY, OP_REPLY_FRAME,
-    OP_SCREENSHOT, OP_SHAPE, OP_SPACES, OP_SPACES_REPLY, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE,
-    OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION,
-    OP_WINDOW_TAGS, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE,
-    WINDOW_ORDERED, backing_path,
+    APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, DisplayConfig, FRAME_LEN,
+    OP_ACTIVATE_PID, OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_DOCK_BOUNDS,
+    OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_POINTER_STATE,
+    OP_RELEASE, OP_REPLY, OP_REPLY_FRAME, OP_SCREENSHOT, OP_SHAPE, OP_SPACES, OP_SPACES_REPLY,
+    OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA,
+    OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION, OP_WINDOW_TAGS, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT,
+    STATUS_LEVEL, WINDOW_OPAQUE, WINDOW_ORDERED, backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -120,6 +120,43 @@ impl AquaWindow {
             .as_ref()
             .and_then(|mmap| mmap.get(offset))
             .is_some_and(|&alpha| alpha != 0)
+    }
+
+    fn dock_pixel_bounds(&self, desktop_width: u32, desktop_height: u32) -> Option<[i64; 4]> {
+        let pixels = self.mmap.as_ref()?;
+        let stride = self.stride as usize;
+        if stride == 0 {
+            return None;
+        }
+        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        let left = x.max(0);
+        let top = y.max(0);
+        let right = (x + i64::from(self.w)).min(desktop_width.into());
+        let bottom = (y + i64::from(self.h)).min(desktop_height.into());
+        if left >= right || top >= bottom {
+            return None;
+        }
+        let bytes_per_pixel = BYTES_PER_PIXEL as usize;
+        let columns = (left - x) as usize * bytes_per_pixel..(right - x) as usize * bytes_per_pixel;
+        if columns.end > stride {
+            return None;
+        }
+
+        let mut bounds = [right, bottom, left, top];
+        for (row, pixels) in (top..bottom).zip(pixels.chunks_exact(stride).skip((top - y) as usize))
+        {
+            let mut alphas = pixels[columns.clone()][3..].iter().step_by(bytes_per_pixel);
+            if let Some(first) = alphas.position(|&alpha| alpha != 0) {
+                let last = alphas
+                    .rposition(|&alpha| alpha != 0)
+                    .map_or(first, |n| first + 1 + n);
+                bounds[0] = bounds[0].min(left + first as i64);
+                bounds[1] = bounds[1].min(row);
+                bounds[2] = bounds[2].max(left + last as i64 + 1);
+                bounds[3] = row + 1;
+            }
+        }
+        (bounds[0] < bounds[2]).then_some(bounds)
     }
 }
 
@@ -413,6 +450,12 @@ impl IpcServer {
             OP_CONNECT if msg.seq != 0 => {
                 self.clients[index].registered = true;
                 reply.w = id;
+                DisplayConfig {
+                    width: self.desktop_width,
+                    height: self.desktop_height,
+                    refresh_hz: 60,
+                }
+                .write(&mut reply);
             }
             OP_CREATE if registered && msg.seq != 0 && msg.wid == 0 => {
                 if self.windows.values().filter(|win| win.owner == id).count() >= WINDOW_LIMIT {
@@ -455,6 +498,7 @@ impl IpcServer {
                 (reply.x, reply.y) = self.pointer.position;
                 self.pointer.snapshot(None).write(&mut reply);
             }
+            OP_DOCK_BOUNDS if registered && msg.seq != 0 => self.write_dock_bounds(&mut reply),
             OP_APP_POLICY | OP_ACTIVATE_PID | OP_SCREENSHOT => return self.handle_msg(msg),
             OP_SHAPE | OP_MOVE if registered && msg.seq != 0 => {
                 let key = (msg.pid, msg.wid);
@@ -509,6 +553,27 @@ impl IpcServer {
                 text,
             },
         );
+    }
+
+    fn write_dock_bounds(&self, reply: &mut AquaIpcMsg) {
+        // The Dock's window can cover the desktop. Only its visible pixels
+        // occupy screen space, just as only those pixels receive clicks.
+        let bounds = self
+            .visible_windows()
+            .filter(|win| win.is_dock())
+            .filter_map(|win| win.dock_pixel_bounds(self.desktop_width, self.desktop_height))
+            .reduce(|[l, t, r, b], [left, top, right, bottom]| {
+                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
+            });
+        if let Some([left, top, right, bottom]) = bounds {
+            (reply.x, reply.y) = (left as i32, top as i32);
+            (reply.w, reply.h) = ((right - left) as u32, (bottom - top) as u32);
+        } else {
+            reply.y = self.desktop_height as i32;
+            reply.w = self.desktop_width;
+        }
+        // Big Sur's bottom Dock orientation, with no special reason.
+        reply.text[..4].copy_from_slice(&2i32.to_le_bytes());
     }
 
     // Registration order, independent of stacking and per-process window IDs.
@@ -1037,10 +1102,14 @@ mod tests {
     static TEST_COUNTER: AtomicU32 = AtomicU32::new(1);
 
     fn temp_server() -> IpcServer {
+        temp_server_with_size(1280, 800)
+    }
+
+    fn temp_server_with_size(width: u32, height: u32) -> IpcServer {
         let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("a4d-ipc-test-{}-{id}.sock", std::process::id()));
-        IpcServer::bind(&path, 1280, 800).expect("bind test ipc socket")
+        IpcServer::bind(&path, width, height).expect("bind test ipc socket")
     }
 
     fn msg(op: u32, pid: u32, wid: u32, arg0: i32) -> AquaIpcMsg {
@@ -1484,6 +1553,46 @@ mod tests {
 
         assert_eq!(server.window_at(50, 10), Some((10, 100)));
         assert_eq!(server.window_at(50, 90), Some((20, 101)));
+    }
+
+    #[test]
+    fn clients_share_display_mode_and_visible_dock_bounds() {
+        let mut server = temp_server_with_size(1440, 900);
+        let mut app = UnixStream::connect(&server.socket_path).unwrap();
+        let mut dock = UnixStream::connect(&server.socket_path).unwrap();
+        let app_connect = exchange(&mut server, &mut app, msg(OP_CONNECT, 10, 0, 0));
+        let dock_connect = exchange(&mut server, &mut dock, msg(OP_CONNECT, 20, 0, 0));
+        assert_ne!(app_connect.w, dock_connect.w);
+        let display = DisplayConfig {
+            width: 1440,
+            height: 900,
+            refresh_hz: 60,
+        };
+        assert_eq!(DisplayConfig::read(&app_connect), display);
+        assert_eq!(DisplayConfig::read(&dock_connect), display);
+
+        let query = |server: &mut IpcServer, client: &mut UnixStream, pid| {
+            let reply = exchange(server, client, msg(OP_DOCK_BOUNDS, pid, 0, 0));
+            assert_eq!(reply.arg0, 0);
+            assert_eq!(reply.text[..8], [2, 0, 0, 0, 0, 0, 0, 0]);
+            (reply.x, reply.y, reply.w, reply.h)
+        };
+        assert_eq!(query(&mut server, &mut app, 10), (0, 900, 1440, 0));
+        add_window(&mut server, 20, 101, "Dock", DOCK_LEVEL, (30, 896, 10, 6));
+        let window = server.windows.get_mut(&(20, 101)).unwrap();
+        window.stride = 48;
+        let mut pixels = memmap2::MmapMut::map_anon(48 * 6).unwrap();
+        pixels[3] = 255;
+        pixels[7] = 40;
+        pixels[3 * 48 + 5 * 4 + 3] = 255;
+        pixels[3 * 48 + 11 * 4 + 3] = 255; // Row padding.
+        pixels[4 * 48 + 9 * 4 + 3] = 255; // Below the desktop.
+        window.mmap = Some(pixels.make_read_only().unwrap());
+        assert_eq!(query(&mut server, &mut app, 10), (30, 896, 6, 4));
+        assert_eq!(query(&mut server, &mut dock, 20), (30, 896, 6, 4));
+
+        server.order_window((20, 101), 0, 0);
+        assert_eq!(query(&mut server, &mut app, 10), (0, 900, 1440, 0));
     }
 
     #[test]

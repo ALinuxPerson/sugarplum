@@ -1,8 +1,8 @@
 //! Local rendering resources and IPC updates for WindowServer windows.
 
 use crate::bitmap::Bitmap;
+use crate::runtime;
 use crate::surface::{Backoff, Stats, Surfaces};
-use crate::{display::DISPLAY, runtime};
 use a4d_base::{
     AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_LEVEL, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
     OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION,
@@ -180,7 +180,9 @@ pub(crate) fn status_frame(message: AquaIpcMsg) {
                     message.wid,
                     Point {
                         x: origin.x,
-                        y: f64::from(DISPLAY.height) - origin.y - f64::from(message.h),
+                        y: f64::from(runtime::display_config().height)
+                            - origin.y
+                            - f64::from(message.h),
                     },
                 );
             }

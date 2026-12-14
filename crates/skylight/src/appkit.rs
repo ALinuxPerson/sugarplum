@@ -102,7 +102,7 @@ unsafe extern "C-unwind" fn status_menu(item: Id, selector: Sel, menu: Id) {
             let rect = window::cached_bounds(id as u32);
             let at = Point {
                 x: rect.origin.x,
-                y: f64::from(crate::display::DISPLAY.height) - rect.origin.y - rect.size.height,
+                y: f64::from(runtime::display_config().height) - rect.origin.y - rect.size.height,
             };
             runtime::on_main(
                 move || {
@@ -183,7 +183,7 @@ pub(crate) fn track_menu(point: Point) {
                 // NSMenu takes a bottom-left screen point with a nil view.
                 let at = Point {
                     x: left.into(),
-                    y: f64::from(crate::display::DISPLAY.height) - f64::from(bottom),
+                    y: f64::from(runtime::display_config().height) - f64::from(bottom),
                 };
                 popup(menu, at);
                 break;

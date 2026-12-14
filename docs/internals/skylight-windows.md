@@ -25,6 +25,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 
 ## Display
 
+- `SLSGetDockRectWithOrientation` asks WindowServer for the Dock rectangle. In Big Sur `20G1443`, the reply carries four single-precision coordinates, which SkyLight widens to the caller's `CGRect`. The orientation and reason outputs are each four bytes. **[binary]**
 - AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](../../crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
 - MonitorPanel's `-[MPDisplay refreshModes]` gets the mode count with `SLSGetNumberOfDisplayModes(display, int32_t *count)`, then fills `count` records of 0xd4 bytes with `SLSGetDisplayModeDescriptionsOfLength(display, buf, int32_t *count, int32_t length)`. The second call takes the capacity in `*count`, zeroes it, and writes back how many it filled. MonitorPanel then sizes a dictionary from that count. **[binary]** **[run]**

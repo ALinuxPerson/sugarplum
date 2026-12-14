@@ -69,8 +69,11 @@ fn array_of(items: Vec<cf::Object>) -> cf::Object {
 // of each exported function guarantees that a non-null argument is a live CF object.
 
 fn display_identifier() -> String {
-    use a4d_skylight::display::{DISPLAY, VirtualDisplay};
-    VirtualDisplay::uuid_string(DISPLAY.id)
+    use a4d_base::{
+        MAIN_DISPLAY_ID,
+        spaces::{display_uuid_bytes, format_uuid},
+    };
+    format_uuid(display_uuid_bytes(MAIN_DISPLAY_ID))
 }
 
 #[allow(unsafe_code)]

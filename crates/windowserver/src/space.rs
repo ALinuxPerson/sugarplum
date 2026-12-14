@@ -288,7 +288,7 @@ fn uuid_bytes(space: u64) -> [u8; 16] {
 
 impl Default for Model {
     fn default() -> Self {
-        Self::new(format_uuid(display_uuid_bytes(1)))
+        Self::new(format_uuid(display_uuid_bytes(a4d_base::MAIN_DISPLAY_ID)))
     }
 }
 

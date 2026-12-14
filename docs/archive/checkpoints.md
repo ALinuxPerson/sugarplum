@@ -707,3 +707,15 @@ Isolated DRM `paired` (`152332.W507zF`) started TextEdit and Calculator on their
 Isolated DRM `direct` (`152438.uJP0sv`) also started both apps on their first attempts, typed, resized and closed TextEdit, and showed `5` in Calculator. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
 
 The Mach-O build verified its load commands and exports. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. Evidence is under `logs/vm/debian13-vm/goal25-pointer-20261214/`.
+
+### Shared display configuration and Dock bounds on DRM
+
+**Checkpoint 99, December 14, 2026 (#40).** WindowServer sends the logical display mode during connection registration. SkyLight uses it for display geometry, mode descriptions and coordinate conversion. The Dock query reports the bounds of visible Dock pixels clipped to the desktop. Before Dock appears, it returns a zero-height rectangle at the bottom edge.
+
+All 52 WindowServer tests passed on Debian, including two clients that received the same 1440 × 900 logical mode and Dock bounds. A query against the live DRM compositor during Dock launch read the 1280 × 800 mode and saw the rectangle change from `(0, 800, 1280, 0)` to `(539, 743, 202, 57)`. In DRM `paired` (`154037.s1zZY7`), both apps received the mode and started on their first attempts, TextEdit resized and closed, and Calculator displayed `5` after focus returned. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
+
+DRM `dock-launch` (`154203.F6p29K`) launched Calculator from its persistent tile and reactivated the same process after Finder took focus. Calculator showed `5` with its menu bar active. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
+
+DRM `calculator` (`154252.ju7OSq`), `layout-de` (`154311.uHZ7MA`), `direct` (`154334.mKYRms`) and `finder-browse` (`154424.LFa3tj`) also passed. Finder browsed `FinderTest` and quit cleanly. Host thermals were nominal in the startup controls and ranged from nominal to fair during Finder browsing. Every run restored tty1 and preserved the stock dyld mtime.
+
+The Mach-O build passed its load-command and export checks. The Darwin run reproduced the pre-existing `process::tests::equal_matches_psn_fields` failure. All 42 remaining tests passed. Evidence is under `logs/vm/debian13-vm/goal25-display-20261214/`.

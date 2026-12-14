@@ -31,7 +31,7 @@ Switching the project over is a separate decision. It needs Apple's WindowServer
 
 SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `a4d-windowserver` first after milestone 7. SkyLight may cache it but not decide it.
 
-WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. Display configuration and Dock bounds are next. See the [handoff](../HANDOFF.md) for verification.
+WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. It sends the logical display mode at registration and reports the visible Dock bounds on request. See the [handoff](../HANDOFF.md) for verification.
 
 1. **Replies.** The [IPC protocol](../crates/base/src/lib.rs) carries synchronous query replies and geometry updates from the server.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.

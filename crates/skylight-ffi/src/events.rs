@@ -1,5 +1,4 @@
 use a4d_skylight::{
-    display::DISPLAY,
     event,
     input::{EventData, UNICODE_MAX},
     runtime,
@@ -62,7 +61,7 @@ abi! {
     fn SLEventGetUnflippedLocation(object: Raw) -> Point {
         unsafe { event::with_data(object, |event| Point {
             x: event.location.x,
-            y: f64::from(DISPLAY.height) - event.location.y,
+            y: f64::from(with_logging(runtime::display_config).height) - event.location.y,
         }) }.unwrap_or_default()
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {

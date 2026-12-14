@@ -1,7 +1,5 @@
-use a4d_skylight::{
-    bitmap,
-    display::{DISPLAY, VirtualDisplay},
-};
+use a4d_base::{DisplayConfig, MAIN_DISPLAY_ID, spaces::display_uuid_bytes};
+use a4d_skylight::{bitmap, display, runtime};
 use a4d_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},
@@ -9,7 +7,11 @@ use a4d_sys::{
 use std::ptr::null_mut;
 use std::sync::{Mutex, Once};
 
-use super::{initialize_display, write_out};
+use super::{logging::with_logging, write_out};
+
+fn display_config() -> DisplayConfig {
+    with_logging(runtime::display_config)
+}
 
 static DISPLAYS_IDLE_LOGGED: Once = Once::new();
 static SERVER_PORT_LOGGED: Once = Once::new();
@@ -41,16 +43,14 @@ fn raw(object: Option<cf::Object>) -> Raw {
 
 abi! {
     fn SLMainDisplayID() -> u32 {
-        initialize_display();
-        DISPLAY.id
+        MAIN_DISPLAY_ID
     }
     fn SLSMainDisplayID() -> u32 { unsafe { SLMainDisplayID() } }
     fn SLSDisplayChangedSeed() -> u32 { 1 }
-    fn SLSGetNumberOfDisplays() -> u32 { initialize_display(); 1 }
+    fn SLSGetNumberOfDisplays() -> u32 { 1 }
     fn SLSGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
-        initialize_display();
         unsafe {
-            if max > 0 { write_out(displays, DISPLAY.id); }
+            if max > 0 { write_out(displays, MAIN_DISPLAY_ID); }
             write_out(count, 1);
         }
         0
@@ -68,8 +68,9 @@ abi! {
         unsafe { SLSGetOnlineDisplayList(max, displays, count) }
     }
     fn SLGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
-        if (0.0..f64::from(DISPLAY.width)).contains(&point.x)
-            && (0.0..f64::from(DISPLAY.height)).contains(&point.y) {
+        let display = display_config();
+        if (0.0..f64::from(display.width)).contains(&point.x)
+            && (0.0..f64::from(display.height)).contains(&point.y) {
             unsafe { SLSGetActiveDisplayList(max, displays, count) }
         } else {
             unsafe { write_out(count, 0) };
@@ -79,12 +80,12 @@ abi! {
     fn SLGetDisplaysWithRect(_: Rect, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
-    fn SLDisplayIsActive(id: u32) -> u32 { u32::from(id == DISPLAY.id) }
+    fn SLDisplayIsActive(id: u32) -> u32 { u32::from(id == MAIN_DISPLAY_ID) }
     fn SLDisplayBounds(_: u32) -> Rect {
-        initialize_display();
+        let display = display_config();
         Rect {
             origin: Point::default(),
-            size: Size { width: DISPLAY.width.into(), height: DISPLAY.height.into() },
+            size: Size { width: display.width.into(), height: display.height.into() },
         }
     }
     fn SLSGetDisplayBounds(display: u32, rect: *mut Rect) -> i32 {
@@ -92,34 +93,29 @@ abi! {
         0
     }
     fn SLSGetDockRectWithOrientation(_: u32, rect: *mut Rect, orientation: *mut i32, reason: *mut i32) -> i32 {
-        initialize_display();
-        let dock = Rect {
-            origin: Point { x: 0.0, y: DISPLAY.height.into() },
-            size: Size { width: DISPLAY.width.into(), height: 0.0 },
+        let Some((dock, dock_orientation, dock_reason)) = with_logging(display::dock_bounds) else {
+            return 1001;
         };
         unsafe {
             write_out(rect, dock);
-            write_out(orientation, 2);
-            write_out(reason, 0);
+            write_out(orientation, dock_orientation);
+            write_out(reason, dock_reason);
         }
         0
     }
     fn SLSGetCurrentDisplayMode(_: u32, mode: *mut i32) -> i32 {
-        initialize_display();
         unsafe { write_out(mode, 0) };
         0
     }
     fn SLSGetDisplayModeDescriptionOfLength(_: u32, _: i32, description: Raw, length: u32) -> i32 {
-        initialize_display();
         if description.is_null() { return 1000; }
         let length = length as usize;
-        let bytes = DISPLAY.mode_description(length);
+        let bytes = display::mode_description(display_config(), length);
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), description.cast(), length.min(bytes.len())) };
         0
     }
     // Big Sur: (u32 display, i32 *count) -> CGError; our display has exactly one mode.
     fn SLSGetNumberOfDisplayModes(_: u32, count: *mut i32) -> i32 {
-        initialize_display();
         if count.is_null() { return 1000; }
         unsafe { count.write(0) };
         unsafe { count.write(1) };
@@ -127,13 +123,12 @@ abi! {
     }
     // Big Sur: (u32 display, void *buf, i32 *count in capacity / out written, i32 length) -> CGError.
     fn SLSGetDisplayModeDescriptionsOfLength(_: u32, buf: Raw, count: *mut i32, length: i32) -> i32 {
-        initialize_display();
         if count.is_null() { return 1000; }
         let capacity = unsafe { count.read() };
         unsafe { count.write(0) };
         if capacity <= 0 || buf.is_null() || length <= 0 { return 0; }
         let length = length as usize;
-        let bytes = DISPLAY.mode_description(length);
+        let bytes = display::mode_description(display_config(), length);
         let copied = length.min(bytes.len());
         unsafe {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), copied);
@@ -143,12 +138,11 @@ abi! {
         0
     }
     fn SLDisplayCopyAllDisplayModes(_: u32, _: Raw) -> Raw {
-        initialize_display();
         cf::array(&[&cf::number(0)]).into_raw()
     }
     fn SLDisplayModeGetIOFlags(_: Raw) -> u32 { (1 << 25) | 7 }
-    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { initialize_display(); DISPLAY.width as usize }
-    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { initialize_display(); DISPLAY.height as usize }
+    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { display_config().width as usize }
+    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { display_config().height as usize }
     fn SLSDisplayGetCurrentHeadroom(_: u32) -> f32 { 1.0 }
     fn SLSDisplayGetPotentialHeadroom(_: u32) -> f32 { 1.0 }
     fn SLSDisplayGetReferenceHeadroom(_: u32) -> f32 { 1.0 }
@@ -208,19 +202,16 @@ abi! {
         0
     }
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
-        initialize_display();
         if destination.is_null() { return 1000; }
-        let uuid = raw(cf::uuid(VirtualDisplay::uuid_bytes(display)));
+        let uuid = raw(cf::uuid(display_uuid_bytes(display)));
         unsafe { destination.write(uuid) };
         if uuid.is_null() { 1000 } else { 0 }
     }
     fn SLSGetDisplayDepth(_: u32, depth: *mut i32) -> i32 {
-        initialize_display();
         unsafe { write_out(depth, 4) };
         0
     }
     fn SLDisplayCopyColorSpace(_: u32) -> Raw {
-        initialize_display();
         raw(bitmap::color_space())
     }
     fn SLSCopyDisplayColorSpace(display: u32, destination: *mut Raw) -> i32 {
@@ -230,14 +221,12 @@ abi! {
         if color_space.is_null() { 1000 } else { 0 }
     }
     fn SLSCopyWindowColorSpace(_: u32, _: u32, destination: *mut Raw) -> i32 {
-        unsafe { SLSCopyDisplayColorSpace(DISPLAY.id, destination) }
+        unsafe { SLSCopyDisplayColorSpace(MAIN_DISPLAY_ID, destination) }
     }
     fn SLSessionCopyCurrentDictionary() -> Raw {
-        initialize_display();
         a4d_skylight::runtime::session_dictionary().into_raw()
     }
     fn SLSServerPort() -> u32 {
-        initialize_display();
         let name = window_server_port().map_or(0, |(name, _)| name);
         SERVER_PORT_LOGGED.call_once(|| {
             crate::logging::with_logging(|| tracing::debug!(port = name, "SLSServerPort"));
@@ -245,7 +234,6 @@ abi! {
         name
     }
     fn SLWindowServerCFMachPort() -> Raw {
-        initialize_display();
         raw(window_server_port().map(|(_, object)| object))
     }
 }

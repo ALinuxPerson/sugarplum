@@ -33,20 +33,14 @@ unsafe fn write_out<T>(target: *mut T, value: T) {
     }
 }
 
-fn initialize_display() {
-    logging::with_logging(runtime::initialize);
-}
-
 abi! {
     fn SLSMainConnectionID() -> u32 {
-        initialize_display();
         logging::with_logging(runtime::main_connection_id)
     }
     fn _SLSDefaultConnection() -> u32 {
         unsafe { SLSMainConnectionID() }
     }
     fn SLSServerIsConnected() -> i32 {
-        initialize_display();
         1
     }
     fn SLSGetDenyWindowServerConnections() -> i32 { 0 }

@@ -2,29 +2,23 @@
 
 use crate::{Client, appkit, event, input::Input, keyboard, window};
 use a4d_base::{
-    APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
-    OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, OP_POINTER_STATE, input::InputSnapshot,
+    APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, DisplayConfig, OP_ACTIVATE_PID,
+    OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, OP_POINTER_STATE, input::InputSnapshot,
 };
 use a4d_sys::darwin::{self, Point};
-use std::sync::{Mutex, Once, OnceLock};
+use std::sync::{Mutex, OnceLock};
 
 static CLIENT: Mutex<Client> = Mutex::new(Client::new());
 static INPUT: Mutex<Input> = Mutex::new(Input::new());
-static DISPLAY_INIT: Once = Once::new();
 static DIRECT: OnceLock<bool> = OnceLock::new();
 
-pub fn initialize() {
-    DISPLAY_INIT.call_once(|| {
-        tracing::info!(
-            width = crate::display::DISPLAY.width,
-            height = crate::display::DISPLAY.height,
-            "virtual display backend initialized"
-        )
-    });
+pub fn display_config() -> DisplayConfig {
+    let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
+    client.register(receive, appkit::open_application, app_policy);
+    client.display.unwrap_or_default()
 }
 
 pub fn send(message: AquaIpcMsg) {
-    initialize();
     CLIENT
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -32,7 +26,6 @@ pub fn send(message: AquaIpcMsg) {
 }
 
 pub fn main_connection_id() -> u32 {
-    initialize();
     CLIENT
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -41,14 +34,12 @@ pub fn main_connection_id() -> u32 {
 }
 
 pub(crate) fn request(message: AquaIpcMsg) -> Option<AquaIpcMsg> {
-    initialize();
     let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
     client.register(receive, appkit::open_application, app_policy)?;
     client.request(message, receive, appkit::open_application, app_policy)
 }
 
 pub(crate) fn request_spaces(payload: &[u8]) -> Option<(AquaIpcMsg, Vec<u8>)> {
-    initialize();
     let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
     client.register(receive, appkit::open_application, app_policy)?;
     let mut message = AquaIpcMsg::new(a4d_base::OP_SPACES);

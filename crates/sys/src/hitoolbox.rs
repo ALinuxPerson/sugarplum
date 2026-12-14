@@ -3,7 +3,7 @@
 use crate::Unavailable;
 use crate::cf;
 use crate::darwin::Raw;
-use crate::late::{late_bound, symbol};
+use crate::late::{late_bound, late_constant};
 
 late_bound! {
     uc_key_translate = c"UCKeyTranslate": unsafe extern "C" fn(
@@ -19,16 +19,9 @@ late_bound! {
         unsafe extern "C" fn(Raw, Raw, *mut [i16; 4]) -> i32;
 }
 
-/// Read one of HIToolbox's exported `CFStringRef` constants.
-fn constant(name: &'static std::ffi::CStr) -> Result<Raw, Unavailable> {
-    let address = symbol(name)?.cast::<Raw>().as_ptr();
-    // SAFETY: the symbol is an exported pointer-sized constant.
-    let value = unsafe { *address };
-    if value.is_null() {
-        Err(Unavailable(name))
-    } else {
-        Ok(value)
-    }
+late_constant! {
+    source_id = c"kTISPropertyInputSourceID";
+    layout_data = c"kTISPropertyUnicodeKeyLayoutData";
 }
 
 /// A `uchr` keyboard layout, copied from an input source.
@@ -109,7 +102,7 @@ impl InputSource {
     /// If Text Input Sources is not loaded.
     pub fn with_id(id: &str) -> Result<Option<Self>, Unavailable> {
         let create = source_list()?;
-        let key = constant(c"kTISPropertyInputSourceID")?;
+        let key = source_id()?;
         // SAFETY: the constant is a live CFString.
         let Some(key) = (unsafe { cf::Object::retain(key) }) else {
             return Ok(None);
@@ -143,9 +136,8 @@ impl InputSource {
     }
 
     /// A borrowed property value, valid while the source is.
-    fn property(&self, key: &'static std::ffi::CStr) -> Result<Raw, Unavailable> {
+    fn property(&self, key: Raw) -> Result<Raw, Unavailable> {
         let property = source_property()?;
-        let key = constant(key)?;
         // SAFETY: the source and the key are live.
         Ok(unsafe { property(self.0.as_raw(), key) })
     }
@@ -155,7 +147,7 @@ impl InputSource {
     /// # Errors
     /// If Text Input Sources is not loaded.
     pub fn id(&self) -> Result<Option<String>, Unavailable> {
-        let value = self.property(c"kTISPropertyInputSourceID")?;
+        let value = self.property(source_id()?)?;
         // SAFETY: the property is null or a CF object owned by the source.
         Ok(unsafe { cf::read_string(value) })
     }
@@ -165,7 +157,7 @@ impl InputSource {
     /// # Errors
     /// If Text Input Sources is not loaded.
     pub fn layout(&self) -> Result<Option<Layout>, Unavailable> {
-        let value = self.property(c"kTISPropertyUnicodeKeyLayoutData")?;
+        let value = self.property(layout_data()?)?;
         // SAFETY: the property is null or a CF object owned by the source.
         let bytes = unsafe { cf::copy_data(value) };
         Ok(bytes.map(|bytes| {

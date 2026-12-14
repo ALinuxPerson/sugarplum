@@ -1,4 +1,4 @@
-//! Late-bound CoreGraphics: bitmap contexts, drawing, regions and event constants.
+//! CoreGraphics: bitmap contexts, drawing, regions and event constants.
 
 use std::ptr::null_mut;
 use std::sync::Arc;
@@ -7,31 +7,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use num_enum::{FromPrimitive, IntoPrimitive};
 use sugarplum_models::display::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL};
 
-use crate::Unavailable;
 use crate::cf;
 use crate::darwin::{Raw, Rect};
 use crate::late::late_bound;
 use crate::shm::Pixels;
-
-#[cfg(feature = "link-frameworks")]
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {}
-
-type Release = unsafe extern "C" fn(Raw, Raw);
+use objc2_core_foundation::CFRetained;
+use objc2_core_graphics::{
+    CGBitmapContextCreateWithData, CGBlendMode, CGColorSpace, CGContext, kCGColorSpaceSRGB,
+};
 
 late_bound! {
-    bitmap_create = c"CGBitmapContextCreateWithData":
-        unsafe extern "C" fn(Raw, usize, usize, usize, usize, Raw, u32, Release, Raw) -> Raw;
-    space_with_name = c"CGColorSpaceCreateWithName": unsafe extern "C" fn(Raw) -> Raw;
-    space_device_rgb = c"CGColorSpaceCreateDeviceRGB": unsafe extern "C" fn() -> Raw;
-    save_state = c"CGContextSaveGState": unsafe extern "C" fn(Raw);
-    restore_state = c"CGContextRestoreGState": unsafe extern "C" fn(Raw);
-    set_blend_mode = c"CGContextSetBlendMode": unsafe extern "C" fn(Raw, i32);
-    set_fill_color = c"CGContextSetRGBFillColor": unsafe extern "C" fn(Raw, f64, f64, f64, f64);
-    fill_rect = c"CGContextFillRect": unsafe extern "C" fn(Raw, Rect);
-    clip_to_rect = c"CGContextClipToRect": unsafe extern "C" fn(Raw, Rect);
-    translate = c"CGContextTranslateCTM": unsafe extern "C" fn(Raw, f64, f64);
-    flush = c"CGContextFlush": unsafe extern "C" fn(Raw);
     region_bounds_get = c"CGSGetRegionBounds": unsafe extern "C" fn(Raw, *mut Rect) -> i32;
 }
 
@@ -42,7 +27,7 @@ struct Lease {
 }
 
 // CoreGraphics returns its backing reference when the context is destroyed.
-unsafe extern "C" fn release_pixels(info: Raw, _: Raw) {
+unsafe extern "C-unwind" fn release_pixels(info: Raw, _: Raw) {
     // SAFETY: `info` came from `Arc::into_raw` and the lease outlives this call,
     // either through CoreGraphics' reference or the creator's own.
     let lease = unsafe { &*info.cast::<Lease>() };
@@ -52,25 +37,15 @@ unsafe extern "C" fn release_pixels(info: Raw, _: Raw) {
     }
 }
 
-/// The sRGB color space, or device RGB where that is missing.
-///
-/// # Errors
-/// If CoreGraphics is not loaded.
-pub fn color_space() -> Result<Option<cf::Object>, Unavailable> {
-    let name = cf::string("kCGColorSpaceSRGB");
-    if let Ok(with_name) = space_with_name() {
-        // SAFETY: the argument is a live CFString.
-        let space = unsafe { with_name(name.as_raw()) };
-        // SAFETY: a Create function returns null or a +1 reference.
-        if let Some(space) = unsafe { cf::Object::from_owned(space) } {
-            return Ok(Some(space));
-        }
-    }
-    let device_rgb = space_device_rgb()?;
-    // SAFETY: takes no arguments.
-    let space = unsafe { device_rgb() };
-    // SAFETY: a Create function returns null or a +1 reference.
-    Ok(unsafe { cf::Object::from_owned(space) })
+fn rgb() -> Option<CFRetained<CGColorSpace>> {
+    // SAFETY: the linked framework initializes its constant before use.
+    CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
+        .or_else(CGColorSpace::new_device_rgb)
+}
+
+/// The sRGB color space, falling back to device RGB.
+pub fn color_space() -> Option<cf::Object> {
+    rgb().map(cf::Object::from_retained)
 }
 
 /// A CoreGraphics bitmap context.
@@ -83,55 +58,43 @@ impl Context {
     ///
     /// Returns `None` if `pixels` is smaller than `width * height` pixels or
     /// CoreGraphics rejects the request.
-    ///
-    /// # Errors
-    /// If CoreGraphics is not loaded.
-    pub fn bitmap(
-        pixels: &Arc<Pixels>,
-        width: usize,
-        height: usize,
-    ) -> Result<Option<Self>, Unavailable> {
-        let create = bitmap_create()?;
-        let Some(stride) = width.checked_mul(BYTES_PER_PIXEL as usize) else {
-            return Ok(None);
-        };
+    pub fn bitmap(pixels: &Arc<Pixels>, width: usize, height: usize) -> Option<Self> {
+        let stride = width.checked_mul(BYTES_PER_PIXEL as usize)?;
         if stride
             .checked_mul(height)
             .is_none_or(|bytes| bytes > pixels.len())
         {
-            return Ok(None);
+            return None;
         }
         let lease = Arc::new(Lease {
             _pixels: pixels.clone(),
             returned: AtomicBool::new(false),
         });
         let info: Raw = Arc::into_raw(lease.clone()).cast_mut().cast();
-        let space = color_space()?;
-        let space = space.as_ref().map_or(null_mut(), cf::Object::as_raw);
+        let space = rgb();
         // SAFETY: the buffer holds `height` rows of `stride` bytes, checked
         // above, and the lease keeps it alive until the release callback.
         let context = unsafe {
-            create(
+            CGBitmapContextCreateWithData(
                 pixels.address().cast(),
                 width,
                 height,
                 8,
                 stride,
-                space,
+                space.as_deref(),
                 BITMAP_INFO_ARGB8888,
-                release_pixels,
+                Some(release_pixels),
                 info,
             )
         };
-        // SAFETY: a Create function returns null or a +1 reference.
-        let Some(context) = (unsafe { cf::Object::from_owned(context) }) else {
+        let Some(context) = context else {
             // No context will own the callback now. On a failed Create call the
             // API may already have returned the lease synchronously.
             // SAFETY: `lease` keeps `info` valid, and the callback runs once.
             unsafe { release_pixels(info, null_mut()) };
-            return Ok(None);
+            return None;
         };
-        Ok(Some(Self(context)))
+        Some(Self(cf::Object::from_retained(context)))
     }
 
     /// The context as a CF object.
@@ -139,66 +102,40 @@ impl Context {
         &self.0
     }
 
-    pub(crate) fn raw(&self) -> Raw {
-        self.0.as_raw()
+    pub(crate) fn graphics(&self) -> &CGContext {
+        // SAFETY: only bitmap() constructs Context, retaining a CGContext for this borrow.
+        unsafe { &*self.0.as_raw().cast::<CGContext>() }
     }
 
     /// Run `draw` between saving and restoring the graphics state.
-    ///
-    /// # Errors
-    /// If CoreGraphics is not loaded, in which case `draw` does not run.
-    pub fn saved(&self, draw: impl FnOnce()) -> Result<(), Unavailable> {
-        let (save, restore) = (save_state()?, restore_state()?);
-        // SAFETY: the context is live.
-        unsafe { save(self.raw()) };
+    pub fn saved(&self, draw: impl FnOnce()) {
+        let context = Some(self.graphics());
+        CGContext::save_g_state(context);
         draw();
-        // SAFETY: the context is live, and this matches the save above.
-        unsafe { restore(self.raw()) };
-        Ok(())
+        CGContext::restore_g_state(context);
     }
 
-    /// Run `draw` clipped to `rect` with the origin moved to the rect's origin,
-    /// then restore the graphics state.
-    ///
-    /// # Errors
-    /// If CoreGraphics is not loaded, in which case `draw` does not run.
-    pub fn clipped(&self, rect: Rect, draw: impl FnOnce()) -> Result<(), Unavailable> {
-        let (clip, shift) = (clip_to_rect()?, translate()?);
+    /// Draw in the clipped rectangle's local coordinates.
+    pub fn clipped(&self, rect: Rect, draw: impl FnOnce()) {
         self.saved(|| {
-            // SAFETY: the context is live.
-            unsafe { clip(self.raw(), rect) };
-            // SAFETY: the context is live.
-            unsafe { shift(self.raw(), rect.origin.x, rect.origin.y) };
+            let context = Some(self.graphics());
+            CGContext::clip_to_rect(context, rect);
+            CGContext::translate_ctm(context, rect.origin.x, rect.origin.y);
             draw();
-        })
+        });
     }
 
-    /// Fill `rect` with an opaque gray behind what is already drawn. This leaves
-    /// the blend mode changed, so call it inside [`Context::saved`].
-    ///
-    /// # Errors
-    /// If CoreGraphics is not loaded.
-    pub fn fill_behind(&self, rect: Rect, gray: f64) -> Result<(), Unavailable> {
-        const DESTINATION_OVER: i32 = 21;
-        let (blend, color, fill) = (set_blend_mode()?, set_fill_color()?, fill_rect()?);
-        // SAFETY: the context is live.
-        unsafe { blend(self.raw(), DESTINATION_OVER) };
-        // SAFETY: the context is live.
-        unsafe { color(self.raw(), gray, gray, gray, 1.0) };
-        // SAFETY: the context is live.
-        unsafe { fill(self.raw(), rect) };
-        Ok(())
+    /// Fill behind existing content. Call inside [`Context::saved`] to restore the blend mode.
+    pub fn fill_behind(&self, rect: Rect, gray: f64) {
+        let context = Some(self.graphics());
+        CGContext::set_blend_mode(context, CGBlendMode::DestinationOver);
+        CGContext::set_rgb_fill_color(context, gray, gray, gray, 1.0);
+        CGContext::fill_rect(context, rect);
     }
 
     /// Flush pending drawing to the bitmap.
-    ///
-    /// # Errors
-    /// If CoreGraphics is not loaded.
-    pub fn flush(&self) -> Result<(), Unavailable> {
-        let flush = flush()?;
-        // SAFETY: the context is live.
-        unsafe { flush(self.raw()) };
-        Ok(())
+    pub fn flush(&self) {
+        CGContext::flush(Some(self.graphics()));
     }
 }
 
@@ -292,9 +229,7 @@ mod tests {
     fn pixels_live_until_core_graphics_releases_the_context() {
         let pixels = Arc::new(Pixels::private(4 * 4 * 3));
         let weak = Arc::downgrade(&pixels);
-        let context = Context::bitmap(&pixels, 4, 3)
-            .expect("CoreGraphics")
-            .expect("bitmap context");
+        let context = Context::bitmap(&pixels, 4, 3).expect("bitmap context");
         // AppKit can keep the context after the window drops its pixels.
         let second = context.clone();
         drop((pixels, context));
@@ -307,7 +242,7 @@ mod tests {
     fn a_context_never_outgrows_its_pixels() {
         let pixels = Arc::new(Pixels::private(4 * 4 * 3));
         for (width, height) in [(4, 4), (5, 3), (usize::MAX, 1)] {
-            let context = Context::bitmap(&pixels, width, height).expect("CoreGraphics");
+            let context = Context::bitmap(&pixels, width, height);
             assert!(context.is_none(), "{width}x{height}");
         }
     }

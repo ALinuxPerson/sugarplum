@@ -2,6 +2,15 @@
 
 Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/`](../../crates/skylight-ffi/src/lib.rs).
 
+## Framework loading
+
+- Apple's SkyLight links CoreGraphics and QuartzCore. CoreGraphics links back to SkyLight with `LC_LOAD_UPWARD_DYLIB`. **[binary]**
+- The overlay links a Rust static archive with Clang. Using `objc2-app-kit` for `NSApplication` and `NSWindow` methods and `objc2-quartz-core` for `CALayer` and `CATransaction` left no AppKit or QuartzCore dependency in the final Mach-O. Class lookup still happens at runtime. Check the overlay with `otool -L` since Cargo test binaries link separately. **[binary]**
+- Generated `NSEvent` constructors and menu methods also leave the overlay free of an AppKit load command. The observer imports `CFRunLoopGetMain`, `CFRunLoopObserverCreateWithHandler` and `CFRunLoopAddObserver` from the existing CoreFoundation dependency. **[binary]**
+- Adding `-framework CoreGraphics` supplied the bitmap, drawing and color space imports, including `kCGColorSpaceSRGB`. The private `CGSGetRegionBounds` still uses runtime lookup. **[binary]**
+- With all three binding crates, the DRM [paired run](../archive/checkpoints.md#generated-framework-bindings) rendered both apps, resized TextEdit and returned focus to Calculator for `2 + 3 = 5`. **[run]**
+- Dock installed the generated run-loop observer in the [SystemUIServer control](../archive/checkpoints.md#appkit-events-and-run-loop-observers). Both status menus opened and dismissed with the generated popup method. **[run]**
+
 ## Shape of the API
 
 - CoreGraphics' `CGS*` names re-export `SLS*` functions in SkyLight. **[binary]**

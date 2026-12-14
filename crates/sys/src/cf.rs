@@ -18,6 +18,10 @@ pub struct Object(CFRetained<CFType>);
 unsafe impl Send for Object {}
 
 impl Object {
+    pub(crate) fn from_retained(object: impl Into<CFRetained<CFType>>) -> Self {
+        Self(object.into())
+    }
+
     /// Take over a reference the caller owns.
     ///
     /// # Safety

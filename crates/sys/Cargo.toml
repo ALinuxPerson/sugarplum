@@ -20,7 +20,11 @@ mach2.workspace = true
 memmap2.workspace = true
 num_enum.workspace = true
 objc2.workspace = true
+objc2-app-kit.workspace = true
 objc2-core-foundation.workspace = true
+objc2-core-graphics.workspace = true
+objc2-foundation.workspace = true
+objc2-quartz-core.workspace = true
 thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.build-dependencies]

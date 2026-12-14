@@ -40,5 +40,3 @@ pub mod shm;
 
 #[cfg(target_os = "macos")]
 pub use late::Unavailable;
-#[cfg(target_os = "macos")]
-pub use objc2::rc::Retained;

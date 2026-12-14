@@ -7,7 +7,7 @@ use std::ptr::null_mut;
 use crate::Unavailable;
 use crate::cf;
 use crate::darwin::Raw;
-use crate::late::{late_bound, symbol};
+use crate::late::{late_bound, late_constant};
 
 /// `kLSDefaultSessionID`.
 const CURRENT_SESSION: i32 = -2;
@@ -26,16 +26,9 @@ late_bound! {
         unsafe extern "C" fn(i32, u32, u32, Raw) -> i32;
 }
 
-/// Read one of LaunchServices' exported key constants.
-fn key(name: &'static std::ffi::CStr) -> Result<Raw, Unavailable> {
-    let address = symbol(name)?.cast::<Raw>().as_ptr();
-    // SAFETY: the symbol is an exported pointer-sized constant.
-    let value = unsafe { *address };
-    if value.is_null() {
-        Err(Unavailable(name))
-    } else {
-        Ok(value)
-    }
+late_constant! {
+    asn_key = c"_kLSASNKey";
+    pid_key = c"_kLSPIDKey";
 }
 
 /// An application serial number object.
@@ -80,9 +73,8 @@ impl Asn {
     }
 
     /// One item of the application's information.
-    fn item(&self, name: &'static std::ffi::CStr) -> Result<Option<cf::Object>, Unavailable> {
+    fn item(&self, key: Raw) -> Result<Option<cf::Object>, Unavailable> {
         let copy = copy_info_item()?;
-        let key = key(name)?;
         // SAFETY: the ASN and the key are live CF objects.
         let item = unsafe { copy(CURRENT_SESSION, self.0.as_raw(), key) };
         // SAFETY: a Copy function returns null or a +1 reference.
@@ -94,7 +86,7 @@ impl Asn {
     /// # Errors
     /// If LaunchServices is not loaded.
     pub fn registered(&self) -> Result<Option<Self>, Unavailable> {
-        Ok(self.item(c"_kLSASNKey")?.map(Self))
+        Ok(self.item(asn_key()?)?.map(Self))
     }
 
     /// The application's process ID.
@@ -102,7 +94,7 @@ impl Asn {
     /// # Errors
     /// If LaunchServices is not loaded.
     pub fn pid(&self) -> Result<Option<i64>, Unavailable> {
-        let item = self.item(c"_kLSPIDKey")?;
+        let item = self.item(pid_key()?)?;
         // SAFETY: the item is a live CF object.
         Ok(item.and_then(|item| unsafe { cf::read_i64(item.as_raw()) }))
     }

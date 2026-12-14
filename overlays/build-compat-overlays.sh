@@ -60,6 +60,7 @@ build_sky() {
         -Wl,-no_fixup_chains \
         -Wl,-reexport_library,"$sky_stock" \
         -framework CoreFoundation \
+        -framework CoreGraphics \
         -lobjc \
         -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
         -compatibility_version 64.0.0 \
@@ -126,6 +127,14 @@ for bin in "${check_bins[@]}"; do
         exit 1
     }
 done
+
+# Method-only objc2 bindings must still work in clients without GUI frameworks.
+sky_links=$("$otool_bin" -L "$sky_out")
+if [[ $sky_links != *"/CoreGraphics.framework/"* ||
+      $sky_links == *"/AppKit.framework/"* || $sky_links == *"/QuartzCore.framework/"* ]]; then
+    echo "ERROR: SkyLight must link CoreGraphics and discover AppKit and QuartzCore at runtime" >&2
+    exit 1
+fi
 
 echo "=== Verification: export counts ==="
 "$dyldinfo_bin" -exports "$sys_out" | grep -cE '^\s*(0x|\[re-export\])'

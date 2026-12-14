@@ -6,9 +6,13 @@
 use std::ffi::CStr;
 use std::sync::OnceLock;
 
+use objc2::msg_send;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObject, Sel};
-use objc2::{ClassType, extern_class, extern_methods, msg_send};
+use objc2_app_kit::{
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventSubtype, NSEventType, NSMenu, NSWindow,
+};
+use objc2_foundation::{NSDate, NSProcessInfo, NSString};
 
 use crate::cf;
 use crate::coregraphics::EventKind;
@@ -18,199 +22,139 @@ use crate::darwin::{Point, Raw};
 #[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {}
 
-// NSEventTypeAppKitDefined and its NSEventSubtype values from AppKit's NSEvent.h.
-const APPKIT_DEFINED_EVENT: u64 = 13;
-const APPLICATION_ACTIVATED: i16 = 1;
-const APPLICATION_DEACTIVATED: i16 = 2;
+/// The running AppKit application.
+pub struct Application(Retained<NSApplication>);
 
-extern_class!(
-    /// `NSString`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSString"]
-    struct NsString;
-);
+/// A window owned by the application.
+pub struct Window(Retained<NSWindow>);
 
-extern_class!(
-    /// `NSArray`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSArray"]
-    struct NsArray;
-);
+/// A retained AppKit menu.
+pub struct MenuObject(Retained<NSMenu>);
 
-extern_class!(
-    /// `NSDate`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSDate"]
-    struct NsDate;
-);
-
-extern_class!(
-    /// `NSApplication`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSApplication"]
-    pub struct Application;
-);
-
-extern_class!(
-    /// `NSWindow`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSWindow"]
-    pub struct Window;
-);
-
-extern_class!(
-    /// `NSMenu`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSMenu"]
-    pub struct MenuObject;
-);
-
-extern_class!(
-    /// `NSEvent`.
-    #[unsafe(super(NSObject))]
-    #[name = "NSEvent"]
-    pub struct Event;
-);
-
-/// Whether the runtime has loaded a class with this name.
-fn loaded(name: &CStr) -> bool {
-    AnyClass::get(name).is_some()
-}
-
-/// Copy an `NSString`, which is toll-free bridged to `CFString`.
-fn text(string: Option<Retained<NsString>>) -> Option<String> {
-    let string = string?;
-    let pointer = Retained::as_ptr(&string).cast_mut().cast();
-    // SAFETY: an NSString is a live CF object while `string` retains it.
-    unsafe { cf::read_string(pointer) }
-}
-
-fn array_objects(array: Option<Retained<NsArray>>) -> Vec<Retained<Window>> {
-    let Some(array) = array else {
-        return Vec::new();
-    };
-    // SAFETY: NSArray answers `count`.
-    let count: usize = unsafe { msg_send![&array, count] };
-    (0..count)
-        .filter_map(|index| {
-            // SAFETY: the index is in bounds, and the array holds NSWindows.
-            unsafe { msg_send![&array, objectAtIndex: index] }
-        })
-        .collect()
-}
+/// A retained AppKit event.
+#[derive(Clone)]
+pub struct Event(Retained<NSEvent>);
 
 impl Application {
-    extern_methods!(
-        /// The event being handled.
-        #[unsafe(method(currentEvent))]
-        pub fn current_event(&self) -> Option<Retained<Event>>;
+    /// Look up AppKit without introducing a class reference at link time.
+    pub fn shared() -> Option<Self> {
+        let class = AnyClass::get(c"NSApplication")?;
+        // SAFETY: sharedApplication returns the NSApplication singleton.
+        let app: Option<Retained<NSApplication>> = unsafe { msg_send![class, sharedApplication] };
+        app.map(Self)
+    }
 
-        /// Whether this is the active application.
-        #[unsafe(method(isActive))]
-        pub fn is_active(&self) -> bool;
+    /// The event being handled.
+    pub fn current_event(&self) -> Option<Event> {
+        self.0.currentEvent().map(Event)
+    }
 
-        /// Whether the main event loop is running.
-        #[unsafe(method(isRunning))]
-        pub fn is_running(&self) -> bool;
+    /// The application's main menu.
+    pub fn main_menu(&self) -> Option<MenuObject> {
+        self.0.mainMenu().map(MenuObject)
+    }
 
-        /// The menu bar's menu.
-        #[unsafe(method(mainMenu))]
-        pub fn main_menu(&self) -> Option<Retained<MenuObject>>;
+    /// Deliver an event to AppKit.
+    pub fn send_event(&self, event: &Event) {
+        self.0.sendEvent(&event.0);
+    }
 
-        /// The window with this window number.
-        #[unsafe(method(windowWithWindowNumber:))]
-        pub fn window_with_number(&self, number: isize) -> Option<Retained<Window>>;
+    /// Whether this application is active.
+    pub fn is_active(&self) -> bool {
+        self.0.isActive()
+    }
 
-        /// The window receiving keyboard input.
-        #[unsafe(method(keyWindow))]
-        pub fn key_window(&self) -> Option<Retained<Window>>;
+    /// Whether its event loop is running.
+    pub fn is_running(&self) -> bool {
+        self.0.isRunning()
+    }
 
-        /// Send `updateWindows`.
-        #[unsafe(method(updateWindows))]
-        pub fn update_windows(&self);
+    /// Find a window by its server ID.
+    pub fn window_with_number(&self, number: isize) -> Option<Window> {
+        self.0.windowWithWindowNumber(number).map(Window)
+    }
 
-        /// Send `deactivate`.
-        #[unsafe(method(deactivate))]
-        pub fn deactivate(&self);
+    /// The window receiving keyboard input.
+    pub fn key_window(&self) -> Option<Window> {
+        self.0.keyWindow().map(Window)
+    }
 
-        /// Send `activateIgnoringOtherApps:`.
-        #[unsafe(method(activateIgnoringOtherApps:))]
-        pub fn activate_ignoring_other_apps(&self, ignore: bool);
+    /// Update all windows.
+    pub fn update_windows(&self) {
+        self.0.updateWindows();
+    }
 
-        /// Dispatch an event.
-        #[unsafe(method(sendEvent:))]
-        pub fn send_event(&self, event: &Event);
-    );
+    /// Deactivate the application.
+    pub fn deactivate(&self) {
+        self.0.deactivate();
+    }
 
-    /// `+[NSApplication sharedApplication]`.
-    pub fn shared() -> Option<Retained<Self>> {
-        if !loaded(c"NSApplication") {
-            return None;
-        }
-        // SAFETY: the class exists and `sharedApplication` returns an NSApplication.
-        unsafe { msg_send![Self::class(), sharedApplication] }
+    /// Activate using Big Sur's API.
+    #[allow(deprecated)]
+    pub fn activate_ignoring_other_apps(&self, ignore: bool) {
+        self.0.activateIgnoringOtherApps(ignore);
     }
 
     /// The application's windows, front to back.
-    pub fn ordered_windows(&self) -> Vec<Retained<Window>> {
-        // SAFETY: `orderedWindows` returns an NSArray of NSWindow or nil.
-        array_objects(unsafe { msg_send![self, orderedWindows] })
+    pub fn ordered_windows(&self) -> Vec<Window> {
+        self.0
+            .orderedWindows()
+            .to_vec()
+            .into_iter()
+            .map(Window)
+            .collect()
     }
 }
 
 impl Window {
-    extern_methods!(
-        /// Move the window, in bottom-left screen coordinates.
-        #[unsafe(method(setFrameOrigin:))]
-        pub fn set_frame_origin(&self, origin: Point);
+    /// Move the window in bottom-left screen coordinates.
+    pub fn set_frame_origin(&self, origin: Point) {
+        self.0.setFrameOrigin(origin);
+    }
 
-        /// The window server's ID for this window.
-        #[unsafe(method(windowNumber))]
-        pub fn number(&self) -> isize;
+    /// The window server's ID for this window.
+    pub fn number(&self) -> isize {
+        self.0.windowNumber()
+    }
 
-        /// Whether the window is on screen.
-        #[unsafe(method(isVisible))]
-        pub fn is_visible(&self) -> bool;
+    /// Whether the window is on screen.
+    pub fn is_visible(&self) -> bool {
+        self.0.isVisible()
+    }
 
-        /// Whether the window receives keyboard input.
-        #[unsafe(method(isKeyWindow))]
-        pub fn is_key(&self) -> bool;
+    /// Whether the window receives keyboard input.
+    pub fn is_key(&self) -> bool {
+        self.0.isKeyWindow()
+    }
 
-        /// Whether the window accepts keyboard input.
-        #[unsafe(method(canBecomeKeyWindow))]
-        pub fn can_become_key(&self) -> bool;
+    /// Whether the window accepts keyboard input.
+    pub fn can_become_key(&self) -> bool {
+        self.0.canBecomeKeyWindow()
+    }
 
-        /// Give the window keyboard input.
-        #[unsafe(method(makeKeyWindow))]
-        pub fn make_key(&self);
-    );
+    /// Give the window keyboard input.
+    pub fn make_key(&self) {
+        self.0.makeKeyWindow();
+    }
 
-    /// The window's title.
+    /// The window's title, including untitled windows returning nil.
     pub fn title(&self) -> Option<String> {
-        // SAFETY: `title` returns an NSString or nil.
-        text(unsafe { msg_send![self, title] })
+        // SAFETY: title returns an NSString or nil.
+        let title: Option<Retained<NSString>> = unsafe { msg_send![&self.0, title] };
+        title.map(|title| title.to_string())
     }
 }
 
 impl MenuObject {
     /// The menu's title.
-    pub fn title(&self) -> Option<String> {
-        // SAFETY: `title` returns an NSString or nil.
-        text(unsafe { msg_send![self, title] })
+    pub fn title(&self) -> String {
+        self.0.title().to_string()
     }
 
     /// The submenus of this menu's items, in order.
-    pub fn submenus(&self) -> Vec<Retained<Self>> {
-        // SAFETY: NSMenu answers `numberOfItems`.
-        let count: isize = unsafe { msg_send![self, numberOfItems] };
-        (0..count)
-            .filter_map(|index| {
-                // SAFETY: the index is in bounds.
-                let item: Option<Retained<NSObject>> =
-                    unsafe { msg_send![self, itemAtIndex: index] };
-                // SAFETY: an NSMenuItem's `submenu` is an NSMenu or nil.
-                unsafe { msg_send![&item?, submenu] }
-            })
+    pub fn submenus(&self) -> Vec<Self> {
+        (0..self.0.numberOfItems())
+            .filter_map(|index| self.0.itemAtIndex(index)?.submenu().map(Self))
             .collect()
     }
 
@@ -218,7 +162,7 @@ impl MenuObject {
     /// bar. Big Sur backs NSMenu with `NSCarbonMenuImpl`.
     pub fn title_bounds(&self) -> Option<[i16; 4]> {
         // SAFETY: `_menuImpl` returns the implementation object or nil.
-        let implementation: Option<Retained<NSObject>> = unsafe { msg_send![self, _menuImpl] };
+        let implementation: Option<Retained<NSObject>> = unsafe { msg_send![&self.0, _menuImpl] };
         let implementation = implementation?;
         // SAFETY: `_principalMenuRef` returns a borrowed MenuRef or null.
         let handle: Raw = unsafe { msg_send![&implementation, _principalMenuRef] };
@@ -236,14 +180,13 @@ impl MenuObject {
         if !crate::darwin::main_thread() {
             return false;
         }
-        let none: Option<&AnyObject> = None;
-        // SAFETY: a nil item and view position the menu in screen coordinates.
-        unsafe { msg_send![self, popUpMenuPositioningItem: none, atLocation: at, inView: none] }
+        self.0
+            .popUpMenuPositioningItem_atLocation_inView(None, at, None)
     }
 }
 
 /// A retained menu that can be carried to a main run loop block.
-pub struct Menu(Retained<MenuObject>);
+pub struct Menu(MenuObject);
 
 // SAFETY: retain and release are thread safe, and the only other operation,
 // `MenuObject::pop_up`, refuses to run off the main thread.
@@ -251,7 +194,7 @@ unsafe impl Send for Menu {}
 
 impl Menu {
     /// The retained menu.
-    pub fn get(&self) -> &MenuObject {
+    pub const fn get(&self) -> &MenuObject {
         &self.0
     }
 }
@@ -271,91 +214,73 @@ pub struct EventSpec {
 }
 
 impl Event {
-    extern_methods!(
-        /// The window number the event belongs to.
-        #[unsafe(method(windowNumber))]
-        pub fn window_number(&self) -> isize;
+    /// The window number the event belongs to.
+    pub fn window_number(&self) -> isize {
+        self.0.windowNumber()
+    }
 
-        /// The `NSEventType`.
-        #[unsafe(method(type))]
-        pub fn type_number(&self) -> u64;
+    /// The event type number.
+    pub fn type_number(&self) -> u64 {
+        self.0.r#type().0 as u64
+    }
 
-        /// The `NSEventSubtype` of an AppKit-defined event.
-        #[unsafe(method(subtype))]
-        pub fn subtype(&self) -> i16;
+    /// The virtual key code of a key event.
+    pub fn key_code(&self) -> u16 {
+        self.0.keyCode()
+    }
 
-        /// The virtual key code of a key event.
-        #[unsafe(method(keyCode))]
-        pub fn key_code(&self) -> u16;
-
-        /// Whether a key event is a repeat.
-        #[unsafe(method(isARepeat))]
-        pub fn is_repeat(&self) -> bool;
-
-        /// The click count of a mouse event.
-        #[unsafe(method(clickCount))]
-        pub fn click_count(&self) -> isize;
-
-        /// The event number of a mouse event.
-        #[unsafe(method(eventNumber))]
-        pub fn event_number(&self) -> isize;
-
-        /// The pressure of a mouse event.
-        #[unsafe(method(pressure))]
-        pub fn pressure(&self) -> f32;
-
-        /// The location in window coordinates.
-        #[unsafe(method(locationInWindow))]
-        pub fn location_in_window(&self) -> Point;
-    );
+    /// Whether a key event is a repeat.
+    pub fn is_repeat(&self) -> bool {
+        self.0.isARepeat()
+    }
 
     /// The characters of a key event.
     pub fn characters(&self) -> Option<String> {
-        // SAFETY: `characters` returns an NSString for a key event.
-        text(unsafe { msg_send![self, characters] })
+        self.0.characters().map(|text| text.to_string())
+    }
+
+    /// The click count of a mouse event.
+    pub fn click_count(&self) -> isize {
+        self.0.clickCount()
+    }
+
+    /// The event number of a mouse event.
+    pub fn event_number(&self) -> isize {
+        self.0.eventNumber()
+    }
+
+    /// The pressure of a mouse event.
+    pub fn pressure(&self) -> f32 {
+        self.0.pressure()
+    }
+
+    /// The location in window coordinates.
+    pub fn location_in_window(&self) -> Point {
+        self.0.locationInWindow()
     }
 
     fn uptime() -> f64 {
-        let Some(class) = AnyClass::get(c"NSProcessInfo") else {
+        if AnyClass::get(c"NSProcessInfo").is_none() {
             return 0.0;
-        };
-        // SAFETY: `processInfo` returns the shared NSProcessInfo.
-        let info: Option<Retained<NSObject>> = unsafe { msg_send![class, processInfo] };
-        // SAFETY: NSProcessInfo answers `systemUptime` with a double.
-        info.map_or(0.0, |info| unsafe { msg_send![&info, systemUptime] })
+        }
+        NSProcessInfo::processInfo().systemUptime()
     }
 
-    /// A key down, key up or modifier event carrying `characters`.
-    pub fn key(spec: EventSpec, characters: &[u16], key_code: u16) -> Option<Retained<Self>> {
-        if !loaded(c"NSEvent") || !loaded(c"NSString") {
-            return None;
-        }
-        // SAFETY: the pointer and length describe `characters`, which NSString copies.
-        let characters: Option<Retained<NsString>> = unsafe {
-            msg_send![
-                NsString::class(),
-                stringWithCharacters: characters.as_ptr(),
-                length: characters.len(),
-            ]
+    /// A key down, key up or modifier event carrying UTF-16 characters.
+    pub fn key(spec: EventSpec, characters: &[u16], key_code: u16) -> Option<Self> {
+        AnyClass::get(c"NSEvent")?;
+        AnyClass::get(c"NSString")?;
+        // SAFETY: the slice provides exactly this many UTF-16 units, copied by NSString.
+        let text = unsafe {
+            NSString::stringWithCharacters_length(
+                std::ptr::NonNull::from(characters).cast(),
+                characters.len(),
+            )
         };
-        let characters = characters?;
-        let context: Option<&AnyObject> = None;
-        // SAFETY: the argument types follow the AppKit declaration.
-        unsafe {
-            msg_send![
-                Self::class(),
-                keyEventWithType: u64::from(u32::from(spec.kind)),
-                location: spec.location,
-                modifierFlags: spec.flags,
-                timestamp: Self::uptime(),
-                windowNumber: spec.window,
-                context: context,
-                characters: &*characters,
-                charactersIgnoringModifiers: &*characters,
-                isARepeat: false,
-                keyCode: key_code,
-            ]
-        }
+        NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
+            NSEventType(u32::from(spec.kind) as usize), spec.location, NSEventModifierFlags(spec.flags as usize),
+            Self::uptime(), spec.window, None, &text, &text, false, key_code,
+        ).map(Self)
     }
 
     /// A mouse button or motion event.
@@ -364,54 +289,26 @@ impl Event {
         event_number: isize,
         click_count: isize,
         pressure: f32,
-    ) -> Option<Retained<Self>> {
-        if !loaded(c"NSEvent") {
-            return None;
-        }
-        let context: Option<&AnyObject> = None;
-        // SAFETY: the argument types follow the AppKit declaration.
-        unsafe {
-            msg_send![
-                Self::class(),
-                mouseEventWithType: u64::from(u32::from(spec.kind)),
-                location: spec.location,
-                modifierFlags: spec.flags,
-                timestamp: Self::uptime(),
-                windowNumber: spec.window,
-                context: context,
-                eventNumber: event_number,
-                clickCount: click_count,
-                pressure: pressure,
-            ]
-        }
+    ) -> Option<Self> {
+        AnyClass::get(c"NSEvent")?;
+        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
+            NSEventType(u32::from(spec.kind) as usize), spec.location, NSEventModifierFlags(spec.flags as usize),
+            Self::uptime(), spec.window, None, event_number, click_count, pressure,
+        ).map(Self)
     }
 
     /// The event WindowServer sends an app when it gains or loses activation.
-    pub fn activation(active: bool) -> Option<Retained<Self>> {
-        if !loaded(c"NSEvent") {
-            return None;
-        }
+    pub fn activation(active: bool) -> Option<Self> {
+        AnyClass::get(c"NSEvent")?;
         let subtype = if active {
-            APPLICATION_ACTIVATED
+            NSEventSubtype::ApplicationActivated
         } else {
-            APPLICATION_DEACTIVATED
+            NSEventSubtype::ApplicationDeactivated
         };
-        let context: Option<&AnyObject> = None;
-        // SAFETY: the argument types follow the AppKit declaration.
-        unsafe {
-            msg_send![
-                Self::class(),
-                otherEventWithType: APPKIT_DEFINED_EVENT,
-                location: Point::default(),
-                modifierFlags: 0u64,
-                timestamp: Self::uptime(),
-                windowNumber: 0isize,
-                context: context,
-                subtype: subtype,
-                data1: 0isize,
-                data2: 0isize,
-            ]
-        }
+        NSEvent::otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2(
+            NSEventType::AppKitDefined, Point::default(), NSEventModifierFlags::empty(),
+            Self::uptime(), 0, None, subtype.0, 0, 0,
+        ).map(Self)
     }
 }
 
@@ -444,17 +341,13 @@ pub type StatusMenuHandler = fn(Menu) -> bool;
 static STATUS_HANDLER: OnceLock<StatusMenuHandler> = OnceLock::new();
 static STATUS_ORIGINAL: OnceLock<Imp> = OnceLock::new();
 
-type PopUp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut MenuObject);
+type PopUp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSMenu);
 
-unsafe extern "C-unwind" fn status_menu(
-    item: *mut AnyObject,
-    selector: Sel,
-    menu: *mut MenuObject,
-) {
+unsafe extern "C-unwind" fn status_menu(item: *mut AnyObject, selector: Sel, menu: *mut NSMenu) {
     // SAFETY: AppKit passes a live NSMenu or nil.
     let retained = unsafe { Retained::retain(menu) };
     let handled = match (retained, STATUS_HANDLER.get()) {
-        (Some(menu), Some(handler)) => handler(Menu(menu)),
+        (Some(menu), Some(handler)) => handler(Menu(MenuObject(menu))),
         _ => false,
     };
     if !handled && let Some(original) = STATUS_ORIGINAL.get() {
@@ -490,7 +383,7 @@ pub struct EventQuery {
     pub mask: u64,
     /// Whether to remove the returned event from the queue.
     pub dequeue: bool,
-    until: *mut NsDate,
+    until: *mut NSDate,
     mode: Raw,
 }
 
@@ -501,7 +394,7 @@ impl EventQuery {
             return 0.0;
         }
         // SAFETY: AppKit passes a live NSDate, which answers this with a double.
-        unsafe { msg_send![self.until, timeIntervalSinceNow] }
+        unsafe { &*self.until }.timeIntervalSinceNow()
     }
 
     /// Run the caller's run loop mode for up to `seconds`.
@@ -512,22 +405,22 @@ impl EventQuery {
 }
 
 /// Answers an event query, or returns `None` to let AppKit answer it.
-pub type NextEventHandler = fn(&EventQuery) -> Option<Option<Retained<Event>>>;
+pub type NextEventHandler = fn(&EventQuery) -> Option<Option<Event>>;
 
 static NEXT_HANDLER: OnceLock<NextEventHandler> = OnceLock::new();
 static NEXT_ORIGINAL: OnceLock<Imp> = OnceLock::new();
 
 type NextEvent =
-    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, u64, *mut NsDate, Raw, Bool) -> *mut Event;
+    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, u64, *mut NSDate, Raw, Bool) -> *mut NSEvent;
 
 unsafe extern "C-unwind" fn next_event(
     app: *mut AnyObject,
     selector: Sel,
     mask: u64,
-    until: *mut NsDate,
+    until: *mut NSDate,
     mode: Raw,
     dequeue: Bool,
-) -> *mut Event {
+) -> *mut NSEvent {
     let query = EventQuery {
         mask,
         dequeue: dequeue.as_bool(),
@@ -535,7 +428,9 @@ unsafe extern "C-unwind" fn next_event(
         mode,
     };
     if let Some(event) = NEXT_HANDLER.get().and_then(|handler| handler(&query)) {
-        return event.map_or(std::ptr::null_mut(), Retained::autorelease_return);
+        return event.map_or(std::ptr::null_mut(), |event| {
+            Retained::autorelease_return(event.0)
+        });
     }
     let Some(original) = NEXT_ORIGINAL.get() else {
         return std::ptr::null_mut();
@@ -577,7 +472,24 @@ mod tests {
         autorelease_pool(|| {
             for (active, expected) in [(true, 1), (false, 2)] {
                 let event = Event::activation(active).expect("event");
-                assert_eq!((event.type_number(), event.subtype()), (13, expected));
+                assert_eq!((event.type_number(), event.0.subtype().0), (13, expected));
+            }
+        });
+    }
+
+    #[test]
+    fn key_characters_preserve_utf16_code_units() {
+        autorelease_pool(|| {
+            let spec = EventSpec {
+                kind: EventKind::KeyDown,
+                location: Point::default(),
+                flags: 0,
+                window: 100,
+            };
+            for text in ["", "ß", "𝄞", "e\u{301}"] {
+                let units: Vec<_> = text.encode_utf16().collect();
+                let event = Event::key(spec, &units, 0).expect("key event");
+                assert_eq!(event.characters().as_deref(), Some(text));
             }
         });
     }

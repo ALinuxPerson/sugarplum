@@ -1,12 +1,7 @@
 //! Darwin ABI types, the main run loop, Mach ports and process facts.
 
-use std::ffi::c_void;
-use std::ptr::null_mut;
-
-use crate::Unavailable;
-use crate::late::late_bound;
-
 pub use objc2_core_foundation::{CGPoint as Point, CGRect as Rect, CGSize as Size};
+use std::ffi::c_void;
 
 /// An untyped pointer in a Darwin C ABI.
 pub type Raw = *mut c_void;
@@ -31,46 +26,37 @@ pub fn run_loop_schedule(operation: impl Fn() + Send + 'static, common_modes: bo
     run_loop.wake_up();
 }
 
-type ObserverBlock = block2::Block<dyn Fn(Raw, usize)>;
-
-late_bound! {
-    observer_create = c"CFRunLoopObserverCreateWithHandler":
-        unsafe extern "C" fn(Raw, usize, u8, isize, *const ObserverBlock) -> Raw;
-    run_loop_main = c"CFRunLoopGetMain": unsafe extern "C" fn() -> Raw;
-    add_observer = c"CFRunLoopAddObserver": unsafe extern "C" fn(Raw, Raw, Raw);
-}
-
-/// Observe the main run loop in the common modes for the given activity mask,
-/// repeating, at the given observer order. The observer lives for the process.
-///
-/// `handler` runs on the main thread inside the run loop callout. Returns whether
-/// the observer was installed.
-///
-/// # Errors
-/// If CoreFoundation is not loaded.
-pub fn run_loop_observe(
-    activities: usize,
-    order: isize,
-    handler: impl Fn() + 'static,
-) -> Result<bool, Unavailable> {
-    let (create, main, add) = (observer_create()?, run_loop_main()?, add_observer()?);
-    // SAFETY: CoreFoundation initializes this constant before any code runs.
-    let Some(mode) = (unsafe { objc2_core_foundation::kCFRunLoopCommonModes }) else {
-        return Ok(false);
+/// Install a repeating observer before the main run loop sleeps in common modes.
+pub fn observe_before_waiting(order: isize, handler: impl Fn() + Send + Sync + 'static) -> bool {
+    use objc2_core_foundation::{
+        CFRunLoop, CFRunLoopActivity, CFRunLoopObserver, kCFRunLoopCommonModes,
     };
-    let mode: Raw = std::ptr::from_ref(mode).cast_mut().cast();
-    let block = block2::RcBlock::new(move |_observer: Raw, _activity: usize| handler());
-    // SAFETY: the arguments follow CFRunLoopObserverCreateWithHandler, which
-    // copies the block. The observer keeps it for the process.
-    let observer = unsafe { create(null_mut(), activities, 1, order, &*block) };
-    if observer.is_null() {
-        return Ok(false);
-    }
-    // SAFETY: CFRunLoopGetMain takes no arguments.
-    let run_loop = unsafe { main() };
-    // SAFETY: the run loop, observer and mode are all live.
-    unsafe { add(run_loop, observer, mode) };
-    Ok(true)
+    let Some(run_loop) = CFRunLoop::main() else {
+        return false;
+    };
+    // SAFETY: the linked CoreFoundation framework initializes this constant.
+    let Some(mode) = (unsafe { kCFRunLoopCommonModes }) else {
+        return false;
+    };
+    let block =
+        block2::RcBlock::new(move |_: *mut CFRunLoopObserver, _: CFRunLoopActivity| handler());
+    // SAFETY: CoreFoundation copies the block. Its captures can run on the
+    // main thread and outlive this call.
+    let observer = unsafe {
+        CFRunLoopObserver::with_handler(
+            None,
+            CFRunLoopActivity::BeforeWaiting.bits(),
+            true,
+            order,
+            Some(&block),
+        )
+    };
+    let Some(observer) = observer else {
+        return false;
+    };
+    // The run loop retains the observer until removal.
+    run_loop.add_observer(Some(&observer), Some(mode));
+    true
 }
 
 /// Run `operation` on the main queue after `delay_ms` milliseconds.

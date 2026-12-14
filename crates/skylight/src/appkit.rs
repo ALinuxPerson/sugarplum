@@ -17,7 +17,7 @@ const TRACKING_MASK: u64 = (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7);
 struct Tracking {
     window: isize,
     polling: bool,
-    events: VecDeque<(EventKind, a4d_sys::Retained<Event>)>,
+    events: VecDeque<(EventKind, Event)>,
 }
 
 thread_local! {
@@ -91,7 +91,7 @@ fn status_menu(menu: Menu) -> bool {
 
 /// Track a menu on the main run loop.
 fn popup(menu: &MenuObject, at: Point) {
-    let previous = MENU_TITLE.replace(menu.title());
+    let previous = MENU_TITLE.replace(Some(menu.title()));
     let choice = menu.pop_up(at);
     MENU_TITLE.set(previous);
     tracing::debug!(choice, "menu selection");
@@ -146,7 +146,7 @@ fn repaint() {
     window::repaint();
 }
 
-fn appkit_event(data: &EventData, id: isize) -> Option<a4d_sys::Retained<Event>> {
+fn appkit_event(data: &EventData, id: isize) -> Option<Event> {
     let spec = EventSpec {
         kind: data.kind,
         location: data.window_location,
@@ -189,7 +189,7 @@ pub fn deliver(data: &EventData, id: WindowId) -> bool {
     true
 }
 
-fn send_direct(app: &Application, event: a4d_sys::Retained<Event>, kind: EventKind, id: isize) {
+fn send_direct(app: &Application, event: Event, kind: EventKind, id: isize) {
     if matches!(kind, EventKind::LeftMouseDown | EventKind::RightMouseDown) {
         assert!(
             appkit::hook_next_event(next_event),
@@ -222,7 +222,7 @@ fn send_direct(app: &Application, event: a4d_sys::Retained<Event>, kind: EventKi
     app.send_event(&event);
 }
 
-fn take_tracking_event(mask: u64, dequeue: bool) -> Option<a4d_sys::Retained<Event>> {
+fn take_tracking_event(mask: u64, dequeue: bool) -> Option<Event> {
     TRACKING.with(|tracking| {
         let mut tracking = tracking.borrow_mut();
         let index = tracking
@@ -238,7 +238,7 @@ fn take_tracking_event(mask: u64, dequeue: bool) -> Option<a4d_sys::Retained<Eve
 }
 
 /// Answer the nested event loop of a mouse-down that is being tracked.
-fn next_event(query: &EventQuery) -> Option<Option<a4d_sys::Retained<Event>>> {
+fn next_event(query: &EventQuery) -> Option<Option<Event>> {
     if query.mask & TRACKING_MASK == 0 || TRACKING.with(|tracking| tracking.borrow().window == 0) {
         return None;
     }

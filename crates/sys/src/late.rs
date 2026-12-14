@@ -39,3 +39,49 @@ macro_rules! late_bound {
 }
 
 pub(crate) use late_bound;
+
+/// Resolve an exported pointer constant once, retrying after missing or nil values.
+/// The declaring module must only name process-lifetime pointer constants.
+macro_rules! late_constant {
+    ($($name:ident = $symbol:literal;)*) => {
+        $(
+            fn $name() -> Result<$crate::darwin::Raw, $crate::Unavailable> {
+                static CACHE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+                if let Some(address) = CACHE.get() {
+                    return Ok(std::ptr::with_exposed_provenance_mut(*address));
+                }
+                let slot = $crate::late::symbol($symbol)?.cast::<$crate::darwin::Raw>();
+                // SAFETY: each declaration names an exported pointer-sized constant.
+                let value = unsafe { slot.as_ptr().read() };
+                if value.is_null() {
+                    return Err($crate::Unavailable($symbol));
+                }
+                CACHE.get_or_init(|| value.expose_provenance());
+                Ok(value)
+            }
+        )*
+    };
+}
+
+pub(crate) use late_constant;
+
+#[cfg(test)]
+mod tests {
+    use super::Unavailable;
+
+    late_constant! {
+        common_modes = c"kCFRunLoopCommonModes";
+        missing = c"a4d_missing_test_constant";
+    }
+
+    #[test]
+    fn pointer_constants_return_the_value_on_first_and_cached_lookups() {
+        // SAFETY: CoreFoundation initializes this exported constant before use.
+        let mode = unsafe { objc2_core_foundation::kCFRunLoopCommonModes }.expect("common modes");
+        let expected = std::ptr::from_ref(mode).cast_mut().cast();
+        for _ in 0..2 {
+            assert_eq!(common_modes(), Ok(expected));
+            assert_eq!(missing(), Err(Unavailable(c"a4d_missing_test_constant")));
+        }
+    }
+}

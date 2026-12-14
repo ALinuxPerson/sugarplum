@@ -39,7 +39,7 @@ impl Bitmap {
                 .ok()
         });
         let pixels = Arc::new(shared.unwrap_or_else(|| Pixels::private(bytes)));
-        let context = Context::bitmap(&pixels, width, height).ok()??;
+        let context = Context::bitmap(&pixels, width, height)?;
         Some(Self {
             context,
             pixels,
@@ -96,16 +96,12 @@ impl Bitmap {
             return;
         }
         if let Some(layer) = layer {
-            let draw = || self.draw_window_layer(&layer, popup);
-            // Without CoreGraphics' state functions, draw unprotected.
-            if self.context.saved(draw).is_err() {
-                layer.render_in(&self.context);
-            }
+            self.context.saved(|| self.draw_window_layer(&layer, popup));
         }
         for (rect, context) in surfaces {
             self.render_surface(*rect, context);
         }
-        let _ = self.context.flush();
+        self.context.flush();
     }
 
     fn draw_window_layer(&self, layer: &Layer, popup: bool) {
@@ -120,7 +116,7 @@ impl Bitmap {
                     height: (self.height - 12) as f64,
                 },
             };
-            let _ = self.context.fill_behind(inside, 0.925);
+            self.context.fill_behind(inside, 0.925);
         }
     }
 
@@ -143,12 +139,11 @@ impl Bitmap {
             },
             size: rect.size,
         };
-        let _ = self
-            .context
+        self.context
             .clipped(device, || layer.render_in(&self.context));
     }
 }
 
 pub fn color_space() -> Option<cf::Object> {
-    coregraphics::color_space().ok().flatten()
+    coregraphics::color_space()
 }

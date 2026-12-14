@@ -486,7 +486,6 @@ pub fn has_surface_windows() -> bool {
 // frames whose hash differs from the last published one, and the interval
 // between passes backs off from 100 ms to 1 s while passes find nothing new.
 // A throttled tick is deferred to the end of the interval, not dropped.
-const OBSERVER_ACTIVITY_BEFORE_WAITING: usize = 0x20;
 const OBSERVER_ORDER: isize = 2_100_000;
 
 static OBSERVER: Once = Once::new();
@@ -517,12 +516,9 @@ fn reset_observer_backoff() {
 fn install_observer() {
     OBSERVER.call_once(|| {
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
-        let installed = darwin::run_loop_observe(
-            OBSERVER_ACTIVITY_BEFORE_WAITING,
-            OBSERVER_ORDER,
-            move || tracing::dispatcher::with_default(&dispatch, observer_tick),
-        )
-        .unwrap_or(false);
+        let installed = darwin::observe_before_waiting(OBSERVER_ORDER, move || {
+            tracing::dispatcher::with_default(&dispatch, observer_tick)
+        });
         tracing::info!(installed, "surface run-loop observer");
     });
 }

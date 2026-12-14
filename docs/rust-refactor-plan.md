@@ -71,7 +71,7 @@ Everything stays under host `/tmp`, because that is what Darling can reach throu
   - Apple's SkyLight links CoreGraphics and QuartzCore directly, and CoreGraphics links back to SkyLight through an upward link (`LC_LOAD_UPWARD_DYLIB`).
   - HIToolbox links SkyLight, so linking SkyLight to HIToolbox would create a cycle Apple doesn't have. HIToolbox also isn't loaded in processes without a GUI.
   - The private `_LS*` and `CGS*` symbols are missing from the SDK's link stubs.
-  - So HIToolbox, LaunchServices and the private symbols stay late-bound, behind typed `a4d-sys` functions that look each symbol up once (cached in a `OnceLock`). Linking CoreGraphics directly is a separate experiment (phase 4b).
+  - So HIToolbox, LaunchServices and the private symbols stay late-bound, behind typed `a4d-sys` functions that look each symbol up once (cached in a `OnceLock`). Phase 4b [verified direct CoreGraphics linking](internals/skylight-windows.md#framework-loading).
 
 ## Rules this adds
 
@@ -165,14 +165,19 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
   Replace `darwin_fn!` with cached, typed functions that return a `Result`. Add `SAFETY` comments and split blocks to one operation each. `a4d-skylight` gets `#![forbid(unsafe_code)]`.
   - This is goal 23 item 4's review of `a4d-sys`.
   - SkyLight's event kinds and `SLEvent` field numbers become enums in `a4d-sys` (goal 23 item 2).
-  - Do not use the `objc2-app-kit` crate: it links AppKit into SkyLight.
+  - Keep AppKit out of the overlay’s load commands. Phase 4b tests generated bindings separately.
   - **Verify:** Mac tests, the overlay build checks, and `paired`, `direct` and `layout-de`.
-- **4b (experiment).** See whether the public `objc2-*` crates can replace hand-written bindings. Their signatures are generated from Apple's headers, while ours are typed by hand.
-  - Link CoreGraphics directly, as Apple's SkyLight does, try `objc2-core-graphics` and drop late binding for the public `CGContext*`/`CGColorSpace*` functions.
-  - Try `objc2-app-kit` and `objc2-quartz-core` for the public AppKit and QuartzCore classes. Rule 8 assumes `objc2-app-kit` links AppKit into SkyLight; check whether method calls alone leave a link-time reference.
-  - Private calls (`CAContext`, `_menuImpl`, `_LS*`, `_GetMenuTitleBounds`) stay hand-written.
-  - Keep each crate only if `paired` passes, `otool -L` shows only the expected load commands and the exports are unchanged. Update [rule 8](RUST_STYLE.md#rules) if AppKit works.
-  - Write the result up in `docs/internals/`.
+- **4b.** Use generated bindings for public CoreGraphics drawing, CoreFoundation run-loop observers, AppKit events and menus, and Foundation collections, dates and strings. Keep [runtime class lookup](internals/skylight-windows.md#framework-loading) in the overlay. Check the final Mach-O and exports on every build.
+
+#### Remaining Darwin ABI work in `a4d-sys`
+
+| Boundary | Why it stays explicit |
+| --- | --- |
+| HIToolbox and LaunchServices | The installed generated bindings omit the TIS and `UCKeyTranslate` entry points. HIToolbox can load after SkyLight. The `_LS*` functions and keys are private. Resolve functions and exported pointer constants separately and cache only successes. |
+| Objective-C messages | The seven remaining `msg_send!` calls cover optional `sharedApplication` and window titles, private menu handles and private `CAContext` queries. Runtime method replacement still needs the exact callback and original implementation signatures. |
+| CoreFoundation and CoreGraphics | Private region bounds, custom CF classes, borrowed objects, block captures and bitmap release callbacks need explicit validity and ownership checks. |
+| SDK bridge | The adapter preserves Carbon AppleEvent record layout and the version-zero CF class layout. It looks up `AEDisposeDesc` at runtime to avoid linking Carbon. |
+| Darwin and shared memory | Mach messages, ports, timebase data, libc calls and mapped pixels still cross raw pointer or synchronization boundaries. The safe wrappers own those checks. |
 
 ### Phase 5: SkyLight around one struct
 

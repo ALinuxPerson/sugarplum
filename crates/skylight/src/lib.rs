@@ -4,18 +4,29 @@ pub mod display;
 pub mod event_queue;
 pub mod space;
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, SOCKET_PATH,
-    darling_host_path,
+    AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_CONNECT, OP_KEYBOARD_LAYOUT,
+    OP_POINTER_MOTION, OP_REPLY, SOCKET_PATH, darling_host_path,
 };
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
+use std::time::{Duration, Instant};
+
+const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
+
+struct Connection {
+    stream: UnixStream,
+    replies: Receiver<AquaIpcMsg>,
+}
 
 #[derive(Default)]
 pub struct Client {
-    stream: Option<UnixStream>,
+    connection: Option<Connection>,
+    connection_id: Option<u32>,
+    sequence: u32,
     warned: bool,
     sent_open_application: bool,
 }
@@ -23,7 +34,9 @@ pub struct Client {
 impl Client {
     pub const fn new() -> Self {
         Self {
-            stream: None,
+            connection: None,
+            connection_id: None,
+            sequence: 0,
             warned: false,
             sent_open_application: false,
         }
@@ -39,22 +52,22 @@ impl Client {
         let pid = std::process::id();
         message.magic = AQUA_MAGIC;
         message.pid = pid;
-        if self.stream.is_none() {
+        if self.connection.is_none() {
             let path = socket_path();
             match connect(&path, pid, on_input) {
-                Ok(stream) => {
-                    self.stream = Some(stream);
+                Ok(mut connection) => {
                     self.warned = false;
                     // The policy goes first, before any window message can activate the app.
                     let policy = app_policy();
                     tracing::info!(policy, "app activation policy");
-                    let mut hello = message;
-                    hello.op = OP_APP_POLICY;
-                    hello.wid = 0;
+                    let mut hello = AquaIpcMsg::new(OP_APP_POLICY);
+                    hello.pid = pid;
                     hello.arg0 = policy;
-                    if let Some(stream) = &mut self.stream {
-                        let _ = stream.write_all(&hello.to_bytes());
+                    if connection.stream.write_all(&hello.to_bytes()).is_err() {
+                        let _ = connection.stream.shutdown(Shutdown::Both);
+                        return;
                     }
+                    self.connection = Some(connection);
                     tracing::info!("connected to aqua-windowserver socket {}", path.display());
                     if !self.sent_open_application
                         && std::env::var_os("A4D_SKYLIGHT_SEND_OPEN_APPLICATION").as_deref()
@@ -72,12 +85,66 @@ impl Client {
                 }
             }
         }
-        if let Some(stream) = &mut self.stream
-            && stream.write_all(&message.to_bytes()).is_err()
+        if let Some(connection) = &mut self.connection
+            && connection.stream.write_all(&message.to_bytes()).is_err()
         {
-            let _ = stream.shutdown(Shutdown::Both);
-            self.stream = None;
+            self.disconnect();
         }
+    }
+
+    pub(crate) fn request(
+        &mut self,
+        mut message: AquaIpcMsg,
+        on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
+        open_application: impl FnOnce(),
+        app_policy: impl FnOnce() -> i32,
+    ) -> Option<AquaIpcMsg> {
+        self.sequence = self.sequence.wrapping_add(1).max(1);
+        message.seq = self.sequence;
+        self.send(message, on_input, open_application, app_policy);
+        let deadline = Instant::now() + REQUEST_TIMEOUT;
+        let replies = &self.connection.as_ref()?.replies;
+        while let Ok(reply) =
+            replies.recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            if reply.seq == message.seq {
+                return (reply.arg0 == 0).then_some(reply);
+            }
+        }
+        tracing::warn!(
+            op = message.op,
+            seq = message.seq,
+            "WindowServer request lost"
+        );
+        // A create may have reached the server. Disconnect so it cleans up
+        // the socket's windows even when the caller never got the new ID.
+        self.disconnect();
+        None
+    }
+
+    pub(crate) fn register(
+        &mut self,
+        on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
+        open_application: impl FnOnce(),
+        app_policy: impl FnOnce() -> i32,
+    ) -> Option<u32> {
+        if self.connection_id.is_none() {
+            let reply = self.request(
+                AquaIpcMsg::new(OP_CONNECT),
+                on_input,
+                open_application,
+                app_policy,
+            )?;
+            self.connection_id = Some(reply.w);
+        }
+        self.connection_id
+    }
+
+    fn disconnect(&mut self) {
+        if let Some(connection) = self.connection.take() {
+            let _ = connection.stream.shutdown(Shutdown::Both);
+        }
+        self.connection_id = None;
     }
 }
 
@@ -90,17 +157,27 @@ fn socket_path() -> PathBuf {
 fn connect(
     path: &Path,
     pid: u32,
-    on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
-) -> io::Result<UnixStream> {
+    mut on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
+) -> io::Result<Connection> {
     let stream = UnixStream::connect(path)?;
+    stream.set_write_timeout(Some(REQUEST_TIMEOUT))?;
     let reader = stream.try_clone()?;
+    let (reply_tx, replies) = mpsc::channel();
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     thread::Builder::new()
         .name("a4d-sky-ipc".into())
         .spawn(move || {
-            tracing::dispatcher::with_default(&dispatch, || read_input(reader, pid, on_input));
+            tracing::dispatcher::with_default(&dispatch, || {
+                read_input(reader, pid, |message| {
+                    if message.op == OP_REPLY {
+                        let _ = reply_tx.send(message);
+                    } else {
+                        on_input(message);
+                    }
+                });
+            });
         })?;
-    Ok(stream)
+    Ok(Connection { stream, replies })
 }
 
 fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcMsg)) {
@@ -110,7 +187,7 @@ fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcM
         if message.magic == AQUA_MAGIC
             && message.pid == pid
             && ((OP_POINTER_MOTION..=OP_KEYBOARD_LAYOUT).contains(&message.op)
-                || message.op == a4d_base::OP_STATUS_FRAME)
+                || matches!(message.op, a4d_base::OP_STATUS_FRAME | OP_REPLY))
         {
             on_input(message);
         }
@@ -151,10 +228,6 @@ mod tests {
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].x, -5);
     }
-}
-
-pub const fn main_connection_id() -> u32 {
-    0x10001
 }
 
 #[cfg(target_os = "macos")]

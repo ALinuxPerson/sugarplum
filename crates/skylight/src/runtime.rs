@@ -2,7 +2,8 @@
 
 use crate::{Client, appkit, event, input::Input, keyboard, window};
 use a4d_base::{
-    APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
+    APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
+    OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
 };
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, Once, OnceLock};
@@ -28,6 +29,22 @@ pub fn send(message: AquaIpcMsg) {
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .send(message, receive, appkit::open_application, app_policy);
+}
+
+pub fn main_connection_id() -> u32 {
+    initialize();
+    CLIENT
+        .lock()
+        .unwrap_or_else(|poison| poison.into_inner())
+        .register(receive, appkit::open_application, app_policy)
+        .unwrap_or(0)
+}
+
+pub(crate) fn request(message: AquaIpcMsg) -> Option<AquaIpcMsg> {
+    initialize();
+    let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
+    client.register(receive, appkit::open_application, app_policy)?;
+    client.request(message, receive, appkit::open_application, app_policy)
 }
 
 /// `OP_APP_POLICY` argument: UI-element and background-only apps are never activated by launching.

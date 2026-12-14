@@ -40,7 +40,7 @@ fn initialize_display() {
 abi! {
     fn SLSMainConnectionID() -> u32 {
         initialize_display();
-        a4d_skylight::main_connection_id()
+        logging::with_logging(runtime::main_connection_id)
     }
     fn _SLSDefaultConnection() -> u32 {
         unsafe { SLSMainConnectionID() }

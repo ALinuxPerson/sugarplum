@@ -1,8 +1,9 @@
 use a4d_base::{
     APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
-    OP_APP_ACTIVATE, OP_APP_POLICY, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE,
-    OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_SCREENSHOT, OP_SHAPE, OP_STATUS_FRAME,
-    OP_STATUS_ITEM, OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, backing_path,
+    OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL,
+    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_REPLY, OP_SCREENSHOT, OP_SHAPE,
+    OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT, OP_WINDOW_BOUNDS, SCREENSHOT_CURSOR,
+    SCREENSHOT_OUTPUT, backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -14,10 +15,12 @@ use std::path::{Path, PathBuf};
 
 /// `kCGDockWindowLevel`.
 pub const DOCK_LEVEL: i32 = 20;
+const WINDOW_LIMIT: usize = 64;
 
 pub struct AquaWindow {
     pub pid: u32,
     pub wid: u32,
+    owner: u32,
     pub x: i32,
     pub y: i32,
     pub w: u32,
@@ -35,10 +38,19 @@ pub struct AquaWindow {
 }
 
 impl AquaWindow {
+    fn write_bounds(&self, reply: &mut AquaIpcMsg) {
+        reply.wid = self.wid;
+        reply.x = self.x;
+        reply.y = self.y;
+        reply.w = self.w;
+        reply.h = self.h;
+    }
+
     fn new(pid: u32, wid: u32) -> Self {
         Self {
             pid,
             wid,
+            owner: 0,
             x: 0,
             y: 0,
             w: 0,
@@ -112,6 +124,8 @@ impl ScreenshotRequest {
 
 struct IpcClient {
     stream: UnixStream,
+    id: u32,
+    registered: bool,
     pid: Option<u32>,
     buf: Vec<u8>,
     outgoing: VecDeque<[u8; FRAME_LEN]>,
@@ -119,6 +133,14 @@ struct IpcClient {
 }
 
 impl IpcClient {
+    fn push(&mut self, msg: AquaIpcMsg) {
+        if self.outgoing.len() >= 256 {
+            let _ = self.stream.shutdown(std::net::Shutdown::Both);
+            return;
+        }
+        self.outgoing.push_back(msg.to_bytes());
+    }
+
     fn flush_input(&mut self) -> io::Result<()> {
         while let Some(frame) = self.outgoing.front() {
             match self.stream.write(&frame[self.written..]) {
@@ -143,6 +165,8 @@ pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
     clients: Vec<IpcClient>,
+    next_connection: u32,
+    next_window: u32,
     pub windows: BTreeMap<WindowKey, AquaWindow>,
     order: Vec<WindowKey>,
     desktop_width: u32,
@@ -171,6 +195,8 @@ impl IpcServer {
             listener,
             socket_path: socket_path.to_path_buf(),
             clients: Vec::new(),
+            next_connection: 0x10001,
+            next_window: 100,
             windows: BTreeMap::new(),
             order: Vec::new(),
             desktop_width,
@@ -194,14 +220,20 @@ impl IpcServer {
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if stream.set_nonblocking(true).is_ok() {
+                        let Some(next) = self.next_connection.checked_add(1) else {
+                            continue;
+                        };
                         tracing::info!("client connected (total={})", self.clients.len() + 1);
                         self.clients.push(IpcClient {
                             stream,
+                            id: self.next_connection,
+                            registered: false,
                             pid: None,
                             buf: Vec::with_capacity(256),
                             outgoing: VecDeque::new(),
                             written: 0,
                         });
+                        self.next_connection = next;
                     }
                 }
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -236,7 +268,7 @@ impl IpcServer {
                             }
                             let pid = self.clients[i].pid.get_or_insert(msg.pid);
                             if *pid == msg.pid {
-                                msgs.push(msg);
+                                msgs.push((self.clients[i].id, msg));
                             }
                         }
                     }
@@ -249,8 +281,9 @@ impl IpcServer {
                 }
             }
             if disconnected {
-                if let Some(pid) = self.clients.remove(i).pid {
-                    closed.push(pid);
+                let client = self.clients.remove(i);
+                if let Some(pid) = client.pid {
+                    closed.push((client.id, pid));
                 }
                 tracing::info!("client disconnected (remaining={})", self.clients.len());
             } else {
@@ -258,20 +291,19 @@ impl IpcServer {
             }
         }
 
-        for msg in msgs {
-            if self.handle_msg(msg) {
+        for (id, pid) in closed {
+            let count = self.windows.len();
+            self.windows.retain(|_, win| win.owner != id);
+            if self.windows.len() != count {
+                self.order.retain(|key| self.windows.contains_key(key));
+                self.status.retain(|key| self.windows.contains_key(key));
+                self.layout_status(None);
                 changed = true;
             }
-        }
-        for pid in closed {
             if !self.clients.iter().any(|client| client.pid == Some(pid)) {
-                let count = self.windows.len();
-                self.windows.retain(|&(owner, _), _| owner != pid);
-                self.order.retain(|&(owner, _)| owner != pid);
-                self.status.retain(|&(owner, _)| owner != pid);
-                self.layout_status(None);
                 self.ui_element_pids.remove(&pid);
-                changed |= self.windows.len() != count;
+                self.seen_pids.remove(&pid);
+                self.layout_sent.remove(&pid);
                 if self.active_pid == Some(pid) {
                     self.active_pid = None;
                     if let Some((next, _)) = self.front_window() {
@@ -281,6 +313,77 @@ impl IpcServer {
                 }
             }
         }
+        for (id, msg) in msgs {
+            if let Some(index) = self.clients.iter().position(|client| client.id == id) {
+                changed |= self.handle_peer(index, msg);
+            }
+        }
+        changed
+    }
+
+    fn handle_peer(&mut self, index: usize, mut msg: AquaIpcMsg) -> bool {
+        let client = &self.clients[index];
+        let id = client.id;
+        let registered = client.registered;
+        let mut reply = AquaIpcMsg {
+            pid: msg.pid,
+            seq: msg.seq,
+            ..AquaIpcMsg::new(OP_REPLY)
+        };
+        let mut changed = false;
+        match msg.op {
+            OP_CONNECT if msg.seq != 0 => {
+                self.clients[index].registered = true;
+                reply.w = id;
+            }
+            OP_CREATE if registered && msg.seq != 0 && msg.wid == 0 => {
+                if self.windows.values().filter(|win| win.owner == id).count() >= WINDOW_LIMIT {
+                    reply.arg0 = 1000;
+                } else if let Some(next) = self.next_window.checked_add(1) {
+                    msg.wid = self.next_window;
+                    self.next_window = next;
+                    changed = self.handle_msg(msg);
+                    let win = self
+                        .windows
+                        .get_mut(&(msg.pid, msg.wid))
+                        .expect("created window");
+                    win.owner = id;
+                    win.write_bounds(&mut reply);
+                } else {
+                    reply.arg0 = 1000;
+                }
+            }
+            OP_WINDOW_BOUNDS if registered && msg.seq != 0 => {
+                if let Some(win) = self.windows.values().find(|win| win.wid == msg.wid) {
+                    win.write_bounds(&mut reply);
+                } else {
+                    reply.arg0 = 1000;
+                }
+            }
+            OP_WINDOW_AT if registered && msg.seq != 0 => {
+                if let Some(key) = self.window_at(msg.x, msg.y) {
+                    let win = &self.windows[&key];
+                    reply.wid = win.wid;
+                    reply.w = win.owner;
+                    reply.x = win.x;
+                    reply.y = win.y;
+                }
+            }
+            OP_APP_POLICY | OP_ACTIVATE_PID | OP_SCREENSHOT => return self.handle_msg(msg),
+            OP_SHAPE | OP_MOVE | OP_ORDER | OP_TITLE | OP_FLUSH | OP_RELEASE | OP_LEVEL
+            | OP_STATUS_ITEM
+                if self
+                    .windows
+                    .get(&(msg.pid, msg.wid))
+                    .is_some_and(|win| win.owner == id) =>
+            {
+                return self.handle_msg(msg);
+            }
+            _ => return false,
+        }
+        let client = &mut self.clients[index];
+        client.push(reply);
+        let _ = client.flush_input();
         changed
     }
 
@@ -353,14 +456,14 @@ impl IpcServer {
             self.order.push(key);
         }
         let status = self.status.contains(&key);
-        // A move or flush may have been sent before the slot reply arrived.
+        // A move or shape may have been sent before the slot reply arrived.
         let mut msg = msg;
         if status && let Some(win) = self.windows.get(&key) {
             msg.x = win.x;
             msg.y = win.y;
         }
         let resized = status
-            && matches!(msg.op, OP_CREATE | OP_SHAPE | OP_FLUSH)
+            && matches!(msg.op, OP_CREATE | OP_SHAPE)
             && self
                 .windows
                 .get(&key)
@@ -454,7 +557,7 @@ impl IpcServer {
                 win.mapped = msg.arg0 != 0;
                 let first = win.mapped && win.is_focusable();
                 self.order.retain(|&item| item != key);
-                let relative = self.order.iter().position(|&item| item == (msg.pid, msg.w));
+                let relative = self.order.iter().position(|&(_, wid)| wid == msg.w);
                 let index = match (msg.arg0, relative) {
                     (place, Some(index)) if place > 0 => index + 1,
                     (_, Some(index)) => index,
@@ -486,14 +589,15 @@ impl IpcServer {
                 true
             }
             OP_FLUSH => {
-                let win = self
-                    .windows
-                    .entry(key)
-                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
-                win.x = msg.x;
-                win.y = msg.y;
-                if win.w != msg.w || win.h != msg.h || win.mmap.is_none() {
-                    win.mmap = None;
+                let Some(win) = self.windows.get_mut(&key) else {
+                    return false;
+                };
+                // Geometry comes from create, move and shape requests. A
+                // frame produced before a resize cannot resize the window back.
+                if (win.w, win.h) != (msg.w, msg.h) {
+                    return false;
+                }
+                if win.mmap.is_none() {
                     if let Ok(file) = File::open(&win.shm_path) {
                         // Keep the read-only mapping so texture uploads can use the
                         // shared pixels directly without copying each frame first.
@@ -511,8 +615,6 @@ impl IpcServer {
                         }
                     }
                 }
-                win.w = msg.w;
-                win.h = msg.h;
                 win.stride = if msg.arg0 > 0 {
                     msg.arg0 as u32
                 } else {
@@ -748,13 +850,24 @@ impl IpcServer {
 
     pub fn send_input(&mut self, target: WindowKey, mut msg: AquaIpcMsg) {
         msg.wid = target.1;
-        self.queue(target.0, msg);
+        if let Some(win) = self.windows.get(&target)
+            && let Some(client) = self
+                .clients
+                .iter_mut()
+                .find(|client| client.id == win.owner)
+        {
+            Self::queue_for(client, target.0, msg);
+        }
     }
 
-    fn queue(&mut self, pid: u32, mut msg: AquaIpcMsg) {
+    fn queue(&mut self, pid: u32, msg: AquaIpcMsg) {
         let Some(client) = self.clients.iter_mut().find(|c| c.pid == Some(pid)) else {
             return;
         };
+        Self::queue_for(client, pid, msg);
+    }
+
+    fn queue_for(client: &mut IpcClient, pid: u32, mut msg: AquaIpcMsg) {
         msg.pid = pid;
         if msg.op == OP_POINTER_MOTION && client.outgoing.len() > usize::from(client.written != 0) {
             if let Some(frame) = client.outgoing.back_mut() {
@@ -764,11 +877,7 @@ impl IpcServer {
                 }
             }
         }
-        if client.outgoing.len() >= 256 {
-            let _ = client.stream.shutdown(std::net::Shutdown::Both);
-            return;
-        }
-        client.outgoing.push_back(msg.to_bytes());
+        client.push(msg);
     }
 }
 
@@ -808,6 +917,90 @@ mod tests {
         }
     }
 
+    fn exchange(
+        server: &mut IpcServer,
+        client: &mut UnixStream,
+        mut req: AquaIpcMsg,
+    ) -> AquaIpcMsg {
+        let seq = 42;
+        req.seq = seq;
+        client.write_all(&req.to_bytes()).unwrap();
+        server.poll();
+        client
+            .set_read_timeout(Some(std::time::Duration::from_secs(1)))
+            .unwrap();
+        loop {
+            let mut frame = [0; FRAME_LEN];
+            client.read_exact(&mut frame).unwrap();
+            let reply = AquaIpcMsg::from_bytes(&frame);
+            if reply.op == OP_REPLY {
+                assert_eq!((reply.seq, reply.pid), (seq, req.pid));
+                return reply;
+            }
+        }
+    }
+
+    #[test]
+    fn app_sockets_query_each_others_windows_and_owners() {
+        let mut server = temp_server();
+        let mut a = UnixStream::connect(&server.socket_path).unwrap();
+        let mut b = UnixStream::connect(&server.socket_path).unwrap();
+        let a_id = exchange(&mut server, &mut a, msg(OP_CONNECT, 10, 0, 0)).w;
+        let b_id = exchange(&mut server, &mut b, msg(OP_CONNECT, 20, 0, 0)).w;
+        assert_ne!(a_id, b_id);
+        let mut create = msg(OP_CREATE, 10, 0, 0);
+        create.w = 50;
+        create.h = 40;
+        let a_win = exchange(&mut server, &mut a, create).wid;
+        create.pid = 20;
+        let b_win = exchange(&mut server, &mut b, create).wid;
+        assert_ne!(a_win, b_win);
+
+        for (pid, wid, x) in [(10, a_win, 100), (20, b_win, 200)] {
+            let client = if pid == 10 { &mut a } else { &mut b };
+            let mut movement = msg(OP_MOVE, pid, wid, 0);
+            movement.x = x;
+            client.write_all(&movement.to_bytes()).unwrap();
+            // Simulate a frame carrying the window's old origin.
+            let mut flush = msg(OP_FLUSH, pid, wid, 0);
+            flush.w = 50;
+            flush.h = 40;
+            client.write_all(&flush.to_bytes()).unwrap();
+            let rect = exchange(&mut server, client, msg(OP_WINDOW_BOUNDS, pid, wid, 0));
+            assert_eq!((rect.x, rect.w, rect.h), (x, 50, 40));
+            // The renderer sets this after importing a texture.
+            server.windows.get_mut(&(pid, wid)).unwrap().presented = true;
+        }
+
+        for (client, pid, wid, owner, x) in [
+            (&mut a, 10, b_win, b_id, 200),
+            (&mut b, 20, a_win, a_id, 100),
+        ] {
+            let bounds = exchange(&mut server, client, msg(OP_WINDOW_BOUNDS, pid, wid, 0));
+            assert_eq!(
+                (bounds.arg0, bounds.wid, bounds.x, bounds.w),
+                (0, wid, x, 50)
+            );
+            let mut hit = msg(OP_WINDOW_AT, pid, 0, 0);
+            hit.x = x + 10;
+            hit.y = 10;
+            let hit = exchange(&mut server, client, hit);
+            assert_eq!((hit.arg0, hit.wid, hit.w, hit.x), (0, wid, owner, x));
+        }
+
+        a.write_all(&msg(OP_RELEASE, 10, a_win, 0).to_bytes())
+            .unwrap();
+        let released = exchange(&mut server, &mut a, msg(OP_WINDOW_BOUNDS, 10, a_win, 0));
+        assert_ne!(released.arg0, 0);
+        drop(b);
+        let missing = exchange(&mut server, &mut a, msg(OP_WINDOW_BOUNDS, 10, b_win, 0));
+        assert_ne!(missing.arg0, 0);
+        let mut hit = msg(OP_WINDOW_AT, 10, 0, 0);
+        hit.x = 210;
+        let empty = exchange(&mut server, &mut a, hit);
+        assert_eq!((empty.arg0, empty.wid, empty.w), (0, 0, 0));
+    }
+
     fn add_window(
         server: &mut IpcServer,
         pid: u32,
@@ -842,9 +1035,13 @@ mod tests {
         assert_eq!(server.windows[&(10, 1)].x, 1242);
         assert_eq!(server.windows[&(20, 1)].x, 1204);
         let mut flush = msg(OP_FLUSH, 10, 1, 0);
-        flush.w = 48;
+        flush.w = 38;
         flush.h = 24;
-        server.handle_msg(flush);
+        let mut shape = msg(OP_SHAPE, 10, 1, 0);
+        shape.w = 48;
+        shape.h = 24;
+        server.handle_msg(shape);
+        assert!(!server.handle_msg(flush));
         assert_eq!(server.windows[&(10, 1)].x, 1232);
         assert_eq!(server.windows[&(20, 1)].x, 1194);
         server.handle_msg(msg(OP_RELEASE, 10, 1, 0));

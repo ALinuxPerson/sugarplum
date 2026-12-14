@@ -1,10 +1,11 @@
-//! The process-local SkyLight window registry and corresponding IPC updates.
+//! Local rendering resources and IPC updates for WindowServer windows.
 
 use crate::bitmap::Bitmap;
 use crate::surface::{Backoff, Stats, Surfaces};
 use crate::{display::DISPLAY, runtime};
 use a4d_base::{
     AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_LEVEL, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
+    OP_WINDOW_AT, OP_WINDOW_BOUNDS,
 };
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
@@ -17,7 +18,6 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
 
-const WINDOW_LIMIT: usize = 64;
 pub const DEFAULT_SIZE: Size = Size {
     width: 240.0,
     height: 320.0,
@@ -29,8 +29,6 @@ pub const DEFAULT_BOUNDS: Rect = Rect {
 
 static REGISTRY: Mutex<Registry> = Mutex::new(Registry {
     windows: BTreeMap::new(),
-    next_id: 100,
-    pointer_window: 0,
     pointer: Point { x: 0.0, y: 0.0 },
 });
 static RENDER_LOCK: Mutex<()> = Mutex::new(());
@@ -41,8 +39,6 @@ thread_local! {
 
 struct Registry {
     windows: BTreeMap<u32, Window>,
-    next_id: u32,
-    pointer_window: u32,
     pointer: Point,
 }
 
@@ -115,36 +111,29 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
             height: region.size.height.trunc(),
         },
     };
-    let id = {
-        let mut state = registry();
-        if state.windows.len() == WINDOW_LIMIT {
-            return None;
-        }
-        let id = state.next_id;
-        state.next_id = state.next_id.wrapping_add(1);
-        state.windows.insert(
-            id,
-            Window {
-                bounds,
-                menubar: false,
-                status_item: false,
-                popup: false,
-                ordered: false,
-                backing_type: if backing_type == 0 { 2 } else { backing_type },
-                opaque: true,
-                level: 0,
-                resolution: 1.0,
-                tags: [0; 16],
-                layer_context: None,
-                surfaces: Surfaces::new(),
-                bitmap: None,
-                flush_sequence: 0,
-                last_digest: None,
-            },
-        );
-        id
-    };
-    runtime::send(geometry_packet(OP_CREATE, id, bounds));
+    let reply = runtime::request(geometry_packet(OP_CREATE, 0, bounds))?;
+    let id = reply.wid;
+    let bounds = reply_bounds(reply);
+    registry().windows.insert(
+        id,
+        Window {
+            bounds,
+            menubar: false,
+            status_item: false,
+            popup: false,
+            ordered: false,
+            backing_type: if backing_type == 0 { 2 } else { backing_type },
+            opaque: true,
+            level: 0,
+            resolution: 1.0,
+            tags: [0; 16],
+            layer_context: None,
+            surfaces: Surfaces::new(),
+            bitmap: None,
+            flush_sequence: 0,
+            last_digest: None,
+        },
+    );
     tracing::info!(wid = id, ?bounds, "created window");
     Some(id)
 }
@@ -283,32 +272,47 @@ pub(crate) fn input_bounds(id: u32, pointer: Point, update: bool) -> Option<Rect
     let mut state = registry();
     if update {
         state.pointer = pointer;
-        state.pointer_window = id;
     }
     state.windows.get(&id).map(|window| window.bounds)
 }
 
-// The compositor knows the stacking order across processes. Only answer
-// hits at the last pointer position it delivered to this client.
-pub fn pointer_hit(point: Point) -> Option<(u32, Point)> {
-    let state = registry();
-    let id = state.pointer_window;
-    let rect = state.windows.get(&id)?.bounds;
+pub fn hit(point: Point) -> Option<(u32, u32, Point)> {
+    if !point.x.is_finite() || !point.y.is_finite() {
+        return None;
+    }
+    let reply = runtime::request(AquaIpcMsg {
+        x: point.x.floor() as i32,
+        y: point.y.floor() as i32,
+        ..packet(OP_WINDOW_AT, 0)
+    })?;
     let local = Point {
-        x: point.x - rect.origin.x,
-        y: point.y - rect.origin.y,
+        x: point.x - f64::from(reply.x),
+        y: point.y - f64::from(reply.y),
     };
-    (point.x == state.pointer.x
-        && point.y == state.pointer.y
-        && (0.0..rect.size.width).contains(&local.x)
-        && (0.0..rect.size.height).contains(&local.y))
-    .then_some((id, local))
+    Some((reply.wid, reply.w, local))
 }
 
 pub fn pointer() -> Point {
     registry().pointer
 }
-pub fn bounds(id: u32) -> Rect {
+pub fn bounds(id: u32) -> Option<Rect> {
+    runtime::request(packet(OP_WINDOW_BOUNDS, id)).map(reply_bounds)
+}
+
+fn reply_bounds(reply: AquaIpcMsg) -> Rect {
+    Rect {
+        origin: Point {
+            x: reply.x.into(),
+            y: reply.y.into(),
+        },
+        size: Size {
+            width: reply.w.into(),
+            height: reply.h.into(),
+        },
+    }
+}
+
+pub(crate) fn cached_bounds(id: u32) -> Rect {
     Registry::get(id, DEFAULT_BOUNDS, |window| window.bounds)
 }
 pub fn is_ordered(id: u32) -> bool {
@@ -494,7 +498,7 @@ fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
             h: bitmap.height as u32,
             arg0: bitmap.stride() as i32,
             seq: window.flush_sequence,
-            ..geometry_packet(OP_FLUSH, id, window.bounds)
+            ..packet(OP_FLUSH, id)
         }
     };
     runtime::send(message);

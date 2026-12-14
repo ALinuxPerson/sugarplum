@@ -99,7 +99,7 @@ unsafe extern "C-unwind" fn status_menu(item: Id, selector: Sel, menu: Id) {
             && window::level(id as u32) == a4d_base::STATUS_LEVEL
             && let Some(menu) = Object::retain(menu.cast())
         {
-            let rect = window::bounds(id as u32);
+            let rect = window::cached_bounds(id as u32);
             let at = Point {
                 x: rect.origin.x,
                 y: f64::from(crate::display::DISPLAY.height) - rect.origin.y - rect.size.height,

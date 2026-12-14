@@ -3,12 +3,13 @@
 #
 #   aqua-vm-test-window.py SOCKET [--seconds S] [--log FILE]
 #
-# Uses its own pid and wid 1. Writes /tmp/aqua-win-<pid>-1.shm (ARGB8888, red top left, green top right,
-# blue bottom left, yellow bottom right), then sends OP_CREATE at (200,150), OP_TITLE "A4D Test", OP_ORDER
-# arg0=1 and OP_FLUSH (arg0 = stride). Logs every received OP_POINTER_* / OP_KEYBOARD_KEY / OP_APP_ACTIVATE as
+# Registers with WindowServer and creates a window at (200,150). Writes its assigned shared-memory
+# backing (ARGB8888, red top left, green top right, blue bottom left, yellow bottom right), then sends
+# OP_TITLE "A4D Test", OP_ORDER arg0=1 and OP_FLUSH (arg0 = stride).
+# Logs every received OP_POINTER_* / OP_KEYBOARD_KEY / OP_APP_ACTIVATE as
 # a timestamped line to stdout and FILE, for example
-#   12:00:01.234 OP_POINTER_BUTTON wid=1 x=360 y=250 code=0x110 pressed=1
-#   12:00:01.300 OP_KEYBOARD_KEY wid=1 x=360 y=250 code=38 pressed=1
+#   12:00:01.234 OP_POINTER_BUTTON wid=100 x=360 y=250 code=0x110 pressed=1
+#   12:00:01.300 OP_KEYBOARD_KEY wid=100 x=360 y=250 code=38 pressed=1
 # Removes the shm file and exits on timeout (default 120 s), SIGTERM or SIGINT.
 import argparse
 import datetime
@@ -23,8 +24,9 @@ import time
 MAGIC = 0x41515541
 FRAME = struct.Struct("<IIIIiiIIiI24s")
 OP_CREATE, OP_ORDER, OP_TITLE, OP_FLUSH = 1, 4, 5, 6
+OP_CONNECT, OP_REPLY = 12, 107
 OP_NAMES = {100: "OP_POINTER_MOTION", 101: "OP_POINTER_BUTTON", 102: "OP_KEYBOARD_KEY", 103: "OP_APP_ACTIVATE"}
-WIDTH, HEIGHT, WID = 320, 200, 1
+WIDTH, HEIGHT = 320, 200
 POS = (200, 150)
 COLORS = {  # (B, G, R, A) bytes of an opaque ARGB8888 little-endian pixel
     (0, 0): (0, 0, 255, 255),
@@ -42,8 +44,30 @@ def pattern():
     return b"".join(rows)
 
 
-def frame(op, pid, x=0, y=0, w=0, h=0, arg0=0, seq=0, text=b""):
-    return FRAME.pack(MAGIC, op, WID, pid, x, y, w, h, arg0, seq, text)
+def frame(op, pid, wid=0, x=0, y=0, w=0, h=0, arg0=0, seq=0, text=b""):
+    return FRAME.pack(MAGIC, op, wid, pid, x, y, w, h, arg0, seq, text)
+
+
+def request(client, pid, op, seq, **fields):
+    deadline = time.monotonic() + 2
+    client.sendall(frame(op, pid, seq=seq, **fields))
+    while True:
+        data = bytearray()
+        while len(data) < FRAME.size:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError(f"WindowServer did not answer opcode {op}")
+            client.settimeout(remaining)
+            chunk = client.recv(FRAME.size - len(data))
+            if not chunk:
+                raise RuntimeError("WindowServer disconnected")
+            data.extend(chunk)
+        reply = FRAME.unpack(data)
+        magic, reply_op, _, reply_pid, _, _, _, _, status, reply_seq, _ = reply
+        if (magic, reply_op, reply_pid, reply_seq) == (MAGIC, OP_REPLY, pid, seq):
+            if status:
+                raise RuntimeError(f"WindowServer rejected opcode {op}: {status}")
+            return reply
 
 
 def main():
@@ -61,20 +85,25 @@ def main():
         if log:
             log.write(line + "\n")
 
-    shm = f"/tmp/aqua-win-{pid}-{WID}.shm"
+    shm = None
     stop = []
     signal.signal(signal.SIGTERM, lambda *_: stop.append("SIGTERM"))
     signal.signal(signal.SIGINT, lambda *_: stop.append("SIGINT"))
-    with open(shm, "wb") as backing:
-        backing.write(pattern())
     client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
+        client.settimeout(2)
         client.connect(args.socket)
+        request(client, pid, OP_CONNECT, 1)
+        reply = request(client, pid, OP_CREATE, 2, x=POS[0], y=POS[1], w=WIDTH, h=HEIGHT)
+        wid = reply[2]
+        client.settimeout(None)
+        shm = f"/tmp/aqua-win-{pid}-{wid}.shm"
+        with open(shm, "wb") as backing:
+            backing.write(pattern())
         say(f"test window pid={pid} shm={shm}")
-        client.sendall(frame(OP_CREATE, pid, POS[0], POS[1], WIDTH, HEIGHT))
-        client.sendall(frame(OP_TITLE, pid, text=b"A4D Test"))
-        client.sendall(frame(OP_ORDER, pid, arg0=1))
-        client.sendall(frame(OP_FLUSH, pid, POS[0], POS[1], WIDTH, HEIGHT, WIDTH * 4, 1))
+        client.sendall(frame(OP_TITLE, pid, wid, text=b"A4D Test"))
+        client.sendall(frame(OP_ORDER, pid, wid, arg0=1))
+        client.sendall(frame(OP_FLUSH, pid, wid, w=WIDTH, h=HEIGHT, arg0=WIDTH * 4, seq=1))
         say("flush sent")
         end = time.monotonic() + args.seconds
         buf = b""
@@ -103,10 +132,11 @@ def main():
         say(f"exiting reason={stop[0] if stop else 'timeout'}")
     finally:
         client.close()
-        try:
-            os.unlink(shm)
-        except FileNotFoundError:
-            pass
+        if shm is not None:
+            try:
+                os.unlink(shm)
+            except FileNotFoundError:
+                pass
     return 0
 
 

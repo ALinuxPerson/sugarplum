@@ -18,8 +18,11 @@ pub const AQUA_MAGIC: u32 = 0x4151_5541;
 pub const OP_CREATE: u32 = 1;
 pub const OP_SHAPE: u32 = 2;
 pub const OP_MOVE: u32 = 3;
+/// Stack relative to the global window ID in `w` (zero for no reference).
 pub const OP_ORDER: u32 = 4;
 pub const OP_TITLE: u32 = 5;
+/// Publish a frame for the current window size in `w` and `h`, with the
+/// stride in `arg0` and the producer's frame counter in `seq`.
 pub const OP_FLUSH: u32 = 6;
 pub const OP_RELEASE: u32 = 7;
 pub const OP_LEVEL: u32 = 8;
@@ -34,6 +37,18 @@ pub const APP_POLICY_REGULAR: i32 = 0;
 pub const APP_POLICY_UI_ELEMENT: i32 = 1;
 /// Register (arg0 = 1) or remove (0) a sorted menu-bar window.
 pub const OP_STATUS_ITEM: u32 = 11;
+/// Register an app socket. The reply carries its connection ID in `w`.
+pub const OP_CONNECT: u32 = 12;
+/// Query the accepted geometry of a global window ID in `wid`.
+pub const OP_WINDOW_BOUNDS: u32 = 13;
+/// Find the visible window at logical desktop pixel (`x`, `y`).
+/// The reply gives its ID, origin and owner (connection ID in `w`).
+/// An empty hit has `wid` and `w` equal to zero.
+pub const OP_WINDOW_AT: u32 = 14;
+/// Reply to CONNECT, CREATE, WINDOW_BOUNDS or WINDOW_AT. Echoes `seq`.
+/// `arg0` is zero on success and nonzero on failure. CREATE requests have
+/// `wid = 0`; their replies contain the allocated ID and accepted bounds.
+pub const OP_REPLY: u32 = 107;
 /// WindowServer to owner, top-left desktop coordinates for a registered item.
 pub const OP_STATUS_FRAME: u32 = 106;
 pub const OP_POINTER_MOTION: u32 = 100;
@@ -73,6 +88,22 @@ pub struct AquaIpcMsg {
 const _: () = assert!(std::mem::size_of::<AquaIpcMsg>() == FRAME_LEN);
 
 impl AquaIpcMsg {
+    pub fn new(op: u32) -> Self {
+        Self {
+            magic: AQUA_MAGIC,
+            op,
+            wid: 0,
+            pid: 0,
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 0,
+            arg0: 0,
+            seq: 0,
+            text: [0; 24],
+        }
+    }
+
     pub fn from_bytes(buf: &[u8; FRAME_LEN]) -> Self {
         let mut text = [0u8; 24];
         text.copy_from_slice(&buf[40..64]);
@@ -165,6 +196,10 @@ mod tests {
             OP_SCREENSHOT,
             OP_STATUS_ITEM,
             OP_STATUS_FRAME,
+            OP_CONNECT,
+            OP_WINDOW_BOUNDS,
+            OP_WINDOW_AT,
+            OP_REPLY,
         ];
         let mut sorted = ops.to_vec();
         sorted.sort_unstable();

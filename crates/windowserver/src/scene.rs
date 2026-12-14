@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use smithay::backend::allocator::Fourcc;
-use smithay::backend::renderer::{Color32F, Frame, ImportMem};
+use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture};
 use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
 
 use crate::cursor;
@@ -197,7 +197,8 @@ pub fn draw<F: Frame>(
                 color(MENUBAR_COLOR),
             )?;
         }
-        let src = Rectangle::from_size(Size::from((win.w as f64, win.h as f64)));
+        let size = tex.size();
+        let src = Rectangle::from_size(Size::from((f64::from(size.w), f64::from(size.h))));
         let dst = layout.window_rect(win);
         let dmg = [Rectangle::<i32, Physical>::from_size(dst.size)];
         frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, 1.0)?;

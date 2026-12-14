@@ -133,10 +133,13 @@ abi! {
         unsafe { SLSMoveWindow(cid, id, point) }
     }
     fn SLSGetWindowBounds(_: u32, id: u32, bounds: *mut Rect) -> i32 {
-        unsafe { write_out(bounds, window::bounds(id)) };
+        let Some(rect) = with_logging(|| window::bounds(id)) else { return 1000 };
+        unsafe { write_out(bounds, rect) };
         0
     }
-    fn SLSGetWindowSize(id: u32) -> Size { window::bounds(id).size }
+    fn SLSGetWindowSize(id: u32) -> Size {
+        with_logging(|| window::bounds(id)).map_or(window::DEFAULT_SIZE, |rect| rect.size)
+    }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
         unsafe { write_out(point, window::pointer()) };
@@ -146,11 +149,11 @@ abi! {
         local: *mut Point, wid: *mut u32, owner: *mut u32) -> i32 {
         // Big Sur 20G1443, 0x7fff24b47d12: CGPoint in/out and two 32-bit IDs.
         let Some(point) = (unsafe { point.as_ref() }).copied() else { return 1000 };
-        let (id, relative) = window::pointer_hit(point).unwrap_or((0, point));
+        let Some((id, connection, relative)) = with_logging(|| window::hit(point)) else { return 1000 };
         unsafe {
             write_out(local, relative);
             write_out(wid, id);
-            write_out(owner, if id == 0 { 0 } else { a4d_skylight::main_connection_id() });
+            write_out(owner, connection);
         }
         0
     }

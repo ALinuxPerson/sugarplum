@@ -24,10 +24,10 @@ The server is [Smithay](crates/windowserver/), with a DRM/KMS backend and a nest
 
 ## Apple WindowServer spike
 
-A time-boxed experiment to find out whether running Apple's WindowServer on fake IOKit services is practical, before more work goes into what it would replace. It runs next, before the ControlCenter evaluation and goal 25. SkyLight stays the main path.
+A time-boxed experiment to find out whether running Apple's WindowServer on fake IOKit services is practical, before more work goes into what it would replace. It ran before the ControlCenter evaluation and goal 25. SkyLight stays the main path.
 
 1. **Inventory (2–3 days).** Done — `CompositorSW` runs with `0` Metal devices; reached `SLXServer → server_loop → CGXRunOneServicesPass` under fake HID/GPUWrangler stubs.
-2. **First frame (about a week).** Done — second-process Apple `SkyLight` client created `wid=7` and `CompositorSW` rendered the `320×200` window + drop shadow into a `1280×1024` BGRA `IOSurface` (`85,628` non-zero pixels).
+2. **First frame (about a week).** Partly met — second-process Apple `SkyLight` client created `wid=7` and `CompositorSW` rendered the `320×200` window + drop shadow into a `1280×1024` BGRA `IOSurface` (`85,628` non-zero pixels). The window was plain white: the client's four colored quadrants never arrived.
 
 **Decision (stop):** Keep Rust `SkyLight` + `a4d-windowserver` as the main path. Making Apple's `WindowServer` usable for real apps is blocked by cross-process `IOSurfaceRoot` (`0xd`, `0x0`–`0x3`, `0x23` Mach port transfer), cross-process window backing & VBL capture sync, `IOFramebuffer`/DRM scanout, `IOHIDEventSystem`/libinput, `loginwindow`/session entitlements, `tccd`, and Darling kernel gaps (`MPO_TG_BLOCK_TRACKING`, syscalls `530`/`499`, Mach traps `11`/`95`). See the [plan](docs/roadmap-backlog.md#apple-windowserver-spike) and [HANDOFF.md](HANDOFF.md).
 

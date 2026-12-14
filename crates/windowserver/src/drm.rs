@@ -13,7 +13,7 @@ use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags};
 use smithay::backend::drm::{DrmDevice, DrmDeviceFd, DrmEvent, GbmBufferedSurface};
 use smithay::backend::egl::{EGLContext, EGLDisplay};
 use smithay::backend::input::{
-    AbsolutePositionEvent, InputEvent, PointerMotionEvent,
+    AbsolutePositionEvent, InputEvent, KeyState, KeyboardKeyEvent, PointerMotionEvent,
 };
 use smithay::backend::libinput::{LibinputInputBackend, LibinputSessionInterface};
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
@@ -398,7 +398,6 @@ impl State {
                 self.active = false;
                 self.flip_pending = false;
                 self.router.release_all(&mut self.ipc);
-                self.router.reset();
                 for request in std::mem::take(&mut self.pending_output) {
                     let failure = Failure::new(ERR_INACTIVE, "session paused");
                     screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", Err(failure));
@@ -433,6 +432,14 @@ impl State {
             }
             InputEvent::DeviceRemoved { device } => {
                 tracing::info!("input device removed name=\"{}\"", device.name());
+                return;
+            }
+            // Libinput counts devices holding this key. Route the first press and
+            // the final release so a second keyboard cannot clear a held modifier.
+            InputEvent::Keyboard { ref event, .. }
+                if crate::input::is_modifier(event.key_code().raw())
+                    && event.count() > u32::from(event.state() == KeyState::Pressed) =>
+            {
                 return;
             }
             InputEvent::PointerMotion { event } => self.router.motion_relative(

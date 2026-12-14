@@ -2,7 +2,8 @@
 # uinput keyboard and absolute-pointer helper for the VM test runners.
 # Runs on the VM as root, stdlib only: sudo -A /usr/bin/python3 -I aqua-vm-input.py SUBCOMMAND ...
 #
-#   keys [--deadline S] CODE...          evdev key codes, positive = press, negative = release (1..126)
+#   keys [--deadline S] [--pointer-log LOG] CODE...   evdev key codes (press positive, release negative).
+#                                        With a pointer log, a POINT may appear between key events.
 #   mouse [--deadline S] [--hover] LOG POINT...    POINT is X,Y (move, click) or X,Y,X2,Y2 (press, drag, release) in
 #                                        compositor coordinates. LOG is the compositor log with "pointer at X,Y" lines.
 #   park [--deadline S] FX,FY            move the absolute pointer to screen fractions 0..1 and exit
@@ -18,6 +19,7 @@ import os
 import re
 import signal
 import struct
+import subprocess
 import sys
 import time
 
@@ -129,7 +131,7 @@ class Device:
         self.command = command
         self.limit = START + deadline
         self.fd = os.open("/dev/uinput", os.O_WRONLY)
-        self.buttons = set()
+        self.pressed_keys = set()
 
     def ioctl(self, request, arg=0):
         fcntl.ioctl(self.fd, request, arg)
@@ -150,14 +152,14 @@ class Device:
         if time.monotonic() > self.limit:
             raise HelperError("deadline exceeded", 4)
 
-    def release_buttons(self):
-        for button in sorted(self.buttons):
+    def release_keys(self):
+        for code in sorted(self.pressed_keys):
             try:
-                self.emit(EV_KEY, button, 0)
+                self.emit(EV_KEY, code, 0)
                 self.sync()
             except OSError:
                 pass
-        self.buttons.clear()
+        self.pressed_keys.clear()
 
     def teardown(self, delivered, final_status):
         time.sleep(0.15)
@@ -277,7 +279,6 @@ class Pointer:
 
 
 def run_keys(device, args):
-    codes = args.codes
     device.ioctl(UI_SET_EVBIT, EV_KEY)
     for code in range(1, 127):
         device.ioctl(UI_SET_KEYBIT, code)
@@ -285,12 +286,31 @@ def run_keys(device, args):
     device.create()
     status("keys", "device created")
     time.sleep(1)
-    for code in codes:
+    for action in args.codes:
         device.check_deadline()
-        device.emit(EV_KEY, abs(code), 1 if code > 0 else 0)
+        if isinstance(action, str):
+            remaining = device.limit - time.monotonic()
+            try:
+                result = subprocess.run(
+                    [sys.executable, "-I", __file__, "mouse", "--deadline", str(remaining),
+                     args.pointer_log, action],
+                    capture_output=True, text=True, timeout=remaining,
+                )
+            except subprocess.TimeoutExpired:
+                raise HelperError("pointer action exceeded the input deadline", 4) from None
+            if result.returncode:
+                raise HelperError(f"pointer action failed: {result.stdout.strip()}",
+                                  result.returncode)
+            continue
+        code = abs(action)
+        device.emit(EV_KEY, code, int(action > 0))
+        if action > 0:
+            device.pressed_keys.add(code)
+        else:
+            device.pressed_keys.discard(code)
         device.sync()
         time.sleep(0.12)
-    status("keys", f"delivered {len(codes)} key events")
+    status("keys", f"delivered {len(args.codes)} input actions")
 
 
 def run_mouse(device, args):
@@ -315,7 +335,7 @@ def run_mouse(device, args):
             time.sleep(0.6)  # Let a Dock tile redraw after pointer entry.
         print(f"Press at {position}", flush=True)
         device.emit(EV_KEY, BTN_LEFT, 1)
-        device.buttons.add(BTN_LEFT)
+        device.pressed_keys.add(BTN_LEFT)
         device.sync()
         time.sleep(0.08)
         if end:
@@ -323,7 +343,7 @@ def run_mouse(device, args):
             position = pointer.settle(*end)
         print(f"Release at {position}", flush=True)
         device.emit(EV_KEY, BTN_LEFT, 0)
-        device.buttons.discard(BTN_LEFT)
+        device.pressed_keys.discard(BTN_LEFT)
         device.sync()
         time.sleep(0.12)
     status("mouse", f"delivered {len(args.points)} pointer actions")
@@ -357,6 +377,7 @@ def build_parser():
     sub = parser.add_subparsers(dest="command", required=True)
     keys = sub.add_parser("keys")
     keys.add_argument("--deadline", type=float, default=8.0)
+    keys.add_argument("--pointer-log", metavar="LOG")
     keys.add_argument("codes", nargs="+", metavar="CODE")
     mouse = sub.add_parser("mouse")
     mouse.add_argument("--deadline", type=float, default=15.0)
@@ -374,7 +395,17 @@ def parse_args(argv):
     args = parser.parse_args(argv)
     try:
         if args.command == "keys":
-            args.codes = parse_key_codes(args.codes)
+            if args.pointer_log:
+                actions = []
+                for action in args.codes:
+                    if "," in action:
+                        parse_point(action)
+                        actions.append(action)
+                    else:
+                        actions.extend(parse_key_codes([action]))
+                args.codes = actions
+            else:
+                args.codes = parse_key_codes(args.codes)
         elif args.command == "mouse":
             args.points = [parse_point(text) for text in args.points]
         else:
@@ -397,10 +428,10 @@ def main(argv=None):
     except HelperError as error:
         status(args.command, f"error: {error}")
         result = error.code
-    except BaseException as error:  # noqa: BLE001 - always release buttons and tear down
+    except BaseException as error:  # noqa: BLE001 - always release input and tear down
         status(args.command, f"unexpected {type(error).__name__}: {error}")
         result = 1
-    device.release_buttons()
+    device.release_keys()
     device.teardown(delivered, result)
 
 

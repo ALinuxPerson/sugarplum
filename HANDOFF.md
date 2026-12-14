@@ -1,6 +1,6 @@
 # aqua4darling handoff
 
-> Keep this file concise and current—update it in place rather than appending a chronological log. Historical checkpoints (33–94) are archived in [checkpoints.md](docs/archive/checkpoints.md), and December 10 laptop bring-up (checkpoints 1–32) is in [debian13-laptop.md](docs/archive/debian13-laptop.md).
+> Keep this file concise and current—update it in place rather than appending a chronological log. Checkpoints from December 11 onward are in [checkpoints.md](docs/archive/checkpoints.md), and December 10 laptop bring-up (checkpoints 1–32) is in [debian13-laptop.md](docs/archive/debian13-laptop.md).
 
 ## Where to resume
 
@@ -17,7 +17,8 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 - **Window registry and placement (#40)** — Building on [Checkpoint 94](docs/archive/checkpoints.md#global-window-ids-on-drm), WindowServer answers cross-process metadata queries and returns accepted move and resize bounds. All 35 WindowServer tests passed on Debian, including the two-client metadata and placement check. In isolated DRM `paired`, TextEdit resized and closed, Calculator displayed `5` after focus returned, and both apps started on the first attempt. Host thermals were nominal, tty1 was restored, and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-metadata-20261214/` (run `143256.ZktCWk`).
 - **Shared Spaces (#40)** — [Checkpoint 95](docs/archive/checkpoints.md#shared-spaces-on-drm) moved the single-display Spaces model into WindowServer. All 47 WindowServer tests passed on Debian, including creation through one connection and listing through another. Isolated DRM `paired` passed with nominal thermals, tty1 restored and stock dyld mtime unchanged. Build and deploy matching SkyLight and WindowServer binaries together.
 - **Shared Caps Lock (#40)** — [Checkpoint 96](docs/archive/checkpoints.md#shared-caps-lock-on-drm) verified that enabling Caps Lock in Calculator makes TextEdit type uppercase on DRM. The paired check also verified lowercase after toggling off and Calculator returning `5`. All 48 WindowServer tests passed. Host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-caps-20261214/`.
-- **Next (#40)** — Continue [Goal 25](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) by moving the remaining keyboard modifier state into WindowServer.
+- **Shared keyboard modifiers (#40)** — [Checkpoint 97](docs/archive/checkpoints.md#held-keyboard-modifiers-across-apps) verified that right Shift held in Calculator still applies after clicking into TextEdit. TextEdit showed `AQUA` while Shift was held and `aqua text` after Shift and Caps Lock were cleared. Calculator returned `5`. All 49 WindowServer tests passed. Deploy matching SkyLight and WindowServer builds together.
+- **Next (#40)** — Continue [Goal 25](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) with pointer position queries and shared mouse button state, click counts, and event times.
 
 **Environment variable names.** Runtime keys use `A4D_*` / `DARLING_*` per [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md). A repo-root `.env` must define `DARLING_DSMOS_KEY`.
 

@@ -52,7 +52,7 @@ pub fn run(
                 should_exit = true;
             }
             WinitEvent::Focus(false) => {
-                router.clear_grab();
+                router.release_all(&mut ipc);
             }
             WinitEvent::Input(input_evt) => {
                 let outcome = router.handle(&mut ipc, input_evt, |event| {

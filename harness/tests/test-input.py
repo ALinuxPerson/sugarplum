@@ -51,6 +51,8 @@ a = m.parse_args(["keys", "125", "-125"])
 assert a.codes == [125, -125] and a.deadline == 8.0
 a = m.parse_args(["keys", "--deadline", "3", "-3", "3"])
 assert a.codes == [-3, 3] and a.deadline == 3.0
+a = m.parse_args(["keys", "--pointer-log", "/tmp/log", "54", "500,185", "-54"])
+assert a.codes == [54, "500,185", -54] and a.pointer_log == "/tmp/log"
 a = m.parse_args(["mouse", "--deadline", "3", "/tmp/log", "1,2"])
 assert a.deadline == 3.0 and a.points == [((1, 2), None)] and a.log == "/tmp/log"
 print("python input tests passed")

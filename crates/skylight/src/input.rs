@@ -1,9 +1,7 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
-use crate::keymap::{CAPS, KEY_COUNT, KEYS, SHIFT};
-use a4d_base::{
-    AquaIpcMsg, INPUT_CAPS_LOCK, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
-};
+use crate::keymap::{CAPS, KEYS, SHIFT, modifier_flags};
+use a4d_base::{AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION};
 use a4d_sys::darwin::Point;
 
 pub const UNICODE_MAX: usize = 32;
@@ -101,7 +99,6 @@ struct Click {
 }
 
 pub struct Input {
-    modifiers: [bool; KEY_COUNT],
     down: [bool; 2],
     numbers: [i64; 2],
     clicks: [i64; 2],
@@ -113,7 +110,6 @@ pub struct Input {
 impl Input {
     pub const fn new() -> Self {
         Self {
-            modifiers: [false; KEY_COUNT],
             down: [false; 2],
             numbers: [0; 2],
             clicks: [0; 2],
@@ -151,44 +147,21 @@ impl Input {
         Some(event)
     }
 
-    fn flags(&self, native: bool, message: AquaIpcMsg) -> u64 {
-        let mut flags = if native {
-            0x100
-                | if message.h & INPUT_CAPS_LOCK != 0 {
-                    CAPS
-                } else {
-                    0
-                }
-        } else {
-            0
-        };
-        for (down, key) in self.modifiers.iter().zip(KEYS) {
-            if *down && let Some(key) = key {
-                flags |= if native {
-                    key.device_flags
-                } else {
-                    key.modifier
-                };
-            }
-        }
-        flags
-    }
-
     fn key(&mut self, message: AquaIpcMsg, now: u64, native: bool) -> Option<EventData> {
         let code = message.w.checked_sub(8)? as usize;
         let key = KEYS.get(code).copied().flatten()?;
-        if !native && (key.native_only || (key.plain == 0 && key.modifier == 0)) {
+        if !native && (key.native_only || (key.plain == 0 && !key.modifier)) {
             return None;
         }
         let down = message.arg0 != 0;
-        let mut kind = if down { 10 } else { 11 };
-        if key.modifier != 0 {
-            self.modifiers[code] = down;
-            kind = 12;
-        } else if native && key.code == 57 {
-            kind = 12;
-        }
-        let flags = self.flags(native, message);
+        let kind = if key.modifier {
+            12
+        } else if down {
+            10
+        } else {
+            11
+        };
+        let flags = modifier_flags(message.h, native);
         let mut event = EventData::new(kind, now);
         event.flags = flags;
         event.set_integer(8, 0);
@@ -276,7 +249,7 @@ impl Input {
             )
         };
         let mut event = EventData::new(kind, now);
-        event.flags = self.flags(native, message);
+        event.flags = modifier_flags(message.h, native);
         event.set_integer(0, number);
         event.set_integer(1, clicks);
         event.set_double(2, if self.dragging() { 1.0 } else { 0.0 });
@@ -294,6 +267,7 @@ impl Default for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use a4d_base::{INPUT_CAPS_LOCK, INPUT_LEFT_SHIFT, INPUT_RIGHT_SHIFT};
 
     // XKB keycodes, which are evdev codes plus 8.
     const KEY_1: u32 = 10;
@@ -307,7 +281,7 @@ mod tests {
         input: &mut Input,
         op: u32,
         code: u32,
-        down: bool,
+        state: (bool, u32),
         x: i32,
         now: u64,
         native: bool,
@@ -320,34 +294,71 @@ mod tests {
             x,
             y: 20,
             w: code,
-            h: 0,
-            arg0: down.into(),
+            h: state.1,
+            arg0: state.0.into(),
             seq: 0,
             text: [0; 24],
         };
         input.build(message, Point::default(), now, native)
     }
 
-    fn key(input: &mut Input, code: u32, down: bool, native: bool) -> Option<EventData> {
-        send(input, OP_KEYBOARD_KEY, code, down, 0, 0, native)
+    fn key(
+        input: &mut Input,
+        code: u32,
+        down: bool,
+        modifiers: u32,
+        native: bool,
+    ) -> Option<EventData> {
+        send(
+            input,
+            OP_KEYBOARD_KEY,
+            code,
+            (down, modifiers),
+            0,
+            0,
+            native,
+        )
     }
 
     fn click(input: &mut Input, down: bool, x: i32, milliseconds: u64) -> EventData {
         let now = milliseconds * MILLISECOND;
-        send(input, OP_POINTER_BUTTON, LEFT_BUTTON, down, x, now, true).expect("button event")
+        send(
+            input,
+            OP_POINTER_BUTTON,
+            LEFT_BUTTON,
+            (down, 0),
+            x,
+            now,
+            true,
+        )
+        .expect("button event")
     }
 
     #[test]
-    fn modifiers_carry_device_flags_and_shift_the_fallback_text() {
-        let mut input = Input::new();
-        let shift = key(&mut input, KEY_LEFT_SHIFT, true, true).expect("shift");
+    fn held_shift_follows_focus_and_clears_in_the_app_that_missed_release() {
+        let mut first_app = Input::new();
+        let mut second_app = Input::new();
+        let shift =
+            key(&mut first_app, KEY_LEFT_SHIFT, true, INPUT_LEFT_SHIFT, true).expect("shift");
         assert_eq!((shift.kind, shift.flags), (12, 0x20102));
-        let shifted = key(&mut input, KEY_A, true, true).expect("shifted a");
-        assert_eq!((shifted.kind, shifted.flags), (10, 0x20102));
+        let both = INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT;
+        let click = send(
+            &mut second_app,
+            OP_POINTER_BUTTON,
+            LEFT_BUTTON,
+            (true, both),
+            10,
+            0,
+            true,
+        )
+        .expect("click");
+        assert_eq!(click.flags, 0x20106);
+        let shifted =
+            key(&mut second_app, KEY_A, true, INPUT_RIGHT_SHIFT, true).expect("shifted a");
+        assert_eq!((shifted.kind, shifted.flags), (10, 0x20104));
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
         assert_eq!(shifted.integer(51), 100);
-        key(&mut input, KEY_LEFT_SHIFT, false, true).expect("shift release");
-        let plain = key(&mut input, KEY_A, false, true).expect("a release");
+        let plain = key(&mut first_app, KEY_A, false, 0, true).expect("a release");
         assert_eq!((plain.kind, plain.flags), (11, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
@@ -399,21 +410,21 @@ mod tests {
         let mut input = Input::new();
         click(&mut input, true, 10, 0);
         assert!(input.dragging());
-        let drag = send(&mut input, OP_POINTER_MOTION, 0, false, 30, 0, true).expect("drag");
+        let drag = send(&mut input, OP_POINTER_MOTION, 0, (false, 0), 30, 0, true).expect("drag");
         assert_eq!(
             (drag.kind, drag.integer(0), drag.integer(1), drag.double(2)),
             (6, 1, 0, 1.0)
         );
         click(&mut input, false, 30, 0);
-        let motion = send(&mut input, OP_POINTER_MOTION, 0, false, 31, 0, true).expect("move");
+        let motion = send(&mut input, OP_POINTER_MOTION, 0, (false, 0), 31, 0, true).expect("move");
         assert_eq!((motion.kind, motion.double(2)), (5, 0.0));
     }
 
     #[test]
     fn the_direct_path_drops_native_only_keys_and_device_flags() {
         let mut input = Input::new();
-        assert!(key(&mut input, KEY_CAPS_LOCK, true, false).is_none());
-        let shift = key(&mut input, KEY_LEFT_SHIFT, true, false).expect("shift");
+        assert!(key(&mut input, KEY_CAPS_LOCK, true, INPUT_CAPS_LOCK, false).is_none());
+        let shift = key(&mut input, KEY_LEFT_SHIFT, true, INPUT_LEFT_SHIFT, false).expect("shift");
         assert_eq!(shift.flags, 0x20000);
     }
 }

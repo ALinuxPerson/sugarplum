@@ -257,6 +257,12 @@ read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 2 -2 42 13 -13 -42 2 -2 13 -13
 if [[ $event_path == native ]]; then
+    # Hold right Shift in Calculator, switch apps, then type and release in TextEdit.
+    aqua_input 18 keys --pointer-log "$ws" 54 500,185 30 -30 16 -16 22 -22 30 -30 -54
+    sleep .6
+    aqua_snap "$sock" held-shift
+    keys 14 -14 14 -14 14 -14 14 -14
+    mouse "$((calc_x+179)),$((calc_y+45))"
     # Enable Caps Lock in Calculator, then type in TextEdit without toggling it there.
     keys 58 -58
     mouse 500,185

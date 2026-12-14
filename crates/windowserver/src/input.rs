@@ -3,7 +3,9 @@
 use std::collections::{BTreeMap, HashSet};
 
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, INPUT_CAPS_LOCK, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+    AQUA_MAGIC, AquaIpcMsg, INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL,
+    INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT, INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL,
+    INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
 };
 use smithay::backend::input::{
     ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
@@ -14,13 +16,37 @@ use crate::scene::Layout;
 
 const KEY_BACKSPACE: u32 = 14;
 const KEY_LEFTCTRL: u32 = 29;
+const KEY_LEFTSHIFT: u32 = 42;
+const KEY_RIGHTSHIFT: u32 = 54;
 const KEY_LEFTALT: u32 = 56;
 const KEY_CAPSLOCK: u32 = 58;
 const KEY_RIGHTCTRL: u32 = 97;
 const KEY_RIGHTALT: u32 = 100;
+const KEY_LEFTMETA: u32 = 125;
+const KEY_RIGHTMETA: u32 = 126;
 const BTN_LEFT: u32 = 0x110;
 /// Smithay's key codes are the evdev code plus 8 on every backend.
 const XKB_OFFSET: u32 = 8;
+
+fn modifier_bit(evdev: u32) -> Option<u32> {
+    Some(match evdev {
+        KEY_LEFTSHIFT => INPUT_LEFT_SHIFT,
+        KEY_RIGHTSHIFT => INPUT_RIGHT_SHIFT,
+        KEY_LEFTCTRL => INPUT_LEFT_CONTROL,
+        KEY_RIGHTCTRL => INPUT_RIGHT_CONTROL,
+        KEY_LEFTALT => INPUT_LEFT_OPTION,
+        KEY_RIGHTALT => INPUT_RIGHT_OPTION,
+        KEY_LEFTMETA => INPUT_LEFT_COMMAND,
+        KEY_RIGHTMETA => INPUT_RIGHT_COMMAND,
+        KEY_CAPSLOCK => INPUT_CAPS_LOCK,
+        _ => return None,
+    })
+}
+
+/// Whether this XKB key code contributes to the session's modifier snapshot.
+pub fn is_modifier(keycode: u32) -> bool {
+    modifier_bit(keycode.saturating_sub(XKB_OFFSET)).is_some()
+}
 
 /// A compositor shortcut that is not forwarded to applications.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -109,7 +135,7 @@ pub struct InputRouter {
     pointer_f: (f64, f64),
     keyboard_focus: Option<WindowKey>,
     pointer_grab: Option<WindowKey>,
-    held_modifiers: HashSet<u32>,
+    held_modifiers: u32,
     caps_lock: bool,
     swallowed: HashSet<u32>,
     hotkeys: bool,
@@ -124,7 +150,7 @@ impl InputRouter {
             pointer_f: (0.0, 0.0),
             keyboard_focus: None,
             pointer_grab: None,
-            held_modifiers: HashSet::new(),
+            held_modifiers: 0,
             caps_lock: false,
             swallowed: HashSet::new(),
             hotkeys,
@@ -137,40 +163,30 @@ impl InputRouter {
         self.pointer_f = (f64::from(pos.0), f64::from(pos.1));
     }
 
-    /// Release the pointer grab (window focus lost).
-    pub fn clear_grab(&mut self) {
+    fn reset(&mut self) {
         self.pointer_grab = None;
-    }
-
-    /// Clear the pointer grab and held modifiers (the session was paused).
-    pub fn reset(&mut self) {
-        self.pointer_grab = None;
-        self.held_modifiers.clear();
+        self.held_modifiers = 0;
         self.swallowed.clear();
     }
 
     fn mods_held(&self) -> (bool, bool) {
-        let held = |a, b| self.held_modifiers.contains(&a) || self.held_modifiers.contains(&b);
         (
-            held(KEY_LEFTCTRL, KEY_RIGHTCTRL),
-            held(KEY_LEFTALT, KEY_RIGHTALT),
+            self.held_modifiers & (INPUT_LEFT_CONTROL | INPUT_RIGHT_CONTROL) != 0,
+            self.held_modifiers & (INPUT_LEFT_OPTION | INPUT_RIGHT_OPTION) != 0,
         )
     }
 
     fn update_modifier(&mut self, evdev: u32, pressed: bool) {
-        if !matches!(
-            evdev,
-            KEY_LEFTCTRL | KEY_RIGHTCTRL | KEY_LEFTALT | KEY_RIGHTALT | KEY_CAPSLOCK
-        ) {
+        let Some(bit) = modifier_bit(evdev) else {
             return;
-        }
+        };
         if pressed {
-            let first_press = self.held_modifiers.insert(evdev);
-            if evdev == KEY_CAPSLOCK && first_press {
+            if bit == INPUT_CAPS_LOCK && self.held_modifiers & bit == 0 {
                 self.caps_lock = !self.caps_lock;
             }
+            self.held_modifiers |= bit;
         } else {
-            self.held_modifiers.remove(&evdev);
+            self.held_modifiers &= !bit;
         }
     }
 
@@ -264,7 +280,10 @@ impl InputRouter {
                             .is_some_and(|win| win.mapped && win.is_focusable())
                             && ipc.active_pid.is_none_or(|active| active == key.0)
                     })
-                    .or_else(|| ipc.active_pid.and_then(|active| ipc.front_window_for(active)))
+                    .or_else(|| {
+                        ipc.active_pid
+                            .and_then(|active| ipc.front_window_for(active))
+                    })
                     .or_else(|| ipc.front_window());
                 self.send(
                     ipc,
@@ -280,10 +299,12 @@ impl InputRouter {
         outcome
     }
 
-    /// Send a release for every forwarded key and button still held, to the window that got the
-    /// press (the session is pausing, so the real releases will not arrive).
+    /// Release forwarded input and clear held state when the backend loses access to input.
     pub fn release_all(&mut self, ipc: &mut IpcServer) {
         for ((op, code), target) in self.forwarded.drain() {
+            if op == OP_KEYBOARD_KEY {
+                self.update_modifier(code.saturating_sub(XKB_OFFSET), false);
+            }
             if !ipc.windows.contains_key(&target) {
                 continue;
             }
@@ -294,6 +315,7 @@ impl InputRouter {
             );
             ipc.send_input(target, self.message(op, code, 0));
         }
+        self.reset();
     }
 
     fn message(&self, op: u32, code: u32, pressed: i32) -> AquaIpcMsg {
@@ -305,7 +327,8 @@ impl InputRouter {
             x: self.pointer.0,
             y: self.pointer.1,
             w: code,
-            h: if self.caps_lock { INPUT_CAPS_LOCK } else { 0 },
+            h: (self.held_modifiers & !INPUT_CAPS_LOCK)
+                | if self.caps_lock { INPUT_CAPS_LOCK } else { 0 },
             arg0: pressed,
             seq: 0,
             text: [0; 24],
@@ -368,8 +391,14 @@ mod tests {
     #[test]
     fn relative_motion_divides_by_scale_and_clamps() {
         let desktop = (1280, 800);
-        assert_eq!(clamp_motion((10.0, 10.0), (4.0, -6.0), 2, desktop), (12.0, 7.0));
-        assert_eq!(clamp_motion((1.0, 1.0), (-50.0, -50.0), 2, desktop), (0.0, 0.0));
+        assert_eq!(
+            clamp_motion((10.0, 10.0), (4.0, -6.0), 2, desktop),
+            (12.0, 7.0)
+        );
+        assert_eq!(
+            clamp_motion((1.0, 1.0), (-50.0, -50.0), 2, desktop),
+            (0.0, 0.0)
+        );
         assert_eq!(
             clamp_motion((1270.0, 790.0), (500.0, 500.0), 2, desktop),
             (1279.0, 799.0)
@@ -386,7 +415,10 @@ mod tests {
         held.record(OP_POINTER_BUTTON, 0x110, true, (8, 2));
         assert_eq!(
             held.drain(),
-            [((OP_POINTER_BUTTON, 0x110), (8, 2)), ((OP_KEYBOARD_KEY, 37), (7, 1))]
+            [
+                ((OP_POINTER_BUTTON, 0x110), (8, 2)),
+                ((OP_KEYBOARD_KEY, 37), (7, 1))
+            ]
         );
         assert!(held.drain().is_empty());
     }
@@ -414,6 +446,36 @@ mod tests {
         assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, INPUT_CAPS_LOCK);
         router.update_modifier(KEY_CAPSLOCK, true);
         assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, 0);
+    }
+
+    #[test]
+    fn keyboard_and_pointer_snapshots_keep_both_sides_until_released() {
+        let mut router = InputRouter::new(false);
+        for (key, bit) in [
+            (KEY_LEFTSHIFT, INPUT_LEFT_SHIFT),
+            (KEY_RIGHTSHIFT, INPUT_RIGHT_SHIFT),
+            (KEY_LEFTCTRL, INPUT_LEFT_CONTROL),
+            (KEY_RIGHTCTRL, INPUT_RIGHT_CONTROL),
+            (KEY_LEFTALT, INPUT_LEFT_OPTION),
+            (KEY_RIGHTALT, INPUT_RIGHT_OPTION),
+            (KEY_LEFTMETA, INPUT_LEFT_COMMAND),
+            (KEY_RIGHTMETA, INPUT_RIGHT_COMMAND),
+        ] {
+            router.update_modifier(key, true);
+            assert_eq!(router.message(OP_KEYBOARD_KEY, key + XKB_OFFSET, 1).h, bit);
+            router.update_modifier(key, false);
+            assert_eq!(router.message(OP_KEYBOARD_KEY, key + XKB_OFFSET, 0).h, 0);
+        }
+        router.update_modifier(KEY_LEFTSHIFT, true);
+        router.update_modifier(KEY_RIGHTSHIFT, true);
+        assert_eq!(
+            router.message(OP_POINTER_BUTTON, BTN_LEFT, 1).h,
+            INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT
+        );
+        router.update_modifier(KEY_LEFTSHIFT, false);
+        assert_eq!(router.message(OP_POINTER_MOTION, 0, 0).h, INPUT_RIGHT_SHIFT);
+        router.reset();
+        assert_eq!(router.message(OP_POINTER_MOTION, 0, 0).h, 0);
     }
 
     #[test]

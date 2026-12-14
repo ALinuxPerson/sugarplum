@@ -75,8 +75,16 @@ pub const OP_REPLY: u32 = 107;
 pub const OP_REPLY_FRAME: u32 = 108;
 /// WindowServer to owner, top-left desktop coordinates for a registered item.
 pub const OP_STATUS_FRAME: u32 = 106;
-/// Input events carry a snapshot of session state in `h`.
+/// Keyboard and pointer events carry the session's modifier state after the event in `h`.
 pub const INPUT_CAPS_LOCK: u32 = 1;
+pub const INPUT_LEFT_SHIFT: u32 = 1 << 1;
+pub const INPUT_RIGHT_SHIFT: u32 = 1 << 2;
+pub const INPUT_LEFT_CONTROL: u32 = 1 << 3;
+pub const INPUT_RIGHT_CONTROL: u32 = 1 << 4;
+pub const INPUT_LEFT_OPTION: u32 = 1 << 5;
+pub const INPUT_RIGHT_OPTION: u32 = 1 << 6;
+pub const INPUT_LEFT_COMMAND: u32 = 1 << 7;
+pub const INPUT_RIGHT_COMMAND: u32 = 1 << 8;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;

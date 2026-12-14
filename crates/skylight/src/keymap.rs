@@ -1,18 +1,46 @@
 //! Linux evdev keycodes and their Big Sur virtual-key equivalents.
 
+use a4d_base::{
+    INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL, INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT,
+    INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL, INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT,
+};
+
 pub const CAPS: u64 = 0x0001_0000;
 pub const SHIFT: u64 = 0x0002_0000;
 pub const CONTROL: u64 = 0x0004_0000;
 pub const OPTION: u64 = 0x0008_0000;
 pub const COMMAND: u64 = 0x0010_0000;
 
+/// Map a WindowServer snapshot to Core Graphics flags. Direct AppKit events use
+/// only the original device-independent Shift, Control, Option and Command flags.
+pub fn modifier_flags(snapshot: u32, native: bool) -> u64 {
+    let mut flags = if native { 0x100 } else { 0 };
+    for (bit, flag, side) in [
+        (INPUT_LEFT_SHIFT, SHIFT, 0x0002),
+        (INPUT_RIGHT_SHIFT, SHIFT, 0x0004),
+        (INPUT_LEFT_CONTROL, CONTROL, 0x0001),
+        (INPUT_RIGHT_CONTROL, CONTROL, 0x2000),
+        (INPUT_LEFT_OPTION, OPTION, 0x0020),
+        (INPUT_RIGHT_OPTION, OPTION, 0x0040),
+        (INPUT_LEFT_COMMAND, COMMAND, 0x0008),
+        (INPUT_RIGHT_COMMAND, COMMAND, 0x0010),
+    ] {
+        if snapshot & bit != 0 {
+            flags |= flag | if native { side } else { 0 };
+        }
+    }
+    if native && snapshot & INPUT_CAPS_LOCK != 0 {
+        flags |= CAPS;
+    }
+    flags
+}
+
 #[derive(Clone, Copy)]
 pub struct Key {
     pub code: u16,
     pub plain: u16,
     pub shifted: u16,
-    pub modifier: u64,
-    pub device_flags: u64,
+    pub modifier: bool,
     pub extra: u64,
     pub native_only: bool,
 }
@@ -27,8 +55,7 @@ impl Key {
             code,
             plain,
             shifted,
-            modifier: 0,
-            device_flags: 0,
+            modifier: false,
             extra,
             native_only: false,
         }
@@ -41,16 +68,15 @@ impl Key {
         }
     }
 
-    const fn modifier(code: u16, modifier: u64, device_flags: u64) -> Self {
+    const fn modifier(code: u16) -> Self {
         Self {
-            modifier,
-            device_flags,
+            modifier: true,
             ..Self::ordinary(code, 0, 0)
         }
     }
 }
 
-pub const KEY_COUNT: usize = 127;
+const KEY_COUNT: usize = 127;
 pub const KEYS: [Option<Key>; KEY_COUNT] = {
     let mut entries = [None; KEY_COUNT];
     entries[1] = Some(Key::ordinary(53, 27, 27));
@@ -81,7 +107,7 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = {
     entries[26] = Some(Key::ordinary(33, b'[' as u16, b'{' as u16));
     entries[27] = Some(Key::ordinary(30, b']' as u16, b'}' as u16));
     entries[28] = Some(Key::ordinary(36, 13, 13));
-    entries[29] = Some(Key::modifier(59, 0x40000, 0x40001));
+    entries[29] = Some(Key::modifier(59));
     entries[30] = Some(Key::ordinary(0, b'a' as u16, b'A' as u16));
     entries[31] = Some(Key::ordinary(1, b's' as u16, b'S' as u16));
     entries[32] = Some(Key::ordinary(2, b'd' as u16, b'D' as u16));
@@ -94,7 +120,7 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = {
     entries[39] = Some(Key::ordinary(41, b';' as u16, b':' as u16));
     entries[40] = Some(Key::ordinary(39, b'\'' as u16, b'"' as u16));
     entries[41] = Some(Key::ordinary(50, b'`' as u16, b'~' as u16));
-    entries[42] = Some(Key::modifier(56, 0x20000, 0x20002));
+    entries[42] = Some(Key::modifier(56));
     entries[43] = Some(Key::ordinary(42, b'\\' as u16, b'|' as u16));
     entries[44] = Some(Key::ordinary(6, b'z' as u16, b'Z' as u16));
     entries[45] = Some(Key::ordinary(7, b'x' as u16, b'X' as u16));
@@ -106,11 +132,14 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = {
     entries[51] = Some(Key::ordinary(43, b',' as u16, b'<' as u16));
     entries[52] = Some(Key::ordinary(47, b'.' as u16, b'>' as u16));
     entries[53] = Some(Key::ordinary(44, b'/' as u16, b'?' as u16));
-    entries[54] = Some(Key::modifier(60, 0x20000, 0x20004));
+    entries[54] = Some(Key::modifier(60));
     entries[55] = Some(Key::flagged(67, b'*' as u16, b'*' as u16, 0x200000));
-    entries[56] = Some(Key::modifier(58, 0x80000, 0x80020));
+    entries[56] = Some(Key::modifier(58));
     entries[57] = Some(Key::ordinary(49, b' ' as u16, b' ' as u16));
-    entries[58] = Some(Key::native(57, 0, 0, 0));
+    entries[58] = Some(Key {
+        native_only: true,
+        ..Key::modifier(57)
+    });
     entries[59] = Some(Key::native(122, 0xf704, 0xf704, 0x800000));
     entries[60] = Some(Key::native(120, 0xf705, 0xf705, 0x800000));
     entries[61] = Some(Key::native(99, 0xf706, 0xf706, 0x800000));
@@ -142,9 +171,9 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = {
     entries[92] = Some(Key::native(104, 0, 0, 0));
     entries[94] = Some(Key::native(102, 0, 0, 0));
     entries[96] = Some(Key::flagged(76, 3, 3, 0x200000));
-    entries[97] = Some(Key::modifier(62, 0x40000, 0x42000));
+    entries[97] = Some(Key::modifier(62));
     entries[98] = Some(Key::flagged(75, b'/' as u16, b'/' as u16, 0x200000));
-    entries[100] = Some(Key::modifier(61, 0x80000, 0x80040));
+    entries[100] = Some(Key::modifier(61));
     entries[102] = Some(Key::native(115, 0xf729, 0xf729, 0x800000));
     entries[103] = Some(Key::flagged(126, 0xf700, 0xf700, 0xa00000));
     entries[104] = Some(Key::native(116, 0xf72c, 0xf72c, 0x800000));
@@ -157,7 +186,7 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = {
     entries[111] = Some(Key::flagged(117, 0xf728, 0xf728, 0x800000));
     entries[117] = Some(Key::flagged(81, b'=' as u16, b'=' as u16, 0x200000));
     entries[124] = Some(Key::native(93, b'\\' as u16, b'|' as u16, 0));
-    entries[125] = Some(Key::modifier(55, 0x100000, 0x100008));
-    entries[126] = Some(Key::modifier(54, 0x100000, 0x100010));
+    entries[125] = Some(Key::modifier(55));
+    entries[126] = Some(Key::modifier(54));
     entries
 };

@@ -1,4 +1,4 @@
-# Historical VM verification checkpoints (33–90)
+# Historical VM verification checkpoints
 
 Archived from `HANDOFF.md`. Historical citations to `dist/logs/debian13-evidence.tar.zstd` or `dist/logs/debian13-vm/` predate moving logs to the gitignored `logs/` directory.
 
@@ -687,3 +687,13 @@ Isolated DRM `paired` (`144416.QycyYf`) started TextEdit and Calculator on their
 **Checkpoint 96, December 14, 2026 (#40).** WindowServer stores Caps Lock and attaches its state to keyboard and pointer events. In isolated DRM `paired` (`145945.iedfy7`), Caps Lock was enabled in Calculator. After focus changed, TextEdit showed `AQUA` with no Shift held, then `aqua text` after Caps Lock was turned off. TextEdit resized and closed, and Calculator showed `5` after `2 + 3 =`. Both apps started on the first attempt at nominal host thermals. The runner restored tty1 and stock dyld mtime was unchanged.
 
 All 48 WindowServer tests passed on Debian. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. Evidence is under `logs/vm/debian13-vm/goal25-caps-20261214/`.
+
+### Held keyboard modifiers across apps
+
+**Checkpoint 97, December 14, 2026 (#40).** WindowServer tracks left and right Shift, Control, Option and Command alongside Caps Lock and attaches the snapshot to keyboard and pointer events. SkyLight uses that snapshot to build its event flags. The compositor clears held keys when the DRM session pauses or the nested winit window loses focus.
+
+On DRM, `paired` (`150920.vGf6BT`) held right Shift in Calculator, clicked into TextEdit and typed `AQUA` before releasing Shift. The existing Caps Lock check also produced `AQUA`, followed by `aqua text` after Caps Lock was turned off. TextEdit resized and closed, and Calculator displayed `5`. Both apps started on the first attempt, host thermals were nominal, tty1 was restored and stock dyld mtime was unchanged.
+
+The nested winit `direct` control (`151046.VvpcDd`) typed `aqua text`, resized and closed TextEdit, and returned to Calculator for `2 + 3 = 5`. Both apps started on the first attempt with nominal host thermals and unchanged stock dyld mtime.
+
+All 49 WindowServer tests passed on Debian. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. The Mach-O build verified its load commands and exports. Evidence is under `logs/vm/debian13-vm/goal25-modifiers-20261214/`.

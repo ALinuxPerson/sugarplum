@@ -203,6 +203,13 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
 - In `a4d-windowserver`, a `Transport` trait has Unix-socket and in-memory implementations. The winit backend moves from its `sleep(8ms)` loop to calloop: smithay's `WinitEventLoop` is a calloop source; confirm that for 0.6.
 - **Verify:** the WindowServer container build, `paired`, and `paired` with `A4D_HARNESS_BACKEND=drm`.
 
+### Phase 6b: environment variables
+
+- One `sugarplum_models::env` module names every variable the Rust crates read and turns each into a typed value. Its functions take the lookup as an argument, as `paths` does, so tests supply their own values.
+- Today they are read in SkyLight and `skylight-ffi`, in WindowServer (also through clap), in `a4d-logging` (`RUST_LOG`) and in `paths`. Build scripts stay as they are.
+- Names, defaults and accepted values do not change.
+- **Verify:** Mac tests, the overlay build checks, `build-windowserver.sh --check`, and `paired`, `direct` and `layout-de`.
+
 ### Phase 7: finishing (ongoing, during each phase)
 
 - Docs, `const fn`, `#[inline]` where justified, and moving single-use helpers into their callers.
@@ -229,7 +236,7 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
 
 - The work is tracked under goal 23's issue (#5), with one sub-issue per phase. Reference the phase's issue in commits.
 
-  | Phase | 0 | 1 | 2 | 3 | 4 | 4b | 5 | 6 | 7 |
-  |---|---|---|---|---|---|---|---|---|---|
-  | Issue | #45 | #46 | #47 | #48 | #49 | #50 | #51 | #52 | #53 |
+  | Phase | 0 | 1 | 2 | 3 | 4 | 4b | 5 | 6 | 6b | 7 |
+  |---|---|---|---|---|---|---|---|---|---|---|
+  | Issue | #45 | #46 | #47 | #48 | #49 | #50 | #51 | #52 | #55 | #53 |
 - Goal 23 stays open until the user says it is finished.

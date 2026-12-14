@@ -6,14 +6,6 @@
 //! [`Effects`] that come back.
 
 #![forbid(unsafe_code)]
-#![warn(
-    missing_docs,
-    rustdoc::broken_intra_doc_links,
-    clippy::missing_const_for_fn,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::mod_module_files
-)]
 
 mod backing;
 mod input;

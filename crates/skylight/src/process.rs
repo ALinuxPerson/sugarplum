@@ -7,7 +7,9 @@ use sugarplum_models::Pid;
 #[repr(C)]
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ProcessSerialNumber {
+    /// High word.
     pub high: u32,
+    /// Low word.
     pub low: u32,
 }
 

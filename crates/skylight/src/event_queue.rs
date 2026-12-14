@@ -1,11 +1,13 @@
 use std::collections::VecDeque;
 
+/// Events waiting for one reader, and whether it has been woken for them.
 pub struct EventQueue<T> {
     events: VecDeque<T>,
     wake_pending: bool,
 }
 
 impl<T> EventQueue<T> {
+    /// An empty queue.
     pub const fn new() -> Self {
         Self {
             events: VecDeque::new(),
@@ -38,7 +40,8 @@ impl<T> EventQueue<T> {
         next
     }
 
-    pub fn wake_failed(&mut self) {
+    /// The reader could not be woken, so the next push wakes it again.
+    pub const fn wake_failed(&mut self) {
         self.wake_pending = false;
     }
 }

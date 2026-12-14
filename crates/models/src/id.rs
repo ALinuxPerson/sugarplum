@@ -90,6 +90,7 @@ impl WindowLevel {
 
 impl Pid {
     /// This process.
+    #[inline]
     pub fn current() -> Self {
         Self(std::process::id())
     }
@@ -163,6 +164,7 @@ impl DisplayUuid {
     }
 
     /// The bytes `CFUUIDCreateWithBytes` takes.
+    #[inline]
     pub const fn into_bytes(self) -> [u8; 16] {
         self.0.into_bytes()
     }

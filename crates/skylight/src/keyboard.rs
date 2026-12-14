@@ -1,15 +1,17 @@
 //! XKB-to-TIS layout selection and Big Sur dead-key translation.
 
-use crate::keymap::{CAPS, COMMAND, CONTROL, OPTION, SHIFT};
+use crate::keymap::{CAPS, COMMAND, CONTROL, KEYBOARD_TYPE, OPTION, SHIFT};
 use a4d_sys::Unavailable;
 use a4d_sys::hitoolbox::{InputSource, Layout};
 
+/// The active keyboard layout and its pending dead key.
 pub struct Keyboard {
     layout: Option<Layout>,
     dead_state: u32,
 }
 
 impl Keyboard {
+    /// No layout.
     pub const fn new() -> Self {
         Self {
             layout: None,
@@ -17,11 +19,14 @@ impl Keyboard {
         }
     }
 
+    /// Switch layouts, forgetting any pending dead key.
     pub fn set_layout(&mut self, layout: Option<Layout>) {
         self.layout = layout;
         self.dead_state = 0;
     }
 
+    /// Write the characters virtual key `key` types with `flags` into `buffer` and
+    /// return their count. `None` without a layout or if translation fails.
     pub fn translate(
         &mut self,
         key: u16,
@@ -29,8 +34,6 @@ impl Keyboard {
         down: bool,
         buffer: &mut [u16],
     ) -> Option<usize> {
-        // `LMGetKbdType` for the ANSI keyboard the evdev table describes.
-        const KEYBOARD_TYPE: u32 = 40;
         let layout = self.layout.as_ref()?;
         let modifiers = [
             (COMMAND, 1),
@@ -51,7 +54,14 @@ impl Keyboard {
             &mut scratch
         };
         layout
-            .translate(key, down, modifiers, KEYBOARD_TYPE, dead_state, buffer)
+            .translate(
+                key,
+                down,
+                modifiers,
+                u32::from(KEYBOARD_TYPE),
+                dead_state,
+                buffer,
+            )
             .ok()?
     }
 }
@@ -62,38 +72,67 @@ impl Default for Keyboard {
     }
 }
 
-fn layout_name(xkb: &str) -> Option<&'static str> {
-    Some(match xkb {
-        "us" => "US",
-        "us:dvorak" => "Dvorak",
-        "us:colemak" => "Colemak",
-        "us:intl" => "USInternational-PC",
-        "gb" => "British",
-        "de" | "de:nodeadkeys" => "German",
-        "fr" => "French",
-        "es" => "Spanish-ISO",
-        "it" => "Italian-Pro",
-        "pt" => "Portuguese",
-        "br" => "Brazilian-ABNT2",
-        "ch" => "SwissGerman",
-        "ch:fr" => "SwissFrench",
-        "be" => "Belgian",
-        "nl" => "Dutch",
-        "se" => "Swedish-Pro",
-        "no" => "Norwegian",
-        "dk" => "Danish",
-        "fi" => "Finnish",
-        "pl" => "PolishPro",
-        "cz" => "Czech",
-        "hu" => "Hungarian",
-        "ru" => "Russian",
-        _ => return None,
-    })
-}
-
 /// TIS selection runs on the AppKit main thread. The layout data is copied so
 /// the IPC reader can translate without holding a TIS object.
 pub fn select_layout(xkb: &str) -> Option<Layout> {
+    fn layout_name(xkb: &str) -> Option<&'static str> {
+        Some(match xkb {
+            "us" => "US",
+            "us:dvorak" => "Dvorak",
+            "us:colemak" => "Colemak",
+            "us:intl" => "USInternational-PC",
+            "gb" => "British",
+            "de" | "de:nodeadkeys" => "German",
+            "fr" => "French",
+            "es" => "Spanish-ISO",
+            "it" => "Italian-Pro",
+            "pt" => "Portuguese",
+            "br" => "Brazilian-ABNT2",
+            "ch" => "SwissGerman",
+            "ch:fr" => "SwissFrench",
+            "be" => "Belgian",
+            "nl" => "Dutch",
+            "se" => "Swedish-Pro",
+            "no" => "Norwegian",
+            "dk" => "Danish",
+            "fi" => "Finnish",
+            "pl" => "PolishPro",
+            "cz" => "Czech",
+            "hu" => "Hungarian",
+            "ru" => "Russian",
+            _ => return None,
+        })
+    }
+
+    fn switch_to(xkb: &str, wanted: Option<&str>) -> Result<Option<Layout>, Unavailable> {
+        let found = match wanted {
+            Some(id) => InputSource::with_id(id)?,
+            None => None,
+        };
+        if let Some(found) = &found {
+            let enabled = found.enable().unwrap_or(-1);
+            let selected = found.select().unwrap_or(-1);
+            tracing::debug!(xkb, enabled, selected, "requested keyboard layout");
+        }
+        let current = InputSource::current()?;
+        let active = match &current {
+            Some(source) => source.id()?,
+            None => None,
+        };
+        // If selecting did not take, read the wanted source's data directly.
+        let alternate = match &found {
+            Some(found) if wanted != active.as_deref() => found.layout()?,
+            _ => None,
+        };
+        let layout = match (alternate, &current) {
+            (Some(layout), _) => Some(layout),
+            (None, Some(source)) => source.layout()?,
+            (None, None) => None,
+        };
+        tracing::info!(xkb, ?wanted, current = ?active, uchr = ?layout.as_ref().map(Layout::len), "keyboard layout");
+        Ok(layout)
+    }
+
     let wanted = layout_name(xkb).map(|id| format!("com.apple.keylayout.{id}"));
     match switch_to(xkb, wanted.as_deref()) {
         Ok(layout) => layout,
@@ -102,33 +141,4 @@ pub fn select_layout(xkb: &str) -> Option<Layout> {
             None
         }
     }
-}
-
-fn switch_to(xkb: &str, wanted: Option<&str>) -> Result<Option<Layout>, Unavailable> {
-    let found = match wanted {
-        Some(id) => InputSource::with_id(id)?,
-        None => None,
-    };
-    if let Some(found) = &found {
-        let enabled = found.enable().unwrap_or(-1);
-        let selected = found.select().unwrap_or(-1);
-        tracing::debug!(xkb, enabled, selected, "requested keyboard layout");
-    }
-    let current = InputSource::current()?;
-    let active = match &current {
-        Some(source) => source.id()?,
-        None => None,
-    };
-    // If selecting did not take, read the wanted source's data directly.
-    let alternate = match &found {
-        Some(found) if wanted != active.as_deref() => found.layout()?,
-        _ => None,
-    };
-    let layout = match (alternate, &current) {
-        (Some(layout), _) => Some(layout),
-        (None, Some(source)) => source.layout()?,
-        (None, None) => None,
-    };
-    tracing::info!(xkb, ?wanted, current = ?active, uchr = ?layout.as_ref().map(Layout::len), "keyboard layout");
-    Ok(layout)
 }

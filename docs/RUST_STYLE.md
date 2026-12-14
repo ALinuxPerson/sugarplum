@@ -2,9 +2,9 @@
 
 Rules and conventions for all Rust crates under `crates/`.
 
-## Scope & Lint Rollout
+## Lints
 
-During the [Rust refactor plan](rust-refactor-plan.md), lints are enabled per crate via crate-level attributes as each crate is converted. Once every crate passes, those lints move into `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and `cargo doc` runs with `-D warnings` in `just check`.
+Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux.
 
 ## Naming
 
@@ -35,49 +35,29 @@ During the [Rust refactor plan](rust-refactor-plan.md), lints are enabled per cr
 7. **Unsafe isolation:** `unsafe` lives only in `a4d-sys`, `a4d-skylight-ffi`, and the small Smithay and `mmap` calls in `a4d-windowserver`.
    - Every `unsafe` block performs a single unsafe operation and carries a `// SAFETY:` comment explaining why the invariants hold (`clippy::undocumented_unsafe_blocks`, `clippy::multiple_unsafe_ops_per_block`, `clippy::missing_safety_doc`, `unsafe_op_in_unsafe_fn`).
    - Every other crate uses `#![forbid(unsafe_code)]`.
-   - `a4d-sys` and `a4d-skylight-ffi` use crate-level `#![allow(unsafe_code)]` with granular blocks enforced by the safety lints above.
+   - `a4d-sys` uses crate-level `#![allow(unsafe_code)]`, and `a4d-skylight-ffi` allows it per item. Both keep granular blocks, enforced by the safety lints above.
 8. **Darwin bindings:** all Darwin FFI lives in `a4d-sys` (one module per framework) behind safe typed functions. Late-bound symbols (HIToolbox, LaunchServices, and private symbols) remain cached in `OnceLock` behind typed functions returning `Result`. Use generated bindings for public CoreGraphics calls. AppKit and QuartzCore methods may use generated bindings with runtime class lookup. Keep both frameworks out of the [overlay’s load commands](internals/skylight-windows.md#framework-loading). Inside `abi!` signatures, preserve Apple's integer widths and convert to Rust types just inside the boundary.
 9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`).
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test.
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in `a4d-skylight`, non-blocking in `a4d-windowserver`) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `a4d-windowserver` binary calls `directories`).
 
-## Per-Crate Lint Templates
+## Unsafe Attributes per Crate
 
-Add one of the following attribute blocks at the top of `src/lib.rs` (or `src/main.rs`) when converting a crate.
+The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-### Safe library crates
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-protocol`, `sugarplum-windowserver-base`, `a4d-logging` and `a4d-skylight`.
+- `#![allow(unsafe_code)]`: `a4d-sys` and `a4d-windowserver`.
+- `a4d-skylight-ffi` allows it on the items that need it.
 
-For `sugarplum-models`, `sugarplum-protocol`, `sugarplum-windowserver-base`, `a4d-logging`, and `a4d-skylight`:
+## Darwin ABI Boundaries
 
-```rust
-#![forbid(unsafe_code)]
-#![warn(
-    missing_docs,
-    rustdoc::broken_intra_doc_links,
-    clippy::missing_const_for_fn,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::mod_module_files
-)]
-```
+These stay explicit in `a4d-sys`.
 
-### FFI and compositor crates
-
-For `a4d-sys` and `a4d-skylight-ffi` (and `a4d-windowserver` where Smithay/`mmap` require `unsafe`; tighten individual `unsafe` modules in `a4d-windowserver` as needed):
-
-```rust
-#![allow(unsafe_code)]
-#![warn(
-    missing_docs,
-    unsafe_op_in_unsafe_fn,
-    rustdoc::broken_intra_doc_links,
-    clippy::missing_const_for_fn,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::missing_safety_doc,
-    clippy::mod_module_files,
-    clippy::multiple_unsafe_ops_per_block,
-    clippy::undocumented_unsafe_blocks
-)]
-```
+| Boundary | Why it stays explicit |
+| --- | --- |
+| HIToolbox and LaunchServices | The installed generated bindings omit the TIS and `UCKeyTranslate` entry points. HIToolbox can load after SkyLight. The `_LS*` functions and keys are private. Resolve functions and exported pointer constants separately and cache only successes. |
+| Objective-C messages | The seven remaining `msg_send!` calls cover optional `sharedApplication` and window titles, private menu handles and private `CAContext` queries. Runtime method replacement still needs the exact callback and original implementation signatures. |
+| CoreFoundation and CoreGraphics | Private region bounds, custom CF classes, borrowed objects, block captures and bitmap release callbacks need explicit validity and ownership checks. |
+| SDK bridge | The adapter preserves Carbon AppleEvent record layout and the version-zero CF class layout. It looks up `AEDisposeDesc` at runtime to avoid linking Carbon. |
+| Darwin and shared memory | Mach messages, ports, timebase data, libc calls and mapped pixels still cross raw pointer or synchronization boundaries. The safe wrappers own those checks. |

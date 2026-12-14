@@ -3,7 +3,7 @@
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, input, keyboard, lock, space};
 use a4d_sys::coregraphics::EventKind;
-use a4d_sys::darwin::{self, Point};
+use a4d_sys::darwin::{self, Point, RunLoopModes};
 use sugarplum_models::env::{self, skylight::EventPath};
 use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
 use sugarplum_protocol::{
@@ -108,23 +108,26 @@ impl SkyLight {
             x: point.x - bounds.origin.x,
             y: point.y - bounds.origin.y,
         };
-        let direct = *self.direct_events.get_or_init(|| {
-            let direct = env::skylight::event_path() == EventPath::Direct;
+        let path = *self.event_path.get_or_init(|| {
+            let path = env::skylight::event_path();
             tracing::info!(
-                path = if direct { "direct" } else { "native" },
+                path = match path {
+                    EventPath::Direct => "direct",
+                    EventPath::Native => "native",
+                },
                 "selected event path"
             );
-            direct
+            path
         });
-        if direct {
+        if path == EventPath::Direct {
             self.deliver_direct(event, relative.x, bounds.size.height - relative.y);
         } else {
-            let (data, dragging) = self.build_event(event, relative, true);
+            let (data, dragging) = self.build_event(event, relative, EventPath::Native);
             let pressed = data
                 .as_ref()
                 .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
             if pressed && self.window_is_menubar(event.wid) {
-                on_main(move || self.track_menu(point), false);
+                on_main(move || self.track_menu(point), RunLoopModes::Default);
                 return;
             }
             if let Some(data) = data
@@ -140,9 +143,9 @@ impl SkyLight {
         &self,
         event: InputEvent,
         point: Point,
-        native: bool,
+        path: EventPath,
     ) -> (Option<input::EventData>, bool) {
-        let data = lock(&self.input).build(event, point, native);
+        let data = lock(&self.input).build(event, point, path);
         (data, event.snapshot.buttons != 0)
     }
 
@@ -172,7 +175,7 @@ impl SkyLight {
         let relative = Point { x, y };
         on_main(
             move || {
-                let (data, dragging) = self.build_event(event, relative, false);
+                let (data, dragging) = self.build_event(event, relative, EventPath::Direct);
                 if let Some(data) = data
                     && appkit::deliver(&data, event.wid)
                     && (event.action != InputAction::Motion || dragging)
@@ -180,13 +183,13 @@ impl SkyLight {
                     self.schedule_repaint();
                 }
             },
-            true,
+            RunLoopModes::Common,
         );
     }
 
     /// Activate or deactivate the app on its main run loop.
     pub fn request_activation(&'static self, active: bool) {
-        on_main(move || self.activate(active), true);
+        on_main(move || self.activate(active), RunLoopModes::Common);
     }
 
     /// Switch the app to the session's keyboard layout on its main run loop.
@@ -196,7 +199,7 @@ impl SkyLight {
                 let layout = keyboard::select_layout(&name);
                 lock(&self.input).set_layout(layout);
             },
-            true,
+            RunLoopModes::Common,
         );
     }
 
@@ -207,13 +210,13 @@ impl SkyLight {
 }
 
 /// Run `operation` on the main run loop, keeping the caller's log subscriber.
-pub fn on_main(operation: impl Fn() + Send + 'static, common_modes: bool) {
+pub fn on_main(operation: impl Fn() + Send + 'static, modes: RunLoopModes) {
     let dispatch = tracing::dispatcher::get_default(Clone::clone);
     darwin::run_loop_schedule(
         move || {
             tracing::dispatcher::with_default(&dispatch, || darwin::autorelease_pool(&operation));
         },
-        common_modes,
+        modes,
     );
 }
 

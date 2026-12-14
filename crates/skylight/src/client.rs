@@ -159,7 +159,8 @@ impl Client {
     /// Send a message that has no reply.
     pub(crate) fn send(&mut self, host: impl Host, message: ClientMessage) {
         self.connect_if_needed(host);
-        self.write(message.encode(Pid::current().into()), &[]);
+        // A failed write is logged and disconnects; nothing waits for this message.
+        let _ = self.write(message.encode(Pid::current().into()), &[]);
     }
 
     /// The socket's connection ID. The handshake waits under the caller's lock,
@@ -210,7 +211,8 @@ impl Client {
             self.disconnect();
             return None;
         };
-        self.write(frame, payload).then_some(Call {
+        self.write(frame, payload).ok()?;
+        Some(Call {
             message,
             seq,
             generation: self.generation,
@@ -270,21 +272,20 @@ impl Client {
         self.connection = Some(connection);
     }
 
-    /// Write a frame and its payload, disconnecting on failure. Returns whether
-    /// it was written.
-    fn write(&mut self, frame: Frame, payload: &[u8]) -> bool {
-        let Some(connection) = &mut self.connection else {
-            return false;
-        };
-        let written = connection
+    /// Write a frame and its payload, disconnecting on failure.
+    fn write(&mut self, frame: Frame, payload: &[u8]) -> io::Result<()> {
+        let connection = self
+            .connection
+            .as_mut()
+            .ok_or(io::ErrorKind::NotConnected)?;
+        connection
             .stream
             .write_all(&<[u8; FRAME_LEN]>::from(frame))
             .and_then(|()| connection.stream.write_all(payload))
-            .is_ok();
-        if !written {
-            self.disconnect();
-        }
-        written
+            .inspect_err(|error| {
+                tracing::warn!(%error, "writing to WindowServer failed");
+                self.disconnect();
+            })
     }
 
     fn disconnect(&mut self) {

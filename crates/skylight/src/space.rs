@@ -7,6 +7,10 @@ pub use sugarplum_protocol::spaces::{
 #[cfg(target_os = "macos")]
 impl crate::SkyLight {
     /// Ask WindowServer's Spaces model.
+    ///
+    /// # Errors
+    /// The model's refusal, [`Error::Transport`] without a reply, or the error
+    /// from encoding the request or decoding the reply.
     pub fn space_request<T>(&'static self, request: Request) -> Result<T, Error>
     where
         T: sugarplum_protocol::spaces::ReplyValue,

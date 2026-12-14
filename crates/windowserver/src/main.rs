@@ -2,18 +2,6 @@
 //! around [`sugarplum_windowserver_base`]'s state machine.
 
 #![allow(unsafe_code)]
-#![warn(
-    missing_docs,
-    unsafe_op_in_unsafe_fn,
-    rustdoc::broken_intra_doc_links,
-    clippy::missing_const_for_fn,
-    clippy::missing_errors_doc,
-    clippy::missing_panics_doc,
-    clippy::missing_safety_doc,
-    clippy::mod_module_files,
-    clippy::multiple_unsafe_ops_per_block,
-    clippy::undocumented_unsafe_blocks
-)]
 
 mod compositor;
 mod cursor;
@@ -70,14 +58,6 @@ struct Args {
     keyboard_layout: Option<String>,
 }
 
-/// The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else
-/// `windowserver.log` under the XDG state directory.
-fn log_file_path() -> PathBuf {
-    let dirs = ProjectDirs::from("", "", "sugarplum");
-    let state_dir = dirs.as_ref().and_then(ProjectDirs::state_dir);
-    paths::windowserver_log(state_dir).into_path_buf()
-}
-
 /// Where screenshots go by default: next to the active log file.
 fn default_screenshot_dir(log_file: &Path) -> PathBuf {
     log_file
@@ -105,6 +85,14 @@ fn keyboard_layout(requested: Option<&str>, xkb_default: Option<String>) -> anyh
 }
 
 fn main() -> anyhow::Result<()> {
+    // The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else
+    // `windowserver.log` under the XDG state directory.
+    fn log_file_path() -> PathBuf {
+        let dirs = ProjectDirs::from("", "", "sugarplum");
+        let state_dir = dirs.as_ref().and_then(ProjectDirs::state_dir);
+        paths::windowserver_log(state_dir).into_path_buf()
+    }
+
     let args = Args::parse();
     // The DRM backend reads these signals from its event loop. Block them now,
     // before the log writer thread starts, so that it inherits the mask.

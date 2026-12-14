@@ -89,21 +89,25 @@ impl MouseButton {
     pub const COUNT: usize = 8;
 
     /// The button for an evdev code, or `None` for other codes.
+    #[inline]
     pub fn from_evdev(code: EvdevCode) -> Option<Self> {
         Self::try_from(code.0.checked_sub(BTN_LEFT)?).ok()
     }
 
     /// The button's evdev code.
+    #[inline]
     pub const fn evdev(self) -> EvdevCode {
         EvdevCode(BTN_LEFT + self as u32)
     }
 
     /// The button's bit in [`InputSnapshot::buttons`].
+    #[inline]
     pub const fn mask(self) -> u32 {
         1 << self as u32
     }
 
     /// The button's position in per-button tables.
+    #[inline]
     pub const fn index(self) -> usize {
         self as usize
     }
@@ -124,11 +128,13 @@ pub struct InputSnapshot {
 
 impl InputSnapshot {
     /// Whether `button` is held.
+    #[inline]
     pub const fn is_pressed(self, button: MouseButton) -> bool {
         self.buttons & button.mask() != 0
     }
 
     /// The lowest numbered held button.
+    #[inline]
     pub fn first_pressed(self) -> Option<MouseButton> {
         MouseButton::try_from(self.buttons.trailing_zeros()).ok()
     }

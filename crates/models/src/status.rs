@@ -16,6 +16,7 @@ pub enum CgError {
 
 impl CgError {
     /// The value returned through the C ABI.
+    #[inline]
     pub const fn code(self) -> i32 {
         self as i32
     }

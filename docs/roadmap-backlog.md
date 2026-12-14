@@ -57,7 +57,7 @@ The Rust crates grew around Apple's C ABI, and its integer conventions spread in
 
 The `abi!` signatures keep Apple's integer widths. Convert to Rust types just inside that boundary.
 
-The [Rust refactor plan](rust-refactor-plan.md) assigns items 2–4 to phases, together with the wider cleanup agreed for this goal. The wider cleanup covers the protocol and models crates, runtime paths, unsafe isolation, a SkyLight struct and a sans-IO WindowServer crate. That file is deleted when the goal is done.
+Items 2–4 were done together with a wider cleanup: the protocol and models crates, runtime paths, unsafe isolation, a SkyLight struct and a sans-IO WindowServer crate. [RUST_STYLE.md](RUST_STYLE.md) keeps the rules that came out of it.
 
 **Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the four controls and `finder-browse`.
 

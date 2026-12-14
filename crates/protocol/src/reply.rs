@@ -342,6 +342,7 @@ impl Reply {
     }
 
     /// The request this answers.
+    #[inline]
     pub const fn seq(&self) -> Seq {
         Seq(self.0.seq.get())
     }

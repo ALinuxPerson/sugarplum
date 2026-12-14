@@ -74,62 +74,62 @@ struct Output {
     mode: Mode,
 }
 
-fn pick_gpu(seat: &str, udev: &UdevBackend) -> anyhow::Result<PathBuf> {
-    if let Some(path) = primary_gpu(seat)? {
-        return Ok(path);
-    }
-    udev.device_list()
-        .map(|(_, path)| path.to_path_buf())
-        .find(|path| {
-            path.file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with("card"))
-        })
-        .context("no GPU found on this seat")
-}
-
-fn pick_output(drm: &DrmDevice) -> anyhow::Result<Output> {
-    let resources = drm.resource_handles()?;
-    for &handle in resources.connectors() {
-        let info = drm.get_connector(handle, true)?;
-        if info.state() != ConnectorState::Connected {
-            continue;
-        }
-        let modes = info.modes();
-        let Some(mode) = modes
-            .iter()
-            .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
-            .or_else(|| modes.first())
-            .copied()
-        else {
-            continue;
-        };
-        let mut candidates = Vec::new();
-        if let Some(encoder) = info.current_encoder().and_then(|e| drm.get_encoder(e).ok()) {
-            candidates.extend(encoder.crtc());
-        }
-        for &encoder in info.encoders() {
-            if let Ok(encoder) = drm.get_encoder(encoder) {
-                candidates.extend(resources.filter_crtcs(encoder.possible_crtcs()));
-            }
-        }
-        let Some(&crtc) = candidates.first() else {
-            continue;
-        };
-        return Ok(Output {
-            connector: handle,
-            name: format!("{}-{}", info.interface().as_str(), info.interface_id()),
-            crtc,
-            mode,
-        });
-    }
-    Err(anyhow!("no connected connector with a usable CRTC"))
-}
-
 pub fn run(
     mut compositor: Compositor,
     screenshot_dir: &Path,
     signals: Signals,
 ) -> anyhow::Result<()> {
+    fn pick_output(drm: &DrmDevice) -> anyhow::Result<Output> {
+        let resources = drm.resource_handles()?;
+        for &handle in resources.connectors() {
+            let info = drm.get_connector(handle, true)?;
+            if info.state() != ConnectorState::Connected {
+                continue;
+            }
+            let modes = info.modes();
+            let Some(mode) = modes
+                .iter()
+                .find(|mode| mode.mode_type().contains(ModeTypeFlags::PREFERRED))
+                .or_else(|| modes.first())
+                .copied()
+            else {
+                continue;
+            };
+            let mut candidates = Vec::new();
+            if let Some(encoder) = info.current_encoder().and_then(|e| drm.get_encoder(e).ok()) {
+                candidates.extend(encoder.crtc());
+            }
+            for &encoder in info.encoders() {
+                if let Ok(encoder) = drm.get_encoder(encoder) {
+                    candidates.extend(resources.filter_crtcs(encoder.possible_crtcs()));
+                }
+            }
+            let Some(&crtc) = candidates.first() else {
+                continue;
+            };
+            return Ok(Output {
+                connector: handle,
+                name: format!("{}-{}", info.interface().as_str(), info.interface_id()),
+                crtc,
+                mode,
+            });
+        }
+        Err(anyhow!("no connected connector with a usable CRTC"))
+    }
+
+    fn pick_gpu(seat: &str, udev: &UdevBackend) -> anyhow::Result<PathBuf> {
+        if let Some(path) = primary_gpu(seat)? {
+            return Ok(path);
+        }
+        udev.device_list()
+            .map(|(_, path)| path.to_path_buf())
+            .find(|path| {
+                path.file_name()
+                    .is_some_and(|name| name.to_string_lossy().starts_with("card"))
+            })
+            .context("no GPU found on this seat")
+    }
+
     let desktop = compositor.server.desktop();
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();

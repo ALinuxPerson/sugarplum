@@ -10,24 +10,33 @@
 use a4d_sys::darwin::{Point, Rect, Size};
 use sugarplum_models::{ContextId, SurfaceId, SurfacePlace};
 
+/// Why a surface operation failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
+    /// The app has no window with this identifier.
+    UnknownWindow,
     /// The window has no surface with this identifier.
     UnknownSurface,
     /// The placement or the relative surface is not valid.
     InvalidPlacement,
 }
 
+/// One surface of a window.
 #[derive(Clone, Debug)]
 pub struct Surface<C> {
+    /// Its ID, unique within the window.
     pub id: SurfaceId,
     /// Window-relative bounds with a top-left origin, in points.
     pub bounds: Rect,
+    /// Whether the app declared it opaque.
     pub opaque: bool,
+    /// The scale the app asked for.
     pub resolution: f64,
+    /// Whether it is ordered in.
     pub ordered_in: bool,
     /// The `CAContext` identifier given to `SLSBindSurface`, or zero.
     pub target: ContextId,
+    /// The bound context, if it has been found.
     pub context: Option<C>,
 }
 
@@ -45,6 +54,7 @@ impl<C> Default for Surfaces<C> {
 }
 
 impl<C> Surfaces<C> {
+    /// No surfaces.
     pub const fn new() -> Self {
         Self {
             list: Vec::new(),
@@ -52,7 +62,8 @@ impl<C> Surfaces<C> {
         }
     }
 
-    pub fn is_empty(&self) -> bool {
+    /// Whether the window has no surfaces at all.
+    pub const fn is_empty(&self) -> bool {
         self.list.is_empty()
     }
 
@@ -68,6 +79,10 @@ impl<C> Surfaces<C> {
         Ok(&mut self.list[index])
     }
 
+    /// The surface with this ID.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn get(&self, id: SurfaceId) -> Result<&Surface<C>, Error> {
         self.index(id).map(|index| &self.list[index])
     }
@@ -96,27 +111,45 @@ impl<C> Surfaces<C> {
     }
 
     /// Remove a surface and hand back its context for release outside any lock.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn remove(&mut self, id: SurfaceId) -> Result<Option<C>, Error> {
         let index = self.index(id)?;
         Ok(self.list.remove(index).context)
     }
 
+    /// Set a surface's window-relative bounds.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn set_bounds(&mut self, id: SurfaceId, bounds: Rect) -> Result<(), Error> {
         self.get_mut(id)?.bounds = bounds;
         Ok(())
     }
 
+    /// Record whether a surface is opaque.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn set_opaque(&mut self, id: SurfaceId, opaque: bool) -> Result<(), Error> {
         self.get_mut(id)?.opaque = opaque;
         Ok(())
     }
 
+    /// Record a surface's scale.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn set_resolution(&mut self, id: SurfaceId, resolution: f64) -> Result<(), Error> {
         self.get_mut(id)?.resolution = resolution;
         Ok(())
     }
 
     /// Bind (or with target 0, unbind) a context. Returns the replaced context.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`].
     pub fn bind(
         &mut self,
         id: SurfaceId,
@@ -150,6 +183,10 @@ impl<C> Surfaces<C> {
 
     /// Put the surface above or below `relative`, or order it out. With
     /// [`SurfaceId::NONE`], above is the top and below is the bottom.
+    ///
+    /// # Errors
+    /// [`Error::UnknownSurface`], or [`Error::InvalidPlacement`] if `relative` is
+    /// not one of the window's surfaces.
     pub fn order(
         &mut self,
         id: SurfaceId,
@@ -175,7 +212,8 @@ impl<C> Surfaces<C> {
                 (false, _) => 0,
             }
         } else {
-            let anchor = self.index(relative).expect("checked above");
+            // `relative` was found above and is not the surface just removed.
+            let anchor = self.index(relative).unwrap_or(self.list.len());
             if place == SurfacePlace::Above {
                 anchor + 1
             } else {
@@ -186,6 +224,7 @@ impl<C> Surfaces<C> {
         Ok(())
     }
 
+    /// Whether any surface is ordered in and bound.
     pub fn has_visible(&self) -> bool {
         self.list
             .iter()
@@ -216,20 +255,25 @@ pub struct Backoff {
 }
 
 impl Backoff {
+    /// The shortest interval.
     pub const MIN_MS: u64 = 100;
+    /// The longest interval.
     pub const MAX_MS: u64 = 1000;
 
+    /// Start at the shortest interval.
     pub const fn new() -> Self {
         Self {
             interval_ms: Self::MIN_MS,
         }
     }
 
+    /// The current interval.
     pub const fn interval_ms(&self) -> u64 {
         self.interval_ms
     }
 
-    pub fn reset(&mut self) {
+    /// Return to the shortest interval.
+    pub const fn reset(&mut self) {
         self.interval_ms = Self::MIN_MS;
     }
 
@@ -259,16 +303,22 @@ pub struct Stats {
     reported_at: u64,
 }
 
+/// Totals over one reporting period.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Summary {
+    /// Passes run.
     pub passes: u64,
+    /// Frames published.
     pub published: u64,
+    /// Passes that published nothing.
     pub skipped: u64,
 }
 
 impl Stats {
+    /// The shortest time between summaries.
     pub const SUMMARY_MS: u64 = 10_000;
 
+    /// No passes yet.
     pub const fn new() -> Self {
         Self {
             passes: 0,
@@ -279,7 +329,7 @@ impl Stats {
     }
 
     /// One pass that published `published` frames; a pass publishing none is skipped.
-    pub fn record(&mut self, published: usize) {
+    pub const fn record(&mut self, published: usize) {
         self.passes += 1;
         if published > 0 {
             self.published += published as u64;
@@ -289,7 +339,7 @@ impl Stats {
     }
 
     /// The totals since the last summary, if `SUMMARY_MS` has passed by `now_ms`.
-    pub fn summary(&mut self, now_ms: u64) -> Option<Summary> {
+    pub const fn summary(&mut self, now_ms: u64) -> Option<Summary> {
         if now_ms.saturating_sub(self.reported_at) < Self::SUMMARY_MS {
             return None;
         }

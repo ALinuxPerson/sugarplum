@@ -10,7 +10,8 @@ use sugarplum_protocol::Frame;
 macro_rules! abi {
     ($(fn $name:ident($($args:tt)*) $(-> $ret:ty)? $body:block)*) => {
         $(
-            #[allow(unsafe_code)]
+            // Every export is an ordinary `fn`, whether or not its body is constant.
+            #[allow(unsafe_code, clippy::missing_const_for_fn)]
             #[unsafe(no_mangle)]
             unsafe extern "C" fn $name($($args)*) $(-> $ret)? $body
         )*
@@ -37,6 +38,7 @@ mod windows;
 #[allow(unsafe_code)]
 unsafe fn write_out<T>(target: *mut T, value: T) {
     if !target.is_null() {
+        // SAFETY: `target` is non-null, and the caller provides storage for a `T`.
         unsafe { target.write(value) };
     }
 }
@@ -46,6 +48,7 @@ abi! {
         logging::with_logging(|| skylight().main_connection_id()).0
     }
     fn _SLSDefaultConnection() -> u32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSMainConnectionID() }
     }
     fn SLSServerIsConnected() -> i32 {
@@ -68,6 +71,7 @@ abi! {
     }
     fn aqua_appkit_set_keyboard_layout(name: *const c_char) {
         let name = if name.is_null() { String::new() } else {
+            // SAFETY: `name` is non-null and NUL-terminated.
             unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
         };
         logging::with_logging(|| skylight().request_layout(name));

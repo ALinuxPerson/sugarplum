@@ -72,6 +72,8 @@ impl DisplayState {
     }
 }
 
+/// The display mode record `SLSGetDisplayModeDescriptionOfLength` returns, in
+/// Big Sur's layout. `requested_length` selects the older timing fields.
 pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8; 0xd4] {
     let mut bytes = [0; 0xd4];
     let row_bytes = display.width * BYTES_PER_PIXEL;

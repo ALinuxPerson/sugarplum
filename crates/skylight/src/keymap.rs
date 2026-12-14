@@ -1,16 +1,26 @@
 //! Linux evdev keycodes and their Big Sur virtual-key equivalents.
 
 use sugarplum_models::Modifiers;
+use sugarplum_models::env::skylight::EventPath;
 
+/// `CGEventFlags` bit for Caps Lock.
 pub const CAPS: u64 = 0x0001_0000;
+/// `CGEventFlags` bit for Shift.
 pub const SHIFT: u64 = 0x0002_0000;
+/// `CGEventFlags` bit for Control.
 pub const CONTROL: u64 = 0x0004_0000;
+/// `CGEventFlags` bit for Option.
 pub const OPTION: u64 = 0x0008_0000;
+/// `CGEventFlags` bit for Command.
 pub const COMMAND: u64 = 0x0010_0000;
+
+/// `LMGetKbdType` for the ANSI keyboard the evdev table describes.
+pub const KEYBOARD_TYPE: u8 = 40;
 
 /// Map a WindowServer snapshot to Core Graphics flags. Direct AppKit events use
 /// only the original device-independent Shift, Control, Option and Command flags.
-pub fn modifier_flags(snapshot: Modifiers, native: bool) -> u64 {
+pub fn modifier_flags(snapshot: Modifiers, path: EventPath) -> u64 {
+    let native = path == EventPath::Native;
     let mut flags = if native { 0x100 } else { 0 };
     for (bit, flag, side) in [
         (Modifiers::LEFT_SHIFT, SHIFT, 0x0002),
@@ -32,13 +42,20 @@ pub fn modifier_flags(snapshot: Modifiers, native: bool) -> u64 {
     flags
 }
 
+/// What an evdev key maps to.
 #[derive(Clone, Copy)]
 pub struct Key {
+    /// The Big Sur virtual keycode.
     pub code: u16,
+    /// The character typed without Shift, or 0.
     pub plain: u16,
+    /// The character typed with Shift, or 0.
     pub shifted: u16,
+    /// Whether it is a modifier key.
     pub modifier: bool,
+    /// Flags the key adds on the native path.
     pub extra: u64,
+    /// Whether only the native path carries the key.
     pub native_only: bool,
 }
 
@@ -74,6 +91,7 @@ impl Key {
 }
 
 const KEY_COUNT: usize = 127;
+/// The keys, indexed by evdev code.
 pub const KEYS: [Option<Key>; KEY_COUNT] = {
     let mut entries = [None; KEY_COUNT];
     entries[1] = Some(Key::ordinary(53, 27, 27));

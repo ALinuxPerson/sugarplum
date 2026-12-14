@@ -31,9 +31,11 @@ macro_rules! accessor {
     ($get:ident, $set:ident, $field:ident, $ty:ty) => {
         abi! {
             fn $get(object: Raw) -> $ty {
+                // SAFETY: the caller passes null or a live CoreFoundation object.
                 unsafe { with_event(object, |value| value.$field) }.unwrap_or_default()
             }
             fn $set(object: Raw, new_value: $ty) {
+                // SAFETY: the caller passes null or a live CoreFoundation object.
                 unsafe { with_event(object, |value| value.$field = new_value) };
             }
         }
@@ -56,12 +58,15 @@ abi! {
         new_event(EventData::new(EventKind::Null, darwin::mach_time_ns()))
     }
     fn SLEventGetType(object: Raw) -> u32 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |value| value.kind.into()) }.unwrap_or_default()
     }
     fn SLEventSetType(object: Raw, kind: u32) {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |value| value.kind = EventKind::from(kind)) };
     }
     fn SLEventCreateCopy(source: Raw) -> Raw {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(source, |data| data.clone()) }.map_or(null_mut(), new_event)
     }
     fn SLEventCreateMouseEvent(_: Raw, kind: u32, point: Point, button: u32) -> Raw {
@@ -77,36 +82,44 @@ abi! {
         new_event(data)
     }
     fn SLEventGetUnflippedLocation(object: Raw) -> Point {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| Point {
             x: event.location.x,
             y: f64::from(with_logging(|| skylight().display_config()).height) - event.location.y,
         }) }.unwrap_or_default()
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.integer(field)) }.unwrap_or(0)
     }
     fn SLEventSetIntegerValueField(object: Raw, field: u32, value: i64) {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.set_integer(field, value)) };
     }
     fn SLEventGetDoubleValueField(object: Raw, field: u32) -> f64 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.double(field)) }.unwrap_or(0.0)
     }
     fn SLEventSetDoubleValueField(object: Raw, field: u32, value: f64) {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.set_double(field, value)) };
     }
     fn SLEventKeyboardGetUnicodeString(object: Raw, maximum: usize, actual: *mut usize, buffer: *mut u16) {
-        let length = unsafe { with_event(object, |event| {
-            let text = event.unicode();
-            if !buffer.is_null() {
-                std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, text.len().min(maximum));
-            }
-            text.len()
-        }) }.unwrap_or(0);
+        // SAFETY: the caller passes null or a live CoreFoundation object.
+        let text = unsafe { with_event(object, |event| event.unicode().to_vec()) }.unwrap_or_default();
+        let length = text.len();
+        if !buffer.is_null() {
+            // SAFETY: `buffer` holds `maximum` units and does not overlap our copy.
+            unsafe { std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, length.min(maximum)) };
+        }
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(actual, length) };
     }
     fn SLEventKeyboardSetUnicodeString(object: Raw, length: usize, buffer: *const u16) {
         let text = if buffer.is_null() { &[] }
+            // SAFETY: `buffer` is non-null and holds `length` UTF-16 units.
             else { unsafe { std::slice::from_raw_parts(buffer, length.min(UNICODE_MAX)) } };
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.set_unicode(text)) };
     }
     fn SLEventCopyIOHIDEvent(_: Raw) -> Raw { null_mut() }
@@ -118,6 +131,7 @@ abi! {
     fn SLSGetEventPort(cid: i32, port: *mut u32) -> i32 {
         if port.is_null() { return CgError::Failure.code(); }
         let Some(number) = with_logging(|| skylight().events.port(ConnectionId(cid.cast_unsigned()))) else { return CgError::Failure.code(); };
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { port.write(number) };
         0
     }

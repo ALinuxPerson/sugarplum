@@ -1,12 +1,14 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
-use crate::keymap::{CAPS, KEYS, SHIFT, modifier_flags};
+use crate::keymap::{CAPS, KEYBOARD_TYPE, KEYS, SHIFT, modifier_flags};
 use a4d_sys::coregraphics::{EventField, EventKind};
 use a4d_sys::darwin::Point;
 use a4d_sys::hitoolbox::Layout;
+use sugarplum_models::env::skylight::EventPath;
 use sugarplum_models::{MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 
+/// The most UTF-16 units one key event carries.
 pub const UNICODE_MAX: usize = 32;
 
 #[derive(Clone, Copy)]
@@ -16,12 +18,18 @@ enum Field {
     Double(f64),
 }
 
+/// The contents of one Quartz event.
 #[derive(Clone)]
 pub struct EventData {
+    /// The event type.
     pub kind: EventKind,
+    /// The position on screen, from the top left.
     pub location: Point,
+    /// The position within the event's window.
     pub window_location: Point,
+    /// `CGEventFlags`.
     pub flags: u64,
+    /// When it happened, in nanoseconds.
     pub timestamp: u64,
     fields: [Field; 256],
     unicode: [u16; UNICODE_MAX],
@@ -29,6 +37,7 @@ pub struct EventData {
 }
 
 impl EventData {
+    /// An event with no location, flags, fields or text.
     pub fn new(kind: EventKind, timestamp: u64) -> Self {
         Self {
             kind,
@@ -42,6 +51,7 @@ impl EventData {
         }
     }
 
+    /// An integer field, converting a floating point one. Unset fields are 0.
     pub fn integer(&self, field: impl Into<u32>) -> i64 {
         match self.fields.get(field.into() as usize) {
             Some(Field::Integer(value)) => *value,
@@ -50,6 +60,7 @@ impl EventData {
         }
     }
 
+    /// A floating point field, converting an integer one. Unset fields are 0.
     pub fn double(&self, field: impl Into<u32>) -> f64 {
         match self.fields.get(field.into() as usize) {
             Some(Field::Integer(value)) => *value as f64,
@@ -58,22 +69,26 @@ impl EventData {
         }
     }
 
+    /// Set an integer field. Field numbers past the table are ignored.
     pub fn set_integer(&mut self, field: impl Into<u32>, value: i64) {
         if let Some(slot) = self.fields.get_mut(field.into() as usize) {
             *slot = Field::Integer(value);
         }
     }
 
+    /// Set a floating point field. Field numbers past the table are ignored.
     pub fn set_double(&mut self, field: impl Into<u32>, value: f64) {
         if let Some(slot) = self.fields.get_mut(field.into() as usize) {
             *slot = Field::Double(value);
         }
     }
 
+    /// The text a key event types.
     pub fn unicode(&self) -> &[u16] {
         &self.unicode[..self.unicode_len]
     }
 
+    /// Set the typed text, truncated to [`UNICODE_MAX`] units.
     pub fn set_unicode(&mut self, text: &[u16]) {
         let length = text.len().min(self.unicode.len());
         self.unicode[..length].copy_from_slice(&text[..length]);
@@ -97,28 +112,36 @@ impl EventData {
     }
 }
 
+/// Turns WindowServer's input into Quartz events, keeping the keyboard's state.
 pub struct Input {
     keyboard: crate::keyboard::Keyboard,
 }
 
 impl Input {
+    /// No keyboard layout, so keys type their US characters.
     pub const fn new() -> Self {
         Self {
             keyboard: crate::keyboard::Keyboard::new(),
         }
     }
 
+    /// Translate later keys with `layout`, forgetting any pending dead key.
     pub fn set_layout(&mut self, layout: Option<Layout>) {
         self.keyboard.set_layout(layout);
     }
 
-    pub fn build(&mut self, input: InputEvent, relative: Point, native: bool) -> Option<EventData> {
+    /// The event for one input, at `relative` within its window. `None` for keys
+    /// and buttons the chosen path cannot carry.
+    pub fn build(
+        &mut self,
+        input: InputEvent,
+        relative: Point,
+        path: EventPath,
+    ) -> Option<EventData> {
         let mut event = match input.action {
-            InputAction::Key { code, down } => self.key(input, code, down, native)?,
-            InputAction::Button { button, down } => {
-                Self::mouse(input, Some((button, down)), native)?
-            }
-            InputAction::Motion => Self::mouse(input, None, native)?,
+            InputAction::Key { code, down } => self.key(input, code, down, path)?,
+            InputAction::Button { button, down } => Self::mouse(input, Some((button, down)), path)?,
+            InputAction::Motion => Self::mouse(input, None, path)?,
         };
         event.locate(input, relative);
         Some(event)
@@ -129,11 +152,11 @@ impl Input {
         input: InputEvent,
         code: XkbKeycode,
         down: bool,
-        native: bool,
+        path: EventPath,
     ) -> Option<EventData> {
         let code = code.evdev()?.0 as usize;
         let key = KEYS.get(code).copied().flatten()?;
-        if !native && (key.native_only || (key.plain == 0 && !key.modifier)) {
+        if path == EventPath::Direct && (key.native_only || (key.plain == 0 && !key.modifier)) {
             return None;
         }
         let kind = if key.modifier {
@@ -143,18 +166,18 @@ impl Input {
         } else {
             EventKind::KeyUp
         };
-        let flags = modifier_flags(input.modifiers, native);
+        let flags = modifier_flags(input.modifiers, path);
         let mut event = EventData::new(kind, input.snapshot.timestamp_ns);
         event.flags = flags;
         event.set_integer(EventField::Autorepeat, 0);
         event.set_integer(EventField::Keycode, key.code.into());
-        event.set_integer(EventField::KeyboardType, 40);
+        event.set_integer(EventField::KeyboardType, KEYBOARD_TYPE.into());
         if kind != EventKind::FlagsChanged {
-            if native {
+            if path == EventPath::Native {
                 event.flags |= key.extra;
             }
             let mut translated = [0; UNICODE_MAX];
-            if let Some(length) = native
+            if let Some(length) = (path == EventPath::Native)
                 .then(|| {
                     self.keyboard
                         .translate(key.code, event.flags, down, &mut translated)
@@ -186,7 +209,7 @@ impl Input {
     fn mouse(
         input: InputEvent,
         change: Option<(MouseButton, bool)>,
-        native: bool,
+        path: EventPath,
     ) -> Option<EventData> {
         let snapshot = input.snapshot;
         let motion = change.is_none();
@@ -196,7 +219,7 @@ impl Input {
         };
         let down = change.is_some_and(|(_, down)| down);
         // The direct NSEvent constructor only carries the legacy left and right buttons.
-        if !native && button > MouseButton::Right {
+        if path == EventPath::Direct && button > MouseButton::Right {
             return None;
         }
         use EventKind::*;
@@ -214,7 +237,7 @@ impl Input {
             (false, _, _, false) => OtherMouseUp,
         };
         let mut event = EventData::new(kind, snapshot.timestamp_ns);
-        event.flags = modifier_flags(input.modifiers, native);
+        event.flags = modifier_flags(input.modifiers, path);
         event.set_integer(EventField::MouseNumber, snapshot.event_number.into());
         event.set_integer(
             EventField::ClickCount,
@@ -263,13 +286,13 @@ mod tests {
         action: InputAction,
         modifiers: Modifiers,
         now: u64,
-        native: bool,
+        path: EventPath,
     ) -> Option<EventData> {
         let snapshot = InputSnapshot {
             timestamp_ns: now,
             ..InputSnapshot::default()
         };
-        input.build(event(action, modifiers, snapshot), Point::default(), native)
+        input.build(event(action, modifiers, snapshot), Point::default(), path)
     }
 
     fn key(
@@ -277,9 +300,9 @@ mod tests {
         code: XkbKeycode,
         down: bool,
         modifiers: Modifiers,
-        native: bool,
+        path: EventPath,
     ) -> Option<EventData> {
-        send(input, InputAction::Key { code, down }, modifiers, 0, native)
+        send(input, InputAction::Key { code, down }, modifiers, 0, path)
     }
 
     #[test]
@@ -288,7 +311,14 @@ mod tests {
         let mut second_app = Input::new();
         let left = Modifiers::LEFT_SHIFT;
         let right = Modifiers::RIGHT_SHIFT;
-        let shift = key(&mut first_app, KEY_LEFT_SHIFT, true, left, true).expect("shift");
+        let shift = key(
+            &mut first_app,
+            KEY_LEFT_SHIFT,
+            true,
+            left,
+            EventPath::Native,
+        )
+        .expect("shift");
         assert_eq!(
             (shift.kind, shift.flags),
             (EventKind::FlagsChanged, 0x20102)
@@ -297,14 +327,16 @@ mod tests {
             button: LEFT_BUTTON,
             down: true,
         };
-        let click = send(&mut second_app, press, left | right, 0, true).expect("click");
+        let click =
+            send(&mut second_app, press, left | right, 0, EventPath::Native).expect("click");
         assert_eq!(click.flags, 0x20106);
-        let shifted = key(&mut second_app, KEY_A, true, right, true).expect("shifted a");
+        let shifted =
+            key(&mut second_app, KEY_A, true, right, EventPath::Native).expect("shifted a");
         assert_eq!((shifted.kind, shifted.flags), (EventKind::KeyDown, 0x20104));
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
         assert_eq!(shifted.integer(EventField::Window), 100);
         let none = Modifiers::empty();
-        let plain = key(&mut first_app, KEY_A, false, none, true).expect("a release");
+        let plain = key(&mut first_app, KEY_A, false, none, EventPath::Native).expect("a release");
         assert_eq!((plain.kind, plain.flags), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
@@ -316,7 +348,7 @@ mod tests {
         let build = |input: &mut Input, action, caps_lock: bool| {
             let mut modifiers = Modifiers::empty();
             modifiers.set(Modifiers::CAPS_LOCK, caps_lock);
-            send(input, action, modifiers, 0, true).expect("input")
+            send(input, action, modifiers, 0, EventPath::Native).expect("input")
         };
         let press = |code| InputAction::Key { code, down: true };
         let caps = build(&mut first_app, press(KEY_CAPS_LOCK), true);
@@ -347,9 +379,9 @@ mod tests {
             click_count: 2,
         };
         let pressed = |snapshot| event(InputAction::Motion, Modifiers::empty(), snapshot);
-        for native in [true, false] {
+        for path in [EventPath::Native, EventPath::Direct] {
             let change = Some((LEFT_BUTTON, true));
-            let click = Input::mouse(pressed(press), change, native).expect("click");
+            let click = Input::mouse(pressed(press), change, path).expect("click");
             assert_eq!(
                 (
                     u32::from(click.kind),
@@ -359,13 +391,13 @@ mod tests {
                 (1, 9, 2)
             );
             assert_eq!(click.timestamp, 45);
-            let drag = Input::mouse(pressed(press), None, native).expect("drag");
+            let drag = Input::mouse(pressed(press), None, path).expect("drag");
             assert_eq!(
                 (u32::from(drag.kind), drag.integer(0u32), drag.double(2u32)),
                 (6, 9, 1.0)
             );
             let movement =
-                Input::mouse(pressed(InputSnapshot::default()), None, native).expect("move");
+                Input::mouse(pressed(InputSnapshot::default()), None, path).expect("move");
             assert_eq!((u32::from(movement.kind), movement.double(2u32)), (5, 0.0));
         }
     }
@@ -374,9 +406,9 @@ mod tests {
     fn the_direct_path_drops_native_only_keys_and_device_flags() {
         let mut input = Input::new();
         let caps = Modifiers::CAPS_LOCK;
-        assert!(key(&mut input, KEY_CAPS_LOCK, true, caps, false).is_none());
+        assert!(key(&mut input, KEY_CAPS_LOCK, true, caps, EventPath::Direct).is_none());
         let held = Modifiers::LEFT_SHIFT;
-        let shift = key(&mut input, KEY_LEFT_SHIFT, true, held, false).expect("shift");
+        let shift = key(&mut input, KEY_LEFT_SHIFT, true, held, EventPath::Direct).expect("shift");
         assert_eq!(shift.flags, 0x20000);
     }
 }

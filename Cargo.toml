@@ -48,4 +48,18 @@ uuid = { version = "1", features = ["v4", "serde"] }
 zerocopy = { version = "0.8", features = ["derive"] }
 
 [workspace.lints.rust]
+missing_docs = "warn"
 unsafe_code = "deny"
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "warn"
+
+[workspace.lints.clippy]
+missing_const_for_fn = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+missing_safety_doc = "warn"
+mod_module_files = "warn"
+multiple_unsafe_ops_per_block = "warn"
+undocumented_unsafe_blocks = "warn"

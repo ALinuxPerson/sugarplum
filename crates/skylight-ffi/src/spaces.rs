@@ -24,7 +24,10 @@ macro_rules! debug {
     };
 }
 
-fn status(result: Result<(), Error>) -> i32 {
+/// What `SLSSpaceGetType` returns when the request fails.
+const UNKNOWN_SPACE_TYPE: i32 = 3;
+
+const fn status(result: Result<(), Error>) -> i32 {
     if result.is_ok() {
         0
     } else {
@@ -47,6 +50,11 @@ fn dictionary(entries: &[(&str, cf::Object)]) -> cf::Object {
 }
 
 fn space_dictionary(record: &SpaceRecord) -> cf::Object {
+    // A Space without a UUID is listed with an empty string.
+    fn uuid_value(uuid: Option<SpaceUuid>) -> cf::Object {
+        cf::string(&uuid.map(|uuid| uuid.to_string()).unwrap_or_default())
+    }
+
     let id = record.id.0 as i64;
     dictionary(&[
         ("ManagedSpaceID", cf::number_i64(id)),
@@ -81,19 +89,16 @@ fn display_identifier() -> String {
     DisplayUuid::of(DisplayId::MAIN).to_string()
 }
 
-/// A Space without a UUID is listed with an empty string.
-fn uuid_value(uuid: Option<SpaceUuid>) -> cf::Object {
-    cf::string(&uuid.map(|uuid| uuid.to_string()).unwrap_or_default())
-}
-
 /// The display a caller names. Names that are not UUIDs match no display.
 #[allow(unsafe_code)]
 fn display_argument(display: Raw) -> Option<DisplayUuid> {
+    // SAFETY: the caller passes null or a live CoreFoundation object.
     unsafe { cf::read_string(display) }?.parse().ok()
 }
 
 #[allow(unsafe_code)]
 fn space_ids(array: Raw) -> Option<Vec<SpaceId>> {
+    // SAFETY: the caller passes null or a live CoreFoundation object.
     unsafe { cf::read_i64_array(array) }?
         .into_iter()
         .map(|id| u64::try_from(id).ok().map(SpaceId))
@@ -102,6 +107,7 @@ fn space_ids(array: Raw) -> Option<Vec<SpaceId>> {
 
 #[allow(unsafe_code)]
 fn u32_values(array: Raw) -> Option<Vec<u32>> {
+    // SAFETY: the caller passes null or a live CoreFoundation object.
     unsafe { cf::read_i64_array(array) }?
         .into_iter()
         .map(|value| u32::try_from(value).ok())
@@ -192,7 +198,7 @@ abi! {
     // Big Sur: (u32 cid, u64 sid) -> i32; 3 when the request fails; 0x7fff24c628df.
     fn SLSSpaceGetType(cid: u32, space_id: u64) -> i32 {
         let request = Request::Kind(SpaceId(space_id));
-        let kind = skylight().space_request::<Option<SpaceType>>(request).ok().flatten().map_or(3, i32::from);
+        let kind = skylight().space_request::<Option<SpaceType>>(request).ok().flatten().map_or(UNKNOWN_SPACE_TYPE, i32::from);
         debug!(cid, space_id, kind, "SLSSpaceGetType");
         kind
     }
@@ -286,6 +292,7 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, CFStringRef name or NULL), request only; 0x7fff24c62773.
     fn SLSSpaceSetName(cid: u32, space_id: u64, name: Raw) -> i32 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         let name = if name.is_null() { Some(None) } else { unsafe { cf::read_string(name) }.map(Some) };
         let result = match name {
             Some(name) => skylight().space_request(Request::SetName { space: SpaceId(space_id), name }),
@@ -339,7 +346,11 @@ abi! {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    clippy::multiple_unsafe_ops_per_block,
+    clippy::undocumented_unsafe_blocks
+)]
 mod tests {
     use super::*;
 

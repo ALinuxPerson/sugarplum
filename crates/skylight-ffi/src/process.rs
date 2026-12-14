@@ -9,6 +9,7 @@ use super::{logging::with_logging, skylight, write_out};
 abi! {
     // Big Sur 20G1443 at 0x7fff24d35f5a compares two PSNs via _LSCompareASNsLong.
     fn _SLPSEqualProcess(a: *const ProcessSerialNumber, b: *const ProcessSerialNumber) -> bool {
+        // SAFETY: the pointer is null or points to the caller's value.
         let (Some(a), Some(b)) = (unsafe { a.as_ref() }, unsafe { b.as_ref() }) else {
             return false;
         };
@@ -17,6 +18,7 @@ abi! {
 
     // Big Sur 20G1443 at 0x7fff24d35f88 jumps directly to _SLPSEqualProcess.
     fn SLPSEqualProcess(a: *const ProcessSerialNumber, b: *const ProcessSerialNumber) -> bool {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { _SLPSEqualProcess(a, b) }
     }
 
@@ -27,10 +29,12 @@ abi! {
         }
         match process::current() {
             Some(value) => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(psn, value) };
                 0
             }
             None => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(psn, ProcessSerialNumber::default()) };
                 PROC_NOT_FOUND
             }
@@ -39,6 +43,7 @@ abi! {
 
     // Big Sur 20G1443 at 0x7fff24d35e71 jumps directly to _SLPSGetCurrentProcess.
     fn SLPSGetCurrentProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { _SLPSGetCurrentProcess(psn) }
     }
 
@@ -49,6 +54,7 @@ abi! {
         }
         match process::front() {
             Some(value) => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(psn, value) };
                 0
             }
@@ -58,12 +64,14 @@ abi! {
 
     // Big Sur 20G1443 at 0x7fff24d35fef jumps directly to _SLPSGetFrontProcess.
     fn SLPSGetFrontProcess(psn: *mut ProcessSerialNumber) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { _SLPSGetFrontProcess(psn) }
     }
 
     // Big Sur 20G1443 at 0x7fff24d36152 clears esi and edx, then jumps
     // to the options variant with the caller's PSN pointer unchanged.
     fn SLPSSetFrontProcess(psn: *const ProcessSerialNumber) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { _SLPSSetFrontProcessWithOptions(psn, 0, 0) }
     }
 
@@ -73,6 +81,7 @@ abi! {
         window: u32,
         options: u32,
     ) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { _SLPSSetFrontProcessWithOptions(psn, window, options) }
     }
 
@@ -82,6 +91,7 @@ abi! {
         options: u32,
     ) -> i32 {
         with_logging(|| {
+            // SAFETY: the pointer is null or points to the caller's value.
             let Some(psn) = (unsafe { psn.as_ref() }) else {
                 return CgError::IllegalArgument.code();
             };

@@ -25,7 +25,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
 - [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). New crates use the `sugarplum-` prefix (existing crates keep `a4d-` until the rename); never name a crate, module, or directory `core`.
-- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `a4d-sys`, `a4d-skylight-ffi`, and the small smithay/`mmap` calls in `a4d-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]` (enabled per crate as converted).
+- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `a4d-sys`, `a4d-skylight-ffi`, and the small smithay/`mmap` calls in `a4d-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]`.
 - [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`a4d-logging`), shared value types in [`crates/models/`](crates/models/src/lib.rs) (`sugarplum-models`), and the IPC wire format in [`crates/protocol/`](crates/protocol/src/lib.rs) (`sugarplum-protocol`).
 - [`crates/windowserver-base/`](crates/windowserver-base/src/lib.rs) — The WindowServer state machine (`sugarplum-windowserver-base`): windows, stacking, Spaces, input routing and sessions, with no I/O. It builds and tests on macOS.
 - [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`a4d-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
@@ -48,11 +48,13 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Build & Verification Workflows
 
+**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`a4d-windowserver`, `sugarplum-windowserver-base`, `sugarplum-models`, `sugarplum-protocol`, `a4d-logging`).
+
 1. **Offline Checks (run locally on macOS)**:
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`) and `cargo test` for macOS-buildable crates, and `python3 scripts/check-md-links.py`.
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, and `python3 scripts/check-md-links.py`.
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
@@ -72,7 +74,7 @@ Guidance for coding agents working in `aqua4darling`.
    ```
    - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
    - Output ELF goes to `dist/windowserver/a4d-windowserver` (~9 MB).
-   - After changing the compositor, also run it with `--check` (Linux Clippy and test binaries for the VM); `just check` does not build that crate.
+   - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries for the VM); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
    - Rebuilt via `patches/dyld/build-probe.sh`.

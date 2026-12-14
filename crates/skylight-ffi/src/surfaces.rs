@@ -5,15 +5,24 @@
 //! Each signature cites the Big Sur 20G1443 x86_64 dyld shared cache address.
 //! All return a CGError: 0 success, 1000 failure, 1001 illegal argument.
 
+use a4d_skylight::{surface, window::Binding};
 use a4d_sys::darwin::{Raw, Rect};
-use sugarplum_models::{CgError, OrderPlace, SurfaceId, SurfacePlace, WindowId};
+use sugarplum_models::{CgError, ContextId, OrderPlace, SurfaceId, SurfacePlace, WindowId};
 
 use super::{logging::with_logging, skylight, write_out};
 
 const MAX_WINDOW_LIST: i32 = 0x400;
+/// `SLSOrderWindowListWithOperation`'s placement in front of every window.
+const PLACE_FRONT: i32 = 2;
 
-fn status(ok: bool) -> i32 {
-    if ok { 0 } else { CgError::Failure.code() }
+/// `SLSBindSurface`'s kind for a `CAContext`; kind 1 names a window.
+const BIND_CONTEXT: i32 = 4;
+
+const fn status(result: Result<(), surface::Error>) -> i32 {
+    match result {
+        Ok(()) => 0,
+        Err(_) => CgError::Failure.code(),
+    }
 }
 
 macro_rules! debug {
@@ -29,24 +38,23 @@ abi! {
     // capability probe cid 0x21cef90; we return 1000 so QuartzCore stays local.
     fn SLSCreateLayerContext(cid: u32, context_id: *mut u32, port: *mut u32) -> i32 {
         if context_id.is_null() || port.is_null() {
-            unsafe {
-                write_out(context_id, 0);
-                write_out(port, 0);
-            }
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(context_id, 0) };
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(port, 0) };
             return CgError::Failure.code();
         }
         // SAFETY: both pointers are non-null and QuartzCore passes its own fields.
-        let (incoming, assigned) = unsafe {
-            let incoming = context_id.read();
-            let assigned = if incoming != 0 {
-                incoming
-            } else {
-                skylight().next_context_id()
-            };
-            context_id.write(assigned);
-            port.write(0);
-            (incoming, assigned)
+        let incoming = unsafe { context_id.read() };
+        let assigned = if incoming != 0 {
+            incoming
+        } else {
+            skylight().next_context_id()
         };
+        // SAFETY: as above.
+        unsafe { context_id.write(assigned) };
+        // SAFETY: as above.
+        unsafe { port.write(0) };
         debug!(cid, incoming, assigned, "SLSCreateLayerContext");
         0
     }
@@ -56,9 +64,10 @@ abi! {
             return CgError::Failure.code();
         }
         let id = with_logging(|| skylight().add_surface(WindowId(wid)));
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(surface, id.unwrap_or(SurfaceId::NONE).0) };
         debug!(cid, wid, sid = id.map_or(0, |id| id.0), "SLSAddSurface");
-        status(id.is_some())
+        status(id.map(drop))
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid) -> i32; 0x7fff24b4e91e.
     fn SLSRemoveSurface(cid: u32, wid: u32, surface: u32) -> i32 {
@@ -75,11 +84,12 @@ abi! {
     // Big Sur: (u32 cid, u32 wid, u32 sid, CGRect *out) -> i32; 0x7fff24b50602.
     fn SLSGetSurfaceBounds(_: u32, wid: u32, surface: u32, out: *mut Rect) -> i32 {
         match with_logging(|| skylight().surface_bounds(WindowId(wid), SurfaceId(surface))) {
-            Some(bounds) => {
+            Ok(bounds) => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(out, bounds) };
                 0
             }
-            None => CgError::Failure.code(),
+            Err(_) => CgError::Failure.code(),
         }
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid, bool opaque) -> i32; 0x7fff24b50e4e.
@@ -90,11 +100,12 @@ abi! {
     // Big Sur: (u32 cid, u32 wid, u32 sid, uint8_t *out) -> i32; 0x7fff24b50efa.
     fn SLSGetSurfaceOpacity(_: u32, wid: u32, surface: u32, out: *mut u8) -> i32 {
         match with_logging(|| skylight().surface_opaque(WindowId(wid), SurfaceId(surface))) {
-            Some(opaque) => {
+            Ok(opaque) => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(out, u8::from(opaque)) };
                 0
             }
-            None => CgError::Failure.code(),
+            Err(_) => CgError::Failure.code(),
         }
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid, double scale in xmm0) -> i32; 0x7fff24b550ce.
@@ -105,16 +116,18 @@ abi! {
     // Big Sur: (u32 cid, u32 wid, u32 sid, double *out) -> i32; 0x7fff24b55252.
     fn SLSGetSurfaceResolution(_: u32, wid: u32, surface: u32, out: *mut f64) -> i32 {
         match with_logging(|| skylight().surface_resolution(WindowId(wid), SurfaceId(surface))) {
-            Some(scale) => {
+            Ok(scale) => {
+                // SAFETY: the out-pointer is null or the caller's storage for this value.
                 unsafe { write_out(out, scale) };
                 0
             }
-            None => CgError::Failure.code(),
+            Err(_) => CgError::Failure.code(),
         }
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid, CFStringRef key, CFTypeRef value) -> i32; 0x7fff24b4e590.
     // Accepted and ignored.
     fn SLSSetSurfaceProperty(cid: u32, wid: u32, surface: u32, key: Raw, _: Raw) -> i32 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
         let key = unsafe { a4d_sys::cf::read_string(key) };
         debug!(cid, wid, sid = surface, ?key, "SLSSetSurfaceProperty ignored");
         0
@@ -123,7 +136,12 @@ abi! {
     // Kind 4 binds the CAContext with id `target`; 0 unbinds. Kind 1 names a window.
     fn SLSBindSurface(cid: u32, wid: u32, surface: u32, kind: i32, flags: i32, target: u32) -> i32 {
         debug!(cid, wid, sid = surface, kind, flags, target, "SLSBindSurface");
-        status(with_logging(|| skylight().bind_surface(WindowId(wid), SurfaceId(surface), kind, target)))
+        let binding = if kind == BIND_CONTEXT {
+            Binding::Context(ContextId(target))
+        } else {
+            Binding::Unsupported { kind, target }
+        };
+        status(with_logging(|| skylight().bind_surface(WindowId(wid), SurfaceId(surface), binding)))
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid, i32 place, u32 relative) -> i32; 0x7fff24b4f67b.
     // Place 1 is above `relative` (0 is topmost), -1 below it (0 is bottommost), 0 orders out.
@@ -139,7 +157,7 @@ abi! {
     // Place 2 becomes place 1 relative to 0. One window is SLSOrderWindow.
     fn SLSOrderWindowListWithOperation(_: u32, ids: *const u32, place: i32,
         relative: u32, count: i32) -> i32 {
-        let (place, relative) = if place == 2 {
+        let (place, relative) = if place == PLACE_FRONT {
             (OrderPlace::Above, WindowId::NONE)
         } else {
             (OrderPlace::from(place), WindowId(relative))
@@ -150,10 +168,10 @@ abi! {
         if !(0..=MAX_WINDOW_LIST).contains(&count) {
             return CgError::IllegalArgument.code();
         }
+        // SAFETY: the caller passes `count` window ids in a non-null array.
+        let ids = unsafe { std::slice::from_raw_parts(ids, count as usize) };
         with_logging(|| {
-            for i in 0..count as usize {
-                // SAFETY: the caller passes `count` window ids.
-                let id = unsafe { ids.add(i).read() };
+            for &id in ids {
                 skylight().order_window(WindowId(id), place, relative);
             }
         });

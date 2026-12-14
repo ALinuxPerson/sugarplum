@@ -46,12 +46,6 @@ impl Backings for Mappings {
     }
 }
 
-/// Stamp events in the host monotonic time domain shared with Darling.
-fn event_time_ns() -> u64 {
-    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
-}
-
 /// For `?` on [`calloop::LoopHandle::insert_source`], whose error carries the
 /// source back.
 pub fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
@@ -82,6 +76,12 @@ impl Compositor {
 
     /// Route input. The returned effects have no deliveries left in them.
     pub fn input(&mut self, input: Input) -> Effects {
+        // Stamp events in the host monotonic time domain shared with Darling.
+        fn event_time_ns() -> u64 {
+            let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+            time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+        }
+
         let mut effects = self.server.input(input, event_time_ns());
         self.deliver(&mut effects);
         effects

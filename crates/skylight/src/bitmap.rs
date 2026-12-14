@@ -11,11 +11,14 @@ use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::paths;
 use sugarplum_models::{Pid, WindowId};
 
+/// A window's bitmap context and the pixels it draws into.
 #[derive(Clone)]
 pub struct Bitmap {
     context: Context,
     pixels: Arc<Pixels>,
+    /// Width in pixels.
     pub width: usize,
+    /// Height in pixels.
     pub height: usize,
 }
 
@@ -25,6 +28,8 @@ impl Bitmap {
         (bounded(size.width), bounded(size.height))
     }
 
+    /// A bitmap of `size`, each side clamped to 1–4096 pixels. With a window ID
+    /// its pixels are shared with WindowServer; without one they are private.
     pub fn new(size: Size, id: Option<WindowId>) -> Option<Self> {
         let (width, height) = Self::dimensions(size);
         let bytes = width * height * BYTES_PER_PIXEL as usize;
@@ -49,15 +54,17 @@ impl Bitmap {
     }
 
     /// The CoreGraphics context as a CF object.
-    pub fn context(&self) -> &cf::Object {
+    pub const fn context(&self) -> &cf::Object {
         self.context.object()
     }
 
+    /// Whether the bitmap already has the size `size` asks for.
     pub fn matches(&self, size: Size) -> bool {
         (self.width, self.height) == Self::dimensions(size)
     }
 
-    pub fn stride(&self) -> usize {
+    /// Bytes per row.
+    pub const fn stride(&self) -> usize {
         self.width * BYTES_PER_PIXEL as usize
     }
 
@@ -144,6 +151,7 @@ impl Bitmap {
     }
 }
 
+/// The sRGB color space window bitmaps use.
 pub fn color_space() -> Option<cf::Object> {
     coregraphics::color_space()
 }

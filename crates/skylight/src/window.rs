@@ -1,10 +1,10 @@
 //! Local rendering resources and IPC updates for WindowServer windows.
 
 use crate::bitmap::Bitmap;
-use crate::surface::{Backoff, Stats, Surfaces};
+use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use a4d_sys::cf;
-use a4d_sys::darwin::{self, Point, Rect, Size};
+use a4d_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
 use a4d_sys::quartzcore::CaContext;
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -17,10 +17,12 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
 
+/// The size of a window created without a region.
 pub const DEFAULT_SIZE: Size = Size {
     width: 240.0,
     height: 320.0,
 };
+/// [`DEFAULT_SIZE`] at the origin.
 pub const DEFAULT_BOUNDS: Rect = Rect {
     origin: Point { x: 0.0, y: 0.0 },
     size: DEFAULT_SIZE,
@@ -49,7 +51,7 @@ struct Window {
     last_digest: Option<u64>,
 }
 
-fn wire_rect(rect: Rect) -> DesktopRect {
+const fn wire_rect(rect: Rect) -> DesktopRect {
     DesktopRect::new(
         rect.origin.x as i32,
         rect.origin.y as i32,
@@ -80,6 +82,47 @@ fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
         window.bitmap = Some(Bitmap::new(window.bounds.size, Some(id))?);
     }
     window.bitmap.as_ref()
+}
+
+/// Whether a shape keeps the window where it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShapeCoordinates {
+    /// The region and offset place the window on screen.
+    Screen,
+    /// The region is relative to the window, which keeps its origin.
+    Window,
+}
+
+/// What an update does with the window tag bits it names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagChange {
+    /// Set the named bits.
+    Set,
+    /// Clear the named bits.
+    Clear,
+}
+
+/// Which rendered frames a flush sends.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Publish {
+    /// Every frame.
+    Always,
+    /// Only a frame whose hash differs from the last published one.
+    IfChanged,
+}
+
+/// What a `SLSBindSurface` call asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Binding {
+    /// Draw the `CAContext` with this ID, or unbind with ID 0.
+    Context(ContextId),
+    /// A bind kind that isn't supported, such as naming a window.
+    Unsupported {
+        /// Apple's bind kind.
+        kind: i32,
+        /// The object it names.
+        target: u32,
+    },
 }
 
 /// What a flush did with the window.
@@ -124,10 +167,9 @@ struct ObserverState {
     stats: Stats,
 }
 
-/// `SLSBindSurface` kinds. Kind 4 names a `CAContext`; kind 1 names a window.
-pub const BIND_CONTEXT: i32 = 4;
-
 impl SkyLight {
+    /// Ask WindowServer for a window covering `region` offset by `origin`.
+    /// `None` if the request fails.
     pub fn create_window(
         &'static self,
         backing_type: BackingType,
@@ -167,6 +209,7 @@ impl SkyLight {
         Some(id)
     }
 
+    /// Restack a window relative to another, or order it out.
     pub fn order_window(&'static self, id: WindowId, place: OrderPlace, relative_to: WindowId) {
         self.send(ClientMessage::Order {
             wid: id,
@@ -193,6 +236,7 @@ impl SkyLight {
         self.window_field(id, false, |window| window.menubar)
     }
 
+    /// Name a window. The title also marks menu bar and popup menu windows.
     pub fn set_window_title(&'static self, id: WindowId, title: &str) {
         let status_popup = crate::appkit::tracking_status();
         if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
@@ -241,10 +285,11 @@ impl SkyLight {
                     );
                 }
             },
-            true,
+            RunLoopModes::Common,
         );
     }
 
+    /// Register or unregister a window as a menu bar status item.
     pub fn set_status_item(&'static self, id: WindowId, registered: bool) {
         {
             let mut state = lock(&self.windows);
@@ -265,6 +310,7 @@ impl SkyLight {
         }
     }
 
+    /// Move a window's top-left corner, to the origin if `origin` is `None`.
     pub fn move_window(&'static self, id: WindowId, origin: Option<Point>) {
         let point = origin.unwrap_or_default();
         // The reader thread applies the accepted geometry.
@@ -274,12 +320,14 @@ impl SkyLight {
         });
     }
 
+    /// Resize and place a window to `region` offset by `offset`. Without a region
+    /// nothing changes.
     pub fn shape_window(
         &'static self,
         id: WindowId,
         region: Option<Rect>,
         offset: Point,
-        window_coordinates: bool,
+        coordinates: ShapeCoordinates,
     ) {
         let Some(region) = region else { return };
         let shape = Rect {
@@ -292,7 +340,7 @@ impl SkyLight {
         self.request::<Geometry>(ClientMessage::Shape {
             wid: id,
             rect: wire_rect(shape),
-            keep_origin: window_coordinates,
+            keep_origin: coordinates == ShapeCoordinates::Window,
         });
     }
 
@@ -309,6 +357,7 @@ impl SkyLight {
             .map(|window| window.bounds)
     }
 
+    /// The topmost window at a screen point, its owner and the point within it.
     pub fn window_at(&'static self, point: Point) -> Option<(WindowId, ConnectionId, Point)> {
         if !point.x.is_finite() || !point.y.is_finite() {
             return None;
@@ -323,6 +372,7 @@ impl SkyLight {
         Some((hit.wid, hit.owner, local))
     }
 
+    /// A window's bounds as WindowServer has them.
     pub fn window_bounds(&'static self, id: WindowId) -> Option<Rect> {
         self.request(ClientMessage::WindowBounds { wid: id })
             .map(|geometry: Geometry| desktop_rect(geometry.rect))
@@ -332,30 +382,36 @@ impl SkyLight {
         self.window_field(id, DEFAULT_BOUNDS, |window| window.bounds)
     }
 
+    /// Whether a window is ordered in. `false` if it is unknown.
     pub fn window_is_ordered(&'static self, id: WindowId) -> bool {
         self.window_metadata(id)
             .is_some_and(|window| window.ordered)
     }
 
+    /// A window's backing store type, buffered if it is unknown.
     pub fn window_backing_type(&'static self, id: WindowId) -> BackingType {
         self.window_metadata(id)
             .map_or(BackingType::BUFFERED, |window| window.backing_type)
     }
 
+    /// Whether a window is opaque, `true` if it is unknown.
     pub fn window_opaque(&'static self, id: WindowId) -> bool {
         self.window_metadata(id).is_none_or(|window| window.opaque)
     }
 
+    /// A window's level, normal if it is unknown.
     pub fn window_level(&'static self, id: WindowId) -> WindowLevel {
         self.window_metadata(id)
             .map_or_else(WindowLevel::default, |window| window.level)
     }
 
+    /// A window's backing scale, 1 if it is unknown.
     pub fn window_resolution(&'static self, id: WindowId) -> f64 {
         self.window_metadata(id)
             .map_or(1.0, |window| window.resolution)
     }
 
+    /// A window's tags, none if it is unknown.
     pub fn window_tags(&'static self, id: WindowId) -> WindowTags {
         self.window_metadata(id)
             .map_or_else(WindowTags::default, |window| window.tags)
@@ -365,14 +421,17 @@ impl SkyLight {
         self.request(ClientMessage::WindowMetadata { wid: id })
     }
 
+    /// Declare a window opaque or not.
     pub fn set_window_opaque(&'static self, id: WindowId, opaque: bool) {
         self.send(ClientMessage::WindowOpacity { wid: id, opaque });
     }
 
+    /// Move a window to another level.
     pub fn set_window_level(&'static self, id: WindowId, level: WindowLevel) {
         self.send(ClientMessage::Level { wid: id, level });
     }
 
+    /// Set a window's backing scale.
     pub fn set_window_resolution(&'static self, id: WindowId, resolution: f64) {
         self.send(ClientMessage::WindowResolution {
             wid: id,
@@ -380,14 +439,16 @@ impl SkyLight {
         });
     }
 
-    pub fn update_window_tags(&'static self, id: WindowId, tags: &[u8], clear: bool) {
+    /// Set or clear the tag bits `tags` names.
+    pub fn update_window_tags(&'static self, id: WindowId, tags: &[u8], change: TagChange) {
         self.send(ClientMessage::WindowTags {
             wid: id,
             mask: WindowTags::from_prefix(tags),
-            clear,
+            clear: change == TagChange::Clear,
         });
     }
 
+    /// Set the `CAContext` whose layer tree fills the window.
     pub fn set_window_layer(&self, id: WindowId, context: Option<CaContext>) {
         // Release the replaced context, or one for an unknown window, after the
         // registry unlocks. Deallocating a CAContext may call back into SkyLight.
@@ -401,12 +462,15 @@ impl SkyLight {
         drop(unused);
     }
 
+    /// Forget a window and tell WindowServer to remove it.
     pub fn release_window(&'static self, id: WindowId) {
         let removed = lock(&self.windows).windows.remove(&id);
         drop(removed);
         self.send(ClientMessage::Release { wid: id });
     }
 
+    /// The window's bitmap context. An unknown window gets a private one of the
+    /// default size.
     pub fn window_bitmap_context(&self, id: WindowId) -> Option<cf::Object> {
         let mut state = lock(&self.windows);
         if let Some(window) = state.windows.get_mut(&id) {
@@ -415,14 +479,16 @@ impl SkyLight {
         Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context().clone())
     }
 
+    /// Render a window and send the frame to WindowServer.
     pub fn flush_window(&'static self, id: WindowId) {
-        self.flush_frame(id, false);
+        self.flush_frame(id, Publish::Always);
     }
 
-    /// Render and publish a window. With `suppress_unchanged`, a frame whose hash
-    /// equals the last published one is not published, so an idle surface window
-    /// sends nothing. Any published frame of a surface window records its hash.
-    fn flush_frame(&'static self, id: WindowId, suppress_unchanged: bool) -> Flushed {
+    /// Render and publish a window. With [`Publish::IfChanged`], a frame whose
+    /// hash equals the last published one is not published, so an idle surface
+    /// window sends nothing. Any published frame of a surface window records its
+    /// hash.
+    fn flush_frame(&'static self, id: WindowId, publish: Publish) -> Flushed {
         if RENDERING.with(|active| active.replace(true)) {
             return Flushed::Nothing;
         }
@@ -465,7 +531,7 @@ impl SkyLight {
                 return Flushed::Nothing;
             };
             let digest = (!window.surfaces.is_empty()).then(|| bitmap.digest());
-            if suppress_unchanged && digest.is_some() && digest == window.last_digest {
+            if publish == Publish::IfChanged && digest.is_some() && digest == window.last_digest {
                 return Flushed::Unchanged;
             }
             if !bitmap.publish(id) {
@@ -486,6 +552,7 @@ impl SkyLight {
         Flushed::Published
     }
 
+    /// Flush every window that has something to render.
     pub fn repaint_windows(&'static self) {
         for id in self.windows_matching(|window| {
             window.layer_context.is_some() || window.surfaces.has_visible()
@@ -507,7 +574,7 @@ impl SkyLight {
     pub fn repaint_surfaces(&'static self) -> (usize, usize) {
         let (mut rendered, mut published) = (0, 0);
         for id in self.windows_matching(|window| window.surfaces.has_visible()) {
-            match self.flush_frame(id, true) {
+            match self.flush_frame(id, Publish::IfChanged) {
                 Flushed::Nothing => {}
                 Flushed::Unchanged => rendered += 1,
                 Flushed::Published => {
@@ -519,6 +586,7 @@ impl SkyLight {
         (rendered, published)
     }
 
+    /// Whether any window has a visible surface.
     pub fn has_surface_windows(&self) -> bool {
         lock(&self.windows)
             .windows
@@ -593,155 +661,182 @@ impl SkyLight {
         &self,
         id: WindowId,
         operation: impl FnOnce(&mut Surfaces<CaContext>) -> R,
-    ) -> Option<R> {
+    ) -> Result<R, Error> {
         lock(&self.windows)
             .windows
             .get_mut(&id)
             .map(|window| operation(&mut window.surfaces))
+            .ok_or(Error::UnknownWindow)
     }
 
-    pub fn add_surface(&self, id: WindowId) -> Option<SurfaceId> {
+    /// Add an empty, ordered-out surface on top of a window's surfaces.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] if the app has no such window.
+    pub fn add_surface(&self, id: WindowId) -> Result<SurfaceId, Error> {
         let surface = self.with_surfaces(id, Surfaces::add)?;
         tracing::info!(wid = id.0, sid = surface.0, "added surface");
-        Some(surface)
+        Ok(surface)
     }
 
-    pub fn remove_surface(&'static self, id: WindowId, surface: SurfaceId) -> bool {
+    /// Remove a surface from a window.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
+    pub fn remove_surface(&'static self, id: WindowId, surface: SurfaceId) -> Result<(), Error> {
         // The context is released here, after the registry lock is gone.
-        let removed = self.with_surfaces(id, |surfaces| surfaces.remove(surface));
-        let ok = matches!(removed, Some(Ok(_)));
-        if ok {
-            tracing::info!(wid = id.0, sid = surface.0, "removed surface");
-            self.reset_observer_backoff();
-            self.schedule_repaint();
-        }
-        ok
+        let removed = self.with_surfaces(id, |surfaces| surfaces.remove(surface))??;
+        drop(removed);
+        tracing::info!(wid = id.0, sid = surface.0, "removed surface");
+        self.reset_observer_backoff();
+        self.schedule_repaint();
+        Ok(())
     }
 
+    /// Place a surface within its window, in points from the top left.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
     pub fn set_surface_bounds(
         &'static self,
         id: WindowId,
         surface: SurfaceId,
         bounds: Rect,
-    ) -> bool {
-        let ok = self
-            .with_surfaces(id, |surfaces| surfaces.set_bounds(surface, bounds))
-            .is_some_and(|r| r.is_ok());
-        if ok {
-            tracing::debug!(wid = id.0, sid = surface.0, ?bounds, "surface bounds");
-            self.reset_observer_backoff();
-            self.schedule_repaint();
-        }
-        ok
+    ) -> Result<(), Error> {
+        self.with_surfaces(id, |surfaces| surfaces.set_bounds(surface, bounds))??;
+        tracing::debug!(wid = id.0, sid = surface.0, ?bounds, "surface bounds");
+        self.reset_observer_backoff();
+        self.schedule_repaint();
+        Ok(())
     }
 
-    pub fn surface_bounds(&self, id: WindowId, surface: SurfaceId) -> Option<Rect> {
+    /// The bounds of a surface within its window.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
+    pub fn surface_bounds(&self, id: WindowId, surface: SurfaceId) -> Result<Rect, Error> {
         self.with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.bounds))?
-            .ok()
     }
 
-    pub fn set_surface_opaque(&self, id: WindowId, surface: SurfaceId, opaque: bool) -> bool {
-        self.with_surfaces(id, |surfaces| surfaces.set_opaque(surface, opaque))
-            .is_some_and(|r| r.is_ok())
+    /// Record whether a surface is opaque.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
+    pub fn set_surface_opaque(
+        &self,
+        id: WindowId,
+        surface: SurfaceId,
+        opaque: bool,
+    ) -> Result<(), Error> {
+        self.with_surfaces(id, |surfaces| surfaces.set_opaque(surface, opaque))?
     }
 
-    pub fn surface_opaque(&self, id: WindowId, surface: SurfaceId) -> Option<bool> {
+    /// Whether a surface was recorded as opaque.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
+    pub fn surface_opaque(&self, id: WindowId, surface: SurfaceId) -> Result<bool, Error> {
         self.with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.opaque))?
-            .ok()
     }
 
+    /// Record the scale a surface asks for.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
     pub fn set_surface_resolution(
         &self,
         id: WindowId,
         surface: SurfaceId,
         resolution: f64,
-    ) -> bool {
-        self.with_surfaces(id, |surfaces| surfaces.set_resolution(surface, resolution))
-            .is_some_and(|r| r.is_ok())
+    ) -> Result<(), Error> {
+        self.with_surfaces(id, |surfaces| surfaces.set_resolution(surface, resolution))?
     }
 
-    pub fn surface_resolution(&self, id: WindowId, surface: SurfaceId) -> Option<f64> {
+    /// The scale a surface asked for.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
+    pub fn surface_resolution(&self, id: WindowId, surface: SurfaceId) -> Result<f64, Error> {
         self.with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.resolution))?
-            .ok()
     }
 
+    /// Restack a surface relative to another, or order it out.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`], [`Error::UnknownSurface`] or
+    /// [`Error::InvalidPlacement`].
     pub fn order_surface(
         &'static self,
         id: WindowId,
         surface: SurfaceId,
         place: SurfacePlace,
         relative: SurfaceId,
-    ) -> bool {
-        let ok = self
-            .with_surfaces(id, |surfaces| surfaces.order(surface, place, relative))
-            .is_some_and(|r| r.is_ok());
-        if ok {
-            tracing::debug!(
-                wid = id.0,
-                sid = surface.0,
-                place = i32::from(place),
-                relative = relative.0,
-                "ordered surface"
-            );
-            self.reset_observer_backoff();
-            self.schedule_repaint();
-        }
-        ok
+    ) -> Result<(), Error> {
+        self.with_surfaces(id, |surfaces| surfaces.order(surface, place, relative))??;
+        tracing::debug!(
+            wid = id.0,
+            sid = surface.0,
+            place = i32::from(place),
+            relative = relative.0,
+            "ordered surface"
+        );
+        self.reset_observer_backoff();
+        self.schedule_repaint();
+        Ok(())
     }
 
+    /// Bind a `CAContext` to a surface, so the renderer draws its layer tree.
+    ///
+    /// # Errors
+    /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
     pub fn bind_surface(
         &'static self,
         id: WindowId,
         surface: SurfaceId,
-        kind: i32,
-        target: u32,
-    ) -> bool {
-        if kind != BIND_CONTEXT {
-            tracing::info!(
-                wid = id.0,
-                sid = surface.0,
-                kind,
-                target,
-                "surface bind kind not supported"
-            );
-            return self
-                .with_surfaces(id, |surfaces| surfaces.get(surface).is_ok())
-                .unwrap_or(false);
-        }
-        let context_id = ContextId(target);
-        let context = if target == 0 {
-            None
-        } else {
-            CaContext::find(context_id.0)
+        binding: Binding,
+    ) -> Result<(), Error> {
+        let target = match binding {
+            Binding::Context(target) => target,
+            Binding::Unsupported { kind, target } => {
+                tracing::info!(
+                    wid = id.0,
+                    sid = surface.0,
+                    kind,
+                    target,
+                    "surface bind kind not supported"
+                );
+                return self.with_surfaces(id, |surfaces| surfaces.get(surface).map(drop))?;
+            }
         };
+        let context = (target != ContextId::default())
+            .then(|| CaContext::find(target.0))
+            .flatten();
         let found = context.is_some();
         // Released after the registry lock is gone: deallocating a CAContext can
         // call back into SkyLight.
-        let replaced =
-            self.with_surfaces(id, |surfaces| surfaces.bind(surface, context_id, context));
-        let ok = matches!(replaced, Some(Ok(_)));
+        let replaced = self
+            .with_surfaces(id, |surfaces| surfaces.bind(surface, target, context))
+            .flatten();
         tracing::info!(
             wid = id.0,
             sid = surface.0,
-            context_id = target,
+            context_id = target.0,
             found,
-            ok,
+            ok = replaced.is_ok(),
             "bound surface"
         );
-        drop(replaced);
-        if ok {
-            if target != 0 {
-                self.install_observer();
-            }
-            self.reset_observer_backoff();
-            self.schedule_repaint();
+        drop(replaced?);
+        if target != ContextId::default() {
+            self.install_observer();
         }
-        ok
+        self.reset_observer_backoff();
+        self.schedule_repaint();
+        Ok(())
     }
 
     /// Attach contexts that were bound before QuartzCore listed them.
     fn resolve_surfaces(&self, id: WindowId) {
-        let Some(pending) = self.with_surfaces(id, |surfaces| surfaces.unresolved()) else {
+        let Ok(pending) = self.with_surfaces(id, |surfaces| surfaces.unresolved()) else {
             return;
         };
         for (surface, target) in pending {

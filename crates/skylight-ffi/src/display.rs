@@ -15,7 +15,7 @@ fn display_config() -> DisplayConfig {
 const MAIN_DISPLAY_ID: u32 = DisplayId::MAIN.0;
 
 /// Apple's argument check: kCGErrorIllegalArgument (1001) without a queue or without a power-state option bit (0x3c6).
-fn power_state_registration_status(options: u32, has_queue: bool) -> i32 {
+const fn power_state_registration_status(options: u32, has_queue: bool) -> i32 {
     if has_queue && options & 0x3c6 != 0 {
         0
     } else {
@@ -31,39 +31,48 @@ abi! {
     fn SLMainDisplayID() -> u32 {
         MAIN_DISPLAY_ID
     }
+    // SAFETY: this export's pointer contract is the callee's, which checks for null.
     fn SLSMainDisplayID() -> u32 { unsafe { SLMainDisplayID() } }
     fn SLSDisplayChangedSeed() -> u32 { 1 }
     fn SLSGetNumberOfDisplays() -> u32 { 1 }
     fn SLSGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
-        unsafe {
-            if max > 0 { write_out(displays, MAIN_DISPLAY_ID); }
-            write_out(count, 1);
+        if max > 0 {
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(displays, MAIN_DISPLAY_ID) };
         }
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(count, 1) };
         0
     }
     fn SLSGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
     // Big Sur: (u32 max, u32 *displays, u32 *count) -> i32 (0); 0x7fff24d04be6. The count is
     // written only if the pointer is non-null.
     fn SLGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
     // Big Sur: same ABI as SLGetActiveDisplayList; 0x7fff24d04c37.
     fn SLGetOnlineDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSGetOnlineDisplayList(max, displays, count) }
     }
     fn SLGetDisplaysWithPoint(point: Point, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
         let display = display_config();
         if (0.0..f64::from(display.width)).contains(&point.x)
             && (0.0..f64::from(display.height)).contains(&point.y) {
+            // SAFETY: this export's pointer contract is the callee's, which checks for null.
             unsafe { SLSGetActiveDisplayList(max, displays, count) }
         } else {
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
             unsafe { write_out(count, 0) };
             0
         }
     }
     fn SLGetDisplaysWithRect(_: Rect, max: u32, displays: *mut u32, count: *mut u32) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
     fn SLDisplayIsActive(id: u32) -> u32 { u32::from(id == MAIN_DISPLAY_ID) }
@@ -75,21 +84,26 @@ abi! {
         }
     }
     fn SLSGetDisplayBounds(display: u32, rect: *mut Rect) -> i32 {
-        unsafe { write_out(rect, SLDisplayBounds(display)) };
+        // SAFETY: the export takes no pointers.
+        let bounds = unsafe { SLDisplayBounds(display) };
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(rect, bounds) };
         0
     }
     fn SLSGetDockRectWithOrientation(_: u32, rect: *mut Rect, orientation: *mut i32, reason: *mut i32) -> i32 {
         let Some((dock, dock_orientation, dock_reason)) = with_logging(|| skylight().dock_bounds()) else {
             return CgError::IllegalArgument.code();
         };
-        unsafe {
-            write_out(rect, dock);
-            write_out(orientation, dock_orientation.0);
-            write_out(reason, dock_reason.0);
-        }
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(rect, dock) };
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(orientation, dock_orientation.0) };
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(reason, dock_reason.0) };
         0
     }
     fn SLSGetCurrentDisplayMode(_: u32, mode: *mut i32) -> i32 {
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(mode, 0) };
         0
     }
@@ -97,30 +111,38 @@ abi! {
         if description.is_null() { return CgError::Failure.code(); }
         let length = length as usize;
         let bytes = display::mode_description(display_config(), length);
+        // SAFETY: the caller's buffer holds `length` bytes and does not overlap ours.
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), description.cast(), length.min(bytes.len())) };
         0
     }
     // Big Sur: (u32 display, i32 *count) -> CGError; our display has exactly one mode.
     fn SLSGetNumberOfDisplayModes(_: u32, count: *mut i32) -> i32 {
         if count.is_null() { return CgError::Failure.code(); }
-        unsafe { count.write(0) };
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { count.write(1) };
         0
     }
     // Big Sur: (u32 display, void *buf, i32 *count in capacity / out written, i32 length) -> CGError.
     fn SLSGetDisplayModeDescriptionsOfLength(_: u32, buf: Raw, count: *mut i32, length: i32) -> i32 {
         if count.is_null() { return CgError::Failure.code(); }
+        // SAFETY: `count` is non-null and holds the buffer's capacity.
         let capacity = unsafe { count.read() };
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { count.write(0) };
         if capacity <= 0 || buf.is_null() || length <= 0 { return 0; }
         let length = length as usize;
         let bytes = display::mode_description(display_config(), length);
         let copied = length.min(bytes.len());
-        unsafe {
-            std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf.cast::<u8>(), copied);
-            std::ptr::write_bytes(buf.cast::<u8>().add(copied), 0, length - copied);
-            count.write(1);
-        }
+        let buf = buf.cast::<u8>();
+        // SAFETY: the caller's buffer holds `length` bytes and does not overlap ours.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf, copied) };
+        // `copied` is at most `length`, so this stays within the caller's buffer.
+        // SAFETY: `copied` is at most `length`, so this stays within the caller's buffer.
+        let rest = unsafe { buf.add(copied) };
+        // SAFETY: `rest` has `length - copied` writable bytes left.
+        unsafe { std::ptr::write_bytes(rest, 0, length - copied) };
+        // SAFETY: checked non-null above; the caller owns this storage.
+        unsafe { count.write(1) };
         0
     }
     fn SLDisplayCopyAllDisplayModes(_: u32, _: Raw) -> Raw {
@@ -163,17 +185,19 @@ abi! {
     // Big Sur: (u32 display, float *underscan) -> CGError. There is no underscan on our display.
     fn SLSDisplayGetUnderscan(_: u32, underscan: *mut f32) -> i32 {
         if underscan.is_null() { return CgError::IllegalArgument.code(); }
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { underscan.write(0.0) };
         0
     }
     // Big Sur: (u32 display, u32 *, u32 *, u32 *) -> CGError; Apple zeroes the three 4-byte outputs first.
     fn SLSDisplayGetUnderscanParameters(_: u32, a: *mut u32, b: *mut u32, c: *mut u32) -> i32 {
         if a.is_null() || b.is_null() || c.is_null() { return CgError::IllegalArgument.code(); }
-        unsafe {
-            a.write(0);
-            b.write(0);
-            c.write(0);
-        }
+        // SAFETY: checked non-null above; the caller owns this storage.
+        unsafe { a.write(0) };
+        // SAFETY: checked non-null above; the caller owns this storage.
+        unsafe { b.write(0) };
+        // SAFETY: checked non-null above; the caller owns this storage.
+        unsafe { c.write(0) };
         0
     }
     // Big Sur: (u32 display, float underscan) -> CGError. Underscan cannot be changed.
@@ -188,10 +212,12 @@ abi! {
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
         if destination.is_null() { return CgError::Failure.code(); }
         let uuid = raw(cf::uuid(DisplayUuid::of(DisplayId(display)).into_bytes()));
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { destination.write(uuid) };
         if uuid.is_null() { CgError::Failure.code() } else { 0 }
     }
     fn SLSGetDisplayDepth(_: u32, depth: *mut i32) -> i32 {
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(depth, 4) };
         0
     }
@@ -200,11 +226,14 @@ abi! {
     }
     fn SLSCopyDisplayColorSpace(display: u32, destination: *mut Raw) -> i32 {
         if destination.is_null() { return CgError::Failure.code(); }
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         let color_space = unsafe { SLDisplayCopyColorSpace(display) };
+        // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { destination.write(color_space) };
         if color_space.is_null() { CgError::Failure.code() } else { 0 }
     }
     fn SLSCopyWindowColorSpace(_: u32, _: u32, destination: *mut Raw) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSCopyDisplayColorSpace(MAIN_DISPLAY_ID, destination) }
     }
     fn SLSessionCopyCurrentDictionary() -> Raw {
@@ -219,7 +248,11 @@ abi! {
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    clippy::multiple_unsafe_ops_per_block,
+    clippy::undocumented_unsafe_blocks
+)]
 mod tests {
     use super::*;
 

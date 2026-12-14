@@ -7,6 +7,7 @@ use crate::input::Input;
 use crate::window::{Observer, Registry};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
+use sugarplum_models::env::skylight::EventPath;
 
 /// Everything SkyLight keeps for its app. `a4d-skylight-ffi` holds the one value
 /// in its `static SKYLIGHT`. Methods that send to WindowServer or schedule work on
@@ -37,7 +38,7 @@ pub struct SkyLight {
     pub(crate) client: Mutex<Client>,
     pub(crate) input: Mutex<Input>,
     /// Whether input goes straight to AppKit, chosen at the first input event.
-    pub(crate) direct_events: OnceLock<bool>,
+    pub(crate) event_path: OnceLock<EventPath>,
     pub(crate) windows: Mutex<Registry>,
     pub(crate) render: Mutex<()>,
     pub(crate) observer: Observer,

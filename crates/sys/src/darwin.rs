@@ -6,19 +6,27 @@ use std::ffi::c_void;
 /// An untyped pointer in a Darwin C ABI.
 pub type Raw = *mut c_void;
 
-/// Run `operation` on the main run loop, in the default mode or in all common modes.
-pub fn run_loop_schedule(operation: impl Fn() + Send + 'static, common_modes: bool) {
+/// The run loop modes a scheduled operation runs in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunLoopModes {
+    /// Only `kCFRunLoopDefaultMode`, so not during menu or event tracking.
+    Default,
+    /// All common modes.
+    Common,
+}
+
+/// Run `operation` on the main run loop.
+pub fn run_loop_schedule(operation: impl Fn() + Send + 'static, modes: RunLoopModes) {
     use objc2_core_foundation::{CFRunLoop, kCFRunLoopCommonModes, kCFRunLoopDefaultMode};
     let Some(run_loop) = CFRunLoop::main() else {
         return;
     };
     let block = block2::RcBlock::new(operation);
-    let mode = if common_modes {
+    let mode = match modes {
         // SAFETY: CoreFoundation initializes this constant before any code runs.
-        unsafe { kCFRunLoopCommonModes }
-    } else {
+        RunLoopModes::Common => unsafe { kCFRunLoopCommonModes },
         // SAFETY: as above.
-        unsafe { kCFRunLoopDefaultMode }
+        RunLoopModes::Default => unsafe { kCFRunLoopDefaultMode },
     };
     // SAFETY: the mode is a CFString, and CoreFoundation copies the block before
     // returning. The operation is `Send`, so it can run on the main thread.

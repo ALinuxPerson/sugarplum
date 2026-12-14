@@ -3,7 +3,7 @@
 use crate::{SkyLight, input::EventData, runtime};
 use a4d_sys::appkit::{self, Application, Event, EventQuery, EventSpec, Menu, MenuObject};
 use a4d_sys::coregraphics::{EventField, EventKind};
-use a4d_sys::darwin::{self, Point};
+use a4d_sys::darwin::{self, Point, RunLoopModes};
 use a4d_sys::launchservices::Asn;
 use a4d_sys::{cf, quartzcore};
 use std::cell::RefCell;
@@ -36,7 +36,7 @@ pub fn open_application() {
             let status = appkit::send_open_application_event();
             tracing::debug!(status, "open-application AppleEvent");
         },
-        false,
+        RunLoopModes::Default,
     );
 }
 
@@ -87,7 +87,7 @@ impl SkyLight {
                 self.popup(menu.get(), at);
                 STATUS_TRACKING.set(previous);
             },
-            false,
+            RunLoopModes::Default,
         );
         true
     }
@@ -319,6 +319,7 @@ pub fn set_current_front() -> Option<i32> {
 mod tests {
     use super::*;
     use crate::input::Input;
+    use sugarplum_models::env::skylight::EventPath;
     use sugarplum_models::{DesktopPoint, InputSnapshot, Modifiers, MouseButton, XkbKeycode};
     use sugarplum_protocol::{InputAction, InputEvent};
 
@@ -337,7 +338,7 @@ mod tests {
         };
         let point = Point { x: 12.0, y: 34.0 };
         Input::new()
-            .build(input, point, false)
+            .build(input, point, EventPath::Direct)
             .expect("input event")
     }
 

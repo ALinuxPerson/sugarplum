@@ -7,8 +7,8 @@ CRATE_DIR="$ROOT/crates/windowserver"
 OUT_DIR="$ROOT/dist/windowserver"
 
 # Usage: build-windowserver.sh [--rebuild-image | --check]
-#   --check  runs Clippy with warnings as errors on the compositor and its crates
-#            for Linux, and writes their test binaries to dist/windowserver/tests/
+#   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
+#            its crates for Linux, and writes their test binaries to dist/windowserver/tests/
 #            to run on the VM. The macOS checks cannot build the compositor.
 
 # Always build: the layer cache makes an unchanged Dockerfile cheap, and Dockerfile changes are picked up.
@@ -37,6 +37,7 @@ docker run --rm --network=host \
         if [[ $1 == --check ]]; then
             packages=(-p a4d-windowserver -p sugarplum-windowserver-base -p a4d-logging)
             cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
+            RUSTDOCFLAGS="-D warnings" cargo doc --locked "${packages[@]}" --no-deps --target x86_64-unknown-linux-gnu
             rm -rf /out/tests
             mkdir /out/tests
             cargo test --locked --no-run "${packages[@]}" --target x86_64-unknown-linux-gnu 2>&1 |

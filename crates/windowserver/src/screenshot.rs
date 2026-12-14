@@ -17,7 +17,7 @@ use sugarplum_windowserver_base::WindowServer;
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the
 /// readback is already top-first. Set this if the VM shows an upside-down image.
-const READBACK_BOTTOM_FIRST: bool = false;
+const READBACK_ORDER: RowOrder = RowOrder::TopFirst;
 
 /// An opaque RGBA image, top row first.
 pub struct Shot {
@@ -39,11 +39,20 @@ impl Failure {
     }
 }
 
+/// Which row of an image its bytes start with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RowOrder {
+    /// The top row.
+    TopFirst,
+    /// The bottom row.
+    BottomFirst,
+}
+
 /// Turn readback bytes (RGBA, 4 bytes per pixel) into an opaque top-first image.
-pub fn normalize_readback(bytes: &[u8], size: (u32, u32), bottom_first: bool) -> Vec<u8> {
+pub fn normalize_readback(bytes: &[u8], size: (u32, u32), order: RowOrder) -> Vec<u8> {
     let row = size.0 as usize * 4;
     let mut out = Vec::with_capacity(bytes.len());
-    if bottom_first {
+    if order == RowOrder::BottomFirst {
         for line in bytes.chunks_exact(row).rev() {
             out.extend_from_slice(line);
         }
@@ -130,7 +139,7 @@ pub fn read_framebuffer(
     let bytes = renderer.map_texture(&mapping).map_err(|e| render(&e))?;
     let size = (size.w as u32, size.h as u32);
     Ok(Shot {
-        rgba: normalize_readback(bytes, size, READBACK_BOTTOM_FIRST),
+        rgba: normalize_readback(bytes, size, READBACK_ORDER),
         size,
     })
 }
@@ -179,12 +188,12 @@ mod tests {
     #[test]
     fn readback_forces_alpha_and_optionally_flips_rows() {
         let bytes = [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0];
-        let upright = normalize_readback(&bytes, (2, 2), false);
+        let upright = normalize_readback(&bytes, (2, 2), RowOrder::TopFirst);
         assert_eq!(
             upright,
             [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]
         );
-        let flipped = normalize_readback(&bytes, (2, 2), true);
+        let flipped = normalize_readback(&bytes, (2, 2), RowOrder::BottomFirst);
         assert_eq!(
             flipped,
             [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]

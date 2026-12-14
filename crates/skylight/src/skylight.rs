@@ -9,13 +9,13 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Mutex, OnceLock};
 use sugarplum_models::env::skylight::EventPath;
 
-/// Everything SkyLight keeps for its app. `a4d-skylight-ffi` holds the one value
+/// Everything SkyLight keeps for its app. `sugarplum-skylight-ffi` holds the one value
 /// in its `static SKYLIGHT`. Methods that send to WindowServer or schedule work on
 /// the run loop need it to live as long as the process.
 ///
 /// Each part has its own lock. The only state outside is thread-local: the
 /// reentrancy guard around window rendering (`window.rs`) and the main thread's
-/// menu and mouse tracking, which holds AppKit objects (`appkit.rs`). `a4d-sys`
+/// menu and mouse tracking, which holds AppKit objects (`appkit.rs`). `sugarplum-sys`
 /// keeps the swizzled methods' handlers and original implementations.
 ///
 /// # Lock order

@@ -1,6 +1,6 @@
-# aqua4darling
+# Sugarplum
 
-aqua4darling aims to run Apple's macOS Big Sur desktop and apps on Linux, using [Darling](https://www.darlinghq.org/).
+Sugarplum aims to run Apple's macOS Big Sur desktop and apps on Linux, using [Darling](https://www.darlinghq.org/).
 
 ## Are We Desktop Yet?
 
@@ -46,4 +46,4 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ---
 
-_aqua4darling is an independent project, not affiliated with or endorsed by Apple Inc. It does not distribute Apple software, and Apple owns its trademarks and the artwork shown in the screenshots. You are responsible for complying with Apple's license terms. The software is provided as is, without warranty. See [Legal](docs/LEGAL.md)._
+_Sugarplum is an independent project, not affiliated with or endorsed by Apple Inc. It does not distribute Apple software, and Apple owns its trademarks and the artwork shown in the screenshots. You are responsible for complying with Apple's license terms. The software is provided as is, without warranty. See [Legal](docs/LEGAL.md)._

@@ -91,13 +91,13 @@ pub fn dump(wid: WindowId) -> HostPath {
     in_runtime_dir(DUMPS, format!("{wid}.bgra"))
 }
 
-/// The socket SkyLight connects to: `A4D_SKYLIGHT_WINDOWSERVER_SOCK`, else [`socket`].
+/// The socket SkyLight connects to: `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK`, else [`socket`].
 #[must_use]
 pub fn skylight_socket() -> DarlingPath {
     vars::skylight::windowserver_sock().map_or_else(|| socket().to_darling(), DarlingPath)
 }
 
-/// SkyLight's log file: `A4D_SKYLIGHT_LOG_FILE`, else one per process.
+/// SkyLight's log file: `SUGARPLUM_SKYLIGHT_LOG_FILE`, else one per process.
 #[must_use]
 pub fn skylight_log(pid: Pid) -> DarlingPath {
     vars::skylight::log_file().map_or_else(
@@ -106,7 +106,7 @@ pub fn skylight_log(pid: Pid) -> DarlingPath {
     )
 }
 
-/// WindowServer's log file: `A4D_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
+/// WindowServer's log file: `SUGARPLUM_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
 /// in `state_dir`, else in the runtime directory when there is no state directory.
 #[must_use]
 pub fn windowserver_log(state_dir: Option<&Path>) -> HostPath {

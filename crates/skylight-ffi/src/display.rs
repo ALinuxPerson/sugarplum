@@ -1,10 +1,10 @@
-use a4d_skylight::{bitmap, display};
-use a4d_sys::{
+use std::ptr::null_mut;
+use sugarplum_models::{CgError, DisplayConfig, DisplayId, DisplayUuid};
+use sugarplum_skylight::{bitmap, display};
+use sugarplum_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},
 };
-use std::ptr::null_mut;
-use sugarplum_models::{CgError, DisplayConfig, DisplayId, DisplayUuid};
 
 use super::{logging::with_logging, skylight, write_out};
 
@@ -237,7 +237,7 @@ abi! {
         unsafe { SLSCopyDisplayColorSpace(MAIN_DISPLAY_ID, destination) }
     }
     fn SLSessionCopyCurrentDictionary() -> Raw {
-        a4d_skylight::runtime::session_dictionary().into_raw()
+        sugarplum_skylight::runtime::session_dictionary().into_raw()
     }
     fn SLSServerPort() -> u32 {
         with_logging(|| skylight().display.server_port())

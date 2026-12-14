@@ -10,7 +10,7 @@ pub(crate) fn with_logging<T>(operation: impl FnOnce() -> T) -> T {
         // shared mode. A failure shows up as the log's own open error.
         let _ = paths::create_runtime_dirs(paths::runtime_dir().to_darling());
         let log = paths::skylight_log(Pid::current());
-        a4d_logging::dispatch(log.as_ref())
+        sugarplum_logging::dispatch(log.as_ref())
     });
     // SkyLight runs inside another app's process and must leave its subscriber alone.
     tracing::dispatcher::with_default(dispatch, operation)

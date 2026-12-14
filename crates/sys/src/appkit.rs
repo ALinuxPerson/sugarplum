@@ -313,14 +313,14 @@ impl Event {
 }
 
 unsafe extern "C" {
-    fn a4d_open_application_event() -> i32;
+    fn sugarplum_open_application_event() -> i32;
 }
 
 /// Deliver the open-application AppleEvent to this process and return its
 /// `OSStatus`, or -1 if it could not be built. Call on the main thread.
 pub fn send_open_application_event() -> i32 {
     // SAFETY: the SDK adapter owns the Carbon AppleEvent records and frees the reply.
-    unsafe { a4d_open_application_event() }
+    unsafe { sugarplum_open_application_event() }
 }
 
 /// Replace a live class method with an implementation of the same ABI.

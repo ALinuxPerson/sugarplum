@@ -85,7 +85,7 @@ impl Connection {
         let waiters = replies.clone();
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         thread::Builder::new()
-            .name("a4d-sky-ipc".into())
+            .name("sugarplum-sky-ipc".into())
             .spawn(move || {
                 tracing::dispatcher::with_default(&dispatch, || {
                     read_input(reader, pid, |message, payload| match message {

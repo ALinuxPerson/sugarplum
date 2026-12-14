@@ -16,4 +16,4 @@ for file in "$out/libapple-db-shim.dylib" "$out/apple-db-query"; do
 done
 lipo "$root/usr/libexec/lsd" -thin x86_64 -output "$out/lsd"
 "$here/../vm/vm-scp.sh" "$out/lsd" "$out/apple-db-query" "$out/libapple-db-shim.dylib" \
-    "$root/System/Library/LaunchDaemons/com.apple.lsd.plist" vm:aqua4darling-work/stage/apple-lsd/
+    "$root/System/Library/LaunchDaemons/com.apple.lsd.plist" vm:sugarplum-work/stage/apple-lsd/

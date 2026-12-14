@@ -5,7 +5,7 @@ script_dir=$(cd "$(dirname "$0")" && pwd)
 project_root=$(cd "$script_dir/.." && pwd)
 tarball="$project_root/dist/darling-24865bfc2675-x86_64-debian13.tar.zst"
 src_dir="$script_dir/src"
-overlay_dir=${A4D_BUILD_OVERLAY_DIR:-"$project_root/dist/overlays"}
+overlay_dir=${SUGARPLUM_BUILD_OVERLAY_DIR:-"$project_root/dist/overlays"}
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
@@ -26,7 +26,7 @@ sky_out="$sky_dir/SkyLight"
 mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")" "$sky_dir"
 
 stock_rel="usr/local/libexec/darling/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
-tmp_extract=$(mktemp -d /tmp/aqua4darling-skylight-stock.XXXXXX)
+tmp_extract=$(mktemp -d /tmp/sugarplum-skylight-stock.XXXXXX)
 trap 'rm -rf "$tmp_extract"' EXIT
 tar --zstd -xf "$tarball" -C "$tmp_extract" "$stock_rel"
 cp -f "$tmp_extract/$stock_rel" "$sky_stock"
@@ -86,10 +86,10 @@ rust_build() {
 # the diff catches a missing export or a changed type.
 sky_exports="$project_root/crates/skylight-ffi/exports.txt"
 awk '{print $2}' "$sky_exports" > "$tmp_extract/skylight-export-names"
-rust_build -p a4d-skylight-ffi
+rust_build -p sugarplum-skylight-ffi
 build_sky "$project_root/crates/skylight-ffi/src/constant_exports.c" -Wl,-dead_strip \
     -Wl,-exported_symbols_list,"$tmp_extract/skylight-export-names" \
-    -Wl,-force_load,"$tmp_extract/rust/x86_64-apple-darwin/release/liba4d_skylight_ffi.a" \
+    -Wl,-force_load,"$tmp_extract/rust/x86_64-apple-darwin/release/libsugarplum_skylight_ffi.a" \
     -o "$sky_out"
 /Library/Developer/CommandLineTools/usr/bin/nm -gU "$sky_out" | awk '{print $2, $3}' | LC_ALL=C sort |
     diff -u "$sky_exports" -

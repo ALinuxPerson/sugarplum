@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=Sugarplum
+Comment=Big Sur apps on Darling, shown by the sugarplum-windowserver DRM/KMS compositor
+Exec=/usr/local/bin/sugarplum-session
+TryExec=/usr/local/bin/sugarplum-session
+DesktopNames=sugarplum
+Type=Application

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Offline tests for the pure logic in aqua-vm-input.py (no /dev/uinput needed)."""
+"""Offline tests for the pure logic in sugarplum-vm-input.py (no /dev/uinput needed)."""
 import importlib.util
 import pathlib
 import sys
 
 sys.dont_write_bytecode = True
-path = pathlib.Path(__file__).with_name("aqua-vm-input.py")
+path = pathlib.Path(__file__).with_name("sugarplum-vm-input.py")
 spec = importlib.util.spec_from_file_location("aqua_vm_input", path)
 m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)

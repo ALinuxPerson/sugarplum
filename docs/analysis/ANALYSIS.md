@@ -1,4 +1,4 @@
-# aqua4darling: combined feasibility analysis
+# Sugarplum: combined feasibility analysis
 
 *2026-12-07. Merges three independent research passes: `CLAUDE_ANALYSIS.md`, `CODEX_ANALYSIS.md` and `GEMINI_ANALYSIS.md`. None of them ran any Big Sur binaries; everything here comes from public sources. Where the three disagree, this document says so and says which reading it adopts. The five claims none of them checked were verified on 2026-12-07; see "Verification results" at the end.*
 
@@ -17,7 +17,7 @@ It's a credible research project. It isn't a port, and it's much bigger than win
 
 ## Why win4wine works, and where the analogy breaks
 
-| | win4wine (XP/7 on Wine) | aqua4darling (Big Sur on Darling) |
+| | win4wine (XP/7 on Wine) | Sugarplum (Big Sur on Darling) |
 |---|---|---|
 | Translation layer | Wine has implemented almost all of the Win32 GUI (`user32`, `gdi32`, `comctl32`, `uxtheme`, `shell32`) over about 30 years. | Darling's AppKit is Cocotron-based and its SkyLight is entirely stubs. No equivalent of `user32` exists. |
 | What the shell is | `explorer.exe` is an ordinary Win32/COM app that runs on top of `user32`/`gdi32`. It isn't the display server. | The shell is split across WindowServer (a hardware-coupled compositor), Dock, Finder, SystemUIServer and ControlCenter, held together by private Mach/XPC protocols. |

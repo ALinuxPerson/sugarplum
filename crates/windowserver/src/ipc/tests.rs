@@ -258,7 +258,7 @@ fn frames_with_bad_magic_or_another_pid_are_ignored() {
 
 #[test]
 fn the_socket_accepts_and_answers() {
-    let path = std::env::temp_dir().join(format!("a4d-ipc-test-{}.sock", std::process::id()));
+    let path = std::env::temp_dir().join(format!("sugarplum-ipc-test-{}.sock", std::process::id()));
     let mut ipc = IpcServer::bind(&path).expect("bind");
     let mut harness = Harness::new();
     let mut app = UnixStream::connect(&path).unwrap();

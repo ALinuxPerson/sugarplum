@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline checks of aqua-vm-backend.sh with stub spectacle, gdbus and screenshot client commands.
+# Offline checks of sugarplum-vm-backend.sh with stub spectacle, gdbus and screenshot client commands.
 # shellcheck disable=SC2016  # snippets are evaluated by the inner shell
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -37,13 +37,13 @@ export PATH=$tmp/bin:$PATH STUB_ARGS=$tmp/args STUB_OUT=$tmp/out
 
 run() { # run BACKEND SNIPPET: source the helper in a fresh shell
     local backend=$1 snippet=$2
-    A4D_HARNESS_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/aqua-vm-backend.sh'; $snippet"
+    SUGARPLUM_HARNESS_BACKEND=$backend aqua_backend_python=$tmp/bin/shot bash -c "set -Eeuo pipefail; source '$here/sugarplum-vm-backend.sh'; $snippet"
 }
 
 # Unknown backend is rejected, default is winit.
-if A4D_HARNESS_BACKEND=x11 bash -c "source '$here/aqua-vm-backend.sh'" 2>"$tmp/err"; then fail "x11 accepted"; fi
-grep -q 'A4D_HARNESS_BACKEND must be winit or drm' "$tmp/err" || fail "no rejection message"
-[[ $(env -u A4D_HARNESS_BACKEND bash -c "source '$here/aqua-vm-backend.sh'; aqua_backend") == winit ]] || fail "default"
+if SUGARPLUM_HARNESS_BACKEND=x11 bash -c "source '$here/sugarplum-vm-backend.sh'" 2>"$tmp/err"; then fail "x11 accepted"; fi
+grep -q 'SUGARPLUM_HARNESS_BACKEND must be winit or drm' "$tmp/err" || fail "no rejection message"
+[[ $(env -u SUGARPLUM_HARNESS_BACKEND bash -c "source '$here/sugarplum-vm-backend.sh'; aqua_backend") == winit ]] || fail "default"
 echo "ok backend selection"
 
 # Started patterns.

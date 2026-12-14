@@ -7,8 +7,8 @@
 //! ones above the window's own layer context. The model has no FFI types and is
 //! generic over the bound context so it can be tested without CoreAnimation.
 
-use a4d_sys::darwin::{Point, Rect, Size};
 use sugarplum_models::{ContextId, SurfaceId, SurfacePlace};
+use sugarplum_sys::darwin::{Point, Rect, Size};
 
 /// Why a surface operation failed.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

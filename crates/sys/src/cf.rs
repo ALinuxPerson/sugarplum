@@ -272,7 +272,7 @@ pub fn main_bundle_flag(key: &str) -> bool {
 const RUNTIME_BASE_BYTES: usize = 16;
 
 unsafe extern "C" {
-    fn a4d_register_cf_type(
+    fn sugarplum_register_cf_type(
         finalize: extern "C" fn(Raw),
         describe: extern "C" fn(Raw) -> Raw,
     ) -> usize;
@@ -320,7 +320,7 @@ impl<T: Payload> Class<T> {
         *self.id.get_or_init(|| {
             // SAFETY: both callbacks match the version-zero class signatures and
             // are only ever called with instances of this class.
-            unsafe { a4d_register_cf_type(Self::finalize, Self::describe) }
+            unsafe { sugarplum_register_cf_type(Self::finalize, Self::describe) }
         })
     }
 

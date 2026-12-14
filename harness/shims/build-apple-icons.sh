@@ -21,4 +21,4 @@ for name in iconservicesagent iconservicesd; do
     if [[ $name == iconservicesagent ]]; then jobs=LaunchAgents; fi
     files+=("$out/$name" "$profiles/com.apple.$name.sb" "$root/System/Library/$jobs/com.apple.iconservices.$name.plist")
 done
-"$here/../vm/vm-scp.sh" "${files[@]}" vm:aqua4darling-work/stage/apple-lsd/
+"$here/../vm/vm-scp.sh" "${files[@]}" vm:sugarplum-work/stage/apple-lsd/

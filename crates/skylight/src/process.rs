@@ -1,7 +1,7 @@
 //! Process serial number helpers backed by Big Sur LaunchServices.
 
-use a4d_sys::launchservices::{self, Asn};
 use sugarplum_models::Pid;
+use sugarplum_sys::launchservices::{self, Asn};
 
 /// `ProcessSerialNumber` as Carbon and SkyLight lay it out.
 #[repr(C)]

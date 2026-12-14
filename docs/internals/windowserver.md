@@ -1,6 +1,6 @@
 # Apple's WindowServer
 
-Build: Big Sur `20G1443`, Intel `x86_64`. From the spike (#41), which is unmerged on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/aqua4darling/tree/spike/apple-windowserver). The [decision](../../ROADMAP.md#apple-windowserver-spike) was to stop. All runs used fake services, so treat what follows as a lower bound on what the server needs.
+Build: Big Sur `20G1443`, Intel `x86_64`. From the spike (#41), which is unmerged on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). The [decision](../../ROADMAP.md#apple-windowserver-spike) was to stop. All runs used fake services, so treat what follows as a lower bound on what the server needs.
 
 ## Structure
 

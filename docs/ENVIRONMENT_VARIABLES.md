@@ -1,11 +1,13 @@
 # Environment variables
 
-The variables aqua4darling reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read them all through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
+The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read them all through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
+
+Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names. Rebuild and deploy SkyLight and WindowServer together so both use the same settings.
 
 Set a variable in the environment of the process that reads it:
 
 - The compositor runs on the Linux host.
-- SkyLight runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env A4D_SKYLIGHT_EVENT_PATH=direct …`.
+- SkyLight runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_SKYLIGHT_EVENT_PATH=direct …`.
 - The VM runners set several component variables themselves and overwrite yours. See [Harness](#harness) for the ones they let you choose.
 
 ## Darling
@@ -21,91 +23,93 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `SUGARPLUM_LOG` | Log filter for the compositor and SkyLight, in `tracing` directive syntax. Default `info`. `RUST_LOG` is not read. |
 
-## Compositor (`a4d-windowserver`)
+## Compositor (`sugarplum-windowserver`)
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. The `--keyboard-layout` argument overrides it. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. A layout name over 23 bytes is an error. |
-| `A4D_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
+| `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. The `--keyboard-layout` argument overrides it. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. A layout name over 23 bytes is an error. |
+| `SUGARPLUM_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
 
 ## SkyLight
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
-| `A4D_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
-| `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](archive/checkpoints.md#app-activation-on-the-debian-13-vm). |
-| `A4D_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
-| `A4D_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
-| `A4D_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
+| `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
+| `SUGARPLUM_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
+| `SUGARPLUM_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](archive/checkpoints.md#app-activation-on-the-debian-13-vm). |
+| `SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
+| `SUGARPLUM_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
+| `SUGARPLUM_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
 ## Harness
 
 The [harness README](../harness/README.md) describes the scripts.
 
-`just vm-test` runs on the Mac and forwards only `A4D_HARNESS_BACKEND`, `A4D_HARNESS_VT`, `A4D_HARNESS_DOCK_TIMEOUT`, `A4D_HARNESS_MENU_EXTRA`, `A4D_HARNESS_GOTO_PATH`, `A4D_HARNESS_FINDER_BINDING_TRACE`, `A4D_HARNESS_FINDER_ALPHA_POINT` and `A4D_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm-ssh.sh 'A4D_HARNESS_ATTEMPTS=1 bash ~/aqua4darling-work/stage/aqua-vm-native-events.sh'`.
+The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
+
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 
-[`aqua-vm-native-events.sh`](../harness/tests/aqua-vm-native-events.sh) also reads `A4D_SKYLIGHT_EVENT_PATH` (default `native`) and `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes them on.
+[`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) also reads `SUGARPLUM_SKYLIGHT_EVENT_PATH` (default `native`) and `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes them on.
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
-| `A4D_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
-| `A4D_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
-| `A4D_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/aqua4darling-work/stage/native-events`. |
-| `A4D_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/aqua4darling-work/backup-pre-native-events`. |
-| `A4D_HARNESS_WINDOWSERVER_BIN` | Compositor binary, also read by the DRM smoke. Default `~/aqua4darling-work/bin/a4d-windowserver`. |
-| `DPREFIX` | Darling prefix, also read by the cache stress script. Default `~/aqua4darling-work/prefix-calculator-vm`. |
+| `SUGARPLUM_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
+| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
+| `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
+| `SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/sugarplum-work/stage/native-events`. |
+| `SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/sugarplum-work/backup-pre-native-events`. |
+| `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Compositor binary, also read by the DRM smoke. Default `~/sugarplum-work/bin/sugarplum-windowserver`. |
+| `DPREFIX` | Darling prefix, also read by the cache stress script. Default `~/sugarplum-work/prefix-calculator-vm`. |
 
 ### SDDM session
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh) and [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh). Default `$HOME/aqua4darling-work`. For the offline tests only. |
-| `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
-| `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
-| `A4D_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
-| `A4D_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh) keeps regardless of age. Default `5`. |
-| `A4D_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |
-| `A4D_HARNESS_GC_TMP` | Directory it cleans window and run files from. Default `/tmp`. For the offline test only. |
-| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$A4D_HARNESS_WORK/prefix-apple-desktop`. |
+| `SUGARPLUM_HARNESS_WORK` | Work directory of [`sugarplum-session.sh`](../harness/session/sugarplum-session.sh) and [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh). Default `$HOME/sugarplum-work`. For the offline tests only. |
+| `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$SUGARPLUM_HARNESS_WORK/bin/sugarplum-windowserver`). |
+| `SUGARPLUM_HARNESS_SDDM_DEADLINE` | Seconds the [`sugarplum-vm-sddm-session.sh check`](../harness/tests/sugarplum-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
+| `SUGARPLUM_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
+| `SUGARPLUM_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh) keeps regardless of age. Default `5`. |
+| `SUGARPLUM_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |
+| `SUGARPLUM_HARNESS_GC_TMP` | Directory it cleans window and run files from. Default `/tmp`. For the offline test only. |
+| `DPREFIX` | The launcher shuts this Darling prefix down at the end of the session. Default `$SUGARPLUM_HARNESS_WORK/prefix-apple-desktop`. |
 
 ### Finder runners
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_GOTO_PATH` | Absolute path typed into Go to Folder. Default `~/FinderTest`. Browse mode accepts only the default. |
-| `A4D_HARNESS_FINDER_INPUT` | `1` drives the mouse and keyboard. Set by `vm-test` for `finder-folder` and `finder-browse`. |
-| `A4D_HARNESS_FINDER_BROWSE` | `1` runs the browse sequence. Set by `vm-test` for `finder-browse`. |
-| `A4D_HARNESS_FINDER_ALPHA_POINT` | `x,y` of `Alpha.txt` in compositor coordinates. Default `379,208`. |
-| `A4D_HARNESS_FINDER_BROWSE_ARROW` | `right` (default) or `down`. |
-| `A4D_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
-| `A4D_HARNESS_FINDER_BINDINGS` | `1` makes [`aqua-vm-finder-images.sh`](../harness/tests/aqua-vm-finder-images.sh) add images for missing framework symbols. |
-| `A4D_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
-| `A4D_HARNESS_DOCK_TIMEOUT` | Seconds [`aqua-vm-dock.sh`](../harness/tests/aqua-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
-| `A4D_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`aqua-vm-finder-images.sh`](../harness/tests/aqua-vm-finder-images.sh) probes and whose image list it extends. |
-| `A4D_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
-| `A4D_HARNESS_CHECK_FINDER_PAGE` | `1` runs the [initializer page check](../harness/README.md#finder-initializer-page-check). |
+| `SUGARPLUM_HARNESS_GOTO_PATH` | Absolute path typed into Go to Folder. Default `~/FinderTest`. Browse mode accepts only the default. |
+| `SUGARPLUM_HARNESS_FINDER_INPUT` | `1` drives the mouse and keyboard. Set by `vm-test` for `finder-folder` and `finder-browse`. |
+| `SUGARPLUM_HARNESS_FINDER_BROWSE` | `1` runs the browse sequence. Set by `vm-test` for `finder-browse`. |
+| `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` | `x,y` of `Alpha.txt` in compositor coordinates. Default `379,208`. |
+| `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` | `right` (default) or `down`. |
+| `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
+| `SUGARPLUM_HARNESS_FINDER_BINDINGS` | `1` makes [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) add images for missing framework symbols. |
+| `SUGARPLUM_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
+| `SUGARPLUM_HARNESS_DOCK_TIMEOUT` | Seconds [`sugarplum-vm-dock.sh`](../harness/tests/sugarplum-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
+| `SUGARPLUM_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) probes and whose image list it extends. |
+| `SUGARPLUM_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
+| `SUGARPLUM_HARNESS_CHECK_FINDER_PAGE` | `1` runs the [initializer page check](../harness/README.md#finder-initializer-page-check). |
 
 ### DRM and thermal
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`aqua-vm-backend.sh`](../harness/tests/aqua-vm-backend.sh). |
-| `A4D_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. VT 1 (KDE) and 2 (SDDM's greeter) are refused. |
-| `A4D_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to tty1. Default `600`. |
-| `A4D_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`aqua-vm-vt-roundtrip.sh`](../harness/tests/aqua-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/aqua4darling-work/logs/`. |
-| `A4D_HARNESS_THERMAL_STREAM` | `1` reads host thermal states from file descriptor 3. Set by `vm-test`; don't set it by hand. |
+| `SUGARPLUM_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`sugarplum-vm-backend.sh`](../harness/tests/sugarplum-vm-backend.sh). |
+| `SUGARPLUM_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. VT 1 (KDE) and 2 (SDDM's greeter) are refused. |
+| `SUGARPLUM_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to tty1. Default `600`. |
+| `SUGARPLUM_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`sugarplum-vm-vt-roundtrip.sh`](../harness/tests/sugarplum-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/sugarplum-work/logs/`. |
+| `SUGARPLUM_HARNESS_THERMAL_STREAM` | `1` reads host thermal states from file descriptor 3. Set by `vm-test`; don't set it by hand. |
 
 ## Builds
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
+| `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
 
-[`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `A4D_CROSS_BUILD_JOBS`, `A4D_CROSS_BUILD_COMMIT`, `A4D_CROSS_BUILD_MODE`, `A4D_CROSS_BUILD_TARGETS` and `A4D_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
+[`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 
 ## Outside variables
 

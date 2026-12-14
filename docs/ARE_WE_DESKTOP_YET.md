@@ -8,7 +8,7 @@ _Last updated: December 14, 2026._
 
 ## What is this?
 
-aqua4darling is an attempt to use the macOS desktop on a Linux computer. The apps are Apple's, unmodified, from macOS Big Sur 11.7.11 for Intel Macs. [Darling](https://www.darlinghq.org/) lets Linux run Mac programs, and aqua4darling adds the missing pieces needed to put their windows on screen and send them your mouse and keyboard.
+Sugarplum is an attempt to use the macOS desktop on a Linux computer. The apps are Apple's, unmodified, from macOS Big Sur 11.7.11 for Intel Macs. [Darling](https://www.darlinghq.org/) lets Linux run Mac programs, and Sugarplum adds the missing pieces needed to put their windows on screen and send them your mouse and keyboard.
 
 "Desktop" means you could log in to it and get your everyday work done.
 
@@ -55,4 +55,4 @@ There are no dates. The [roadmap](../ROADMAP.md) lists what each stage requires.
 
 ## Will I need a Mac?
 
-aqua4darling won't ship Apple's files. The plan is for you to [supply your own copy of macOS](roadmap-backlog.md#18-install-from-your-own-macos-media), and the installer will take what it needs from it.
+Sugarplum won't ship Apple's files. The plan is for you to [supply your own copy of macOS](roadmap-backlog.md#18-install-from-your-own-macos-media), and the installer will take what it needs from it.

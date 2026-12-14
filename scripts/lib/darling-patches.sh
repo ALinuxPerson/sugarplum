@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 # darling-patches.sh - shared helpers for resetting the Darling source tree and applying
-# aqua4darling's local patches. Source this file; it defines functions only.
+# sugarplum's local patches. Source this file; it defines functions only.
 #
 # Patch layout: <PATCHDIR>/series lists one patch per line, relative to PATCHDIR ('#' comments
 # and blank lines allowed). The directory part of a patch path is the git repository inside the

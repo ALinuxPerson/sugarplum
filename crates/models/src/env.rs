@@ -94,28 +94,28 @@ pub mod skylight {
 
     variables! {
         /// The compositor socket SkyLight connects to.
-        WINDOWSERVER_SOCK = "A4D_SKYLIGHT_WINDOWSERVER_SOCK"
+        WINDOWSERVER_SOCK = "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK"
             => fn windowserver_sock -> Option<PathBuf> = path;
         /// SkyLight's log file.
-        LOG_FILE = "A4D_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+        LOG_FILE = "SUGARPLUM_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
         /// `direct`, else the native event port.
-        EVENT_PATH = "A4D_SKYLIGHT_EVENT_PATH" => fn event_path -> EventPath =
+        EVENT_PATH = "SUGARPLUM_SKYLIGHT_EVENT_PATH" => fn event_path -> EventPath =
             |value| match value {
                 Some(value) if value == "direct" => EventPath::Direct,
                 _ => EventPath::Native,
             };
         /// `api`, else an activation event.
-        ACTIVATION_MODE = "A4D_SKYLIGHT_ACTIVATION_MODE"
+        ACTIVATION_MODE = "SUGARPLUM_SKYLIGHT_ACTIVATION_MODE"
             => fn activation_mode -> ActivationMode = |value| match value {
                 Some(value) if value == "api" => ActivationMode::Api,
                 _ => ActivationMode::Event,
             };
         /// `1` sends the open-application event.
-        SEND_OPEN_APPLICATION = "A4D_SKYLIGHT_SEND_OPEN_APPLICATION"
+        SEND_OPEN_APPLICATION = "SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION"
             => fn send_open_application -> bool =
             |value| value.is_some_and(|value| value == "1");
         /// Any value logs calls to the overlay's stubs.
-        STUB_VERBOSE = "A4D_SKYLIGHT_STUB_VERBOSE" => fn stub_verbose -> bool =
+        STUB_VERBOSE = "SUGARPLUM_SKYLIGHT_STUB_VERBOSE" => fn stub_verbose -> bool =
             |value| value.is_some();
     }
 }
@@ -126,11 +126,11 @@ pub mod windowserver {
 
     /// The keyboard layout WindowServer announces. Clap reads it, so it has no
     /// function here.
-    pub const KEYBOARD_LAYOUT: &str = "A4D_WINDOWSERVER_KEYBOARD_LAYOUT";
+    pub const KEYBOARD_LAYOUT: &str = "SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT";
 
     variables! {
         /// WindowServer's log file.
-        LOG_FILE = "A4D_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+        LOG_FILE = "SUGARPLUM_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
     }
 }
 

@@ -1,4 +1,4 @@
-# aqua4darling roadmap backlog & post-1.0 plans
+# Sugarplum roadmap backlog & post-1.0 plans
 
 Detailed plans for post-milestone-7 goals, Apple bundled app tiers, and post-1.0 release maintenance, split from [ROADMAP.md](../ROADMAP.md).
 
@@ -31,7 +31,7 @@ Switching the project over is a separate decision. It needs Apple's WindowServer
 
 **Status:** [Verified on the configured VM](archive/checkpoints.md#darwin-process-identity-and-goal-25-acceptance).
 
-SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `a4d-windowserver` first after milestone 7. SkyLight may cache it but not decide it.
+SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `sugarplum-windowserver` first after milestone 7. SkyLight may cache it but not decide it.
 
 WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. It sends the logical display mode at registration and reports the visible Dock bounds on request. See the [handoff](../HANDOFF.md) for verification.
 
@@ -53,7 +53,7 @@ The Rust crates grew around Apple's C ABI, and its integer conventions spread in
 1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-protocol`](../crates/protocol/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.
 3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
-4. **Review the rest.** The first survey did not review `a4d-sys` or `a4d-logging`, and only searched the DRM and winit backends.
+4. **Review the rest.** The first survey did not review `sugarplum-sys` or `sugarplum-logging`, and only searched the DRM and winit backends.
 
 The `abi!` signatures keep Apple's integer widths. Convert to Rust types just inside that boundary.
 
@@ -82,13 +82,13 @@ The compositor draws its own arrow ([cursor.rs](../crates/windowserver/src/curso
 
 ### 10. loginwindow runs the session
 
-On macOS, loginwindow owns the logged-in session as well as the login screen. It starts the session's apps, relaunches Finder when it quits, and shows Force Quit (⌥⌘⎋) and the Restart, Shut Down and Log Out dialogs. Run Apple's loginwindow inside the [aqua4darling SDDM session](../ROADMAP.md#owned-display-stack) after login, in place of the launcher's own Finder and Dock startup from milestone 7. First trace what it needs, such as session registration in SkyLight, authorization, OpenDirectory and per-user launchd. Then stub or implement one demonstrated dependency at a time.
+On macOS, loginwindow owns the logged-in session as well as the login screen. It starts the session's apps, relaunches Finder when it quits, and shows Force Quit (⌥⌘⎋) and the Restart, Shut Down and Log Out dialogs. Run Apple's loginwindow inside the [Sugarplum SDDM session](../ROADMAP.md#owned-display-stack) after login, in place of the launcher's own Finder and Dock startup from milestone 7. First trace what it needs, such as session registration in SkyLight, authorization, OpenDirectory and per-user launchd. Then stub or implement one demonstrated dependency at a time.
 
 **Done:** Log in through SDDM, and loginwindow starts Finder and Dock. Force Quit lists the running apps and quits Calculator. Log Out from the Apple menu ends the session and returns to the greeter.
 
 ### 11. Linux apps beside Mac apps
 
-`a4d-windowserver` accepts only SkyLight clients today and has no Wayland client socket. The model is XQuartz's rootless mode, which gives X11 windows real Aqua frames.
+`sugarplum-windowserver` accepts only SkyLight clients today and has no Wayland client socket. The model is XQuartz's rootless mode, which gives X11 windows real Aqua frames.
 
 1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps.
 2. Start one bridge process inside Darling for each Linux app. It is a small AppKit app that takes its name and icon from the app's `.desktop` file and owns one `NSWindow` for each Linux toplevel. AppKit draws the title bar, window buttons, shadow and resize edges. The compositor draws the Linux client's buffer into the window's content area. The Linux app then gets a Dock tile, a ⌘-Tab entry, a Window menu entry and its name in the menu bar.
@@ -128,7 +128,7 @@ Apple's System Preferences panes and ControlCenter's menu extras should change a
 
 | Setting | macOS side | Linux side |
 | --- | --- | --- |
-| Displays: resolution, scaling, arrangement | SkyLight's display configuration calls | `a4d-windowserver` outputs and DRM modes |
+| Displays: resolution, scaling, arrangement | SkyLight's display configuration calls | `sugarplum-windowserver` outputs and DRM modes |
 | Keyboard layout and input sources | HIToolbox input sources | The compositor's existing XKB layout selection |
 | Sound: volume, output device | CoreAudio, through Darling's audio backend | PipeWire |
 | Battery and power | IOKit power sources | UPower and logind |
@@ -138,7 +138,7 @@ Apple's System Preferences panes and ControlCenter's menu extras should change a
 
 Go roughly in table order: the compositor already owns displays and keyboard layouts, and Bluetooth has the largest private API. Changes made on the Linux side must show up on the Mac side without a restart, and the other way round.
 
-**An aqua4darling pane.** Settings that have no Apple equivalent get their own preference pane, an `aqua4darling.prefPane` bundle installed in the prefix's `/Library/PreferencePanes`. System Preferences lists it with other third-party panes. It holds:
+**A Sugarplum pane.** Settings that have no Apple equivalent get their own preference pane, an `sugarplum.prefPane` bundle installed in the prefix's `/Library/PreferencePanes`. System Preferences lists it with other third-party panes. It holds:
 
 - Linux integration: which [tray icons](#13-linux-tray-icons-in-the-menu-bar) to hide, notification forwarding, and how [Linux app frames](#11-linux-apps-beside-mac-apps) are drawn, overall and per app.
 - The default session for the [login screen](#16-loginwindow-is-the-login-screen).
@@ -146,9 +146,9 @@ Go roughly in table order: the compositor already owns displays and keyboard lay
 - Diagnostics: log level, collecting logs into one archive, and an About section with the Darling commit, patch series, macOS build and cache identity.
 - Repairing the install by running the [setup command](#18-install-from-your-own-macos-media) again.
 
-Keep one configuration file on the Linux side, such as `~/.config/aqua4darling/config.toml`, as the source of truth. The pane edits it, and the windowserver and bridges reload it without a restart. The same settings then also work from Linux without the Mac UI. Changes that need root, such as the login screen defaults, go through a Linux helper authorized by polkit. Settings that Apple's panes already cover stay in Apple's panes. On Big Sur, System Preferences loads third-party panes into its own process. Ventura's System Settings still lists them, but shows them from a separate process, which needs the same cross-process view hosting as SwiftUI's remote views.
+Keep one configuration file on the Linux side, such as `~/.config/sugarplum/config.toml`, as the source of truth. The pane edits it, and the windowserver and bridges reload it without a restart. The same settings then also work from Linux without the Mac UI. Changes that need root, such as the login screen defaults, go through a Linux helper authorized by polkit. Settings that Apple's panes already cover stay in Apple's panes. On Big Sur, System Preferences loads third-party panes into its own process. Ventura's System Settings still lists them, but shows them from a separate process, which needs the same cross-process view hosting as SwiftUI's remote views.
 
-**Done:** Changing the resolution in Displays changes the DRM mode. The ControlCenter volume slider changes PipeWire's volume, and a change made with `wpctl` moves the slider. The Wi-Fi menu lists networks and joins one. The battery percentage matches UPower on real hardware. The aqua4darling pane appears in System Preferences, and hiding a tray icon there removes it from the menu bar without a restart.
+**Done:** Changing the resolution in Displays changes the DRM mode. The ControlCenter volume slider changes PipeWire's volume, and a change made with `wpctl` moves the slider. The Wi-Fi menu lists networks and joins one. The battery percentage matches UPower on real hardware. The Sugarplum pane appears in System Preferences, and hiding a tray icon there removes it from the menu bar without a restart.
 
 ### 15. Finder and Linux share files and apps
 
@@ -172,7 +172,7 @@ Let the desktop use other icons, and follow the Linux theme's light or dark mode
 4. **Icon cache.** Clear or invalidate the IconServices cache when icons change. IconServices has [only been verified in an isolated test prefix](archive/checkpoints.md#big-sur-iconservices-on-drm), and Finder still shows placeholders for text files, so both come first.
 5. **Light and dark.** Map the Linux color scheme to `AppleInterfaceStyle`.
 6. **Accent and highlight color.** Map the Linux accent color to the nearest of Big Sur's fixed accents (`AppleAccentColor`), and the selection color to `AppleHighlightColor`, which takes any RGB value.
-7. **Settings.** Read the Linux values through the XDG desktop portal or the KDE and GNOME settings. The [aqua4darling session](#14-settings-and-menu-extras-control-linux) may have neither running, so `config.toml` can also set them. Running apps must update without a restart, which depends on Apple's distributed notifications working.
+7. **Settings.** Read the Linux values through the XDG desktop portal or the KDE and GNOME settings. The [Sugarplum session](#14-settings-and-menu-extras-control-linux) may have neither running, so `config.toml` can also set them. Running apps must update without a restart, which depends on Apple's distributed notifications working.
 
 **Out of scope:** full color palettes, control shapes and window decorations from Qt or GTK themes, and replacing the sidebar and toolbar glyphs in Apple's asset catalogs.
 
@@ -180,33 +180,33 @@ Let the desktop use other icons, and follow the Linux theme's light or dark mode
 
 ### 16. loginwindow is the login screen
 
-Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM must still check passwords, and Darling is not a security boundary, so keep the privileged part on Linux. Use [LightDM](https://github.com/canonical/lightdm) as the display manager and make the Darling side its greeter, running as an unprivileged greeter user. LightDM is chosen over greetd because it supports fast user switching and lists the installed sessions. A shim, such as an OpenDirectory node or an authorization plugin, sends the user name and password from loginwindow to a small Linux helper that speaks LightDM's greeter protocol. LightDM runs PAM and starts the chosen session, which for aqua4darling starts goal 10. This goal touches the most private services of any of them: SecurityAgent, authd, opendirectoryd and the FileVault UI.
+Replace the SDDM greeter with `sugarplum-windowserver` running loginwindow. Linux PAM must still check passwords, and Darling is not a security boundary, so keep the privileged part on Linux. Use [LightDM](https://github.com/canonical/lightdm) as the display manager and make the Darling side its greeter, running as an unprivileged greeter user. LightDM is chosen over greetd because it supports fast user switching and lists the installed sessions. A shim, such as an OpenDirectory node or an authorization plugin, sends the user name and password from loginwindow to a small Linux helper that speaks LightDM's greeter protocol. LightDM runs PAM and starts the chosen session, which for Sugarplum starts goal 10. This goal touches the most private services of any of them: SecurityAgent, authd, opendirectoryd and the FileVault UI.
 
 1. **One user.** Log in, log out and return to loginwindow.
 2. **Several users.** List Linux users and their AccountsService pictures in loginwindow's user list. Logging in as different users one after another mostly follows from step 1, but two parts are not automatic:
    - Each user gets their own Darling prefix. Share the extracted Apple files read-only between prefixes instead of copying several gigabytes per user.
    - The windowserver socket and window buffers use fixed paths in host `/tmp/sugarplum` ([`paths`](../crates/models/src/paths.rs)), so two sessions would collide and one user could read another's windows. Move them to each user's `XDG_RUNTIME_DIR`, readable only by that user.
-3. **Fast user switching.** Choose another user from the user menu in the menu bar, or from loginwindow's "Switch User". LightDM starts a greeter on a new VT and the first session keeps running. Each user's session runs its own `a4d-windowserver` on its own VT, and logind hands over the display on each switch, which the [DRM backend](../ROADMAP.md#owned-display-stack) already handles by pausing while inactive.
-4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (aqua4darling, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](../overlays/src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
+3. **Fast user switching.** Choose another user from the user menu in the menu bar, or from loginwindow's "Switch User". LightDM starts a greeter on a new VT and the first session keeps running. Each user's session runs its own `sugarplum-windowserver` on its own VT, and logind hands over the display on each switch, which the [DRM backend](../ROADMAP.md#owned-display-stack) already handles by pausing while inactive.
+4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (Sugarplum, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](../overlays/src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
 
-**Done:** The VM boots to loginwindow's user list. A wrong password shakes the field, and the right one opens the desktop. Two users log in at the same time, switch back and forth without either session closing, and neither can open the other's windowserver socket or window buffers. One user picks KDE Plasma from the session menu and the other picks aqua4darling. Log Out returns to loginwindow. A text console login still works if the greeter crashes.
+**Done:** The VM boots to loginwindow's user list. A wrong password shakes the field, and the right one opens the desktop. Two users log in at the same time, switch back and forth without either session closing, and neither can open the other's windowserver socket or window buffers. One user picks KDE Plasma from the session menu and the other picks Sugarplum. Log Out returns to loginwindow. A text console login still works if the greeter crashes.
 
 ### 17. Apple boot screen
 
-Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is no macOS code to run here. Recreate its look instead. A Plymouth theme shows the logo and progress bar. It then hands the display to `a4d-windowserver` without a blank frame (`plymouth quit --retain-splash`, as display managers do), so the logo stays up until loginwindow appears. Hide the boot loader menu and kernel messages. Extract the logo from the user's own installer media at install time, as [extract-media.sh](../scripts/extract-media.sh) does for other Apple resources, and never commit it.
+Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is no macOS code to run here. Recreate its look instead. A Plymouth theme shows the logo and progress bar. It then hands the display to `sugarplum-windowserver` without a blank frame (`plymouth quit --retain-splash`, as display managers do), so the logo stays up until loginwindow appears. Hide the boot loader menu and kernel messages. Extract the logo from the user's own installer media at install time, as [extract-media.sh](../scripts/extract-media.sh) does for other Apple resources, and never commit it.
 
 **Done:** From power-on the screen shows the logo and progress bar, then loginwindow, with no text console or flicker.
 
 ### 18. Install from your own macOS media
 
-One command turns a Debian machine into an aqua4darling machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](../HANDOFF.md) and the [clean-VM row](../ROADMAP.md#supporting-work-and-when-to-prioritize-it) below.
+One command turns a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](../HANDOFF.md) and the [clean-VM row](../ROADMAP.md#supporting-work-and-when-to-prioritize-it) below.
 
-1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `a4d-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
+1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `sugarplum-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
 2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](../scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
 3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
 4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
 
-**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no aqua4darling files behind, and a scan of the package finds no Apple files.
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no Sugarplum files behind, and a scan of the package finds no Apple files.
 
 ### 22. Mirabelle live image
 
@@ -272,7 +272,7 @@ What the ARM64 port needs:
 - **An ARM64 Darling.** Upstream support is experimental, though Darling has shown Xcode running on ARM64 Linux ([analysis](analysis/ANALYSIS.md#where-darling-stands-2026-12-07)). Rebase the [patch series](../patches/darling/series) and the loader work onto it.
 - **arm64e and pointer authentication.** Apple's system binaries are arm64e and use pointer authentication instructions. Some of those fault on CPUs without the feature, so the Linux machine needs an ARMv8.3 or newer CPU with pointer authentication, such as Apple Silicon. Check how Linux's per-process keys work with dyld signing pointers in the private shared region.
 - **16 KB pages.** Apple Silicon macOS uses 16 KB pages. Darling must report 16 KB even on Linux kernels with 4 KB pages, and every mapping must keep 16 KB alignment.
-- **Our own code on ARM64.** Build the SkyLight overlay as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `a4d-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](../overlays/build-compat-overlays.sh) and the cross-build container.
+- **Our own code on ARM64.** Build the SkyLight overlay as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `sugarplum-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](../overlays/build-compat-overlays.sh) and the cross-build container.
 - **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#19-gpu-acceleration).
 - **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
 
@@ -358,11 +358,11 @@ The Tahoe line is not affected by any of this. It only has to keep passing its t
 
 ## Names and releases
 
-Settled on December 13, 2026. Nothing has been renamed yet, so the docs and code still say aqua4darling.
+The project chose the Sugarplum and Mirabelle names on December 13, 2026. Development builds and documentation use Sugarplum.
 
 ### Decided
 
-- **Sugarplum** is the desktop environment, and the project's new name.
+- **Sugarplum** is the desktop environment and the project's name.
 - **Mirabelle** is the Linux distribution built around it.
 - A new Mirabelle major release goes with a new major macOS release.
 - Sugarplum and Mirabelle ship together. Their major numbers need not match, so Sugarplum can make a major release for breaking changes that don't come from a new macOS.
@@ -371,7 +371,7 @@ Settled on December 13, 2026. Nothing has been renamed yet, so the docs and code
 - Mirabelle codenames are dog breeds in A to Z order, starting with Akita, and a new cycle starts after Z. Point releases keep the codename. The list is kept out of Git.
 - The project stays non-commercial and never distributes Apple's files. Mirabelle asks the user for a legitimate Apple installer: `InstallAssistant.pkg` for Intel, and probably an IPSW for [ARM64](#21-macos-27-golden-gate-on-arm64).
 
-### Open
+### Name checks before release
 
-- Debian already has an unrelated [`sugarplum`](https://packages.debian.org/source/trixie/sugarplum) package, so package names need to avoid it.
-- A quick web search is not a trademark clearance. Check `SUGARPLUM` (including US registration 4610398) and `MIRABELLE` before anything is public. Mirabelle has not been searched at all.
+- Debian 13 already ships a [`sugarplum` spam trap](https://packages.debian.org/en/trixie/sugarplum). Use a qualified name such as `sugarplum-desktop` for a future Debian package.
+- A preliminary search on December 14, 2026 found [U.S. SUGARPLUM registration 4610398](https://uspto.report/TM/85794707) for Ballet Beauty's instructional dance videos and [EU MIRABELLE filing 019255708](https://www.trademarkelite.com/europe/trademark/trademark-detail/019255708/MIRABELLE) covering financial management software among other goods and services. Complete trademark clearance for both names before a public release. See the [USPTO search guidance](https://www.uspto.gov/trademarks/search/federal-trademark-searching).

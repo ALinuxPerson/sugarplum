@@ -1,4 +1,4 @@
-//! The aqua4darling window server: the client sockets, input devices and screen
+//! The Sugarplum window server: the client sockets, input devices and screen
 //! around [`sugarplum_windowserver_base`]'s state machine.
 
 #![allow(unsafe_code)]
@@ -34,7 +34,7 @@ enum Backend {
     Drm,
 }
 
-/// The aqua4darling window server.
+/// The Sugarplum window server.
 #[derive(Debug, Parser)]
 #[command(version)]
 struct Args {
@@ -85,7 +85,7 @@ fn keyboard_layout(requested: Option<&str>, xkb_default: Option<String>) -> anyh
 }
 
 fn main() -> anyhow::Result<()> {
-    // The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else
+    // The log file the subscriber appends to: `SUGARPLUM_WINDOWSERVER_LOG_FILE`, else
     // `windowserver.log` under the XDG state directory.
     fn log_file_path() -> PathBuf {
         let dirs = ProjectDirs::from("", "", "sugarplum");
@@ -102,7 +102,7 @@ fn main() -> anyhow::Result<()> {
     };
 
     let log_file = log_file_path();
-    let _log = a4d_logging::init(&log_file)?;
+    let _log = sugarplum_logging::init(&log_file)?;
 
     let layout = keyboard_layout(args.keyboard_layout.as_deref(), env::xkb::default_layout())?;
     let screenshot_dir = args
@@ -135,7 +135,7 @@ mod tests {
     use super::*;
 
     fn parse(args: &[&str]) -> Result<Args, clap::Error> {
-        Args::try_parse_from(std::iter::once("a4d-windowserver").chain(args.iter().copied()))
+        Args::try_parse_from(std::iter::once("sugarplum-windowserver").chain(args.iter().copied()))
     }
 
     #[test]

@@ -13,7 +13,7 @@ dist/dyld-cache-probe
 dist/*.tar.zst
 /logs/
 
-# Local secrets (A4D_* runtime keys)
+# Local secrets and runtime settings
 .env
 
 # Built mldr ELF copied out of the build volume

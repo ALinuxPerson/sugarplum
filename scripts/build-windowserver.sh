@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-IMAGE="aqua4darling/windowserver-build:debian13"
+IMAGE="sugarplum/windowserver-build:debian13"
 CRATE_DIR="$ROOT/crates/windowserver"
 OUT_DIR="$ROOT/dist/windowserver"
 
@@ -10,6 +10,12 @@ OUT_DIR="$ROOT/dist/windowserver"
 #   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
 #            its crates for Linux, and writes their test binaries to dist/windowserver/tests/
 #            to run on the VM. The macOS checks cannot build the compositor.
+
+# Reuse the local base image on machines that built Darling before the rename.
+if ! docker image inspect sugarplum/cross-build:debian13 >/dev/null 2>&1 &&
+    docker image inspect aqua4darling/cross-build:debian13 >/dev/null 2>&1; then
+    docker tag aqua4darling/cross-build:debian13 sugarplum/cross-build:debian13
+fi
 
 # Always build: the layer cache makes an unchanged Dockerfile cheap, and Dockerfile changes are picked up.
 if [[ "${1:-}" == "--rebuild-image" ]]; then
@@ -35,7 +41,7 @@ docker run --rm --network=host \
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
         if [[ $1 == --check ]]; then
-            packages=(-p a4d-windowserver -p sugarplum-windowserver-base -p a4d-logging)
+            packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-logging)
             cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
             RUSTDOCFLAGS="-D warnings" cargo doc --locked "${packages[@]}" --no-deps --target x86_64-unknown-linux-gnu
             rm -rf /out/tests
@@ -49,18 +55,18 @@ docker run --rm --network=host \
                 done
             exit
         fi
-        cargo build --locked --package a4d-windowserver --release --target x86_64-unknown-linux-gnu
-        binary=/target/x86_64-unknown-linux-gnu/release/a4d-windowserver
+        cargo build --locked --package sugarplum-windowserver --release --target x86_64-unknown-linux-gnu
+        binary=/target/x86_64-unknown-linux-gnu/release/sugarplum-windowserver
         file "$binary"
         x86_64-linux-gnu-readelf -d "$binary" | grep NEEDED || true
-        staged=$(mktemp /out/.a4d-windowserver.XXXXXX)
+        staged=$(mktemp /out/.sugarplum-windowserver.XXXXXX)
         trap "rm -f -- \"\$staged\"" EXIT
         install -m 0755 "$binary" "$staged"
-        mv -f "$staged" /out/a4d-windowserver
+        mv -f "$staged" /out/sugarplum-windowserver
     ' bash "${1:-}"
 
 if [[ "${1:-}" == "--check" ]]; then
     ls -lh "$OUT_DIR/tests"
 else
-    ls -lh "$OUT_DIR/a4d-windowserver"
+    ls -lh "$OUT_DIR/sugarplum-windowserver"
 fi

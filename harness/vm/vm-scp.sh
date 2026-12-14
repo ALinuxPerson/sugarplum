@@ -1,7 +1,7 @@
 #!/bin/sh
 # scp to or from the development VM; prefix remote paths with "vm:".
-#   harness/vm-scp.sh local-file vm:aqua4darling-work/stage/
-#   harness/vm-scp.sh -r 'vm:aqua4darling-work/logs/<run>/*' /path/to/dir/
+#   harness/vm-scp.sh local-file vm:sugarplum-work/stage/
+#   harness/vm-scp.sh -r 'vm:sugarplum-work/logs/<run>/*' /path/to/dir/
 here=$(cd "$(dirname "$0")" && pwd)
 args=
 for a in "$@"; do

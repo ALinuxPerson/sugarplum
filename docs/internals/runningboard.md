@@ -2,7 +2,7 @@
 
 Build: Big Sur `20G1443`, Intel `x86_64`. Service: `com.apple.runningboard`.
 
-Everything here was learned by writing [a replacement](../../harness/shims/aqua-runningboardd.m) that Apple's Dock and `launchservicesd` accept. It shows what clients accept, not all that Apple's daemon sends. **[run]**
+Everything here was learned by writing [a replacement](../../harness/shims/sugarplum-runningboardd.m) that Apple's Dock and `launchservicesd` accept. It shows what clients accept, not all that Apple's daemon sends. **[run]**
 
 ## Encoding
 

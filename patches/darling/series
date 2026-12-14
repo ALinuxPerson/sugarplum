@@ -1,4 +1,4 @@
-# aqua4darling patches for the Darling source tree.
+# sugarplum patches for the Darling source tree.
 # One patch per line, relative to this directory. The directory part is the git repo inside
 # the Darling tree the patch is applied in (empty = the superproject).
 # Applied in order by scripts/cross-build-darling.sh and scripts/bootstrap-debian13.sh.

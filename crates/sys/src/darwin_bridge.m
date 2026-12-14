@@ -7,7 +7,7 @@
 #include <unistd.h>
 
 /* AppleEvent is a by-value Carbon record. Keep its ABI in a SDK-typed adapter. */
-int32_t a4d_open_application_event(void) {
+int32_t sugarplum_open_application_event(void) {
     Class descriptor = objc_getClass("NSAppleEventDescriptor");
     Class manager = objc_getClass("NSAppleEventManager");
     NSAppleEventDescriptor *event = [descriptor appleEventWithEventClass:kCoreEventClass
@@ -39,7 +39,7 @@ extern CFTypeID _CFRuntimeRegisterClass(const aqua_cf_class_v0 *);
 
 /* The registered class and callback function pointers are process-long, so the
  * class record is allocated once per registration and never freed. */
-size_t a4d_register_cf_type(void (*finalize)(void *), void *(*describe)(void *)) {
+size_t sugarplum_register_cf_type(void (*finalize)(void *), void *(*describe)(void *)) {
     aqua_cf_class_v0 *cls = calloc(1, sizeof *cls);
     if (!cls) return 0;
     cls->name = "CGEvent";

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# bootstrap-debian13.sh - prepare a fresh Debian 13 (x86_64) machine for aqua4darling.
+# bootstrap-debian13.sh - prepare a fresh Debian 13 (x86_64) machine for sugarplum.
 # Builds and installs Darling at a pinned commit, records the environment,
 # and runs a CLI smoke test.
 set -Eeuo pipefail
@@ -11,7 +11,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PATCHDIR="$SCRIPT_DIR/../patches/darling"
 # shellcheck source=lib/darling-patches.sh
 source "$SCRIPT_DIR/lib/darling-patches.sh"
-WORKDIR="${HOME}/aqua4darling-work"
+WORKDIR="${HOME}/sugarplum-work"
 DARLING_COMMIT="$DEFAULT_COMMIT"
 JOBS="$(nproc)"
 SKIP_DEPS=0
@@ -78,7 +78,7 @@ Must not be run as root; sudo is used for privileged steps.
 
 Options:
   --workdir DIR          Work directory holding darling/ and logs/
-                         (default: \$HOME/aqua4darling-work)
+                         (default: \$HOME/sugarplum-work)
   --darling-commit SHA   Darling commit to build (default: ${DEFAULT_COMMIT})
   --jobs N               Parallel make jobs (default: nproc = $(nproc))
   --skip-deps            Do not install apt dependencies
@@ -361,7 +361,7 @@ run_recorded() {
 record_env() {
   log "writing environment record: $ENV_FILE"
   {
-    echo "# aqua4darling environment record"
+    echo "# sugarplum environment record"
     echo "timestamp: $TS"
     echo "script args: workdir=$WORKDIR commit=$DARLING_COMMIT jobs=$JOBS skip-deps=$SKIP_DEPS skip-build=$SKIP_BUILD smoke-only=$SMOKE_ONLY"
     echo

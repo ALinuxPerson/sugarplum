@@ -3,9 +3,9 @@
 use crate::event_queue::EventQueue;
 use crate::input::EventData;
 use crate::lock;
-use a4d_sys::{cf, darwin};
 use std::sync::Mutex;
 use sugarplum_models::ConnectionId;
+use sugarplum_sys::{cf, darwin};
 
 const WAKE_ID: i32 = 0x41515545;
 
@@ -110,7 +110,7 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use a4d_sys::coregraphics::EventKind;
+    use sugarplum_sys::coregraphics::EventKind;
 
     fn event(kind: u32, timestamp: u64) -> EventData {
         EventData::new(EventKind::from(kind), timestamp)

@@ -3,9 +3,6 @@
 use crate::bitmap::Bitmap;
 use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
-use a4d_sys::cf;
-use a4d_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
-use a4d_sys::quartzcore::CaContext;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,6 +13,9 @@ use sugarplum_models::{
     SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
+use sugarplum_sys::cf;
+use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
+use sugarplum_sys::quartzcore::CaContext;
 
 /// The size of a window created without a region.
 pub const DEFAULT_SIZE: Size = Size {

@@ -216,7 +216,7 @@ mod tests {
 
     #[test]
     fn write_png_is_atomic_and_leaves_no_temp_file() {
-        let dir = std::env::temp_dir().join(format!("a4d-shot-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("sugarplum-shot-test-{}", std::process::id()));
         let shot = Shot {
             rgba: vec![0, 0, 0, 255],
             size: (1, 1),

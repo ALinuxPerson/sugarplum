@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline tests for aqua-vm-input.py (pure logic) and aqua-vm-input.sh (timeout handling with stub helpers).
+# Offline tests for sugarplum-vm-input.py (pure logic) and sugarplum-vm-input.sh (timeout handling with stub helpers).
 # Needs no /dev/uinput. Uses GNU timeout, or gtimeout from coreutils.
 # shellcheck disable=SC2034  # stage, aqua_input_dir and aqua_input_cmd are read by aqua_input
 set -euo pipefail
@@ -8,15 +8,15 @@ python3 -I "$here/test-input.py"
 for bad in "keys 0" "keys 127" "mouse /dev/null 1" "park 2,0"; do
     status=0
     # shellcheck disable=SC2086
-    python3 -I "$here/aqua-vm-input.py" $bad 2>/dev/null || status=$?
+    python3 -I "$here/sugarplum-vm-input.py" $bad 2>/dev/null || status=$?
     [[ $status == 2 ]] || { echo "FAIL usage exit for '$bad': $status"; exit 1; }
 done
 echo 'usage errors exit 2'
-for script in aqua-vm-input.sh aqua-vm-apps.sh aqua-vm-menus.sh aqua-vm-finder.sh aqua-vm-native-events.sh aqua-vm-paired-iokitd.sh aqua-vm-iosurface-wait.sh ../vm/vm-stage.sh aqua-vm-desktop-test.sh test-input.sh; do
+for script in sugarplum-vm-input.sh sugarplum-vm-apps.sh sugarplum-vm-menus.sh sugarplum-vm-finder.sh sugarplum-vm-native-events.sh sugarplum-vm-paired-iokitd.sh sugarplum-vm-iosurface-wait.sh ../vm/vm-stage.sh sugarplum-vm-desktop-test.sh test-input.sh; do
     bash -n "$here/$script"
 done
 if command -v shellcheck >/dev/null; then
-    shellcheck -x -e SC1091 "$here/aqua-vm-input.sh" "$here/test-input.sh"
+    shellcheck -x -e SC1091 "$here/sugarplum-vm-input.sh" "$here/test-input.sh"
     echo 'shellcheck clean'
 else
     echo 'shellcheck not installed; skipped'
@@ -32,8 +32,8 @@ fi
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 stage=$tmp aqua_input_dir=$tmp
-# shellcheck source=harness/aqua-vm-input.sh
-source "$here/aqua-vm-input.sh"
+# shellcheck source=harness/sugarplum-vm-input.sh
+source "$here/sugarplum-vm-input.sh"
 stub() { printf '#!/bin/sh\n%s\n' "$2" > "$tmp/$1"; chmod +x "$tmp/$1"; aqua_input_cmd=("$tmp/$1"); }
 check() { # name expected-status expected-output-regex limit
     local out status=0

@@ -1,19 +1,19 @@
-//! Spaces C ABI over `a4d_skylight::space`. Dock owns Spaces on macOS and the
-//! WindowServer keeps their state. The session model lives in a4d-windowserver.
+//! Spaces C ABI over `sugarplum_skylight::space`. Dock owns Spaces on macOS and the
+//! WindowServer keeps their state. The session model lives in sugarplum-windowserver.
 //!
 //! Each signature cites the Big Sur 20G1443 x86_64 dyld shared cache address.
 //! Functions that send a request without reading a reply are void in SkyLight.
 //! They return a CGError-style status here, which callers ignore.
 
-use a4d_skylight::space::{Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord};
-use a4d_sys::{
-    cf,
-    darwin::{Raw, Rect},
-};
 use std::ptr::null_mut;
 use sugarplum_models::{
     CgError, DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
     SpaceUuid, WindowId,
+};
+use sugarplum_skylight::space::{Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord};
+use sugarplum_sys::{
+    cf,
+    darwin::{Raw, Rect},
 };
 
 use super::skylight;

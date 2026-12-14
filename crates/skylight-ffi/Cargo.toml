@@ -1,5 +1,5 @@
 [package]
-name = "a4d-skylight-ffi"
+name = "sugarplum-skylight-ffi"
 version = "0.1.0"
 edition.workspace = true
 
@@ -10,9 +10,9 @@ workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
-a4d-logging.workspace = true
-a4d-skylight.workspace = true
-a4d-sys.workspace = true
+sugarplum-logging.workspace = true
+sugarplum-skylight.workspace = true
+sugarplum-sys.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 

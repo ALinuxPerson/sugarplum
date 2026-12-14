@@ -1,12 +1,12 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
 use crate::keymap::{CAPS, KEYBOARD_TYPE, KEYS, SHIFT, modifier_flags};
-use a4d_sys::coregraphics::{EventField, EventKind};
-use a4d_sys::darwin::Point;
-use a4d_sys::hitoolbox::Layout;
 use sugarplum_models::env::skylight::EventPath;
 use sugarplum_models::{MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
+use sugarplum_sys::coregraphics::{EventField, EventKind};
+use sugarplum_sys::darwin::Point;
+use sugarplum_sys::hitoolbox::Layout;
 
 /// The most UTF-16 units one key event carries.
 pub const UNICODE_MAX: usize = 32;

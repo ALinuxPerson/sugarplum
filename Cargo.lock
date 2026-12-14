@@ -3,78 +3,6 @@
 version = 4
 
 [[package]]
-name = "a4d-logging"
-version = "0.1.0"
-dependencies = [
- "sugarplum-models",
- "tracing",
- "tracing-appender",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "a4d-skylight"
-version = "0.1.0"
-dependencies = [
- "a4d-sys",
- "sugarplum-models",
- "sugarplum-protocol",
- "tracing",
-]
-
-[[package]]
-name = "a4d-skylight-ffi"
-version = "0.1.0"
-dependencies = [
- "a4d-logging",
- "a4d-skylight",
- "a4d-sys",
- "sugarplum-models",
- "sugarplum-protocol",
- "tracing",
-]
-
-[[package]]
-name = "a4d-sys"
-version = "0.1.0"
-dependencies = [
- "block2 0.6.2",
- "cc",
- "dispatch2",
- "libc",
- "mach2",
- "memmap2",
- "num_enum",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-core-foundation",
- "objc2-core-graphics",
- "objc2-foundation 0.3.2",
- "objc2-quartz-core 0.3.2",
- "sugarplum-models",
- "thiserror 2.0.21",
-]
-
-[[package]]
-name = "a4d-windowserver"
-version = "0.1.0"
-dependencies = [
- "a4d-logging",
- "anyhow",
- "calloop 0.14.5",
- "clap",
- "directories",
- "memmap2",
- "png",
- "rustix 1.1.6",
- "smithay",
- "sugarplum-models",
- "sugarplum-protocol",
- "sugarplum-windowserver-base",
- "tracing",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1992,6 +1920,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-logging"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "tracing",
+ "tracing-appender",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "sugarplum-models"
 version = "0.1.0"
 dependencies = [
@@ -2015,6 +1953,68 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "sugarplum-sys",
+ "tracing",
+]
+
+[[package]]
+name = "sugarplum-skylight-ffi"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "sugarplum-skylight",
+ "sugarplum-sys",
+ "tracing",
+]
+
+[[package]]
+name = "sugarplum-sys"
+version = "0.1.0"
+dependencies = [
+ "block2 0.6.2",
+ "cc",
+ "dispatch2",
+ "libc",
+ "mach2",
+ "memmap2",
+ "num_enum",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-foundation 0.3.2",
+ "objc2-quartz-core 0.3.2",
+ "sugarplum-models",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "sugarplum-windowserver"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "calloop 0.14.5",
+ "clap",
+ "directories",
+ "memmap2",
+ "png",
+ "rustix 1.1.6",
+ "smithay",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "sugarplum-windowserver-base",
+ "tracing",
 ]
 
 [[package]]

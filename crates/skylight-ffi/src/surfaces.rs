@@ -1,13 +1,13 @@
-//! CoreAnimation surface C ABI over `a4d_skylight::window`. Dock draws through
+//! CoreAnimation surface C ABI over `sugarplum_skylight::window`. Dock draws through
 //! `CAContext` layer trees bound to window surfaces (CoreGraphics' `CGS*`
 //! names re-export these `SLS*` functions).
 //!
 //! Each signature cites the Big Sur 20G1443 x86_64 dyld shared cache address.
 //! All return a CGError: 0 success, 1000 failure, 1001 illegal argument.
 
-use a4d_skylight::{surface, window::Binding};
-use a4d_sys::darwin::{Raw, Rect};
 use sugarplum_models::{CgError, ContextId, OrderPlace, SurfaceId, SurfacePlace, WindowId};
+use sugarplum_skylight::{surface, window::Binding};
+use sugarplum_sys::darwin::{Raw, Rect};
 
 use super::{logging::with_logging, skylight, write_out};
 
@@ -128,7 +128,7 @@ abi! {
     // Accepted and ignored.
     fn SLSSetSurfaceProperty(cid: u32, wid: u32, surface: u32, key: Raw, _: Raw) -> i32 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
-        let key = unsafe { a4d_sys::cf::read_string(key) };
+        let key = unsafe { sugarplum_sys::cf::read_string(key) };
         debug!(cid, wid, sid = surface, ?key, "SLSSetSurfaceProperty ignored");
         0
     }

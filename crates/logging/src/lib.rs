@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn appends_to_the_exact_path() {
-        let root = std::env::temp_dir().join(format!("a4d-logging-{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("sugarplum-logging-{}", std::process::id()));
         let path = root.join("nested").join("component.log");
         for message in ["first", "second"] {
             tracing::dispatcher::with_default(&dispatch(&path), || tracing::info!("{message}"));

@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Offline tests for startup deadlines and window selection. Requires Bash 5.
 set -euo pipefail
-# shellcheck source=harness/aqua-vm-readiness.sh
-source "$(dirname "$0")/aqua-vm-readiness.sh"
+# shellcheck source=harness/sugarplum-vm-readiness.sh
+source "$(dirname "$0")/sugarplum-vm-readiness.sh"
 name=calculator attempt=1 deadline=0
-A4D_HARNESS_THERMAL_STREAM=0
+SUGARPLUM_HARNESS_THERMAL_STREAM=0
 startup_budget "$name" "$attempt"
 [[ $deadline == 35 ]]
-A4D_HARNESS_THERMAL_STREAM=1
+SUGARPLUM_HARNESS_THERMAL_STREAM=1
 startup_budget "$name" "$attempt" 3<<<1
 [[ $deadline == 45 ]]
 startup_budget "$name" "$attempt" 3<<<2

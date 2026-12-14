@@ -183,7 +183,7 @@ mod tests {
     }
 
     fn scratch(name: &str) -> std::path::PathBuf {
-        std::env::temp_dir().join(format!("a4d-{name}-test-{}.shm", std::process::id()))
+        std::env::temp_dir().join(format!("sugarplum-{name}-test-{}.shm", std::process::id()))
     }
 
     #[test]

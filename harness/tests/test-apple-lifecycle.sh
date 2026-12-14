@@ -6,8 +6,8 @@ probe=$(mktemp -d)
 logs=$probe
 trap 'rm -f "$probe/calculator-boundary-selection.txt" "$probe/snapshot"; rmdir "$probe"' EXIT
 touch "$probe/calculator-boundary-selection.txt"
-# shellcheck source=harness/aqua-vm-lifecycle.sh
-source "$stage/aqua-vm-lifecycle.sh"
+# shellcheck source=harness/sugarplum-vm-lifecycle.sh
+source "$stage/sugarplum-vm-lifecycle.sh"
 dock_pid=85
 dock='APP com.apple.dock 85 4097'
 calc_row='APP com.apple.calculator 110 8194'

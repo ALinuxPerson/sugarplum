@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Offline checks (run on the Mac) of the SDDM session files: bash -n and shellcheck, the desktop file keys, and
-# aqua4darling-session.sh against a fake windowserver and a fake darling on PATH in a temp work dir
-# (A4D_HARNESS_WORK, A4D_HARNESS_WINDOWSERVER_BIN, DPREFIX). macOS notes: the scripts use /usr/bin/env bash (the
+# sugarplum-session.sh against a fake windowserver and a fake darling on PATH in a temp work dir
+# (SUGARPLUM_HARNESS_WORK, SUGARPLUM_HARNESS_WINDOWSERVER_BIN, DPREFIX). macOS notes: the scripts use /usr/bin/env bash (the
 # system /bin/bash is 3.2; Homebrew bash 5 is used when first on PATH, and the launcher also runs under 3.2),
 # BSD tools only, and GNU timeout or gtimeout (coreutils) is shimmed onto PATH as `timeout` when missing.
 set -Eeuo pipefail
@@ -11,8 +11,8 @@ cleanup() { [[ -z ${pid:-} ]] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp";
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-scripts=("$here/../session/aqua4darling-session.sh" "$here/aqua-vm-session-app.sh" "$here/aqua-vm-sddm-session.sh"
-         "$here/aqua-vm-desktop.sh" "$here/aqua-vm-desktop-test.sh" "$here/aqua-vm-dock-setup.sh" "$here/test-sddm-session.sh")
+scripts=("$here/../session/sugarplum-session.sh" "$here/sugarplum-vm-session-app.sh" "$here/sugarplum-vm-sddm-session.sh"
+         "$here/sugarplum-vm-desktop.sh" "$here/sugarplum-vm-desktop-test.sh" "$here/sugarplum-vm-dock-setup.sh" "$here/test-sddm-session.sh")
 for f in "${scripts[@]}"; do
     bash -n "$f"
 done
@@ -24,22 +24,22 @@ else
     echo 'shellcheck not installed; skipped'
 fi
 
-desktop=$here/../session/sddm/aqua4darling.desktop
-for want in 'Name=aqua4darling' 'Exec=/usr/local/bin/aqua4darling-session' 'TryExec=/usr/local/bin/aqua4darling-session' \
-    'DesktopNames=aqua4darling' 'Type=Application' '[Desktop Entry]'; do
+desktop=$here/../session/sddm/sugarplum.desktop
+for want in 'Name=Sugarplum' 'Exec=/usr/local/bin/sugarplum-session' 'TryExec=/usr/local/bin/sugarplum-session' \
+    'DesktopNames=sugarplum' 'Type=Application' '[Desktop Entry]'; do
     grep -qxF -- "$want" "$desktop" || fail "desktop file lacks '$want'"
 done
 grep -q '^Comment=.' "$desktop" || fail 'desktop file lacks Comment'
-conf=$here/../session/sddm/aqua4darling-sddm.conf
+conf=$here/../session/sddm/sugarplum-sddm.conf
 grep -qxF '[Users]' "$conf" || fail 'conf lacks [Users]'
 grep -qxF 'ReuseSession=false' "$conf" || fail 'conf lacks ReuseSession=false'
 grep -q '^#' "$conf" || fail 'conf lacks an explanatory comment'
 echo 'desktop file and conf ok'
 
 mkdir "$tmp/bin" "$tmp/work" "$tmp/out" "$tmp/work/stage"
-cat > "$tmp/work/stage/aqua-vm-desktop.sh" <<'STUB'
+cat > "$tmp/work/stage/sugarplum-vm-desktop.sh" <<'STUB'
 #!/usr/bin/env bash
-[[ -d $1 && $2 == "$A4D_HARNESS_WORK/session/windowserver.sock" ]] || exit 1
+[[ -d $1 && $2 == "$SUGARPLUM_HARNESS_WORK/session/windowserver.sock" ]] || exit 1
 kill -0 "$3" || exit 1
 echo "$3" > "$FAKE_OUT/desktop"
 trap 'echo stopped > "$FAKE_OUT/stopped"; exit 0' TERM
@@ -56,12 +56,12 @@ exit "${FAKE_SHUTDOWN_STATUS:-0}"
 STUB
 cat > "$tmp/ws" <<'STUB'
 #!/bin/sh
-# Fake a4d-windowserver: records its environment and arguments, then exits or waits for SIGTERM.
+# Fake sugarplum-windowserver: records its environment and arguments, then exits or waits for SIGTERM.
 {
     echo "LIBSEAT_BACKEND=${LIBSEAT_BACKEND:-unset}"
     echo "DISPLAY=${DISPLAY-unset}"
     echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY-unset}"
-    echo "LOG_FILE=${A4D_WINDOWSERVER_LOG_FILE:-unset}"
+    echo "LOG_FILE=${SUGARPLUM_WINDOWSERVER_LOG_FILE:-unset}"
     echo "SUGARPLUM_LOG=${SUGARPLUM_LOG:-unset}"
     echo "ARGS=$*"
 } > "$FAKE_OUT/ws.env"
@@ -75,9 +75,9 @@ while :; do sleep 0.1; done
 STUB
 chmod +x "$tmp/bin/"* "$tmp/ws"
 export PATH=$tmp/bin:$PATH FAKE_OUT=$tmp/out
-export A4D_HARNESS_WORK=$tmp/work A4D_HARNESS_WINDOWSERVER_BIN=$tmp/ws DPREFIX=$tmp/prefix
+export SUGARPLUM_HARNESS_WORK=$tmp/work SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$tmp/ws DPREFIX=$tmp/prefix
 export DISPLAY=:9 WAYLAND_DISPLAY=wayland-9 XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0
-launcher=$here/../session/aqua4darling-session.sh
+launcher=$here/../session/sugarplum-session.sh
 work=$tmp/work
 
 # 1. The fake exits with status 3 right away.
@@ -92,8 +92,8 @@ env_file=$tmp/out/ws.env
 grep -qx 'LIBSEAT_BACKEND=logind' "$env_file" || fail 'LIBSEAT_BACKEND not logind'
 grep -qx 'DISPLAY=unset' "$env_file" || fail 'DISPLAY not unset'
 grep -qx 'WAYLAND_DISPLAY=unset' "$env_file" || fail 'WAYLAND_DISPLAY not unset'
-grep -qx "LOG_FILE=$logdir/windowserver.log" "$env_file" || fail 'A4D_WINDOWSERVER_LOG_FILE wrong'
-grep -qx 'SUGARPLUM_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug' "$env_file" || fail 'SUGARPLUM_LOG wrong'
+grep -qx "LOG_FILE=$logdir/windowserver.log" "$env_file" || fail 'SUGARPLUM_WINDOWSERVER_LOG_FILE wrong'
+grep -qx 'SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug' "$env_file" || fail 'SUGARPLUM_LOG wrong'
 grep -qx "ARGS=--backend drm --socket $work/session/windowserver.sock --width 1280 --height 800 --screenshot-dir $logdir" "$env_file" \
     || fail "arguments wrong: $(grep ^ARGS "$env_file")"
 for want in 'session start' 'XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0' 'command: ' \

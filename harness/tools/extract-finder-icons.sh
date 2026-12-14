@@ -18,7 +18,7 @@ esac
 cd "$(dirname "$0")/../.."
 out=$PWD/media/20G1443/finder-icons
 work=$(mktemp -d "$PWD/media/finder-icons.XXXXXX")
-mount=$(mktemp -d /private/tmp/a4d-icons.XXXXXX)
+mount=$(mktemp -d /private/tmp/sugarplum-icons.XXXXXX)
 mounted=0
 cleanup() {
     if ((mounted)); then hdiutil detach "$mount" || return; fi

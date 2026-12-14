@@ -1,16 +1,16 @@
 //! Virtual display exposed to the Big Sur windowing frameworks.
 
 #[cfg(target_os = "macos")]
-use a4d_sys::{
-    cf,
-    darwin::{Point, Rect, Size},
-};
-#[cfg(target_os = "macos")]
 use std::sync::{Mutex, Once};
 use sugarplum_models::DisplayConfig;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 #[cfg(target_os = "macos")]
 use sugarplum_models::{DockOrientation, DockReason};
+#[cfg(target_os = "macos")]
+use sugarplum_sys::{
+    cf,
+    darwin::{Point, Rect, Size},
+};
 
 #[cfg(target_os = "macos")]
 impl crate::SkyLight {
@@ -49,7 +49,7 @@ impl DisplayState {
     pub fn window_server_port(&self) -> Option<(u32, cf::Object)> {
         let mut port = crate::lock(&self.port);
         if port.is_none() {
-            let name = a4d_sys::darwin::mach_port_create();
+            let name = sugarplum_sys::darwin::mach_port_create();
             if name != 0 {
                 *port = cf::mach_port(name).map(|object| (name, object));
             }

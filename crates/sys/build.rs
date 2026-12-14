@@ -6,6 +6,6 @@ fn main() {
         println!("cargo:rerun-if-changed=src/darwin_bridge.m");
         cc::Build::new()
             .file("src/darwin_bridge.m")
-            .compile("a4d_darwin_bridge");
+            .compile("sugarplum_darwin_bridge");
     }
 }

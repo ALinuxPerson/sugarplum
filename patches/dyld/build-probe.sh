@@ -7,8 +7,8 @@ runtime=dyld3/SharedCacheRuntime.cpp
 cd "$src"
 test "$(git rev-parse HEAD)" = 5e30a5f48a7423220ac54dcdaeed912ac1019fb9
 git diff --quiet -- "$file" "$runtime"
-backup=$(mktemp /tmp/aqua4darling-dyld2.XXXXXX)
-runtime_backup=$(mktemp /tmp/aqua4darling-cache-runtime.XXXXXX)
+backup=$(mktemp /tmp/sugarplum-dyld2.XXXXXX)
+runtime_backup=$(mktemp /tmp/sugarplum-cache-runtime.XXXXXX)
 cp -p "$file" "$backup"
 cp -p "$runtime" "$runtime_backup"
 # Give restored sources a fresh mtime so a subsequent stock build relinks dyld.

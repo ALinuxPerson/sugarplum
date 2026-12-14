@@ -1,4 +1,4 @@
-FROM aqua4darling/cross-build:debian13
+FROM sugarplum/cross-build:debian13
 
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \

@@ -1,5 +1,5 @@
 From 943daff782e12302f3862c0a2bc805c9cb4da32a Mon Sep 17 00:00:00 2001
-From: aqua4darling <aqua4darling@localhost>
+From: sugarplum <sugarplum@localhost>
 Date: Fri, 11 Dec 2026 19:48:13 +0800
 Subject: [PATCH] IOSurfaceRoot: keep the service's send right when it is its
  own user client

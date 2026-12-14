@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guidance for coding agents working in `aqua4darling`.
+Guidance for coding agents working on Sugarplum.
 
 ## Start Here & Project Goal
 
@@ -24,13 +24,13 @@ Guidance for coding agents working in `aqua4darling`.
 ## Repository Layout
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
-- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). New crates use the `sugarplum-` prefix (existing crates keep `a4d-` until the rename); never name a crate, module, or directory `core`.
-- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `a4d-sys`, `a4d-skylight-ffi`, and the small smithay/`mmap` calls in `a4d-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]`.
-- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`a4d-logging`), shared value types in [`crates/models/`](crates/models/src/lib.rs) (`sugarplum-models`), and the IPC wire format in [`crates/protocol/`](crates/protocol/src/lib.rs) (`sugarplum-protocol`).
+- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). Crates use the `sugarplum-` prefix; never name a crate, module, or directory `core`.
+- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `sugarplum-sys`, `sugarplum-skylight-ffi`, and the small smithay/`mmap` calls in `sugarplum-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]`.
+- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`sugarplum-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`sugarplum-logging`), shared value types in [`crates/models/`](crates/models/src/lib.rs) (`sugarplum-models`), and the IPC wire format in [`crates/protocol/`](crates/protocol/src/lib.rs) (`sugarplum-protocol`).
 - [`crates/windowserver-base/`](crates/windowserver-base/src/lib.rs) — The WindowServer state machine (`sugarplum-windowserver-base`): windows, stacking, Spaces, input routing and sessions, with no I/O. It builds and tests on macOS.
-- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`a4d-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
-- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
-- [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
+- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`sugarplum-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
+- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `sugarplum-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/sugarplum-windowserver`).
+- [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `sugarplum/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
 - [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling on Debian 13 and runs a CLI smoke test.
 - [`config/cache-allowlists/`](config/cache-allowlists/) — Verified Big Sur shared-cache image allowlists ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt), `dock-images.txt`, `finder-images.txt`, `systemuiserver-images.txt`, `controlcenter-images.txt`).
@@ -48,7 +48,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Build & Verification Workflows
 
-**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`a4d-windowserver`, `sugarplum-windowserver-base`, `sugarplum-models`, `sugarplum-protocol`, `a4d-logging`).
+**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-models`, `sugarplum-protocol`, `sugarplum-logging`).
 
 1. **Offline Checks (run locally on macOS)**:
    ```bash
@@ -59,7 +59,7 @@ Guidance for coding agents working in `aqua4darling`.
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
    bash overlays/build-compat-overlays.sh
-   cargo test --target x86_64-apple-darwin -p a4d-skylight -p a4d-sys
+   cargo test --target x86_64-apple-darwin -p sugarplum-skylight -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
    - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
@@ -68,12 +68,12 @@ Guidance for coding agents working in `aqua4darling`.
      - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`. Add each new one to [`exports.txt`](crates/skylight-ffi/exports.txt); the build fails if the two differ.
      - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
-3. **Smithay Nested Wayland Compositor (`a4d-windowserver`)**:
+3. **Smithay Nested Wayland Compositor (`sugarplum-windowserver`)**:
    ```bash
    bash scripts/build-windowserver.sh
    ```
-   - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
-   - Output ELF goes to `dist/windowserver/a4d-windowserver` (~9 MB).
+   - Cross-compiles inside native `arm64` Docker (`sugarplum/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
+   - Output ELF goes to `dist/windowserver/sugarplum-windowserver` (~9 MB).
    - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries for the VM); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
@@ -94,7 +94,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## VM Test Constraints
 
-- **Native Wayland only**: Launch `a4d-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `A4D_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`aqua-vm-vt.sh`](harness/tests/aqua-vm-vt.sh).
+- **Native Wayland only**: Launch `sugarplum-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `SUGARPLUM_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`sugarplum-vm-vt.sh`](harness/tests/sugarplum-vm-vt.sh).
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.
@@ -103,9 +103,9 @@ Guidance for coding agents working in `aqua4darling`.
   - Say which modes ran. A single pass shows that the change works, not that startup is reliable.
 - **Verify after every remote run**: compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
 - Keep probes bounded and clean up their background processes and sockets.
-- **Collect VM garbage**: after a task's VM runs, once the evidence you keep is in `logs/vm/`, and before a run if the VM has under 10 GB free, run [`aqua-vm-gc.sh`](harness/tests/aqua-vm-gc.sh) (`harness/vm/vm-ssh.sh 'bash ~/aqua4darling-work/stage/aqua-vm-gc.sh'`; `just vm-stage` stages it). It only lists by default: check the list, then add `--apply`. Put a `.keep` file in a directory that must survive, add a runner's new prefix to its `keep_prefixes`, and delete your one-off copies when done.
+- **Collect VM garbage**: after a task's VM runs, once the evidence you keep is in `logs/vm/`, and before a run if the VM has under 10 GB free, run [`sugarplum-vm-gc.sh`](harness/tests/sugarplum-vm-gc.sh) (`harness/vm/vm-ssh.sh 'bash ~/sugarplum-work/stage/sugarplum-vm-gc.sh'`; `just vm-stage` stages it). It only lists by default: check the list, then add `--apply`. Put a `.keep` file in a directory that must survive, add a runner's new prefix to its `keep_prefixes`, and delete your one-off copies when done.
 - **Check the host's thermal state**: The VM runs on a Mac (macOS) that throttles under thermal pressure, which slows the VM and everything in it. Use [`harness/host-thermal.sh`](harness/vm/host-thermal.sh) on the Mac for this. **Do not write your own thermal check or sampler**; if it is missing something, extend it. Run it before a run (no arguments for the full report) and note the state (`nominal`, `fair`, `serious`, `critical`). `just vm-test` already uses it to stream the state to the VM during the run; for other long runs use `--watch`. `nominal` and `fair` are not blockers: run, and do not wait or rerun just to reach `nominal`. Only `serious` and `critical` are significant: use `--wait` before starting or rerunning, which backs off exponentially until the state is `fair` or better, or times out. Do not read a timeout, slow startup, or missed deadline as a product failure, or a pass under light load as proof of reliability, without that context. If the state reached `serious` or `critical`, record it with the result, and rerun after the host cools before concluding a regression or a fix. Raw-run evidence in [`HANDOFF.md`](HANDOFF.md) should say what the thermal state was.
-- **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/aqua4darling-work/`.
+- **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/sugarplum-work/`.
 - **Required runtime settings for Big Sur AppKit**:
   - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
 - **Credentials**: Only the development VM login below may be committed.
@@ -123,7 +123,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Darling Changes
 
-aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.
+Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.
 
 - **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every patch in the series is like this.
 - **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt) or an app's own list), not Darling.
@@ -135,13 +135,13 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
 
 ## Cargo Dependencies
 
-- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`a4d-*` and `sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
+- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
 - In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
 
 ## Runtime Logging
 
-- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`a4d-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
-- Send the same events to stderr and an append-only file. Use `SUGARPLUM_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE` or `A4D_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
+- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
+- Send the same events to stderr and an append-only file. Use `SUGARPLUM_LOG` to filter both outputs, with `info` as the default. Set `SUGARPLUM_WINDOWSERVER_LOG_FILE` or `SUGARPLUM_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
 - WindowServer defaults to `$XDG_STATE_HOME/sugarplum/windowserver.log`. SkyLight uses a per-process host `/tmp/sugarplum/logs/skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
 
 ## GitHub Issues & Project
@@ -158,7 +158,7 @@ The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/1
 
 - **Environment variables**: name them after whatever reads them. Every variable is listed in [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md); update it with any change.
   - Read by Darling, including our patches to it: `DARLING_*` (`DARLING_DSMOS_KEY`, `DARLING_DYLD_CACHE_PROBE_IMAGE`).
-  - Read by aqua4darling: `A4D_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `LAUNCHSERVICESD`, `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
+  - Read by Sugarplum: `SUGARPLUM_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `RBS` (the RunningBoard shim), `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
   - Shared by the Rust components: `SUGARPLUM_LOG`, the log filter.
   - Rust crates read every variable through [`sugarplum_models::env`](crates/models/src/env.rs).
   - Names owned by others stay as they are: `DPREFIX`, `STUB_VERBOSE` (Darling's stock stubs), `DYLD_*`, `XKB_*` and so on.

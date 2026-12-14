@@ -71,7 +71,7 @@ mod tests {
 
     late_constant! {
         common_modes = c"kCFRunLoopCommonModes";
-        missing = c"a4d_missing_test_constant";
+        missing = c"sugarplum_missing_test_constant";
     }
 
     #[test]
@@ -81,7 +81,10 @@ mod tests {
         let expected = std::ptr::from_ref(mode).cast_mut().cast();
         for _ in 0..2 {
             assert_eq!(common_modes(), Ok(expected));
-            assert_eq!(missing(), Err(Unavailable(c"a4d_missing_test_constant")));
+            assert_eq!(
+                missing(),
+                Err(Unavailable(c"sugarplum_missing_test_constant"))
+            );
         }
     }
 }

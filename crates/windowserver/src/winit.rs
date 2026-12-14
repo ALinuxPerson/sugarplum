@@ -41,7 +41,7 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
     // winit::Error is not Send, so anyhow cannot wrap it.
     let (backend, events) = winit::init::<GlesRenderer>()
         .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
-    backend.window().set_title("aqua4darling (Smithay Wayland)");
+    backend.window().set_title("Sugarplum (Smithay Wayland)");
     let _ = backend
         .window()
         .request_inner_size(smithay::reexports::winit::dpi::LogicalSize::new(

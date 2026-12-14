@@ -1,4 +1,4 @@
-# aqua4darling handoff
+# Sugarplum handoff
 
 > Keep this file concise and current—update it in place rather than appending a chronological log. Checkpoints from December 11 onward are in [checkpoints.md](docs/archive/checkpoints.md), and December 10 laptop bring-up (checkpoints 1–32) is in [debian13-laptop.md](docs/archive/debian13-laptop.md).
 
@@ -7,12 +7,13 @@
 Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 
 **Current state.**
-- **Controls & Finder:** All four startup controls (`calculator`, `paired`, `layout-de`, `direct`) and `finder-browse` pass on both `winit` and `drm` (`A4D_HARNESS_BACKEND=drm just vm-test <mode>`). SDDM `aqua4darling` session login/logout works ([Checkpoint 67](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm)).
+- **Sugarplum rename (#26)** — [Checkpoint 112](docs/archive/checkpoints.md#sugarplum-rename-on-the-debian-vm) verified DRM `calculator`, `paired` and two Sugarplum SDDM logins and logouts through `desktop-session`. Host thermals were fair and stock dyld mtime was unchanged. Public release trademark clearance is pending.
+- **Controls & Finder:** All four startup controls (`calculator`, `paired`, `layout-de`, `direct`) and `finder-browse` pass on both `winit` and `drm` (`SUGARPLUM_HARNESS_BACKEND=drm just vm-test <mode>`). SDDM Sugarplum session login/logout works ([Checkpoint 67](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm)).
 - **Menus & Dock:** Menu actions and focus restoration work across Finder, TextEdit, and Calculator ([Checkpoint 69](docs/archive/checkpoints.md#menu-commands-and-close-on-drm)). Checkpoint 86 ([checkpoints.md](docs/archive/checkpoints.md#dock-tiles-persistent-launch-and-reactivation-on-drm)) fixed duplicate Dock tiles and stale indicators (`just vm-test icons`) and verified Milestone 6 end-to-end (`just vm-test dock-launch`: persistent Calculator tile click-to-launch, Finder focus with Dock overlay, Dock reactivation of the same Calculator instance, menu ownership, and `2 + 3 = 5` keyboard input).
 - **Apple `launchservicesd` & `IconServices`:** Apple's `launchservicesd` is the default across `just vm-stage`, `just vm-test`, and SDDM ([Checkpoint 84](docs/archive/checkpoints.md#promoting-apples-launchservicesd)); the Rust `launchservicesd` fallback has been removed ([Checkpoint 85](docs/archive/checkpoints.md#removing-the-rust-launchservicesd-fallback)). TextEdit and Calculator icons render in the isolated DB copy ([Checkpoint 83](docs/archive/checkpoints.md#big-sur-iconservices-on-drm)).
 - **Desktop:** [Checkpoint 87](docs/archive/checkpoints.md#desktop-login-and-restart-on-drm) and [Checkpoint 88](docs/archive/checkpoints.md#calculator-exit-notifications-same-login-relaunch-and-skylight-shared-backing-fix-on-drm) passed two consecutive SDDM login, Finder/Dock/Calculator/TextEdit workflow, same-login Calculator quit (zero stale LaunchServices entries via RunningBoard exit notifications) and Dock relaunch (`2 + 3 = 5`), and logout cycles with `just vm-test desktop-session`, alongside `dock-launch` and `drm` `paired` controls. Host thermal state was nominal and stock `dyld` mtime was unchanged. Latest evidence under `logs/vm/debian13-vm/desktop-relaunch-20261213/` (runs ending `201253.KLFlXj` and `201530.QMtt9g`).
-- **SystemUIServer:** [Checkpoint 91](docs/archive/checkpoints.md#eject-and-time-machine-together-on-drm) verified Eject and Time Machine together in the opt-in DRM session. `just vm-test systemuiserver` now tests both by default. Use `A4D_HARNESS_MENU_EXTRA=eject` or `timemachine` for one. Ordinary login still starts Finder and Dock. Evidence in `logs/vm/debian13-vm/extras-20261214/` (`080855.Vv2T6Z`, nominal thermals, unchanged stock dyld).
-- **Apple WindowServer spike (#41):** Stopped; keep Rust `SkyLight` + `a4d-windowserver`. The code and run details stay unmerged on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/aqua4darling/tree/spike/apple-windowserver). See the [decision](ROADMAP.md#apple-windowserver-spike).
+- **SystemUIServer:** [Checkpoint 91](docs/archive/checkpoints.md#eject-and-time-machine-together-on-drm) verified Eject and Time Machine together in the opt-in DRM session. `just vm-test systemuiserver` now tests both by default. Use `SUGARPLUM_HARNESS_MENU_EXTRA=eject` or `timemachine` for one. Ordinary login still starts Finder and Dock. Evidence in `logs/vm/debian13-vm/extras-20261214/` (`080855.Vv2T6Z`, nominal thermals, unchanged stock dyld).
+- **Apple WindowServer spike (#41):** Stopped; keep Rust `SkyLight` + `sugarplum-windowserver`. The code and run details stay unmerged on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). See the [decision](ROADMAP.md#apple-windowserver-spike).
 - **Shared status items (#42)** — [Checkpoint 93](docs/archive/checkpoints.md#shared-status-items-on-drm) verified Eject, Time Machine, Clock, Control Center and Wi-Fi together in `just vm-test controlcenter`. Both panels open below the menu bar while Finder stays active. Click the same icon again to close a panel. The clock follows the VM’s time zone. Use the [Finder variant](harness/shims/build-finder-compat.sh) of `libsystem_eligibility.dylib` in `prefix-apple-desktop`. Evidence in `logs/vm/debian13-vm/status-20261214/` (nominal thermals, unchanged stock dyld).
 - **Window registry and placement (#40)** — Building on [Checkpoint 94](docs/archive/checkpoints.md#global-window-ids-on-drm), WindowServer answers cross-process metadata queries and returns accepted move and resize bounds. All 35 WindowServer tests passed on Debian, including the two-client metadata and placement check. In isolated DRM `paired`, TextEdit resized and closed, Calculator displayed `5` after focus returned, and both apps started on the first attempt. Host thermals were nominal, tty1 was restored, and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-metadata-20261214/` (run `143256.ZktCWk`).
 - **Shared Spaces (#40)** — [Checkpoint 95](docs/archive/checkpoints.md#shared-spaces-on-drm) moved the single-display Spaces model into WindowServer. All 47 WindowServer tests passed on Debian, including creation through one connection and listing through another. Isolated DRM `paired` passed with nominal thermals, tty1 restored and stock dyld mtime unchanged. Build and deploy matching SkyLight and WindowServer binaries together.
@@ -23,7 +24,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 - **Goal 25 verified (#40)** — [Checkpoint 100](docs/archive/checkpoints.md#darwin-process-identity-and-goal-25-acceptance) resolved the Darwin test failure (#43). All 42 Darwin tests pass, and the rebuilt SkyLight passed the DRM paired control. The earlier VM and WindowServer results above cover the remaining [Goal 25 criteria](docs/roadmap-backlog.md#25-windowserver-owns-shared-state).
 - **Goal 23 (#5) passes its Done test, open until the user says it is finished** — [Checkpoint 111](docs/archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers phase 7 (#53): workspace lints, rustdoc with `-D warnings`, and the last boolean and integer cleanups. DRM `calculator`, `paired`, `layout-de`, `direct` and `finder-browse` passed on the final build. Rules that came out of the refactor are in [RUST_STYLE.md](docs/RUST_STYLE.md). Next: the user decides whether goal 23 is finished; [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) stage 1 is the small alpha item that can start now.
 
-**Environment variable names.** Runtime keys use `A4D_*` / `DARLING_*` per [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md). A repo-root `.env` must define `DARLING_DSMOS_KEY`.
+**Environment variable names.** Runtime keys use `SUGARPLUM_*` / `DARLING_*` per [ENVIRONMENT_VARIABLES.md](docs/ENVIRONMENT_VARIABLES.md). A repo-root `.env` must define `DARLING_DSMOS_KEY`.
 
 | Item | Pinned value or status |
 | --- | --- |
@@ -34,8 +35,9 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 
 ## Active runtime workflow
 
-- The SDDM desktop uses `~/aqua4darling-work/prefix-apple-desktop`, seeded from the idle Dock launch control. Native controls use `~/aqua4darling-work/bin/a4d-windowserver` and isolated prefix `~/aqua4darling-work/prefix-calculator-vm`.
-- `just vm-stage` does not copy the compositor, and the default runner takes only SkyLight from `stage/apple-lsd`. Copy a rebuilt `a4d-windowserver` to `~/aqua4darling-work/bin/` before a VM run.
+- The development workspace is `~/sugarplum-work`. Staging migrates the previous workspace and leaves a symlink for absolute paths stored in existing prefixes. Deploy matching SkyLight and WindowServer builds when switching from the old `A4D_*` variables to `SUGARPLUM_*`.
+- The SDDM desktop uses `~/sugarplum-work/prefix-apple-desktop`, seeded from the idle Dock launch control. Native controls use `~/sugarplum-work/bin/sugarplum-windowserver` and isolated prefix `~/sugarplum-work/prefix-calculator-vm`.
+- `just vm-stage` does not copy the compositor, and the default runner takes only SkyLight from `stage/apple-lsd`. Copy a rebuilt `sugarplum-windowserver` to `~/sugarplum-work/bin/` before a VM run.
 - Runtime logs and screenshots are kept locally in gitignored `logs/vm/` (and build logs in `logs/build/`).
 - Keep the [verified cache selection](config/cache-allowlists/calculator-boundary-selection.txt), [patched dyld](patches/dyld/cache-probe-verified.patch), [overlays](overlays/build-compat-overlays.sh), and Apple UI and ICU/ATS resources together in the isolated runtime setup.
 - Install `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix; keep stock `/usr/local/libexec/darling` unchanged.
@@ -44,7 +46,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 
 Run `just` from the repository root for the [recipe list](Justfile):
 - `just check` — runs `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo doc` for macOS crates, and Markdown link checks.
-- `just build-windowserver` — cross-compiles `a4d-windowserver` to `dist/windowserver/a4d-windowserver`.
+- `just build-windowserver` — cross-compiles `sugarplum-windowserver` to `dist/windowserver/sugarplum-windowserver`.
 - `just build-windowserver --check` — Linux Clippy and rustdoc, plus test binaries in `dist/windowserver/tests/` to run on the VM. `just check` cannot build the compositor, so run this after changing it.
 - `just build-darling` — cross-builds Darling via `scripts/cross-build-darling.sh`.
 - `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `overlays/build-compat-overlays.sh`.
@@ -56,7 +58,7 @@ Run `just` from the repository root for the [recipe list](Justfile):
 ## Build and packaging
 
 - Darling cross-build archive (`dist/darling-24865bfc2675-x86_64-debian13.tar.zst`, ~135 MB, 41,992 entries rooted at `usr/local`, sha256 `f054f42bc6ee233a653647f116339563aeac42d6ad58991ab78bc913f609a13c`) uses `scripts/cross-build-darling.sh`, `scripts/container/`, and `patches/darling/series`.
-- OrbStack keeps source, build state, and ccache in `aqua4darling-src`, `aqua4darling-build`, and `aqua4darling-ccache`.
+- OrbStack reuses the existing source, build, and ccache volumes `aqua4darling-src`, `aqua4darling-build`, and `aqua4darling-ccache`.
 
 ## Extracted Big Sur media
 

@@ -67,7 +67,7 @@ static int darling_self_pref_check(const char *fn, pid_t pid, const char *operat
     return rc;
 }
 
-static int a4d_sandbox_check(pid_t pid, const char *operation, int type, ...) {
+static int sugarplum_sandbox_check(pid_t pid, const char *operation, int type, ...) {
     const char *prog = getprogname();
     if (operation && strcmp(operation, "mach-lookup") == 0 && (type & 0xff) == 2) {
         va_list ap;
@@ -86,13 +86,13 @@ static int a4d_sandbox_check(pid_t pid, const char *operation, int type, ...) {
     return darling_self_pref_check("sandbox_check", pid, operation);
 }
 
-static int a4d_sandbox_check_by_audit_token(audit_token_t au, const char *operation, int type, ...) {
+static int sugarplum_sandbox_check_by_audit_token(audit_token_t au, const char *operation, int type, ...) {
     (void)type;
     return darling_self_pref_check("sandbox_check_by_audit_token", audit_token_to_pid(au), operation);
 }
 
 __attribute__((used, section("__DATA,__interpose")))
 static const struct { const void *replacement, *original; } interpose[] = {
-    {(const void *)a4d_sandbox_check, (const void *)sandbox_check},
-    {(const void *)a4d_sandbox_check_by_audit_token, (const void *)sandbox_check_by_audit_token},
+    {(const void *)sugarplum_sandbox_check, (const void *)sandbox_check},
+    {(const void *)sugarplum_sandbox_check_by_audit_token, (const void *)sandbox_check_by_audit_token},
 };

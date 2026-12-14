@@ -1,8 +1,8 @@
 //! XKB-to-TIS layout selection and Big Sur dead-key translation.
 
 use crate::keymap::{CAPS, COMMAND, CONTROL, KEYBOARD_TYPE, OPTION, SHIFT};
-use a4d_sys::Unavailable;
-use a4d_sys::hitoolbox::{InputSource, Layout};
+use sugarplum_sys::Unavailable;
+use sugarplum_sys::hitoolbox::{InputSource, Layout};
 
 /// The active keyboard layout and its pending dead key.
 pub struct Keyboard {

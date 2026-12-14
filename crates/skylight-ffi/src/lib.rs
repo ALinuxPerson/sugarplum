@@ -2,10 +2,10 @@
 
 #![cfg(target_os = "macos")]
 
-use a4d_skylight::{SkyLight, runtime};
 use std::ffi::{CStr, c_char};
 use std::sync::LazyLock;
 use sugarplum_protocol::Frame;
+use sugarplum_skylight::{SkyLight, runtime};
 
 macro_rules! abi {
     ($(fn $name:ident($($args:tt)*) $(-> $ret:ty)? $body:block)*) => {

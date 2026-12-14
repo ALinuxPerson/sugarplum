@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Offline test of aqua-vm-gc.sh against a fake work directory and a stub ps. Runs on macOS and Linux.
+# Offline test of sugarplum-vm-gc.sh against a fake work directory and a stub ps. Runs on macOS and Linux.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -9,7 +9,7 @@ mkdir -p "$tmp/bin" "$tmp/tmp" "$work"/{logs,stage,session,media,bin,backup-x,se
 printf '#!/bin/sh\ncat "%s/ps"\n' "$tmp" >"$tmp/bin/ps"
 chmod +x "$tmp/bin/ps"
 : >"$tmp/ps"
-export PATH=$tmp/bin:$PATH A4D_HARNESS_WORK=$work A4D_HARNESS_GC_TMP=$tmp/tmp A4D_HARNESS_GC_KEEP_RUNS=1
+export PATH=$tmp/bin:$PATH SUGARPLUM_HARNESS_WORK=$work SUGARPLUM_HARNESS_GC_TMP=$tmp/tmp SUGARPLUM_HARNESS_GC_KEEP_RUNS=1
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 gone() { for f; do [[ ! -e $work/$f ]] || fail "kept $f"; done; }
@@ -43,16 +43,16 @@ file logs/session-20990101-000000.ffffff/session.log
 mkdir -p "$tmp/tmp/sugarplum/surfaces"
 echo x >"$tmp/tmp/sugarplum/surfaces/1-1.shm"
 
-bash "$here/aqua-vm-gc.sh" >/dev/null
+bash "$here/sugarplum-vm-gc.sh" >/dev/null
 kept logs/dock-20200101-000000.aaaaaa prefix-apple-lsd stage/darling.tar.zst
 
 echo 'darlingserver /x 1000' >"$tmp/ps"
-rc=0; bash "$here/aqua-vm-gc.sh" --apply >/dev/null 2>&1 || rc=$?
+rc=0; bash "$here/sugarplum-vm-gc.sh" --apply >/dev/null 2>&1 || rc=$?
 [[ $rc == 3 ]] || fail "busy VM exit status $rc"
 kept prefix-apple-lsd prefix-apple-desktop/var/log/libtrace_messages.log
 
-echo 'bash -c bash aqua-vm-gc.sh --apply' >"$tmp/ps"
-bash "$here/aqua-vm-gc.sh" --apply >/dev/null
+echo 'bash -c bash sugarplum-vm-gc.sh --apply' >"$tmp/ps"
+bash "$here/sugarplum-vm-gc.sh" --apply >/dev/null
 gone logs/dock-20200101-000000.aaaaaa logs/native-events-20200101-000000.dddddd/incomplete-prefix \
     prefix-apple-desktop/var/log/libtrace_messages.log prefix-apple-desktop/var/log/asl/a.asl \
     prefix-apple-lsd prefix-apple-lsd.workdir check.AbC123 stage/darling.tar.zst stage/SkyLight.pre69
@@ -60,4 +60,4 @@ kept logs/dock-20200102-000000.bbbbbb logs/finder-20200101-000000.cccccc logs/na
     logs/session-20200101-000000.eeeeee logs/session-20990101-000000.ffffff prefix-apple-desktop/System/x \
     prefix-apple-desktop/var/log/apple-db.stderr prefix-mine stage/iokitd-patched stage/finder-images.txt media/dyld/cache
 [[ ! -e $tmp/tmp/sugarplum/surfaces/1-1.shm ]] || fail 'kept /tmp window file'
-echo 'aqua-vm-gc: OK'
+echo 'sugarplum-vm-gc: OK'

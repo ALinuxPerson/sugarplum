@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# extract-media.sh - extract the files aqua4darling needs from the user's own
+# extract-media.sh - extract the files sugarplum needs from the user's own
 # Big Sur InstallAssistant.pkg into a folder that is never committed.
 # Runs on Debian 13 x86_64 (primary) and macOS (secondary).
 set -Eeuo pipefail
@@ -284,7 +284,7 @@ get_zip_darwin() {
   [[ -f "$WORK/SharedSupport.dmg" ]] || die "xar did not produce SharedSupport.dmg"
   # Mount point lives in /tmp: hdiutil gets "Permission denied" for mount points
   # under some user folders (TCC-protected dirs / other volumes).
-  MNT="$(mktemp -d /tmp/aqua4darling-mnt.XXXXXX)"
+  MNT="$(mktemp -d /tmp/sugarplum-mnt.XXXXXX)"
   log "mounting SharedSupport.dmg read-only"
   hdiutil attach -readonly -nobrowse -noverify -mountpoint "$MNT" "$WORK/SharedSupport.dmg" >/dev/null
   MOUNTED=1
@@ -500,7 +500,7 @@ verify() {
 write_manifest() {
   local m="$FINAL/manifest.txt" f b n
   {
-    echo "aqua4darling media manifest"
+    echo "sugarplum media manifest"
     echo "date: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
     echo "host: $OS $(uname -m) $(uname -r)"
     echo "args: ${ORIG_ARGS[*]+"${ORIG_ARGS[*]}"}"

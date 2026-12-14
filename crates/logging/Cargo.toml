@@ -1,5 +1,5 @@
 [package]
-name = "a4d-logging"
+name = "sugarplum-logging"
 version = "0.1.0"
 edition.workspace = true
 

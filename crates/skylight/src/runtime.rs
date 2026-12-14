@@ -2,14 +2,14 @@
 
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, input, keyboard, lock, space};
-use a4d_sys::coregraphics::EventKind;
-use a4d_sys::darwin::{self, Point, RunLoopModes};
 use sugarplum_models::env::{self, skylight::EventPath};
 use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Decode, Frame, InputAction, InputEvent, PointerState, ReplyBody,
     ServerMessage,
 };
+use sugarplum_sys::coregraphics::EventKind;
+use sugarplum_sys::darwin::{self, Point, RunLoopModes};
 
 impl Host for &'static SkyLight {
     fn receive(self, message: ServerMessage) {
@@ -22,8 +22,8 @@ impl Host for &'static SkyLight {
 
     /// UI-element and background-only apps are never activated by launching.
     fn app_policy(self) -> AppPolicy {
-        let ui_element = a4d_sys::cf::main_bundle_flag("LSUIElement")
-            || a4d_sys::cf::main_bundle_flag("LSBackgroundOnly");
+        let ui_element = sugarplum_sys::cf::main_bundle_flag("LSUIElement")
+            || sugarplum_sys::cf::main_bundle_flag("LSBackgroundOnly");
         if ui_element {
             AppPolicy::UiElement
         } else {
@@ -226,8 +226,8 @@ pub fn open_application() {
 }
 
 /// The login session as `SLSessionCopyCurrentDictionary` describes it.
-pub fn session_dictionary() -> a4d_sys::cf::Object {
-    use a4d_sys::{cf, darwin};
+pub fn session_dictionary() -> sugarplum_sys::cf::Object {
+    use sugarplum_sys::{cf, darwin};
     let yes = cf::boolean(true);
     cf::dictionary(&[
         (&cf::string("kCGSSessionOnConsoleKey"), &yes),

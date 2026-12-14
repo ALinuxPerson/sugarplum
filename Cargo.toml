@@ -6,13 +6,13 @@ resolver = "3"
 edition = "2024"
 
 [workspace.dependencies]
-a4d-logging = { path = "crates/logging" }
-a4d-skylight = { path = "crates/skylight" }
-a4d-skylight-ffi = { path = "crates/skylight-ffi" }
-a4d-sys = { path = "crates/sys" }
-a4d-windowserver = { path = "crates/windowserver" }
+sugarplum-logging = { path = "crates/logging" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-protocol = { path = "crates/protocol" }
+sugarplum-skylight = { path = "crates/skylight" }
+sugarplum-skylight-ffi = { path = "crates/skylight-ffi" }
+sugarplum-sys = { path = "crates/sys" }
+sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
 
 anyhow = "1"

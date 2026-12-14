@@ -144,6 +144,125 @@ if [[ ${2:-} == systemuiserver ]]; then
     sample_host
     exit 0
 fi
+if [[ ${2:-} == controlcenter ]]; then
+    # Evaluation only: record how far Apple's ControlCenter gets. Only the desktop surviving is a hard failure.
+    mouse 640,398
+    sleep 1
+    front finder before-controlcenter
+    dsmos_key=$(< "$work/secrets/dsmos-key")
+    test "${#dsmos_key}" = 64
+    images="$selection:$(cat "$stage"/{finder,dock,systemuiserver,controlcenter}-images.txt | paste -sd: -)"
+    mark=$(wc -l < "$log")
+    start_desktop_client ControlCenter "$images" ''
+    cc=$!
+    cc_pid=
+    cc_settle=0
+    poll=0
+    cc_start=$SECONDS
+    while (( SECONDS - cc_start < 90 )); do
+        kill -0 "$cc" 2>/dev/null || break
+        if (( poll++ % 2 == 0 )); then
+            timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/apple-lsd/apple-lsd-list" \
+                </dev/null > "$logs/controlcenter.list" 2>/dev/null || true
+            cc_pid=$(lsd_app_field com.apple.controlcenter 3 "$logs/controlcenter.list" || true)
+            [[ $cc_pid =~ ^[0-9]+$ ]] || cc_pid=
+        fi
+        if [[ -n $cc_pid && $cc_settle == 0 ]] \
+            && tail -n "+$((mark + 1))" "$log" | grep -E "OP_FLUSH pid=$cc_pid " >/dev/null; then
+            cc_settle=$((SECONDS + 20)) # 20 s for the menu bar items to settle
+        fi
+        if (( cc_settle > 0 && SECONDS >= cc_settle )); then break; fi
+        sleep .5
+    done
+    cc_exit=
+    if kill -0 "$cc" 2>/dev/null; then
+        cc_alive=yes
+    else
+        cc_alive=no
+        wait "$cc" || cc_exit=$?
+        cc_exit=${cc_exit:-0}
+    fi
+    snapshot controlcenter || true
+    ops=$logs/controlcenter-ops.txt
+    : > "$ops"
+    if [[ -n $cc_pid ]]; then
+        { tail -n "+$((mark + 1))" "$log" | grep -E " pid=$cc_pid( |$)" || true; } > "$ops"
+    fi
+    cc_app_log=$logs/ControlCenter/app.log
+    cc_windows=$(grep -E ' OP_CREATE ' "$ops" | sed -nE 's/.* wid=([0-9]+).*/\1/p' | sort -u | wc -l || true)
+    cc_titles=$(sed -nE 's/.*OP_TITLE .*title="(.*)"$/\1/p' "$ops" | paste -sd, - || true)
+    cc_flush=$(sed -nE 's/.*OP_FLUSH .* (pos=\([-0-9]+,[-0-9]+\) size=[0-9]+x[0-9]+).*/\1/p' "$ops" | sort -u | paste -sd' ' - || true)
+    cc_image=$(sed -nE 's/.*dyld: Library not loaded: (.*)$/\1/p' "$cc_app_log" 2>/dev/null | head -n 1 || true)
+    cc_symbol=$(grep -A3 -m1 'dyld: Symbol not found:' "$cc_app_log" 2>/dev/null | grep -E 'Symbol not found:|Expected in:' | tr '\n' ' ' || true)
+    cc_crash=$(grep -m1 -F '[crash_trace] signal=' "$cc_app_log" 2>/dev/null || true)
+    {
+        echo "CONTROLCENTER_ALIVE=$cc_alive"
+        echo "CONTROLCENTER_EXIT=$cc_exit"
+        echo "CONTROLCENTER_LSD_PID=$cc_pid"
+        echo "CONTROLCENTER_WINDOWS=$cc_windows"
+        echo "CONTROLCENTER_TITLES=$cc_titles"
+        echo "CONTROLCENTER_FLUSH_POSITIONS=$cc_flush"
+        echo "CONTROLCENTER_MISSING_IMAGE=$cc_image"
+        echo "CONTROLCENTER_MISSING_SYMBOL=$cc_symbol"
+        echo "CONTROLCENTER_CRASH=$cc_crash"
+    } | tee "$logs/controlcenter-summary.txt"
+    # Evaluation probes: click each status item, then dismiss. Nothing here may fail the step.
+    if [[ $cc_alive == yes && -n $cc_pid ]]; then
+        for title in BentoBox WiFi Clock; do
+            kill -0 "$cc" 2>/dev/null || break
+            lower=${title,,}
+            upper=${title^^}
+            item_wid=$(sed -nE "s/.*OP_TITLE pid=$cc_pid wid=([0-9]+) title=\"$title\".*/\1/p" "$log" | tail -1 || true)
+            item=
+            if [[ $item_wid =~ ^[0-9]+$ ]]; then
+                item=$(sed -nE "s/.*OP_FLUSH pid=$cc_pid wid=$item_wid pos=\(([-0-9]+),0\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$log" | tail -1 || true)
+            fi
+            if [[ -z $item ]]; then
+                echo "CC_${upper}_OPENED=no (no status item found)" | tee -a "$logs/controlcenter-summary.txt"
+                continue
+            fi
+            read -r item_x item_w <<< "$item"
+            probe_mark=$(wc -l < "$log")
+            mouse "$((item_x + item_w / 2)),12" || true
+            opened=no
+            for ((n=0; n<25; n++)); do
+                if tail -n "+$((probe_mark + 1))" "$log" \
+                    | grep -E "(OP_ORDER pid=$cc_pid .*place=1$|OP_CREATE pid=$cc_pid )" >/dev/null; then
+                    opened=yes
+                    break
+                fi
+                sleep .2
+            done
+            sleep 1
+            snapshot "cc-$lower-open" || true
+            probe_ops=$logs/cc-$lower-ops.txt
+            { tail -n "+$((probe_mark + 1))" "$log" | grep -E " pid=$cc_pid( |$)" || true; } > "$probe_ops"
+            new_windows=$(sed -nE 's/.*OP_CREATE .* size=([0-9]+x[0-9]+).*/\1/p' "$probe_ops" | paste -sd, - || true)
+            if kill -0 "$cc" 2>/dev/null; then probe_alive=yes; else probe_alive=no; fi
+            probe_active=$(ws_active_pid || true)
+            {
+                echo "CC_${upper}_OPENED=$opened"
+                echo "CC_${upper}_NEW_WINDOWS=$new_windows"
+                echo "CC_${upper}_ALIVE=$probe_alive"
+                echo "CC_${upper}_ACTIVE=$probe_active"
+            } | tee -a "$logs/controlcenter-summary.txt"
+            if [[ $probe_alive == no ]]; then
+                cc_crash=$(grep -m1 -F '[crash_trace] signal=' "$cc_app_log" 2>/dev/null || true)
+                echo "CONTROLCENTER_CRASH=$cc_crash" | tee -a "$logs/controlcenter-summary.txt"
+                break
+            fi
+            keys 1 -1 || true
+            sleep 1
+            mouse 640,398 || true
+            sleep 1
+            snapshot "cc-$lower-dismissed" || true
+        done
+    fi
+    kill -0 "${app_pids[0]}"
+    front finder after-controlcenter
+    sample_host
+    exit 0
+fi
 mouse 640,398
 sleep 1
 keys 125 42 34 -34 -42 -125

@@ -4,7 +4,7 @@ pub mod display;
 pub mod event_queue;
 pub mod space;
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, SOCKET_PATH,
+    AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION, SOCKET_PATH,
     darling_host_path,
 };
 use std::io::{self, Read, Write};
@@ -34,6 +34,7 @@ impl Client {
         mut message: AquaIpcMsg,
         on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
         open_application: impl FnOnce(),
+        app_policy: impl FnOnce() -> i32,
     ) {
         let pid = std::process::id();
         message.magic = AQUA_MAGIC;
@@ -44,6 +45,16 @@ impl Client {
                 Ok(stream) => {
                     self.stream = Some(stream);
                     self.warned = false;
+                    // The policy goes first, before any window message can activate the app.
+                    let policy = app_policy();
+                    tracing::info!(policy, "app activation policy");
+                    let mut hello = message;
+                    hello.op = OP_APP_POLICY;
+                    hello.wid = 0;
+                    hello.arg0 = policy;
+                    if let Some(stream) = &mut self.stream {
+                        let _ = stream.write_all(&hello.to_bytes());
+                    }
                     tracing::info!("connected to aqua-windowserver socket {}", path.display());
                     if !self.sent_open_application
                         && std::env::var_os("A4D_SKYLIGHT_SEND_OPEN_APPLICATION").as_deref()

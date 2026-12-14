@@ -17,6 +17,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - Big Sur's `libobjc` must come from the cache. With Darling's, `objc_opt_*` and `objc_msgSend` crashed on Big Sur's tagged pointers. **[run]**
 - `OBJC_DISABLE_PREOPTIMIZATION=YES` is needed. Disabling tagged pointers is not a fix. **[run]**
 - A missing library can show up as a null call rather than a load error: CoreImage logs that `/usr/lib/libFosl_dynamic.dylib` is missing, then crashes. **[run]**
+- ControlCenter's executable closes over about 50 more cache images than Finder, Dock and SystemUIServer together, led by SwiftUI (with AttributeGraph and RenderBox), UniversalAccess, PowerUI, CoreBrightness and the Calendar frameworks under EventKit. A static walk of `LC_LOAD_DYLIB` and `LC_REEXPORT_DYLIB` through the cache found them all before launch. Only images reached by a non-weak edge load, and a weak edge seen first must not hide a later hard one. **[binary]** **[run]**
+- Darling's dyld binds every import of a shared-cache image at load, functions included, because cache images have no lazy pointers. One symbol missing from the chosen provider aborts the launch even if it is never called. When Darling's copy of a framework lacks a symbol, select Apple's copy from the cache. **[run]**
+- Darling's `libsystem_c` exports `memcpy`, `strlen` and `bcmp` only through its export trie. `nm -gU` misses them; read exports with `dyld_info -exports`. **[run]**
 - Big Sur `libSystem` has 130 or more functions that Darling's lacks (`os_channel_*`, `os_packet_*`, `os_nexus_*`, `ne_session_*`, `container_*`), imported by frameworks an ordinary app loads. Zero-returning stubs are enough to bind. **[run]**
 
 ## Binary formats

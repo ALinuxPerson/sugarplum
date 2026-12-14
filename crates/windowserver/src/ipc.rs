@@ -1,6 +1,6 @@
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
-    OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE, OP_ORDER, OP_POINTER_MOTION,
+    APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
+    OP_APP_POLICY, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE, OP_ORDER, OP_POINTER_MOTION,
     OP_RELEASE, OP_SCREENSHOT, OP_SHAPE, OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT,
     backing_path,
 };
@@ -147,6 +147,7 @@ pub struct IpcServer {
     order: Vec<WindowKey>,
     pub active_pid: Option<u32>,
     seen_pids: HashSet<u32>,
+    ui_element_pids: HashSet<u32>,
     layout_sent: HashSet<u32>,
     keyboard_layout: String,
     screenshots: VecDeque<ScreenshotRequest>,
@@ -172,6 +173,7 @@ impl IpcServer {
             order: Vec::new(),
             active_pid: None,
             seen_pids: HashSet::new(),
+            ui_element_pids: HashSet::new(),
             layout_sent: HashSet::new(),
             keyboard_layout: "us".to_string(),
             screenshots: VecDeque::new(),
@@ -262,6 +264,7 @@ impl IpcServer {
                 let count = self.windows.len();
                 self.windows.retain(|&(owner, _), _| owner != pid);
                 self.order.retain(|&(owner, _)| owner != pid);
+                self.ui_element_pids.remove(&pid);
                 changed |= self.windows.len() != count;
                 if self.active_pid == Some(pid) {
                     self.active_pid = None;
@@ -312,6 +315,16 @@ impl IpcServer {
             self.order.push(key);
         }
         match msg.op {
+            OP_APP_POLICY => {
+                let ui_element = msg.arg0 == APP_POLICY_UI_ELEMENT;
+                tracing::info!("OP_APP_POLICY pid={} ui_element={}", msg.pid, ui_element);
+                if ui_element {
+                    self.ui_element_pids.insert(msg.pid);
+                } else {
+                    self.ui_element_pids.remove(&msg.pid);
+                }
+                false
+            }
             OP_CREATE => {
                 let win = self
                     .windows
@@ -540,7 +553,7 @@ impl IpcServer {
     }
 
     fn note_launch(&mut self, pid: u32, mapped: bool) {
-        if mapped && self.seen_pids.insert(pid) {
+        if mapped && self.seen_pids.insert(pid) && !self.ui_element_pids.contains(&pid) {
             self.activate(pid);
         }
     }
@@ -805,5 +818,27 @@ mod tests {
         assert_eq!(server.active_pid, Some(10));
         assert_eq!(server.front_window(), Some((10, 100)));
         assert_eq!(server.front_window_for(20), Some((20, 100)));
+    }
+
+    #[test]
+    fn ui_element_pid_is_not_activated_by_its_first_flush() {
+        let mut server = temp_server();
+        server.active_pid = Some(20);
+        assert!(!server.handle_msg(msg(OP_APP_POLICY, 30, 0, APP_POLICY_UI_ELEMENT)));
+        for (pid, wid) in [(30, 100), (40, 100)] {
+            let mut create = msg(OP_CREATE, pid, wid, 0);
+            create.w = 38;
+            create.h = 24;
+            server.handle_msg(create);
+            let mut flush = msg(OP_FLUSH, pid, wid, 0);
+            flush.w = 38;
+            flush.h = 24;
+            server.handle_msg(flush);
+            if pid == 30 {
+                assert_eq!(server.active_pid, Some(20));
+            }
+        }
+        // A regular pid still activates on its first flush.
+        assert_eq!(server.active_pid, Some(40));
     }
 }

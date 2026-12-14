@@ -141,3 +141,22 @@ long container_create_or_lookup_path_for_current_user(void) { return 0; }
 long container_create_or_lookup_path_for_platform(void) { return 0; }
 long container_get_error_description(void) { return 0; }
 long container_create_or_lookup_app_group_paths_for_current_user(void) { return 0; }
+
+/* Needed by Big Sur Trial, AppSandbox, AppContainer and ConfigurationProfiles for ControlCenter.
+ * There are no containers or datavaults here: pointer returns are NULL, int status calls fail with -1. */
+long container_client_create_from_audit_token(void) { return 0; }
+long container_copy_from_path(void) { return 0; }
+long container_copy_info(void) { return 0; }
+long container_copy_path(void) { return 0; }
+long container_create_or_lookup_for_current_user(void) { return 0; }
+long container_get_identifier(void) { return 0; }
+long __user_local_dirname(void) { return 0; }
+void container_free_client(void) {}
+void container_free_object(void) {}
+long container_perform_with_client_context(void) { return 0; }
+long container_repair_user_data(void) { return 0; }
+long container_set_info_value(void) { return 0; }
+/* The int status calls fail with -1. errno is deliberately left unset to keep this library free of imports. */
+int rootless_convert_to_datavault(void) { return -1; }
+int rootless_mkdir_datavault(void) { return -1; }
+int sandbox_container_path_for_audit_token(void) { return -1; }

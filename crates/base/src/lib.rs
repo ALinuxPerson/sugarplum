@@ -24,6 +24,14 @@ pub const OP_FLUSH: u32 = 6;
 pub const OP_RELEASE: u32 = 7;
 pub const OP_LEVEL: u32 = 8;
 pub const OP_ACTIVATE_PID: u32 = 9;
+/// Activation policy, client to WindowServer, sent once on connect before the first `OP_CREATE`.
+/// `arg0` is 0 for a regular app, or 1 for a UI element or background-only app (`LSUIElement` or
+/// `LSBackgroundOnly` true), which launching never activates.
+pub const OP_APP_POLICY: u32 = 10;
+/// `OP_APP_POLICY` `arg0` for a regular app.
+pub const APP_POLICY_REGULAR: i32 = 0;
+/// `OP_APP_POLICY` `arg0` for a UI element or background-only app.
+pub const APP_POLICY_UI_ELEMENT: i32 = 1;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
@@ -144,6 +152,7 @@ mod tests {
             OP_RELEASE,
             OP_LEVEL,
             OP_ACTIVATE_PID,
+            OP_APP_POLICY,
             OP_POINTER_MOTION,
             OP_POINTER_BUTTON,
             OP_KEYBOARD_KEY,

@@ -28,6 +28,8 @@ start_desktop_client() {
     local diagnostics=()
     if [[ $name == SystemUIServer ]]; then
         diagnostics=(A4D_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1)
+    elif [[ $name == ControlCenter ]]; then
+        diagnostics=(A4D_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
     fi
     mkdir "$logs/$name"
     darling shell /usr/bin/env "${diagnostics[@]}" A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 A4D_SKYLIGHT_EVENT_PATH=native \

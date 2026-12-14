@@ -15,6 +15,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - WindowServer tells an app it is active with an `NSEventTypeAppKitDefined` (13) event, subtype 1 activated or 2 deactivated. **[run]**
 - `activateIgnoringOtherApps:` and `deactivate` alone left `NSApp.active` unchanged. **[run]**
 - AppKit checks the LaunchServices menu bar owner while activating, so report the front app first. See [LaunchServices](launch-services.md). **[run]**
+- A UI-element (`LSUIElement`) or background-only app must not be activated because it launched. ControlCenter flushes each status window before giving it level 25, so a server that activates an app on its first ordinary-looking frame hands ControlCenter the menu bar. Our server learns the policy from SkyLight before the first window. **[run]**
 
 ## Menu bar
 
@@ -28,4 +29,6 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - When `CGSMenuBarExists` is false, loading can be delayed 20 seconds. **[run]**
 - A status window draws its first frame before `SLSTransactionSystemStatusBarRegisterSortedWindow`. Until then, don't let it activate its process. **[run]**
 - Status windows are at level 25. **[run]**
+- ControlCenter owns the Wi-Fi, Control Center (`BentoBox`) and Clock items in Big Sur. Each is an `NSStatusItem` window titled `Item-N` and then renamed to the item's name. **[run]**
+- ControlCenter opens its Control Center and Wi-Fi panels as a separate window titled `Control Center` and anchors it to the status window's AppKit frame. If the server moves the status window without telling AppKit, the panel opens wherever AppKit thinks the item is. **[run]** **[inferred]**
 - A click goes to `-[NSStatusItem popUpStatusItemMenu:]`. Its native popup needs status bar metrics a replacement server must supply. **[run]** **[inferred]**

@@ -31,6 +31,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Dock** shows up, launches Calculator, and brings it back after you switch to Finder.
 - **Menu bar** follows the app you're using, and menu commands work in Finder, TextEdit and Calculator.
 - **Eject and Time Machine** appear together in a test session. You can open and close either menu while Finder stays active. The VM shows “No Drives” and “Time Machine Not Configured”. Ejecting a disk and using Time Machine are untested.
+- **Control Center** shows its Wi-Fi, Control Center and clock icons in a test session while Finder keeps its menus. Clicking them doesn't show anything yet, and the clock shows UTC instead of your time zone.
 
 ## What doesn't work yet
 

@@ -2,7 +2,7 @@
 
 use crate::{Client, appkit, event, input::Input, keyboard, window};
 use a4d_base::{
-    AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
+    APP_POLICY_REGULAR, APP_POLICY_UI_ELEMENT, AquaIpcMsg, OP_ACTIVATE_PID, OP_APP_ACTIVATE, OP_KEYBOARD_LAYOUT, OP_POINTER_MOTION,
 };
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, Once, OnceLock};
@@ -27,7 +27,18 @@ pub fn send(message: AquaIpcMsg) {
     CLIENT
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
-        .send(message, receive, appkit::open_application);
+        .send(message, receive, appkit::open_application, app_policy);
+}
+
+/// `OP_APP_POLICY` argument: UI-element and background-only apps are never activated by launching.
+fn app_policy() -> i32 {
+    let ui_element = a4d_sys::cf::main_bundle_flag("LSUIElement")
+        || a4d_sys::cf::main_bundle_flag("LSBackgroundOnly");
+    if ui_element {
+        APP_POLICY_UI_ELEMENT
+    } else {
+        APP_POLICY_REGULAR
+    }
 }
 
 fn receive(message: AquaIpcMsg) {

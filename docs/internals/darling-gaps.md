@@ -30,3 +30,6 @@ Gaps in Darling that stopped a Big Sur `20G1443` binary. Each also records somet
 - No `sharedfilelistd` or `tccd`, and no `runningboardd` that serves Apple's clients.
 - File replacement through Foundation can fail with `ENOSYS`.
 - `launchd` ignores a job plist that is group-writable.
+- `libsystem_containermanager` and rootless calls are missing: `container_*`, `rootless_mkdir_datavault`, `rootless_convert_to_datavault`, `sandbox_container_path_for_audit_token`, `__user_local_dirname`. Trial, AppSandbox, AppContainer and ConfigurationProfiles import them.
+- Darling's MonitorPanel, ClassroomKit, AccessibilitySupport, CoreML, EventKit, ConfigurationProfiles, KerberosHelper and `libScreenReader` lack classes, data or functions that Big Sur's ControlCenter stack binds. Use Apple's copies from the cache.
+- Darling's stock SkyLight stubs return without writing out-parameters. A caller that reads a count from one, as MonitorPanel does from `SLSGetNumberOfDisplayModes`, gets stack garbage.

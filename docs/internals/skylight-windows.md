@@ -27,6 +27,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 
 - AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](../../crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
+- MonitorPanel's `-[MPDisplay refreshModes]` gets the mode count with `SLSGetNumberOfDisplayModes(display, int32_t *count)`, then fills `count` records of 0xd4 bytes with `SLSGetDisplayModeDescriptionsOfLength(display, buf, int32_t *count, int32_t length)`. The second call takes the capacity in `*count`, zeroes it, and writes back how many it filled. MonitorPanel then sizes a dictionary from that count. **[binary]** **[run]**
+- `SLSDisplayManagerRegisterPowerStateNotificationOptions(callback, refcon, uint32_t options, dispatch_queue_t)` returns `kCGErrorFailure` (1001) without a queue or without an option bit in `0x3c6`. **[binary]**
+- SkyLight's brightness and power-state notification keys are `CFString`s. Most equal their symbol name without the `k`, but `kSLSPowerStateNotificationEvent` is `DisplayPowerStateChangeEvent` and the two accessibility keys have a `com.apple.SkyLight.` prefix. `kSLSSpaceAbsoluteLevel*` are `int32_t` values from 0 (Default) to 600 (VoiceOver). **[binary]**
 
 ## Spaces
 

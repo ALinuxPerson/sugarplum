@@ -2,7 +2,7 @@
 
 use crate::darwin::Raw;
 use objc2_core_foundation::{
-    CFArray, CFBoolean, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
+    CFArray, CFBoolean, CFBundle, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
     CFRetained, CFRunLoop, CFString, CFType, CFUUID, Type,
 };
 use std::ptr::{NonNull, null_mut};
@@ -207,6 +207,31 @@ pub fn stop_main() {
     }
 }
 
+/// A boolean Info.plist value as AppKit reads it: a CFBoolean, a nonzero CFNumber, or a string that
+/// starts with Y, y, T, t or a digit 1 to 9.
+fn flag_value(value: &CFType) -> bool {
+    if let Some(boolean) = value.downcast_ref::<CFBoolean>() {
+        return boolean.as_bool();
+    }
+    if let Some(number) = value.downcast_ref::<CFNumber>() {
+        return number.as_i64().is_some_and(|number| number != 0);
+    }
+    value.downcast_ref::<CFString>().is_some_and(|text| {
+        matches!(
+            text.to_string().trim_start().chars().next(),
+            Some('Y' | 'y' | 'T' | 't' | '1'..='9')
+        )
+    })
+}
+
+/// Whether the main bundle's Info.plist sets `key` to a true value. False without a main bundle.
+pub fn main_bundle_flag(key: &str) -> bool {
+    let key = CFString::from_str(key);
+    CFBundle::main_bundle()
+        .and_then(|bundle| bundle.value_for_info_dictionary_key(Some(&key)))
+        .is_some_and(|value| flag_value(&value))
+}
+
 /// Read an object's CF type, or `None` for null.
 ///
 /// # Safety
@@ -220,6 +245,20 @@ pub unsafe fn type_id(object: Raw) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plist_flags_follow_appkit() {
+        assert!(flag_value(&boolean(true).0));
+        assert!(!flag_value(&boolean(false).0));
+        assert!(flag_value(&number(1).0));
+        assert!(!flag_value(&number(0).0));
+        for yes in ["YES", "yes", "1", "true"] {
+            assert!(flag_value(&string(yes).0), "{yes}");
+        }
+        for no in ["NO", "0", "", "false"] {
+            assert!(!flag_value(&string(no).0), "{no}");
+        }
+    }
 
     #[test]
     #[allow(unsafe_code)]

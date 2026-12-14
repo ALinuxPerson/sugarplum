@@ -6,8 +6,30 @@ const uint32_t kSLSCaptureIgnoreTCCPermissions = 0x20000U;
 const uint32_t kSLSHIDEventTypeDirectTouch = 0x3bU;
 const uint32_t kSLSSpaceAbsoluteLevelScreenLock = 0x12cU;
 
+// 4-byte constants in __TEXT,__const of Big Sur's SkyLight.
+const int32_t kSLSSpaceAbsoluteLevelDefault = 0;
+const int32_t kSLSSpaceAbsoluteLevelSetupAssistant = 100;
+const int32_t kSLSSpaceAbsoluteLevelSecurityAgent = 200;
+const int32_t kSLSSpaceAbsoluteLevelNotificationCenterAtScreenLock = 400;
+const int32_t kSLSSpaceAbsoluteLevelBootProgress = 500;
+const int32_t kSLSSpaceAbsoluteLevelVoiceOver = 600;
+
 #define DEFINE_SKYLIGHT_CFSTR(name) \
     const CFStringRef name = CFSTR(#name);
+
+// Exported name differs from the string contents.
+#define DEFINE_SKYLIGHT_CFSTR_VALUE(name, value) \
+    const CFStringRef name = CFSTR(value);
+
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSBrightnessNotificationAttached, "SLSBrightnessNotificationAttached")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSBrightnessNotificationDetached, "SLSBrightnessNotificationDetached")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSBrightnessNotificationRequestEDR, "SLSBrightnessNotificationRequestEDR")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSBrightnessRequestEDRHeadroom, "SLSBrightnessRequestEDRHeadroom")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSBrightnessRequestRampDuration, "SLSBrightnessRequestRampDuration")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSDisplayControlNotificationLogicalDisplaysState, "SLSDisplayControlNotificationLogicalDisplaysState")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSPowerStateNotificationEvent, "DisplayPowerStateChangeEvent")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSAccessibilityAdjustmentMatrix, "com.apple.SkyLight.kSLSAccessibilityAdjustmentMatrix")
+DEFINE_SKYLIGHT_CFSTR_VALUE(kSLSAccessibilityTargetDisplay, "com.apple.SkyLight.kSLSAccessibilityAdjustmentTargetDisplay")
 
 DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyExcludeProcess)
 DEFINE_SKYLIGHT_CFSTR(SLSWindowQueryKeyExcludeTags)

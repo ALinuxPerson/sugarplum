@@ -1,0 +1,35 @@
+# SkyLight windows and surfaces
+
+Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/`](../../crates/skylight-ffi/src/lib.rs).
+
+## Shape of the API
+
+- CoreGraphics' `CGS*` names re-export `SLS*` functions in SkyLight. **[binary]**
+- Many `SLS*` setters only send a request and return nothing. Callers that expect a status ignore it. **[binary]**
+- Return and out-parameter widths matter: some booleans are one byte, errors are 32-bit (0, 1000 failure, 1001 illegal argument). **[binary]**
+- `SLSTransactionCreate` returns an owned CF object that AppKit releases after commit. Returning NULL crashes in `CFRelease`. **[run]**
+
+## Windows
+
+- AppKit creates windows from a region, often at 1×1, then sets the real shape. **[run]**
+- Backing contexts are 8-bit premultiplied ARGB, little-endian (`CGBitmapInfo` `0x2002`). **[run]**
+- A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, but omits the menu material behind menu labels. **[run]**
+- `SLWindowServerCFMachPort` must return a port with a send right. **[run]**
+
+## Layer contexts and surfaces
+
+- QuartzCore creates a `CAContext` by calling `SLSCreateLayerContext`, and drops the context on any non-zero result. **[binary]**
+- It also probes that function with cid `0x21cef90` and NULL pointers. Real SkyLight answers with the cid, which selects the remote render server. Returning an error keeps rendering in the app. **[binary]** **[run]**
+- A surface is added to a window, given window-relative top-left bounds (a `CGRect` passed on the stack), bound to a context ID (kind 4; kind 1 names a window) and ordered. **[binary]**
+- `SLSOrderSurface` place: 1 above, -1 below, 0 out. **[binary]**
+
+## Display
+
+- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](../../crates/skylight/src/display.rs). **[binary]** **[run]**
+- HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
+
+## Spaces
+
+- WindowServer keeps the state and Dock manages it. **[inferred]**
+- Management mode 1 is "displays have separate Spaces", the Big Sur default. Space types: 0 user, 2 system, 4 full screen. **[binary]**
+- `SLSCopyManagedDisplaySpaces` returns, per display, `Display Identifier` (the display UUID string), `Current Space` and `Spaces`. Each Space has `ManagedSpaceID`, `id64`, `type`, `uuid` and `wsid`. **[binary]** **[run]**

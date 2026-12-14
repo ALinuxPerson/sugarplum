@@ -1,0 +1,32 @@
+# What Apple's binaries expect from the system
+
+Gaps in Darling that stopped a Big Sur `20G1443` binary. Each also records something macOS code relies on. All **[run]**, as of the pinned Darling commit; check again after a pin bump.
+
+## Kernel
+
+| Missing or different | Met by |
+| --- | --- |
+| `MPO_TG_BLOCK_TRACKING` in `mach_port_construct` | WindowServer |
+| Mach trap 95 (`mk_timer_arm_leeway`) | WindowServer. `mk_timer_arm` can stand in |
+| Mach trap 11, syscalls 499 and 530 | WindowServer and its client |
+| Syscall 551 (`freadlink`) | PackageKit, through Finder |
+| Audit session ID is always 0 in tokens | `launchservicesd` |
+| Protected segment decryption | Finder, Dock, SystemUIServer |
+
+## libxpc
+
+| Stub | Effect |
+| --- | --- |
+| `xpc_dictionary_send_reply` does nothing | Async daemon replies are lost |
+| `xpc_shmem_*` | No LaunchServices shared page |
+| `xpc_copy_entitlement_for_token` | Entitlement checks see nothing |
+
+## Services and libraries
+
+- `libquarantine`: `NSBundle` cannot load plug-ins, and clearing state omits `ENOATTR`.
+- Sandbox: `sandbox_check` can return `ENOSYS`, and Apple's profiles do not apply.
+- `libdirhelper` and `confstr`: no user cache directory for some processes.
+- `iokitd`: `IOSurfaceRoot` rejects the limits method (`0xd`) that Big Sur's framework calls.
+- No `sharedfilelistd` or `tccd`, and no `runningboardd` that serves Apple's clients.
+- File replacement through Foundation can fail with `ENOSYS`.
+- `launchd` ignores a job plist that is group-writable.

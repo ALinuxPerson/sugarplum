@@ -60,6 +60,9 @@ The [harness README](../harness/README.md) describes the scripts.
 | `A4D_HARNESS_WORK` | Work directory of [`aqua4darling-session.sh`](../harness/session/aqua4darling-session.sh) and [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh). Default `$HOME/aqua4darling-work`. For the offline tests only. |
 | `A4D_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$A4D_HARNESS_WORK/bin/a4d-windowserver`). |
 | `A4D_HARNESS_SDDM_DEADLINE` | Seconds the [`aqua-vm-sddm-session.sh check`](../harness/tests/aqua-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
+| `A4D_HARNESS_WS_FAKE_WRANGLER` | Set to `1` on the VM to simulate a missing AppleGPUWrangler service, type 0 client, version handshake, publish wait and static interest registration in the WindowServer probe. Defaults to `0`. |
+| `A4D_HARNESS_WS_LIMIT_GPU_WAIT` | Set to `1` on the VM to call Apple's `GPUWranglerOpenWithTimeout(100)` instead of waiting indefinitely in the WindowServer probe. Defaults to `0`. |
+| `A4D_HARNESS_WS_SKIP_HID_OPEN` | Set to `1` on the VM to simulate a successful `IOHIDEventSystemOpen` in the isolated WindowServer probe. Defaults to `0` (real call). No input is delivered by the simulation. |
 | `A4D_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
 | `A4D_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`aqua-vm-gc.sh`](../harness/tests/aqua-vm-gc.sh) keeps regardless of age. Default `5`. |
 | `A4D_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |

@@ -5,6 +5,7 @@ use a4d_skylight::{
 };
 use a4d_sys::{
     cf,
+    coregraphics::{EventField, EventKind},
     darwin::{self, Point, Raw},
 };
 use std::ptr::null_mut;
@@ -16,20 +17,30 @@ fn new_event(data: EventData) -> Raw {
     event::create(data).map_or(null_mut(), cf::Object::into_raw)
 }
 
+/// Access the event a caller passed, if it is one of ours.
+///
+/// # Safety
+/// `object` must be null or a live CoreFoundation object.
+#[allow(unsafe_code)]
+unsafe fn with_event<T>(object: Raw, access: impl FnOnce(&mut EventData) -> T) -> Option<T> {
+    // SAFETY: the caller's contract.
+    let object = unsafe { cf::Object::retain(object) }?;
+    event::with_data(&object, access)
+}
+
 macro_rules! accessor {
     ($get:ident, $set:ident, $field:ident, $ty:ty) => {
         abi! {
             fn $get(object: Raw) -> $ty {
-                unsafe { event::with_data(object, |value| value.$field) }.unwrap_or_default()
+                unsafe { with_event(object, |value| value.$field) }.unwrap_or_default()
             }
             fn $set(object: Raw, new_value: $ty) {
-                unsafe { event::with_data(object, |value| value.$field = new_value) };
+                unsafe { with_event(object, |value| value.$field = new_value) };
             }
         }
     };
 }
 
-accessor!(SLEventGetType, SLEventSetType, kind, u32);
 accessor!(SLEventGetLocation, SLEventSetLocation, location, Point);
 accessor!(
     SLEventGetWindowLocation,
@@ -43,42 +54,49 @@ accessor!(SLEventGetTimestamp, SLEventSetTimestamp, timestamp, u64);
 abi! {
     fn SLEventGetTypeID() -> usize { event::type_id() }
     fn SLEventCreate(_: Raw) -> Raw {
-        new_event(EventData::new(0, darwin::mach_time_ns()))
+        new_event(EventData::new(EventKind::Null, darwin::mach_time_ns()))
+    }
+    fn SLEventGetType(object: Raw) -> u32 {
+        unsafe { with_event(object, |value| value.kind.into()) }.unwrap_or_default()
+    }
+    fn SLEventSetType(object: Raw, kind: u32) {
+        unsafe { with_event(object, |value| value.kind = EventKind::from(kind)) };
     }
     fn SLEventCreateCopy(source: Raw) -> Raw {
-        unsafe { event::with_data(source, |data| data.clone()) }.map_or(null_mut(), new_event)
+        unsafe { with_event(source, |data| data.clone()) }.map_or(null_mut(), new_event)
     }
     fn SLEventCreateMouseEvent(_: Raw, kind: u32, point: Point, button: u32) -> Raw {
-        let mut data = EventData::new(kind, darwin::mach_time_ns());
+        let mut data = EventData::new(EventKind::from(kind), darwin::mach_time_ns());
         data.location = point;
-        data.set_integer(3, button.into());
+        data.set_integer(EventField::ButtonNumber, button.into());
         new_event(data)
     }
     fn SLEventCreateKeyboardEvent(_: Raw, code: u16, down: bool) -> Raw {
-        let mut data = EventData::new(if down { 10 } else { 11 }, darwin::mach_time_ns());
-        data.set_integer(9, code.into());
+        let kind = if down { EventKind::KeyDown } else { EventKind::KeyUp };
+        let mut data = EventData::new(kind, darwin::mach_time_ns());
+        data.set_integer(EventField::Keycode, code.into());
         new_event(data)
     }
     fn SLEventGetUnflippedLocation(object: Raw) -> Point {
-        unsafe { event::with_data(object, |event| Point {
+        unsafe { with_event(object, |event| Point {
             x: event.location.x,
             y: f64::from(with_logging(runtime::display_config).height) - event.location.y,
         }) }.unwrap_or_default()
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {
-        unsafe { event::with_data(object, |event| event.integer(field)) }.unwrap_or(0)
+        unsafe { with_event(object, |event| event.integer(field)) }.unwrap_or(0)
     }
     fn SLEventSetIntegerValueField(object: Raw, field: u32, value: i64) {
-        unsafe { event::with_data(object, |event| event.set_integer(field, value)) };
+        unsafe { with_event(object, |event| event.set_integer(field, value)) };
     }
     fn SLEventGetDoubleValueField(object: Raw, field: u32) -> f64 {
-        unsafe { event::with_data(object, |event| event.double(field)) }.unwrap_or(0.0)
+        unsafe { with_event(object, |event| event.double(field)) }.unwrap_or(0.0)
     }
     fn SLEventSetDoubleValueField(object: Raw, field: u32, value: f64) {
-        unsafe { event::with_data(object, |event| event.set_double(field, value)) };
+        unsafe { with_event(object, |event| event.set_double(field, value)) };
     }
     fn SLEventKeyboardGetUnicodeString(object: Raw, maximum: usize, actual: *mut usize, buffer: *mut u16) {
-        let length = unsafe { event::with_data(object, |event| {
+        let length = unsafe { with_event(object, |event| {
             let text = event.unicode();
             if !buffer.is_null() {
                 std::ptr::copy_nonoverlapping(text.as_ptr(), buffer, text.len().min(maximum));
@@ -90,7 +108,7 @@ abi! {
     fn SLEventKeyboardSetUnicodeString(object: Raw, length: usize, buffer: *const u16) {
         let text = if buffer.is_null() { &[] }
             else { unsafe { std::slice::from_raw_parts(buffer, length.min(UNICODE_MAX)) } };
-        unsafe { event::with_data(object, |event| event.set_unicode(text)) };
+        unsafe { with_event(object, |event| event.set_unicode(text)) };
     }
     fn SLEventCopyIOHIDEvent(_: Raw) -> Raw { null_mut() }
     fn SLEventGetEventRecord(_: Raw) -> Raw { null_mut() }

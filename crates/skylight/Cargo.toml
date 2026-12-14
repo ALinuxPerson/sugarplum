@@ -14,8 +14,6 @@ tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 a4d-sys.workspace = true
-memmap2.workspace = true
-objc2.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-mach2.workspace = true
+a4d-sys = { workspace = true, features = ["link-frameworks"] }

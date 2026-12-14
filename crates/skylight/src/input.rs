@@ -1,7 +1,9 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
 use crate::keymap::{CAPS, KEYS, SHIFT, modifier_flags};
+use a4d_sys::coregraphics::{EventField, EventKind};
 use a4d_sys::darwin::Point;
+use a4d_sys::hitoolbox::Layout;
 use sugarplum_models::{MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 
@@ -16,7 +18,7 @@ enum Field {
 
 #[derive(Clone)]
 pub struct EventData {
-    pub kind: u32,
+    pub kind: EventKind,
     pub location: Point,
     pub window_location: Point,
     pub flags: u64,
@@ -27,7 +29,7 @@ pub struct EventData {
 }
 
 impl EventData {
-    pub fn new(kind: u32, timestamp: u64) -> Self {
+    pub fn new(kind: EventKind, timestamp: u64) -> Self {
         Self {
             kind,
             timestamp,
@@ -40,30 +42,30 @@ impl EventData {
         }
     }
 
-    pub fn integer(&self, field: u32) -> i64 {
-        match self.fields.get(field as usize) {
+    pub fn integer(&self, field: impl Into<u32>) -> i64 {
+        match self.fields.get(field.into() as usize) {
             Some(Field::Integer(value)) => *value,
             Some(Field::Double(value)) => *value as i64,
             _ => 0,
         }
     }
 
-    pub fn double(&self, field: u32) -> f64 {
-        match self.fields.get(field as usize) {
+    pub fn double(&self, field: impl Into<u32>) -> f64 {
+        match self.fields.get(field.into() as usize) {
             Some(Field::Integer(value)) => *value as f64,
             Some(Field::Double(value)) => *value,
             _ => 0.0,
         }
     }
 
-    pub fn set_integer(&mut self, field: u32, value: i64) {
-        if let Some(slot) = self.fields.get_mut(field as usize) {
+    pub fn set_integer(&mut self, field: impl Into<u32>, value: i64) {
+        if let Some(slot) = self.fields.get_mut(field.into() as usize) {
             *slot = Field::Integer(value);
         }
     }
 
-    pub fn set_double(&mut self, field: u32, value: f64) {
-        if let Some(slot) = self.fields.get_mut(field as usize) {
+    pub fn set_double(&mut self, field: impl Into<u32>, value: f64) {
+        if let Some(slot) = self.fields.get_mut(field.into() as usize) {
             *slot = Field::Double(value);
         }
     }
@@ -84,10 +86,14 @@ impl EventData {
             y: input.position.y.into(),
         };
         self.window_location = relative;
-        for field in [51, 91, 92] {
+        for field in [
+            EventField::Window,
+            EventField::WindowUnderPointer,
+            EventField::HandlingWindowUnderPointer,
+        ] {
             self.set_integer(field, input.wid.0.into());
         }
-        self.set_integer(40, std::process::id().into());
+        self.set_integer(EventField::TargetPid, std::process::id().into());
     }
 }
 
@@ -102,7 +108,7 @@ impl Input {
         }
     }
 
-    pub fn set_layout(&mut self, layout: Option<Vec<u32>>) {
+    pub fn set_layout(&mut self, layout: Option<Layout>) {
         self.keyboard.set_layout(layout);
     }
 
@@ -131,19 +137,19 @@ impl Input {
             return None;
         }
         let kind = if key.modifier {
-            12
+            EventKind::FlagsChanged
         } else if down {
-            10
+            EventKind::KeyDown
         } else {
-            11
+            EventKind::KeyUp
         };
         let flags = modifier_flags(input.modifiers, native);
         let mut event = EventData::new(kind, input.snapshot.timestamp_ns);
         event.flags = flags;
-        event.set_integer(8, 0);
-        event.set_integer(9, key.code.into());
-        event.set_integer(10, 40);
-        if kind != 12 {
+        event.set_integer(EventField::Autorepeat, 0);
+        event.set_integer(EventField::Keycode, key.code.into());
+        event.set_integer(EventField::KeyboardType, 40);
+        if kind != EventKind::FlagsChanged {
             if native {
                 event.flags |= key.extra;
             }
@@ -169,7 +175,8 @@ impl Input {
                 }
             }
             if let Some(&first) = event.unicode().first() {
-                event.set_integer(77, if first < 0x80 { first.into() } else { 0 });
+                let ascii = if first < 0x80 { first.into() } else { 0 };
+                event.set_integer(EventField::AsciiCharacter, ascii);
             }
         }
         Some(event)
@@ -192,29 +199,33 @@ impl Input {
         if !native && button > MouseButton::Right {
             return None;
         }
+        use EventKind::*;
         use MouseButton::{Left, Right};
         let kind = match (motion, snapshot.buttons != 0, button, down) {
-            (true, false, _, _) => 5,
-            (true, true, Left, _) => 6,
-            (true, true, Right, _) => 7,
-            (true, true, _, _) => 27,
-            (false, _, Left, down) => 1 + u32::from(!down),
-            (false, _, Right, down) => 3 + u32::from(!down),
-            (false, _, _, down) => 25 + u32::from(!down),
+            (true, false, _, _) => MouseMoved,
+            (true, true, Left, _) => LeftMouseDragged,
+            (true, true, Right, _) => RightMouseDragged,
+            (true, true, _, _) => OtherMouseDragged,
+            (false, _, Left, true) => LeftMouseDown,
+            (false, _, Left, false) => LeftMouseUp,
+            (false, _, Right, true) => RightMouseDown,
+            (false, _, Right, false) => RightMouseUp,
+            (false, _, _, true) => OtherMouseDown,
+            (false, _, _, false) => OtherMouseUp,
         };
         let mut event = EventData::new(kind, snapshot.timestamp_ns);
         event.flags = modifier_flags(input.modifiers, native);
-        event.set_integer(0, snapshot.event_number.into());
+        event.set_integer(EventField::MouseNumber, snapshot.event_number.into());
         event.set_integer(
-            1,
+            EventField::ClickCount,
             if motion {
                 0
             } else {
                 snapshot.click_count.into()
             },
         );
-        event.set_double(2, f64::from(snapshot.buttons != 0));
-        event.set_integer(3, u32::from(button).into());
+        event.set_double(EventField::Pressure, f64::from(snapshot.buttons != 0));
+        event.set_integer(EventField::ButtonNumber, u32::from(button).into());
         Some(event)
     }
 }
@@ -278,7 +289,10 @@ mod tests {
         let left = Modifiers::LEFT_SHIFT;
         let right = Modifiers::RIGHT_SHIFT;
         let shift = key(&mut first_app, KEY_LEFT_SHIFT, true, left, true).expect("shift");
-        assert_eq!((shift.kind, shift.flags), (12, 0x20102));
+        assert_eq!(
+            (shift.kind, shift.flags),
+            (EventKind::FlagsChanged, 0x20102)
+        );
         let press = InputAction::Button {
             button: LEFT_BUTTON,
             down: true,
@@ -286,12 +300,12 @@ mod tests {
         let click = send(&mut second_app, press, left | right, 0, true).expect("click");
         assert_eq!(click.flags, 0x20106);
         let shifted = key(&mut second_app, KEY_A, true, right, true).expect("shifted a");
-        assert_eq!((shifted.kind, shifted.flags), (10, 0x20104));
+        assert_eq!((shifted.kind, shifted.flags), (EventKind::KeyDown, 0x20104));
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
-        assert_eq!(shifted.integer(51), 100);
+        assert_eq!(shifted.integer(EventField::Window), 100);
         let none = Modifiers::empty();
         let plain = key(&mut first_app, KEY_A, false, none, true).expect("a release");
-        assert_eq!((plain.kind, plain.flags), (11, 0x100));
+        assert_eq!((plain.kind, plain.flags), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
 
@@ -306,7 +320,7 @@ mod tests {
         };
         let press = |code| InputAction::Key { code, down: true };
         let caps = build(&mut first_app, press(KEY_CAPS_LOCK), true);
-        assert_eq!((caps.kind, caps.flags), (12, 0x10100));
+        assert_eq!((caps.kind, caps.flags), (EventKind::FlagsChanged, 0x10100));
         let click = build(
             &mut second_app,
             InputAction::Button {
@@ -336,13 +350,23 @@ mod tests {
         for native in [true, false] {
             let change = Some((LEFT_BUTTON, true));
             let click = Input::mouse(pressed(press), change, native).expect("click");
-            assert_eq!((click.kind, click.integer(0), click.integer(1)), (1, 9, 2));
+            assert_eq!(
+                (
+                    u32::from(click.kind),
+                    click.integer(0u32),
+                    click.integer(1u32)
+                ),
+                (1, 9, 2)
+            );
             assert_eq!(click.timestamp, 45);
             let drag = Input::mouse(pressed(press), None, native).expect("drag");
-            assert_eq!((drag.kind, drag.integer(0), drag.double(2)), (6, 9, 1.0));
+            assert_eq!(
+                (u32::from(drag.kind), drag.integer(0u32), drag.double(2u32)),
+                (6, 9, 1.0)
+            );
             let movement =
                 Input::mouse(pressed(InputSnapshot::default()), None, native).expect("move");
-            assert_eq!((movement.kind, movement.double(2)), (5, 0.0));
+            assert_eq!((u32::from(movement.kind), movement.double(2u32)), (5, 0.0));
         }
     }
 

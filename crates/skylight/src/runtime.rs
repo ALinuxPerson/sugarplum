@@ -1,6 +1,7 @@
 //! IPC delivery and the process-wide SkyLight runtime.
 
 use crate::{Client, appkit, event, input::Input, keyboard, space, window};
+use a4d_sys::coregraphics::EventKind;
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, OnceLock};
 use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
@@ -110,7 +111,10 @@ fn receive(message: ServerMessage) {
         deliver_direct(event, relative.x, bounds.size.height - relative.y);
     } else {
         let (data, dragging) = input(event, relative, true);
-        if data.as_ref().is_some_and(|event| event.kind == 1) && window::is_menubar(event.wid) {
+        let pressed = data
+            .as_ref()
+            .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
+        if pressed && window::is_menubar(event.wid) {
             on_main(move || appkit::track_menu(point), false);
             return;
         }

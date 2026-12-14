@@ -1,12 +1,11 @@
 //! XKB-to-TIS layout selection and Big Sur dead-key translation.
 
 use crate::keymap::{CAPS, COMMAND, CONTROL, OPTION, SHIFT};
-use a4d_sys::{cf, darwin};
-use darwin::Raw;
-use std::ptr::null_mut;
+use a4d_sys::Unavailable;
+use a4d_sys::hitoolbox::{InputSource, Layout};
 
 pub struct Keyboard {
-    layout: Option<Vec<u32>>,
+    layout: Option<Layout>,
     dead_state: u32,
 }
 
@@ -18,12 +17,11 @@ impl Keyboard {
         }
     }
 
-    pub fn set_layout(&mut self, layout: Option<Vec<u32>>) {
+    pub fn set_layout(&mut self, layout: Option<Layout>) {
         self.layout = layout;
         self.dead_state = 0;
     }
 
-    #[allow(unsafe_code)]
     pub fn translate(
         &mut self,
         key: u16,
@@ -31,20 +29,9 @@ impl Keyboard {
         down: bool,
         buffer: &mut [u16],
     ) -> Option<usize> {
-        type Translate = unsafe extern "C" fn(
-            *const u32,
-            u16,
-            u16,
-            u32,
-            u32,
-            u32,
-            *mut u32,
-            usize,
-            *mut usize,
-            *mut u16,
-        ) -> i32;
+        // `LMGetKbdType` for the ANSI keyboard the evdev table describes.
+        const KEYBOARD_TYPE: u32 = 40;
         let layout = self.layout.as_ref()?;
-        let translate = unsafe { a4d_sys::darwin_fn!(c"UCKeyTranslate", Translate) }?;
         let modifiers = [
             (COMMAND, 1),
             (SHIFT, 2),
@@ -56,27 +43,16 @@ impl Keyboard {
         .filter(|(flag, _)| flags & flag != 0)
         .map(|(_, mask)| mask)
         .sum();
+        // A key release must not consume the pending dead key.
         let mut scratch = 0;
-        let mut length = 0;
-        let status = unsafe {
-            translate(
-                layout.as_ptr(),
-                key,
-                u16::from(!down),
-                modifiers,
-                40,
-                u32::from(!down),
-                if down {
-                    &mut self.dead_state
-                } else {
-                    &mut scratch
-                },
-                buffer.len(),
-                &mut length,
-                buffer.as_mut_ptr(),
-            )
+        let dead_state = if down {
+            &mut self.dead_state
+        } else {
+            &mut scratch
         };
-        (status == 0 && length <= buffer.len()).then_some(length)
+        layout
+            .translate(key, down, modifiers, KEYBOARD_TYPE, dead_state, buffer)
+            .ok()?
     }
 }
 
@@ -115,76 +91,44 @@ fn layout_name(xkb: &str) -> Option<&'static str> {
     })
 }
 
-/// TIS selection runs on the AppKit main thread. The result is copied into an
-/// aligned buffer so the IPC reader can translate without holding a TIS object.
-#[allow(unsafe_code)]
-pub fn select_layout(xkb: &str) -> Option<Vec<u32>> {
-    type List = unsafe extern "C" fn(Raw, u8) -> Raw;
-    type Status = unsafe extern "C" fn(Raw) -> i32;
-    type Copy = unsafe extern "C" fn() -> Raw;
-    type Property = unsafe extern "C" fn(Raw, Raw) -> Raw;
-    let load = || unsafe {
-        let create = a4d_sys::darwin_fn!(c"TISCreateInputSourceList", List)?;
-        let current = a4d_sys::darwin_fn!(c"TISCopyCurrentKeyboardLayoutInputSource", Copy)?;
-        let property = a4d_sys::darwin_fn!(c"TISGetInputSourceProperty", Property)?;
-        let id_key = *darwin::symbol(c"kTISPropertyInputSourceID")?
-            .cast::<Raw>()
-            .as_ptr();
-        let data_key = *darwin::symbol(c"kTISPropertyUnicodeKeyLayoutData")?
-            .cast::<Raw>()
-            .as_ptr();
-        (!id_key.is_null() && !data_key.is_null())
-            .then_some((create, current, property, id_key, data_key))
-    };
-    let Some((create, current, property, id_key, data_key)) = load() else {
-        tracing::warn!(xkb, "TIS unavailable; using US key fallback");
-        return None;
-    };
+/// TIS selection runs on the AppKit main thread. The layout data is copied so
+/// the IPC reader can translate without holding a TIS object.
+pub fn select_layout(xkb: &str) -> Option<Layout> {
     let wanted = layout_name(xkb).map(|id| format!("com.apple.keylayout.{id}"));
-    let list = wanted.as_deref().and_then(|name| unsafe {
-        let key = cf::Object::retain(id_key)?;
-        let properties = cf::dictionary(&[(&key, &cf::string(name))]);
-        cf::Object::from_owned(create(properties.as_raw(), 1))
-    });
-    let found = list.as_ref().map_or(null_mut(), cf::first);
-    if !found.is_null() {
-        let enable = unsafe { a4d_sys::darwin_fn!(c"TISEnableInputSource", Status) };
-        let select = unsafe { a4d_sys::darwin_fn!(c"TISSelectInputSource", Status) };
-        let enabled = enable.map_or(-1, |enable| unsafe { enable(found) });
-        let selected = select.map_or(-1, |select| unsafe { select(found) });
+    match switch_to(xkb, wanted.as_deref()) {
+        Ok(layout) => layout,
+        Err(error) => {
+            tracing::warn!(xkb, %error, "TIS unavailable; using US key fallback");
+            None
+        }
+    }
+}
+
+fn switch_to(xkb: &str, wanted: Option<&str>) -> Result<Option<Layout>, Unavailable> {
+    let found = match wanted {
+        Some(id) => InputSource::with_id(id)?,
+        None => None,
+    };
+    if let Some(found) = &found {
+        let enabled = found.enable().unwrap_or(-1);
+        let selected = found.select().unwrap_or(-1);
         tracing::debug!(xkb, enabled, selected, "requested keyboard layout");
     }
-    let current = unsafe { cf::Object::from_owned(current()) };
-    let current_source = current.as_ref().map_or(null_mut(), cf::Object::as_raw);
-    let read_property = |source: Raw, key| {
-        if source.is_null() {
-            null_mut()
-        } else {
-            unsafe { property(source, key) }
-        }
+    let current = InputSource::current()?;
+    let active = match &current {
+        Some(source) => source.id()?,
+        None => None,
     };
-    let active = unsafe { cf::read_string(read_property(current_source, id_key)) };
-    let active_data = read_property(current_source, data_key);
-    let alternate = if wanted != active {
-        read_property(found, data_key)
-    } else {
-        null_mut()
+    // If selecting did not take, read the wanted source's data directly.
+    let alternate = match &found {
+        Some(found) if wanted != active.as_deref() => found.layout()?,
+        _ => None,
     };
-    let data = if alternate.is_null() {
-        active_data
-    } else {
-        alternate
+    let layout = match (alternate, &current) {
+        (Some(layout), _) => Some(layout),
+        (None, Some(source)) => source.layout()?,
+        (None, None) => None,
     };
-    let bytes = unsafe { cf::copy_data(data) };
-    tracing::info!(xkb, wanted = ?wanted, current = ?active, uchr = ?bytes.as_ref().map(Vec::len), "keyboard layout");
-    bytes.map(|bytes| {
-        bytes
-            .chunks(4)
-            .map(|chunk| {
-                let mut word = [0; 4];
-                word[..chunk.len()].copy_from_slice(chunk);
-                u32::from_ne_bytes(word)
-            })
-            .collect()
-    })
+    tracing::info!(xkb, ?wanted, current = ?active, uchr = ?layout.as_ref().map(Layout::len), "keyboard layout");
+    Ok(layout)
 }

@@ -1,5 +1,7 @@
 //! SkyLight client-side implementation.
 
+#![forbid(unsafe_code)]
+
 pub mod display;
 pub mod event_queue;
 pub mod space;

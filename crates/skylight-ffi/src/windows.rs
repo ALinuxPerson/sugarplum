@@ -1,8 +1,8 @@
 use a4d_skylight::{runtime, schedule_repaint, window};
 use a4d_sys::{
-    cf,
+    cf, coregraphics,
     darwin::{Point, Raw, Rect, Size},
-    objc,
+    quartzcore::CaContext,
 };
 use std::ptr::null_mut;
 use sugarplum_models::{BackingType, CgError, OrderPlace, WindowId, WindowLevel};
@@ -12,7 +12,7 @@ use super::{logging::with_logging, write_out};
 #[allow(unsafe_code)]
 unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
     with_logging(|| {
-        let bounds = unsafe { window::region_bounds(region) };
+        let bounds = unsafe { coregraphics::region_bounds(region) };
         let Some(created) = window::create(
             BackingType(backing),
             Point {
@@ -31,7 +31,7 @@ unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32
 #[allow(unsafe_code)]
 unsafe fn shape(id: u32, x: f32, y: f32, region: Raw, window_coordinates: bool) -> i32 {
     with_logging(|| {
-        let bounds = unsafe { window::region_bounds(region) };
+        let bounds = unsafe { coregraphics::region_bounds(region) };
         window::resize(
             WindowId(id),
             bounds,
@@ -229,7 +229,7 @@ abi! {
         with_logging(|| window::bitmap_context(WindowId(id))).map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSSetWindowLayerContext(_: u32, id: u32, context: Raw) -> i32 {
-        window::set_layer(WindowId(id), unsafe { objc::Object::retain(context) });
+        window::set_layer(WindowId(id), unsafe { CaContext::retain(context) });
         0
     }
     fn SLSFlushWindowContentRegion(_: u32, id: u32, _: Raw) -> i32 {

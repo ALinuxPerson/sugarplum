@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <objc/runtime.h>
 #include <stdbool.h>
+#include <stdlib.h>
 #include <unistd.h>
 
 /* AppleEvent is a by-value Carbon record. Keep its ABI in a SDK-typed adapter. */
@@ -36,10 +37,13 @@ typedef struct {
 
 extern CFTypeID _CFRuntimeRegisterClass(const aqua_cf_class_v0 *);
 
-/* The registered class and callback function pointers are process-long. */
+/* The registered class and callback function pointers are process-long, so the
+ * class record is allocated once per registration and never freed. */
 size_t a4d_register_cf_type(void (*finalize)(void *), void *(*describe)(void *)) {
-    static aqua_cf_class_v0 cls = { .name = "CGEvent" };
-    cls.finalize = finalize;
-    cls.describe = describe;
-    return _CFRuntimeRegisterClass(&cls);
+    aqua_cf_class_v0 *cls = calloc(1, sizeof *cls);
+    if (!cls) return 0;
+    cls->name = "CGEvent";
+    cls->finalize = finalize;
+    cls->describe = describe;
+    return _CFRuntimeRegisterClass(cls);
 }

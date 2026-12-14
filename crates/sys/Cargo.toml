@@ -6,13 +6,22 @@ edition.workspace = true
 [lints]
 workspace = true
 
+[features]
+# Link the frameworks that production code finds at runtime, for tests only.
+link-frameworks = []
+
 [target.'cfg(target_os = "macos")'.dependencies]
+sugarplum-models.workspace = true
+
 block2.workspace = true
 dispatch2.workspace = true
 libc.workspace = true
 mach2.workspace = true
+memmap2.workspace = true
+num_enum.workspace = true
 objc2.workspace = true
 objc2-core-foundation.workspace = true
+thiserror.workspace = true
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc.workspace = true

@@ -16,9 +16,6 @@ name = "a4d-skylight"
 version = "0.1.0"
 dependencies = [
  "a4d-sys",
- "mach2",
- "memmap2",
- "objc2 0.6.5",
  "sugarplum-models",
  "sugarplum-protocol",
  "tracing",
@@ -45,8 +42,12 @@ dependencies = [
  "dispatch2",
  "libc",
  "mach2",
+ "memmap2",
+ "num_enum",
  "objc2 0.6.5",
  "objc2-core-foundation",
+ "sugarplum-models",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

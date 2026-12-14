@@ -4,10 +4,8 @@ use crate::bitmap::Bitmap;
 use crate::runtime;
 use crate::surface::{Backoff, Stats, Surfaces};
 use a4d_sys::cf;
-use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
-use a4d_sys::objc::Object;
-use objc2::msg_send;
-use objc2::runtime::{AnyClass, AnyObject};
+use a4d_sys::darwin::{self, Point, Rect, Size};
+use a4d_sys::quartzcore::CaContext;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -46,8 +44,8 @@ struct Window {
     menubar: bool,
     status_item: bool,
     popup: bool,
-    layer_context: Option<Object>,
-    surfaces: Surfaces<Object>,
+    layer_context: Option<CaContext>,
+    surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
     flush_sequence: u32,
     /// Hash of the last published frame, kept for windows with surfaces.
@@ -317,7 +315,7 @@ pub fn update_tags(id: WindowId, tags: &[u8], clear: bool) {
     });
 }
 
-pub fn set_layer(id: WindowId, context: Option<Object>) {
+pub fn set_layer(id: WindowId, context: Option<CaContext>) {
     // Release the replaced context, or one for an unknown window, after the
     // registry unlocks. Deallocating a CAContext may call back into SkyLight.
     let unused = {
@@ -339,9 +337,9 @@ pub fn release(id: WindowId) {
 pub fn bitmap_context(id: WindowId) -> Option<cf::Object> {
     let mut state = registry();
     if let Some(window) = state.windows.get_mut(&id) {
-        return bitmap(window, id).map(|bitmap| bitmap.context.clone());
+        return bitmap(window, id).map(|bitmap| bitmap.context().clone());
     }
-    Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context)
+    Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context().clone())
 }
 
 fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
@@ -391,7 +389,7 @@ fn flush_frame(id: WindowId, suppress_unchanged: bool) -> Flushed {
         let mut state = registry();
         state.windows.get_mut(&id).and_then(|window| {
             let layer = window.layer_context.clone();
-            let surfaces: Vec<(Rect, Object)> = window
+            let surfaces: Vec<(Rect, CaContext)> = window
                 .surfaces
                 .visible()
                 .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
@@ -523,7 +521,8 @@ fn install_observer() {
             OBSERVER_ACTIVITY_BEFORE_WAITING,
             OBSERVER_ORDER,
             move || tracing::dispatcher::with_default(&dispatch, observer_tick),
-        );
+        )
+        .unwrap_or(false);
         tracing::info!(installed, "surface run-loop observer");
     });
 }
@@ -583,7 +582,10 @@ fn observer_pass() {
 
 static OBSERVER_EPOCH: OnceLock<Instant> = OnceLock::new();
 
-fn with_surfaces<R>(id: WindowId, operation: impl FnOnce(&mut Surfaces<Object>) -> R) -> Option<R> {
+fn with_surfaces<R>(
+    id: WindowId,
+    operation: impl FnOnce(&mut Surfaces<CaContext>) -> R,
+) -> Option<R> {
     registry()
         .windows
         .get_mut(&id)
@@ -680,7 +682,7 @@ pub fn bind_surface(id: WindowId, surface: SurfaceId, kind: i32, target: u32) ->
     let context = if target == 0 {
         None
     } else {
-        find_context(context_id)
+        CaContext::find(context_id.0)
     };
     let found = context.is_some();
     // Released after the registry lock is gone: deallocating a CAContext can
@@ -712,7 +714,7 @@ fn resolve_surfaces(id: WindowId) {
         return;
     };
     for (surface, target) in pending {
-        if let Some(context) = find_context(target) {
+        if let Some(context) = CaContext::find(target.0) {
             tracing::info!(
                 wid = id.0,
                 sid = surface.0,
@@ -724,48 +726,4 @@ fn resolve_surfaces(id: WindowId) {
             }));
         }
     }
-}
-
-/// Find the live `CAContext` with this `contextId` among `+[CAContext allContexts]`.
-#[allow(unsafe_code)]
-fn find_context(context_id: ContextId) -> Option<Object> {
-    let class = AnyClass::get(c"CAContext")?;
-    objc2::rc::autoreleasepool(|_| {
-        // SAFETY: CAContext is QuartzCore's class. `allContexts` returns an
-        // NSArray of CAContext, each of which answers `contextId` with a u32.
-        unsafe {
-            let all: *mut AnyObject = msg_send![class, allContexts];
-            if all.is_null() {
-                return None;
-            }
-            let count: usize = msg_send![all, count];
-            for index in 0..count {
-                let context: *mut AnyObject = msg_send![all, objectAtIndex: index];
-                if context.is_null() {
-                    continue;
-                }
-                let found: u32 = msg_send![context, contextId];
-                if found == context_id.0 {
-                    return Object::retain(context.cast());
-                }
-            }
-            None
-        }
-    })
-}
-
-/// Query the late-loaded CoreGraphics region ABI for a caller-owned region.
-///
-/// # Safety
-/// `region` must be null or a live CoreGraphics region.
-#[allow(unsafe_code)]
-pub unsafe fn region_bounds(region: Raw) -> Option<Rect> {
-    if region.is_null() {
-        return None;
-    }
-    type Bounds = unsafe extern "C" fn(Raw, *mut Rect) -> i32;
-    let get_bounds = unsafe { a4d_sys::darwin_fn!(c"CGSGetRegionBounds", Bounds) }?;
-    let mut rect = Rect::default();
-    let status = unsafe { get_bounds(region, &mut rect) };
-    (status == 0 && rect.size.width >= 1.0 && rect.size.height >= 1.0).then_some(rect)
 }

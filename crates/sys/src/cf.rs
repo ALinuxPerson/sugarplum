@@ -1,28 +1,31 @@
-//! CoreFoundation ownership and the typed adapters used by SkyLight.
+//! CoreFoundation ownership, value conversions and custom CF classes.
 
 use crate::darwin::Raw;
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFBundle, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
     CFRetained, CFRunLoop, CFString, CFType, CFUUID, Type,
 };
+use std::marker::PhantomData;
 use std::ptr::{NonNull, null_mut};
+use std::sync::{Mutex, OnceLock};
 
+/// A retained reference to any CF object.
 #[derive(Clone)]
 pub struct Object(CFRetained<CFType>);
 
-// Only refcount operations are exposed on shared handles. Mutable CF objects
-// are used by the owner or require separate synchronization.
-#[allow(unsafe_code)]
+// SAFETY: only refcount operations are exposed on shared handles. Mutable CF
+// objects are used by the owner or require separate synchronization.
 unsafe impl Send for Object {}
 
-#[allow(unsafe_code)]
 impl Object {
     /// Take over a reference the caller owns.
     ///
     /// # Safety
     /// `object` must be null or a CF object carrying a +1 reference.
     pub unsafe fn from_owned(object: Raw) -> Option<Self> {
-        NonNull::new(object.cast()).map(|object| Self(unsafe { CFRetained::from_raw(object) }))
+        let object = NonNull::new(object.cast())?;
+        // SAFETY: the caller hands over one reference to a live object.
+        Some(Self(unsafe { CFRetained::from_raw(object) }))
     }
 
     /// Add a reference to a borrowed object.
@@ -30,29 +33,48 @@ impl Object {
     /// # Safety
     /// `object` must be null or a live CF object.
     pub unsafe fn retain(object: Raw) -> Option<Self> {
-        NonNull::new(object.cast()).map(|object| Self(unsafe { CFRetained::retain(object) }))
+        let object = NonNull::new(object.cast())?;
+        // SAFETY: the caller guarantees the object is live.
+        Some(Self(unsafe { CFRetained::retain(object) }))
     }
 
+    /// The object's address, borrowed from this reference.
     pub fn as_raw(&self) -> Raw {
         CFRetained::as_ptr(&self.0).as_ptr().cast()
     }
 
+    /// Hand this reference to the caller, who must release it.
     pub fn into_raw(self) -> Raw {
         CFRetained::into_raw(self.0).as_ptr().cast()
     }
+
+    /// The object's CF type ID.
+    pub fn type_id(&self) -> usize {
+        objc2_core_foundation::CFGetTypeID(Some(&self.0))
+    }
 }
 
+/// A new CFString holding `text`.
 pub fn string(text: &str) -> Object {
     Object(CFString::from_str(text).into())
+}
+
+/// Borrow a CF object of any type, or `None` for null.
+///
+/// # Safety
+/// `object` must be null or a CF object that stays live for `'a`.
+const unsafe fn borrow<'a>(object: Raw) -> Option<&'a CFType> {
+    // SAFETY: the caller guarantees the object is live for `'a`.
+    unsafe { object.cast::<CFType>().as_ref() }
 }
 
 /// Copy a CFString. Returns `None` for null or another CF type.
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn read_string(object: Raw) -> Option<String> {
-    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
     object.downcast_ref::<CFString>().map(ToString::to_string)
 }
 
@@ -60,25 +82,29 @@ pub unsafe fn read_string(object: Raw) -> Option<String> {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn copy_data(object: Raw) -> Option<Vec<u8>> {
-    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
     let data = object.downcast_ref::<CFData>()?;
     (!data.is_empty()).then(|| data.to_vec())
 }
 
+/// A new 32-bit CFNumber.
 pub fn number(n: i32) -> Object {
     Object(CFNumber::new_i32(n).into())
 }
 
+/// A new 64-bit CFNumber.
 pub fn number_i64(n: i64) -> Object {
     Object(CFNumber::new_i64(n).into())
 }
 
+/// The CFBoolean for `value`.
 pub fn boolean(value: bool) -> Object {
     Object(CFBoolean::new(value).retain().into())
 }
 
+/// A new CFUUID with the given bytes, or `None` if it cannot be allocated.
 pub fn uuid(bytes: [u8; 16]) -> Option<Object> {
     let [a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p] = bytes;
     CFUUID::with_bytes(None, a, b, c, d, e, f, g, h, i, j, k, l, m, n, o, p)
@@ -99,14 +125,16 @@ pub fn dictionary(entries: &[(&Object, &Object)]) -> Object {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn read_i64_array(object: Raw) -> Option<Vec<i64>> {
-    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
     let array = object.downcast_ref::<CFArray>()?;
     (0..array.count())
         .map(|index| {
-            // The index is in bounds and the array holds live objects.
-            let item = unsafe { array.value_at_index(index).cast::<CFType>().as_ref() }?;
+            // SAFETY: the index is in bounds.
+            let item = unsafe { array.value_at_index(index) };
+            // SAFETY: the array holds live CF objects.
+            let item = unsafe { borrow(item.cast_mut()) }?;
             item.downcast_ref::<CFNumber>()?.as_i64()
         })
         .collect()
@@ -116,9 +144,9 @@ pub unsafe fn read_i64_array(object: Raw) -> Option<Vec<i64>> {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn read_i64(object: Raw) -> Option<i64> {
-    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
     object.downcast_ref::<CFNumber>()?.as_i64()
 }
 
@@ -126,9 +154,9 @@ pub unsafe fn read_i64(object: Raw) -> Option<i64> {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn array_count(object: Raw) -> Option<usize> {
-    let object = unsafe { object.cast::<CFType>().as_ref() }?;
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
     Some(object.downcast_ref::<CFArray>()?.count() as usize)
 }
 
@@ -136,15 +164,14 @@ pub unsafe fn array_count(object: Raw) -> Option<usize> {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn array_item(object: Raw, index: usize) -> Raw {
-    let Some(array) = (unsafe { object.cast::<CFType>().as_ref() })
-        .and_then(|object| object.downcast_ref::<CFArray>())
-    else {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) };
+    let Some(array) = object.and_then(|object| object.downcast_ref::<CFArray>()) else {
         return null_mut();
     };
     if index < array.count() as usize {
-        // The index is in bounds.
+        // SAFETY: the index is in bounds.
         unsafe { array.value_at_index(index as isize) }.cast_mut()
     } else {
         null_mut()
@@ -155,52 +182,56 @@ pub unsafe fn array_item(object: Raw, index: usize) -> Raw {
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
 pub unsafe fn dictionary_value(object: Raw, key: &str) -> Raw {
-    let Some(dictionary) = (unsafe { object.cast::<CFType>().as_ref() })
-        .and_then(|object| object.downcast_ref::<CFDictionary>())
-    else {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) };
+    let Some(dictionary) = object.and_then(|object| object.downcast_ref::<CFDictionary>()) else {
         return null_mut();
     };
     let key = CFString::from_str(key);
     let key_ptr = CFRetained::as_ptr(&key).as_ptr().cast_const().cast();
-    // The key is a live CFString for the call.
+    // SAFETY: the key is a live CFString for the call.
     unsafe { dictionary.value(key_ptr) }.cast_mut()
 }
 
+/// A new array of the given objects.
 pub fn array(items: &[&Object]) -> Object {
     let items: Vec<&CFType> = items.iter().map(|item| &*item.0).collect();
     let array = CFArray::from_objects(&items);
     Object(AsRef::<CFType>::as_ref(&*array).retain())
 }
 
-/// Borrow an array's first element, or null if it is empty or not an array.
-#[allow(unsafe_code)]
-pub fn first(array: &Object) -> Raw {
-    match array.0.downcast_ref::<CFArray>() {
-        // The index is in bounds.
-        Some(array) if array.count() > 0 => unsafe { array.value_at_index(0) }.cast_mut(),
-        _ => null_mut(),
+/// An array's first element, or `None` if it is empty or not an array.
+pub fn first(array: &Object) -> Option<Object> {
+    let array = array.0.downcast_ref::<CFArray>()?;
+    if array.count() == 0 {
+        return None;
     }
+    // SAFETY: the index is in bounds.
+    let item = unsafe { array.value_at_index(0) }.cast_mut();
+    // SAFETY: the array holds live CF objects.
+    unsafe { Object::retain(item.cast()) }
 }
 
-#[allow(unsafe_code)]
+/// A CFMachPort for `port`, without a callback.
 pub fn mach_port(port: u32) -> Option<Object> {
     let mut free = 0;
-    // A null callback and context mirror the WindowServer compatibility port.
-    unsafe { CFMachPort::with_port(None, port, None, null_mut(), &mut free) }
-        .map(|value| Object(value.into()))
+    // SAFETY: a null callback and context are allowed, and `free` is a valid out pointer.
+    let value = unsafe { CFMachPort::with_port(None, port, None, null_mut(), &mut free) };
+    value.map(|value| Object(value.into()))
 }
 
 /// Spin a named AppKit run loop mode, supplied by the Objective-C caller.
 ///
 /// # Safety
 /// `mode` must be null or a live CFString.
-#[allow(unsafe_code)]
-pub unsafe fn run_mode(mode: Raw, timeout: f64) {
-    CFRunLoop::run_in_mode(unsafe { mode.cast::<CFString>().as_ref() }, timeout, false);
+pub(crate) unsafe fn run_mode(mode: Raw, timeout: f64) {
+    // SAFETY: the caller guarantees the mode is null or a live CFString.
+    let mode = unsafe { mode.cast::<CFString>().as_ref() };
+    CFRunLoop::run_in_mode(mode, timeout, false);
 }
 
+/// Stop the main run loop's current run.
 pub fn stop_main() {
     if let Some(run_loop) = CFRunLoop::main() {
         run_loop.stop();
@@ -232,19 +263,138 @@ pub fn main_bundle_flag(key: &str) -> bool {
         .is_some_and(|value| flag_value(&value))
 }
 
-/// Read an object's CF type, or `None` for null.
+/// The size of CoreFoundation's `CFRuntimeBase` in the Intel ABI. A custom
+/// class's storage starts after it.
+const RUNTIME_BASE_BYTES: usize = 16;
+
+unsafe extern "C" {
+    fn a4d_register_cf_type(
+        finalize: extern "C" fn(Raw),
+        describe: extern "C" fn(Raw) -> Raw,
+    ) -> usize;
+    fn _CFRuntimeCreateInstance(
+        allocator: Raw,
+        type_id: usize,
+        extra_bytes: isize,
+        category: Raw,
+    ) -> Raw;
+}
+
+/// The Rust value a custom CF class's instances carry.
+pub trait Payload: Send + 'static {
+    /// The text CoreFoundation shows for the instance at `address`.
+    fn describe(&self, address: *const std::ffi::c_void) -> String;
+}
+
+/// A CF class whose instances each hold a `T` behind a lock.
 ///
-/// # Safety
-/// `object` must be null or a live CF object.
-#[allow(unsafe_code)]
-pub unsafe fn type_id(object: Raw) -> Option<usize> {
-    unsafe { object.cast::<CFType>().as_ref() }
-        .map(|value| objc2_core_foundation::CFGetTypeID(Some(value)))
+/// The class is registered on first use and stays for the process.
+pub struct Class<T> {
+    id: OnceLock<usize>,
+    payload: PhantomData<fn() -> T>,
+}
+
+impl<T: Payload> Default for Class<T> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<T: Payload> Class<T> {
+    /// A class that is not registered yet.
+    pub const fn new() -> Self {
+        // CF allocations are 16-byte aligned, so the payload after the header is too.
+        const { assert!(std::mem::align_of::<Mutex<T>>() <= RUNTIME_BASE_BYTES) };
+        Self {
+            id: OnceLock::new(),
+            payload: PhantomData,
+        }
+    }
+
+    /// The class's CF type ID, or 0 if it could not be registered.
+    pub fn type_id(&self) -> usize {
+        *self.id.get_or_init(|| {
+            // SAFETY: both callbacks match the version-zero class signatures and
+            // are only ever called with instances of this class.
+            unsafe { a4d_register_cf_type(Self::finalize, Self::describe) }
+        })
+    }
+
+    /// The payload storage of an instance of this class.
+    ///
+    /// # Safety
+    /// `object` must be an instance of a `Class<T>`.
+    const unsafe fn storage(object: Raw) -> *mut Mutex<T> {
+        // SAFETY: the instance was allocated with room for the payload after the base.
+        unsafe { object.cast::<u8>().add(RUNTIME_BASE_BYTES) }.cast()
+    }
+
+    extern "C" fn finalize(object: Raw) {
+        // SAFETY: CoreFoundation passes an instance of this class.
+        let storage = unsafe { Self::storage(object) };
+        // SAFETY: `create` initialized the payload, and no reference to the
+        // instance remains.
+        unsafe { storage.drop_in_place() };
+    }
+
+    extern "C" fn describe(object: Raw) -> Raw {
+        // SAFETY: CoreFoundation passes an instance of this class.
+        let storage = unsafe { Self::storage(object) };
+        // SAFETY: the payload lives as long as the instance.
+        let storage = unsafe { &*storage };
+        let data = storage.lock().unwrap_or_else(|poison| poison.into_inner());
+        string(&data.describe(object)).into_raw()
+    }
+
+    /// A new instance holding `value`.
+    pub fn create(&self, value: T) -> Option<Object> {
+        let id = self.type_id();
+        if id == 0 {
+            return None;
+        }
+        let size = std::mem::size_of::<Mutex<T>>() as isize;
+        // SAFETY: `id` is a registered class, and the default allocator and a
+        // null category are allowed.
+        let object = unsafe { _CFRuntimeCreateInstance(null_mut(), id, size, null_mut()) };
+        // SAFETY: the create function returns null or a +1 reference.
+        let object = unsafe { Object::from_owned(object) }?;
+        // SAFETY: `object` is a new instance of this class.
+        let storage = unsafe { Self::storage(object.as_raw()) };
+        // SAFETY: the storage is uninitialized, aligned and nobody else holds it yet.
+        unsafe { storage.write(Mutex::new(value)) };
+        Some(object)
+    }
+
+    /// Access an instance's value. `None` for an object of another CF type.
+    pub fn with<R>(&self, object: &Object, access: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let id = self.type_id();
+        if id == 0 || object.type_id() != id {
+            return None;
+        }
+        // SAFETY: only this class has this type ID, so the object is one of its instances.
+        let storage = unsafe { Self::storage(object.as_raw()) };
+        // SAFETY: the payload lives as long as the instance, which `object` retains.
+        let storage = unsafe { &*storage };
+        let mut data = storage.lock().unwrap_or_else(|poison| poison.into_inner());
+        Some(access(&mut data))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// # Safety
+    /// `object` must be null or a live CF object.
+    unsafe fn text(object: Raw) -> Option<String> {
+        // SAFETY: the caller's contract.
+        unsafe { read_string(object) }
+    }
+
+    fn integers(object: Raw) -> Option<Vec<i64>> {
+        // SAFETY: every caller passes a live object or null.
+        unsafe { read_i64_array(object) }
+    }
 
     #[test]
     fn plist_flags_follow_appkit() {
@@ -261,15 +411,13 @@ mod tests {
     }
 
     #[test]
-    #[allow(unsafe_code)]
     fn collections_hold_what_they_are_given() {
         let strings = array(&[&string("a"), &string("b")]);
-        assert_eq!(
-            unsafe { read_string(first(&strings)) }.as_deref(),
-            Some("a")
-        );
-        assert!(first(&array(&[])).is_null());
-        assert!(first(&string("not an array")).is_null());
+        let head = first(&strings).expect("first element");
+        // SAFETY: `head` is live.
+        assert_eq!(unsafe { text(head.as_raw()) }.as_deref(), Some("a"));
+        assert!(first(&array(&[])).is_none());
+        assert!(first(&string("not an array")).is_none());
 
         let entries = dictionary(&[
             (&string("one"), &number(1)),
@@ -283,31 +431,53 @@ mod tests {
     }
 
     #[test]
-    #[allow(unsafe_code)]
     fn integer_arrays_round_trip() {
         let (a, b) = (number_i64(1 << 40), number(-7));
         let numbers = array(&[&a, &b]);
-        assert_eq!(
-            unsafe { read_i64_array(numbers.as_raw()) },
-            Some(vec![1 << 40, -7])
-        );
-        assert_eq!(unsafe { read_i64_array(array(&[]).as_raw()) }, Some(vec![]));
-        assert_eq!(
-            unsafe { read_i64_array(array(&[&string("x")]).as_raw()) },
-            None
-        );
-        assert_eq!(unsafe { read_i64_array(string("x").as_raw()) }, None);
-        assert_eq!(unsafe { read_i64_array(null_mut()) }, None);
+        assert_eq!(integers(numbers.as_raw()), Some(vec![1 << 40, -7]));
+        assert_eq!(integers(array(&[]).as_raw()), Some(vec![]));
+        assert_eq!(integers(array(&[&string("x")]).as_raw()), None);
+        assert_eq!(integers(string("x").as_raw()), None);
+        assert_eq!(integers(null_mut()), None);
     }
 
     #[test]
-    #[allow(unsafe_code)]
     fn only_nonempty_data_is_copied() {
         let copy = |bytes: &[u8]| {
             let data = Object(CFData::from_bytes(bytes).into());
+            // SAFETY: `data` is live.
             unsafe { copy_data(data.as_raw()) }
         };
         assert_eq!(copy(b"uchr"), Some(b"uchr".to_vec()));
         assert_eq!(copy(b""), None);
+    }
+
+    struct Note(String);
+
+    impl Payload for Note {
+        fn describe(&self, _: *const std::ffi::c_void) -> String {
+            self.0.clone()
+        }
+    }
+
+    #[test]
+    fn a_custom_class_holds_its_value_and_rejects_other_objects() {
+        static CLASS: Class<Note> = Class::new();
+        static OTHER: Class<Note> = Class::new();
+        let note = CLASS.create(Note("hello".into())).expect("instance");
+        let second = note.clone();
+        drop(note);
+        CLASS.with(&second, |note| note.0.push('!'));
+        assert_eq!(
+            CLASS.with(&second, |note| note.0.clone()),
+            Some("hello!".into())
+        );
+        assert!(OTHER.with(&second, |_| ()).is_none());
+        assert!(CLASS.with(&string("not a note"), |_| ()).is_none());
+        let description = Class::<Note>::describe(second.as_raw());
+        // SAFETY: `describe` returns a +1 CFString.
+        let description = unsafe { Object::from_owned(description) }.expect("description");
+        // SAFETY: `description` is live.
+        assert_eq!(unsafe { text(description.as_raw()) }, Some("hello!".into()));
     }
 }

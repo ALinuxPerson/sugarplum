@@ -167,8 +167,11 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
   - SkyLight's event kinds and `SLEvent` field numbers become enums in `a4d-sys` (goal 23 item 2).
   - Do not use the `objc2-app-kit` crate: it links AppKit into SkyLight.
   - **Verify:** Mac tests, the overlay build checks, and `paired`, `direct` and `layout-de`.
-- **4b (experiment).** Link CoreGraphics directly, as Apple's SkyLight does, and drop late binding for the public `CGContext*`/`CGColorSpace*` functions.
-  - Keep it only if `paired` passes and `otool -L` shows the expected load commands.
+- **4b (experiment).** See whether the public `objc2-*` crates can replace hand-written bindings. Their signatures are generated from Apple's headers, while ours are typed by hand.
+  - Link CoreGraphics directly, as Apple's SkyLight does, try `objc2-core-graphics` and drop late binding for the public `CGContext*`/`CGColorSpace*` functions.
+  - Try `objc2-app-kit` and `objc2-quartz-core` for the public AppKit and QuartzCore classes. Rule 8 assumes `objc2-app-kit` links AppKit into SkyLight; check whether method calls alone leave a link-time reference.
+  - Private calls (`CAContext`, `_menuImpl`, `_LS*`, `_GetMenuTitleBounds`) stay hand-written.
+  - Keep each crate only if `paired` passes, `otool -L` shows only the expected load commands and the exports are unchanged. Update [rule 8](RUST_STYLE.md#rules) if AppKit works.
   - Write the result up in `docs/internals/`.
 
 ### Phase 5: SkyLight around one struct

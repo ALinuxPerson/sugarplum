@@ -34,7 +34,7 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ![Calculator's View menu open over the scientific keypad](docs/screenshots/menus.png)
 
-### SystemUIServer test session
+### Eject and Time Machine in the SystemUIServer test session
 
 ![Eject menu showing No Drives while Finder retains the menu bar](docs/screenshots/eject-menu.png)
 

@@ -4,7 +4,7 @@
 
 **But** on our Linux development VM, you can log in to Finder and the Dock, launch Calculator and switch between apps.
 
-_Last updated: December 13, 2026._
+_Last updated: December 14, 2026._
 
 ## What is this?
 
@@ -30,8 +30,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Finder** opens a folder, shows what's in it, and lets you select and move around.
 - **Dock** shows up, launches Calculator, and brings it back after you switch to Finder.
 - **Menu bar** follows the app you're using, and menu commands work in Finder, TextEdit and Calculator.
-- **Eject** opens and closes in a separate desktop test. The VM shows “No Drives”. Ejecting a disk is untested.
-- **Time Machine** opens and closes in a separate desktop test. The VM shows “Time Machine Not Configured”, “Enter Time Machine”, and “Open Time Machine Preferences…”. Selecting those items and configuring backups are untested.
+- **Eject and Time Machine** appear together in a test session. You can open and close either menu while Finder stays active. The VM shows “No Drives” and “Time Machine Not Configured”. Ejecting a disk and using Time Machine are untested.
 
 ## What doesn't work yet
 

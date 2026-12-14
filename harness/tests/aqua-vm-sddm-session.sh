@@ -61,16 +61,17 @@ case ${1:-} in
         exit 0 ;;
     systemuiserver)
         mode=$1
-        menu_extra=${A4D_HARNESS_MENU_EXTRA:-eject}
+        menu_extra=${A4D_HARNESS_MENU_EXTRA:-both}
         case $menu_extra in
-            eject) menu_bundle=Eject.menu ;;
-            timemachine) menu_bundle=TimeMachine.menu ;;
+            both) menu_bundles=("Menu Extras/Eject.menu" "Menu Extras/TimeMachine.menu") ;;
+            eject) menu_bundles=("Menu Extras/Eject.menu") ;;
+            timemachine) menu_bundles=("Menu Extras/TimeMachine.menu") ;;
             *) echo "Unsupported A4D_HARNESS_MENU_EXTRA: $menu_extra" >&2; exit 2 ;;
         esac
         core=$work/prefix-apple-desktop/System/Library/CoreServices
         [[ ! -e $session/windowserver.pid && $(realpath "$core") == "$core" && ! -L "$core/Menu Extras" ]]
         mkdir -p "$core/Menu Extras"
-        for bundle in SystemUIServer.app "Menu Extras/$menu_bundle"; do
+        for bundle in SystemUIServer.app "${menu_bundles[@]}"; do
             src=$stage/${bundle##*/}
             dest=$core/$bundle
             [[ ! -L $dest ]]

@@ -37,20 +37,25 @@ case ${1:-paired} in
         command=$dock ;;
     finder) command="A4D_HARNESS_CHECK_FREADLINK=1 $finder" ;;
     systemuiserver)
-        menu_extra=${A4D_HARNESS_MENU_EXTRA:-eject}
+        menu_extra=${A4D_HARNESS_MENU_EXTRA:-both}
         case $menu_extra in
-            eject) bundle_name=Eject ;;
-            timemachine) bundle_name=TimeMachine ;;
-            *) echo "Unsupported A4D_HARNESS_MENU_EXTRA: $menu_extra (expected eject or timemachine)" >&2; exit 2 ;;
+            both) bundle_names=(Eject TimeMachine) ;;
+            eject) bundle_names=(Eject) ;;
+            timemachine) bundle_names=(TimeMachine) ;;
+            *) echo "Unsupported A4D_HARNESS_MENU_EXTRA: $menu_extra (expected both, eject or timemachine)" >&2; exit 2 ;;
         esac
         root=$(cd "$here/../.." && pwd)
         media="$root/media/20G1443"
         core=System/Library/CoreServices
-        extra_bundle="$media/menu-extras/20G1443__MacOS/$core/Menu Extras/$bundle_name.menu"
-        if [[ ! -s $extra_bundle/Contents/MacOS/$bundle_name ]]; then
-            "$here/../tools/extract-finder-icons.sh" --menu-extra "$bundle_name"
-        fi
-        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "$extra_bundle" \
+        bundles=()
+        for bundle_name in "${bundle_names[@]}"; do
+            extra_bundle="$media/menu-extras/20G1443__MacOS/$core/Menu Extras/$bundle_name.menu"
+            if [[ ! -s $extra_bundle/Contents/MacOS/$bundle_name ]]; then
+                "$here/../tools/extract-finder-icons.sh" --menu-extra "$bundle_name"
+            fi
+            bundles+=("$extra_bundle")
+        done
+        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "${bundles[@]}" \
             "$root/config/cache-allowlists/systemuiserver-images.txt" vm:aqua4darling-work/stage/ || exit 1
         session="bash $stage/aqua-vm-sddm-session.sh"
         command="$session install && A4D_HARNESS_MENU_EXTRA=$(printf %q "$menu_extra") $session systemuiserver" ;;

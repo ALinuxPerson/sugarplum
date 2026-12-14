@@ -70,66 +70,77 @@ app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
 snapshot desktop
 if [[ ${2:-} == systemuiserver ]]; then
-    menu_extra=${3:-${A4D_HARNESS_MENU_EXTRA:-eject}}
+    menu_extra=${3:-${A4D_HARNESS_MENU_EXTRA:-both}}
     case $menu_extra in
-        eject)
-            exec_name=Eject
-            title=EjectExtra
-            open_snap=eject-menu
-            region=100x55+1180+0
-            closed=178f36508aa36c0abee0dc789b052d1d1e973f9f615d121157fc1414aa0a0cfc
-            # The pinned VM has no removable drives. Verify Apple's disabled No Drives row.
-            open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63
-            ;;
-        timemachine)
-            exec_name=TimeMachine
-            title=AppleTimeMachineExtra
-            open_snap=timemachine-menu
-            region=260x130+1020+0
-            closed=16d4b8a30ec208eef6c67ffdb8cb44872bf01f57696977379bfda5756eb030b3
-            # Verify Apple's unconfigured Time Machine menu (Not Configured / Enter / Preferences).
-            open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df
-            ;;
-        *)
-            echo "Unsupported menu extra: $menu_extra" >&2
-            exit 2
-            ;;
+        both) extras=(Eject TimeMachine) ;;
+        eject) extras=(Eject) ;;
+        timemachine) extras=(TimeMachine) ;;
+        *) echo "Unsupported menu extra: $menu_extra" >&2; exit 2 ;;
     esac
+    paths=
+    for name in "${extras[@]}"; do
+        paths+="${paths:+,}\"/System/Library/CoreServices/Menu Extras/$name.menu\""
+    done
     mouse 640,398
     sleep 1
     front finder before-extra
     dsmos_key=$(< "$work/secrets/dsmos-key")
     test "${#dsmos_key}" = 64
     images="$selection:$(cat "$stage"/{finder,dock,systemuiserver}-images.txt | paste -sd: -)"
-    extra="/System/Library/CoreServices/Menu Extras/$exec_name.menu"
-    start_desktop_client SystemUIServer "$images" '' -menuExtras "(\"$extra\")"
+    start_desktop_client SystemUIServer "$images" '' -menuExtras "($paths)"
     ui=$!
     # Big Sur can defer loading extras for 20 seconds when CGSMenuBarExists is false.
-    wait_for_event "OP_TITLE .*title=\"$title\"" 1 225
-    kill -0 "$ui"
-    grep -F " $extra/Contents/MacOS/$exec_name" "$logs/SystemUIServer/app.log"
+    wait_for_event 'OP_TITLE .*title="(EjectExtra|AppleTimeMachineExtra)"' 1 225
     front finder systemuiserver
     owner=$(lsd_app_field com.apple.systemuiserver 3 "$logs/systemuiserver.list")
     [[ $owner =~ ^[0-9]+$ ]]
-    wait_for_event "OP_TITLE pid=$owner .*title=\"$title\""
-    wait_for_event "OP_FLUSH pid=$owner .*pos=\(1242,0\) size=38x24"
+    x=1242
+    for name in "${extras[@]}"; do
+        case $name in
+            Eject) title=EjectExtra ;;
+            TimeMachine) title=AppleTimeMachineExtra ;;
+        esac
+        wait_for_event "OP_TITLE pid=$owner .*title=\"$title\""
+        wid=$(sed -nE "s/.*OP_TITLE pid=$owner wid=([0-9]+) title=\"$title\".*/\\1/p" "$log" | tail -1)
+        [[ $wid =~ ^[0-9]+$ ]]
+        grep -F " /System/Library/CoreServices/Menu Extras/$name.menu/Contents/MacOS/$name" "$logs/SystemUIServer/app.log"
+        wait_for_event "OP_FLUSH pid=$owner wid=$wid pos=\($x,0\) size=38x24"
+        x=$((x - 38))
+    done
     sleep 1
     snapshot systemuiserver
+    region=260x130+1020+0
+    case $menu_extra in
+        both) closed=73495a77ed9138f8ffcd0124f70865097fb5d1841f3dd75b6e19daf1f6e89b0d ;;
+        eject) region=100x55+1180+0; closed=178f36508aa36c0abee0dc789b052d1d1e973f9f615d121157fc1414aa0a0cfc ;;
+        timemachine) closed=16d4b8a30ec208eef6c67ffdb8cb44872bf01f57696977379bfda5756eb030b3 ;;
+    esac
     check_region systemuiserver "$region" "$closed"
-    first=$(( $(wc -l < "$log") + 1 ))
-    mouse 1260,12
-    wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
-    sleep 1
-    snapshot "$open_snap"
-    check_region "$open_snap" "$region" "$open_hash"
-    front finder tracking
-    mouse 1260,12
-    sleep 1
-    snapshot dismissed
-    check_region dismissed "$region" "$closed"
-    kill -0 "$ui"
-    menu_apps_alive
-    front finder after-extra
+    x=1260
+    for name in "${extras[@]}"; do
+        case $menu_extra:$name in
+            both:Eject) open_hash=8bb59892bd3ab33c9f1bead473f1e7d7a3c731d7f1947d71e5994b1e48788504 ;;
+            both:TimeMachine) open_hash=539e8c2d13ef8712239b5eab2a4a5aa3bca3de0cc6f654566e79d4c2c5afce14 ;;
+            eject:Eject) open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63 ;;
+            timemachine:TimeMachine) open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df ;;
+        esac
+        open_snap=${name,,}-menu
+        first=$(( $(wc -l < "$log") + 1 ))
+        mouse "$x,12"
+        wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
+        sleep 1
+        snapshot "$open_snap"
+        check_region "$open_snap" "$region" "$open_hash"
+        front finder "tracking-$name"
+        mouse "$x,12"
+        sleep 1
+        snapshot "dismissed-$name"
+        check_region "dismissed-$name" "$region" "$closed"
+        kill -0 "$ui"
+        menu_apps_alive
+        front finder "after-$name"
+        x=$((x - 38))
+    done
     sample_host
     exit 0
 fi

@@ -187,29 +187,47 @@ pub fn title(id: u32, title: &str) {
     runtime::send(message);
 }
 
-// AppKit parks a registered item offscreen and expects SkyLight to
-// position it. The first menu extra occupies the rightmost slot.
-fn status_origin(width: f64) -> Point {
-    Point {
-        x: (f64::from(DISPLAY.width) - width).max(0.0),
-        y: 0.0,
+// SystemUIServer owns both extras. Walk its monotonically allocated window
+// IDs in creation order so repeated registration never swaps their slots.
+fn layout_status<'a>(items: impl Iterator<Item = (u32, &'a mut Rect)>) -> Vec<AquaIpcMsg> {
+    let mut right = f64::from(DISPLAY.width);
+    let mut moves = Vec::new();
+    for (id, bounds) in items {
+        right = (right - bounds.size.width).max(0.0);
+        if bounds.origin.x != right || bounds.origin.y != 0.0 {
+            bounds.origin = Point { x: right, y: 0.0 };
+            moves.push(geometry_packet(OP_MOVE, id, *bounds));
+        }
+    }
+    moves
+}
+
+fn reflow_status() {
+    let moves = layout_status(
+        registry()
+            .windows
+            .iter_mut()
+            .filter(|(_, window)| window.status_item)
+            .map(|(&id, window)| (id, &mut window.bounds)),
+    );
+    for message in moves {
+        runtime::send(message);
     }
 }
 
 pub fn status_item(id: u32, registered: bool) {
-    let origin = {
+    {
         let mut state = registry();
         let Some(window) = state.windows.get_mut(&id) else {
             return;
         };
         window.status_item = registered;
-        window.bounds.origin
-    };
+    }
     if registered {
         crate::appkit::install_status_menu();
         set_level(id, a4d_base::STATUS_LEVEL);
-        move_to(id, Some(origin));
     }
+    reflow_status();
     order(id, i32::from(registered), 0);
 }
 
@@ -217,40 +235,41 @@ pub fn move_to(id: u32, origin: Option<Point>) {
     let mut point = origin.unwrap_or_default();
     if let Some(window) = registry().windows.get_mut(&id) {
         if window.status_item {
-            point = status_origin(window.bounds.size.width);
-        }
-        if origin.is_some() || window.status_item {
+            // Ignore AppKit's offscreen parking coordinates.
+            point = window.bounds.origin;
+        } else if origin.is_some() {
             window.bounds.origin = point;
         }
     }
-    let origin = point;
     runtime::send(AquaIpcMsg {
-        x: origin.x as i32,
-        y: origin.y as i32,
+        x: point.x as i32,
+        y: point.y as i32,
         ..packet(OP_MOVE, id)
     });
 }
 
 pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: bool) {
     let Some(region) = region else { return };
-    let bounds = {
+    let (mut shape, status) = {
         let mut state = registry();
         if let Some(window) = state.windows.get_mut(&id) {
             window.bounds.size = region.size;
-            if window.status_item {
-                window.bounds.origin = status_origin(region.size.width);
-            } else if !window_coordinates {
+            if !window.status_item && !window_coordinates {
                 window.bounds.origin = Point {
                     x: region.origin.x + offset.x,
                     y: region.origin.y + offset.y,
                 };
             }
-            window.bounds
+            (window.bounds, window.status_item)
         } else {
-            region
+            (region, false)
         }
     };
-    runtime::send(geometry_packet(OP_SHAPE, id, bounds));
+    if status {
+        reflow_status();
+        shape = bounds(id);
+    }
+    runtime::send(geometry_packet(OP_SHAPE, id, shape));
 }
 
 pub(crate) fn input_bounds(id: u32, pointer: Point, update: bool) -> Option<Rect> {
@@ -369,8 +388,11 @@ pub fn set_layer(id: u32, context: Option<Object>) {
 
 pub fn release(id: u32) {
     let window = registry().windows.remove(&id);
-    drop(window);
+    let status = window.is_some_and(|window| window.status_item);
     runtime::send(packet(OP_RELEASE, id));
+    if status {
+        reflow_status();
+    }
 }
 
 pub fn bitmap_context(id: u32) -> Option<cf::Object> {
@@ -794,4 +816,30 @@ pub unsafe fn region_bounds(region: Raw) -> Option<Rect> {
     let mut rect = Rect::default();
     let status = unsafe { get_bounds(region, &mut rect) };
     (status == 0 && rect.size.width >= 1.0 && rect.size.height >= 1.0).then_some(rect)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_slots_follow_widths_and_close_gaps() {
+        let mut a = DEFAULT_BOUNDS;
+        let mut b = DEFAULT_BOUNDS;
+        a.size.width = 38.0;
+        b.size.width = 24.0;
+        let right = f64::from(DISPLAY.width);
+        assert_eq!(
+            layout_status([(1, &mut a), (2, &mut b)].into_iter()).len(),
+            2
+        );
+        assert_eq!(a.origin.x, right - 38.0);
+        assert_eq!(b.origin.x, right - 62.0);
+        assert!(layout_status([(1, &mut a), (2, &mut b)].into_iter()).is_empty());
+        a.size.width = 48.0;
+        layout_status([(1, &mut a), (2, &mut b)].into_iter());
+        assert_eq!(b.origin.x, right - 72.0);
+        layout_status([(2, &mut b)].into_iter());
+        assert_eq!(b.origin.x, right - 24.0);
+    }
 }

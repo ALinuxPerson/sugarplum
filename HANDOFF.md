@@ -49,6 +49,7 @@ Run `just` from the repository root for the [recipe list](Justfile):
 - `just build-darling` — cross-builds Darling via `scripts/cross-build-darling.sh`.
 - `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `overlays/build-compat-overlays.sh`.
 - `just extract-media --media InstallAssistant.pkg` — extracts Big Sur `20G1443` media into `media/20G1443/`.
+- `just deploy` — builds release binaries and installs them into the VM’s SDDM session (`bin/` and `prefix-apple-desktop`).
 - `just vm-stage` — stages harness scripts and `apple-lsd` artifacts onto the Debian VM.
 - `just vm-test [mode]` — runs VM verification (`paired`, `calculator`, `layout-de`, `direct`, `finder-browse`, `menus`, `dock`, `icons`, `dock-launch`, `desktop-session`, `sddm-session`, `systemuiserver`, `controlcenter`, `suite`, etc.).
 

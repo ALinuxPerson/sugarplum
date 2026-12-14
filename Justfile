@@ -28,6 +28,10 @@ build-overlays:
 extract-media +args:
     bash scripts/extract-media.sh "$@"
 
+# Build release binaries and deploy them to the VM's aqua4darling session
+deploy:
+    harness/vm/vm-deploy.sh
+
 # Copy the test harness to the configured Debian VM
 vm-stage:
     harness/vm/vm-stage.sh

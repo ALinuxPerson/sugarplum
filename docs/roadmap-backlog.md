@@ -2,6 +2,31 @@
 
 Detailed plans for post-milestone-7 goals, Apple bundled app tiers, and post-1.0 release maintenance, split from [ROADMAP.md](../ROADMAP.md).
 
+### Apple WindowServer spike
+
+[`ANALYSIS.md`](analysis/ANALYSIS.md) calls running Apple's WindowServer effectively impossible. That came from inspecting what the binary links to, and no run is recorded. The spike tests it. See the [roadmap entry](../ROADMAP.md#apple-windowserver-spike) for the time box.
+
+The server code is in SkyLight, so Apple's SkyLight, CoreDisplay, QuartzCore and IOSurface stay, and what sits under them is faked. These are estimates from Big Sur SkyLight's imports. They show what it can call, not what it needs to start:
+
+| Priority | To fake | Linux side | Expected effort |
+| --- | --- | --- | --- |
+| 1 | IOSurface kernel service | Shared memory, later dmabuf | Medium |
+| 2 | A display (IOFramebuffer), as CoreDisplay sees it | DRM/KMS | Large, the main unknown |
+| 3 | HID event system | libinput | Medium |
+| 4 | GPU (IOAccelerator), or convincingly none | Nothing at first | Small if no GPU works, otherwise very large |
+| 5 | Power management and display settings | Stubs | Small |
+| 6 | Mach services it expects, names not yet known | launchd, stubs or Apple's daemons | Unknown |
+
+CoreDisplay, IOSurface, IOAccelerator and QuartzCore make IOKit calls of their own, so the inventory records every service opened and method number called at run time.
+
+Questions to answer:
+
+- Does it start with no Metal device? SkyLight imports `CARenderSoftwareSetDestination`, but whether that path is used without a GPU is unverified.
+- If it does, is unaccelerated compositing fast enough to use?
+- How long is the list of IOKit methods and Mach services?
+
+Switching the project over is a separate decision. It needs Apple's WindowServer to repeatedly show Calculator, take clicks and keys so that `2 + 3 =` gives `5`, and run at a usable speed.
+
 ### 25. WindowServer owns shared state
 
 SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `a4d-windowserver` first after milestone 7. SkyLight may cache it but not decide it.

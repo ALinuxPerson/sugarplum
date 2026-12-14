@@ -26,14 +26,14 @@ impl InputSnapshot {
         button < MOUSE_BUTTON_COUNT as u32 && self.buttons & (1 << button) != 0
     }
 
-    pub fn write(self, msg: &mut AquaIpcMsg) {
+    pub(crate) fn write(self, msg: &mut AquaIpcMsg) {
         msg.text[..8].copy_from_slice(&self.timestamp_ns.to_le_bytes());
         msg.text[8..12].copy_from_slice(&self.buttons.to_le_bytes());
         msg.text[12..16].copy_from_slice(&self.event_number.to_le_bytes());
         msg.text[16..20].copy_from_slice(&self.click_count.to_le_bytes());
     }
 
-    pub fn read(msg: &AquaIpcMsg) -> Self {
+    pub(crate) fn read(msg: &AquaIpcMsg) -> Self {
         Self {
             timestamp_ns: u64::from_le_bytes(msg.text[..8].try_into().unwrap()),
             buttons: u32::from_le_bytes(msg.text[8..12].try_into().unwrap()),

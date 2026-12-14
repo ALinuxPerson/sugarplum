@@ -1,6 +1,7 @@
 //! Wire protocol between SkyLight and WindowServer.
 
 pub mod input;
+pub mod protocol;
 pub mod spaces;
 
 use std::path::PathBuf;
@@ -18,71 +19,7 @@ pub fn backing_path(pid: u32, wid: u32) -> PathBuf {
 }
 
 pub const AQUA_MAGIC: u32 = 0x4151_5541;
-/// Create at the requested bounds, with the backing type in `arg0`.
-pub const OP_CREATE: u32 = 1;
-/// Change window bounds. A nonzero `arg0` preserves the server's origin.
-pub const OP_SHAPE: u32 = 2;
-pub const OP_MOVE: u32 = 3;
-/// Stack relative to the global window ID in `w` (zero for no reference).
-/// Placement 2 raises above all windows in its stacking group.
-pub const OP_ORDER: u32 = 4;
-/// Set the title. A nonzero `arg0` identifies an AppKit status-item popup.
-pub const OP_TITLE: u32 = 5;
-/// Publish a frame for the current window size in `w` and `h`, with the
-/// stride in `arg0` and the producer's frame counter in `seq`.
-pub const OP_FLUSH: u32 = 6;
-pub const OP_RELEASE: u32 = 7;
-pub const OP_LEVEL: u32 = 8;
-pub const OP_ACTIVATE_PID: u32 = 9;
-/// Activation policy, client to WindowServer, sent once on connect before the first `OP_CREATE`.
-/// `arg0` is 0 for a regular app, or 1 for a UI element or background-only app (`LSUIElement` or
-/// `LSBackgroundOnly` true), which launching never activates.
-pub const OP_APP_POLICY: u32 = 10;
-/// `OP_APP_POLICY` `arg0` for a regular app.
-pub const APP_POLICY_REGULAR: i32 = 0;
-/// `OP_APP_POLICY` `arg0` for a UI element or background-only app.
-pub const APP_POLICY_UI_ELEMENT: i32 = 1;
-/// Register (arg0 = 1) or remove (0) a sorted menu-bar window.
-pub const OP_STATUS_ITEM: u32 = 11;
-/// Register an app socket. The reply carries its connection ID in `w`
-/// and the session's display configuration in `text`.
-pub const OP_CONNECT: u32 = 12;
-/// Query the accepted geometry of a global window ID in `wid`.
-pub const OP_WINDOW_BOUNDS: u32 = 13;
-/// Find the visible window at logical desktop pixel (`x`, `y`).
-/// The reply gives its ID, origin and owner (connection ID in `w`).
-/// An empty hit has `wid` and `w` equal to zero.
-pub const OP_WINDOW_AT: u32 = 14;
-/// Query window metadata by global ID. The reply carries the level in `x`,
-/// backing type in `y`, flags in `w`, and owner connection in `h`. The first
-/// 16 bytes of `text` hold tags, followed by the little-endian f64 resolution.
-pub const OP_WINDOW_METADATA: u32 = 15;
-pub const WINDOW_ORDERED: u32 = 1;
-pub const WINDOW_OPAQUE: u32 = 2;
-/// Set the window's opacity flag (`arg0`).
-pub const OP_WINDOW_OPACITY: u32 = 16;
-/// Set the window resolution (little-endian f64 in the first 8 bytes of `text`).
-pub const OP_WINDOW_RESOLUTION: u32 = 17;
-/// Apply the first 16 bytes of `text` as a tag mask. Nonzero `arg0` clears bits.
-pub const OP_WINDOW_TAGS: u32 = 18;
-/// Spaces request. The header's `w` holds the byte length of its JSON payload.
-pub const OP_SPACES: u32 = 19;
-/// Query the session pointer. Reply: logical position in x/y and input snapshot in text.
-pub const OP_POINTER_STATE: u32 = 20;
-/// Query the visible Dock in top-left desktop coordinates (x/y/w/h).
-/// In the reply `text`, two little-endian i32s hold orientation and reason.
-pub const OP_DOCK_BOUNDS: u32 = 21;
-/// Spaces reply. Echoes `seq`; `arg0` is the Spaces status and `w` is the payload length.
-pub const OP_SPACES_REPLY: u32 = 109;
-/// Reply to a request. Echoes `seq`, with zero in `arg0` on success.
-/// CREATE replies carry the window ID and accepted bounds.
-pub const OP_REPLY: u32 = 107;
-/// Successful MOVE or SHAPE reply with the server's accepted bounds.
-/// SkyLight applies these bounds on its reader before handling subsequent events.
-pub const OP_REPLY_FRAME: u32 = 108;
-/// WindowServer to owner, top-left desktop coordinates for a registered item.
-pub const OP_STATUS_FRAME: u32 = 106;
-/// Keyboard and pointer events carry the session's modifier state after the event in `h`.
+/// Keyboard and pointer events carry the session's modifier state after the event.
 pub const INPUT_CAPS_LOCK: u32 = 1;
 pub const INPUT_LEFT_SHIFT: u32 = 1 << 1;
 pub const INPUT_RIGHT_SHIFT: u32 = 1 << 2;
@@ -92,23 +29,6 @@ pub const INPUT_LEFT_OPTION: u32 = 1 << 5;
 pub const INPUT_RIGHT_OPTION: u32 = 1 << 6;
 pub const INPUT_LEFT_COMMAND: u32 = 1 << 7;
 pub const INPUT_RIGHT_COMMAND: u32 = 1 << 8;
-pub const OP_POINTER_MOTION: u32 = 100;
-pub const OP_POINTER_BUTTON: u32 = 101;
-pub const OP_KEYBOARD_KEY: u32 = 102;
-pub const OP_APP_ACTIVATE: u32 = 103;
-pub const OP_KEYBOARD_LAYOUT: u32 = 104;
-/// Screenshot request and reply, between a tool and WindowServer.
-///
-/// Request: `seq` is chosen by the client, `text` is the output file name (1 to 23 bytes of
-/// `[A-Za-z0-9._-]`, no leading `.`, ending in `.png`) and `arg0` holds flags: bit 0 includes the
-/// cursor and bit 1 captures the output buffer, including letterbox, instead of the desktop.
-/// Reply, sent to the requesting pid: the same `seq`, `arg0` = 0 on success or a positive error
-/// code, and `w`/`h` set to the image size on success.
-pub const OP_SCREENSHOT: u32 = 105;
-/// `OP_SCREENSHOT` request flag: draw the cursor.
-pub const SCREENSHOT_CURSOR: i32 = 1;
-/// `OP_SCREENSHOT` request flag: capture the output buffer instead of the desktop.
-pub const SCREENSHOT_OUTPUT: i32 = 2;
 
 pub const MAIN_DISPLAY_ID: u32 = 1;
 
@@ -119,24 +39,6 @@ pub struct DisplayConfig {
     pub width: u32,
     pub height: u32,
     pub refresh_hz: u32,
-}
-
-impl DisplayConfig {
-    pub fn write(self, reply: &mut AquaIpcMsg) {
-        reply.text[..4].copy_from_slice(&self.width.to_le_bytes());
-        reply.text[4..8].copy_from_slice(&self.height.to_le_bytes());
-        reply.text[8..12].copy_from_slice(&self.refresh_hz.to_le_bytes());
-    }
-
-    pub fn read(reply: &AquaIpcMsg) -> Self {
-        let read =
-            |offset: usize| u32::from_le_bytes(reply.text[offset..offset + 4].try_into().unwrap());
-        Self {
-            width: read(0),
-            height: read(4),
-            refresh_hz: read(8),
-        }
-    }
 }
 
 #[repr(C)]
@@ -208,6 +110,13 @@ impl AquaIpcMsg {
         out
     }
 
+    /// Store up to 23 bytes, leaving a terminating NUL.
+    fn set_text(&mut self, text: &str) {
+        let bytes = text.as_bytes();
+        let length = bytes.len().min(self.text.len() - 1);
+        self.text[..length].copy_from_slice(&bytes[..length]);
+    }
+
     pub fn text_str(&self) -> String {
         let end = self
             .text
@@ -234,7 +143,10 @@ mod tests {
         let bytes = *b"AUQA\x07\0\0\0\x64\0\0\0\x02\x01\0\0\xfe\xff\xff\xff\x01\0\0\0\x10\0\0\0\x20\0\0\0\xff\xff\xff\xff\x03\0\0\0abcdefghijklmnopqrstuvwx";
         let frame = AquaIpcMsg::from_bytes(&bytes);
         assert_eq!(frame.magic, AQUA_MAGIC);
-        assert_eq!(frame.op, OP_RELEASE);
+        assert_eq!(
+            protocol::ClientMessage::decode(&frame),
+            Some(protocol::ClientMessage::Release { wid: 100 })
+        );
         assert_eq!(frame.wid, 100);
         assert_eq!(frame.pid, 258);
         assert_eq!(
@@ -243,48 +155,6 @@ mod tests {
         );
         assert_eq!(frame.text_str(), "abcdefghijklmnopqrstuvwx");
         assert_eq!(frame.to_bytes(), bytes);
-    }
-
-    #[test]
-    fn screenshot_op_is_distinct() {
-        let ops = [
-            OP_CREATE,
-            OP_SHAPE,
-            OP_MOVE,
-            OP_ORDER,
-            OP_TITLE,
-            OP_FLUSH,
-            OP_RELEASE,
-            OP_LEVEL,
-            OP_ACTIVATE_PID,
-            OP_APP_POLICY,
-            OP_POINTER_MOTION,
-            OP_POINTER_BUTTON,
-            OP_KEYBOARD_KEY,
-            OP_APP_ACTIVATE,
-            OP_KEYBOARD_LAYOUT,
-            OP_SCREENSHOT,
-            OP_STATUS_ITEM,
-            OP_STATUS_FRAME,
-            OP_CONNECT,
-            OP_WINDOW_BOUNDS,
-            OP_WINDOW_AT,
-            OP_WINDOW_METADATA,
-            OP_WINDOW_OPACITY,
-            OP_WINDOW_RESOLUTION,
-            OP_WINDOW_TAGS,
-            OP_SPACES,
-            OP_POINTER_STATE,
-            OP_DOCK_BOUNDS,
-            OP_REPLY,
-            OP_REPLY_FRAME,
-            OP_SPACES_REPLY,
-        ];
-        let mut sorted = ops.to_vec();
-        sorted.sort_unstable();
-        sorted.dedup();
-        assert_eq!(sorted.len(), ops.len());
-        assert_eq!(SCREENSHOT_CURSOR & SCREENSHOT_OUTPUT, 0);
     }
 
     #[test]

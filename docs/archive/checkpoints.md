@@ -729,3 +729,13 @@ The offline tests now check exact field comparison when LaunchServices is absent
 In DRM `paired` (`161613.umnreR`), TextEdit and Calculator started on the first attempt with window IDs 106 and 107. The run verified shared Caps Lock and Shift, resized and closed TextEdit, and returned to Calculator for `2 + 3 = 5`. Host thermals ranged from nominal to fair, tty1 was restored and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-process-identity-20261214/`.
 
 Goal 25 acceptance also uses the preceding evidence. The two-client WindowServer test checked distinct window IDs and queries that returned the other client's owning connection in both directions. Checkpoints [93](#shared-status-items-on-drm), [95](#shared-spaces-on-drm) and [96](#shared-caps-lock-on-drm) cover status-item placement, Spaces and Caps Lock. [Checkpoint 99](#shared-display-configuration-and-dock-bounds-on-drm) covers all 52 Debian WindowServer tests, all four DRM controls and `finder-browse`.
+
+## Typed IPC messages
+
+**Checkpoint 101, December 14, 2026 (#5).** SkyLight and WindowServer exchange `ClientMessage` and `ServerMessage` values from [`protocol.rs`](../../crates/base/src/protocol.rs). Opcodes and the per-opcode field meanings are private to that module, and replies are read as typed bodies. Round-trip tests pin every message's 64-byte frame, and `legacy_frame` keeps its bytes. The Mac tests passed, the overlay build verified its load commands and exports, and all 52 WindowServer tests passed on Debian.
+
+With the matching SkyLight and WindowServer builds, DRM `paired`, `calculator`, `layout-de`, `direct` and `finder-browse` passed once each, all launches on the first attempt. One Calculator launch in `direct` was slow (15 s) and still completed. Host thermals went from nominal to fair, and the stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal23-ipc-20261214/`.
+
+WindowServer's log events were then renamed from `OP_*` strings to plain names with structured fields, such as `window flushed pid=… wid=… pos=(…) size=…`, and the harness patterns that read them were updated. All 52 WindowServer tests passed again. DRM `paired`, `finder-browse`, `menus`, `dock-launch`, `drm-smoke`, `desktop-session` and `controlcenter` passed with nominal or fair thermals and an unchanged stock dyld mtime.
+
+The first `drm-smoke`, `desktop-session` and `controlcenter` runs failed before exercising the change. KDE had been restarted on the VM, leaving `closing` sessions on tty1, and the harness picked one of them. [`aqua-vm-sddm-session.sh`](../../harness/tests/aqua-vm-sddm-session.sh) and [`aqua-vm-vt.sh`](../../harness/tests/aqua-vm-vt.sh) now skip `closing` sessions, and all three passed.

@@ -81,10 +81,10 @@ menu_focus() {
 
 check_front() {
     local label=$1 pid=$2 wid=$3 first=$4 active top front
-    active=$(sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+) .*/\1/p' "$logs/wayland.log" | tail -1)
+    active=$(sed -nE 's/.*app activated pid=([0-9]+) .*/\1/p' "$logs/wayland.log" | tail -1)
     if [[ $active != "$pid" ]]; then echo "Unexpected active pid=$active"; return 1; fi
-    wait_for_event "OP_FLUSH pid=$pid wid=$wid " "$first"
-    top=$(sed -nE 's/.*OP_ORDER pid=([0-9]+) wid=([0-9]+) place=1$/\1 \2/p' "$logs/wayland.log" | tail -1)
+    wait_for_event "window flushed pid=$pid wid=$wid " "$first"
+    top=$(sed -nE 's/.*window ordered pid=([0-9]+) wid=([0-9]+) place=1$/\1 \2/p' "$logs/wayland.log" | tail -1)
     if [[ -n ${cas_log:-} ]]; then
         front=$(apple_focus_log | sed -nE 's/.*Making App:.* pid:([0-9]+) .*into menu bar owning process.*/\1/p' | tail -1)
     else
@@ -102,13 +102,13 @@ menu_action() {
     echo "Menu $label pid=$pid title=$title item=$item"
     first=$(( $(wc -l < "$log") + 1 ))
     mouse "$title"
-    wait_for_event "OP_ORDER pid=$pid wid=[0-9]+ place=1$" "$first"
-    popup=$(tail -n "+$first" "$log" | sed -nE "s/.*OP_ORDER pid=$pid wid=([0-9]+) place=1$/\1/p" | head -1)
+    wait_for_event "window ordered pid=$pid wid=[0-9]+ place=1$" "$first"
+    popup=$(tail -n "+$first" "$log" | sed -nE "s/.*window ordered pid=$pid wid=([0-9]+) place=1$/\1/p" | head -1)
     sleep .6
     snapshot "$label-open"
     first=$(( $(wc -l < "$log") + 1 ))
     mouse "$item"
-    wait_for_event "OP_ORDER pid=$pid wid=$popup place=0$" "$first"
+    wait_for_event "window ordered pid=$pid wid=$popup place=0$" "$first"
     sleep 1
     snapshot "$label"
     menu_apps_alive
@@ -118,14 +118,14 @@ menu_action() {
 run_menus() {
     local owner finder_pid finder_wid text_pid text_wid calc_pid calc_wid x y first
     local log=$logs/wayland.log
-    wait_for_event 'OP_TITLE .*title="FinderTest"$' "${first_folder_line:?}"
-    read -r finder_pid finder_wid < <(sed -nE 's/.*OP_TITLE pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
-    menu_launch textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
+    wait_for_event 'window titled .*title="FinderTest"$' "${first_folder_line:?}"
+    read -r finder_pid finder_wid < <(sed -nE 's/.*window titled pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
+    menu_launch textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
     read -r text_pid text_wid <<< "$owner"
-    menu_launch calculator "$stage/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
+    menu_launch calculator "$stage/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'
     read -r calc_pid calc_wid <<< "$owner"
     sleep 1
-    read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+    read -r x y < <(sed -nE "s/.*window flushed pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
     local display_region="52x42+$((x+175))+$((y+30))"
     menu_focus calculator "$calc_pid" "$calc_wid" "$((x+179)),$((y+45))" 3 -3 42 13 -13 -42 4 -4 13 -13
     # View > Scientific, then restore Basic before switching applications.
@@ -143,8 +143,8 @@ run_menus() {
     # keyboard target, so verify ownership before sending any key.
     first=$(( $(wc -l < "$log") + 1 ))
     mouse 132,68
-    wait_for_event "OP_RELEASE pid=$text_pid wid=$text_wid$" "$first"
-    wait_for_event "OP_APP_ACTIVATE pid=$calc_pid previous=Some\($text_pid\)" "$first"
+    wait_for_event "window released pid=$text_pid wid=$text_wid$" "$first"
+    wait_for_event "app activated pid=$calc_pid previous=Some\($text_pid\)" "$first"
     sleep .8
     snapshot closed
     check_front closed "$calc_pid" "$calc_wid" "$first"

@@ -86,7 +86,7 @@ if [[ $rc == 0 ]]; then rc=$shutdown_rc; fi
 while read -r owner wid; do
     file=/tmp/aqua-win-$owner-$wid.shm
     if [[ -f $file && -O $file && ! -L $file ]]; then rm -f "$file"; fi
-done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logdir/wayland.log" | sort -u)
+done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logdir/wayland.log" | sort -u)
 rm -f "$sock" "$pidfile"
 slog "cleanup: removed $sock"
 slog "session end status=$rc"

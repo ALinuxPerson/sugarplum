@@ -31,7 +31,7 @@ ws=$logdir/wayland.log
 
 export DPREFIX=$work/prefix-apple-desktop
 for ((i=0; i<180; i++)); do
-    if grep -q 'OP_FLUSH .*size=260x284' "$ws" && grep -q 'OP_LEVEL .*level=20' "$ws"; then break; fi
+    if grep -q 'window flushed .*size=260x284' "$ws" && grep -q 'window level set .*level=20' "$ws"; then break; fi
     kill -0 "$pid" 2>/dev/null || die 'compositor stopped'
     sleep .25
 done
@@ -46,7 +46,7 @@ app_config() {
         calculator)
             executable=$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
             images=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection
-            frame='OP_FLUSH.*size=232x321' ;;
+            frame='window flushed.*size=232x321' ;;
         *) die "unknown app '$app' (supported: calculator)" ;;
     esac
 }
@@ -76,7 +76,7 @@ while :; do
     elapsed=$(( ${EPOCHREALTIME/./} - ${started/./} ))
     if owner=$(ready_window "$app_name" "$attempt_dir" "$ws" "$first_line" "$frame"); then
         read -r app_pid app_wid <<< "$owner"
-        pos=$(sed -nE "s/.*OP_FLUSH pid=$app_pid wid=$app_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1,\\2/p" "$ws" | tail -1)
+        pos=$(sed -nE "s/.*window flushed pid=$app_pid wid=$app_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1,\\2/p" "$ws" | tail -1)
         echo "READY $app pid/wid=$owner elapsed_us=$elapsed"
         echo "APP=$app HOST_PID=$host_pid PID=$app_pid WID=$app_wid POS=$pos ELAPSED_US=$elapsed"
         exit 0

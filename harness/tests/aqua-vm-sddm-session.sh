@@ -150,7 +150,8 @@ find_kde_session() {
         [[ -n $id ]] || continue
         if [[ $(loginctl show-session "$id" -p VTNr --value) == 1 \
             && $(loginctl show-session "$id" -p Class --value) == user \
-            && $(loginctl show-session "$id" -p Name --value) == alp ]]; then
+            && $(loginctl show-session "$id" -p Name --value) == alp \
+            && $(loginctl show-session "$id" -p State --value) != closing ]]; then
             echo "$id"
             return 0
         fi
@@ -478,7 +479,7 @@ step_f() {
     # Calculator moves its window after the first full keypad frame, so take the latest full-keypad flush now, as
     # calculator_position in aqua-vm-native-events.sh does.
     sleep 1
-    calc_pos=$(sed -nE "s/.*OP_FLUSH pid=$pid wid=$wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1,\\2/p" \
+    calc_pos=$(sed -nE "s/.*window flushed pid=$pid wid=$wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1,\\2/p" \
         "$ws_logdir/wayland.log" | tail -1)
     [[ -n $calc_pos ]] || { log 'no Calculator position'; return 1; }
     log "Calculator pid=$pid wid=$wid at $calc_pos"

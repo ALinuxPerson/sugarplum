@@ -86,7 +86,7 @@ cleanup() {
         while read -r owner wid; do
             file=/tmp/aqua-win-$owner-$wid.shm
             if [[ -f $file && -O $file ]]; then rm -- "$file"; fi
-        done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
+        done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
     fi
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
     if [[ -n ${database_mode:-} ]]; then
@@ -239,7 +239,7 @@ sampled=0
 launched=$SECONDS
 while kill -0 "$app" 2>/dev/null; do
     sample_host
-    if ((!first_seen)) && grep -q 'OP_FLUSH' "$logs/wayland.log"; then
+    if ((!first_seen)) && grep -q 'window flushed' "$logs/wayland.log"; then
         first_seen=1
         aqua_snap "$sock" dock-first 8 || true
     fi
@@ -257,8 +257,8 @@ wait "$app" || rc=$?
 sample_host
 echo "Dock status=$rc"
 tail -15 "$logs/app.log" | cut -c1-240
-creates=$(grep -c 'OP_CREATE' "$logs/wayland.log" || true)
-flushes=$(grep -c 'OP_FLUSH' "$logs/wayland.log" || true)
-titles=$(grep -c 'OP_TITLE' "$logs/wayland.log" || true)
+creates=$(grep -c 'window created' "$logs/wayland.log" || true)
+flushes=$(grep -c 'window flushed' "$logs/wayland.log" || true)
+titles=$(grep -c 'window titled' "$logs/wayland.log" || true)
 echo "DOCK_WINDOWS creates=$creates flushes=$flushes titles=$titles"
 exit "$rc"

@@ -3,10 +3,10 @@
 use std::collections::{BTreeMap, HashSet};
 
 use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL,
-    INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT, INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL,
-    INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+    INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL, INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT,
+    INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL, INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT,
     input::{InputSnapshot, MOUSE_BUTTON_COUNT, mouse_button},
+    protocol::{InputAction, InputEvent as WindowInput},
 };
 use smithay::backend::input::{
     ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
@@ -110,22 +110,40 @@ pub fn clamp_motion(
     )
 }
 
+/// A key or button that can be held. Buttons sort first, so they are released first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Press {
+    /// An evdev button code.
+    Button(u32),
+    /// An XKB key code.
+    Key(u32),
+}
+
+impl Press {
+    fn action(self, down: bool) -> InputAction {
+        match self {
+            Self::Button(code) => InputAction::Button { code, down },
+            Self::Key(code) => InputAction::Key { code, down },
+        }
+    }
+}
+
 /// Key and button presses that were forwarded and not yet released, with the window that got them.
 #[derive(Default, Debug)]
 struct HeldInputs {
-    held: BTreeMap<(u32, u32), WindowKey>,
+    held: BTreeMap<Press, WindowKey>,
 }
 
 impl HeldInputs {
-    fn record(&mut self, op: u32, code: u32, pressed: bool, target: WindowKey) {
-        if pressed {
-            self.held.insert((op, code), target);
+    fn record(&mut self, press: Press, down: bool, target: WindowKey) {
+        if down {
+            self.held.insert(press, target);
         } else {
-            self.held.remove(&(op, code));
+            self.held.remove(&press);
         }
     }
 
-    fn drain(&mut self) -> Vec<((u32, u32), WindowKey)> {
+    fn drain(&mut self) -> Vec<(Press, WindowKey)> {
         std::mem::take(&mut self.held).into_iter().collect()
     }
 }
@@ -279,8 +297,7 @@ impl InputRouter {
         let target = self
             .forwarded
             .held
-            .get(&(
-                OP_POINTER_BUTTON,
+            .get(&Press::Button(
                 BTN_LEFT + ipc.pointer.buttons.trailing_zeros(),
             ))
             .copied()
@@ -290,7 +307,7 @@ impl InputRouter {
             moved: true,
             ..Outcome::default()
         };
-        self.send(ipc, OP_POINTER_MOTION, 0, 0, target, &mut outcome);
+        self.send(ipc, InputAction::Motion, target, &mut outcome);
         outcome
     }
 
@@ -307,7 +324,7 @@ impl InputRouter {
         };
         ipc.pointer.button(button, pressed, timestamp_ns);
         let pos = ipc.pointer.position;
-        let previous = self.forwarded.held.get(&(OP_POINTER_BUTTON, code)).copied();
+        let previous = self.forwarded.held.get(&Press::Button(code)).copied();
         let target = if pressed {
             ipc.window_at(pos.0, pos.1)
         } else {
@@ -321,9 +338,7 @@ impl InputRouter {
         }
         self.send(
             ipc,
-            OP_POINTER_BUTTON,
-            code,
-            i32::from(pressed),
+            Press::Button(code).action(pressed),
             target,
             &mut outcome,
         );
@@ -385,14 +400,7 @@ impl InputRouter {
                             .and_then(|active| ipc.front_window_for(active))
                     })
                     .or_else(|| ipc.front_window());
-                self.send(
-                    ipc,
-                    OP_KEYBOARD_KEY,
-                    raw,
-                    i32::from(pressed),
-                    target,
-                    &mut outcome,
-                );
+                self.send(ipc, Press::Key(raw).action(pressed), target, &mut outcome);
             }
             _ => {}
         }
@@ -401,68 +409,69 @@ impl InputRouter {
 
     /// Release forwarded input and clear held state when the backend loses access to input.
     pub fn release_all(&mut self, ipc: &mut IpcServer) {
-        for ((op, code), target) in self.forwarded.drain() {
+        for (press, target) in self.forwarded.drain() {
             ipc.pointer.timestamp_ns = event_time_ns();
-            if op == OP_KEYBOARD_KEY {
-                self.update_modifier(code.saturating_sub(XKB_OFFSET), false);
-            } else if let Some(button) = mouse_button(code) {
-                ipc.pointer.button(button, false, ipc.pointer.timestamp_ns);
+            match press {
+                Press::Key(code) => {
+                    self.update_modifier(code.saturating_sub(XKB_OFFSET), false);
+                }
+                Press::Button(code) => {
+                    if let Some(button) = mouse_button(code) {
+                        ipc.pointer.button(button, false, ipc.pointer.timestamp_ns);
+                    }
+                }
             }
             if !ipc.windows.contains_key(&target) {
                 continue;
             }
             tracing::debug!(
-                "synthetic release op={op} code={code} pid={} wid={}",
+                "synthetic release {press:?} pid={} wid={}",
                 target.0,
                 target.1
             );
-            ipc.send_input(target, self.message(&ipc.pointer, op, code, 0));
+            ipc.send_input(target, self.message(&ipc.pointer, press.action(false)));
         }
         ipc.pointer.reset();
         self.reset();
     }
 
-    fn message(&self, pointer: &Pointer, op: u32, code: u32, pressed: i32) -> AquaIpcMsg {
-        let mut message = AquaIpcMsg {
-            magic: AQUA_MAGIC,
-            op,
+    /// The event for `action`. `IpcServer::send_input` fills in the window.
+    fn message(&self, pointer: &Pointer, action: InputAction) -> WindowInput {
+        let button = match action {
+            InputAction::Button { code, .. } => mouse_button(code),
+            InputAction::Motion => (pointer.buttons != 0).then(|| pointer.buttons.trailing_zeros()),
+            InputAction::Key { .. } => None,
+        };
+        WindowInput {
             wid: 0,
-            pid: 0,
             x: pointer.position.0,
             y: pointer.position.1,
-            w: code,
-            h: (self.held_modifiers & !INPUT_CAPS_LOCK)
+            modifiers: (self.held_modifiers & !INPUT_CAPS_LOCK)
                 | if self.caps_lock { INPUT_CAPS_LOCK } else { 0 },
-            arg0: pressed,
-            seq: 0,
-            text: [0; 24],
-        };
-        let button = match op {
-            OP_POINTER_BUTTON => mouse_button(code),
-            OP_POINTER_MOTION => (pointer.buttons != 0).then(|| pointer.buttons.trailing_zeros()),
-            _ => None,
-        };
-        pointer.snapshot(button).write(&mut message);
-        message
+            action,
+            snapshot: pointer.snapshot(button),
+        }
     }
 
     fn send(
         &mut self,
         ipc: &mut IpcServer,
-        op: u32,
-        code: u32,
-        pressed: i32,
+        action: InputAction,
         target: Option<WindowKey>,
         outcome: &mut Outcome,
     ) {
         let Some(target) = target else { return };
-        if op == OP_KEYBOARD_KEY {
-            outcome.redraw |= ipc.activate(target.0);
+        match action {
+            InputAction::Key { code, down } => {
+                outcome.redraw |= ipc.activate(target.0);
+                self.forwarded.record(Press::Key(code), down, target);
+            }
+            InputAction::Button { code, down } => {
+                self.forwarded.record(Press::Button(code), down, target);
+            }
+            InputAction::Motion => {}
         }
-        if op != OP_POINTER_MOTION {
-            self.forwarded.record(op, code, pressed != 0, target);
-        }
-        ipc.send_input(target, self.message(&ipc.pointer, op, code, pressed));
+        ipc.send_input(target, self.message(&ipc.pointer, action));
     }
 }
 
@@ -553,14 +562,11 @@ mod tests {
     #[test]
     fn press_then_pause_releases_once_to_the_original_target() {
         let mut held = HeldInputs::default();
-        held.record(OP_KEYBOARD_KEY, 37, true, (7, 1));
-        held.record(OP_POINTER_BUTTON, 0x110, true, (8, 2));
+        held.record(Press::Key(37), true, (7, 1));
+        held.record(Press::Button(0x110), true, (8, 2));
         assert_eq!(
             held.drain(),
-            [
-                ((OP_POINTER_BUTTON, 0x110), (8, 2)),
-                ((OP_KEYBOARD_KEY, 37), (7, 1))
-            ]
+            [(Press::Button(0x110), (8, 2)), (Press::Key(37), (7, 1))]
         );
         assert!(held.drain().is_empty());
     }
@@ -568,8 +574,8 @@ mod tests {
     #[test]
     fn press_and_release_leave_nothing_held() {
         let mut held = HeldInputs::default();
-        held.record(OP_KEYBOARD_KEY, 37, true, (7, 1));
-        held.record(OP_KEYBOARD_KEY, 37, false, (7, 1));
+        held.record(Press::Key(37), true, (7, 1));
+        held.record(Press::Key(37), false, (7, 1));
         assert!(held.drain().is_empty());
     }
 
@@ -578,8 +584,8 @@ mod tests {
         let mut router = InputRouter::new(false);
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
-                .h,
+                .message(&Pointer::default(), Press::Key(38).action(true))
+                .modifiers,
             0
         );
         router.update_modifier(KEY_CAPSLOCK, true);
@@ -587,22 +593,22 @@ mod tests {
         router.update_modifier(KEY_CAPSLOCK, false);
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_POINTER_BUTTON, BTN_LEFT, 1)
-                .h,
+                .message(&Pointer::default(), Press::Button(BTN_LEFT).action(true))
+                .modifiers,
             INPUT_CAPS_LOCK
         );
         router.reset();
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
-                .h,
+                .message(&Pointer::default(), Press::Key(38).action(true))
+                .modifiers,
             INPUT_CAPS_LOCK
         );
         router.update_modifier(KEY_CAPSLOCK, true);
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_KEYBOARD_KEY, 38, 1)
-                .h,
+                .message(&Pointer::default(), Press::Key(38).action(true))
+                .modifiers,
             0
         );
     }
@@ -623,15 +629,21 @@ mod tests {
             router.update_modifier(key, true);
             assert_eq!(
                 router
-                    .message(&Pointer::default(), OP_KEYBOARD_KEY, key + XKB_OFFSET, 1)
-                    .h,
+                    .message(
+                        &Pointer::default(),
+                        Press::Key(key + XKB_OFFSET).action(true)
+                    )
+                    .modifiers,
                 bit
             );
             router.update_modifier(key, false);
             assert_eq!(
                 router
-                    .message(&Pointer::default(), OP_KEYBOARD_KEY, key + XKB_OFFSET, 0)
-                    .h,
+                    .message(
+                        &Pointer::default(),
+                        Press::Key(key + XKB_OFFSET).action(false)
+                    )
+                    .modifiers,
                 0
             );
         }
@@ -639,22 +651,22 @@ mod tests {
         router.update_modifier(KEY_RIGHTSHIFT, true);
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_POINTER_BUTTON, BTN_LEFT, 1)
-                .h,
+                .message(&Pointer::default(), Press::Button(BTN_LEFT).action(true))
+                .modifiers,
             INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT
         );
         router.update_modifier(KEY_LEFTSHIFT, false);
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_POINTER_MOTION, 0, 0)
-                .h,
+                .message(&Pointer::default(), InputAction::Motion)
+                .modifiers,
             INPUT_RIGHT_SHIFT
         );
         router.reset();
         assert_eq!(
             router
-                .message(&Pointer::default(), OP_POINTER_MOTION, 0, 0)
-                .h,
+                .message(&Pointer::default(), InputAction::Motion)
+                .modifiers,
             0
         );
     }
@@ -664,8 +676,8 @@ mod tests {
         // handle() returns before send() for a hotkey, so only forwarded keys reach record().
         // Ctrl and Alt are forwarded, F1 is not.
         let mut held = HeldInputs::default();
-        held.record(OP_KEYBOARD_KEY, KEY_LEFTCTRL + XKB_OFFSET, true, (7, 1));
-        held.record(OP_KEYBOARD_KEY, KEY_LEFTALT + XKB_OFFSET, true, (7, 1));
+        held.record(Press::Key(KEY_LEFTCTRL + XKB_OFFSET), true, (7, 1));
+        held.record(Press::Key(KEY_LEFTALT + XKB_OFFSET), true, (7, 1));
         assert_eq!(hotkey_for(59, true, true), Some(Hotkey::VtSwitch(1)));
         assert_eq!(held.drain().len(), 2);
     }

@@ -63,8 +63,8 @@ quit_front() {
     return 1
 }
 sample_host
-wait_for_event 'OP_LEVEL .*level=20' 1 350
-wait_for_event 'OP_FLUSH .*pos=\(510,148\) size=260x284' 1 250
+wait_for_event 'window level set .*level=20' 1 350
+wait_for_event 'window flushed .*pos=\(510,148\) size=260x284' 1 250
 app=$(cat "$logs/Finder/host.pid")
 app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
@@ -90,7 +90,7 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     start_desktop_client SystemUIServer "$images" '' -menuExtras "($paths)"
     ui=$!
     # Big Sur can defer loading extras for 20 seconds when CGSMenuBarExists is false.
-    wait_for_event 'OP_TITLE .*title="(EjectExtra|AppleTimeMachineExtra)"' 1 225
+    wait_for_event 'window titled .*title="(EjectExtra|AppleTimeMachineExtra)"' 1 225
     front finder systemuiserver
     owner=$(lsd_app_field com.apple.systemuiserver 3 "$logs/systemuiserver.list")
     [[ $owner =~ ^[0-9]+$ ]]
@@ -100,11 +100,11 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
             Eject) title=EjectExtra ;;
             TimeMachine) title=AppleTimeMachineExtra ;;
         esac
-        wait_for_event "OP_TITLE pid=$owner .*title=\"$title\""
-        wid=$(sed -nE "s/.*OP_TITLE pid=$owner wid=([0-9]+) title=\"$title\".*/\\1/p" "$log" | tail -1)
+        wait_for_event "window titled pid=$owner .*title=\"$title\""
+        wid=$(sed -nE "s/.*window titled pid=$owner wid=([0-9]+) title=\"$title\".*/\\1/p" "$log" | tail -1)
         [[ $wid =~ ^[0-9]+$ ]]
         grep -F " /System/Library/CoreServices/Menu Extras/$name.menu/Contents/MacOS/$name" "$logs/SystemUIServer/app.log"
-        wait_for_event "OP_FLUSH pid=$owner wid=$wid pos=\($x,0\) size=38x24"
+        wait_for_event "window flushed pid=$owner wid=$wid pos=\($x,0\) size=38x24"
         x=$((x - 38))
     done
     sleep 1
@@ -140,7 +140,7 @@ if [[ ${2:-} == controlcenter ]]; then
             [[ $cc_pid =~ ^[0-9]+$ ]] || cc_pid=
         fi
         if [[ -n $cc_pid && $cc_settle == 0 ]] \
-            && tail -n "+$((mark + 1))" "$log" | grep -E "OP_FLUSH pid=$cc_pid " >/dev/null; then
+            && tail -n "+$((mark + 1))" "$log" | grep -E "window flushed pid=$cc_pid " >/dev/null; then
             cc_settle=$((SECONDS + 20)) # 20 s for the menu bar items to settle
         fi
         if (( cc_settle > 0 && SECONDS >= cc_settle )); then break; fi
@@ -161,9 +161,9 @@ if [[ ${2:-} == controlcenter ]]; then
         { tail -n "+$((mark + 1))" "$log" | grep -E " pid=$cc_pid( |$)" || true; } > "$ops"
     fi
     cc_app_log=$logs/ControlCenter/app.log
-    cc_windows=$(grep -E ' OP_CREATE ' "$ops" | sed -nE 's/.* wid=([0-9]+).*/\1/p' | sort -u | wc -l || true)
-    cc_titles=$(sed -nE 's/.*OP_TITLE .*title="(.*)"$/\1/p' "$ops" | paste -sd, - || true)
-    cc_flush=$(sed -nE 's/.*OP_FLUSH .* (pos=\([-0-9]+,[-0-9]+\) size=[0-9]+x[0-9]+).*/\1/p' "$ops" | sort -u | paste -sd' ' - || true)
+    cc_windows=$(grep -E ' window created ' "$ops" | sed -nE 's/.* wid=([0-9]+).*/\1/p' | sort -u | wc -l || true)
+    cc_titles=$(sed -nE 's/.*window titled .*title="(.*)"$/\1/p' "$ops" | paste -sd, - || true)
+    cc_flush=$(sed -nE 's/.*window flushed .* (pos=\([-0-9]+,[-0-9]+\) size=[0-9]+x[0-9]+).*/\1/p' "$ops" | sort -u | paste -sd' ' - || true)
     cc_image=$(sed -nE 's/.*dyld: Library not loaded: (.*)$/\1/p' "$cc_app_log" 2>/dev/null | head -n 1 || true)
     cc_symbol=$(grep -A3 -m1 'dyld: Symbol not found:' "$cc_app_log" 2>/dev/null | grep -E 'Symbol not found:|Expected in:' | tr '\n' ' ' || true)
     cc_crash=$(grep -m1 -F '[crash_trace] signal=' "$cc_app_log" 2>/dev/null || true)
@@ -198,7 +198,7 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
         open_snap=${name,,}-menu
         first=$(( $(wc -l < "$log") + 1 ))
         mouse "$x,12"
-        wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
+        wait_for_event "window ordered pid=$owner .*place=1$" "$first"
         sleep 1
         snapshot "$open_snap"
         check_region "$open_snap" "$region" "$open_hash"
@@ -221,9 +221,9 @@ if [[ ${2:-} == controlcenter ]]; then
     # The two 38-point extras occupy [1204,1280). Walk left from there.
     right=1204
     for title in Clock BentoBox WiFi; do
-        item_wid=$(sed -nE "s/.*OP_TITLE pid=$cc_pid wid=([0-9]+) title=\"$title\".*/\1/p" "$log" | tail -1)
+        item_wid=$(sed -nE "s/.*window titled pid=$cc_pid wid=([0-9]+) title=\"$title\".*/\1/p" "$log" | tail -1)
         [[ $item_wid =~ ^[0-9]+$ ]]
-        read -r item_x item_w < <(sed -nE "s/.*OP_FLUSH pid=$cc_pid wid=$item_wid pos=\(([0-9]+),0\) size=([0-9]+)x24 .*/\1 \2/p" "$log" | tail -1)
+        read -r item_x item_w < <(sed -nE "s/.*window flushed pid=$cc_pid wid=$item_wid pos=\(([0-9]+),0\) size=([0-9]+)x24 .*/\1 \2/p" "$log" | tail -1)
         (( item_w > 0 && item_x + item_w == right ))
         right=$item_x
         [[ $title != Clock ]] || continue
@@ -231,14 +231,14 @@ if [[ ${2:-} == controlcenter ]]; then
         center=$((item_x + item_w / 2))
         first=$(( $(wc -l < "$log") + 1 ))
         mouse "$center,12"
-        wait_for_event "OP_TITLE pid=$cc_pid .*title=\"Control Center\"" "$first"
+        wait_for_event "window titled pid=$cc_pid .*title=\"Control Center\"" "$first"
         sleep 1
         snapshot "cc-$lower-open"
         probe_ops=$logs/cc-$lower-ops.txt
         tail -n "+$first" "$log" | grep -E " pid=$cc_pid( |$)" > "$probe_ops"
-        panel=$(sed -nE 's/.*OP_TITLE .*wid=([0-9]+) title="Control Center".*/\1/p' "$probe_ops" | tail -1)
+        panel=$(sed -nE 's/.*window titled .*wid=([0-9]+) title="Control Center".*/\1/p' "$probe_ops" | tail -1)
         [[ $panel =~ ^[0-9]+$ ]]
-        read -r left width < <(sed -nE "s/.*OP_FLUSH .*wid=$panel pos=\(([0-9]+),24\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$probe_ops" | tail -1)
+        read -r left width < <(sed -nE "s/.*window flushed .*wid=$panel pos=\(([0-9]+),24\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$probe_ops" | tail -1)
         (( left <= center && center < left + width ))
         # Both panels have transparent margins around their visible controls.
         variation=$(timeout 5 convert "$logs/cc-$lower-open.png" -crop 230x75+1020+40 -format '%[fx:standard_deviation]' info:)
@@ -258,12 +258,12 @@ fi
 mouse 640,398
 sleep 1
 keys 125 42 34 -34 -42 -125
-wait_for_event 'OP_TITLE .*title="Go to Folder"'
+wait_for_event 'window titled .*title="Go to Folder"'
 sleep 1
 # shellcheck disable=SC2046
 keys 125 30 -30 -125 $(path_keys /Users/alp/FinderTest)
 keys 28 -28
-wait_for_event 'OP_TITLE .*title="FinderTest"'
+wait_for_event 'window titled .*title="FinderTest"'
 sleep 2
 mouse 950,350
 keys 125 2 -2 -125 # Icons, including after an interrupted List test
@@ -282,19 +282,19 @@ sample_host
 tile=$(find_calc_tile "$logs/icons.png")
 read -r _ tx ty <<< "$tile"
 aqua_input 18 mouse --hover "$log" "$tx,$ty"
-wait_for_event 'OP_FLUSH .*size=232x321' 1 225
+wait_for_event 'window flushed .*size=232x321' 1 225
 sleep 1
 keys 3 -3 42 13 -13 -42 4 -4 13 -13
 sleep 1
 snapshot calculator
 front calculator calculator
 calc_pid=$(ws_active_pid)
-read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$calc_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+read -r x y < <(sed -nE "s/.*window flushed pid=$calc_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
 display_region="52x42+$((x+175))+$((y+30))"
 check_menu_frame calculator
 menu_action scientific "$calc_pid" 245,12 266,59
 menu_action basic "$calc_pid" 245,12 260,36
-menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection" 'OP_FLUSH.*586x476'
+menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection" 'window flushed.*586x476'
 sleep 1
 mouse 145,185
 keys 30 -30 16 -16 22 -22 30 -30
@@ -320,7 +320,7 @@ relaunch_line=$(( $(wc -l < "$log") + 1 ))
 tile=$(find_calc_tile "$logs/after-quit.png")
 read -r _ tx ty <<< "$tile"
 aqua_input 18 mouse --hover "$log" "$tx,$ty"
-wait_for_event 'OP_FLUSH .*size=232x321' "$relaunch_line" 225
+wait_for_event 'window flushed .*size=232x321' "$relaunch_line" 225
 sleep 1
 keys 3 -3 42 13 -13 -42 4 -4 13 -13
 sleep 1
@@ -328,7 +328,7 @@ snapshot calculator-relaunch
 front calculator relaunched
 relaunch_pid=$(ws_active_pid)
 test "$relaunch_pid" != "$calc_pid"
-read -r x y < <(sed -nE "s/.*OP_FLUSH pid=$relaunch_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
+read -r x y < <(sed -nE "s/.*window flushed pid=$relaunch_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
 display_region="52x42+$((x+175))+$((y+30))"
 check_menu_frame calculator-relaunch
 calc_pid=$relaunch_pid

@@ -37,7 +37,7 @@ cleanup() {
         while read -r owner wid; do
             backing=/tmp/aqua-win-$owner-$wid.shm
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
-        done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
+        done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi
     {
         after=$(stat -c '%y' "$stock")
@@ -131,7 +131,7 @@ sample() {
     done
 }
 echo "PHASE textedit $(date +%T.%N)"
-start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
+start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
 echo "PHASE calculator-launch $(date +%T.%N)"
 for ((attempt=1; attempt<=5; attempt++)); do
     echo "ATTEMPT=$attempt" >> "$logs/calculator.log"
@@ -142,7 +142,7 @@ for ((attempt=1; attempt<=5; attempt++)); do
     unset 'app_pids[-1]'
 done
 echo "PHASE calculator-alive attempt=$attempt $(date +%T.%N)"
-calc_frame='OP_FLUSH.*pos=\(171,51\).*232x321'
+calc_frame='window flushed.*pos=\(171,51\).*232x321'
 if wait_pattern "$calc_frame" 80; then
     echo "RESULT calculator presented while TextEdit alive $(date +%T.%N)"
     sample presented
@@ -162,4 +162,4 @@ else
         sample after-exit
     fi
 fi
-grep -nE 'client connected|client disconnected|OP_CREATE|OP_FLUSH.*(586x476|232x321)' "$ws" | head -40
+grep -nE 'client connected|client disconnected|window created|window flushed.*(586x476|232x321)' "$ws" | head -40

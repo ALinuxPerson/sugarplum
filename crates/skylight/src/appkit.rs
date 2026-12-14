@@ -64,7 +64,12 @@ pub(crate) fn place_status(id: u32, origin: Point) {
     // -setFrameOrigin: takes a CGPoint in bottom-left screen coordinates.
     unsafe {
         let window: Id = msg_send![application(), windowWithWindowNumber: id as isize];
-        tracing::info!(id, ?origin, found = !window.is_null(), "placing status window");
+        tracing::info!(
+            id,
+            ?origin,
+            found = !window.is_null(),
+            "placing status window"
+        );
         if !window.is_null() {
             let _: () = msg_send![window, setFrameOrigin: origin];
         }
@@ -540,7 +545,10 @@ pub fn set_current_front() -> Option<i32> {
 mod tests {
     use super::*;
     use crate::input::Input;
-    use a4d_base::{AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, input::InputSnapshot};
+    use a4d_base::{
+        input::InputSnapshot,
+        protocol::{InputAction, InputEvent},
+    };
 
     // The tests message real AppKit classes, which production code finds at
     // runtime in the host app. An empty block is enough to load the framework.
@@ -564,33 +572,23 @@ mod tests {
         });
     }
 
-    fn direct_event(op: u32, code: u32) -> EventData {
-        let message = AquaIpcMsg {
-            magic: 0,
-            op,
+    fn direct_event(action: InputAction) -> EventData {
+        let input = InputEvent {
             wid: 100,
-            pid: 0,
             x: 0,
             y: 0,
-            w: code,
-            h: 0,
-            arg0: 1,
-            seq: 0,
-            text: [0; 24],
+            modifiers: 0,
+            action,
+            snapshot: InputSnapshot {
+                buttons: 1,
+                event_number: 1,
+                click_count: 1,
+                ..InputSnapshot::default()
+            },
         };
         let point = Point { x: 12.0, y: 34.0 };
         Input::new()
-            .build(
-                message,
-                point,
-                InputSnapshot {
-                    buttons: 1,
-                    event_number: 1,
-                    click_count: 1,
-                    ..InputSnapshot::default()
-                },
-                false,
-            )
+            .build(input, point, false)
             .expect("input event")
     }
 
@@ -599,7 +597,13 @@ mod tests {
     fn direct_events_reach_appkit_with_their_fields() {
         darwin::autorelease_pool(|| unsafe {
             // XKB keycode 38 is the A key.
-            let key = appkit_event(&direct_event(OP_KEYBOARD_KEY, 38), 100);
+            let key = appkit_event(
+                &direct_event(InputAction::Key {
+                    code: 38,
+                    down: true,
+                }),
+                100,
+            );
             assert!(!key.is_null());
             let kind: u64 = msg_send![key, type];
             let code: u16 = msg_send![key, keyCode];
@@ -609,7 +613,13 @@ mod tests {
             let characters: Id = msg_send![key, characters];
             assert_eq!(cf::read_string(characters.cast()).as_deref(), Some("a"));
 
-            let mouse = appkit_event(&direct_event(OP_POINTER_BUTTON, 0x110), 100);
+            let mouse = appkit_event(
+                &direct_event(InputAction::Button {
+                    code: 0x110,
+                    down: true,
+                }),
+                100,
+            );
             assert!(!mouse.is_null());
             let kind: u64 = msg_send![mouse, type];
             let clicks: isize = msg_send![mouse, clickCount];

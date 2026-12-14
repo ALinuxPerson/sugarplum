@@ -31,7 +31,7 @@ lsd_front_asn() {
 }
 
 ws_active_pid() {
-    sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+).*/\1/p' "$logs/wayland.log" | tail -1
+    sed -nE 's/.*app activated pid=([0-9]+).*/\1/p' "$logs/wayland.log" | tail -1
 }
 
 find_calc_tile() {
@@ -64,7 +64,7 @@ import re, sys
 
 log_path, target_pid, first_line = sys.argv[1], sys.argv[2], int(sys.argv[3])
 pat = re.compile(
-    r"OP_FLUSH pid=(\d+) wid=(\d+) pos=\((-?\d+),(-?\d+)\) size=(\d+)x(\d+) "
+    r"window flushed pid=(\d+) wid=(\d+) pos=\((-?\d+),(-?\d+)\) size=(\d+)x(\d+) "
 )
 preferred = None
 fallback = None
@@ -108,18 +108,18 @@ run_dock_launch() {
     while ((SECONDS < deadline)); do
         sample_host
         kill -0 "$app" 2>/dev/null || { echo 'Dock died before level=20 flush' >&2; return 1; }
-        dock_pid=$(sed -nE 's/.*OP_LEVEL pid=([0-9]+) wid=101 level=20.*/\1/p' "$logs/wayland.log" | tail -1)
-        if [[ -n $dock_pid ]] && grep -Eq "OP_FLUSH pid=$dock_pid wid=101 " "$logs/wayland.log"; then
+        dock_pid=$(sed -nE 's/.*window level set pid=([0-9]+) wid=101 level=20.*/\1/p' "$logs/wayland.log" | tail -1)
+        if [[ -n $dock_pid ]] && grep -Eq "window flushed pid=$dock_pid wid=101 " "$logs/wayland.log"; then
             break
         fi
         dock_pid=
         sleep .5
     done
     if [[ -z $dock_pid ]]; then
-        echo 'Timed out waiting for Dock OP_LEVEL pid=... wid=101 level=20 + OP_FLUSH' >&2
+        echo 'Timed out waiting for Dock window level set pid=... wid=101 level=20 + window flushed' >&2
         return 1
     fi
-    grep -Eq "OP_LEVEL pid=$dock_pid wid=101 level=20" "$logs/wayland.log"
+    grep -Eq "window level set pid=$dock_pid wid=101 level=20" "$logs/wayland.log"
     echo "DOCK_READY pid=$dock_pid"
     sleep 1
 
@@ -150,7 +150,7 @@ run_dock_launch() {
         kill -0 "$app" 2>/dev/null || { echo 'Dock died after persistent tile click' >&2; return 1; }
         list_front "$logs/launch-click.list" || true
         if [[ $(lsd_app_count com.apple.calculator "$logs/launch-click.list") == 1 ]] \
-            && grep -Eq 'OP_FLUSH.*size=232x321' "$logs/wayland.log"; then
+            && grep -Eq 'window flushed.*size=232x321' "$logs/wayland.log"; then
             launched=1
             break
         fi
@@ -225,7 +225,7 @@ run_dock_launch() {
         sleep .5
     done
     if [[ -z $finder_pid ]]; then
-        echo 'Timed out waiting for Finder non-menubar OP_FLUSH' >&2
+        echo 'Timed out waiting for Finder non-menubar window flushed' >&2
         return 1
     fi
 
@@ -275,8 +275,8 @@ run_dock_launch() {
     list_front "$logs/reactivated.list"
 
     if ! tail -n "+$react_ws_line" "$logs/wayland.log" \
-        | grep -Eq "OP_ACTIVATE_PID.*target=$calc_pid|OP_APP_ACTIVATE pid=$calc_pid"; then
-        echo "Missing OP_ACTIVATE_PID/OP_APP_ACTIVATE for calc_pid=$calc_pid after Dock click" >&2
+        | grep -Eq "activation requested.*target=$calc_pid|app activated pid=$calc_pid"; then
+        echo "Missing activation request or app activation for calc_pid=$calc_pid after Dock click" >&2
         return 1
     fi
     if [[ $(ws_active_pid) != "$calc_pid" ]]; then

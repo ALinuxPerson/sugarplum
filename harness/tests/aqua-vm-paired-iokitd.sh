@@ -36,7 +36,7 @@ cleanup() {
         while read -r owner wid; do
             backing=/tmp/aqua-win-$owner-$wid.shm
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
-        done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
+        done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi
     {
         after=$(stat -c '%y' "$stock")
@@ -119,11 +119,11 @@ mouse() {
 keys() {
     aqua_input 10 keys "$@"
 }
-start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
-start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*pos=\(171,51\).*232x321'
+start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
+start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*pos=\(171,51\).*232x321'
 gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
 sleep 1
-text_owner=$(sed -nE 's/.*OP_FLUSH pid=([0-9]+) wid=([0-9]+) pos=\(118,54\) size=586x476.*/\1 \2/p' "$ws" | head -1)
+text_owner=$(sed -nE 's/.*window flushed pid=([0-9]+) wid=([0-9]+) pos=\(118,54\) size=586x476.*/\1 \2/p' "$ws" | head -1)
 read -r text_pid text_wid <<< "$text_owner"
 echo "Both windows ready, TextEdit pid=$text_pid wid=$text_wid"
 mouse 350,96
@@ -133,14 +133,14 @@ keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20
 sleep .6
 snap typed
 mouse 702,528,784,596
-wait_pattern "OP_FLUSH pid=$text_pid wid=$text_wid .*size=6[3-9][0-9]x5[0-9][0-9]" 36
+wait_pattern "window flushed pid=$text_pid wid=$text_wid .*size=6[3-9][0-9]x5[0-9][0-9]" 36
 sleep .6
 snap resized
 keys 125 44 -44 -125
 mouse 132,68
-wait_pattern "OP_RELEASE pid=$text_pid wid=$text_wid" 36
+wait_pattern "window released pid=$text_pid wid=$text_wid" 36
 snap closed
-calc_pos=$(sed -nE 's/.*OP_FLUSH.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
+calc_pos=$(sed -nE 's/.*window flushed.* pos=\(([0-9]+),([0-9]+)\) size=232x321.*/\1 \2/p' "$ws" | tail -1)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 3 -3 42 13 -13 -42 4 -4 13 -13

@@ -102,7 +102,7 @@ log "step 2: DRM state"
 log "step 3: test window and screenshots"
 /usr/bin/python3 -I "$stage/aqua-vm-test-window.py" "$sock" --seconds 300 --log "$client_log" > /dev/null 2>&1 &
 client_pid=$!
-wait_log "OP_FLUSH pid=$client_pid " "$ws_log" 15 || fail "compositor never saw the test window flush"
+wait_log "window flushed pid=$client_pid " "$ws_log" 15 || fail "compositor never saw the test window flush"
 sleep 1
 shot desktop.png
 shot output.png --output --cursor

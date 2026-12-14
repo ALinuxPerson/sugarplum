@@ -7,22 +7,20 @@ use a4d_sys::darwin::{Point, Rect, Size};
 /// The current Dock rectangle and Big Sur orientation and reason values.
 #[cfg(target_os = "macos")]
 pub fn dock_bounds() -> Option<(Rect, i32, i32)> {
-    use a4d_base::{AquaIpcMsg, OP_DOCK_BOUNDS};
+    use a4d_base::protocol::{ClientMessage, DockBounds};
 
-    let reply = crate::runtime::request(AquaIpcMsg::new(OP_DOCK_BOUNDS))?;
+    let dock: DockBounds = crate::runtime::request(ClientMessage::DockBounds)?;
     let rect = Rect {
         origin: Point {
-            x: reply.x.into(),
-            y: reply.y.into(),
+            x: dock.rect.x.into(),
+            y: dock.rect.y.into(),
         },
         size: Size {
-            width: reply.w.into(),
-            height: reply.h.into(),
+            width: dock.rect.width.into(),
+            height: dock.rect.height.into(),
         },
     };
-    let orientation = i32::from_le_bytes(reply.text[..4].try_into().unwrap());
-    let reason = i32::from_le_bytes(reply.text[4..8].try_into().unwrap());
-    Some((rect, orientation, reason))
+    Some((rect, dock.orientation, dock.reason))
 }
 
 pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8; 0xd4] {

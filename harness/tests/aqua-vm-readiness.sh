@@ -12,14 +12,14 @@ ready_window() {
         }' "$attempt_dir/app.log")
     [[ -n $owner ]] || return 1
     awk -v first="$first_line" -v owner="$owner" -v frame="$frame" '
-        NR >= first && /OP_(CREATE|RELEASE|FLUSH) pid=/ {
+        NR >= first && /window (created|released|flushed) pid=/ {
             line=$0
-            sub(/.*OP_(CREATE|RELEASE|FLUSH) pid=/, "", line)
+            sub(/.*window (created|released|flushed) pid=/, "", line)
             split(line, ids, " ")
             if (ids[1] != owner) next
             wid=substr(ids[2], 5)
-            if (/OP_CREATE /) created[wid]=1
-            if (/OP_RELEASE /) { delete created[wid]; delete ready[wid] }
+            if (/window created /) created[wid]=1
+            if (/window released /) { delete created[wid]; delete ready[wid] }
             if (created[wid] && $0 ~ frame) ready[wid]=1
         }
         END {

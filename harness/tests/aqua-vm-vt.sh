@@ -31,7 +31,8 @@ aqua_vt_kde_active() {
     while read -r id _; do
         [[ -n $id ]] || continue
         if [[ $(loginctl show-session "$id" -p VTNr --value 2>/dev/null) == 1 \
-            && $(loginctl show-session "$id" -p Class --value 2>/dev/null) == user ]]; then
+            && $(loginctl show-session "$id" -p Class --value 2>/dev/null) == user \
+            && $(loginctl show-session "$id" -p State --value 2>/dev/null) != closing ]]; then
             printf 'session=%s Active=%s' "$id" "$(loginctl show-session "$id" -p Active --value 2>/dev/null)"
             return 0
         fi

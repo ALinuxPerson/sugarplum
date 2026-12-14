@@ -2,7 +2,7 @@
 # Sourced by the VM runners to pick the compositor backend with A4D_HARNESS_BACKEND (winit, the default, or drm).
 # Requires $stage, $logs and SUDO_ASKPASS from the runner. On drm it sources aqua-vm-vt.sh (VT safety) and the
 # compositor runs on a spare VT (A4D_HARNESS_VT, default 8) with seatd; screenshots then come from the compositor's
-# OP_SCREENSHOT instead of Spectacle, and KDE window maximizing is skipped.
+# a screenshot request instead of Spectacle, and KDE window maximizing is skipped.
 #   aqua_backend                      the validated backend name
 #   aqua_backend_started_pattern      log line that says the compositor is up
 #   aqua_backend_enter PIDFILE        drm: switch to the spare VT (starts the watchdog); winit: nothing

@@ -98,7 +98,7 @@ start_app() {
 
 check_focus() {
     local pid=$1 active
-    active=$(sed -nE 's/.*OP_APP_ACTIVATE pid=([0-9]+) .*/\1/p' "$life_log" | tail -1)
+    active=$(sed -nE 's/.*app activated pid=([0-9]+) .*/\1/p' "$life_log" | tail -1)
     echo "FOCUS expected=$pid active=$active"
     [[ $pid == "$active" ]]
 }
@@ -154,13 +154,13 @@ run_lifecycle() {
         textedit=/System/Applications/TextEdit.app/Contents/MacOS/TextEdit
         cycles=3
     fi
-    while ! grep -q 'OP_FLUSH ' "$life_log"; do
+    while ! grep -q 'window flushed ' "$life_log"; do
         kill -0 "$app"
         ((SECONDS - started < 60)) || return 1
         sample_host
         sleep .25
     done
-    dock_pid=$(sed -nE 's/.*OP_FLUSH pid=([0-9]+) .*/\1/p' "$life_log" | tail -1)
+    dock_pid=$(sed -nE 's/.*window flushed pid=([0-9]+) .*/\1/p' "$life_log" | tail -1)
     server=$(server_identity)
     echo "SESSION daemon_host_pid/start_ticks=$server dock=$dock_pid"
     sleep 1
@@ -176,7 +176,7 @@ run_lifecycle() {
         sample_host
         text_pid=-
         if ((n == 1)); then
-            start_app textedit "$textedit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
+            start_app textedit "$textedit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
             text_pid=${owner%% *}
             text_child=$launched_pid
             sleep 1
@@ -184,7 +184,7 @@ run_lifecycle() {
             check_focus "$text_pid"
             aqua_snap "$sock" textedit
         fi
-        start_app "$id" "$calculator" "$calc" 'OP_FLUSH.*size=232x321'
+        start_app "$id" "$calculator" "$calc" 'window flushed.*size=232x321'
         calc_pid=${owner%% *}
         calc_child=$launched_pid
         sleep .8

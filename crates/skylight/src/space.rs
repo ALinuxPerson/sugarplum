@@ -10,9 +10,9 @@ where
     T: a4d_base::spaces::ReplyValue,
 {
     let payload = a4d_base::spaces::encode(&request)?;
-    let (reply, bytes) = crate::runtime::request_spaces(&payload).ok_or(Error::Transport)?;
-    if reply.arg0 != 0 {
-        return Err(Error::from_status(reply.arg0));
+    let (status, bytes) = crate::runtime::request_spaces(&payload).ok_or(Error::Transport)?;
+    if status != 0 {
+        return Err(Error::from_status(status));
     }
     a4d_base::spaces::decode(&bytes)
 }

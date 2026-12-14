@@ -28,20 +28,20 @@ ws=$attempt_dir/wayland.log
 trap 'rm -f "$ws" "$attempt_dir/app.log"; rmdir "$attempt_dir"' EXIT
 app_name=Calculator
 echo '2026-12-11 23:17:22.582 Calculator[130:130] XType' > "$attempt_dir/app.log"
-frame='OP_FLUSH.*size=232x321'
+frame='window flushed.*size=232x321'
 first_line=3
 cat > "$ws" <<'LOG'
-OP_CREATE pid=130 wid=100
-OP_FLUSH pid=130 wid=100 size=232x321
-OP_CREATE pid=130 wid=101
-OP_FLUSH pid=130 wid=100 size=232x321
-OP_CREATE pid=84 wid=101
-OP_FLUSH pid=84 wid=101 size=232x321
-OP_FLUSH pid=130 wid=101 size=326x215
+window created pid=130 wid=100
+window flushed pid=130 wid=100 size=232x321
+window created pid=130 wid=101
+window flushed pid=130 wid=100 size=232x321
+window created pid=84 wid=101
+window flushed pid=84 wid=101 size=232x321
+window flushed pid=130 wid=101 size=326x215
 LOG
 if ready_window "$app_name" "$attempt_dir" "$ws" "$first_line" "$frame"; then exit 1; fi
-echo 'OP_FLUSH pid=130 wid=101 size=232x321' >> "$ws"
+echo 'window flushed pid=130 wid=101 size=232x321' >> "$ws"
 [[ $(ready_window "$app_name" "$attempt_dir" "$ws" "$first_line" "$frame") == '130 101' ]]
-echo 'OP_RELEASE pid=130 wid=101' >> "$ws"
+echo 'window released pid=130 wid=101' >> "$ws"
 if ready_window "$app_name" "$attempt_dir" "$ws" "$first_line" "$frame"; then exit 1; fi
 echo 'Startup deadline and window selection tests passed.'

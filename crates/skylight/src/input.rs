@@ -2,8 +2,8 @@
 
 use crate::keymap::{CAPS, KEYS, SHIFT, modifier_flags};
 use a4d_base::{
-    AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
-    input::{InputSnapshot, mouse_button},
+    input::mouse_button,
+    protocol::{InputAction, InputEvent},
 };
 use a4d_sys::darwin::Point;
 
@@ -80,14 +80,14 @@ impl EventData {
         self.unicode_len = length;
     }
 
-    fn locate(&mut self, message: AquaIpcMsg, relative: Point) {
+    fn locate(&mut self, input: InputEvent, relative: Point) {
         self.location = Point {
-            x: message.x.into(),
-            y: message.y.into(),
+            x: input.x.into(),
+            y: input.y.into(),
         };
         self.window_location = relative;
         for field in [51, 91, 92] {
-            self.set_integer(field, message.wid.into());
+            self.set_integer(field, input.wid.into());
         }
         self.set_integer(40, std::process::id().into());
     }
@@ -108,29 +108,24 @@ impl Input {
         self.keyboard.set_layout(layout);
     }
 
-    pub fn build(
-        &mut self,
-        message: AquaIpcMsg,
-        relative: Point,
-        snapshot: InputSnapshot,
-        native: bool,
-    ) -> Option<EventData> {
-        let mut event = match message.op {
-            OP_KEYBOARD_KEY => self.key(message, snapshot.timestamp_ns, native)?,
-            OP_POINTER_BUTTON | OP_POINTER_MOTION => Self::mouse(message, snapshot, native)?,
-            _ => return None,
+    pub fn build(&mut self, input: InputEvent, relative: Point, native: bool) -> Option<EventData> {
+        let mut event = match input.action {
+            InputAction::Key { code, down } => self.key(input, code, down, native)?,
+            InputAction::Button { code, down } => {
+                Self::mouse(input, Some((mouse_button(code)?, down)), native)?
+            }
+            InputAction::Motion => Self::mouse(input, None, native)?,
         };
-        event.locate(message, relative);
+        event.locate(input, relative);
         Some(event)
     }
 
-    fn key(&mut self, message: AquaIpcMsg, now: u64, native: bool) -> Option<EventData> {
-        let code = message.w.checked_sub(8)? as usize;
+    fn key(&mut self, input: InputEvent, code: u32, down: bool, native: bool) -> Option<EventData> {
+        let code = code.checked_sub(8)? as usize;
         let key = KEYS.get(code).copied().flatten()?;
         if !native && (key.native_only || (key.plain == 0 && !key.modifier)) {
             return None;
         }
-        let down = message.arg0 != 0;
         let kind = if key.modifier {
             12
         } else if down {
@@ -138,8 +133,8 @@ impl Input {
         } else {
             11
         };
-        let flags = modifier_flags(message.h, native);
-        let mut event = EventData::new(kind, now);
+        let flags = modifier_flags(input.modifiers, native);
+        let mut event = EventData::new(kind, input.snapshot.timestamp_ns);
         event.flags = flags;
         event.set_integer(8, 0);
         event.set_integer(9, key.code.into());
@@ -176,22 +171,21 @@ impl Input {
         Some(event)
     }
 
-    fn mouse(message: AquaIpcMsg, snapshot: InputSnapshot, native: bool) -> Option<EventData> {
-        let motion = message.op == OP_POINTER_MOTION;
-        let button = if motion {
-            if snapshot.buttons == 0 {
-                0
-            } else {
-                snapshot.buttons.trailing_zeros()
-            }
-        } else {
-            mouse_button(message.w)?
+    /// `change` is the button and whether it went down, or `None` for motion.
+    fn mouse(input: InputEvent, change: Option<(u32, bool)>, native: bool) -> Option<EventData> {
+        let snapshot = input.snapshot;
+        let motion = change.is_none();
+        let button = match change {
+            Some((button, _)) => button,
+            None if snapshot.buttons == 0 => 0,
+            None => snapshot.buttons.trailing_zeros(),
         };
+        let down = change.is_some_and(|(_, down)| down);
         // The direct NSEvent constructor only carries the legacy left and right buttons.
         if !native && button > 1 {
             return None;
         }
-        let kind = match (motion, snapshot.buttons != 0, button, message.arg0 != 0) {
+        let kind = match (motion, snapshot.buttons != 0, button, down) {
             (true, false, _, _) => 5,
             (true, true, 0, _) => 6,
             (true, true, 1, _) => 7,
@@ -201,7 +195,7 @@ impl Input {
             (false, _, _, down) => 25 + u32::from(!down),
         };
         let mut event = EventData::new(kind, snapshot.timestamp_ns);
-        event.flags = modifier_flags(message.h, native);
+        event.flags = modifier_flags(input.modifiers, native);
         event.set_integer(0, snapshot.event_number.into());
         event.set_integer(
             1,
@@ -226,6 +220,7 @@ impl Default for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use a4d_base::input::InputSnapshot;
     use a4d_base::{INPUT_CAPS_LOCK, INPUT_LEFT_SHIFT, INPUT_RIGHT_SHIFT};
 
     // XKB keycodes, which are evdev codes plus 8.
@@ -235,37 +230,29 @@ mod tests {
     const KEY_CAPS_LOCK: u32 = 66;
     const LEFT_BUTTON: u32 = 0x110;
 
+    fn event(action: InputAction, modifiers: u32, snapshot: InputSnapshot) -> InputEvent {
+        InputEvent {
+            wid: 100,
+            x: 0,
+            y: 20,
+            modifiers,
+            action,
+            snapshot,
+        }
+    }
+
     fn send(
         input: &mut Input,
-        op: u32,
-        code: u32,
-        state: (bool, u32),
-        x: i32,
+        action: InputAction,
+        modifiers: u32,
         now: u64,
         native: bool,
     ) -> Option<EventData> {
-        let message = AquaIpcMsg {
-            magic: 0,
-            op,
-            wid: 100,
-            pid: 0,
-            x,
-            y: 20,
-            w: code,
-            h: state.1,
-            arg0: state.0.into(),
-            seq: 0,
-            text: [0; 24],
+        let snapshot = InputSnapshot {
+            timestamp_ns: now,
+            ..InputSnapshot::default()
         };
-        input.build(
-            message,
-            Point::default(),
-            InputSnapshot {
-                timestamp_ns: now,
-                ..InputSnapshot::default()
-            },
-            native,
-        )
+        input.build(event(action, modifiers, snapshot), Point::default(), native)
     }
 
     fn key(
@@ -275,15 +262,7 @@ mod tests {
         modifiers: u32,
         native: bool,
     ) -> Option<EventData> {
-        send(
-            input,
-            OP_KEYBOARD_KEY,
-            code,
-            (down, modifiers),
-            0,
-            0,
-            native,
-        )
+        send(input, InputAction::Key { code, down }, modifiers, 0, native)
     }
 
     #[test]
@@ -294,16 +273,11 @@ mod tests {
             key(&mut first_app, KEY_LEFT_SHIFT, true, INPUT_LEFT_SHIFT, true).expect("shift");
         assert_eq!((shift.kind, shift.flags), (12, 0x20102));
         let both = INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT;
-        let click = send(
-            &mut second_app,
-            OP_POINTER_BUTTON,
-            LEFT_BUTTON,
-            (true, both),
-            10,
-            0,
-            true,
-        )
-        .expect("click");
+        let press = InputAction::Button {
+            code: LEFT_BUTTON,
+            down: true,
+        };
+        let click = send(&mut second_app, press, both, 0, true).expect("click");
         assert_eq!(click.flags, 0x20106);
         let shifted =
             key(&mut second_app, KEY_A, true, INPUT_RIGHT_SHIFT, true).expect("shifted a");
@@ -319,48 +293,47 @@ mod tests {
     fn caps_lock_snapshot_applies_to_an_app_that_missed_the_toggle() {
         let mut first_app = Input::new();
         let mut second_app = Input::new();
-        let build = |input: &mut Input, op, code, caps_lock| {
-            let mut message = AquaIpcMsg::new(op);
-            message.w = code;
-            message.arg0 = 1;
-            message.h = if caps_lock { INPUT_CAPS_LOCK } else { 0 };
-            input
-                .build(message, Point::default(), InputSnapshot::default(), true)
-                .expect("input")
+        let build = |input: &mut Input, action, caps_lock: bool| {
+            let modifiers = if caps_lock { INPUT_CAPS_LOCK } else { 0 };
+            send(input, action, modifiers, 0, true).expect("input")
         };
-        let caps = build(&mut first_app, OP_KEYBOARD_KEY, KEY_CAPS_LOCK, true);
+        let press = |code| InputAction::Key { code, down: true };
+        let caps = build(&mut first_app, press(KEY_CAPS_LOCK), true);
         assert_eq!((caps.kind, caps.flags), (12, 0x10100));
-        let click = build(&mut second_app, OP_POINTER_BUTTON, LEFT_BUTTON, true);
+        let click = build(
+            &mut second_app,
+            InputAction::Button {
+                code: LEFT_BUTTON,
+                down: true,
+            },
+            true,
+        );
         assert_eq!(click.flags, 0x10100);
-        let letter = build(&mut second_app, OP_KEYBOARD_KEY, KEY_A, true);
+        let letter = build(&mut second_app, press(KEY_A), true);
         assert_eq!(letter.unicode(), [u16::from(b'A')]);
-        let digit = build(&mut second_app, OP_KEYBOARD_KEY, KEY_1, true);
+        let digit = build(&mut second_app, press(KEY_1), true);
         assert_eq!(digit.unicode(), [u16::from(b'1')]);
-        let plain = build(&mut first_app, OP_KEYBOARD_KEY, KEY_A, false);
+        let plain = build(&mut first_app, press(KEY_A), false);
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
 
     #[test]
     fn mouse_delivery_uses_the_server_snapshot_in_any_client() {
-        let down = AquaIpcMsg {
-            w: LEFT_BUTTON,
-            arg0: 1,
-            ..AquaIpcMsg::new(OP_POINTER_BUTTON)
-        };
-        let motion = AquaIpcMsg::new(OP_POINTER_MOTION);
         let press = InputSnapshot {
             timestamp_ns: 45,
             buttons: 1,
             event_number: 9,
             click_count: 2,
         };
+        let pressed = |snapshot| event(InputAction::Motion, 0, snapshot);
         for native in [true, false] {
-            let click = Input::mouse(down, press, native).expect("click");
+            let click = Input::mouse(pressed(press), Some((0, true)), native).expect("click");
             assert_eq!((click.kind, click.integer(0), click.integer(1)), (1, 9, 2));
             assert_eq!(click.timestamp, 45);
-            let drag = Input::mouse(motion, press, native).expect("drag");
+            let drag = Input::mouse(pressed(press), None, native).expect("drag");
             assert_eq!((drag.kind, drag.integer(0), drag.double(2)), (6, 9, 1.0));
-            let movement = Input::mouse(motion, InputSnapshot::default(), native).expect("move");
+            let movement =
+                Input::mouse(pressed(InputSnapshot::default()), None, native).expect("move");
             assert_eq!((movement.kind, movement.double(2)), (5, 0.0));
         }
     }

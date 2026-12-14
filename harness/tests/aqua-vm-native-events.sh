@@ -71,7 +71,7 @@ cleanup() {
         while read -r owner wid; do
             backing=/tmp/aqua-win-$owner-$wid.shm
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
-        done < <(sed -nE 's/.*OP_(CREATE|FLUSH) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
+        done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi
     after=$(stat -c '%y' "$stock")
     printf 'Stock dyld mtime before=%s after=%s\n' "$prior" "$after" | tee -a "$logs/setup.log"
@@ -143,7 +143,7 @@ source "$stage/aqua-vm-input.sh"
 capture_startup() {
     local label=$1 host_pid
     tail -n "+$first_line" "$ws" > "$attempt_dir/$label-wayland.log"
-    grep -E 'OP_(CREATE|SHAPE|FLUSH|MOVE|ORDER|RELEASE) ' "$attempt_dir/$label-wayland.log" > "$attempt_dir/$label-windows.log" || true
+    grep -E 'window (created|shaped|flushed|moved|ordered|released) ' "$attempt_dir/$label-wayland.log" > "$attempt_dir/$label-windows.log" || true
     [[ $label != ready ]] || return 0
     aqua_snap "$sock" "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
     [[ $label == failed ]] || return 0
@@ -202,7 +202,7 @@ start_ready() {
     return 1
 }
 calculator_position() {
-    sed -nE "s/.*OP_FLUSH pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$ws" | tail -1
+    sed -nE "s/.*window flushed pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$ws" | tail -1
 }
 wait_pattern() {
     local regexp=$1 count=$2
@@ -222,7 +222,7 @@ keys() {
     aqua_input 10 keys "$@"
 }
 if [[ $mode == calculator ]]; then
-    start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
+    start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'
     aqua_backend_maximize
     sleep 1
     calc_pos=$(calculator_position)
@@ -236,7 +236,7 @@ if [[ $mode == calculator ]]; then
     exit 0
 fi
 if [[ $mode == layout-de ]]; then
-    start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
+    start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
     aqua_backend_maximize
     sleep 1
     mouse 500,185
@@ -247,8 +247,8 @@ if [[ $mode == layout-de ]]; then
     echo 'Completed layout-de typing sequence'
     exit 0
 fi
-start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'OP_FLUSH.*pos=\(118,54\).*586x476'
-start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'OP_FLUSH.*size=232x321'
+start_ready textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
+start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'
 aqua_backend_maximize
 sleep 1
 echo "Both windows ready, TextEdit pid=$text_pid wid=$text_wid"
@@ -276,12 +276,12 @@ keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20
 sleep .6
 aqua_snap "$sock" typed
 mouse 702,528,784,596
-wait_pattern "OP_FLUSH pid=$text_pid wid=$text_wid .*size=6[3-9][0-9]x5[0-9][0-9]" 36
+wait_pattern "window flushed pid=$text_pid wid=$text_wid .*size=6[3-9][0-9]x5[0-9][0-9]" 36
 sleep .6
 aqua_snap "$sock" resized
 keys 125 44 -44 -125
 mouse 132,68
-wait_pattern "OP_RELEASE pid=$text_pid wid=$text_wid" 36
+wait_pattern "window released pid=$text_pid wid=$text_wid" 36
 aqua_snap "$sock" closed
 calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"

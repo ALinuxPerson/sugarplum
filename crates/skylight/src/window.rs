@@ -3,11 +3,7 @@
 use crate::bitmap::Bitmap;
 use crate::runtime;
 use crate::surface::{Backoff, Stats, Surfaces};
-use a4d_base::{
-    AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_LEVEL, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
-    OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION,
-    OP_WINDOW_TAGS, WINDOW_OPAQUE, WINDOW_ORDERED,
-};
+use a4d_base::protocol::{self, ClientMessage, Geometry, Hit, Metadata};
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
 use a4d_sys::objc::Object;
@@ -58,29 +54,12 @@ fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
-fn packet(op: u32, id: u32) -> AquaIpcMsg {
-    AquaIpcMsg {
-        magic: 0,
-        op,
-        wid: id,
-        pid: 0,
-        x: 0,
-        y: 0,
-        w: 0,
-        h: 0,
-        arg0: 0,
-        seq: 0,
-        text: [0; 24],
-    }
-}
-
-fn geometry_packet(op: u32, id: u32, rect: Rect) -> AquaIpcMsg {
-    AquaIpcMsg {
+fn wire_rect(rect: Rect) -> protocol::Rect {
+    protocol::Rect {
         x: rect.origin.x as i32,
         y: rect.origin.y as i32,
-        w: rect.size.width as u32,
-        h: rect.size.height as u32,
-        ..packet(op, id)
+        width: rect.size.width as u32,
+        height: rect.size.height as u32,
     }
 }
 
@@ -93,12 +72,13 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
         },
         size: region.size,
     };
-    let reply = runtime::request(AquaIpcMsg {
-        arg0: backing_type,
-        ..geometry_packet(OP_CREATE, 0, bounds)
+    let geometry: Geometry = runtime::request(ClientMessage::Create {
+        wid: 0,
+        rect: wire_rect(bounds),
+        backing_type,
     })?;
-    let id = reply.wid;
-    let bounds = reply_bounds(reply);
+    let id = geometry.wid;
+    let bounds = desktop_rect(geometry.rect);
     registry().windows.insert(
         id,
         Window {
@@ -118,10 +98,10 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
 }
 
 pub fn order(id: u32, place: i32, relative_to: u32) {
-    runtime::send(AquaIpcMsg {
-        arg0: place,
-        w: relative_to,
-        ..packet(OP_ORDER, id)
+    runtime::send(ClientMessage::Order {
+        wid: id,
+        place,
+        relative_to,
     });
     if place != 0 {
         schedule_ordered_surfaces(id);
@@ -145,22 +125,22 @@ pub fn title(id: u32, title: &str) {
         window.menubar = title == "Menubar";
         window.popup = status_popup || crate::appkit::tracking_title(title);
     }
-    let mut message = packet(OP_TITLE, id);
-    message.arg0 = i32::from(status_popup);
-    let bytes = title.as_bytes();
-    let length = bytes.len().min(message.text.len() - 1);
-    message.text[..length].copy_from_slice(&bytes[..length]);
-    runtime::send(message);
+    runtime::send(ClientMessage::Title {
+        wid: id,
+        title: title.to_owned(),
+        status_popup,
+    });
 }
 
-pub(crate) fn status_frame(message: AquaIpcMsg) {
+pub(crate) fn status_frame(geometry: Geometry) {
+    let Geometry { wid, rect } = geometry;
     let origin = Point {
-        x: f64::from(message.x),
-        y: f64::from(message.y),
+        x: f64::from(rect.x),
+        y: f64::from(rect.y),
     };
     {
         let mut state = registry();
-        let Some(window) = state.windows.get_mut(&message.wid) else {
+        let Some(window) = state.windows.get_mut(&wid) else {
             return;
         };
         if !window.status_item {
@@ -173,16 +153,16 @@ pub(crate) fn status_frame(message: AquaIpcMsg) {
         move || {
             let current = registry()
                 .windows
-                .get(&message.wid)
+                .get(&wid)
                 .is_some_and(|w| w.status_item && w.bounds.origin == origin);
             if current {
                 crate::appkit::place_status(
-                    message.wid,
+                    wid,
                     Point {
                         x: origin.x,
                         y: f64::from(runtime::display_config().height)
                             - origin.y
-                            - f64::from(message.h),
+                            - f64::from(rect.height),
                     },
                 );
             }
@@ -202,9 +182,9 @@ pub fn status_item(id: u32, registered: bool) {
     if registered {
         crate::appkit::install_status_menu();
     }
-    runtime::send(AquaIpcMsg {
-        arg0: i32::from(registered),
-        ..packet(a4d_base::OP_STATUS_ITEM, id)
+    runtime::send(ClientMessage::StatusItem {
+        wid: id,
+        registered,
     });
     if registered {
         schedule_ordered_surfaces(id);
@@ -213,10 +193,11 @@ pub fn status_item(id: u32, registered: bool) {
 
 pub fn move_to(id: u32, origin: Option<Point>) {
     let point = origin.unwrap_or_default();
-    runtime::request(AquaIpcMsg {
+    // The reader thread applies the accepted geometry.
+    runtime::request::<Geometry>(ClientMessage::Move {
+        wid: id,
         x: point.x as i32,
         y: point.y as i32,
-        ..packet(OP_MOVE, id)
     });
 }
 
@@ -229,15 +210,16 @@ pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: 
         },
         size: region.size,
     };
-    runtime::request(AquaIpcMsg {
-        arg0: i32::from(window_coordinates),
-        ..geometry_packet(OP_SHAPE, id, shape)
+    runtime::request::<Geometry>(ClientMessage::Shape {
+        wid: id,
+        rect: wire_rect(shape),
+        keep_origin: window_coordinates,
     });
 }
 
-pub(crate) fn apply_geometry(reply: AquaIpcMsg) {
-    if let Some(window) = registry().windows.get_mut(&reply.wid) {
-        window.bounds = reply_bounds(reply);
+pub(crate) fn apply_geometry(geometry: Geometry) {
+    if let Some(window) = registry().windows.get_mut(&geometry.wid) {
+        window.bounds = desktop_rect(geometry.rect);
     }
 }
 
@@ -249,31 +231,31 @@ pub fn hit(point: Point) -> Option<(u32, u32, Point)> {
     if !point.x.is_finite() || !point.y.is_finite() {
         return None;
     }
-    let reply = runtime::request(AquaIpcMsg {
+    let hit: Hit = runtime::request(ClientMessage::WindowAt {
         x: point.x.floor() as i32,
         y: point.y.floor() as i32,
-        ..packet(OP_WINDOW_AT, 0)
     })?;
     let local = Point {
-        x: point.x - f64::from(reply.x),
-        y: point.y - f64::from(reply.y),
+        x: point.x - f64::from(hit.x),
+        y: point.y - f64::from(hit.y),
     };
-    Some((reply.wid, reply.w, local))
+    Some((hit.wid, hit.owner, local))
 }
 
 pub fn bounds(id: u32) -> Option<Rect> {
-    runtime::request(packet(OP_WINDOW_BOUNDS, id)).map(reply_bounds)
+    runtime::request(ClientMessage::WindowBounds { wid: id })
+        .map(|geometry: Geometry| desktop_rect(geometry.rect))
 }
 
-fn reply_bounds(reply: AquaIpcMsg) -> Rect {
+fn desktop_rect(rect: protocol::Rect) -> Rect {
     Rect {
         origin: Point {
-            x: reply.x.into(),
-            y: reply.y.into(),
+            x: rect.x.into(),
+            y: rect.y.into(),
         },
         size: Size {
-            width: reply.w.into(),
-            height: reply.h.into(),
+            width: rect.width.into(),
+            height: rect.height.into(),
         },
     }
 }
@@ -282,28 +264,26 @@ pub(crate) fn cached_bounds(id: u32) -> Rect {
     Registry::get(id, DEFAULT_BOUNDS, |window| window.bounds)
 }
 pub fn is_ordered(id: u32) -> bool {
-    metadata(id).is_some_and(|reply| reply.w & WINDOW_ORDERED != 0)
+    metadata(id).is_some_and(|window| window.ordered)
 }
 pub fn backing_type(id: u32) -> i32 {
-    metadata(id).map_or(2, |reply| reply.y)
+    metadata(id).map_or(2, |window| window.backing_type)
 }
 pub fn opaque(id: u32) -> bool {
-    metadata(id).is_none_or(|reply| reply.w & WINDOW_OPAQUE != 0)
+    metadata(id).is_none_or(|window| window.opaque)
 }
 pub fn level(id: u32) -> i32 {
-    metadata(id).map_or(0, |reply| reply.x)
+    metadata(id).map_or(0, |window| window.level)
 }
 pub fn resolution(id: u32) -> f64 {
-    metadata(id).map_or(1.0, |reply| {
-        f64::from_le_bytes(reply.text[16..].try_into().unwrap())
-    })
+    metadata(id).map_or(1.0, |window| window.resolution)
 }
 pub fn tags(id: u32) -> [u8; 16] {
-    metadata(id).map_or([0; 16], |reply| reply.text[..16].try_into().unwrap())
+    metadata(id).map_or([0; 16], |window| window.tags)
 }
 
-fn metadata(id: u32) -> Option<AquaIpcMsg> {
-    runtime::request(packet(OP_WINDOW_METADATA, id))
+fn metadata(id: u32) -> Option<Metadata> {
+    runtime::request(ClientMessage::WindowMetadata { wid: id })
 }
 
 impl Registry {
@@ -313,31 +293,29 @@ impl Registry {
 }
 
 pub fn set_opaque(id: u32, opaque: bool) {
-    runtime::send(AquaIpcMsg {
-        arg0: i32::from(opaque),
-        ..packet(OP_WINDOW_OPACITY, id)
-    });
+    runtime::send(ClientMessage::WindowOpacity { wid: id, opaque });
 }
 
 pub fn set_level(id: u32, level: i32) {
-    runtime::send(AquaIpcMsg {
-        arg0: level,
-        ..packet(OP_LEVEL, id)
-    });
+    runtime::send(ClientMessage::Level { wid: id, level });
 }
 
 pub fn set_resolution(id: u32, resolution: f64) {
-    let mut message = packet(OP_WINDOW_RESOLUTION, id);
-    message.text[..8].copy_from_slice(&resolution.to_le_bytes());
-    runtime::send(message);
+    runtime::send(ClientMessage::WindowResolution {
+        wid: id,
+        resolution,
+    });
 }
 
 pub fn update_tags(id: u32, tags: &[u8], clear: bool) {
-    let mut message = packet(OP_WINDOW_TAGS, id);
-    message.arg0 = i32::from(clear);
-    let length = tags.len().min(16);
-    message.text[..length].copy_from_slice(&tags[..length]);
-    runtime::send(message);
+    let mut mask = [0; 16];
+    let length = tags.len().min(mask.len());
+    mask[..length].copy_from_slice(&tags[..length]);
+    runtime::send(ClientMessage::WindowTags {
+        wid: id,
+        mask,
+        clear,
+    });
 }
 
 pub fn set_layer(id: u32, context: Option<Object>) {
@@ -356,7 +334,7 @@ pub fn set_layer(id: u32, context: Option<Object>) {
 pub fn release(id: u32) {
     let removed = registry().windows.remove(&id);
     drop(removed);
-    runtime::send(packet(OP_RELEASE, id));
+    runtime::send(ClientMessage::Release { wid: id });
 }
 
 pub fn bitmap_context(id: u32) -> Option<cf::Object> {
@@ -449,12 +427,12 @@ fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
             window.last_digest = digest;
         }
         window.flush_sequence = window.flush_sequence.wrapping_add(1);
-        AquaIpcMsg {
-            w: bitmap.width as u32,
-            h: bitmap.height as u32,
-            arg0: bitmap.stride() as i32,
-            seq: window.flush_sequence,
-            ..packet(OP_FLUSH, id)
+        ClientMessage::Flush {
+            wid: id,
+            width: bitmap.width as u32,
+            height: bitmap.height as u32,
+            stride: bitmap.stride() as u32,
+            frame: window.flush_sequence,
         }
     };
     runtime::send(message);

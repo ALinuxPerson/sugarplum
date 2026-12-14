@@ -13,7 +13,8 @@ use smithay::utils::Transform;
 use crate::input::InputRouter;
 use crate::ipc::IpcServer;
 use crate::scene::{self, Layout, Scene};
-use crate::screenshot::{self, ERR_RENDER, ERR_UNSUPPORTED, Failure};
+use crate::screenshot::{self, Failure};
+use sugarplum_models::ScreenshotError;
 
 pub fn run(
     mut ipc: IpcServer,
@@ -95,11 +96,11 @@ pub fn run(
             let size = backend.window_size();
             let result = if request.wants_output() {
                 Err(Failure::new(
-                    ERR_UNSUPPORTED,
+                    ScreenshotError::Unsupported,
                     "output screenshots need the drm backend",
                 ))
             } else if size.w <= 0 || size.h <= 0 {
-                Err(Failure::new(ERR_RENDER, "window has no size"))
+                Err(Failure::new(ScreenshotError::Render, "window has no size"))
             } else {
                 let cursor = request.wants_cursor().then_some(ipc.pointer.position);
                 screenshot::render_desktop(

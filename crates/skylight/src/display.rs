@@ -1,23 +1,26 @@
 //! Virtual display exposed to the Big Sur windowing frameworks.
 
-use a4d_base::{BYTES_PER_PIXEL, DisplayConfig};
 #[cfg(target_os = "macos")]
 use a4d_sys::darwin::{Point, Rect, Size};
+use sugarplum_models::DisplayConfig;
+use sugarplum_models::display::BYTES_PER_PIXEL;
+#[cfg(target_os = "macos")]
+use sugarplum_models::{DockOrientation, DockReason};
 
 /// The current Dock rectangle and Big Sur orientation and reason values.
 #[cfg(target_os = "macos")]
-pub fn dock_bounds() -> Option<(Rect, i32, i32)> {
-    use a4d_base::protocol::{ClientMessage, DockBounds};
+pub fn dock_bounds() -> Option<(Rect, DockOrientation, DockReason)> {
+    use sugarplum_protocol::{ClientMessage, DockBounds};
 
     let dock: DockBounds = crate::runtime::request(ClientMessage::DockBounds)?;
     let rect = Rect {
         origin: Point {
-            x: dock.rect.x.into(),
-            y: dock.rect.y.into(),
+            x: dock.rect.origin.x.into(),
+            y: dock.rect.origin.y.into(),
         },
         size: Size {
-            width: dock.rect.width.into(),
-            height: dock.rect.height.into(),
+            width: dock.rect.size.width.into(),
+            height: dock.rect.size.height.into(),
         },
     };
     Some((rect, dock.orientation, dock.reason))

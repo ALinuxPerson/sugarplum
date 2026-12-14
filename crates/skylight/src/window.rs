@@ -3,7 +3,6 @@
 use crate::bitmap::Bitmap;
 use crate::runtime;
 use crate::surface::{Backoff, Stats, Surfaces};
-use a4d_base::protocol::{self, ClientMessage, Geometry, Hit, Metadata};
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
 use a4d_sys::objc::Object;
@@ -14,6 +13,11 @@ use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, Once, OnceLock};
 use std::time::{Duration, Instant};
+use sugarplum_models::{
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, DesktopSize, OrderPlace,
+    SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
+};
+use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
 
 pub const DEFAULT_SIZE: Size = Size {
     width: 240.0,
@@ -34,7 +38,7 @@ thread_local! {
 }
 
 struct Registry {
-    windows: BTreeMap<u32, Window>,
+    windows: BTreeMap<WindowId, Window>,
 }
 
 struct Window {
@@ -54,16 +58,16 @@ fn registry() -> MutexGuard<'static, Registry> {
     REGISTRY.lock().unwrap_or_else(|poison| poison.into_inner())
 }
 
-fn wire_rect(rect: Rect) -> protocol::Rect {
-    protocol::Rect {
-        x: rect.origin.x as i32,
-        y: rect.origin.y as i32,
-        width: rect.size.width as u32,
-        height: rect.size.height as u32,
-    }
+fn wire_rect(rect: Rect) -> DesktopRect {
+    DesktopRect::new(
+        rect.origin.x as i32,
+        rect.origin.y as i32,
+        rect.size.width as u32,
+        rect.size.height as u32,
+    )
 }
 
-pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<u32> {
+pub fn create(backing_type: BackingType, origin: Point, region: Option<Rect>) -> Option<WindowId> {
     let region = region.unwrap_or(DEFAULT_BOUNDS);
     let bounds = Rect {
         origin: Point {
@@ -73,7 +77,7 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
         size: region.size,
     };
     let geometry: Geometry = runtime::request(ClientMessage::Create {
-        wid: 0,
+        wid: WindowId::NONE,
         rect: wire_rect(bounds),
         backing_type,
     })?;
@@ -93,33 +97,33 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
             last_digest: None,
         },
     );
-    tracing::info!(wid = id, ?bounds, "created window");
+    tracing::info!(wid = id.0, ?bounds, "created window");
     Some(id)
 }
 
-pub fn order(id: u32, place: i32, relative_to: u32) {
+pub fn order(id: WindowId, place: OrderPlace, relative_to: WindowId) {
     runtime::send(ClientMessage::Order {
         wid: id,
         place,
         relative_to,
     });
-    if place != 0 {
+    if place != OrderPlace::Out {
         schedule_ordered_surfaces(id);
     }
 }
 
-fn schedule_ordered_surfaces(id: u32) {
+fn schedule_ordered_surfaces(id: WindowId) {
     if Registry::get(id, false, |window| window.surfaces.has_visible()) {
         reset_observer_backoff();
         crate::appkit::schedule_repaint();
     }
 }
 
-pub fn is_menubar(id: u32) -> bool {
+pub fn is_menubar(id: WindowId) -> bool {
     Registry::get(id, false, |window| window.menubar)
 }
 
-pub fn title(id: u32, title: &str) {
+pub fn title(id: WindowId, title: &str) {
     let status_popup = crate::appkit::tracking_status();
     if let Some(window) = registry().windows.get_mut(&id) {
         window.menubar = title == "Menubar";
@@ -135,8 +139,8 @@ pub fn title(id: u32, title: &str) {
 pub(crate) fn status_frame(geometry: Geometry) {
     let Geometry { wid, rect } = geometry;
     let origin = Point {
-        x: f64::from(rect.x),
-        y: f64::from(rect.y),
+        x: f64::from(rect.origin.x),
+        y: f64::from(rect.origin.y),
     };
     {
         let mut state = registry();
@@ -162,7 +166,7 @@ pub(crate) fn status_frame(geometry: Geometry) {
                         x: origin.x,
                         y: f64::from(runtime::display_config().height)
                             - origin.y
-                            - f64::from(rect.height),
+                            - f64::from(rect.size.height),
                     },
                 );
             }
@@ -171,7 +175,7 @@ pub(crate) fn status_frame(geometry: Geometry) {
     );
 }
 
-pub fn status_item(id: u32, registered: bool) {
+pub fn status_item(id: WindowId, registered: bool) {
     {
         let mut state = registry();
         let Some(window) = state.windows.get_mut(&id) else {
@@ -191,17 +195,16 @@ pub fn status_item(id: u32, registered: bool) {
     }
 }
 
-pub fn move_to(id: u32, origin: Option<Point>) {
+pub fn move_to(id: WindowId, origin: Option<Point>) {
     let point = origin.unwrap_or_default();
     // The reader thread applies the accepted geometry.
     runtime::request::<Geometry>(ClientMessage::Move {
         wid: id,
-        x: point.x as i32,
-        y: point.y as i32,
+        origin: DesktopPoint::new(point.x as i32, point.y as i32),
     });
 }
 
-pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: bool) {
+pub fn resize(id: WindowId, region: Option<Rect>, offset: Point, window_coordinates: bool) {
     let Some(region) = region else { return };
     let shape = Rect {
         origin: Point {
@@ -223,102 +226,98 @@ pub(crate) fn apply_geometry(geometry: Geometry) {
     }
 }
 
-pub(crate) fn input_bounds(id: u32) -> Option<Rect> {
+pub(crate) fn input_bounds(id: WindowId) -> Option<Rect> {
     registry().windows.get(&id).map(|window| window.bounds)
 }
 
-pub fn hit(point: Point) -> Option<(u32, u32, Point)> {
+pub fn hit(point: Point) -> Option<(WindowId, ConnectionId, Point)> {
     if !point.x.is_finite() || !point.y.is_finite() {
         return None;
     }
     let hit: Hit = runtime::request(ClientMessage::WindowAt {
-        x: point.x.floor() as i32,
-        y: point.y.floor() as i32,
+        point: DesktopPoint::new(point.x.floor() as i32, point.y.floor() as i32),
     })?;
     let local = Point {
-        x: point.x - f64::from(hit.x),
-        y: point.y - f64::from(hit.y),
+        x: point.x - f64::from(hit.origin.x),
+        y: point.y - f64::from(hit.origin.y),
     };
     Some((hit.wid, hit.owner, local))
 }
 
-pub fn bounds(id: u32) -> Option<Rect> {
+pub fn bounds(id: WindowId) -> Option<Rect> {
     runtime::request(ClientMessage::WindowBounds { wid: id })
         .map(|geometry: Geometry| desktop_rect(geometry.rect))
 }
 
-fn desktop_rect(rect: protocol::Rect) -> Rect {
+fn desktop_rect(rect: DesktopRect) -> Rect {
     Rect {
         origin: Point {
-            x: rect.x.into(),
-            y: rect.y.into(),
+            x: rect.origin.x.into(),
+            y: rect.origin.y.into(),
         },
         size: Size {
-            width: rect.width.into(),
-            height: rect.height.into(),
+            width: rect.size.width.into(),
+            height: rect.size.height.into(),
         },
     }
 }
 
-pub(crate) fn cached_bounds(id: u32) -> Rect {
+pub(crate) fn cached_bounds(id: WindowId) -> Rect {
     Registry::get(id, DEFAULT_BOUNDS, |window| window.bounds)
 }
-pub fn is_ordered(id: u32) -> bool {
+pub fn is_ordered(id: WindowId) -> bool {
     metadata(id).is_some_and(|window| window.ordered)
 }
-pub fn backing_type(id: u32) -> i32 {
-    metadata(id).map_or(2, |window| window.backing_type)
+pub fn backing_type(id: WindowId) -> BackingType {
+    metadata(id).map_or(BackingType::BUFFERED, |window| window.backing_type)
 }
-pub fn opaque(id: u32) -> bool {
+pub fn opaque(id: WindowId) -> bool {
     metadata(id).is_none_or(|window| window.opaque)
 }
-pub fn level(id: u32) -> i32 {
-    metadata(id).map_or(0, |window| window.level)
+pub fn level(id: WindowId) -> WindowLevel {
+    metadata(id).map_or_else(WindowLevel::default, |window| window.level)
 }
-pub fn resolution(id: u32) -> f64 {
+pub fn resolution(id: WindowId) -> f64 {
     metadata(id).map_or(1.0, |window| window.resolution)
 }
-pub fn tags(id: u32) -> [u8; 16] {
-    metadata(id).map_or([0; 16], |window| window.tags)
+pub fn tags(id: WindowId) -> WindowTags {
+    metadata(id).map_or_else(WindowTags::default, |window| window.tags)
 }
 
-fn metadata(id: u32) -> Option<Metadata> {
+fn metadata(id: WindowId) -> Option<Metadata> {
     runtime::request(ClientMessage::WindowMetadata { wid: id })
 }
 
 impl Registry {
-    fn get<T>(id: u32, default: T, field: impl FnOnce(&Window) -> T) -> T {
+    fn get<T>(id: WindowId, default: T, field: impl FnOnce(&Window) -> T) -> T {
         registry().windows.get(&id).map_or(default, field)
     }
 }
 
-pub fn set_opaque(id: u32, opaque: bool) {
+pub fn set_opaque(id: WindowId, opaque: bool) {
     runtime::send(ClientMessage::WindowOpacity { wid: id, opaque });
 }
 
-pub fn set_level(id: u32, level: i32) {
+pub fn set_level(id: WindowId, level: WindowLevel) {
     runtime::send(ClientMessage::Level { wid: id, level });
 }
 
-pub fn set_resolution(id: u32, resolution: f64) {
+pub fn set_resolution(id: WindowId, resolution: f64) {
     runtime::send(ClientMessage::WindowResolution {
         wid: id,
         resolution,
     });
 }
 
-pub fn update_tags(id: u32, tags: &[u8], clear: bool) {
-    let mut mask = [0; 16];
-    let length = tags.len().min(mask.len());
-    mask[..length].copy_from_slice(&tags[..length]);
+pub fn update_tags(id: WindowId, tags: &[u8], clear: bool) {
     runtime::send(ClientMessage::WindowTags {
         wid: id,
-        mask,
+        mask: WindowTags::from_prefix(tags),
         clear,
     });
 }
 
-pub fn set_layer(id: u32, context: Option<Object>) {
+pub fn set_layer(id: WindowId, context: Option<Object>) {
     // Release the replaced context, or one for an unknown window, after the
     // registry unlocks. Deallocating a CAContext may call back into SkyLight.
     let unused = {
@@ -331,13 +330,13 @@ pub fn set_layer(id: u32, context: Option<Object>) {
     drop(unused);
 }
 
-pub fn release(id: u32) {
+pub fn release(id: WindowId) {
     let removed = registry().windows.remove(&id);
     drop(removed);
     runtime::send(ClientMessage::Release { wid: id });
 }
 
-pub fn bitmap_context(id: u32) -> Option<cf::Object> {
+pub fn bitmap_context(id: WindowId) -> Option<cf::Object> {
     let mut state = registry();
     if let Some(window) = state.windows.get_mut(&id) {
         return bitmap(window, id).map(|bitmap| bitmap.context.clone());
@@ -345,7 +344,7 @@ pub fn bitmap_context(id: u32) -> Option<cf::Object> {
     Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context)
 }
 
-fn bitmap(window: &mut Window, id: u32) -> Option<&Bitmap> {
+fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
     if !window
         .bitmap
         .as_ref()
@@ -366,14 +365,14 @@ enum Flushed {
     Published,
 }
 
-pub fn flush(id: u32) {
+pub fn flush(id: WindowId) {
     flush_frame(id, false);
 }
 
 /// Render and publish a window. With `suppress_unchanged`, a frame whose hash
 /// equals the last published one is not published, so an idle surface window
 /// sends nothing. Any published frame of a surface window records its hash.
-fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
+fn flush_frame(id: WindowId, suppress_unchanged: bool) -> Flushed {
     if RENDERING.with(|active| active.replace(true)) {
         return Flushed::Nothing;
     }
@@ -405,7 +404,7 @@ fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
         })
     };
     if let Some((layer, surfaces, bitmap, popup)) = render {
-        tracing::debug!(wid = id, surfaces = surfaces.len(), "rendering window");
+        tracing::debug!(wid = id.0, surfaces = surfaces.len(), "rendering window");
         bitmap.render(layer.as_ref(), popup, &surfaces);
     }
     let message = {
@@ -429,8 +428,7 @@ fn flush_frame(id: u32, suppress_unchanged: bool) -> Flushed {
         window.flush_sequence = window.flush_sequence.wrapping_add(1);
         ClientMessage::Flush {
             wid: id,
-            width: bitmap.width as u32,
-            height: bitmap.height as u32,
+            size: DesktopSize::new(bitmap.width as u32, bitmap.height as u32),
             stride: bitmap.stride() as u32,
             frame: window.flush_sequence,
         }
@@ -445,7 +443,7 @@ pub fn repaint() {
     }
 }
 
-fn matching(select: impl Fn(&Window) -> bool) -> Vec<u32> {
+fn matching(select: impl Fn(&Window) -> bool) -> Vec<WindowId> {
     registry()
         .windows
         .iter()
@@ -585,68 +583,79 @@ fn observer_pass() {
 
 static OBSERVER_EPOCH: OnceLock<Instant> = OnceLock::new();
 
-fn with_surfaces<R>(id: u32, operation: impl FnOnce(&mut Surfaces<Object>) -> R) -> Option<R> {
+fn with_surfaces<R>(id: WindowId, operation: impl FnOnce(&mut Surfaces<Object>) -> R) -> Option<R> {
     registry()
         .windows
         .get_mut(&id)
         .map(|window| operation(&mut window.surfaces))
 }
 
-pub fn add_surface(id: u32) -> Option<u32> {
+pub fn add_surface(id: WindowId) -> Option<SurfaceId> {
     let surface = with_surfaces(id, Surfaces::add)?;
-    tracing::info!(wid = id, sid = surface, "added surface");
+    tracing::info!(wid = id.0, sid = surface.0, "added surface");
     Some(surface)
 }
 
-pub fn remove_surface(id: u32, surface: u32) -> bool {
+pub fn remove_surface(id: WindowId, surface: SurfaceId) -> bool {
     // The context is released here, after the registry lock is gone.
     let removed = with_surfaces(id, |surfaces| surfaces.remove(surface));
     let ok = matches!(removed, Some(Ok(_)));
     if ok {
-        tracing::info!(wid = id, sid = surface, "removed surface");
+        tracing::info!(wid = id.0, sid = surface.0, "removed surface");
         reset_observer_backoff();
         crate::appkit::schedule_repaint();
     }
     ok
 }
 
-pub fn set_surface_bounds(id: u32, surface: u32, bounds: Rect) -> bool {
+pub fn set_surface_bounds(id: WindowId, surface: SurfaceId, bounds: Rect) -> bool {
     let ok = with_surfaces(id, |surfaces| surfaces.set_bounds(surface, bounds))
         .is_some_and(|r| r.is_ok());
     if ok {
-        tracing::debug!(wid = id, sid = surface, ?bounds, "surface bounds");
+        tracing::debug!(wid = id.0, sid = surface.0, ?bounds, "surface bounds");
         reset_observer_backoff();
         crate::appkit::schedule_repaint();
     }
     ok
 }
 
-pub fn surface_bounds(id: u32, surface: u32) -> Option<Rect> {
+pub fn surface_bounds(id: WindowId, surface: SurfaceId) -> Option<Rect> {
     with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.bounds))?.ok()
 }
 
-pub fn set_surface_opaque(id: u32, surface: u32, opaque: bool) -> bool {
+pub fn set_surface_opaque(id: WindowId, surface: SurfaceId, opaque: bool) -> bool {
     with_surfaces(id, |surfaces| surfaces.set_opaque(surface, opaque)).is_some_and(|r| r.is_ok())
 }
 
-pub fn surface_opaque(id: u32, surface: u32) -> Option<bool> {
+pub fn surface_opaque(id: WindowId, surface: SurfaceId) -> Option<bool> {
     with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.opaque))?.ok()
 }
 
-pub fn set_surface_resolution(id: u32, surface: u32, resolution: f64) -> bool {
+pub fn set_surface_resolution(id: WindowId, surface: SurfaceId, resolution: f64) -> bool {
     with_surfaces(id, |surfaces| surfaces.set_resolution(surface, resolution))
         .is_some_and(|r| r.is_ok())
 }
 
-pub fn surface_resolution(id: u32, surface: u32) -> Option<f64> {
+pub fn surface_resolution(id: WindowId, surface: SurfaceId) -> Option<f64> {
     with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.resolution))?.ok()
 }
 
-pub fn order_surface(id: u32, surface: u32, place: i32, relative: u32) -> bool {
+pub fn order_surface(
+    id: WindowId,
+    surface: SurfaceId,
+    place: SurfacePlace,
+    relative: SurfaceId,
+) -> bool {
     let ok = with_surfaces(id, |surfaces| surfaces.order(surface, place, relative))
         .is_some_and(|r| r.is_ok());
     if ok {
-        tracing::debug!(wid = id, sid = surface, place, relative, "ordered surface");
+        tracing::debug!(
+            wid = id.0,
+            sid = surface.0,
+            place = i32::from(place),
+            relative = relative.0,
+            "ordered surface"
+        );
         reset_observer_backoff();
         crate::appkit::schedule_repaint();
     }
@@ -656,30 +665,31 @@ pub fn order_surface(id: u32, surface: u32, place: i32, relative: u32) -> bool {
 /// `SLSBindSurface` kinds. Kind 4 names a `CAContext`; kind 1 names a window.
 pub const BIND_CONTEXT: i32 = 4;
 
-pub fn bind_surface(id: u32, surface: u32, kind: i32, target: u32) -> bool {
+pub fn bind_surface(id: WindowId, surface: SurfaceId, kind: i32, target: u32) -> bool {
     if kind != BIND_CONTEXT {
         tracing::info!(
-            wid = id,
-            sid = surface,
+            wid = id.0,
+            sid = surface.0,
             kind,
             target,
             "surface bind kind not supported"
         );
         return with_surfaces(id, |surfaces| surfaces.get(surface).is_ok()).unwrap_or(false);
     }
+    let context_id = ContextId(target);
     let context = if target == 0 {
         None
     } else {
-        find_context(target)
+        find_context(context_id)
     };
     let found = context.is_some();
     // Released after the registry lock is gone: deallocating a CAContext can
     // call back into SkyLight.
-    let replaced = with_surfaces(id, |surfaces| surfaces.bind(surface, target, context));
+    let replaced = with_surfaces(id, |surfaces| surfaces.bind(surface, context_id, context));
     let ok = matches!(replaced, Some(Ok(_)));
     tracing::info!(
-        wid = id,
-        sid = surface,
+        wid = id.0,
+        sid = surface.0,
         context_id = target,
         found,
         ok,
@@ -697,16 +707,16 @@ pub fn bind_surface(id: u32, surface: u32, kind: i32, target: u32) -> bool {
 }
 
 /// Attach contexts that were bound before QuartzCore listed them.
-fn resolve_surfaces(id: u32) {
+fn resolve_surfaces(id: WindowId) {
     let Some(pending) = with_surfaces(id, |surfaces| surfaces.unresolved()) else {
         return;
     };
     for (surface, target) in pending {
         if let Some(context) = find_context(target) {
             tracing::info!(
-                wid = id,
-                sid = surface,
-                context_id = target,
+                wid = id.0,
+                sid = surface.0,
+                context_id = target.0,
                 "resolved surface context"
             );
             drop(with_surfaces(id, |surfaces| {
@@ -718,7 +728,7 @@ fn resolve_surfaces(id: u32) {
 
 /// Find the live `CAContext` with this `contextId` among `+[CAContext allContexts]`.
 #[allow(unsafe_code)]
-fn find_context(context_id: u32) -> Option<Object> {
+fn find_context(context_id: ContextId) -> Option<Object> {
     let class = AnyClass::get(c"CAContext")?;
     objc2::rc::autoreleasepool(|_| {
         // SAFETY: CAContext is QuartzCore's class. `allContexts` returns an
@@ -735,7 +745,7 @@ fn find_context(context_id: u32) -> Option<Object> {
                     continue;
                 }
                 let found: u32 = msg_send![context, contextId];
-                if found == context_id {
+                if found == context_id.0 {
                     return Object::retain(context.cast());
                 }
             }

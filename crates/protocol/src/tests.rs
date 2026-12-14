@@ -1,0 +1,267 @@
+use sugarplum_models::{
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
+    DockOrientation, DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid,
+    ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
+};
+
+use super::*;
+
+/// The fields after the magic number and pid, as the wire has always had them.
+type Wire = (u32, u32, i32, i32, u32, u32, i32, u32);
+
+fn wire(frame: Frame) -> Wire {
+    (
+        frame.op.get(),
+        frame.wid.get(),
+        frame.x.get(),
+        frame.y.get(),
+        frame.w.get(),
+        frame.h.get(),
+        frame.arg0.get(),
+        frame.seq.get(),
+    )
+}
+
+fn bytes(frame: Frame) -> [u8; FRAME_LEN] {
+    frame.into()
+}
+
+fn text(bytes: &[u8]) -> [u8; 24] {
+    let mut text = [0; 24];
+    text[..bytes.len()].copy_from_slice(bytes);
+    text
+}
+
+const HEADER: Header = Header {
+    pid: Pid(258),
+    seq: Seq(9),
+};
+
+const RECT: DesktopRect = DesktopRect::new(-1, 2, 3, 4);
+
+#[test]
+fn legacy_frame() {
+    let golden = *b"AUQA\x07\0\0\0\x64\0\0\0\x02\x01\0\0\xfe\xff\xff\xff\x01\0\0\0\x10\0\0\0\x20\0\0\0\xff\xff\xff\xff\x03\0\0\0abcdefghijklmnopqrstuvwx";
+    let frame = Frame::from(golden);
+    assert_eq!(frame.magic.get(), MAGIC);
+    assert_eq!(
+        ClientMessage::decode(&frame),
+        Ok(ClientMessage::Release { wid: WindowId(100) })
+    );
+    assert_eq!(
+        wire(frame),
+        (7, 100, -2, 1, 16, 32, -1, 3),
+        "fields keep their offsets"
+    );
+    assert_eq!(frame.pid.get(), 258);
+    assert_eq!(frame.text_str(), "abcdefghijklmnopqrstuvwx");
+    assert_eq!(bytes(frame), golden);
+}
+
+#[test]
+fn client_messages_keep_their_frames() {
+    use ClientMessage as C;
+    let mut tags = [0; 16];
+    tags[15] = 0xff;
+    let title = "abcdefghijklmnopqrstuvw";
+    let wid = WindowId(5);
+    #[rustfmt::skip]
+    let cases: Vec<(C, Wire, [u8; 24])> = vec![
+        (C::Connect, (12, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::AppPolicy(AppPolicy::Regular), (10, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::AppPolicy(AppPolicy::UiElement), (10, 0, 0, 0, 0, 0, 1, 9), text(b"")),
+        (C::Create { wid: WindowId::NONE, rect: RECT, backing_type: BackingType::BUFFERED }, (1, 0, -1, 2, 3, 4, 2, 9), text(b"")),
+        (C::Shape { wid, rect: RECT, keep_origin: true }, (2, 5, -1, 2, 3, 4, 1, 9), text(b"")),
+        (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
+        (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
+        (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
+        (C::Flush { wid, size: DesktopSize::new(3, 4), stride: 12, frame: 7 }, (6, 5, 0, 0, 3, 4, 12, 7), text(b"")),
+        (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::Level { wid, level: WindowLevel(20) }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
+        (C::ActivatePid { target: Pid(42) }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),
+        (C::StatusItem { wid, registered: true }, (11, 5, 0, 0, 0, 0, 1, 9), text(b"")),
+        (C::WindowBounds { wid }, (13, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::WindowAt { point: DesktopPoint::new(-1, 2) }, (14, 0, -1, 2, 0, 0, 0, 9), text(b"")),
+        (C::WindowMetadata { wid }, (15, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::WindowOpacity { wid, opaque: true }, (16, 5, 0, 0, 0, 0, 1, 9), text(b"")),
+        (C::WindowResolution { wid, resolution: 1.5 }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
+        (C::WindowTags { wid, mask: WindowTags(tags), clear: true }, (18, 5, 0, 0, 0, 0, 1, 9), text(&tags)),
+        (C::Spaces { len: 80 }, (19, 0, 0, 0, 80, 0, 0, 9), text(b"")),
+        (C::PointerState, (20, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::DockBounds, (21, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::Screenshot { name: "a.png".into(), flags: ScreenshotFlags::all() }, (105, 0, 0, 0, 0, 0, 3, 9), text(b"a.png")),
+    ];
+    for (message, expected, expected_text) in cases {
+        let frame = message.encode(HEADER);
+        assert_eq!(
+            (frame.magic.get(), frame.pid.get()),
+            (MAGIC, 258),
+            "{message:?}"
+        );
+        assert_eq!(wire(frame), expected, "{message:?}");
+        assert_eq!(frame.text, expected_text, "{message:?}");
+        assert_eq!(ClientMessage::decode(&frame), Ok(message));
+    }
+}
+
+#[test]
+fn server_messages_keep_their_frames() {
+    use ServerMessage as S;
+    let snapshot = InputSnapshot {
+        timestamp_ns: 1,
+        buttons: 2,
+        event_number: 3,
+        click_count: 4,
+    };
+    let input = |action| {
+        S::Input(InputEvent {
+            wid: WindowId(5),
+            position: DesktopPoint::new(-1, 2),
+            modifiers: Modifiers::LEFT_CONTROL,
+            action,
+            snapshot,
+        })
+    };
+    let input_text = text(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4]);
+    let geometry = Geometry {
+        wid: WindowId(5),
+        rect: RECT,
+    };
+    let button = InputAction::Button {
+        button: MouseButton::Left,
+        down: true,
+    };
+    let key = InputAction::Key {
+        code: XkbKeycode(38),
+        down: false,
+    };
+    #[rustfmt::skip]
+    let cases: Vec<(S, Wire, [u8; 24])> = vec![
+        (S::Reply(Reply::new(Seq(9), &geometry)), (107, 5, -1, 2, 3, 4, 0, 9), text(b"")),
+        (S::Reply(Reply::failed(Seq(9))), (107, 0, 0, 0, 0, 0, 1000, 9), text(b"")),
+        (S::FrameReply(Reply::new(Seq(9), &geometry)), (108, 5, -1, 2, 3, 4, 0, 9), text(b"")),
+        (S::SpacesReply { seq: Seq(9), status: Err(spaces::Error::UnknownDisplay), len: 80 }, (109, 0, 0, 0, 80, 0, 2, 9), text(b"")),
+        (S::StatusFrame(geometry), (106, 5, -1, 2, 3, 4, 0, 0), text(b"")),
+        (input(InputAction::Motion), (100, 5, -1, 2, 0, 8, 0, 0), input_text),
+        (input(button), (101, 5, -1, 2, 0x110, 8, 1, 0), input_text),
+        (input(key), (102, 5, -1, 2, 38, 8, 0, 0), input_text),
+        (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
+        (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
+        (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),
+    ];
+    for (message, expected, expected_text) in cases {
+        let frame = message.encode(Pid(258).into());
+        assert_eq!(
+            (frame.magic.get(), frame.pid.get()),
+            (MAGIC, 258),
+            "{message:?}"
+        );
+        assert_eq!(wire(frame), expected, "{message:?}");
+        assert_eq!(frame.text, expected_text, "{message:?}");
+        let decoded = ServerMessage::decode(&frame).expect("decodes");
+        assert_eq!(bytes(decoded.encode(Pid(258).into())), bytes(frame));
+    }
+}
+
+#[test]
+fn reply_bodies_round_trip() {
+    fn check<R: ReplyBody + PartialEq + std::fmt::Debug>(body: R) {
+        assert_eq!(Reply::new(Seq(1), &body).body(), Some(body));
+        assert_eq!(Reply::failed(Seq(1)).body::<R>(), None);
+    }
+    check(Connected {
+        connection: ConnectionId(0x10001),
+        display: DisplayConfig {
+            width: 1440,
+            height: 900,
+            refresh_hz: 60,
+        },
+    });
+    check(Geometry {
+        wid: WindowId(5),
+        rect: RECT,
+    });
+    check(Hit {
+        wid: WindowId(5),
+        owner: ConnectionId(6),
+        origin: DesktopPoint::new(-1, 2),
+    });
+    check(Metadata {
+        wid: WindowId(5),
+        level: WindowLevel::STATUS,
+        backing_type: BackingType::BUFFERED,
+        ordered: true,
+        opaque: false,
+        owner: ConnectionId(6),
+        tags: WindowTags([7; 16]),
+        resolution: 1.5,
+    });
+    check(PointerState {
+        position: DesktopPoint::new(1, 2),
+        input: InputSnapshot {
+            buttons: 1,
+            ..InputSnapshot::default()
+        },
+    });
+    check(DockBounds {
+        rect: RECT,
+        orientation: DockOrientation::BOTTOM,
+        reason: DockReason::NONE,
+    });
+}
+
+#[test]
+fn unknown_frames_are_not_messages() {
+    let mut unknown = Frame::new(HEADER);
+    unknown.op.set(99);
+    assert_eq!(
+        ClientMessage::decode(&unknown),
+        Err(DecodeError::Opcode(99))
+    );
+    assert!(ServerMessage::decode(&unknown).is_err());
+    let connect = ClientMessage::Connect.encode(HEADER);
+    assert_eq!(
+        ServerMessage::decode(&connect).unwrap_err(),
+        DecodeError::Direction(Opcode::Connect)
+    );
+    let mut bad_magic = connect;
+    bad_magic.magic.set(0);
+    assert_eq!(
+        ClientMessage::decode(&bad_magic),
+        Err(DecodeError::Magic(0))
+    );
+}
+
+#[test]
+fn the_decoder_waits_for_whole_frames_and_payloads() {
+    let mut stream = bytes(ClientMessage::Spaces { len: 5 }.encode(HEADER)).to_vec();
+    stream.extend(b"hello");
+    stream.extend(bytes(ClientMessage::Connect.encode(HEADER)));
+    let mut decoder = FrameDecoder::default();
+    let mut received = Vec::new();
+    for chunk in stream.chunks(3) {
+        decoder.push(chunk);
+        while let Some(packet) = decoder.next_packet::<ClientMessage>().unwrap() {
+            received.push((packet.message, packet.payload));
+        }
+    }
+    assert_eq!(
+        received,
+        [
+            (Ok(ClientMessage::Spaces { len: 5 }), b"hello".to_vec()),
+            (Ok(ClientMessage::Connect), Vec::new()),
+        ]
+    );
+}
+
+#[test]
+fn the_decoder_rejects_impossible_payloads() {
+    let len = spaces::MAX_PAYLOAD_LEN + 1;
+    let message = ClientMessage::Spaces { len: len as u32 };
+    let mut decoder = FrameDecoder::default();
+    decoder.push(&bytes(message.encode(HEADER)));
+    assert_eq!(
+        decoder.next_packet::<ClientMessage>().unwrap_err(),
+        PayloadTooLarge(len)
+    );
+}

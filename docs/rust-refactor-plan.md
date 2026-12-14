@@ -120,6 +120,7 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
   - inherent `ServerMessage::encode/decode`
   - `ReplyBody`
   - `Rect`/`InputSnapshot` `write`/`read`
+- `uuid` generates and formats every UUID.
 - `zerocopy` with little-endian field types replaces `from_bytes`/`to_bytes`. `num_enum` turns the opcodes into `Opcode`. `DecodeError` uses `thiserror`.
 - Keep `Frame` 64 bytes with 4-byte alignment (`#[repr(C, align(4))]`). It is passed by value through `aqua_appkit_post_input`.
 - Keep the `legacy_frame` byte test as a golden test, so the wire format cannot drift.
@@ -189,6 +190,7 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
   - **Dock hit-testing.** Clicks on transparent Dock pixels pass through to the window below, which means reading the client's shared memory. The base asks a `Backings` trait for those pixels. The binary implements it with mmap, and the tests use an in-memory version.
   - **Rendering** reads state through read-only accessors instead of public fields.
   - **Screenshots** are an effect, completed with `complete_screenshot`.
+- Screen geometry still uses `(i32, i32)` tuples that mix physical output pixels with logical desktop points (`scene::Layout` and the backends). Give them typed units as this code moves.
 - Move the ~20 `ipc.rs` tests to the base crate. They run with `cargo test` on the Mac and use an in-memory transport.
 - In `a4d-windowserver`, a `Transport` trait has Unix-socket and in-memory implementations. The winit backend moves from its `sleep(8ms)` loop to calloop: smithay's `WinitEventLoop` is a calloop source; confirm that for 0.6.
 - **Verify:** the WindowServer container build, `paired`, and `paired` with `A4D_HARNESS_BACKEND=drm`.

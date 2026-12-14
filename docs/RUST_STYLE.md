@@ -25,8 +25,8 @@ During the [Rust refactor plan](rust-refactor-plan.md), lints are enabled per cr
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.
-3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
-4. **Newtypes, flags, and typed geometry:** wrap IDs and units in newtypes (`#[repr(transparent)]` where they cross the C ABI). Use `derive_more` for conversions, `bitflags` for flag sets, and `euclid` for typed coordinates (desktop top-left, AppKit bottom-left, window-relative). `a4d-windowserver` uses Smithay's `Point`/`Rectangle` types.
+3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
+4. **Newtypes, flags, and typed geometry:** wrap IDs, UUIDs, codes and units in newtypes (`#[repr(transparent)]` where they cross the C ABI). A value with its own meaning is a bare `String` or integer only where bytes or Apple's ABI are encoded and decoded. Use `derive_more` for conversions, `bitflags` for flag sets, and `euclid` for typed coordinates (desktop top-left, AppKit bottom-left, window-relative). `a4d-windowserver` uses Smithay's `Point`/`Rectangle` types.
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-protocol`: wire `Frame`, opcodes, `Encode`/`Decode`, message enums, and sans-IO `FrameDecoder`.

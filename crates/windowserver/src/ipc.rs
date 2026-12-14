@@ -1,11 +1,3 @@
-use a4d_base::spaces::{Error as SpaceError, MAX_PAYLOAD_LEN};
-use a4d_base::{
-    AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, DisplayConfig, FRAME_LEN, STATUS_LEVEL, backing_path,
-    protocol::{
-        AppPolicy, ClientMessage, Connected, DockBounds, Geometry, Hit, InputAction, InputEvent,
-        Metadata, PointerState, Rect, Reply, ServerMessage,
-    },
-};
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::fs::{self, File};
@@ -13,27 +5,34 @@ use std::io::{self, Read, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::paths::backing_path;
+use sugarplum_models::{
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
+    DockReason, OrderPlace, Pid, ScreenshotError, ScreenshotFlags, Seq, WindowId, WindowLevel,
+    WindowTags,
+};
+use sugarplum_protocol::spaces::Error as SpaceError;
+use sugarplum_protocol::{
+    AppPolicy, ClientMessage, Connected, DockBounds, Encode, FRAME_LEN, FrameDecoder, Geometry,
+    Hit, InputAction, InputEvent, MAGIC, Metadata, PointerState, Reply, ServerMessage,
+};
 
-/// `kCGDockWindowLevel`.
-pub const DOCK_LEVEL: i32 = 20;
 const WINDOW_LIMIT: usize = 64;
 
 pub struct AquaWindow {
-    pub pid: u32,
-    pub wid: u32,
-    owner: u32,
-    pub x: i32,
-    pub y: i32,
-    pub w: u32,
-    pub h: u32,
+    pub pid: Pid,
+    pub wid: WindowId,
+    owner: ConnectionId,
+    pub rect: DesktopRect,
     pub stride: u32,
-    pub level: i32,
+    pub level: WindowLevel,
     pub mapped: bool,
     ordered: Option<bool>,
-    backing_type: i32,
+    backing_type: BackingType,
     opaque: bool,
     resolution: f64,
-    tags: [u8; 16],
+    tags: WindowTags,
     pub title: String,
     pub dirty: bool,
     pub shm_path: PathBuf,
@@ -46,12 +45,7 @@ impl AquaWindow {
     fn geometry(&self) -> Geometry {
         Geometry {
             wid: self.wid,
-            rect: Rect {
-                x: self.x,
-                y: self.y,
-                width: self.w,
-                height: self.h,
-            },
+            rect: self.rect,
         }
     }
 
@@ -68,23 +62,20 @@ impl AquaWindow {
         }
     }
 
-    fn new(pid: u32, wid: u32) -> Self {
+    fn new(pid: Pid, wid: WindowId) -> Self {
         Self {
             pid,
             wid,
-            owner: 0,
-            x: 0,
-            y: 0,
-            w: 0,
-            h: 0,
+            owner: ConnectionId::default(),
+            rect: DesktopRect::default(),
             stride: 0,
-            level: 0,
+            level: WindowLevel::default(),
             mapped: false,
             ordered: None,
-            backing_type: 2,
+            backing_type: BackingType::BUFFERED,
             opaque: true,
             resolution: 1.0,
-            tags: [0; 16],
+            tags: WindowTags::default(),
             title: String::new(),
             dirty: false,
             shm_path: backing_path(pid, wid),
@@ -100,11 +91,11 @@ impl AquaWindow {
     }
 
     pub fn is_dock(&self) -> bool {
-        self.level == DOCK_LEVEL
+        self.level == WindowLevel::DOCK
     }
 
     pub fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock() && self.level != STATUS_LEVEL
+        !self.is_menubar() && !self.is_dock() && self.level != WindowLevel::STATUS
     }
 
     fn pixel_opaque(&self, dx: i64, dy: i64) -> bool {
@@ -132,11 +123,11 @@ impl AquaWindow {
         if stride == 0 {
             return None;
         }
-        let (x, y) = (i64::from(self.x), i64::from(self.y));
+        let (x, y) = (i64::from(self.rect.origin.x), i64::from(self.rect.origin.y));
         let left = x.max(0);
         let top = y.max(0);
-        let right = (x + i64::from(self.w)).min(desktop_width.into());
-        let bottom = (y + i64::from(self.h)).min(desktop_height.into());
+        let right = (x + i64::from(self.rect.size.width)).min(desktop_width.into());
+        let bottom = (y + i64::from(self.rect.size.height)).min(desktop_height.into());
         if left >= right || top >= bottom {
             return None;
         }
@@ -164,25 +155,24 @@ impl AquaWindow {
     }
 }
 
-pub type WindowKey = (u32, u32);
+pub type WindowKey = (Pid, WindowId);
 
 /// A parsed screenshot request waiting for the renderer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScreenshotRequest {
-    pub pid: u32,
-    pub seq: u32,
+    pub pid: Pid,
+    pub seq: Seq,
     pub name: String,
-    pub cursor: bool,
-    pub output: bool,
+    pub flags: ScreenshotFlags,
 }
 
 impl ScreenshotRequest {
     pub fn wants_cursor(&self) -> bool {
-        self.cursor
+        self.flags.contains(ScreenshotFlags::CURSOR)
     }
 
     pub fn wants_output(&self) -> bool {
-        self.output
+        self.flags.contains(ScreenshotFlags::OUTPUT)
     }
 }
 
@@ -195,26 +185,26 @@ struct Outgoing {
 
 struct IpcClient {
     stream: UnixStream,
-    id: u32,
+    id: ConnectionId,
     registered: bool,
-    pid: Option<u32>,
-    buf: Vec<u8>,
+    pid: Option<Pid>,
+    decoder: FrameDecoder,
     outgoing: VecDeque<Outgoing>,
     written: usize,
 }
 
 impl IpcClient {
-    fn push(&mut self, pid: u32, message: &ServerMessage) {
+    fn push(&mut self, pid: Pid, message: &ServerMessage) {
         self.push_payload(pid, message, Vec::new());
     }
 
-    fn push_payload(&mut self, pid: u32, message: &ServerMessage, payload: Vec<u8>) {
+    fn push_payload(&mut self, pid: Pid, message: &ServerMessage, payload: Vec<u8>) {
         if self.outgoing.len() >= 256 {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
             return;
         }
         self.outgoing.push_back(Outgoing {
-            frame: message.encode(pid).to_bytes(),
+            frame: message.encode(pid.into()).into(),
             payload,
             motion: is_motion(message),
         });
@@ -259,17 +249,17 @@ pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
     clients: Vec<IpcClient>,
-    next_connection: u32,
-    next_window: u32,
+    next_connection: ConnectionId,
+    next_window: WindowId,
     pub windows: BTreeMap<WindowKey, AquaWindow>,
     order: Vec<WindowKey>,
     desktop_width: u32,
     desktop_height: u32,
     status: Vec<WindowKey>,
-    pub active_pid: Option<u32>,
-    seen_pids: HashSet<u32>,
-    ui_element_pids: HashSet<u32>,
-    layout_sent: HashSet<u32>,
+    pub active_pid: Option<Pid>,
+    seen_pids: HashSet<Pid>,
+    ui_element_pids: HashSet<Pid>,
+    layout_sent: HashSet<Pid>,
     keyboard_layout: String,
     screenshots: VecDeque<ScreenshotRequest>,
     spaces: crate::space::Model,
@@ -292,8 +282,8 @@ impl IpcServer {
             listener,
             socket_path: socket_path.to_path_buf(),
             clients: Vec::new(),
-            next_connection: 0x10001,
-            next_window: 100,
+            next_connection: ConnectionId(0x10001),
+            next_window: WindowId(100),
             windows: BTreeMap::new(),
             order: Vec::new(),
             desktop_width,
@@ -320,7 +310,7 @@ impl IpcServer {
             match self.listener.accept() {
                 Ok((stream, _)) => {
                     if stream.set_nonblocking(true).is_ok() {
-                        let Some(next) = self.next_connection.checked_add(1) else {
+                        let Some(next) = self.next_connection.0.checked_add(1) else {
                             continue;
                         };
                         tracing::info!("client connected (total={})", self.clients.len() + 1);
@@ -329,11 +319,11 @@ impl IpcServer {
                             id: self.next_connection,
                             registered: false,
                             pid: None,
-                            buf: Vec::with_capacity(256),
+                            decoder: FrameDecoder::default(),
                             outgoing: VecDeque::new(),
                             written: 0,
                         });
-                        self.next_connection = next;
+                        self.next_connection = ConnectionId(next);
                     }
                 }
                 Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
@@ -358,35 +348,28 @@ impl IpcServer {
                     }
                     Ok(n) => {
                         let client = &mut self.clients[i];
-                        client.buf.extend_from_slice(&tmp[..n]);
-                        let mut consumed = 0;
-                        while let Some(frame) = client.buf.get(consumed..consumed + FRAME_LEN) {
-                            let header = AquaIpcMsg::from_bytes(frame.try_into().unwrap());
-                            let message = ClientMessage::decode(&header);
-                            let payload_len = match message {
-                                Some(ClientMessage::Spaces { len }) => len as usize,
-                                _ => 0,
+                        client.decoder.push(&tmp[..n]);
+                        loop {
+                            let packet = match client.decoder.next_packet::<ClientMessage>() {
+                                Ok(Some(packet)) => packet,
+                                Ok(None) => break,
+                                Err(error) => {
+                                    tracing::warn!(%error, "closing client");
+                                    disconnected = true;
+                                    break;
+                                }
                             };
-                            if payload_len > MAX_PAYLOAD_LEN {
-                                disconnected = true;
-                                break;
-                            }
-                            let end = consumed + FRAME_LEN + payload_len;
-                            let Some(payload) = client.buf.get(consumed + FRAME_LEN..end) else {
-                                break;
-                            };
-                            consumed = end;
-                            if header.magic != AQUA_MAGIC || header.pid == 0 {
+                            let header = packet.frame.header();
+                            if packet.frame.magic.get() != MAGIC || header.pid == Pid::default() {
                                 continue;
                             }
                             let pid = client.pid.get_or_insert(header.pid);
                             if *pid == header.pid
-                                && let Some(message) = message
+                                && let Ok(message) = packet.message
                             {
-                                msgs.push((client.id, header, message, payload.to_vec()));
+                                msgs.push((client.id, header, message, packet.payload));
                             }
                         }
-                        client.buf.drain(..consumed);
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(e) => {
@@ -447,8 +430,8 @@ impl IpcServer {
     fn handle_peer(
         &mut self,
         index: usize,
-        pid: u32,
-        seq: u32,
+        pid: Pid,
+        seq: Seq,
         mut message: ClientMessage,
         payload: &[u8],
     ) -> bool {
@@ -457,22 +440,22 @@ impl IpcServer {
         let id = client.id;
         let registered = client.registered;
         // Replies need a sequence number, and most requests a registered socket.
-        let request = registered && seq != 0;
+        let request = registered && seq != Seq::default();
         let owned = self
             .windows
             .get(&(pid, message.wid()))
             .is_some_and(|win| win.owner == id);
         let mut changed = false;
         let reply = match message {
-            C::Spaces { .. } if seq != 0 => {
+            C::Spaces { .. } if seq != Seq::default() => {
                 let result = if registered {
                     crate::space::dispatch(&mut self.spaces, payload)
                 } else {
                     Err(SpaceError::Transport)
                 };
                 let (status, payload) = match result {
-                    Ok(payload) => (0, payload),
-                    Err(error) => (error as i32, Vec::new()),
+                    Ok(payload) => (Ok(()), payload),
+                    Err(error) => (Err(error), Vec::new()),
                 };
                 let reply = ServerMessage::SpacesReply {
                     seq,
@@ -484,7 +467,7 @@ impl IpcServer {
                 let _ = client.flush_input();
                 return false;
             }
-            C::Connect if seq != 0 => {
+            C::Connect if seq != Seq::default() => {
                 self.clients[index].registered = true;
                 let connected = Connected {
                     connection: id,
@@ -496,13 +479,16 @@ impl IpcServer {
                 };
                 ServerMessage::Reply(Reply::new(seq, &connected))
             }
-            C::Create { wid: 0, .. } if request => {
+            C::Create {
+                wid: WindowId::NONE,
+                ..
+            } if request => {
                 let full =
                     self.windows.values().filter(|win| win.owner == id).count() >= WINDOW_LIMIT;
-                match self.next_window.checked_add(1).filter(|_| !full) {
+                match self.next_window.0.checked_add(1).filter(|_| !full) {
                     Some(next) => {
                         let assigned = self.next_window;
-                        self.next_window = next;
+                        self.next_window = WindowId(next);
                         if let C::Create { wid, .. } = &mut message {
                             *wid = assigned;
                         }
@@ -527,22 +513,20 @@ impl IpcServer {
                     None => Reply::failed(seq),
                 })
             }
-            C::WindowAt { x, y } if request => {
-                let hit = self.window_at(x, y).map(|key| {
+            C::WindowAt { point } if request => {
+                let hit = self.window_at(point.x, point.y).map(|key| {
                     let win = &self.windows[&key];
                     Hit {
                         wid: win.wid,
                         owner: win.owner,
-                        x: win.x,
-                        y: win.y,
+                        origin: win.rect.origin,
                     }
                 });
                 ServerMessage::Reply(Reply::new(seq, &hit.unwrap_or_default()))
             }
             C::PointerState if request => {
                 let state = PointerState {
-                    x: self.pointer.position.0,
-                    y: self.pointer.position.1,
+                    position: self.pointer.position,
                     input: self.pointer.snapshot(None),
                 };
                 ServerMessage::Reply(Reply::new(seq, &state))
@@ -581,8 +565,8 @@ impl IpcServer {
         changed
     }
 
-    fn send_keyboard_layout(&mut self, pid: u32) {
-        tracing::info!(pid, layout = %self.keyboard_layout, "sending keyboard layout");
+    fn send_keyboard_layout(&mut self, pid: Pid) {
+        tracing::info!(pid = pid.0, layout = %self.keyboard_layout, "sending keyboard layout");
         let message = ServerMessage::KeyboardLayout {
             name: self.keyboard_layout.clone(),
         };
@@ -600,25 +584,20 @@ impl IpcServer {
                 [l.min(left), t.min(top), r.max(right), b.max(bottom)]
             });
         let rect = if let Some([left, top, right, bottom]) = bounds {
-            Rect {
-                x: left as i32,
-                y: top as i32,
-                width: (right - left) as u32,
-                height: (bottom - top) as u32,
-            }
+            DesktopRect::new(
+                left as i32,
+                top as i32,
+                (right - left) as u32,
+                (bottom - top) as u32,
+            )
         } else {
-            Rect {
-                x: 0,
-                y: self.desktop_height as i32,
-                width: self.desktop_width,
-                height: 0,
-            }
+            DesktopRect::new(0, self.desktop_height as i32, self.desktop_width, 0)
         };
         // Big Sur's bottom Dock orientation, with no special reason.
         DockBounds {
             rect,
-            orientation: 2,
-            reason: 0,
+            orientation: DockOrientation::BOTTOM,
+            reason: DockReason::NONE,
         }
     }
 
@@ -630,25 +609,25 @@ impl IpcServer {
             let Some(win) = self.windows.get_mut(&key) else {
                 continue;
             };
-            right = right.saturating_sub(win.w);
-            if (win.x, win.y) == (right as i32, 0) && notify != Some(key) {
+            right = right.saturating_sub(win.rect.size.width);
+            let slot = DesktopPoint::new(right as i32, 0);
+            if win.rect.origin == slot && notify != Some(key) {
                 continue;
             }
-            win.x = right as i32;
-            win.y = 0;
+            win.rect.origin = slot;
             let frame = win.geometry();
             tracing::info!(
-                pid,
-                wid,
-                x = frame.rect.x,
-                width = frame.rect.width,
+                pid = pid.0,
+                wid = wid.0,
+                x = frame.rect.origin.x,
+                width = frame.rect.size.width,
                 "status frame"
             );
             self.queue(pid, &ServerMessage::StatusFrame(frame));
         }
     }
 
-    fn handle_msg(&mut self, pid: u32, seq: u32, mut message: ClientMessage) -> bool {
+    fn handle_msg(&mut self, pid: Pid, seq: Seq, mut message: ClientMessage) -> bool {
         use ClientMessage as C;
         if self.layout_sent.insert(pid) {
             self.send_keyboard_layout(pid);
@@ -671,11 +650,11 @@ impl IpcServer {
         // Status slots and shapes in window coordinates keep the current origin.
         if let Some(win) = self.windows.get(&key) {
             match &mut message {
-                C::Create { rect, .. } if status => (rect.x, rect.y) = (win.x, win.y),
+                C::Create { rect, .. } if status => rect.origin = win.rect.origin,
                 C::Shape {
                     rect, keep_origin, ..
-                } if status || *keep_origin => (rect.x, rect.y) = (win.x, win.y),
-                C::Move { x, y, .. } if status => (*x, *y) = (win.x, win.y),
+                } if status || *keep_origin => rect.origin = win.rect.origin,
+                C::Move { origin, .. } if status => *origin = win.rect.origin,
                 _ => {}
             }
         }
@@ -684,7 +663,7 @@ impl IpcServer {
                 C::Create { rect, .. } | C::Shape { rect, .. } => self
                     .windows
                     .get(&key)
-                    .is_some_and(|w| (w.w, w.h) != (rect.width, rect.height)),
+                    .is_some_and(|w| w.rect.size != rect.size),
                 _ => false,
             };
         let changed = match message {
@@ -698,15 +677,20 @@ impl IpcServer {
                     self.status.retain(|&k| k != key);
                 }
                 if register && let Some(win) = self.windows.get_mut(&key) {
-                    win.level = STATUS_LEVEL;
+                    win.level = WindowLevel::STATUS;
                 }
                 self.layout_status(register.then_some(key));
-                self.order_window(key, i32::from(register), 0);
+                let place = if register {
+                    OrderPlace::Above
+                } else {
+                    OrderPlace::Out
+                };
+                self.order_window(key, place, WindowId::NONE);
                 true
             }
             C::AppPolicy(policy) => {
                 let ui_element = policy == AppPolicy::UiElement;
-                tracing::info!(pid, ui_element, "app policy");
+                tracing::info!(pid = pid.0, ui_element, "app policy");
                 if ui_element {
                     self.ui_element_pids.insert(pid);
                 } else {
@@ -728,16 +712,23 @@ impl IpcServer {
                     .windows
                     .entry(key)
                     .or_insert_with(|| AquaWindow::new(pid, wid));
-                win.x = place(rect.x, self.desktop_width);
-                win.y = place(rect.y, self.desktop_height);
-                win.w = rect.width;
-                win.h = rect.height;
-                win.backing_type = if backing_type == 0 { 2 } else { backing_type };
+                win.rect = DesktopRect {
+                    origin: DesktopPoint::new(
+                        place(rect.origin.x, self.desktop_width),
+                        place(rect.origin.y, self.desktop_height),
+                    ),
+                    size: rect.size,
+                };
+                win.backing_type = if backing_type == BackingType::RETAINED {
+                    BackingType::BUFFERED
+                } else {
+                    backing_type
+                };
                 tracing::info!(
-                    pid,
-                    wid,
-                    pos = %format_args!("({},{})", win.x, win.y),
-                    size = %format_args!("{}x{}", rect.width, rect.height),
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
                     "window created"
                 );
                 true
@@ -747,30 +738,31 @@ impl IpcServer {
                     .windows
                     .entry(key)
                     .or_insert_with(|| AquaWindow::new(pid, wid));
-                win.x = rect.x;
-                win.y = rect.y;
-                if win.w != rect.width || win.h != rect.height {
+                if win.rect.size != rect.size {
                     win.mmap = None;
                 }
-                win.w = rect.width;
-                win.h = rect.height;
+                win.rect = rect;
                 tracing::info!(
-                    pid,
-                    wid,
-                    pos = %format_args!("({},{})", rect.x, rect.y),
-                    size = %format_args!("{}x{}", rect.width, rect.height),
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
+                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
                     "window shaped"
                 );
                 true
             }
-            C::Move { x, y, .. } => {
+            C::Move { origin, .. } => {
                 let win = self
                     .windows
                     .entry(key)
                     .or_insert_with(|| AquaWindow::new(pid, wid));
-                win.x = x;
-                win.y = y;
-                tracing::info!(pid, wid, pos = %format_args!("({},{})", x, y), "window moved");
+                win.rect.origin = origin;
+                tracing::info!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", origin.x, origin.y),
+                    "window moved"
+                );
                 true
             }
             C::Order {
@@ -792,14 +784,13 @@ impl IpcServer {
                 // Mark the extra before its first frame and before AppKit's
                 // later status-slot registration can identify it.
                 if status_popup || win.title.starts_with("com.apple.menuextra.") {
-                    win.level = STATUS_LEVEL;
+                    win.level = WindowLevel::STATUS;
                 }
-                tracing::info!(pid, wid, title = ?win.title, "window titled");
+                tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
                 true
             }
             C::Flush {
-                width,
-                height,
+                size,
                 stride,
                 frame,
                 ..
@@ -809,7 +800,7 @@ impl IpcServer {
                 };
                 // Geometry comes from create, move and shape requests. A
                 // frame produced before a resize cannot resize the window back.
-                if (win.w, win.h) != (width, height) {
+                if win.rect.size != size {
                     return false;
                 }
                 if win.mmap.is_none() {
@@ -833,17 +824,17 @@ impl IpcServer {
                 win.stride = if stride > 0 {
                     stride
                 } else {
-                    width * BYTES_PER_PIXEL
+                    size.width * BYTES_PER_PIXEL
                 };
                 win.dirty = true;
-                if win.w > 0 && win.h > 0 && win.ordered != Some(false) {
+                if !win.rect.size.is_empty() && win.ordered != Some(false) {
                     win.mapped = true;
                 }
                 tracing::info!(
-                    pid,
-                    wid,
-                    pos = %format_args!("({},{})", win.x, win.y),
-                    size = %format_args!("{}x{}", win.w, win.h),
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+                    size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
                     stride = win.stride,
                     seq = frame,
                     "window flushed"
@@ -862,7 +853,7 @@ impl IpcServer {
                     self.layout_status(None);
                 }
                 self.order.retain(|&item| item != key);
-                tracing::info!(pid, wid, "window released");
+                tracing::info!(pid = pid.0, wid = wid.0, "window released");
                 // AppKit can close its last document without disconnecting.
                 // Activate the same window owner that will receive the next key.
                 if front && let Some((next, _)) = self.front_window() {
@@ -872,8 +863,13 @@ impl IpcServer {
             }
             C::Level { level, .. } => {
                 if let Some(win) = self.windows.get_mut(&key) {
-                    win.level = if status { STATUS_LEVEL } else { level };
-                    tracing::info!(pid, wid, level = win.level, "window level set");
+                    win.level = if status { WindowLevel::STATUS } else { level };
+                    tracing::info!(
+                        pid = pid.0,
+                        wid = wid.0,
+                        level = win.level.0,
+                        "window level set"
+                    );
                     true
                 } else {
                     false
@@ -895,18 +891,16 @@ impl IpcServer {
             }
             C::WindowTags { mask, clear, .. } => {
                 if let Some(win) = self.windows.get_mut(&key) {
-                    for (tag, mask) in win.tags.iter_mut().zip(mask) {
-                        if clear {
-                            *tag &= !mask;
-                        } else {
-                            *tag |= mask;
-                        }
+                    if clear {
+                        win.tags.remove(mask);
+                    } else {
+                        win.tags.insert(mask);
                     }
                 }
                 false
             }
             C::ActivatePid { target } => {
-                if target == 0 {
+                if target == Pid::default() {
                     return false;
                 }
                 let raised: Vec<WindowKey> = self
@@ -922,8 +916,8 @@ impl IpcServer {
                     })
                     .collect();
                 tracing::info!(
-                    requester = pid,
-                    target,
+                    requester = pid.0,
+                    target = target.0,
                     windows = raised.len(),
                     "activation requested"
                 );
@@ -935,22 +929,17 @@ impl IpcServer {
                 self.activate(target);
                 true
             }
-            C::Screenshot {
-                name,
-                cursor,
-                output,
-            } => {
+            C::Screenshot { name, flags } => {
                 if crate::screenshot::valid_name(&name) {
                     self.screenshots.push_back(ScreenshotRequest {
                         pid,
                         seq,
                         name,
-                        cursor,
-                        output,
+                        flags,
                     });
                 } else {
                     tracing::warn!("screenshot failed name={name:?} error=invalid name");
-                    self.reply_screenshot(pid, seq, crate::screenshot::ERR_NAME, (0, 0));
+                    self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0));
                 }
                 false
             }
@@ -971,40 +960,45 @@ impl IpcServer {
         changed
     }
 
-    fn order_window(&mut self, key: WindowKey, place: i32, relative_to: u32) {
+    fn order_window(&mut self, key: WindowKey, place: OrderPlace, relative_to: WindowId) {
         let Some(win) = self.windows.get_mut(&key) else {
             return;
         };
-        win.mapped = place != 0;
+        win.mapped = place != OrderPlace::Out;
         win.ordered = Some(win.mapped);
         let activates = win.mapped && win.is_focusable();
         self.order.retain(|&item| item != key);
         let relative = self.order.iter().position(|&(_, wid)| wid == relative_to);
         let index = match (place, relative) {
-            (2, _) => self.order.len(),
-            (place, Some(index)) if place > 0 => index + 1,
+            (OrderPlace::Front, _) => self.order.len(),
+            (OrderPlace::Above, Some(index)) => index + 1,
             (_, Some(index)) => index,
-            (place, None) if place < 0 => 0,
+            (OrderPlace::Below, None) => 0,
             _ => self.order.len(),
         };
         self.order.insert(index, key);
         let (pid, wid) = key;
-        tracing::info!(pid, wid, place, "window ordered");
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            place = i32::from(place),
+            "window ordered"
+        );
         self.note_launch(pid, activates);
     }
 
-    fn note_launch(&mut self, pid: u32, mapped: bool) {
+    fn note_launch(&mut self, pid: Pid, mapped: bool) {
         if mapped && self.seen_pids.insert(pid) && !self.ui_element_pids.contains(&pid) {
             self.activate(pid);
         }
     }
 
-    pub fn activate(&mut self, pid: u32) -> bool {
+    pub fn activate(&mut self, pid: Pid) -> bool {
         if self.active_pid == Some(pid) {
             return false;
         }
         let previous = self.active_pid.replace(pid);
-        tracing::info!(pid, ?previous, "app activated");
+        tracing::info!(pid = pid.0, ?previous, "app activated");
         if let Some(previous) = previous {
             self.send_app(previous, false);
         }
@@ -1012,7 +1006,7 @@ impl IpcServer {
         true
     }
 
-    fn send_app(&mut self, pid: u32, active: bool) {
+    fn send_app(&mut self, pid: Pid, active: bool) {
         self.queue(pid, &ServerMessage::AppActivate { active });
     }
 
@@ -1025,12 +1019,12 @@ impl IpcServer {
         windows
             .clone()
             .filter(visible)
-            .filter(|win| !win.is_menubar() && win.level < DOCK_LEVEL)
+            .filter(|win| !win.is_menubar() && win.level < WindowLevel::DOCK)
             .chain(
                 windows
                     .clone()
                     .filter(visible)
-                    .filter(|win| !win.is_menubar() && win.level == DOCK_LEVEL),
+                    .filter(|win| !win.is_menubar() && win.level == WindowLevel::DOCK),
             )
             .chain(
                 windows
@@ -1041,7 +1035,7 @@ impl IpcServer {
             .chain(
                 windows
                     .filter(visible)
-                    .filter(|win| !win.is_menubar() && win.level > DOCK_LEVEL),
+                    .filter(|win| !win.is_menubar() && win.level > WindowLevel::DOCK),
             )
     }
 
@@ -1052,7 +1046,7 @@ impl IpcServer {
             .map(|win| (win.pid, win.wid))
     }
 
-    pub fn front_window_for(&self, pid: u32) -> Option<WindowKey> {
+    pub fn front_window_for(&self, pid: Pid) -> Option<WindowKey> {
         self.visible_windows()
             .rev()
             .find(|win| win.pid == pid && win.is_focusable())
@@ -1063,10 +1057,10 @@ impl IpcServer {
         self.visible_windows()
             .rev()
             .find(|win| {
-                let dx = i64::from(x) - i64::from(win.x);
-                let dy = i64::from(y) - i64::from(win.y);
-                (0..i64::from(win.w)).contains(&dx)
-                    && (0..i64::from(win.h)).contains(&dy)
+                let dx = i64::from(x) - i64::from(win.rect.origin.x);
+                let dy = i64::from(y) - i64::from(win.rect.origin.y);
+                (0..i64::from(win.rect.size.width)).contains(&dx)
+                    && (0..i64::from(win.rect.size.height)).contains(&dy)
                     && win.pixel_opaque(dx, dy)
             })
             .map(|win| (win.pid, win.wid))
@@ -1077,11 +1071,17 @@ impl IpcServer {
         self.screenshots.drain(..).collect()
     }
 
-    /// Reply to a screenshot request with `code` 0 for success or a positive error code.
-    pub fn reply_screenshot(&mut self, pid: u32, seq: u32, code: i32, size: (u32, u32)) {
+    /// Reply to a screenshot request.
+    pub fn reply_screenshot(
+        &mut self,
+        pid: Pid,
+        seq: Seq,
+        result: Result<(), ScreenshotError>,
+        size: (u32, u32),
+    ) {
         let reply = ServerMessage::Screenshot {
             seq,
-            code,
+            result,
             width: size.0,
             height: size.1,
         };
@@ -1103,20 +1103,20 @@ impl IpcServer {
         }
     }
 
-    fn queue(&mut self, pid: u32, message: &ServerMessage) {
+    fn queue(&mut self, pid: Pid, message: &ServerMessage) {
         let Some(client) = self.clients.iter_mut().find(|c| c.pid == Some(pid)) else {
             return;
         };
         Self::queue_for(client, pid, message);
     }
 
-    fn queue_for(client: &mut IpcClient, pid: u32, message: &ServerMessage) {
+    fn queue_for(client: &mut IpcClient, pid: Pid, message: &ServerMessage) {
         if is_motion(message)
             && client.outgoing.len() > usize::from(client.written != 0)
             && let Some(last) = client.outgoing.back_mut()
             && last.motion
         {
-            last.frame = message.encode(pid).to_bytes();
+            last.frame = message.encode(pid.into()).into();
             return;
         }
         client.push(pid, message);
@@ -1133,6 +1133,10 @@ impl Drop for IpcServer {
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
+    use sugarplum_models::{
+        DesktopSize, MouseButton, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
+    };
+    use sugarplum_protocol::{Decode, Frame, Header, spaces};
 
     static TEST_COUNTER: AtomicU32 = AtomicU32::new(1);
 
@@ -1147,48 +1151,58 @@ mod tests {
         IpcServer::bind(&path, width, height).expect("bind test ipc socket")
     }
 
-    fn rect(x: i32, y: i32, width: u32, height: u32) -> Rect {
-        Rect {
-            x,
-            y,
-            width,
-            height,
-        }
+    fn rect(x: i32, y: i32, width: u32, height: u32) -> DesktopRect {
+        DesktopRect::new(x, y, width, height)
     }
 
     fn create(wid: u32, width: u32, height: u32) -> ClientMessage {
         ClientMessage::Create {
-            wid,
+            wid: WindowId(wid),
             rect: rect(0, 0, width, height),
-            backing_type: 0,
+            backing_type: BackingType::RETAINED,
         }
     }
 
     fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
         ClientMessage::Flush {
-            wid,
-            width,
-            height,
+            wid: WindowId(wid),
+            size: DesktopSize::new(width, height),
             stride: 0,
             frame: 1,
         }
     }
 
     fn status_item(wid: u32, registered: bool) -> ClientMessage {
-        ClientMessage::StatusItem { wid, registered }
+        ClientMessage::StatusItem {
+            wid: WindowId(wid),
+            registered,
+        }
+    }
+
+    fn move_to(wid: u32, x: i32, y: i32) -> ClientMessage {
+        ClientMessage::Move {
+            wid: WindowId(wid),
+            origin: DesktopPoint::new(x, y),
+        }
+    }
+
+    fn request_bytes(pid: u32, seq: u32, message: &ClientMessage) -> [u8; FRAME_LEN] {
+        let header = Header {
+            pid: Pid(pid),
+            seq: Seq(seq),
+        };
+        message.encode(header).into()
     }
 
     fn send(client: &mut UnixStream, pid: u32, message: ClientMessage) {
-        client
-            .write_all(&message.encode(pid, 0).to_bytes())
-            .unwrap();
+        client.write_all(&request_bytes(pid, 0, &message)).unwrap();
     }
 
     fn read_message(client: &mut UnixStream) -> (u32, ServerMessage) {
         let mut frame = [0; FRAME_LEN];
         client.read_exact(&mut frame).unwrap();
-        let frame = AquaIpcMsg::from_bytes(&frame);
-        (frame.pid, ServerMessage::decode(&frame).unwrap())
+        let frame = Frame::from(frame);
+        (frame.pid.get(), ServerMessage::decode(&frame).unwrap())
     }
 
     /// Send a request and return its reply, skipping events.
@@ -1200,7 +1214,7 @@ mod tests {
     ) -> Reply {
         let seq = 42;
         client
-            .write_all(&message.encode(pid, seq).to_bytes())
+            .write_all(&request_bytes(pid, seq, &message))
             .unwrap();
         server.poll();
         client
@@ -1209,7 +1223,7 @@ mod tests {
         loop {
             let (to, reply) = read_message(client);
             if let ServerMessage::Reply(reply) | ServerMessage::FrameReply(reply) = reply {
-                assert_eq!((reply.seq(), to), (seq, pid));
+                assert_eq!((reply.seq(), to), (Seq(seq), pid));
                 return reply;
             }
         }
@@ -1230,19 +1244,17 @@ mod tests {
         exchange(server, client, pid, message).body()
     }
 
-    fn exchange_space<T: a4d_base::spaces::ReplyValue>(
+    fn exchange_space<T: spaces::ReplyValue>(
         server: &mut IpcServer,
         client: &mut UnixStream,
         pid: u32,
-        request: a4d_base::spaces::Request,
+        request: spaces::Request,
     ) -> Result<T, SpaceError> {
-        let payload = a4d_base::spaces::encode(&request).unwrap();
+        let payload = spaces::encode(&request).unwrap();
         let header = ClientMessage::Spaces {
             len: payload.len() as u32,
         };
-        client
-            .write_all(&header.encode(pid, 43).to_bytes())
-            .unwrap();
+        client.write_all(&request_bytes(pid, 43, &header)).unwrap();
         // Exercise a header and partial payload arriving before the rest.
         let split = payload.len() / 2;
         client.write_all(&payload[..split]).unwrap();
@@ -1254,20 +1266,16 @@ mod tests {
         let ServerMessage::SpacesReply { seq, status, len } = reply else {
             panic!("expected a Spaces reply, got {reply:?}");
         };
-        assert_eq!((seq, to), (43, pid));
+        assert_eq!((seq, to), (Seq(43), pid));
         let mut payload = vec![0; len as usize];
         client.read_exact(&mut payload).unwrap();
-        if status != 0 {
-            return Err(SpaceError::from_status(status));
-        }
-        a4d_base::spaces::decode(&payload)
+        status?;
+        spaces::decode(&payload)
     }
 
     #[test]
     fn app_sockets_share_spaces_and_see_updates_from_other_clients() {
-        use a4d_base::spaces::{
-            ManagedDisplay as Layout, Request::*, TYPE_FULLSCREEN, TYPE_SYSTEM,
-        };
+        use spaces::{ManagedDisplay as Layout, Request::*};
 
         let mut server = temp_server();
         let mut a = UnixStream::connect(&server.socket_path).unwrap();
@@ -1277,9 +1285,11 @@ mod tests {
             connect(&mut server, &mut b, 20).connection,
         );
 
-        let space: u64 = exchange_space(&mut server, &mut a, 10, Create(TYPE_SYSTEM)).unwrap();
-        let ids: Vec<u64> = exchange_space(&mut server, &mut b, 20, List(7)).unwrap();
-        assert_eq!(ids, [1, space]);
+        let space: SpaceId =
+            exchange_space(&mut server, &mut a, 10, Create(SpaceType::System)).unwrap();
+        let ids: Vec<SpaceId> =
+            exchange_space(&mut server, &mut b, 20, List(SpaceMask(7))).unwrap();
+        assert_eq!(ids, [SpaceId::USER, space]);
 
         let name = "Shared Space 🪟".repeat(100);
         assert_eq!(
@@ -1299,24 +1309,40 @@ mod tests {
             Ok(Some(name))
         );
         assert_eq!(
-            exchange_space(&mut server, &mut a, 10, SetLevel { space, level: -3 }),
+            exchange_space(
+                &mut server,
+                &mut a,
+                10,
+                SetLevel {
+                    space,
+                    level: SpaceLevel(-3)
+                }
+            ),
             Ok(())
         );
         assert_eq!(
             exchange_space(&mut server, &mut b, 20, Level(space)),
-            Ok(-3)
+            Ok(SpaceLevel(-3))
         );
         assert_eq!(
-            exchange_space(&mut server, &mut a, 10, AddOwner { space, owner: 42 }),
+            exchange_space(
+                &mut server,
+                &mut a,
+                10,
+                AddOwner {
+                    space,
+                    owner: SpaceOwner(42)
+                }
+            ),
             Ok(())
         );
         assert_eq!(
             exchange_space(&mut server, &mut b, 20, Owners(space)),
-            Ok(vec![42_u32])
+            Ok(vec![SpaceOwner(42)])
         );
 
-        let fullscreen: u64 =
-            exchange_space(&mut server, &mut b, 20, Create(TYPE_FULLSCREEN)).unwrap();
+        let fullscreen: SpaceId =
+            exchange_space(&mut server, &mut b, 20, Create(SpaceType::Fullscreen)).unwrap();
         let layout: Layout = exchange_space(&mut server, &mut a, 10, ManagedDisplay).unwrap();
         assert_eq!(
             layout
@@ -1324,7 +1350,7 @@ mod tests {
                 .iter()
                 .map(|record| record.id)
                 .collect::<Vec<_>>(),
-            [1, fullscreen]
+            [SpaceId::USER, fullscreen]
         );
         assert_eq!(
             exchange_space(
@@ -1332,7 +1358,7 @@ mod tests {
                 &mut b,
                 20,
                 SetCurrent {
-                    display: layout.identifier.to_ascii_lowercase(),
+                    display: layout.identifier,
                     space: fullscreen,
                 }
             ),
@@ -1344,8 +1370,8 @@ mod tests {
         drop(a);
         server.poll();
         assert_eq!(
-            exchange_space(&mut server, &mut b, 20, List(7)),
-            Ok(vec![1, space, fullscreen])
+            exchange_space(&mut server, &mut b, 20, List(SpaceMask(7))),
+            Ok(vec![SpaceId::USER, space, fullscreen])
         );
         assert_eq!(
             exchange_space(&mut server, &mut b, 20, Destroy(space)),
@@ -1359,7 +1385,10 @@ mod tests {
             exchange_space(&mut server, &mut b, 20, Destroy(fullscreen)),
             Ok(())
         );
-        assert_eq!(exchange_space(&mut server, &mut b, 20, Current), Ok(1_u64));
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, Current),
+            Ok(SpaceId::USER)
+        );
     }
 
     #[test]
@@ -1371,7 +1400,7 @@ mod tests {
         let mut b = UnixStream::connect(&server.socket_path).unwrap();
         connect(&mut server, &mut a, 10);
         connect(&mut server, &mut b, 20);
-        let mut pointer = |server: &mut IpcServer, client: &mut UnixStream, pid| -> PointerState {
+        let pointer = |server: &mut IpcServer, client: &mut UnixStream, pid| -> PointerState {
             exchange(server, client, pid, ClientMessage::PointerState)
                 .body()
                 .expect("pointer state")
@@ -1381,17 +1410,17 @@ mod tests {
         input.motion_to(&mut server, (150, 200));
         let first = pointer(&mut server, &mut a, 10);
         let time = first.input.timestamp_ns;
-        assert_eq!((first.x, first.y), (150, 200));
+        assert_eq!(first.position, DesktopPoint::new(150, 200));
         assert_ne!(time, 0);
-        input.pointer_button(&mut server, 0x111, true, time + 1);
-        input.pointer_button(&mut server, 0x112, true, time + 2);
-        input.pointer_button(&mut server, 0x111, false, time + 3);
+        input.pointer_button(&mut server, MouseButton::Right.evdev(), true, time + 1);
+        input.pointer_button(&mut server, MouseButton::Center.evdev(), true, time + 2);
+        input.pointer_button(&mut server, MouseButton::Right.evdev(), false, time + 3);
         for (client, pid) in [(&mut a, 10), (&mut b, 20)] {
             let reply = pointer(&mut server, client, pid);
-            assert_eq!((reply.x, reply.y), (150, 200));
+            assert_eq!(reply.position, DesktopPoint::new(150, 200));
             assert_eq!(reply.input.timestamp_ns, time + 3);
-            assert!(reply.input.is_pressed(2));
-            assert!(!reply.input.is_pressed(1));
+            assert!(reply.input.is_pressed(MouseButton::Center));
+            assert!(!reply.input.is_pressed(MouseButton::Right));
         }
         input.release_all(&mut server);
         assert_eq!(pointer(&mut server, &mut b, 20).input.buttons, 0);
@@ -1416,17 +1445,17 @@ mod tests {
         let bounds = |wid| ClientMessage::WindowBounds { wid };
         for (pid, wid, x) in [(10, a_win, 100), (20, b_win, 200)] {
             let client = if pid == 10 { &mut a } else { &mut b };
-            let movement = ClientMessage::Move { wid, x, y: 0 };
+            let movement = move_to(wid.0, x, 0);
             let moved = geometry(&mut server, client, pid, movement).unwrap();
-            assert_eq!((moved.rect.x, moved.rect.width), (x, 50));
+            assert_eq!((moved.rect.origin.x, moved.rect.size.width), (x, 50));
             // Simulate a frame carrying the window's old origin.
-            send(client, pid, flush(wid, 50, 40));
-            let rect = geometry(&mut server, client, pid, bounds(wid))
+            send(client, pid, flush(wid.0, 50, 40));
+            let found = geometry(&mut server, client, pid, bounds(wid))
                 .unwrap()
                 .rect;
-            assert_eq!((rect.x, rect.width, rect.height), (x, 50, 40));
+            assert_eq!(found, rect(x, 0, 50, 40));
             // The renderer sets this after importing a texture.
-            server.windows.get_mut(&(pid, wid)).unwrap().presented = true;
+            server.windows.get_mut(&(Pid(pid), wid)).unwrap().presented = true;
         }
 
         for (client, pid, wid, owner, x) in [
@@ -1434,17 +1463,24 @@ mod tests {
             (&mut b, 20, a_win, a_id, 100),
         ] {
             let found = geometry(&mut server, client, pid, bounds(wid)).unwrap();
-            assert_eq!((found.wid, found.rect.x, found.rect.width), (wid, x, 50));
-            let at = ClientMessage::WindowAt { x: x + 10, y: 10 };
+            assert_eq!(
+                (found.wid, found.rect.origin.x, found.rect.size.width),
+                (wid, x, 50)
+            );
+            let at = ClientMessage::WindowAt {
+                point: DesktopPoint::new(x + 10, 10),
+            };
             let hit: Hit = exchange(&mut server, client, pid, at).body().unwrap();
-            assert_eq!((hit.wid, hit.owner, hit.x), (wid, owner, x));
+            assert_eq!((hit.wid, hit.owner, hit.origin.x), (wid, owner, x));
         }
 
         send(&mut a, 10, ClientMessage::Release { wid: a_win });
         assert_eq!(geometry(&mut server, &mut a, 10, bounds(a_win)), None);
         drop(b);
         assert_eq!(geometry(&mut server, &mut a, 10, bounds(b_win)), None);
-        let at = ClientMessage::WindowAt { x: 210, y: 0 };
+        let at = ClientMessage::WindowAt {
+            point: DesktopPoint::new(210, 0),
+        };
         let empty: Hit = exchange(&mut server, &mut a, 10, at).body().unwrap();
         assert_eq!(empty, Hit::default());
     }
@@ -1457,13 +1493,13 @@ mod tests {
         let owner_id = connect(&mut server, &mut owner, 10).connection;
         connect(&mut server, &mut observer, 20);
         let request = ClientMessage::Create {
-            wid: 0,
+            wid: WindowId::NONE,
             rect: rect(-1, 800, 50, 40),
-            backing_type: 3,
+            backing_type: BackingType(3),
         };
         let created = geometry(&mut server, &mut owner, 10, request).unwrap();
         let wid = created.wid;
-        assert_eq!((created.rect.x, created.rect.y), (120, 120));
+        assert_eq!(created.rect.origin, DesktopPoint::new(120, 120));
         let request = ClientMessage::Shape {
             wid,
             rect: rect(700, 600, 60, 30),
@@ -1477,13 +1513,20 @@ mod tests {
         set[15] = 0xff;
         let mut clear = [0; 16];
         clear[0] = 0b010;
-        let tags = |mask, clear| ClientMessage::WindowTags { wid, mask, clear };
+        let tags = |mask, clear| ClientMessage::WindowTags {
+            wid,
+            mask: WindowTags(mask),
+            clear,
+        };
         for request in [
-            ClientMessage::Level { wid, level: 10 },
+            ClientMessage::Level {
+                wid,
+                level: WindowLevel(10),
+            },
             ClientMessage::Order {
                 wid,
-                place: 1,
-                relative_to: 0,
+                place: OrderPlace::Above,
+                relative_to: WindowId::NONE,
             },
             ClientMessage::WindowOpacity { wid, opaque: false },
             ClientMessage::WindowResolution {
@@ -1500,7 +1543,7 @@ mod tests {
         // The other connection can inspect the window, but cannot mutate it.
         let opaque = ClientMessage::WindowOpacity { wid, opaque: true };
         send(&mut observer, 20, opaque);
-        let movement = ClientMessage::Move { wid, x: 0, y: 0 };
+        let movement = move_to(wid.0, 0, 0);
         let denied = geometry(&mut server, &mut observer, 20, movement.clone());
         assert_eq!(denied, None);
         let query = ClientMessage::WindowMetadata { wid };
@@ -1514,23 +1557,36 @@ mod tests {
             meta,
             Metadata {
                 wid,
-                level: 10,
-                backing_type: 3,
+                level: WindowLevel(10),
+                backing_type: BackingType(3),
                 ordered: true,
                 opaque: false,
                 owner: owner_id,
-                tags: expected_tags,
+                tags: WindowTags(expected_tags),
                 resolution: 1.5,
             }
         );
 
-        send(&mut owner, 10, status_item(wid, true));
+        send(&mut owner, 10, status_item(wid.0, true));
         let moved = geometry(&mut server, &mut owner, 10, movement).unwrap();
-        assert_eq!((moved.rect.x, moved.rect.y), (1220, 0));
+        assert_eq!(moved.rect.origin, DesktopPoint::new(1220, 0));
         let status: Metadata = exchange(&mut server, &mut observer, 20, query)
             .body()
             .unwrap();
-        assert_eq!((status.level, status.ordered), (STATUS_LEVEL, true));
+        assert_eq!((status.level, status.ordered), (WindowLevel::STATUS, true));
+    }
+
+    fn key(pid: u32, wid: u32) -> WindowKey {
+        (Pid(pid), WindowId(wid))
+    }
+
+    /// Handle a message as if it had passed the socket checks.
+    fn handle(server: &mut IpcServer, pid: u32, message: ClientMessage) -> bool {
+        server.handle_msg(Pid(pid), Seq::default(), message)
+    }
+
+    fn x_of(server: &IpcServer, pid: u32, wid: u32) -> i32 {
+        server.windows[&key(pid, wid)].rect.origin.x
     }
 
     fn add_window(
@@ -1538,17 +1594,14 @@ mod tests {
         pid: u32,
         wid: u32,
         title: &str,
-        level: i32,
+        level: WindowLevel,
         bounds: (i32, i32, u32, u32),
     ) {
-        let key = (pid, wid);
-        let mut win = AquaWindow::new(pid, wid);
+        let key = key(pid, wid);
+        let mut win = AquaWindow::new(key.0, key.1);
         win.title = title.to_string();
         win.level = level;
-        win.x = bounds.0;
-        win.y = bounds.1;
-        win.w = bounds.2;
-        win.h = bounds.3;
+        win.rect = rect(bounds.0, bounds.1, bounds.2, bounds.3);
         win.stride = bounds.2 * 4;
         win.mapped = true;
         win.presented = true;
@@ -1560,77 +1613,104 @@ mod tests {
     fn status_slots_span_clients_and_resist_stale_flushes() {
         let mut server = temp_server();
         for pid in [10, 20] {
-            add_window(&mut server, pid, 1, "item", 25, (-500, 800, 38, 24));
-            server.handle_msg(pid, 0, status_item(1, true));
+            let level = WindowLevel::STATUS;
+            add_window(&mut server, pid, 1, "item", level, (-500, 800, 38, 24));
+            handle(&mut server, pid, status_item(1, true));
         }
-        server.handle_msg(10, 0, status_item(1, true));
-        assert_eq!(server.windows[&(10, 1)].x, 1242);
-        assert_eq!(server.windows[&(20, 1)].x, 1204);
+        handle(&mut server, 10, status_item(1, true));
+        assert_eq!(x_of(&server, 10, 1), 1242);
+        assert_eq!(x_of(&server, 20, 1), 1204);
         let shape = ClientMessage::Shape {
-            wid: 1,
+            wid: WindowId(1),
             rect: rect(0, 0, 48, 24),
             keep_origin: false,
         };
-        server.handle_msg(10, 0, shape);
-        assert!(!server.handle_msg(10, 0, flush(1, 38, 24)));
-        assert_eq!(server.windows[&(10, 1)].x, 1232);
-        assert_eq!(server.windows[&(20, 1)].x, 1194);
-        server.handle_msg(10, 0, ClientMessage::Release { wid: 1 });
-        assert_eq!(server.windows[&(20, 1)].x, 1242);
-        server.handle_msg(20, 0, status_item(1, false));
+        handle(&mut server, 10, shape);
+        assert!(!handle(&mut server, 10, flush(1, 38, 24)));
+        assert_eq!(x_of(&server, 10, 1), 1232);
+        assert_eq!(x_of(&server, 20, 1), 1194);
+        handle(&mut server, 10, ClientMessage::Release { wid: WindowId(1) });
+        assert_eq!(x_of(&server, 20, 1), 1242);
+        handle(&mut server, 20, status_item(1, false));
         assert!(server.status.is_empty());
     }
 
     #[test]
     fn visible_windows_use_four_tiers() {
         let mut server = temp_server();
-        add_window(&mut server, 10, 100, "Popup", 101, (0, 0, 100, 100));
-        add_window(&mut server, 10, 101, "Menubar", 24, (0, 0, 1280, 24));
-        add_window(&mut server, 20, 100, "Dock", DOCK_LEVEL, (0, 0, 1280, 800));
-        add_window(&mut server, 10, 102, "Normal", 0, (100, 100, 200, 200));
-        server.active_pid = Some(10);
+        let (popup, menu, normal) = (WindowLevel(101), WindowLevel(24), WindowLevel(0));
+        add_window(&mut server, 10, 100, "Popup", popup, (0, 0, 100, 100));
+        add_window(&mut server, 10, 101, "Menubar", menu, (0, 0, 1280, 24));
+        add_window(
+            &mut server,
+            20,
+            100,
+            "Dock",
+            WindowLevel::DOCK,
+            (0, 0, 1280, 800),
+        );
+        add_window(&mut server, 10, 102, "Normal", normal, (100, 100, 200, 200));
+        server.active_pid = Some(Pid(10));
 
-        let ordered: Vec<(u32, u32)> = server
+        let ordered: Vec<WindowKey> = server
             .visible_windows()
             .map(|win| (win.pid, win.wid))
             .collect();
-        assert_eq!(ordered, vec![(10, 102), (20, 100), (10, 101), (10, 100)]);
-        assert_eq!(server.front_window(), Some((10, 100)));
+        assert_eq!(
+            ordered,
+            vec![key(10, 102), key(20, 100), key(10, 101), key(10, 100)]
+        );
+        assert_eq!(server.front_window(), Some(key(10, 100)));
     }
 
     #[test]
     fn status_item_overlays_menu_without_taking_keyboard_focus() {
         let mut server = temp_server();
-        add_window(&mut server, 10, 100, "Normal", 0, (100, 100, 200, 200));
-        add_window(&mut server, 10, 101, "Menubar", 24, (0, 0, 1280, 24));
+        let (menu, normal) = (WindowLevel(24), WindowLevel(0));
+        add_window(&mut server, 10, 100, "Normal", normal, (100, 100, 200, 200));
+        add_window(&mut server, 10, 101, "Menubar", menu, (0, 0, 1280, 24));
         add_window(
             &mut server,
             20,
             100,
             "Item",
-            a4d_base::STATUS_LEVEL,
+            WindowLevel::STATUS,
             (1242, 0, 38, 24),
         );
-        server.active_pid = Some(10);
-        assert_eq!(server.visible_windows().last().unwrap().pid, 20);
-        assert_eq!(server.front_window(), Some((10, 100)));
+        server.active_pid = Some(Pid(10));
+        assert_eq!(server.visible_windows().last().unwrap().pid, Pid(20));
+        assert_eq!(server.front_window(), Some(key(10, 100)));
     }
 
     #[test]
     fn dock_transparent_pixels_pass_through_to_window_below() {
         let mut server = temp_server();
-        add_window(&mut server, 10, 100, "App", 0, (0, 0, 100, 100));
-        add_window(&mut server, 20, 101, "Dock", DOCK_LEVEL, (0, 0, 100, 100));
+        add_window(
+            &mut server,
+            10,
+            100,
+            "App",
+            WindowLevel(0),
+            (0, 0, 100, 100),
+        );
+        add_window(
+            &mut server,
+            20,
+            101,
+            "Dock",
+            WindowLevel::DOCK,
+            (0, 0, 100, 100),
+        );
 
         let mut buf = memmap2::MmapMut::map_anon(100 * 100 * 4).expect("anon mmap");
         // Mark row 90, col 50 opaque in Dock shelf (alpha = 255).
         let opaque_offset = (90 * 100 + 50) * 4 + 3;
         buf[opaque_offset] = 255;
-        server.windows.get_mut(&(20, 101)).unwrap().mmap =
+        server.windows.get_mut(&key(20, 101)).unwrap().mmap =
             Some(buf.make_read_only().expect("readonly mmap"));
 
-        assert_eq!(server.window_at(50, 10), Some((10, 100)));
-        assert_eq!(server.window_at(50, 90), Some((20, 101)));
+        assert_eq!(server.window_at(50, 10), Some(key(10, 100)));
+        assert_eq!(server.window_at(50, 90), Some(key(20, 101)));
     }
 
     #[test]
@@ -1653,12 +1733,21 @@ mod tests {
             let dock: DockBounds = exchange(server, client, pid, ClientMessage::DockBounds)
                 .body()
                 .expect("dock bounds");
-            assert_eq!((dock.orientation, dock.reason), (2, 0));
-            (dock.rect.x, dock.rect.y, dock.rect.width, dock.rect.height)
+            assert_eq!(
+                (dock.orientation, dock.reason),
+                (DockOrientation::BOTTOM, DockReason::NONE)
+            );
+            (
+                dock.rect.origin.x,
+                dock.rect.origin.y,
+                dock.rect.size.width,
+                dock.rect.size.height,
+            )
         };
         assert_eq!(query(&mut server, &mut app, 10), (0, 900, 1440, 0));
-        add_window(&mut server, 20, 101, "Dock", DOCK_LEVEL, (30, 896, 10, 6));
-        let window = server.windows.get_mut(&(20, 101)).unwrap();
+        let dock_level = WindowLevel::DOCK;
+        add_window(&mut server, 20, 101, "Dock", dock_level, (30, 896, 10, 6));
+        let window = server.windows.get_mut(&key(20, 101)).unwrap();
         window.stride = 48;
         let mut pixels = memmap2::MmapMut::map_anon(48 * 6).unwrap();
         pixels[3] = 255;
@@ -1670,39 +1759,58 @@ mod tests {
         assert_eq!(query(&mut server, &mut app, 10), (30, 896, 6, 4));
         assert_eq!(query(&mut server, &mut dock, 20), (30, 896, 6, 4));
 
-        server.order_window((20, 101), 0, 0);
+        server.order_window(key(20, 101), OrderPlace::Out, WindowId::NONE);
         assert_eq!(query(&mut server, &mut app, 10), (0, 900, 1440, 0));
     }
 
     #[test]
     fn activate_pid_raises_target_windows_and_updates_active_pid() {
         let mut server = temp_server();
-        add_window(&mut server, 10, 100, "Calculator", 0, (100, 100, 200, 200));
-        add_window(&mut server, 20, 100, "Finder", 0, (100, 100, 400, 400));
-        add_window(&mut server, 30, 101, "Dock", DOCK_LEVEL, (0, 0, 1280, 800));
-        server.active_pid = Some(20);
+        let normal = WindowLevel(0);
+        add_window(
+            &mut server,
+            10,
+            100,
+            "Calculator",
+            normal,
+            (100, 100, 200, 200),
+        );
+        add_window(&mut server, 20, 100, "Finder", normal, (100, 100, 400, 400));
+        add_window(
+            &mut server,
+            30,
+            101,
+            "Dock",
+            WindowLevel::DOCK,
+            (0, 0, 1280, 800),
+        );
+        server.active_pid = Some(Pid(20));
 
-        let changed = server.handle_msg(30, 0, ClientMessage::ActivatePid { target: 10 });
+        let changed = handle(
+            &mut server,
+            30,
+            ClientMessage::ActivatePid { target: Pid(10) },
+        );
         assert!(changed);
-        assert_eq!(server.active_pid, Some(10));
-        assert_eq!(server.front_window(), Some((10, 100)));
-        assert_eq!(server.front_window_for(20), Some((20, 100)));
+        assert_eq!(server.active_pid, Some(Pid(10)));
+        assert_eq!(server.front_window(), Some(key(10, 100)));
+        assert_eq!(server.front_window_for(Pid(20)), Some(key(20, 100)));
     }
 
     #[test]
     fn ui_element_pid_is_not_activated_by_its_first_flush() {
         let mut server = temp_server();
-        server.active_pid = Some(20);
+        server.active_pid = Some(Pid(20));
         let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
-        assert!(!server.handle_msg(30, 0, policy));
+        assert!(!handle(&mut server, 30, policy));
         for (pid, wid) in [(30, 100), (40, 100)] {
-            server.handle_msg(pid, 0, create(wid, 38, 24));
-            server.handle_msg(pid, 0, flush(wid, 38, 24));
+            handle(&mut server, pid, create(wid, 38, 24));
+            handle(&mut server, pid, flush(wid, 38, 24));
             if pid == 30 {
-                assert_eq!(server.active_pid, Some(20));
+                assert_eq!(server.active_pid, Some(Pid(20)));
             }
         }
         // A regular pid still activates on its first flush.
-        assert_eq!(server.active_pid, Some(40));
+        assert_eq!(server.active_pid, Some(Pid(40)));
     }
 }

@@ -10,9 +10,10 @@ workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
-a4d-base.workspace = true
 a4d-logging.workspace = true
 a4d-skylight.workspace = true
 a4d-sys.workspace = true
+sugarplum-models.workspace = true
+sugarplum-protocol.workspace = true
 
 tracing.workspace = true

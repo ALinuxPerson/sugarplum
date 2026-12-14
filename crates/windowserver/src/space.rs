@@ -1,82 +1,83 @@
 //! The session-wide Spaces model for the single managed display.
 
-use a4d_base::spaces::{
-    Error, ManagedDisplay, Request, SpaceRecord, TYPE_FULLSCREEN, TYPE_SYSTEM, TYPE_USER,
-    USER_SPACE_ID, display_uuid_bytes, encode, format_uuid,
-};
 use std::collections::{BTreeMap, BTreeSet};
+use sugarplum_models::{
+    DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, SpaceUuid,
+    WindowId,
+};
+use sugarplum_protocol::spaces::{self, Error, ManagedDisplay, Request, SpaceRecord, encode};
 
-const FIRST_CREATED_ID: u64 = 2;
+const FIRST_CREATED_ID: SpaceId = SpaceId(2);
 
 #[derive(Clone, Debug)]
 struct Space {
-    kind: i32,
-    uuid: String,
+    kind: SpaceType,
+    uuid: Option<SpaceUuid>,
     name: Option<String>,
-    owners: Vec<u32>,
-    level: i32,
+    owners: Vec<SpaceOwner>,
+    level: SpaceLevel,
     shown: bool,
-    windows: BTreeSet<u32>,
+    windows: BTreeSet<WindowId>,
 }
 
 pub struct Model {
-    display: String,
-    current: u64,
-    next_id: u64,
-    spaces: BTreeMap<u64, Space>,
+    display: DisplayUuid,
+    current: SpaceId,
+    next_id: SpaceId,
+    spaces: BTreeMap<SpaceId, Space>,
 }
 
 impl Model {
-    pub fn new(display: String) -> Self {
+    pub fn new(display: DisplayUuid) -> Self {
         let user = Space {
-            kind: TYPE_USER,
-            uuid: String::new(),
+            kind: SpaceType::User,
+            uuid: None,
             name: None,
             owners: Vec::new(),
-            level: 0,
+            level: SpaceLevel::default(),
             shown: true,
             windows: BTreeSet::new(),
         };
         Self {
             display,
-            current: USER_SPACE_ID,
+            current: SpaceId::USER,
             next_id: FIRST_CREATED_ID,
-            spaces: BTreeMap::from([(USER_SPACE_ID, user)]),
+            spaces: BTreeMap::from([(SpaceId::USER, user)]),
         }
     }
 
-    pub fn current(&self) -> u64 {
+    pub fn current(&self) -> SpaceId {
         self.current
     }
 
-    pub fn contains(&self, space: u64) -> bool {
+    pub fn contains(&self, space: SpaceId) -> bool {
         self.spaces.contains_key(&space)
     }
 
-    pub fn kind(&self, space: u64) -> Option<i32> {
+    pub fn kind(&self, space: SpaceId) -> Option<SpaceType> {
         self.spaces.get(&space).map(|space| space.kind)
     }
 
-    fn space(&self, space: u64) -> Result<&Space, Error> {
+    fn space(&self, space: SpaceId) -> Result<&Space, Error> {
         self.spaces.get(&space).ok_or(Error::UnknownSpace)
     }
 
-    fn space_mut(&mut self, space: u64) -> Result<&mut Space, Error> {
+    fn space_mut(&mut self, space: SpaceId) -> Result<&mut Space, Error> {
         self.spaces.get_mut(&space).ok_or(Error::UnknownSpace)
     }
 
-    fn record(&self, id: u64) -> Option<SpaceRecord> {
+    fn record(&self, id: SpaceId) -> Option<SpaceRecord> {
         self.spaces.get(&id).map(|space| SpaceRecord {
             id,
             kind: space.kind,
-            uuid: space.uuid.clone(),
+            uuid: space.uuid,
         })
     }
 
     /// The layout `SLSCopyManagedDisplaySpaces` reports. Only user and
     /// fullscreen Spaces are listed.
     pub fn managed_display(&self) -> ManagedDisplay {
-        let listed = |space: &Space| space.kind == TYPE_USER || space.kind == TYPE_FULLSCREEN;
+        let listed = |space: &Space| matches!(space.kind, SpaceType::User | SpaceType::Fullscreen);
         ManagedDisplay {
             identifier: self.display.clone(),
             current: self.record(self.current).expect("the current Space exists"),
@@ -89,48 +90,45 @@ impl Model {
         }
     }
 
-    /// Create a Space of the given type: user, system or fullscreen.
-    pub fn create(&mut self, kind: i32) -> Result<u64, Error> {
-        if ![TYPE_USER, TYPE_SYSTEM, TYPE_FULLSCREEN].contains(&kind) {
-            return Err(Error::InvalidType);
-        }
+    /// Create a Space of the given type.
+    pub fn create(&mut self, kind: SpaceType) -> SpaceId {
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = SpaceId(id.0 + 1);
         self.spaces.insert(
             id,
             Space {
                 kind,
-                uuid: format_uuid(uuid_bytes(id)),
+                uuid: Some(SpaceUuid::random()),
                 name: None,
                 owners: Vec::new(),
-                level: 0,
+                level: SpaceLevel::default(),
                 shown: false,
                 windows: BTreeSet::new(),
             },
         );
-        Ok(id)
+        id
     }
 
     /// Destroy a Space. The first user Space stays. Destroying the current
     /// Space makes the first user Space current again.
-    pub fn destroy(&mut self, space: u64) -> Result<(), Error> {
-        if space == USER_SPACE_ID || !self.contains(space) {
+    pub fn destroy(&mut self, space: SpaceId) -> Result<(), Error> {
+        if space == SpaceId::USER || !self.contains(space) {
             return Err(Error::UnknownSpace);
         }
         self.spaces.remove(&space);
         if self.current == space {
-            self.current = USER_SPACE_ID;
+            self.current = SpaceId::USER;
         }
         Ok(())
     }
 
     /// Make a user or fullscreen Space of the managed display current.
-    pub fn set_current(&mut self, display: &str, space: u64) -> Result<(), Error> {
-        if !display.eq_ignore_ascii_case(&self.display) {
+    pub fn set_current(&mut self, display: DisplayUuid, space: SpaceId) -> Result<(), Error> {
+        if display != self.display {
             return Err(Error::UnknownDisplay);
         }
         match self.space(space)?.kind {
-            TYPE_USER | TYPE_FULLSCREEN => {
+            SpaceType::User | SpaceType::Fullscreen => {
                 self.current = space;
                 Ok(())
             }
@@ -139,20 +137,20 @@ impl Model {
     }
 
     /// The managed display a Space belongs to.
-    pub fn display_for_space(&self, space: u64) -> Option<&str> {
-        self.contains(space).then_some(self.display.as_str())
+    pub fn display_for_space(&self, space: SpaceId) -> Option<DisplayUuid> {
+        self.contains(space).then_some(self.display)
     }
 
     /// The Spaces that a mask selects. Every mask selects all Spaces: the bits
     /// are interpreted by the WindowServer, which this model replaces.
-    pub fn list(&self, _mask: u32) -> Vec<u64> {
+    pub fn list(&self, _mask: SpaceMask) -> Vec<SpaceId> {
         self.spaces.keys().copied().collect()
     }
 
     /// The Spaces that hold at least one of the windows. A window that was
     /// never added to a Space is in the current user Space, or in the current
     /// Space if that is a fullscreen Space.
-    pub fn spaces_for_windows(&self, _mask: u32, windows: &[u32]) -> Vec<u64> {
+    pub fn spaces_for_windows(&self, _mask: SpaceMask, windows: &[WindowId]) -> Vec<SpaceId> {
         let mut found = BTreeSet::new();
         for window in windows {
             let mut explicit = false;
@@ -170,7 +168,7 @@ impl Model {
     }
 
     /// Put every window in every Space. Nothing changes if a Space is unknown.
-    pub fn add_windows(&mut self, windows: &[u32], spaces: &[u64]) -> Result<(), Error> {
+    pub fn add_windows(&mut self, windows: &[WindowId], spaces: &[SpaceId]) -> Result<(), Error> {
         self.check_all(spaces)?;
         for id in spaces {
             self.space_mut(*id)?.windows.extend(windows);
@@ -180,7 +178,11 @@ impl Model {
 
     /// Take every window out of every Space. Nothing changes if a Space is
     /// unknown.
-    pub fn remove_windows(&mut self, windows: &[u32], spaces: &[u64]) -> Result<(), Error> {
+    pub fn remove_windows(
+        &mut self,
+        windows: &[WindowId],
+        spaces: &[SpaceId],
+    ) -> Result<(), Error> {
         self.check_all(spaces)?;
         for id in spaces {
             let space = self.space_mut(*id)?;
@@ -192,17 +194,17 @@ impl Model {
     }
 
     /// Forget membership when the server releases a window.
-    pub fn forget_window(&mut self, window: u32) {
+    pub fn forget_window(&mut self, window: WindowId) {
         for space in self.spaces.values_mut() {
             space.windows.remove(&window);
         }
     }
 
-    fn check_all(&self, spaces: &[u64]) -> Result<(), Error> {
+    fn check_all(&self, spaces: &[SpaceId]) -> Result<(), Error> {
         spaces.iter().try_for_each(|id| self.space(*id).map(|_| ()))
     }
 
-    pub fn set_shown(&mut self, spaces: &[u64], shown: bool) -> Result<(), Error> {
+    pub fn set_shown(&mut self, spaces: &[SpaceId], shown: bool) -> Result<(), Error> {
         self.check_all(spaces)?;
         for id in spaces {
             self.space_mut(*id)?.shown = shown;
@@ -211,33 +213,33 @@ impl Model {
     }
 
     #[cfg(test)]
-    pub fn is_shown(&self, space: u64) -> Result<bool, Error> {
+    pub fn is_shown(&self, space: SpaceId) -> Result<bool, Error> {
         self.space(space).map(|space| space.shown)
     }
 
-    pub fn set_level(&mut self, space: u64, level: i32) -> Result<(), Error> {
+    pub fn set_level(&mut self, space: SpaceId, level: SpaceLevel) -> Result<(), Error> {
         self.space_mut(space)?.level = level;
         Ok(())
     }
 
-    pub fn level(&self, space: u64) -> Result<i32, Error> {
+    pub fn level(&self, space: SpaceId) -> Result<SpaceLevel, Error> {
         self.space(space).map(|space| space.level)
     }
 
-    pub fn set_name(&mut self, space: u64, name: Option<String>) -> Result<(), Error> {
+    pub fn set_name(&mut self, space: SpaceId, name: Option<String>) -> Result<(), Error> {
         self.space_mut(space)?.name = name;
         Ok(())
     }
 
-    pub fn name(&self, space: u64) -> Result<Option<&str>, Error> {
+    pub fn name(&self, space: SpaceId) -> Result<Option<&str>, Error> {
         self.space(space).map(|space| space.name.as_deref())
     }
 
-    pub fn owners(&self, space: u64) -> Result<&[u32], Error> {
+    pub fn owners(&self, space: SpaceId) -> Result<&[SpaceOwner], Error> {
         self.space(space).map(|space| space.owners.as_slice())
     }
 
-    pub fn set_owners(&mut self, space: u64, owners: &[u32]) -> Result<(), Error> {
+    pub fn set_owners(&mut self, space: SpaceId, owners: &[SpaceOwner]) -> Result<(), Error> {
         let space = self.space_mut(space)?;
         space.owners.clear();
         for owner in owners {
@@ -248,7 +250,7 @@ impl Model {
         Ok(())
     }
 
-    pub fn add_owner(&mut self, space: u64, owner: u32) -> Result<(), Error> {
+    pub fn add_owner(&mut self, space: SpaceId, owner: SpaceOwner) -> Result<(), Error> {
         let space = self.space_mut(space)?;
         if !space.owners.contains(&owner) {
             space.owners.push(owner);
@@ -256,7 +258,7 @@ impl Model {
         Ok(())
     }
 
-    pub fn remove_owner(&mut self, space: u64, owner: u32) -> Result<(), Error> {
+    pub fn remove_owner(&mut self, space: SpaceId, owner: SpaceOwner) -> Result<(), Error> {
         self.space_mut(space)?
             .owners
             .retain(|value| *value != owner);
@@ -264,42 +266,20 @@ impl Model {
     }
 }
 
-/// A version 4 UUID that differs between processes and between Spaces.
-fn uuid_bytes(space: u64) -> [u8; 16] {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_nanos() as u64);
-    let mut state = nanos ^ (u64::from(std::process::id()) << 32) ^ space.rotate_left(17);
-    let mut next = || {
-        // SplitMix64.
-        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut value = state;
-        value = (value ^ (value >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        value = (value ^ (value >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        value ^ (value >> 31)
-    };
-    let mut bytes = [0; 16];
-    bytes[..8].copy_from_slice(&next().to_le_bytes());
-    bytes[8..].copy_from_slice(&next().to_le_bytes());
-    bytes[6] = bytes[6] & 0x0f | 0x40;
-    bytes[8] = bytes[8] & 0x3f | 0x80;
-    bytes
-}
-
 impl Default for Model {
     fn default() -> Self {
-        Self::new(format_uuid(display_uuid_bytes(a4d_base::MAIN_DISPLAY_ID)))
+        Self::new(DisplayUuid::of(DisplayId::MAIN))
     }
 }
 
 pub fn dispatch(model: &mut Model, payload: &[u8]) -> Result<Vec<u8>, Error> {
-    match a4d_base::spaces::decode(payload)? {
+    match spaces::decode(payload)? {
         Request::ManagedDisplay => encode(&model.managed_display()),
         Request::Current => encode(&model.current()),
-        Request::SetCurrent { display, space } => encode(&model.set_current(&display, space)?),
+        Request::SetCurrent { display, space } => encode(&model.set_current(display, space)?),
         Request::DisplayForSpace(space) => encode(&model.display_for_space(space)),
         Request::Kind(space) => encode(&model.kind(space)),
-        Request::Create(kind) => encode(&model.create(kind)?),
+        Request::Create(kind) => encode(&model.create(kind)),
         Request::Destroy(space) => encode(&model.destroy(space)?),
         Request::List(mask) => encode(&model.list(mask)),
         Request::ForWindows { mask, windows } => encode(&model.spaces_for_windows(mask, &windows)),
@@ -322,151 +302,187 @@ pub fn dispatch(model: &mut Model, payload: &[u8]) -> Result<Vec<u8>, Error> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use SpaceType::{Fullscreen, System, User};
+
+    const USER: SpaceId = SpaceId::USER;
+
+    fn id(value: u64) -> SpaceId {
+        SpaceId(value)
+    }
+
+    const ALL: SpaceMask = SpaceMask(7);
+
+    fn owners<const N: usize>(values: [u32; N]) -> [SpaceOwner; N] {
+        values.map(SpaceOwner)
+    }
+
+    /// The display the test model is built for.
+    fn display() -> DisplayUuid {
+        DisplayUuid::of(DisplayId::MAIN)
+    }
 
     fn model() -> Model {
-        Model::new("DISPLAY".into())
+        Model::new(display())
     }
 
     #[test]
     fn starts_with_one_current_user_space() {
         let model = model();
-        assert_eq!(model.current(), USER_SPACE_ID);
-        assert_eq!(model.kind(1), Some(TYPE_USER));
-        assert_eq!(model.list(7), vec![1]);
-        assert!(model.is_shown(1).unwrap());
-        assert_eq!(model.level(1), Ok(0));
+        assert_eq!(model.current(), USER);
+        assert_eq!(model.kind(USER), Some(User));
+        assert_eq!(model.list(ALL), vec![USER]);
+        assert!(model.is_shown(USER).unwrap());
+        assert_eq!(model.level(USER), Ok(SpaceLevel(0)));
     }
 
     #[test]
     fn create_hands_out_ids_from_two() {
         let mut model = model();
-        assert_eq!(model.create(TYPE_SYSTEM), Ok(2));
-        assert_eq!(model.create(TYPE_FULLSCREEN), Ok(3));
-        assert_eq!(model.create(9), Err(Error::InvalidType));
-        assert_eq!(model.kind(2), Some(TYPE_SYSTEM));
-        assert!(!model.is_shown(2).unwrap());
+        assert_eq!(model.create(System), id(2));
+        assert_eq!(model.create(Fullscreen), id(3));
+        assert_eq!(model.kind(id(2)), Some(System));
+        assert!(!model.is_shown(id(2)).unwrap());
     }
 
     #[test]
     fn destroy_refuses_the_user_space_and_unknown_ids() {
         let mut model = model();
-        assert_eq!(model.destroy(1), Err(Error::UnknownSpace));
-        assert_eq!(model.destroy(7), Err(Error::UnknownSpace));
-        let id = model.create(TYPE_SYSTEM).unwrap();
-        assert_eq!(model.destroy(id), Ok(()));
-        assert!(!model.contains(id));
-        assert_eq!(model.create(TYPE_SYSTEM), Ok(id + 1));
+        assert_eq!(model.destroy(USER), Err(Error::UnknownSpace));
+        assert_eq!(model.destroy(id(7)), Err(Error::UnknownSpace));
+        let space = model.create(System);
+        assert_eq!(model.destroy(space), Ok(()));
+        assert!(!model.contains(space));
+        assert_eq!(model.create(System), id(space.0 + 1));
     }
 
     #[test]
     fn current_space_rules() {
         let mut model = model();
-        let system = model.create(TYPE_SYSTEM).unwrap();
-        let fullscreen = model.create(TYPE_FULLSCREEN).unwrap();
+        let system = model.create(System);
+        let fullscreen = model.create(Fullscreen);
         assert_eq!(
-            model.set_current("DISPLAY", system),
+            model.set_current(display(), system),
             Err(Error::UnknownSpace)
         );
-        assert_eq!(model.set_current("DISPLAY", 99), Err(Error::UnknownSpace));
-        assert_eq!(model.set_current("OTHER", 1), Err(Error::UnknownDisplay));
-        assert_eq!(model.current(), 1);
-        assert_eq!(model.set_current("DISPLAY", fullscreen), Ok(()));
+        assert_eq!(
+            model.set_current(display(), id(99)),
+            Err(Error::UnknownSpace)
+        );
+        assert_eq!(
+            model.set_current(DisplayUuid::of(DisplayId(2)), USER),
+            Err(Error::UnknownDisplay)
+        );
+        assert_eq!(model.current(), USER);
+        assert_eq!(model.set_current(display(), fullscreen), Ok(()));
         assert_eq!(model.current(), fullscreen);
         // Destroying the current Space falls back to the user Space.
         assert_eq!(model.destroy(fullscreen), Ok(()));
-        assert_eq!(model.current(), 1);
+        assert_eq!(model.current(), USER);
     }
 
     #[test]
     fn unplaced_windows_follow_the_current_space() {
         let mut model = model();
-        let fullscreen = model.create(TYPE_FULLSCREEN).unwrap();
-        assert_eq!(model.spaces_for_windows(7, &[10, 11]), vec![1]);
-        model.set_current("DISPLAY", fullscreen).unwrap();
-        assert_eq!(model.spaces_for_windows(7, &[10]), vec![fullscreen]);
+        let fullscreen = model.create(Fullscreen);
+        let (a, b) = (WindowId(10), WindowId(11));
+        assert_eq!(model.spaces_for_windows(ALL, &[a, b]), vec![USER]);
+        model.set_current(display(), fullscreen).unwrap();
+        assert_eq!(model.spaces_for_windows(ALL, &[a]), vec![fullscreen]);
     }
 
     #[test]
     fn explicit_membership_replaces_the_default() {
         let mut model = model();
-        let system = model.create(TYPE_SYSTEM).unwrap();
-        assert_eq!(model.add_windows(&[10], &[system]), Ok(()));
-        assert_eq!(model.spaces_for_windows(7, &[10]), vec![system]);
-        assert_eq!(model.add_windows(&[10, 11], &[1, system]), Ok(()));
-        assert_eq!(model.spaces_for_windows(7, &[10, 11]), vec![1, system]);
-        assert_eq!(model.remove_windows(&[10], &[1, system]), Ok(()));
-        assert_eq!(model.spaces_for_windows(7, &[11]), vec![1, system]);
+        let system = model.create(System);
+        let (a, b) = (WindowId(10), WindowId(11));
+        assert_eq!(model.add_windows(&[a], &[system]), Ok(()));
+        assert_eq!(model.spaces_for_windows(ALL, &[a]), vec![system]);
+        assert_eq!(model.add_windows(&[a, b], &[USER, system]), Ok(()));
+        assert_eq!(model.spaces_for_windows(ALL, &[a, b]), vec![USER, system]);
+        assert_eq!(model.remove_windows(&[a], &[USER, system]), Ok(()));
+        assert_eq!(model.spaces_for_windows(ALL, &[b]), vec![USER, system]);
         // Window 10 is back to the default.
-        assert_eq!(model.spaces_for_windows(7, &[10]), vec![1]);
+        assert_eq!(model.spaces_for_windows(ALL, &[a]), vec![USER]);
     }
 
     #[test]
     fn unknown_spaces_change_nothing() {
         let mut model = model();
-        assert_eq!(model.add_windows(&[10], &[1, 42]), Err(Error::UnknownSpace));
-        assert!(model.spaces.get(&1).unwrap().windows.is_empty());
-        assert_eq!(model.set_shown(&[1, 42], false), Err(Error::UnknownSpace));
-        assert!(model.is_shown(1).unwrap());
-        assert_eq!(model.set_level(42, 3), Err(Error::UnknownSpace));
-        assert_eq!(model.owners(42), Err(Error::UnknownSpace));
+        let unknown = id(42);
+        assert_eq!(
+            model.add_windows(&[WindowId(10)], &[USER, unknown]),
+            Err(Error::UnknownSpace)
+        );
+        assert!(model.spaces.get(&USER).unwrap().windows.is_empty());
+        assert_eq!(
+            model.set_shown(&[USER, unknown], false),
+            Err(Error::UnknownSpace)
+        );
+        assert!(model.is_shown(USER).unwrap());
+        assert_eq!(
+            model.set_level(unknown, SpaceLevel(3)),
+            Err(Error::UnknownSpace)
+        );
+        assert_eq!(model.owners(unknown), Err(Error::UnknownSpace));
     }
 
     #[test]
     fn masks_do_not_filter() {
         let mut model = model();
-        model.create(TYPE_SYSTEM).unwrap();
-        for mask in [0, 1, 2, 4, 7, 0x10007, u32::MAX] {
-            assert_eq!(model.list(mask), vec![1, 2]);
-            assert_eq!(model.spaces_for_windows(mask, &[5]), vec![1]);
+        model.create(System);
+        for mask in [0, 1, 2, 4, 7, 0x10007, u32::MAX].map(SpaceMask) {
+            assert_eq!(model.list(mask), vec![USER, id(2)]);
+            assert_eq!(model.spaces_for_windows(mask, &[WindowId(5)]), vec![USER]);
         }
     }
 
     #[test]
     fn show_hide_level_name_and_owners() {
         let mut model = model();
-        let id = model.create(TYPE_SYSTEM).unwrap();
-        model.set_shown(&[id], true).unwrap();
-        assert!(model.is_shown(id).unwrap());
-        model.set_shown(&[id, 1], false).unwrap();
-        assert!(!model.is_shown(1).unwrap());
-        model.set_level(id, -5).unwrap();
-        assert_eq!(model.level(id), Ok(-5));
-        assert_eq!(model.name(id), Ok(None));
-        model.set_name(id, Some("Mission".into())).unwrap();
-        assert_eq!(model.name(id), Ok(Some("Mission")));
-        model.set_name(id, None).unwrap();
-        assert_eq!(model.name(id), Ok(None));
-        model.set_owners(id, &[3, 4, 3]).unwrap();
-        assert_eq!(model.owners(id), Ok(&[3, 4][..]));
-        model.add_owner(id, 4).unwrap();
-        model.add_owner(id, 9).unwrap();
-        model.remove_owner(id, 3).unwrap();
-        assert_eq!(model.owners(id), Ok(&[4, 9][..]));
+        let space = model.create(System);
+        model.set_shown(&[space], true).unwrap();
+        assert!(model.is_shown(space).unwrap());
+        model.set_shown(&[space, USER], false).unwrap();
+        assert!(!model.is_shown(USER).unwrap());
+        model.set_level(space, SpaceLevel(-5)).unwrap();
+        assert_eq!(model.level(space), Ok(SpaceLevel(-5)));
+        assert_eq!(model.name(space), Ok(None));
+        model.set_name(space, Some("Mission".into())).unwrap();
+        assert_eq!(model.name(space), Ok(Some("Mission")));
+        model.set_name(space, None).unwrap();
+        assert_eq!(model.name(space), Ok(None));
+        model.set_owners(space, &owners([3, 4, 3])).unwrap();
+        assert_eq!(model.owners(space), Ok(&owners([3, 4])[..]));
+        model.add_owner(space, SpaceOwner(4)).unwrap();
+        model.add_owner(space, SpaceOwner(9)).unwrap();
+        model.remove_owner(space, SpaceOwner(3)).unwrap();
+        assert_eq!(model.owners(space), Ok(&owners([4, 9])[..]));
     }
 
     #[test]
     fn managed_display_lists_user_and_fullscreen_spaces_only() {
         let mut model = model();
-        let system = model.create(TYPE_SYSTEM).unwrap();
-        let fullscreen = model.create(TYPE_FULLSCREEN).unwrap();
+        let system = model.create(System);
+        let fullscreen = model.create(Fullscreen);
         let layout = model.managed_display();
-        assert_eq!(layout.identifier, "DISPLAY");
-        assert_eq!(layout.current.id, 1);
-        let ids: Vec<u64> = layout.spaces.iter().map(|space| space.id).collect();
-        assert_eq!(ids, vec![1, fullscreen]);
+        assert_eq!(layout.identifier, display());
+        assert_eq!(layout.current.id, USER);
+        let ids: Vec<SpaceId> = layout.spaces.iter().map(|space| space.id).collect();
+        assert_eq!(ids, vec![USER, fullscreen]);
         assert!(!ids.contains(&system));
-        assert_eq!(model.display_for_space(system), Some("DISPLAY"));
-        assert_eq!(model.display_for_space(99), None);
+        assert_eq!(model.display_for_space(system), Some(display()));
+        assert_eq!(model.display_for_space(id(99)), None);
     }
 
     #[test]
     fn created_spaces_get_distinct_stable_uuids() {
         let mut model = model();
-        model.create(TYPE_FULLSCREEN).unwrap();
-        model.create(TYPE_FULLSCREEN).unwrap();
+        model.create(Fullscreen);
+        model.create(Fullscreen);
         let layout = model.managed_display();
         assert_ne!(layout.spaces[1].uuid, layout.spaces[2].uuid);
-        assert_eq!(&layout.spaces[1].uuid[14..15], "4");
+        let uuid = uuid::Uuid::from(layout.spaces[1].uuid.unwrap());
+        assert_eq!(uuid.get_version_num(), 4);
         assert_eq!(model.managed_display(), layout);
     }
 }

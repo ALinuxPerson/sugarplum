@@ -35,7 +35,8 @@ use smithay::utils::{DeviceFd, Transform};
 use crate::input::{Hotkey, InputRouter, abs_to_logical};
 use crate::ipc::{IpcServer, ScreenshotRequest};
 use crate::scene::{self, Layout, Scene};
-use crate::screenshot::{self, ERR_INACTIVE, ERR_RENDER, Failure};
+use crate::screenshot::{self, Failure};
+use sugarplum_models::{ScreenshotError, XkbKeycode};
 
 /// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
 /// uses `Normal`; change this single constant if the VM shows a flipped screen.
@@ -313,7 +314,7 @@ impl State {
     fn service_screenshots(&mut self) {
         for request in self.ipc.take_screenshots() {
             if !self.active {
-                let failure = Failure::new(ERR_INACTIVE, "session is not active");
+                let failure = Failure::new(ScreenshotError::Inactive, "session is not active");
                 screenshot::complete(
                     &mut self.ipc,
                     &self.screenshot_dir,
@@ -397,7 +398,7 @@ impl State {
             Err(e) => {
                 tracing::warn!("drm render failed: {e}");
                 for request in std::mem::take(&mut self.pending_output) {
-                    let failure = Failure::new(ERR_RENDER, format!("compose: {e}"));
+                    let failure = Failure::new(ScreenshotError::Render, format!("compose: {e}"));
                     screenshot::complete(
                         &mut self.ipc,
                         &self.screenshot_dir,
@@ -426,7 +427,7 @@ impl State {
                 self.flip_pending = false;
                 self.router.release_all(&mut self.ipc);
                 for request in std::mem::take(&mut self.pending_output) {
-                    let failure = Failure::new(ERR_INACTIVE, "session paused");
+                    let failure = Failure::new(ScreenshotError::Inactive, "session paused");
                     screenshot::complete(
                         &mut self.ipc,
                         &self.screenshot_dir,
@@ -470,7 +471,7 @@ impl State {
             // Libinput counts devices holding this key. Route the first press and
             // the final release so a second keyboard cannot clear a held modifier.
             InputEvent::Keyboard { ref event, .. }
-                if crate::input::is_modifier(event.key_code().raw())
+                if crate::input::is_modifier(XkbKeycode(event.key_code().raw()))
                     && event.count() > u32::from(event.state() == KeyState::Pressed) =>
             {
                 return;

@@ -8,6 +8,7 @@ use a4d_sys::{
     darwin::{self, Point, Raw},
 };
 use std::ptr::null_mut;
+use sugarplum_models::{CgError, ConnectionId, MouseButton};
 
 use super::{logging::with_logging, write_out};
 
@@ -98,12 +99,13 @@ abi! {
         event::dequeue().map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSGetEventPort(cid: i32, port: *mut u32) -> i32 {
-        if port.is_null() { return 1000; }
-        let Some(number) = with_logging(|| event::event_port(cid)) else { return 1000; };
+        if port.is_null() { return CgError::Failure.code(); }
+        let Some(number) = with_logging(|| event::event_port(ConnectionId(cid.cast_unsigned()))) else { return CgError::Failure.code(); };
         unsafe { port.write(number) };
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {
-        with_logging(|| runtime::button_pressed(button))
+        MouseButton::try_from(button)
+            .is_ok_and(|button| with_logging(|| runtime::button_pressed(button)))
     }
 }

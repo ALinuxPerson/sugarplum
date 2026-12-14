@@ -11,6 +11,7 @@ use std::collections::VecDeque;
 use std::ptr::null_mut;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use sugarplum_models::{WindowId, WindowLevel};
 
 // AppKit classes are looked up at runtime, so this links without AppKit and
 // every message tolerates a nil receiver.
@@ -59,13 +60,13 @@ pub(crate) fn tracking_status() -> bool {
 }
 
 #[allow(unsafe_code)]
-pub(crate) fn place_status(id: u32, origin: Point) {
+pub(crate) fn place_status(id: WindowId, origin: Point) {
     // Main run loop only. NSApplication returns a borrowed NSWindow.
     // -setFrameOrigin: takes a CGPoint in bottom-left screen coordinates.
     unsafe {
-        let window: Id = msg_send![application(), windowWithWindowNumber: id as isize];
+        let window: Id = msg_send![application(), windowWithWindowNumber: id.0 as isize];
         tracing::info!(
-            id,
+            id = id.0,
             ?origin,
             found = !window.is_null(),
             "placing status window"
@@ -101,10 +102,10 @@ unsafe extern "C-unwind" fn status_menu(item: Id, selector: Sel, menu: Id) {
         let event: Id = msg_send![application(), currentEvent];
         let id: isize = msg_send![event, windowNumber];
         if id > 0
-            && window::level(id as u32) == a4d_base::STATUS_LEVEL
+            && window::level(WindowId(id as u32)) == WindowLevel::STATUS
             && let Some(menu) = Object::retain(menu.cast())
         {
-            let rect = window::cached_bounds(id as u32);
+            let rect = window::cached_bounds(WindowId(id as u32));
             let at = Point {
                 x: rect.origin.x,
                 y: f64::from(runtime::display_config().height) - rect.origin.y - rect.size.height,
@@ -295,12 +296,12 @@ fn appkit_event(data: &EventData, id: isize) -> Id {
 }
 
 #[allow(unsafe_code)]
-pub fn deliver(data: &EventData, id: u32) -> bool {
+pub fn deliver(data: &EventData, id: WindowId) -> bool {
     let app = application();
     if app.is_null() {
         return false;
     }
-    let id = id as isize;
+    let id = id.0 as isize;
     unsafe {
         let window: Id = msg_send![app, windowWithWindowNumber: id];
         let running: bool = msg_send![app, isRunning];
@@ -545,10 +546,8 @@ pub fn set_current_front() -> Option<i32> {
 mod tests {
     use super::*;
     use crate::input::Input;
-    use a4d_base::{
-        input::InputSnapshot,
-        protocol::{InputAction, InputEvent},
-    };
+    use sugarplum_models::{DesktopPoint, InputSnapshot, Modifiers, MouseButton, XkbKeycode};
+    use sugarplum_protocol::{InputAction, InputEvent};
 
     // The tests message real AppKit classes, which production code finds at
     // runtime in the host app. An empty block is enough to load the framework.
@@ -574,10 +573,9 @@ mod tests {
 
     fn direct_event(action: InputAction) -> EventData {
         let input = InputEvent {
-            wid: 100,
-            x: 0,
-            y: 0,
-            modifiers: 0,
+            wid: WindowId(100),
+            position: DesktopPoint::zero(),
+            modifiers: Modifiers::empty(),
             action,
             snapshot: InputSnapshot {
                 buttons: 1,
@@ -599,7 +597,7 @@ mod tests {
             // XKB keycode 38 is the A key.
             let key = appkit_event(
                 &direct_event(InputAction::Key {
-                    code: 38,
+                    code: XkbKeycode(38),
                     down: true,
                 }),
                 100,
@@ -615,7 +613,7 @@ mod tests {
 
             let mouse = appkit_event(
                 &direct_event(InputAction::Button {
-                    code: 0x110,
+                    button: MouseButton::Left,
                     down: true,
                 }),
                 100,

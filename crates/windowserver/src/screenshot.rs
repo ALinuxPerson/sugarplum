@@ -7,20 +7,10 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer};
 use smithay::utils::{Buffer, Rectangle, Size, Transform};
+use sugarplum_models::{DesktopPoint, ScreenshotError};
 
 use crate::ipc::{IpcServer, ScreenshotRequest};
 use crate::scene::{self, Layout, Scene};
-
-/// Reply code: the file name is invalid.
-pub const ERR_NAME: i32 = 1;
-/// Reply code: the requested mode is not available on this backend.
-pub const ERR_UNSUPPORTED: i32 = 2;
-/// Reply code: the session is not active.
-pub const ERR_INACTIVE: i32 = 3;
-/// Reply code: rendering or readback failed.
-pub const ERR_RENDER: i32 = 4;
-/// Reply code: encoding or writing the file failed.
-pub const ERR_WRITE: i32 = 5;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the
@@ -44,12 +34,12 @@ pub struct Shot {
 }
 
 pub struct Failure {
-    pub code: i32,
+    pub code: ScreenshotError,
     pub message: String,
 }
 
 impl Failure {
-    pub fn new(code: i32, message: impl Into<String>) -> Self {
+    pub fn new(code: ScreenshotError, message: impl Into<String>) -> Self {
         Self {
             code,
             message: message.into(),
@@ -88,14 +78,16 @@ pub fn encode_png(rgba: &[u8], size: (u32, u32)) -> Result<Vec<u8>, png::Encodin
 /// Write `<dir>/<name>` through a temporary file and a rename.
 pub fn write_png(dir: &Path, name: &str, shot: &Shot) -> Result<PathBuf, Failure> {
     let bytes = encode_png(&shot.rgba, shot.size)
-        .map_err(|e| Failure::new(ERR_WRITE, format!("png encode: {e}")))?;
-    fs::create_dir_all(dir).map_err(|e| Failure::new(ERR_WRITE, format!("create dir: {e}")))?;
+        .map_err(|e| Failure::new(ScreenshotError::Write, format!("png encode: {e}")))?;
+    fs::create_dir_all(dir)
+        .map_err(|e| Failure::new(ScreenshotError::Write, format!("create dir: {e}")))?;
     let path = dir.join(name);
     let temp = dir.join(format!(".{name}.{}.tmp", std::process::id()));
-    fs::write(&temp, &bytes).map_err(|e| Failure::new(ERR_WRITE, format!("write: {e}")))?;
+    fs::write(&temp, &bytes)
+        .map_err(|e| Failure::new(ScreenshotError::Write, format!("write: {e}")))?;
     fs::rename(&temp, &path).map_err(|e| {
         let _ = fs::remove_file(&temp);
-        Failure::new(ERR_WRITE, format!("rename: {e}"))
+        Failure::new(ScreenshotError::Write, format!("rename: {e}"))
     })?;
     Ok(path)
 }
@@ -118,7 +110,7 @@ pub fn complete(
                 size.0,
                 size.1
             );
-            ipc.reply_screenshot(request.pid, request.seq, 0, size);
+            ipc.reply_screenshot(request.pid, request.seq, Ok(()), size);
         }
         Err(failure) => {
             tracing::warn!(
@@ -126,7 +118,7 @@ pub fn complete(
                 request.name,
                 failure.message
             );
-            ipc.reply_screenshot(request.pid, request.seq, failure.code, (0, 0));
+            ipc.reply_screenshot(request.pid, request.seq, Err(failure.code), (0, 0));
         }
     }
 }
@@ -141,7 +133,8 @@ pub fn read_framebuffer(
     target: &GlesTarget<'_>,
     size: (i32, i32),
 ) -> Result<Shot, Failure> {
-    let render = |e: &dyn std::fmt::Debug| Failure::new(ERR_RENDER, format!("readback: {e:?}"));
+    let render =
+        |e: &dyn std::fmt::Debug| Failure::new(ScreenshotError::Render, format!("readback: {e:?}"));
     let mapping = renderer
         .copy_framebuffer(target, buffer_rect(size), Fourcc::Abgr8888)
         .map_err(|e| render(&e))?;
@@ -159,10 +152,11 @@ pub fn render_desktop(
     scene: &mut Scene<GlesTexture>,
     ipc: &mut IpcServer,
     desktop: (i32, i32),
-    cursor_at: Option<(i32, i32)>,
+    cursor_at: Option<DesktopPoint>,
 ) -> Result<Shot, Failure> {
-    let fail =
-        |what: &str, e: &dyn std::fmt::Debug| Failure::new(ERR_RENDER, format!("{what}: {e:?}"));
+    let fail = |what: &str, e: &dyn std::fmt::Debug| {
+        Failure::new(ScreenshotError::Render, format!("{what}: {e:?}"))
+    };
     scene.import_dirty(renderer, ipc);
     if cursor_at.is_some() {
         scene.ensure_cursor(renderer);

@@ -1,18 +1,16 @@
 //! Client access to WindowServer's Spaces model.
 
-pub use a4d_base::spaces::{
-    Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord, TYPE_SYSTEM,
+pub use sugarplum_protocol::spaces::{
+    Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord,
 };
 
 #[cfg(target_os = "macos")]
 pub fn request<T>(request: Request) -> Result<T, Error>
 where
-    T: a4d_base::spaces::ReplyValue,
+    T: sugarplum_protocol::spaces::ReplyValue,
 {
-    let payload = a4d_base::spaces::encode(&request)?;
+    let payload = sugarplum_protocol::spaces::encode(&request)?;
     let (status, bytes) = crate::runtime::request_spaces(&payload).ok_or(Error::Transport)?;
-    if status != 0 {
-        return Err(Error::from_status(status));
-    }
-    a4d_base::spaces::decode(&bytes)
+    status?;
+    sugarplum_protocol::spaces::decode(&bytes)
 }

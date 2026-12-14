@@ -1,9 +1,6 @@
 //! Linux evdev keycodes and their Big Sur virtual-key equivalents.
 
-use a4d_base::{
-    INPUT_CAPS_LOCK, INPUT_LEFT_COMMAND, INPUT_LEFT_CONTROL, INPUT_LEFT_OPTION, INPUT_LEFT_SHIFT,
-    INPUT_RIGHT_COMMAND, INPUT_RIGHT_CONTROL, INPUT_RIGHT_OPTION, INPUT_RIGHT_SHIFT,
-};
+use sugarplum_models::Modifiers;
 
 pub const CAPS: u64 = 0x0001_0000;
 pub const SHIFT: u64 = 0x0002_0000;
@@ -13,23 +10,23 @@ pub const COMMAND: u64 = 0x0010_0000;
 
 /// Map a WindowServer snapshot to Core Graphics flags. Direct AppKit events use
 /// only the original device-independent Shift, Control, Option and Command flags.
-pub fn modifier_flags(snapshot: u32, native: bool) -> u64 {
+pub fn modifier_flags(snapshot: Modifiers, native: bool) -> u64 {
     let mut flags = if native { 0x100 } else { 0 };
     for (bit, flag, side) in [
-        (INPUT_LEFT_SHIFT, SHIFT, 0x0002),
-        (INPUT_RIGHT_SHIFT, SHIFT, 0x0004),
-        (INPUT_LEFT_CONTROL, CONTROL, 0x0001),
-        (INPUT_RIGHT_CONTROL, CONTROL, 0x2000),
-        (INPUT_LEFT_OPTION, OPTION, 0x0020),
-        (INPUT_RIGHT_OPTION, OPTION, 0x0040),
-        (INPUT_LEFT_COMMAND, COMMAND, 0x0008),
-        (INPUT_RIGHT_COMMAND, COMMAND, 0x0010),
+        (Modifiers::LEFT_SHIFT, SHIFT, 0x0002),
+        (Modifiers::RIGHT_SHIFT, SHIFT, 0x0004),
+        (Modifiers::LEFT_CONTROL, CONTROL, 0x0001),
+        (Modifiers::RIGHT_CONTROL, CONTROL, 0x2000),
+        (Modifiers::LEFT_OPTION, OPTION, 0x0020),
+        (Modifiers::RIGHT_OPTION, OPTION, 0x0040),
+        (Modifiers::LEFT_COMMAND, COMMAND, 0x0008),
+        (Modifiers::RIGHT_COMMAND, COMMAND, 0x0010),
     ] {
-        if snapshot & bit != 0 {
+        if snapshot.contains(bit) {
             flags |= flag | if native { side } else { 0 };
         }
     }
-    if native && snapshot & INPUT_CAPS_LOCK != 0 {
+    if native && snapshot.contains(Modifiers::CAPS_LOCK) {
         flags |= CAPS;
     }
     flags

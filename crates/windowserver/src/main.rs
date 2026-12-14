@@ -10,8 +10,8 @@ mod winit;
 use std::env;
 use std::path::{Path, PathBuf};
 
-use a4d_base::SOCKET_PATH;
 use ipc::IpcServer;
+use sugarplum_models::paths::SOCKET_PATH;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {

@@ -5,16 +5,16 @@
 //! Functions that send a request without reading a reply are void in SkyLight.
 //! They return a CGError-style status here, which callers ignore.
 
-use a4d_skylight::space::{
-    self, Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord, TYPE_SYSTEM,
-};
+use a4d_skylight::space::{self, Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord};
 use a4d_sys::{
     cf,
     darwin::{Raw, Rect},
 };
 use std::ptr::null_mut;
-
-const FAILURE: i32 = 1000;
+use sugarplum_models::{
+    CgError, DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
+    SpaceUuid, WindowId,
+};
 
 macro_rules! debug {
     ($($fields:tt)*) => {
@@ -23,7 +23,11 @@ macro_rules! debug {
 }
 
 fn status(result: Result<(), Error>) -> i32 {
-    if result.is_ok() { 0 } else { FAILURE }
+    if result.is_ok() {
+        0
+    } else {
+        CgError::Failure.code()
+    }
 }
 
 fn raw(object: Option<cf::Object>) -> Raw {
@@ -41,12 +45,12 @@ fn dictionary(entries: &[(&str, cf::Object)]) -> cf::Object {
 }
 
 fn space_dictionary(record: &SpaceRecord) -> cf::Object {
-    let id = record.id as i64;
+    let id = record.id.0 as i64;
     dictionary(&[
         ("ManagedSpaceID", cf::number_i64(id)),
         ("id64", cf::number_i64(id)),
-        ("type", cf::number(record.kind)),
-        ("uuid", cf::string(&record.uuid)),
+        ("type", cf::number(record.kind.into())),
+        ("uuid", uuid_value(record.uuid)),
         ("wsid", cf::number_i64(id)),
     ])
 }
@@ -54,7 +58,10 @@ fn space_dictionary(record: &SpaceRecord) -> cf::Object {
 fn managed_display_array(layout: &ManagedDisplay) -> cf::Object {
     let spaces: Vec<cf::Object> = layout.spaces.iter().map(space_dictionary).collect();
     let display = dictionary(&[
-        ("Display Identifier", cf::string(&layout.identifier)),
+        (
+            "Display Identifier",
+            cf::string(&layout.identifier.to_string()),
+        ),
         ("Current Space", space_dictionary(&layout.current)),
         ("Spaces", array_of(spaces)),
     ]);
@@ -69,38 +76,44 @@ fn array_of(items: Vec<cf::Object>) -> cf::Object {
 // of each exported function guarantees that a non-null argument is a live CF object.
 
 fn display_identifier() -> String {
-    use a4d_base::{
-        MAIN_DISPLAY_ID,
-        spaces::{display_uuid_bytes, format_uuid},
-    };
-    format_uuid(display_uuid_bytes(MAIN_DISPLAY_ID))
+    DisplayUuid::of(DisplayId::MAIN).to_string()
+}
+
+/// A Space without a UUID is listed with an empty string.
+fn uuid_value(uuid: Option<SpaceUuid>) -> cf::Object {
+    cf::string(&uuid.map(|uuid| uuid.to_string()).unwrap_or_default())
+}
+
+/// The display a caller names. Names that are not UUIDs match no display.
+#[allow(unsafe_code)]
+fn display_argument(display: Raw) -> Option<DisplayUuid> {
+    unsafe { cf::read_string(display) }?.parse().ok()
 }
 
 #[allow(unsafe_code)]
-fn display_argument(display: Raw) -> Option<String> {
-    unsafe { cf::read_string(display) }
-}
-
-#[allow(unsafe_code)]
-fn space_ids(array: Raw) -> Option<Vec<u64>> {
+fn space_ids(array: Raw) -> Option<Vec<SpaceId>> {
     unsafe { cf::read_i64_array(array) }?
         .into_iter()
-        .map(|id| u64::try_from(id).ok())
+        .map(|id| u64::try_from(id).ok().map(SpaceId))
         .collect()
 }
 
 #[allow(unsafe_code)]
-fn window_ids(array: Raw) -> Option<Vec<u32>> {
+fn u32_values(array: Raw) -> Option<Vec<u32>> {
     unsafe { cf::read_i64_array(array) }?
         .into_iter()
-        .map(|id| u32::try_from(id).ok())
+        .map(|value| u32::try_from(value).ok())
         .collect()
 }
 
-fn space_numbers(ids: Vec<u64>) -> Raw {
+fn window_ids(array: Raw) -> Option<Vec<WindowId>> {
+    Some(u32_values(array)?.into_iter().map(WindowId).collect())
+}
+
+fn space_numbers(ids: Vec<SpaceId>) -> Raw {
     let numbers: Vec<cf::Object> = ids
         .into_iter()
-        .map(|id| cf::number_i64(id as i64))
+        .map(|id| cf::number_i64(id.0 as i64))
         .collect();
     array_of(numbers).into_raw()
 }
@@ -116,7 +129,7 @@ abi! {
         let Ok(layout) = space::request::<ManagedDisplay>(Request::ManagedDisplay) else {
             return null_mut();
         };
-        debug!(cid, spaces = layout.spaces.len(), current = layout.current.id, "SLSCopyManagedDisplaySpaces");
+        debug!(cid, spaces = layout.spaces.len(), current = layout.current.id.0, "SLSCopyManagedDisplaySpaces");
         managed_display_array(&layout).into_raw()
     }
     // Big Sur: (u32 cid) -> CFArrayRef of identifier strings (+1); 0x7fff24c64312.
@@ -127,21 +140,25 @@ abi! {
     }
     // Big Sur: (u32 cid) -> u64; the argument is ignored and the main connection used; 0x7fff24beca43.
     fn SLSGetActiveSpace(cid: u32) -> u64 {
-        let current = space::request::<u64>(Request::Current).unwrap_or(0);
+        let current = space::request::<SpaceId>(Request::Current).map_or(0, |space| space.0);
         debug!(cid, current, "SLSGetActiveSpace");
         current
     }
     // Big Sur: (u32 cid, CFStringRef display) -> u64; 0x7fff24c64b1a.
     fn SLSManagedDisplayGetCurrentSpace(cid: u32, display: Raw) -> u64 {
-        let known = display_argument(display).is_some_and(|display| display.eq_ignore_ascii_case(&display_identifier()));
-        let current = if known { space::request::<u64>(Request::Current).unwrap_or(0) } else { 0 };
+        let known = display_argument(display) == Some(DisplayUuid::of(DisplayId::MAIN));
+        let current = if known {
+            space::request::<SpaceId>(Request::Current).map_or(0, |space| space.0)
+        } else {
+            0
+        };
         debug!(cid, known, current, "SLSManagedDisplayGetCurrentSpace");
         current
     }
     // Big Sur: (u32 cid, CFStringRef display, u64 sid), request only; 0x7fff24c64c52.
     fn SLSManagedDisplaySetCurrentSpace(cid: u32, display: Raw, space_id: u64) -> i32 {
         let result = match display_argument(display) {
-            Some(display) => space::request(Request::SetCurrent { display, space: space_id }),
+            Some(display) => space::request(Request::SetCurrent { display, space: SpaceId(space_id) }),
             None => Err(Error::UnknownDisplay),
         };
         debug!(cid, space_id, ok = result.is_ok(), "SLSManagedDisplaySetCurrentSpace");
@@ -160,9 +177,9 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid) -> CFStringRef (+1), NULL for an unknown Space; 0x7fff24c649b2.
     fn SLSCopyManagedDisplayForSpace(cid: u32, space_id: u64) -> Raw {
-        let identifier = space::request::<Option<String>>(Request::DisplayForSpace(space_id)).ok().flatten();
+        let identifier = space::request::<Option<DisplayUuid>>(Request::DisplayForSpace(SpaceId(space_id))).ok().flatten();
         debug!(cid, space_id, found = identifier.is_some(), "SLSCopyManagedDisplayForSpace");
-        raw(identifier.as_deref().map(cf::string))
+        raw(identifier.map(|uuid| cf::string(&uuid.to_string())))
     }
     // Big Sur: (u32 cid, u32 wid) -> CFStringRef (+1); 0x7fff24c6484a.
     fn SLSCopyManagedDisplayForWindow(cid: u32, window: u32) -> Raw {
@@ -172,28 +189,29 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid) -> i32; 3 when the request fails; 0x7fff24c628df.
     fn SLSSpaceGetType(cid: u32, space_id: u64) -> i32 {
-        let kind = space::request::<Option<i32>>(Request::Kind(space_id)).ok().flatten().unwrap_or(3);
+        let request = Request::Kind(SpaceId(space_id));
+        let kind = space::request::<Option<SpaceType>>(request).ok().flatten().map_or(3, i32::from);
         debug!(cid, space_id, kind, "SLSSpaceGetType");
         kind
     }
     // Big Sur: (u32 cid, u32 flag, CFDictionaryRef options) -> u64; options are serialized for the
     // server and the type is not visible in the client, so a system Space is created; 0x7fff24c61f49.
     fn SLSSpaceCreate(cid: u32, flag: u32, _: Raw) -> u64 {
-        let created = space::request::<u64>(Request::Create(TYPE_SYSTEM));
-        let id = created.unwrap_or(0);
+        let created = space::request::<SpaceId>(Request::Create(SpaceType::System));
+        let id = created.map_or(0, |space| space.0);
         debug!(cid, flag, id, "SLSSpaceCreate");
         id
     }
     // Big Sur: (u32 cid, u64 sid), request only; 0x7fff24c6214d.
     fn SLSSpaceDestroy(cid: u32, space_id: u64) -> i32 {
-        let result = space::request(Request::Destroy(space_id));
+        let result = space::request(Request::Destroy(SpaceId(space_id)));
         debug!(cid, space_id, ok = result.is_ok(), "SLSSpaceDestroy");
         status(result)
     }
     // Big Sur: (u32 cid, u32 mask) -> CFArrayRef of SInt64 CFNumbers (+1); 0x7fff24c6158a.
     // The WindowServer reads the mask bits. Every mask selects all Spaces here.
     fn SLSCopySpaces(cid: u32, mask: u32) -> Raw {
-        let Ok(ids) = space::request::<Vec<u64>>(Request::List(mask)) else {
+        let Ok(ids) = space::request::<Vec<SpaceId>>(Request::List(SpaceMask(mask))) else {
             return null_mut();
         };
         debug!(cid, mask, count = ids.len(), "SLSCopySpaces");
@@ -206,7 +224,10 @@ abi! {
             return null_mut();
         };
         let window_count = windows.len();
-        let Ok(ids) = space::request::<Vec<u64>>(Request::ForWindows { mask, windows }) else {
+        let Ok(ids) = space::request::<Vec<SpaceId>>(Request::ForWindows {
+            mask: SpaceMask(mask),
+            windows,
+        }) else {
             return null_mut();
         };
         debug!(cid, mask, windows = window_count, count = ids.len(), "SLSCopySpacesForWindows");
@@ -250,13 +271,14 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, i32 level), request only; 0x7fff24c63892.
     fn SLSSpaceSetAbsoluteLevel(cid: u32, space_id: u64, level: i32) -> i32 {
-        let result = space::request(Request::SetLevel { space: space_id, level });
+        let result = space::request(Request::SetLevel { space: SpaceId(space_id), level: SpaceLevel(level) });
         debug!(cid, space_id, level, ok = result.is_ok(), "SLSSpaceSetAbsoluteLevel");
         status(result)
     }
     // Big Sur: (u32 cid, u64 sid) -> i32; 0 when the request fails; 0x7fff24c6376d.
     fn SLSSpaceGetAbsoluteLevel(cid: u32, space_id: u64) -> i32 {
-        let level = space::request::<i32>(Request::Level(space_id)).unwrap_or(0);
+        let request = Request::Level(SpaceId(space_id));
+        let level = space::request::<SpaceLevel>(request).map_or(0, |level| level.0);
         debug!(cid, space_id, level, "SLSSpaceGetAbsoluteLevel");
         level
     }
@@ -264,7 +286,7 @@ abi! {
     fn SLSSpaceSetName(cid: u32, space_id: u64, name: Raw) -> i32 {
         let name = if name.is_null() { Some(None) } else { unsafe { cf::read_string(name) }.map(Some) };
         let result = match name {
-            Some(name) => space::request(Request::SetName { space: space_id, name }),
+            Some(name) => space::request(Request::SetName { space: SpaceId(space_id), name }),
             None => Err(Error::InvalidType),
         };
         debug!(cid, space_id, ok = result.is_ok(), "SLSSpaceSetName");
@@ -272,17 +294,17 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid) -> CFStringRef (+1), NULL when unnamed or on failure; 0x7fff24c625d8.
     fn SLSSpaceCopyName(cid: u32, space_id: u64) -> Raw {
-        let name = space::request::<Option<String>>(Request::Name(space_id)).ok().flatten();
+        let name = space::request::<Option<String>>(Request::Name(SpaceId(space_id))).ok().flatten();
         debug!(cid, space_id, named = name.is_some(), "SLSSpaceCopyName");
         raw(name.as_deref().map(cf::string))
     }
     // Big Sur: (u32 cid, u64 sid) -> CFArrayRef of SInt32 CFNumbers (+1), NULL on failure; 0x7fff24c62c6c.
     fn SLSSpaceCopyOwners(cid: u32, space_id: u64) -> Raw {
-        let owners = space::request::<Vec<u32>>(Request::Owners(space_id));
+        let owners = space::request::<Vec<SpaceOwner>>(Request::Owners(SpaceId(space_id)));
         debug!(cid, space_id, ok = owners.is_ok(), "SLSSpaceCopyOwners");
         match owners {
             Ok(owners) => {
-                let numbers: Vec<cf::Object> = owners.iter().map(|owner| cf::number(*owner as i32)).collect();
+                let numbers: Vec<cf::Object> = owners.iter().map(|owner| cf::number(owner.0 as i32)).collect();
                 array_of(numbers).into_raw()
             }
             Err(_) => null_mut(),
@@ -290,8 +312,11 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, CFArrayRef of u32 owners), request only; 0x7fff24c62ddf.
     fn SLSSpaceSetOwners(cid: u32, space_id: u64, owners: Raw) -> i32 {
-        let result = match window_ids(owners) {
-            Some(owners) => space::request(Request::SetOwners { space: space_id, owners }),
+        let result = match u32_values(owners) {
+            Some(owners) => {
+                let owners = owners.into_iter().map(SpaceOwner).collect();
+                space::request(Request::SetOwners { space: SpaceId(space_id), owners })
+            }
             None => Err(Error::UnknownSpace),
         };
         debug!(cid, space_id, ok = result.is_ok(), "SLSSpaceSetOwners");
@@ -299,13 +324,13 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, u32 owner), request only; 0x7fff24c62f3f.
     fn SLSSpaceAddOwner(cid: u32, space_id: u64, owner: u32) -> i32 {
-        let result = space::request(Request::AddOwner { space: space_id, owner });
+        let result = space::request(Request::AddOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
         debug!(cid, space_id, owner, ok = result.is_ok(), "SLSSpaceAddOwner");
         status(result)
     }
     // Big Sur: (u32 cid, u64 sid, u32 owner), request only; 0x7fff24c62fdf.
     fn SLSSpaceRemoveOwner(cid: u32, space_id: u64, owner: u32) -> i32 {
-        let result = space::request(Request::RemoveOwner { space: space_id, owner });
+        let result = space::request(Request::RemoveOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
         debug!(cid, space_id, owner, ok = result.is_ok(), "SLSSpaceRemoveOwner");
         status(result)
     }
@@ -324,12 +349,12 @@ mod tests {
     fn managed_display_spaces_layout() {
         unsafe {
             let user = SpaceRecord {
-                id: 1,
-                kind: 0,
-                uuid: String::new(),
+                id: SpaceId::USER,
+                kind: SpaceType::User,
+                uuid: None,
             };
             let layout = ManagedDisplay {
-                identifier: display_identifier(),
+                identifier: DisplayUuid::of(DisplayId::MAIN),
                 current: user.clone(),
                 spaces: vec![user],
             };

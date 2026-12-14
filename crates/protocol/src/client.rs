@@ -1,0 +1,425 @@
+//! Messages from apps to WindowServer.
+
+use sugarplum_models::{
+    BackingType, DesktopPoint, DesktopRect, DesktopSize, OrderPlace, Pid, ScreenshotFlags,
+    WindowId, WindowLevel, WindowTags,
+};
+use zerocopy::little_endian::F64;
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+
+use crate::frame::opcode;
+use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
+
+/// How launching an app treats it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AppPolicy {
+    /// An ordinary app, activated when its first window appears.
+    Regular,
+    /// A UI element or background-only app (`LSUIElement` or `LSBackgroundOnly`
+    /// true), which launching never activates.
+    UiElement,
+}
+
+/// A message from an app (or the screenshot tool) to WindowServer.
+///
+/// The sender's pid and the request sequence number are in the frame's
+/// [`Header`](crate::Header).
+#[derive(Clone, Debug, PartialEq)]
+pub enum ClientMessage {
+    /// Register the socket. Answered with [`Connected`](crate::Connected).
+    Connect,
+    /// Sent once on connect, before any window message.
+    AppPolicy(AppPolicy),
+    /// Answered with the new ID and accepted [`Geometry`](crate::Geometry).
+    Create {
+        /// [`WindowId::NONE`] from a client. WindowServer assigns the ID.
+        wid: WindowId,
+        /// The requested bounds.
+        rect: DesktopRect,
+        /// A `CGSBackingType`.
+        backing_type: BackingType,
+    },
+    /// Change window bounds.
+    Shape {
+        /// The window.
+        wid: WindowId,
+        /// The new bounds.
+        rect: DesktopRect,
+        /// Preserve the server's origin.
+        keep_origin: bool,
+    },
+    /// Change a window's origin.
+    Move {
+        /// The window.
+        wid: WindowId,
+        /// The new top left corner.
+        origin: DesktopPoint,
+    },
+    /// Stack a window.
+    Order {
+        /// The window.
+        wid: WindowId,
+        /// Where to put it.
+        place: OrderPlace,
+        /// The window `place` is relative to, or [`WindowId::NONE`].
+        relative_to: WindowId,
+    },
+    /// Name a window.
+    Title {
+        /// The window.
+        wid: WindowId,
+        /// At most 23 bytes are carried.
+        title: String,
+        /// An AppKit status-item popup.
+        status_popup: bool,
+    },
+    /// Publish a frame for the current window size.
+    Flush {
+        /// The window.
+        wid: WindowId,
+        /// The size of the published pixels.
+        size: DesktopSize,
+        /// Bytes per row.
+        stride: u32,
+        /// The producer's frame counter.
+        frame: u32,
+    },
+    /// Destroy a window.
+    Release {
+        /// The window.
+        wid: WindowId,
+    },
+    /// Set a window's level.
+    Level {
+        /// The window.
+        wid: WindowId,
+        /// The new level.
+        level: WindowLevel,
+    },
+    /// Bring an app's windows forward and activate it.
+    ActivatePid {
+        /// The app to activate.
+        target: Pid,
+    },
+    /// Register or remove a sorted menu-bar window.
+    StatusItem {
+        /// The window.
+        wid: WindowId,
+        /// Add it to the menu bar, or take it out.
+        registered: bool,
+    },
+    /// Answered with [`Geometry`](crate::Geometry).
+    WindowBounds {
+        /// The window.
+        wid: WindowId,
+    },
+    /// Find the visible window at a desktop pixel. Answered with
+    /// [`Hit`](crate::Hit).
+    WindowAt {
+        /// The pixel.
+        point: DesktopPoint,
+    },
+    /// Answered with [`Metadata`](crate::Metadata).
+    WindowMetadata {
+        /// The window.
+        wid: WindowId,
+    },
+    /// Set whether a window is opaque.
+    WindowOpacity {
+        /// The window.
+        wid: WindowId,
+        /// Whether it is.
+        opaque: bool,
+    },
+    /// Set a window's backing scale.
+    WindowResolution {
+        /// The window.
+        wid: WindowId,
+        /// Pixels per point.
+        resolution: f64,
+    },
+    /// Set or clear the tag bits in `mask`.
+    WindowTags {
+        /// The window.
+        wid: WindowId,
+        /// The bits to change.
+        mask: WindowTags,
+        /// Clear the bits instead of setting them.
+        clear: bool,
+    },
+    /// A Spaces request, followed on the socket by `len` bytes of JSON.
+    Spaces {
+        /// The payload's length.
+        len: u32,
+    },
+    /// Answered with [`PointerState`](crate::PointerState).
+    PointerState,
+    /// Answered with [`DockBounds`](crate::DockBounds).
+    DockBounds,
+    /// Save the desktop to a PNG file.
+    Screenshot {
+        /// The file name, at most 23 bytes.
+        name: String,
+        /// What to include.
+        flags: ScreenshotFlags,
+    },
+}
+
+/// The text field of [`ClientMessage::WindowResolution`].
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+struct ResolutionText {
+    resolution: F64,
+    unused: [u8; 16],
+}
+
+/// The text field of [`ClientMessage::WindowTags`].
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+struct TagsText {
+    mask: [u8; 16],
+    unused: [u8; 8],
+}
+
+impl ClientMessage {
+    /// The window the message is about, or [`WindowId::NONE`].
+    pub const fn wid(&self) -> WindowId {
+        match *self {
+            Self::Create { wid, .. }
+            | Self::Shape { wid, .. }
+            | Self::Move { wid, .. }
+            | Self::Order { wid, .. }
+            | Self::Title { wid, .. }
+            | Self::Flush { wid, .. }
+            | Self::Release { wid }
+            | Self::Level { wid, .. }
+            | Self::StatusItem { wid, .. }
+            | Self::WindowBounds { wid }
+            | Self::WindowMetadata { wid }
+            | Self::WindowOpacity { wid, .. }
+            | Self::WindowResolution { wid, .. }
+            | Self::WindowTags { wid, .. } => wid,
+            Self::Connect
+            | Self::AppPolicy(_)
+            | Self::ActivatePid { .. }
+            | Self::WindowAt { .. }
+            | Self::Spaces { .. }
+            | Self::PointerState
+            | Self::DockBounds
+            | Self::Screenshot { .. } => WindowId::NONE,
+        }
+    }
+}
+
+impl Encode for ClientMessage {
+    /// `Flush` carries its own counter in place of the header's sequence number.
+    fn encode_into(&self, frame: &mut Frame) {
+        frame.wid.set(self.wid().0);
+        let op = match *self {
+            Self::Connect => Opcode::Connect,
+            Self::AppPolicy(policy) => {
+                frame.arg0.set(i32::from(policy == AppPolicy::UiElement));
+                Opcode::AppPolicy
+            }
+            Self::Create {
+                rect, backing_type, ..
+            } => {
+                rect.encode_into(frame);
+                frame.arg0.set(backing_type.into());
+                Opcode::Create
+            }
+            Self::Shape {
+                rect, keep_origin, ..
+            } => {
+                rect.encode_into(frame);
+                frame.arg0.set(keep_origin.into());
+                Opcode::Shape
+            }
+            Self::Move { origin, .. } => {
+                frame.x.set(origin.x);
+                frame.y.set(origin.y);
+                Opcode::Move
+            }
+            Self::Order {
+                place, relative_to, ..
+            } => {
+                frame.arg0.set(place.into());
+                frame.w.set(relative_to.0);
+                Opcode::Order
+            }
+            Self::Title {
+                ref title,
+                status_popup,
+                ..
+            } => {
+                frame.set_text(title);
+                frame.arg0.set(status_popup.into());
+                Opcode::Title
+            }
+            Self::Flush {
+                size,
+                stride,
+                frame: counter,
+                ..
+            } => {
+                frame.w.set(size.width);
+                frame.h.set(size.height);
+                frame.arg0.set(stride as i32);
+                frame.seq.set(counter);
+                Opcode::Flush
+            }
+            Self::Release { .. } => Opcode::Release,
+            Self::Level { level, .. } => {
+                frame.arg0.set(level.0);
+                Opcode::Level
+            }
+            Self::ActivatePid { target } => {
+                frame.arg0.set(target.0 as i32);
+                Opcode::ActivatePid
+            }
+            Self::StatusItem { registered, .. } => {
+                frame.arg0.set(registered.into());
+                Opcode::StatusItem
+            }
+            Self::WindowBounds { .. } => Opcode::WindowBounds,
+            Self::WindowAt { point } => {
+                frame.x.set(point.x);
+                frame.y.set(point.y);
+                Opcode::WindowAt
+            }
+            Self::WindowMetadata { .. } => Opcode::WindowMetadata,
+            Self::WindowOpacity { opaque, .. } => {
+                frame.arg0.set(opaque.into());
+                Opcode::WindowOpacity
+            }
+            Self::WindowResolution { resolution, .. } => {
+                frame.text = zerocopy::transmute!(ResolutionText {
+                    resolution: resolution.into(),
+                    unused: [0; 16],
+                });
+                Opcode::WindowResolution
+            }
+            Self::WindowTags { mask, clear, .. } => {
+                frame.text = zerocopy::transmute!(TagsText {
+                    mask: mask.into(),
+                    unused: [0; 8],
+                });
+                frame.arg0.set(clear.into());
+                Opcode::WindowTags
+            }
+            Self::Spaces { len } => {
+                frame.w.set(len);
+                Opcode::Spaces
+            }
+            Self::PointerState => Opcode::PointerState,
+            Self::DockBounds => Opcode::DockBounds,
+            Self::Screenshot { ref name, flags } => {
+                frame.set_text(name);
+                frame.arg0.set(flags.bits() as i32);
+                Opcode::Screenshot
+            }
+        };
+        frame.op.set(op.into());
+    }
+}
+
+impl Decode for ClientMessage {
+    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
+        let op = opcode(frame)?;
+        let wid = WindowId(frame.wid.get());
+        let arg0 = frame.arg0.get();
+        let flag = arg0 != 0;
+        let point = DesktopPoint::new(frame.x.get(), frame.y.get());
+        Ok(match op {
+            Opcode::Connect => Self::Connect,
+            Opcode::AppPolicy => Self::AppPolicy(if arg0 == 1 {
+                AppPolicy::UiElement
+            } else {
+                AppPolicy::Regular
+            }),
+            Opcode::Create => Self::Create {
+                wid,
+                rect: DesktopRect::decode(frame)?,
+                backing_type: BackingType(arg0),
+            },
+            Opcode::Shape => Self::Shape {
+                wid,
+                rect: DesktopRect::decode(frame)?,
+                keep_origin: flag,
+            },
+            Opcode::Move => Self::Move { wid, origin: point },
+            Opcode::Order => Self::Order {
+                wid,
+                place: arg0.into(),
+                relative_to: WindowId(frame.w.get()),
+            },
+            Opcode::Title => Self::Title {
+                wid,
+                title: frame.text_str(),
+                status_popup: flag,
+            },
+            Opcode::Flush => Self::Flush {
+                wid,
+                size: DesktopSize::new(frame.w.get(), frame.h.get()),
+                stride: u32::try_from(arg0).unwrap_or(0),
+                frame: frame.seq.get(),
+            },
+            Opcode::Release => Self::Release { wid },
+            Opcode::Level => Self::Level {
+                wid,
+                level: WindowLevel(arg0),
+            },
+            Opcode::ActivatePid => Self::ActivatePid {
+                target: Pid(u32::try_from(arg0).unwrap_or(0)),
+            },
+            Opcode::StatusItem => Self::StatusItem {
+                wid,
+                registered: flag,
+            },
+            Opcode::WindowBounds => Self::WindowBounds { wid },
+            Opcode::WindowAt => Self::WindowAt { point },
+            Opcode::WindowMetadata => Self::WindowMetadata { wid },
+            Opcode::WindowOpacity => Self::WindowOpacity { wid, opaque: flag },
+            Opcode::WindowResolution => {
+                let text: ResolutionText = zerocopy::transmute!(frame.text);
+                Self::WindowResolution {
+                    wid,
+                    resolution: text.resolution.get(),
+                }
+            }
+            Opcode::WindowTags => {
+                let text: TagsText = zerocopy::transmute!(frame.text);
+                Self::WindowTags {
+                    wid,
+                    mask: text.mask.into(),
+                    clear: flag,
+                }
+            }
+            Opcode::Spaces => Self::Spaces { len: frame.w.get() },
+            Opcode::PointerState => Self::PointerState,
+            Opcode::DockBounds => Self::DockBounds,
+            Opcode::Screenshot => Self::Screenshot {
+                name: frame.text_str(),
+                flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
+            },
+            Opcode::PointerMotion
+            | Opcode::PointerButton
+            | Opcode::KeyboardKey
+            | Opcode::AppActivate
+            | Opcode::KeyboardLayout
+            | Opcode::StatusFrame
+            | Opcode::Reply
+            | Opcode::ReplyFrame
+            | Opcode::SpacesReply => return Err(DecodeError::Direction(op)),
+        })
+    }
+}
+
+impl Message for ClientMessage {
+    fn payload_len(&self) -> usize {
+        match *self {
+            Self::Spaces { len } => len as usize,
+            _ => 0,
+        }
+    }
+}

@@ -3,6 +3,7 @@
 use a4d_sys::{cf, darwin};
 use darwin::Raw;
 use std::ptr::null_mut;
+use sugarplum_models::Pid;
 
 /// `ProcessSerialNumber` as Carbon and SkyLight lay it out.
 #[repr(C)]
@@ -117,7 +118,7 @@ pub fn set_front(psn: ProcessSerialNumber) -> Option<i32> {
 
 /// Resolve the Darwin PID for a process serial number via LaunchServices.
 #[allow(unsafe_code)]
-pub fn pid_for_psn(psn: ProcessSerialNumber) -> Option<u32> {
+pub fn pid_for_psn(psn: ProcessSerialNumber) -> Option<Pid> {
     type AsnCreate = unsafe extern "C" fn(Raw, u32, u32) -> Raw;
     type CopyApplicationInfoItem = unsafe extern "C" fn(i32, Raw, Raw) -> Raw;
 
@@ -138,7 +139,7 @@ pub fn pid_for_psn(psn: ProcessSerialNumber) -> Option<u32> {
         let pid_obj =
             cf::Object::from_owned(copy_info(CURRENT_SESSION, asn.as_raw(), k_ls_pid_key))?;
         let pid = cf::read_i64(pid_obj.as_raw())?;
-        u32::try_from(pid).ok().filter(|&p| p > 0)
+        u32::try_from(pid).ok().filter(|&p| p > 0).map(Pid)
     }
 }
 

@@ -8,11 +8,7 @@
 //! generic over the bound context so it can be tested without CoreAnimation.
 
 use a4d_sys::darwin::{Point, Rect, Size};
-
-/// `place` values of `SLSOrderSurface`.
-pub const ORDER_BELOW: i32 = -1;
-pub const ORDER_OUT: i32 = 0;
-pub const ORDER_ABOVE: i32 = 1;
+use sugarplum_models::{ContextId, SurfaceId, SurfacePlace};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
@@ -24,14 +20,14 @@ pub enum Error {
 
 #[derive(Clone, Debug)]
 pub struct Surface<C> {
-    pub id: u32,
+    pub id: SurfaceId,
     /// Window-relative bounds with a top-left origin, in points.
     pub bounds: Rect,
     pub opaque: bool,
     pub resolution: f64,
     pub ordered_in: bool,
-    /// The `CAContext` identifier given to `SLSBindSurface`, or 0.
-    pub target: u32,
+    /// The `CAContext` identifier given to `SLSBindSurface`, or zero.
+    pub target: ContextId,
     pub context: Option<C>,
 }
 
@@ -39,7 +35,7 @@ pub struct Surface<C> {
 #[derive(Clone, Debug)]
 pub struct Surfaces<C> {
     list: Vec<Surface<C>>,
-    next_id: u32,
+    next_id: SurfaceId,
 }
 
 impl<C> Default for Surfaces<C> {
@@ -52,7 +48,7 @@ impl<C> Surfaces<C> {
     pub const fn new() -> Self {
         Self {
             list: Vec::new(),
-            next_id: 1,
+            next_id: SurfaceId(1),
         }
     }
 
@@ -60,27 +56,27 @@ impl<C> Surfaces<C> {
         self.list.is_empty()
     }
 
-    fn index(&self, id: u32) -> Result<usize, Error> {
+    fn index(&self, id: SurfaceId) -> Result<usize, Error> {
         self.list
             .iter()
             .position(|surface| surface.id == id)
             .ok_or(Error::UnknownSurface)
     }
 
-    fn get_mut(&mut self, id: u32) -> Result<&mut Surface<C>, Error> {
+    fn get_mut(&mut self, id: SurfaceId) -> Result<&mut Surface<C>, Error> {
         let index = self.index(id)?;
         Ok(&mut self.list[index])
     }
 
-    pub fn get(&self, id: u32) -> Result<&Surface<C>, Error> {
+    pub fn get(&self, id: SurfaceId) -> Result<&Surface<C>, Error> {
         self.index(id).map(|index| &self.list[index])
     }
 
     /// A new surface goes on top, ordered out and empty. Ids are never reused
     /// within the window.
-    pub fn add(&mut self) -> u32 {
+    pub fn add(&mut self) -> SurfaceId {
         let id = self.next_id;
-        self.next_id = self.next_id.wrapping_add(1).max(1);
+        self.next_id = SurfaceId(id.0.wrapping_add(1).max(1));
         self.list.push(Surface {
             id,
             bounds: Rect {
@@ -93,42 +89,47 @@ impl<C> Surfaces<C> {
             opaque: false,
             resolution: 1.0,
             ordered_in: false,
-            target: 0,
+            target: ContextId::default(),
             context: None,
         });
         id
     }
 
     /// Remove a surface and hand back its context for release outside any lock.
-    pub fn remove(&mut self, id: u32) -> Result<Option<C>, Error> {
+    pub fn remove(&mut self, id: SurfaceId) -> Result<Option<C>, Error> {
         let index = self.index(id)?;
         Ok(self.list.remove(index).context)
     }
 
-    pub fn set_bounds(&mut self, id: u32, bounds: Rect) -> Result<(), Error> {
+    pub fn set_bounds(&mut self, id: SurfaceId, bounds: Rect) -> Result<(), Error> {
         self.get_mut(id)?.bounds = bounds;
         Ok(())
     }
 
-    pub fn set_opaque(&mut self, id: u32, opaque: bool) -> Result<(), Error> {
+    pub fn set_opaque(&mut self, id: SurfaceId, opaque: bool) -> Result<(), Error> {
         self.get_mut(id)?.opaque = opaque;
         Ok(())
     }
 
-    pub fn set_resolution(&mut self, id: u32, resolution: f64) -> Result<(), Error> {
+    pub fn set_resolution(&mut self, id: SurfaceId, resolution: f64) -> Result<(), Error> {
         self.get_mut(id)?.resolution = resolution;
         Ok(())
     }
 
     /// Bind (or with target 0, unbind) a context. Returns the replaced context.
-    pub fn bind(&mut self, id: u32, target: u32, context: Option<C>) -> Result<Option<C>, Error> {
+    pub fn bind(
+        &mut self,
+        id: SurfaceId,
+        target: ContextId,
+        context: Option<C>,
+    ) -> Result<Option<C>, Error> {
         let surface = self.get_mut(id)?;
         surface.target = target;
         Ok(std::mem::replace(&mut surface.context, context))
     }
 
     /// Attach a context found late for a target that was bound before it existed.
-    pub fn resolve(&mut self, id: u32, target: u32, context: C) -> Option<C> {
+    pub fn resolve(&mut self, id: SurfaceId, target: ContextId, context: C) -> Option<C> {
         match self.get_mut(id) {
             Ok(surface) if surface.target == target && surface.context.is_none() => {
                 surface.context = Some(context);
@@ -139,41 +140,43 @@ impl<C> Surfaces<C> {
     }
 
     /// Surfaces that name a context the model has not found yet.
-    pub fn unresolved(&self) -> Vec<(u32, u32)> {
+    pub fn unresolved(&self) -> Vec<(SurfaceId, ContextId)> {
         self.list
             .iter()
-            .filter(|surface| surface.target != 0 && surface.context.is_none())
+            .filter(|surface| surface.target != ContextId::default() && surface.context.is_none())
             .map(|surface| (surface.id, surface.target))
             .collect()
     }
 
-    /// `place` 1 puts the surface above `relative` (0 is the top), -1 below it
-    /// (0 is the bottom) and 0 orders it out.
-    pub fn order(&mut self, id: u32, place: i32, relative: u32) -> Result<(), Error> {
+    /// Put the surface above or below `relative`, or order it out. With
+    /// [`SurfaceId::NONE`], above is the top and below is the bottom.
+    pub fn order(
+        &mut self,
+        id: SurfaceId,
+        place: SurfacePlace,
+        relative: SurfaceId,
+    ) -> Result<(), Error> {
         let index = self.index(id)?;
-        if place == ORDER_OUT {
+        if place == SurfacePlace::Out {
             self.list[index].ordered_in = false;
             return Ok(());
         }
-        if place != ORDER_ABOVE && place != ORDER_BELOW {
-            return Err(Error::InvalidPlacement);
-        }
-        if relative != 0 && relative != id && self.index(relative).is_err() {
+        if relative != SurfaceId::NONE && relative != id && self.index(relative).is_err() {
             return Err(Error::InvalidPlacement);
         }
         let mut surface = self.list.remove(index);
         surface.ordered_in = true;
-        let position = if relative == 0 || relative == id {
+        let position = if relative == SurfaceId::NONE || relative == id {
             // Relative to nothing, or to itself, it keeps its place in the
             // stack unless the placement names an end.
             match (relative == id, place) {
                 (true, _) => index,
-                (false, ORDER_ABOVE) => self.list.len(),
+                (false, SurfacePlace::Above) => self.list.len(),
                 (false, _) => 0,
             }
         } else {
             let anchor = self.index(relative).expect("checked above");
-            if place == ORDER_ABOVE {
+            if place == SurfacePlace::Above {
                 anchor + 1
             } else {
                 anchor
@@ -306,6 +309,17 @@ impl Stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use SurfacePlace::{Above, Below, Out};
+
+    const NONE: SurfaceId = SurfaceId::NONE;
+
+    fn id(value: u32) -> SurfaceId {
+        SurfaceId(value)
+    }
+
+    fn ids<const N: usize>(values: [u32; N]) -> [SurfaceId; N] {
+        values.map(SurfaceId)
+    }
 
     fn rect(x: f64, y: f64, width: f64, height: f64) -> Rect {
         Rect {
@@ -314,7 +328,7 @@ mod tests {
         }
     }
 
-    fn order_of(surfaces: &Surfaces<&'static str>) -> Vec<u32> {
+    fn order_of(surfaces: &Surfaces<&'static str>) -> Vec<SurfaceId> {
         surfaces.list.iter().map(|surface| surface.id).collect()
     }
 
@@ -329,64 +343,65 @@ mod tests {
     #[test]
     fn ids_start_at_one_and_are_not_reused() {
         let mut surfaces: Surfaces<&str> = Surfaces::new();
-        assert_eq!(surfaces.add(), 1);
-        assert_eq!(surfaces.add(), 2);
-        surfaces.remove(2).unwrap();
-        assert_eq!(surfaces.add(), 3);
-        assert_eq!(surfaces.remove(2), Err(Error::UnknownSurface));
+        assert_eq!(surfaces.add(), id(1));
+        assert_eq!(surfaces.add(), id(2));
+        surfaces.remove(id(2)).unwrap();
+        assert_eq!(surfaces.add(), id(3));
+        assert_eq!(surfaces.remove(id(2)), Err(Error::UnknownSurface));
     }
 
     #[test]
     fn properties_round_trip() {
         let mut surfaces = stack(1);
-        assert_eq!(surfaces.get(1).unwrap().resolution, 1.0);
-        surfaces.set_bounds(1, rect(1.0, 2.0, 30.0, 40.0)).unwrap();
-        surfaces.set_opaque(1, true).unwrap();
-        surfaces.set_resolution(1, 2.0).unwrap();
-        let surface = surfaces.get(1).unwrap();
+        assert_eq!(surfaces.get(id(1)).unwrap().resolution, 1.0);
+        surfaces
+            .set_bounds(id(1), rect(1.0, 2.0, 30.0, 40.0))
+            .unwrap();
+        surfaces.set_opaque(id(1), true).unwrap();
+        surfaces.set_resolution(id(1), 2.0).unwrap();
+        let surface = surfaces.get(id(1)).unwrap();
         assert_eq!(surface.bounds, rect(1.0, 2.0, 30.0, 40.0));
         assert!(surface.opaque);
         assert_eq!(surface.resolution, 2.0);
-        assert_eq!(surfaces.set_opaque(9, true), Err(Error::UnknownSurface));
-        assert!(surfaces.get(9).is_err());
+        assert_eq!(surfaces.set_opaque(id(9), true), Err(Error::UnknownSurface));
+        assert!(surfaces.get(id(9)).is_err());
     }
 
     #[test]
     fn ordering_above_and_below() {
         let mut surfaces = stack(3);
-        surfaces.order(1, ORDER_ABOVE, 0).unwrap();
-        assert_eq!(order_of(&surfaces), [2, 3, 1]);
-        surfaces.order(3, ORDER_BELOW, 0).unwrap();
-        assert_eq!(order_of(&surfaces), [3, 2, 1]);
-        surfaces.order(1, ORDER_ABOVE, 3).unwrap();
-        assert_eq!(order_of(&surfaces), [3, 1, 2]);
-        surfaces.order(2, ORDER_BELOW, 3).unwrap();
-        assert_eq!(order_of(&surfaces), [2, 3, 1]);
-        assert!(surfaces.get(2).unwrap().ordered_in);
+        surfaces.order(id(1), Above, NONE).unwrap();
+        assert_eq!(order_of(&surfaces), ids([2, 3, 1]));
+        surfaces.order(id(3), Below, NONE).unwrap();
+        assert_eq!(order_of(&surfaces), ids([3, 2, 1]));
+        surfaces.order(id(1), Above, id(3)).unwrap();
+        assert_eq!(order_of(&surfaces), ids([3, 1, 2]));
+        surfaces.order(id(2), Below, id(3)).unwrap();
+        assert_eq!(order_of(&surfaces), ids([2, 3, 1]));
+        assert!(surfaces.get(id(2)).unwrap().ordered_in);
     }
 
     #[test]
     fn ordering_relative_to_itself_keeps_the_place() {
         let mut surfaces = stack(3);
-        surfaces.order(2, ORDER_ABOVE, 2).unwrap();
-        assert_eq!(order_of(&surfaces), [1, 2, 3]);
-        assert!(surfaces.get(2).unwrap().ordered_in);
+        surfaces.order(id(2), Above, id(2)).unwrap();
+        assert_eq!(order_of(&surfaces), ids([1, 2, 3]));
+        assert!(surfaces.get(id(2)).unwrap().ordered_in);
     }
 
     #[test]
     fn ordering_out_keeps_the_stack_and_bad_requests_fail() {
         let mut surfaces = stack(2);
-        surfaces.order(1, ORDER_ABOVE, 0).unwrap();
-        surfaces.order(1, ORDER_OUT, 0).unwrap();
-        assert!(!surfaces.get(1).unwrap().ordered_in);
-        assert_eq!(order_of(&surfaces), [2, 1]);
-        assert_eq!(surfaces.order(1, 2, 0), Err(Error::InvalidPlacement));
+        surfaces.order(id(1), Above, NONE).unwrap();
+        surfaces.order(id(1), Out, NONE).unwrap();
+        assert!(!surfaces.get(id(1)).unwrap().ordered_in);
+        assert_eq!(order_of(&surfaces), ids([2, 1]));
         assert_eq!(
-            surfaces.order(1, ORDER_ABOVE, 7),
+            surfaces.order(id(1), Above, id(7)),
             Err(Error::InvalidPlacement)
         );
         assert_eq!(
-            surfaces.order(7, ORDER_ABOVE, 0),
+            surfaces.order(id(7), Above, NONE),
             Err(Error::UnknownSurface)
         );
     }
@@ -394,17 +409,17 @@ mod tests {
     #[test]
     fn only_ordered_in_bound_surfaces_are_visible() {
         let mut surfaces = stack(3);
-        for id in 1..=3 {
-            surfaces.order(id, ORDER_ABOVE, 0).unwrap();
+        for surface in ids([1, 2, 3]) {
+            surfaces.order(surface, Above, NONE).unwrap();
         }
         assert!(!surfaces.has_visible());
-        surfaces.bind(1, 11, Some("one")).unwrap();
-        surfaces.bind(3, 33, Some("three")).unwrap();
-        surfaces.order(2, ORDER_OUT, 0).unwrap();
-        surfaces.bind(2, 22, Some("two")).unwrap();
+        surfaces.bind(id(1), ContextId(11), Some("one")).unwrap();
+        surfaces.bind(id(3), ContextId(33), Some("three")).unwrap();
+        surfaces.order(id(2), Out, NONE).unwrap();
+        surfaces.bind(id(2), ContextId(22), Some("two")).unwrap();
         let visible: Vec<_> = surfaces.visible().map(|surface| surface.id).collect();
-        assert_eq!(visible, [1, 3]);
-        surfaces.order(1, ORDER_OUT, 0).unwrap();
+        assert_eq!(visible, ids([1, 3]));
+        surfaces.order(id(1), Out, NONE).unwrap();
         assert_eq!(surfaces.visible().count(), 1);
         assert!(surfaces.has_visible());
     }
@@ -412,30 +427,39 @@ mod tests {
     #[test]
     fn bind_returns_the_replaced_context_and_unbinds() {
         let mut surfaces = stack(1);
-        assert_eq!(surfaces.bind(1, 5, Some("a")), Ok(None));
-        assert_eq!(surfaces.bind(1, 6, Some("b")), Ok(Some("a")));
-        assert_eq!(surfaces.bind(1, 0, None), Ok(Some("b")));
-        assert_eq!(surfaces.get(1).unwrap().target, 0);
-        assert_eq!(surfaces.bind(2, 1, None), Err(Error::UnknownSurface));
+        assert_eq!(surfaces.bind(id(1), ContextId(5), Some("a")), Ok(None));
+        assert_eq!(surfaces.bind(id(1), ContextId(6), Some("b")), Ok(Some("a")));
+        assert_eq!(surfaces.bind(id(1), ContextId(0), None), Ok(Some("b")));
+        assert_eq!(surfaces.get(id(1)).unwrap().target, ContextId(0));
+        assert_eq!(
+            surfaces.bind(id(2), ContextId(1), None),
+            Err(Error::UnknownSurface)
+        );
     }
 
     #[test]
     fn unresolved_targets_resolve_once() {
         let mut surfaces = stack(1);
-        surfaces.bind(1, 5, None).unwrap();
-        assert_eq!(surfaces.unresolved(), [(1, 5)]);
-        assert_eq!(surfaces.resolve(1, 6, "wrong"), Some("wrong"));
-        assert_eq!(surfaces.resolve(1, 5, "right"), None);
+        surfaces.bind(id(1), ContextId(5), None).unwrap();
+        assert_eq!(surfaces.unresolved(), [(id(1), ContextId(5))]);
+        assert_eq!(
+            surfaces.resolve(id(1), ContextId(6), "wrong"),
+            Some("wrong")
+        );
+        assert_eq!(surfaces.resolve(id(1), ContextId(5), "right"), None);
         assert!(surfaces.unresolved().is_empty());
-        assert_eq!(surfaces.resolve(1, 5, "again"), Some("again"));
+        assert_eq!(
+            surfaces.resolve(id(1), ContextId(5), "again"),
+            Some("again")
+        );
     }
 
     #[test]
     fn remove_and_take_hand_back_contexts() {
         let mut surfaces = stack(2);
-        surfaces.bind(1, 1, Some("a")).unwrap();
-        surfaces.bind(2, 2, Some("b")).unwrap();
-        assert_eq!(surfaces.remove(1), Ok(Some("a")));
+        surfaces.bind(id(1), ContextId(1), Some("a")).unwrap();
+        surfaces.bind(id(2), ContextId(2), Some("b")).unwrap();
+        assert_eq!(surfaces.remove(id(1)), Ok(Some("a")));
         assert_eq!(surfaces.take_contexts(), ["b"]);
         assert!(!surfaces.is_empty());
     }

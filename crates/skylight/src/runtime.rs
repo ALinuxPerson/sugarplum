@@ -1,14 +1,13 @@
 //! IPC delivery and the process-wide SkyLight runtime.
 
-use crate::{Client, appkit, event, input::Input, keyboard, window};
-use a4d_base::{
-    AquaIpcMsg, DisplayConfig,
-    protocol::{
-        AppPolicy, ClientMessage, InputAction, InputEvent, PointerState, ReplyBody, ServerMessage,
-    },
-};
+use crate::{Client, appkit, event, input::Input, keyboard, space, window};
 use a4d_sys::darwin::{self, Point};
 use std::sync::{Mutex, OnceLock};
+use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
+use sugarplum_protocol::{
+    AppPolicy, ClientMessage, Decode, Frame, InputAction, InputEvent, PointerState, ReplyBody,
+    ServerMessage,
+};
 
 static CLIENT: Mutex<Client> = Mutex::new(Client::new());
 static INPUT: Mutex<Input> = Mutex::new(Input::new());
@@ -27,12 +26,12 @@ pub fn send(message: ClientMessage) {
         .send(message, receive, appkit::open_application, app_policy);
 }
 
-pub fn main_connection_id() -> u32 {
+pub fn main_connection_id() -> ConnectionId {
     CLIENT
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
         .register(receive, appkit::open_application, app_policy)
-        .unwrap_or(0)
+        .unwrap_or_default()
 }
 
 pub(crate) fn request<R: ReplyBody>(message: ClientMessage) -> Option<R> {
@@ -42,7 +41,7 @@ pub(crate) fn request<R: ReplyBody>(message: ClientMessage) -> Option<R> {
 }
 
 /// Send a Spaces request. Returns the reply's status and payload.
-pub(crate) fn request_spaces(payload: &[u8]) -> Option<(i32, Vec<u8>)> {
+pub(crate) fn request_spaces(payload: &[u8]) -> Option<(Result<(), space::Error>, Vec<u8>)> {
     let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
     client.register(receive, appkit::open_application, app_policy)?;
     let message = ClientMessage::Spaces {
@@ -88,8 +87,8 @@ fn receive(message: ServerMessage) {
         | ServerMessage::Screenshot { .. } => return,
     };
     let point = Point {
-        x: event.x.into(),
-        y: event.y.into(),
+        x: event.position.x.into(),
+        y: event.position.y.into(),
     };
     let Some(bounds) = window::input_bounds(event.wid) else {
         return;
@@ -135,15 +134,14 @@ fn input(event: InputEvent, point: Point, native: bool) -> (Option<crate::input:
 pub fn pointer_position() -> Option<Point> {
     let state: PointerState = request(ClientMessage::PointerState)?;
     Some(Point {
-        x: state.x.into(),
-        y: state.y.into(),
+        x: state.position.x.into(),
+        y: state.position.y.into(),
     })
 }
 
-pub fn button_pressed(button: u32) -> bool {
-    button < a4d_base::input::MOUSE_BUTTON_COUNT as u32
-        && request::<PointerState>(ClientMessage::PointerState)
-            .is_some_and(|state| state.input.is_pressed(button))
+pub fn button_pressed(button: MouseButton) -> bool {
+    request::<PointerState>(ClientMessage::PointerState)
+        .is_some_and(|state| state.input.is_pressed(button))
 }
 
 pub fn on_main(operation: impl Fn() + Send + 'static, common_modes: bool) {
@@ -157,8 +155,8 @@ pub fn on_main(operation: impl Fn() + Send + 'static, common_modes: bool) {
 }
 
 /// Deliver a raw input frame, as the `aqua_appkit_post_input` export receives it.
-pub fn direct_input(frame: AquaIpcMsg, x: f64, y: f64) {
-    if let Some(ServerMessage::Input(event)) = ServerMessage::decode(&frame) {
+pub fn direct_input(frame: Frame, x: f64, y: f64) {
+    if let Ok(ServerMessage::Input(event)) = ServerMessage::decode(&frame) {
         deliver_direct(event, x, y);
     }
 }
@@ -200,7 +198,7 @@ pub fn open_application() {
     appkit::open_application();
 }
 
-pub fn activate_pid(target: u32) {
+pub fn activate_pid(target: Pid) {
     send(ClientMessage::ActivatePid { target });
 }
 

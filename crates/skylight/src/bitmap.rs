@@ -1,6 +1,5 @@
 //! QuartzCore readback and the pixel storage retained by each bitmap context.
 
-use a4d_base::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL, backing_path, darling_host_path};
 use a4d_sys::darwin::{Point, Rect, Size};
 use a4d_sys::{cf, darwin::Raw, objc::Object};
 use memmap2::{MmapMut, MmapOptions};
@@ -15,6 +14,9 @@ use std::path::Path;
 use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use sugarplum_models::display::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL};
+use sugarplum_models::paths::{backing_path, darling_host_path};
+use sugarplum_models::{Pid, WindowId};
 
 // CoreGraphics draws into a private heap buffer while the compositor reads the
 // shared mapping. Completed non-empty frames are copied into `shared` on publish.
@@ -73,12 +75,12 @@ impl Pixels {
         result
     }
 
-    fn new(id: Option<u32>, bytes: usize) -> Self {
+    fn new(id: Option<WindowId>, bytes: usize) -> Self {
         if let Some(id) = id {
-            let path = darling_host_path(&backing_path(std::process::id(), id));
+            let path = darling_host_path(&backing_path(Pid::current(), id));
             match Self::shared(&path, bytes) {
                 Ok(pixels) => return pixels,
-                Err(error) => tracing::warn!(wid = id, %error, "shared backing unavailable"),
+                Err(error) => tracing::warn!(wid = id.0, %error, "shared backing unavailable"),
             }
         }
         let (draw, address) = Self::draw_buffer(bytes);
@@ -116,7 +118,7 @@ impl Pixels {
     }
 
     #[allow(unsafe_code)]
-    fn publish(&self, id: u32, width: usize, height: usize) -> bool {
+    fn publish(&self, id: WindowId, width: usize, height: usize) -> bool {
         // Read the pixel storage through raw pointers. CoreGraphics has completed
         // this pass before it is announced to the compositor.
         let painted = (0..self.bytes / 4)
@@ -129,7 +131,7 @@ impl Pixels {
             let len = self.bytes.min(map.len());
             unsafe { std::ptr::copy_nonoverlapping(self.address, map.as_mut_ptr(), len) };
             if let Err(error) = map.flush() {
-                tracing::debug!(wid = id, %error, "backing flush failed");
+                tracing::debug!(wid = id.0, %error, "backing flush failed");
             }
         }
         if tracing::enabled!(tracing::Level::DEBUG) {
@@ -173,7 +175,7 @@ impl Bitmap {
     }
 
     #[allow(unsafe_code)]
-    pub fn new(size: Size, id: Option<u32>) -> Option<Self> {
+    pub fn new(size: Size, id: Option<WindowId>) -> Option<Self> {
         type Create = unsafe extern "C" fn(
             Raw,
             usize,
@@ -237,7 +239,7 @@ impl Bitmap {
         self.pixels.digest()
     }
 
-    pub fn publish(&self, id: u32) -> bool {
+    pub fn publish(&self, id: WindowId) -> bool {
         self.pixels.publish(id, self.width, self.height)
     }
 
@@ -472,7 +474,7 @@ mod tests {
         let path = std::env::temp_dir().join(format!("a4d-clear-test-{}.shm", std::process::id()));
         let pixels = Pixels::shared(&path, 64).expect("shared backing");
         unsafe { pixels.address.write_bytes(0x22, 64) };
-        assert!(pixels.publish(1, 4, 4));
+        assert!(pixels.publish(WindowId(1), 4, 4));
         assert_eq!(
             std::fs::read(&path).expect("published bytes"),
             vec![0x22; 64]
@@ -482,7 +484,7 @@ mod tests {
         assert!((0..64).all(|i| unsafe { pixels.address.add(i).read_volatile() == 0 }));
         assert_eq!(std::fs::read(&path).expect("after clear"), vec![0x22; 64]);
 
-        assert!(!pixels.publish(1, 4, 4));
+        assert!(!pixels.publish(WindowId(1), 4, 4));
         assert_eq!(
             std::fs::read(&path).expect("after skipped publish"),
             vec![0x22; 64]

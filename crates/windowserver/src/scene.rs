@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture};
 use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
+use sugarplum_models::DesktopPoint;
 
 use crate::cursor;
 use crate::ipc::{AquaWindow, IpcServer, WindowKey};
@@ -83,10 +84,15 @@ impl Layout {
     }
 
     fn window_rect(&self, win: &AquaWindow) -> Rectangle<i32, Physical> {
-        let (x, y) = self.point_to_output(win.x, win.y);
+        let (x, y) = self.point_to_output(win.rect.origin.x, win.rect.origin.y);
+        let size = win.rect.size;
         Rectangle::new(
             (x, y).into(),
-            (win.w as i32 * self.scale, win.h as i32 * self.scale).into(),
+            (
+                size.width as i32 * self.scale,
+                size.height as i32 * self.scale,
+            )
+                .into(),
         )
     }
 }
@@ -122,18 +128,19 @@ impl<T> Scene<T> {
             let Some(mmap) = win
                 .mmap
                 .as_ref()
-                .filter(|_| win.dirty && win.w > 0 && win.h > 0)
+                .filter(|_| win.dirty && !win.rect.size.is_empty())
             else {
                 continue;
             };
-            let expected = (win.h as usize) * (win.stride as usize);
+            let size = win.rect.size;
+            let expected = (size.height as usize) * (win.stride as usize);
             if mmap.len() < expected {
                 continue;
             }
             match renderer.import_memory(
                 &mmap[..expected],
                 Fourcc::Argb8888,
-                Size::from((win.w as i32, win.h as i32)),
+                Size::from((size.width as i32, size.height as i32)),
                 false,
             ) {
                 Ok(tex) => {
@@ -179,7 +186,7 @@ pub fn draw<F: Frame>(
     scene: &Scene<F::TextureId>,
     ipc: &IpcServer,
     layout: &Layout,
-    cursor_at: Option<(i32, i32)>,
+    cursor_at: Option<DesktopPoint>,
 ) -> Result<(), F::Error> {
     let full = Rectangle::<i32, Physical>::from_size(layout.output.into());
     frame.clear(color(OUTPUT_BACKGROUND), &[full])?;
@@ -210,8 +217,8 @@ pub fn draw<F: Frame>(
         frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, 1.0)?;
     }
 
-    if let (Some((x, y)), Some(tex)) = (cursor_at, scene.cursor.as_ref()) {
-        let (px, py) = layout.point_to_output(x, y);
+    if let (Some(point), Some(tex)) = (cursor_at, scene.cursor.as_ref()) {
+        let (px, py) = layout.point_to_output(point.x, point.y);
         let size = Size::<i32, Physical>::from((
             cursor::WIDTH as i32 * layout.scale,
             cursor::HEIGHT as i32 * layout.scale,

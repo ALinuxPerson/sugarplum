@@ -6,6 +6,7 @@ use a4d_sys::cf;
 use a4d_sys::darwin::{self, Raw};
 use std::ptr::null_mut;
 use std::sync::{Mutex, OnceLock};
+use sugarplum_models::ConnectionId;
 
 const CF_RUNTIME_BASE_BYTES: usize = 16;
 const WAKE_ID: i32 = 0x41515545;
@@ -98,7 +99,7 @@ fn send_wake(port: u32) {
     }
 }
 
-pub fn event_port(cid: i32) -> Option<u32> {
+pub fn event_port(cid: ConnectionId) -> Option<u32> {
     let (port, wake) = {
         let mut state = PORT.lock().unwrap_or_else(|poison| poison.into_inner());
         let mut wake = false;
@@ -108,7 +109,7 @@ pub fn event_port(cid: i32) -> Option<u32> {
                 return None;
             }
             wake = state.queue.attached();
-            tracing::info!(cid, port = state.number, "SLSGetEventPort");
+            tracing::info!(cid = cid.0, port = state.number, "SLSGetEventPort");
         }
         (state.number, wake)
     };
@@ -217,8 +218,8 @@ mod tests {
         // Input can arrive before HIToolbox asks for the port.
         assert!(enqueue(EventData::new(1, 0)));
         assert!(enqueue(EventData::new(2, 0)));
-        let port = event_port(0x10001).expect("event port");
-        assert_eq!(event_port(0x10001), Some(port));
+        let port = event_port(ConnectionId(0x10001)).expect("event port");
+        assert_eq!(event_port(ConnectionId(0x10001)), Some(port));
         assert_eq!(receive(port), Some(WAKE_ID));
         assert_eq!(receive(port), None);
 

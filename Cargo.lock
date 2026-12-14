@@ -3,14 +3,6 @@
 version = 4
 
 [[package]]
-name = "a4d-base"
-version = "0.1.0"
-dependencies = [
- "serde",
- "serde_json",
-]
-
-[[package]]
 name = "a4d-logging"
 version = "0.1.0"
 dependencies = [
@@ -22,11 +14,12 @@ dependencies = [
 name = "a4d-skylight"
 version = "0.1.0"
 dependencies = [
- "a4d-base",
  "a4d-sys",
  "mach2",
  "memmap2",
  "objc2 0.6.5",
+ "sugarplum-models",
+ "sugarplum-protocol",
  "tracing",
 ]
 
@@ -34,10 +27,11 @@ dependencies = [
 name = "a4d-skylight-ffi"
 version = "0.1.0"
 dependencies = [
- "a4d-base",
  "a4d-logging",
  "a4d-skylight",
  "a4d-sys",
+ "sugarplum-models",
+ "sugarplum-protocol",
  "tracing",
 ]
 
@@ -58,14 +52,16 @@ dependencies = [
 name = "a4d-windowserver"
 version = "0.1.0"
 dependencies = [
- "a4d-base",
  "a4d-logging",
  "calloop 0.14.5",
  "memmap2",
  "png",
  "rustix 1.1.6",
  "smithay",
+ "sugarplum-models",
+ "sugarplum-protocol",
  "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -316,6 +312,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "convert_case"
+version = "0.10.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "633458d4ef8c78b72454de2d54fd6ab2e60f9e02be22f3c6104cdc8a4e0fceb9"
+dependencies = [
+ "unicode-segmentation",
+]
+
+[[package]]
 name = "core-foundation"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -375,6 +380,29 @@ name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+
+[[package]]
+name = "derive_more"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d751e9e49156b02b44f9c1815bcb94b984cdcc4396ecc32521c739452808b134"
+dependencies = [
+ "derive_more-impl",
+]
+
+[[package]]
+name = "derive_more-impl"
+version = "2.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "799a97264921d8623a957f6c3b9011f3b5492f557bbb7a5a19b7fa6d06ba8dcb"
+dependencies = [
+ "convert_case",
+ "proc-macro2",
+ "quote",
+ "rustc_version",
+ "syn 2.0.119",
+ "unicode-xid",
+]
 
 [[package]]
 name = "dispatch"
@@ -469,6 +497,15 @@ checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "euclid"
+version = "0.22.14"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f1a05365e3b1c6d1650318537c7460c6923f1abdd272ad6842baa2b509957a06"
+dependencies = [
+ "num-traits",
 ]
 
 [[package]]
@@ -1697,6 +1734,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-models"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "derive_more",
+ "euclid",
+ "num_enum",
+ "serde",
+ "uuid",
+]
+
+[[package]]
+name = "sugarplum-protocol"
+version = "0.1.0"
+dependencies = [
+ "bitflags 2.13.2",
+ "num_enum",
+ "serde",
+ "serde_json",
+ "sugarplum-models",
+ "thiserror 2.0.21",
+ "uuid",
+ "zerocopy",
+]
+
+[[package]]
 name = "syn"
 version = "2.0.119"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1904,6 +1967,24 @@ name = "unicode-segmentation"
 version = "1.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8d309bcbf7a8c8c9b320728bfe9b8c49c0f177e26fd5bff47528db4cb7df8ddc"
+
+[[package]]
+name = "unicode-xid"
+version = "0.2.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ebc1c04c71510c7f702b52b7c350734c9ff1295c464a03335b00bb84fc54f853"
+
+[[package]]
+name = "uuid"
+version = "1.29.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3c14b15dffa2f4bd712103e857140aa04a4f2ff6e955c77d7eb8e53ee02a3b64"
+dependencies = [
+ "getrandom 0.4.4",
+ "js-sys",
+ "serde_core",
+ "wasm-bindgen",
+]
 
 [[package]]
 name = "valuable"

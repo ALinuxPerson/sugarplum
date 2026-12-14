@@ -1,4 +1,3 @@
-use a4d_base::{DisplayConfig, MAIN_DISPLAY_ID, spaces::display_uuid_bytes};
 use a4d_skylight::{bitmap, display, runtime};
 use a4d_sys::{
     cf,
@@ -6,6 +5,7 @@ use a4d_sys::{
 };
 use std::ptr::null_mut;
 use std::sync::{Mutex, Once};
+use sugarplum_models::{CgError, DisplayConfig, DisplayId, DisplayUuid};
 
 use super::{logging::with_logging, write_out};
 
@@ -32,12 +32,14 @@ fn window_server_port() -> Option<(u32, cf::Object)> {
     port.clone()
 }
 
-/// Apple's argument check: kCGErrorFailure (1001) without a queue or without a power-state option bit (0x3c6).
+const MAIN_DISPLAY_ID: u32 = DisplayId::MAIN.0;
+
+/// Apple's argument check: kCGErrorIllegalArgument (1001) without a queue or without a power-state option bit (0x3c6).
 fn power_state_registration_status(options: u32, has_queue: bool) -> i32 {
     if has_queue && options & 0x3c6 != 0 {
         0
     } else {
-        1001
+        CgError::IllegalArgument.code()
     }
 }
 
@@ -98,12 +100,12 @@ abi! {
     }
     fn SLSGetDockRectWithOrientation(_: u32, rect: *mut Rect, orientation: *mut i32, reason: *mut i32) -> i32 {
         let Some((dock, dock_orientation, dock_reason)) = with_logging(display::dock_bounds) else {
-            return 1001;
+            return CgError::IllegalArgument.code();
         };
         unsafe {
             write_out(rect, dock);
-            write_out(orientation, dock_orientation);
-            write_out(reason, dock_reason);
+            write_out(orientation, dock_orientation.0);
+            write_out(reason, dock_reason.0);
         }
         0
     }
@@ -112,7 +114,7 @@ abi! {
         0
     }
     fn SLSGetDisplayModeDescriptionOfLength(_: u32, _: i32, description: Raw, length: u32) -> i32 {
-        if description.is_null() { return 1000; }
+        if description.is_null() { return CgError::Failure.code(); }
         let length = length as usize;
         let bytes = display::mode_description(display_config(), length);
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), description.cast(), length.min(bytes.len())) };
@@ -120,14 +122,14 @@ abi! {
     }
     // Big Sur: (u32 display, i32 *count) -> CGError; our display has exactly one mode.
     fn SLSGetNumberOfDisplayModes(_: u32, count: *mut i32) -> i32 {
-        if count.is_null() { return 1000; }
+        if count.is_null() { return CgError::Failure.code(); }
         unsafe { count.write(0) };
         unsafe { count.write(1) };
         0
     }
     // Big Sur: (u32 display, void *buf, i32 *count in capacity / out written, i32 length) -> CGError.
     fn SLSGetDisplayModeDescriptionsOfLength(_: u32, buf: Raw, count: *mut i32, length: i32) -> i32 {
-        if count.is_null() { return 1000; }
+        if count.is_null() { return CgError::Failure.code(); }
         let capacity = unsafe { count.read() };
         unsafe { count.write(0) };
         if capacity <= 0 || buf.is_null() || length <= 0 { return 0; }
@@ -180,13 +182,13 @@ abi! {
     }
     // Big Sur: (u32 display, float *underscan) -> CGError. There is no underscan on our display.
     fn SLSDisplayGetUnderscan(_: u32, underscan: *mut f32) -> i32 {
-        if underscan.is_null() { return 1001; }
+        if underscan.is_null() { return CgError::IllegalArgument.code(); }
         unsafe { underscan.write(0.0) };
         0
     }
     // Big Sur: (u32 display, u32 *, u32 *, u32 *) -> CGError; Apple zeroes the three 4-byte outputs first.
     fn SLSDisplayGetUnderscanParameters(_: u32, a: *mut u32, b: *mut u32, c: *mut u32) -> i32 {
-        if a.is_null() || b.is_null() || c.is_null() { return 1001; }
+        if a.is_null() || b.is_null() || c.is_null() { return CgError::IllegalArgument.code(); }
         unsafe {
             a.write(0);
             b.write(0);
@@ -197,7 +199,7 @@ abi! {
     // Big Sur: (u32 display, float underscan) -> CGError. Underscan cannot be changed.
     fn SLSDisplaySetUnderscan(display_id: u32, underscan: f32) -> i32 {
         crate::logging::with_logging(|| tracing::debug!(display_id, underscan, "SLSDisplaySetUnderscan: unsupported"));
-        1001
+        CgError::IllegalArgument.code()
     }
     fn SLSDisplayManagerRequestDisplaysIdle() -> i32 {
         DISPLAYS_IDLE_LOGGED.call_once(|| {
@@ -206,10 +208,10 @@ abi! {
         0
     }
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
-        if destination.is_null() { return 1000; }
-        let uuid = raw(cf::uuid(display_uuid_bytes(display)));
+        if destination.is_null() { return CgError::Failure.code(); }
+        let uuid = raw(cf::uuid(DisplayUuid::of(DisplayId(display)).into_bytes()));
         unsafe { destination.write(uuid) };
-        if uuid.is_null() { 1000 } else { 0 }
+        if uuid.is_null() { CgError::Failure.code() } else { 0 }
     }
     fn SLSGetDisplayDepth(_: u32, depth: *mut i32) -> i32 {
         unsafe { write_out(depth, 4) };
@@ -219,10 +221,10 @@ abi! {
         raw(bitmap::color_space())
     }
     fn SLSCopyDisplayColorSpace(display: u32, destination: *mut Raw) -> i32 {
-        if destination.is_null() { return 1000; }
+        if destination.is_null() { return CgError::Failure.code(); }
         let color_space = unsafe { SLDisplayCopyColorSpace(display) };
         unsafe { destination.write(color_space) };
-        if color_space.is_null() { 1000 } else { 0 }
+        if color_space.is_null() { CgError::Failure.code() } else { 0 }
     }
     fn SLSCopyWindowColorSpace(_: u32, _: u32, destination: *mut Raw) -> i32 {
         unsafe { SLSCopyDisplayColorSpace(MAIN_DISPLAY_ID, destination) }

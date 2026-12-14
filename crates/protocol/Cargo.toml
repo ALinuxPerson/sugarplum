@@ -1,0 +1,18 @@
+[package]
+name = "sugarplum-protocol"
+version = "0.1.0"
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-models.workspace = true
+
+bitflags.workspace = true
+num_enum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+zerocopy.workspace = true

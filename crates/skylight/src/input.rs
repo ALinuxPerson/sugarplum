@@ -1,11 +1,9 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
 use crate::keymap::{CAPS, KEYS, SHIFT, modifier_flags};
-use a4d_base::{
-    input::mouse_button,
-    protocol::{InputAction, InputEvent},
-};
 use a4d_sys::darwin::Point;
+use sugarplum_models::{MouseButton, XkbKeycode};
+use sugarplum_protocol::{InputAction, InputEvent};
 
 pub const UNICODE_MAX: usize = 32;
 
@@ -82,12 +80,12 @@ impl EventData {
 
     fn locate(&mut self, input: InputEvent, relative: Point) {
         self.location = Point {
-            x: input.x.into(),
-            y: input.y.into(),
+            x: input.position.x.into(),
+            y: input.position.y.into(),
         };
         self.window_location = relative;
         for field in [51, 91, 92] {
-            self.set_integer(field, input.wid.into());
+            self.set_integer(field, input.wid.0.into());
         }
         self.set_integer(40, std::process::id().into());
     }
@@ -111,8 +109,8 @@ impl Input {
     pub fn build(&mut self, input: InputEvent, relative: Point, native: bool) -> Option<EventData> {
         let mut event = match input.action {
             InputAction::Key { code, down } => self.key(input, code, down, native)?,
-            InputAction::Button { code, down } => {
-                Self::mouse(input, Some((mouse_button(code)?, down)), native)?
+            InputAction::Button { button, down } => {
+                Self::mouse(input, Some((button, down)), native)?
             }
             InputAction::Motion => Self::mouse(input, None, native)?,
         };
@@ -120,8 +118,14 @@ impl Input {
         Some(event)
     }
 
-    fn key(&mut self, input: InputEvent, code: u32, down: bool, native: bool) -> Option<EventData> {
-        let code = code.checked_sub(8)? as usize;
+    fn key(
+        &mut self,
+        input: InputEvent,
+        code: XkbKeycode,
+        down: bool,
+        native: bool,
+    ) -> Option<EventData> {
+        let code = code.evdev()?.0 as usize;
         let key = KEYS.get(code).copied().flatten()?;
         if !native && (key.native_only || (key.plain == 0 && !key.modifier)) {
             return None;
@@ -172,26 +176,30 @@ impl Input {
     }
 
     /// `change` is the button and whether it went down, or `None` for motion.
-    fn mouse(input: InputEvent, change: Option<(u32, bool)>, native: bool) -> Option<EventData> {
+    fn mouse(
+        input: InputEvent,
+        change: Option<(MouseButton, bool)>,
+        native: bool,
+    ) -> Option<EventData> {
         let snapshot = input.snapshot;
         let motion = change.is_none();
         let button = match change {
             Some((button, _)) => button,
-            None if snapshot.buttons == 0 => 0,
-            None => snapshot.buttons.trailing_zeros(),
+            None => snapshot.first_pressed().unwrap_or(MouseButton::Left),
         };
         let down = change.is_some_and(|(_, down)| down);
         // The direct NSEvent constructor only carries the legacy left and right buttons.
-        if !native && button > 1 {
+        if !native && button > MouseButton::Right {
             return None;
         }
+        use MouseButton::{Left, Right};
         let kind = match (motion, snapshot.buttons != 0, button, down) {
             (true, false, _, _) => 5,
-            (true, true, 0, _) => 6,
-            (true, true, 1, _) => 7,
+            (true, true, Left, _) => 6,
+            (true, true, Right, _) => 7,
             (true, true, _, _) => 27,
-            (false, _, 0, down) => 1 + u32::from(!down),
-            (false, _, 1, down) => 3 + u32::from(!down),
+            (false, _, Left, down) => 1 + u32::from(!down),
+            (false, _, Right, down) => 3 + u32::from(!down),
             (false, _, _, down) => 25 + u32::from(!down),
         };
         let mut event = EventData::new(kind, snapshot.timestamp_ns);
@@ -206,7 +214,7 @@ impl Input {
             },
         );
         event.set_double(2, f64::from(snapshot.buttons != 0));
-        event.set_integer(3, button.into());
+        event.set_integer(3, u32::from(button).into());
         Some(event)
     }
 }
@@ -220,21 +228,19 @@ impl Default for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use a4d_base::input::InputSnapshot;
-    use a4d_base::{INPUT_CAPS_LOCK, INPUT_LEFT_SHIFT, INPUT_RIGHT_SHIFT};
+    use sugarplum_models::{DesktopPoint, InputSnapshot, Modifiers, WindowId};
 
     // XKB keycodes, which are evdev codes plus 8.
-    const KEY_1: u32 = 10;
-    const KEY_A: u32 = 38;
-    const KEY_LEFT_SHIFT: u32 = 50;
-    const KEY_CAPS_LOCK: u32 = 66;
-    const LEFT_BUTTON: u32 = 0x110;
+    const KEY_1: XkbKeycode = XkbKeycode(10);
+    const KEY_A: XkbKeycode = XkbKeycode(38);
+    const KEY_LEFT_SHIFT: XkbKeycode = XkbKeycode(50);
+    const KEY_CAPS_LOCK: XkbKeycode = XkbKeycode(66);
+    const LEFT_BUTTON: MouseButton = MouseButton::Left;
 
-    fn event(action: InputAction, modifiers: u32, snapshot: InputSnapshot) -> InputEvent {
+    fn event(action: InputAction, modifiers: Modifiers, snapshot: InputSnapshot) -> InputEvent {
         InputEvent {
-            wid: 100,
-            x: 0,
-            y: 20,
+            wid: WindowId(100),
+            position: DesktopPoint::new(0, 20),
             modifiers,
             action,
             snapshot,
@@ -244,7 +250,7 @@ mod tests {
     fn send(
         input: &mut Input,
         action: InputAction,
-        modifiers: u32,
+        modifiers: Modifiers,
         now: u64,
         native: bool,
     ) -> Option<EventData> {
@@ -257,9 +263,9 @@ mod tests {
 
     fn key(
         input: &mut Input,
-        code: u32,
+        code: XkbKeycode,
         down: bool,
-        modifiers: u32,
+        modifiers: Modifiers,
         native: bool,
     ) -> Option<EventData> {
         send(input, InputAction::Key { code, down }, modifiers, 0, native)
@@ -269,22 +275,22 @@ mod tests {
     fn held_shift_follows_focus_and_clears_in_the_app_that_missed_release() {
         let mut first_app = Input::new();
         let mut second_app = Input::new();
-        let shift =
-            key(&mut first_app, KEY_LEFT_SHIFT, true, INPUT_LEFT_SHIFT, true).expect("shift");
+        let left = Modifiers::LEFT_SHIFT;
+        let right = Modifiers::RIGHT_SHIFT;
+        let shift = key(&mut first_app, KEY_LEFT_SHIFT, true, left, true).expect("shift");
         assert_eq!((shift.kind, shift.flags), (12, 0x20102));
-        let both = INPUT_LEFT_SHIFT | INPUT_RIGHT_SHIFT;
         let press = InputAction::Button {
-            code: LEFT_BUTTON,
+            button: LEFT_BUTTON,
             down: true,
         };
-        let click = send(&mut second_app, press, both, 0, true).expect("click");
+        let click = send(&mut second_app, press, left | right, 0, true).expect("click");
         assert_eq!(click.flags, 0x20106);
-        let shifted =
-            key(&mut second_app, KEY_A, true, INPUT_RIGHT_SHIFT, true).expect("shifted a");
+        let shifted = key(&mut second_app, KEY_A, true, right, true).expect("shifted a");
         assert_eq!((shifted.kind, shifted.flags), (10, 0x20104));
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
         assert_eq!(shifted.integer(51), 100);
-        let plain = key(&mut first_app, KEY_A, false, 0, true).expect("a release");
+        let none = Modifiers::empty();
+        let plain = key(&mut first_app, KEY_A, false, none, true).expect("a release");
         assert_eq!((plain.kind, plain.flags), (11, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
@@ -294,7 +300,8 @@ mod tests {
         let mut first_app = Input::new();
         let mut second_app = Input::new();
         let build = |input: &mut Input, action, caps_lock: bool| {
-            let modifiers = if caps_lock { INPUT_CAPS_LOCK } else { 0 };
+            let mut modifiers = Modifiers::empty();
+            modifiers.set(Modifiers::CAPS_LOCK, caps_lock);
             send(input, action, modifiers, 0, true).expect("input")
         };
         let press = |code| InputAction::Key { code, down: true };
@@ -303,7 +310,7 @@ mod tests {
         let click = build(
             &mut second_app,
             InputAction::Button {
-                code: LEFT_BUTTON,
+                button: LEFT_BUTTON,
                 down: true,
             },
             true,
@@ -325,9 +332,10 @@ mod tests {
             event_number: 9,
             click_count: 2,
         };
-        let pressed = |snapshot| event(InputAction::Motion, 0, snapshot);
+        let pressed = |snapshot| event(InputAction::Motion, Modifiers::empty(), snapshot);
         for native in [true, false] {
-            let click = Input::mouse(pressed(press), Some((0, true)), native).expect("click");
+            let change = Some((LEFT_BUTTON, true));
+            let click = Input::mouse(pressed(press), change, native).expect("click");
             assert_eq!((click.kind, click.integer(0), click.integer(1)), (1, 9, 2));
             assert_eq!(click.timestamp, 45);
             let drag = Input::mouse(pressed(press), None, native).expect("drag");
@@ -341,8 +349,10 @@ mod tests {
     #[test]
     fn the_direct_path_drops_native_only_keys_and_device_flags() {
         let mut input = Input::new();
-        assert!(key(&mut input, KEY_CAPS_LOCK, true, INPUT_CAPS_LOCK, false).is_none());
-        let shift = key(&mut input, KEY_LEFT_SHIFT, true, INPUT_LEFT_SHIFT, false).expect("shift");
+        let caps = Modifiers::CAPS_LOCK;
+        assert!(key(&mut input, KEY_CAPS_LOCK, true, caps, false).is_none());
+        let held = Modifiers::LEFT_SHIFT;
+        let shift = key(&mut input, KEY_LEFT_SHIFT, true, held, false).expect("shift");
         assert_eq!(shift.flags, 0x20000);
     }
 }

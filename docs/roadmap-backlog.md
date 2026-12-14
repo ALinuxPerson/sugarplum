@@ -35,10 +35,10 @@ SkyLight keeps state in each app process that Apple's WindowServer shares betwee
 
 WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, decides window geometry, stacking and status-item placement, and owns the session’s Spaces model, keyboard modifiers, pointer position, mouse buttons, click counts and event timestamps. It sends the logical display mode at registration and reports the visible Dock bounds on request. See the [handoff](../HANDOFF.md) for verification.
 
-1. **Replies.** The [IPC protocol](../crates/base/src/lib.rs) carries synchronous query replies and geometry updates from the server.
+1. **Replies.** The [IPC protocol](../crates/protocol/src/lib.rs) carries synchronous query replies and geometry updates from the server.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.
 3. **Layout and placement.** The server chooses the initial origin, preserves it for shapes in window coordinates, and applies level and stacking policy, including [shared status slots](archive/checkpoints.md#shared-status-items-on-drm).
-4. **Spaces.** The [WindowServer model](../crates/windowserver/src/space.rs) serves all processes through [Spaces IPC](../crates/base/src/spaces.rs).
+4. **Spaces.** The [WindowServer model](../crates/windowserver/src/space.rs) serves all processes through [Spaces IPC](../crates/protocol/src/spaces.rs).
 5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
 6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.
 
@@ -50,7 +50,7 @@ Rendering each app's Core Animation layers stays in the app. The server is a Lin
 
 The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up after [goal 25](#25-windowserver-owns-shared-state), before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
 
-1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in [`a4d-base`](../crates/base/src/lib.rs). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
+1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in the shared IPC crate (now [`sugarplum-protocol`](../crates/protocol/src/lib.rs)). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.
 3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
 4. **Review the rest.** The first survey did not review `a4d-sys` or `a4d-logging`, and only searched the DRM and winit backends.
@@ -185,7 +185,7 @@ Replace the SDDM greeter with `a4d-windowserver` running loginwindow. Linux PAM 
 1. **One user.** Log in, log out and return to loginwindow.
 2. **Several users.** List Linux users and their AccountsService pictures in loginwindow's user list. Logging in as different users one after another mostly follows from step 1, but two parts are not automatic:
    - Each user gets their own Darling prefix. Share the extracted Apple files read-only between prefixes instead of copying several gigabytes per user.
-   - The windowserver socket and window buffers use fixed paths in host `/tmp` ([`SOCKET_PATH`](../crates/base/src/lib.rs)), so two sessions would collide and one user could read another's windows. Move them to each user's `XDG_RUNTIME_DIR`, readable only by that user.
+   - The windowserver socket and window buffers use fixed paths in host `/tmp` ([`SOCKET_PATH`](../crates/models/src/paths.rs)), so two sessions would collide and one user could read another's windows. Move them to each user's `XDG_RUNTIME_DIR`, readable only by that user.
 3. **Fast user switching.** Choose another user from the user menu in the menu bar, or from loginwindow's "Switch User". LightDM starts a greeter on a new VT and the first session keeps running. Each user's session runs its own `a4d-windowserver` on its own VT, and logind hands over the display on each switch, which the [DRM backend](../ROADMAP.md#owned-display-stack) already handles by pausing while inactive.
 4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (aqua4darling, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](../overlays/src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
 

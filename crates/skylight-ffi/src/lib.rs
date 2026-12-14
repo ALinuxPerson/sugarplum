@@ -2,9 +2,9 @@
 
 #![cfg(target_os = "macos")]
 
-use a4d_base::AquaIpcMsg;
 use a4d_skylight::{runtime, window};
 use std::ffi::{CStr, c_char};
+use sugarplum_protocol::Frame;
 
 macro_rules! abi {
     ($(fn $name:ident($($args:tt)*) $(-> $ret:ty)? $body:block)*) => {
@@ -35,7 +35,7 @@ unsafe fn write_out<T>(target: *mut T, value: T) {
 
 abi! {
     fn SLSMainConnectionID() -> u32 {
-        logging::with_logging(runtime::main_connection_id)
+        logging::with_logging(runtime::main_connection_id).0
     }
     fn _SLSDefaultConnection() -> u32 {
         unsafe { SLSMainConnectionID() }
@@ -49,7 +49,7 @@ abi! {
     fn aqua_appkit_open_application() {
         logging::with_logging(runtime::open_application);
     }
-    fn aqua_appkit_post_input(message: AquaIpcMsg, x: f64, y: f64) {
+    fn aqua_appkit_post_input(message: Frame, x: f64, y: f64) {
         logging::with_logging(|| runtime::direct_input(message, x, y));
     }
     fn aqua_appkit_schedule_repaint() {

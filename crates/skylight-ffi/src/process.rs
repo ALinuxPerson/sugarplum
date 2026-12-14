@@ -2,6 +2,7 @@ use a4d_skylight::{
     process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber},
     runtime,
 };
+use sugarplum_models::CgError;
 
 use super::{logging::with_logging, write_out};
 
@@ -85,7 +86,7 @@ abi! {
     ) -> i32 {
         with_logging(|| {
             let Some(psn) = (unsafe { psn.as_ref() }) else {
-                return 1001;
+                return CgError::IllegalArgument.code();
             };
             let Some(status) = process::set_front(*psn) else {
                 return 0;
@@ -106,7 +107,7 @@ abi! {
                 && let Some(pid) = process::pid_for_psn(*psn)
             {
                 tracing::info!(
-                    pid,
+                    pid = pid.0,
                     high = psn.high,
                     low = psn.low,
                     "requesting compositor activation"

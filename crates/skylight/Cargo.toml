@@ -7,7 +7,8 @@ edition.workspace = true
 workspace = true
 
 [dependencies]
-a4d-base.workspace = true
+sugarplum-models.workspace = true
+sugarplum-protocol.workspace = true
 
 tracing.workspace = true
 

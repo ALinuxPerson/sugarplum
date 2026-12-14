@@ -1,6 +1,6 @@
 # Idiomatic Rust refactor plan
 
-Status: agreed plan, not started (2026-12-14). Delete this file once the plan is done. Covers the Rust crates under `crates/`.
+Status: in progress (2026-12-14). Delete this file once the plan is done. Covers the Rust crates under `crates/`.
 
 This is how [goal 23](roadmap-backlog.md#23-idiomatic-rust) gets done. Item 1 (typed IPC messages) is already finished. The phases below cover items 2–4 and the goal's **Done** test:
 

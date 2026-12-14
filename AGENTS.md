@@ -24,10 +24,10 @@ Guidance for coding agents working in `aqua4darling`.
 ## Repository Layout
 
 - [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
-- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`. Prefix Rust crate package names with `a4d-`.
-- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. The workspace denies `unsafe_code`. Scope any exception to the operation that needs it and document the reason and safety assumptions.
-- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs) and IPC types in [`crates/base/`](crates/base/src/lib.rs).
-- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor package (`a4d-windowserver`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
+- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). New crates use the `sugarplum-` prefix (existing crates keep `a4d-` until the rename); never name a crate, module, or directory `core`.
+- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `a4d-sys`, `a4d-skylight-ffi`, and the small smithay/`mmap` calls in `a4d-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]` (enabled per crate as converted).
+- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`a4d-logging`), and IPC types in [`crates/base/`](crates/base/src/lib.rs) (splitting into `sugarplum-models` + `sugarplum-protocol` per [`docs/rust-refactor-plan.md`](docs/rust-refactor-plan.md)).
+- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`a4d-windowserver`, splitting state into `sugarplum-windowserver-base`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
@@ -47,7 +47,13 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Build & Verification Workflows
 
-1. **Mach-O Overlays (run locally on macOS)**:
+1. **Offline Checks (run locally on macOS)**:
+   ```bash
+   just check
+   ```
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`) and `cargo test` for macOS-buildable crates, and `python3 scripts/check-md-links.py`.
+
+2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
    bash overlays/build-compat-overlays.sh
    cargo test --target x86_64-apple-darwin -p a4d-skylight -p a4d-sys
@@ -59,14 +65,14 @@ Guidance for coding agents working in `aqua4darling`.
      - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`. Add each new one to [`exports.txt`](crates/skylight-ffi/exports.txt); the build fails if the two differ.
      - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
-2. **Smithay Nested Wayland Compositor (`a4d-windowserver`)**:
+3. **Smithay Nested Wayland Compositor (`a4d-windowserver`)**:
    ```bash
    bash scripts/build-windowserver.sh
    ```
    - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
    - Output ELF goes to `dist/windowserver/a4d-windowserver` (~5.8 MB).
 
-3. **Experimental `dyld-cache-probe`**:
+4. **Experimental `dyld-cache-probe`**:
    - Rebuilt via `patches/dyld/build-probe.sh`.
    - Deploy **only** into the isolated experiment prefix (`$DPREFIX/usr/lib/dyld`), never into `/usr/local/libexec/darling/usr/lib/dyld`.
 
@@ -124,7 +130,7 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
 
 ## Cargo Dependencies
 
-- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every `a4d-*` crate and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
+- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`a4d-*` and `sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
 - In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
 
 ## Runtime Logging

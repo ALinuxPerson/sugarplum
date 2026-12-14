@@ -59,10 +59,11 @@ pub fn current() -> Option<ProcessSerialNumber> {
     unsafe {
         let get_current =
             a4d_sys::darwin_fn!(c"_LSGetCurrentApplicationASN", CurrentApplicationAsn)?;
-        let copy_info =
-            a4d_sys::darwin_fn!(c"_LSCopyApplicationInformationItem", CopyApplicationInfoItem)?;
-        let extract =
-            a4d_sys::darwin_fn!(c"_LSASNExtractHighAndLowParts", ExtractHighAndLow)?;
+        let copy_info = a4d_sys::darwin_fn!(
+            c"_LSCopyApplicationInformationItem",
+            CopyApplicationInfoItem
+        )?;
+        let extract = a4d_sys::darwin_fn!(c"_LSASNExtractHighAndLowParts", ExtractHighAndLow)?;
         let k_ls_asn_key = *darwin::symbol(c"_kLSASNKey")?.cast::<Raw>().as_ptr();
         if k_ls_asn_key.is_null() {
             return None;
@@ -89,8 +90,7 @@ pub fn front() -> Option<ProcessSerialNumber> {
     // `_LSCopyFrontApplication` returns a +1 CF object released via `cf::Object::from_owned`.
     unsafe {
         let copy_front = a4d_sys::darwin_fn!(c"_LSCopyFrontApplication", CopyFrontApplication)?;
-        let extract =
-            a4d_sys::darwin_fn!(c"_LSASNExtractHighAndLowParts", ExtractHighAndLow)?;
+        let extract = a4d_sys::darwin_fn!(c"_LSASNExtractHighAndLowParts", ExtractHighAndLow)?;
         let asn = cf::Object::from_owned(copy_front(CURRENT_SESSION))?;
         let mut psn = ProcessSerialNumber::default();
         let ok = extract(asn.as_raw(), &mut psn.high, &mut psn.low);
@@ -126,8 +126,10 @@ pub fn pid_for_psn(psn: ProcessSerialNumber) -> Option<u32> {
     // wrapped in `cf::Object::from_owned` for release on drop.
     unsafe {
         let asn_create = a4d_sys::darwin_fn!(c"_LSASNCreate", AsnCreate)?;
-        let copy_info =
-            a4d_sys::darwin_fn!(c"_LSCopyApplicationInformationItem", CopyApplicationInfoItem)?;
+        let copy_info = a4d_sys::darwin_fn!(
+            c"_LSCopyApplicationInformationItem",
+            CopyApplicationInfoItem
+        )?;
         let k_ls_pid_key = *darwin::symbol(c"_kLSPIDKey")?.cast::<Raw>().as_ptr();
         if k_ls_pid_key.is_null() {
             return None;

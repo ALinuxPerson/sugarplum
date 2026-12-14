@@ -23,7 +23,9 @@ use smithay::backend::session::libseat::LibSeatSession;
 use smithay::backend::session::{Event as SessionEvent, Session};
 use smithay::backend::udev::{UdevBackend, UdevEvent, primary_gpu};
 use smithay::reexports::drm::control::connector::State as ConnectorState;
-use smithay::reexports::drm::control::{Device as ControlDevice, Mode, ModeTypeFlags, connector, crtc};
+use smithay::reexports::drm::control::{
+    Device as ControlDevice, Mode, ModeTypeFlags, connector, crtc,
+};
 use smithay::reexports::gbm::Device as GbmDevice;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
@@ -215,10 +217,7 @@ pub fn run(
     );
 
     let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
-    let allocator = GbmAllocator::new(
-        gbm,
-        GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT,
-    );
+    let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
     let render_formats =
         <GlesRenderer as Bind<Dmabuf>>::supported_formats(&renderer).unwrap_or_default();
     let surface = GbmBufferedSurface::new(
@@ -240,9 +239,12 @@ pub fn run(
         .map_err(insert_error)?;
 
     handle
-        .insert_source(Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?, |event, _, state| {
-            state.request_exit(format!("{:?}", event.signal()));
-        })
+        .insert_source(
+            Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?,
+            |event, _, state| {
+                state.request_exit(format!("{:?}", event.signal()));
+            },
+        )
         .map_err(insert_error)?;
     handle
         .insert_source(Timer::from_duration(TICK), |_, _, state| {
@@ -312,7 +314,13 @@ impl State {
         for request in self.ipc.take_screenshots() {
             if !self.active {
                 let failure = Failure::new(ERR_INACTIVE, "session is not active");
-                screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "desktop", Err(failure));
+                screenshot::complete(
+                    &mut self.ipc,
+                    &self.screenshot_dir,
+                    &request,
+                    "desktop",
+                    Err(failure),
+                );
             } else if request.wants_output() {
                 self.pending_output.push(request);
                 self.needs_redraw = true;
@@ -325,7 +333,13 @@ impl State {
                     self.desktop,
                     cursor,
                 );
-                screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "desktop", result);
+                screenshot::complete(
+                    &mut self.ipc,
+                    &self.screenshot_dir,
+                    &request,
+                    "desktop",
+                    result,
+                );
             }
         }
     }
@@ -351,7 +365,13 @@ impl State {
         };
         for request in std::mem::take(&mut self.pending_output) {
             let result = screenshot::read_framebuffer(&mut self.renderer, &target, size);
-            screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", result);
+            screenshot::complete(
+                &mut self.ipc,
+                &self.screenshot_dir,
+                &request,
+                "output",
+                result,
+            );
         }
         Ok(sync)
     }
@@ -378,7 +398,13 @@ impl State {
                 tracing::warn!("drm render failed: {e}");
                 for request in std::mem::take(&mut self.pending_output) {
                     let failure = Failure::new(ERR_RENDER, format!("compose: {e}"));
-                    screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", Err(failure));
+                    screenshot::complete(
+                        &mut self.ipc,
+                        &self.screenshot_dir,
+                        &request,
+                        "output",
+                        Err(failure),
+                    );
                 }
             }
         }
@@ -401,7 +427,13 @@ impl State {
                 self.router.release_all(&mut self.ipc);
                 for request in std::mem::take(&mut self.pending_output) {
                     let failure = Failure::new(ERR_INACTIVE, "session paused");
-                    screenshot::complete(&mut self.ipc, &self.screenshot_dir, &request, "output", Err(failure));
+                    screenshot::complete(
+                        &mut self.ipc,
+                        &self.screenshot_dir,
+                        &request,
+                        "output",
+                        Err(failure),
+                    );
                 }
                 tracing::info!("session paused");
             }

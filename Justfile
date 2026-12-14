@@ -4,6 +4,13 @@ set positional-arguments
 default:
     @just --list
 
+# Run offline checks: formatting, clippy, macOS tests, and Markdown links
+check:
+    cargo fmt --all -- --check
+    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude a4d-windowserver --all-targets -- -D warnings
+    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude a4d-windowserver
+    python3 scripts/check-md-links.py
+
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:
     bash scripts/build-windowserver.sh "$@"

@@ -118,7 +118,11 @@ fn keyboard_layout_from_env() -> String {
             None => layout,
         })
     });
-    let first = raw.as_deref().map(first_entry).filter(|v| !v.is_empty()).unwrap_or("us");
+    let first = raw
+        .as_deref()
+        .map(first_entry)
+        .filter(|v| !v.is_empty())
+        .unwrap_or("us");
     let mut end = first.len().min(23);
     while !first.is_char_boundary(end) {
         end -= 1;

@@ -108,7 +108,8 @@ pub fn complete(
     mode: &str,
     result: Result<Shot, Failure>,
 ) {
-    let written = result.and_then(|shot| write_png(dir, &request.name, &shot).map(|p| (p, shot.size)));
+    let written =
+        result.and_then(|shot| write_png(dir, &request.name, &shot).map(|p| (p, shot.size)));
     match written {
         Ok((path, size)) => {
             tracing::info!(
@@ -160,9 +161,8 @@ pub fn render_desktop(
     desktop: (i32, i32),
     cursor_at: Option<(i32, i32)>,
 ) -> Result<Shot, Failure> {
-    let fail = |what: &str, e: &dyn std::fmt::Debug| {
-        Failure::new(ERR_RENDER, format!("{what}: {e:?}"))
-    };
+    let fail =
+        |what: &str, e: &dyn std::fmt::Debug| Failure::new(ERR_RENDER, format!("{what}: {e:?}"));
     scene.import_dirty(renderer, ipc);
     if cursor_at.is_some() {
         scene.ensure_cursor(renderer);
@@ -170,15 +170,19 @@ pub fn render_desktop(
     let mut texture: GlesTexture = renderer
         .create_buffer(Fourcc::Abgr8888, Size::from(desktop))
         .map_err(|e| fail("create buffer", &e))?;
-    let mut target = renderer
-        .bind(&mut texture)
-        .map_err(|e| fail("bind", &e))?;
+    let mut target = renderer.bind(&mut texture).map_err(|e| fail("bind", &e))?;
     {
         let mut frame = renderer
             .render(&mut target, Size::from(desktop), Transform::Normal)
             .map_err(|e| fail("render", &e))?;
-        scene::draw(&mut frame, scene, ipc, &Layout::identity(desktop), cursor_at)
-            .map_err(|e| fail("draw", &e))?;
+        scene::draw(
+            &mut frame,
+            scene,
+            ipc,
+            &Layout::identity(desktop),
+            cursor_at,
+        )
+        .map_err(|e| fail("draw", &e))?;
         let sync = frame.finish().map_err(|e| fail("finish", &e))?;
         let _ = sync.wait();
     }
@@ -220,9 +224,15 @@ mod tests {
     fn readback_forces_alpha_and_optionally_flips_rows() {
         let bytes = [1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 0];
         let upright = normalize_readback(&bytes, (2, 2), false);
-        assert_eq!(upright, [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]);
+        assert_eq!(
+            upright,
+            [1, 2, 3, 255, 4, 5, 6, 255, 7, 8, 9, 255, 10, 11, 12, 255]
+        );
         let flipped = normalize_readback(&bytes, (2, 2), true);
-        assert_eq!(flipped, [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]);
+        assert_eq!(
+            flipped,
+            [7, 8, 9, 255, 10, 11, 12, 255, 1, 2, 3, 255, 4, 5, 6, 255]
+        );
     }
 
     #[test]
@@ -230,7 +240,9 @@ mod tests {
         let rgba = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 9, 9, 9, 255];
         let bytes = encode_png(&rgba, (2, 2)).unwrap();
         assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
-        let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes)).read_info().unwrap();
+        let mut reader = png::Decoder::new(std::io::Cursor::new(&bytes))
+            .read_info()
+            .unwrap();
         let mut buf = vec![0; reader.output_buffer_size().unwrap()];
         let info = reader.next_frame(&mut buf).unwrap();
         assert_eq!((info.width, info.height), (2, 2));

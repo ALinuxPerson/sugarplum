@@ -42,6 +42,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 ## Common commands
 
 Run `just` from the repository root for the [recipe list](Justfile):
+- `just check` — runs `cargo fmt --check`, `cargo clippy`, `cargo test` for macOS crates, and Markdown link checks.
 - `just build-windowserver` — cross-compiles `a4d-windowserver` to `dist/windowserver/a4d-windowserver`.
 - `just build-darling` — cross-builds Darling via `scripts/cross-build-darling.sh`.
 - `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `overlays/build-compat-overlays.sh`.

@@ -58,7 +58,10 @@ impl Layout {
 
     /// Output pixel of a logical desktop point.
     pub fn point_to_output(&self, x: i32, y: i32) -> (i32, i32) {
-        (self.offset.0 + x * self.scale, self.offset.1 + y * self.scale)
+        (
+            self.offset.0 + x * self.scale,
+            self.offset.1 + y * self.scale,
+        )
     }
 
     fn desktop_rect(&self) -> Rectangle<i32, Physical> {
@@ -116,7 +119,10 @@ impl<T> Scene<T> {
     {
         self.prune(ipc);
         for win in ipc.windows.values_mut() {
-            let Some(mmap) = win.mmap.as_ref().filter(|_| win.dirty && win.w > 0 && win.h > 0)
+            let Some(mmap) = win
+                .mmap
+                .as_ref()
+                .filter(|_| win.dirty && win.w > 0 && win.h > 0)
             else {
                 continue;
             };

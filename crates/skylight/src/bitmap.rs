@@ -469,19 +469,24 @@ mod tests {
     #[test]
     #[allow(unsafe_code)]
     fn clear_does_not_overwrite_published_shared_backing() {
-        let path =
-            std::env::temp_dir().join(format!("a4d-clear-test-{}.shm", std::process::id()));
+        let path = std::env::temp_dir().join(format!("a4d-clear-test-{}.shm", std::process::id()));
         let pixels = Pixels::shared(&path, 64).expect("shared backing");
         unsafe { pixels.address.write_bytes(0x22, 64) };
         assert!(pixels.publish(1, 4, 4));
-        assert_eq!(std::fs::read(&path).expect("published bytes"), vec![0x22; 64]);
+        assert_eq!(
+            std::fs::read(&path).expect("published bytes"),
+            vec![0x22; 64]
+        );
 
         pixels.clear();
         assert!((0..64).all(|i| unsafe { pixels.address.add(i).read_volatile() == 0 }));
         assert_eq!(std::fs::read(&path).expect("after clear"), vec![0x22; 64]);
 
         assert!(!pixels.publish(1, 4, 4));
-        assert_eq!(std::fs::read(&path).expect("after skipped publish"), vec![0x22; 64]);
+        assert_eq!(
+            std::fs::read(&path).expect("after skipped publish"),
+            vec![0x22; 64]
+        );
         std::fs::remove_file(&path).expect("remove test backing");
     }
 }

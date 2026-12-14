@@ -34,7 +34,11 @@ fn window_server_port() -> Option<(u32, cf::Object)> {
 
 /// Apple's argument check: kCGErrorFailure (1001) without a queue or without a power-state option bit (0x3c6).
 fn power_state_registration_status(options: u32, has_queue: bool) -> i32 {
-    if has_queue && options & 0x3c6 != 0 { 0 } else { 1001 }
+    if has_queue && options & 0x3c6 != 0 {
+        0
+    } else {
+        1001
+    }
 }
 
 fn raw(object: Option<cf::Object>) -> Raw {
@@ -251,10 +255,21 @@ mod tests {
         assert_eq!(power_state_registration_status(0, true), 1001);
         assert_eq!(power_state_registration_status(0x2, false), 1001);
         unsafe {
-            assert_eq!(SLSDisplayManagerUnregisterPowerStateNotificationOptions(0x39), 1001);
-            assert_eq!(SLSDisplayManagerUnregisterPowerStateNotificationOptions(0x40), 0);
             assert_eq!(
-                SLSDisplayManagerRegisterPowerStateNotificationOptions(null_mut(), null_mut(), 0x4, null_mut()),
+                SLSDisplayManagerUnregisterPowerStateNotificationOptions(0x39),
+                1001
+            );
+            assert_eq!(
+                SLSDisplayManagerUnregisterPowerStateNotificationOptions(0x40),
+                0
+            );
+            assert_eq!(
+                SLSDisplayManagerRegisterPowerStateNotificationOptions(
+                    null_mut(),
+                    null_mut(),
+                    0x4,
+                    null_mut()
+                ),
                 1001
             );
             assert_eq!(SLSDisplayGetActivePresetIndex(1), -1);
@@ -265,8 +280,14 @@ mod tests {
             assert_eq!(SLSDisplayGetUnderscan(1, &mut underscan), 0);
             assert_eq!(underscan, 0.0);
             let (mut a, mut b, mut c) = (7u32, 8u32, 9u32);
-            assert_eq!(SLSDisplayGetUnderscanParameters(1, &mut a, &mut b, null_mut()), 1001);
-            assert_eq!(SLSDisplayGetUnderscanParameters(1, &mut a, &mut b, &mut c), 0);
+            assert_eq!(
+                SLSDisplayGetUnderscanParameters(1, &mut a, &mut b, null_mut()),
+                1001
+            );
+            assert_eq!(
+                SLSDisplayGetUnderscanParameters(1, &mut a, &mut b, &mut c),
+                0
+            );
             assert_eq!((a, b, c), (0, 0, 0));
             assert_eq!(SLSDisplaySetUnderscan(1, 0.5), 1001);
             let mut modes = 9i32;
@@ -274,17 +295,44 @@ mod tests {
             assert_eq!(SLSGetNumberOfDisplayModes(1, &mut modes), 0);
             assert_eq!(modes, 1);
             let mut single = [0xaau8; 212];
-            assert_eq!(SLSGetDisplayModeDescriptionOfLength(1, 0, single.as_mut_ptr().cast(), 212), 0);
+            assert_eq!(
+                SLSGetDisplayModeDescriptionOfLength(1, 0, single.as_mut_ptr().cast(), 212),
+                0
+            );
             let mut plural = [0xaau8; 4 * 212];
             let mut capacity = 0i32;
-            assert_eq!(SLSGetDisplayModeDescriptionsOfLength(1, plural.as_mut_ptr().cast(), &mut capacity, 212), 0);
+            assert_eq!(
+                SLSGetDisplayModeDescriptionsOfLength(
+                    1,
+                    plural.as_mut_ptr().cast(),
+                    &mut capacity,
+                    212
+                ),
+                0
+            );
             assert_eq!(capacity, 0);
             capacity = 4;
-            assert_eq!(SLSGetDisplayModeDescriptionsOfLength(1, plural.as_mut_ptr().cast(), &mut capacity, 212), 0);
+            assert_eq!(
+                SLSGetDisplayModeDescriptionsOfLength(
+                    1,
+                    plural.as_mut_ptr().cast(),
+                    &mut capacity,
+                    212
+                ),
+                0
+            );
             assert_eq!(capacity, 1);
             assert_eq!(plural[..212], single);
             assert_eq!(plural[212], 0xaa);
-            assert_eq!(SLSGetDisplayModeDescriptionsOfLength(1, plural.as_mut_ptr().cast(), null_mut(), 212), 1000);
+            assert_eq!(
+                SLSGetDisplayModeDescriptionsOfLength(
+                    1,
+                    plural.as_mut_ptr().cast(),
+                    null_mut(),
+                    212
+                ),
+                1000
+            );
         }
     }
 }

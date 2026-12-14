@@ -12,6 +12,7 @@ sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
 calloop.workspace = true
+directories.workspace = true
 memmap2.workspace = true
 png.workspace = true
 rustix.workspace = true

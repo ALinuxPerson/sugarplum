@@ -60,7 +60,7 @@ cleanup() {
         fi
         wait "$ws"
         while read -r owner wid; do
-            file=/tmp/aqua-win-$owner-$wid.shm
+            file=/tmp/sugarplum/surfaces/$owner-$wid.shm
             if [[ -f $file && -O $file ]]; then rm -- "$file"; fi
         done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$logs/wayland.log" | sort -u)
     fi

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::thread;
 use std::time::{Duration, Instant};
-use sugarplum_models::paths::{SOCKET_PATH, darling_host_path};
+use sugarplum_models::paths;
 use sugarplum_models::{ConnectionId, DisplayConfig, Pid, Seq};
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Connected, Encode, FRAME_LEN, Frame, FrameDecoder, Header, ReplyBody,
@@ -196,9 +196,7 @@ impl Client {
 }
 
 fn socket_path() -> PathBuf {
-    std::env::var_os("A4D_SKYLIGHT_WINDOWSERVER_SOCK")
-        .filter(|path| !path.is_empty())
-        .map_or_else(|| darling_host_path(Path::new(SOCKET_PATH)), PathBuf::from)
+    paths::skylight_socket(|name| std::env::var_os(name)).into_path_buf()
 }
 
 fn connect(

@@ -15,7 +15,7 @@ use std::ptr::null_mut;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use sugarplum_models::display::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL};
-use sugarplum_models::paths::{backing_path, darling_host_path};
+use sugarplum_models::paths;
 use sugarplum_models::{Pid, WindowId};
 
 // CoreGraphics draws into a private heap buffer while the compositor reads the
@@ -77,8 +77,10 @@ impl Pixels {
 
     fn new(id: Option<WindowId>, bytes: usize) -> Self {
         if let Some(id) = id {
-            let path = darling_host_path(&backing_path(Pid::current(), id));
-            match Self::shared(&path, bytes) {
+            let path = paths::backing(Pid::current(), id).to_darling();
+            let shared = paths::create_runtime_dirs(paths::runtime_dir().to_darling())
+                .and_then(|()| Self::shared(path.as_ref(), bytes));
+            match shared {
                 Ok(pixels) => return pixels,
                 Err(error) => tracing::warn!(wid = id.0, %error, "shared backing unavailable"),
             }
@@ -136,7 +138,7 @@ impl Pixels {
         }
         if tracing::enabled!(tracing::Level::DEBUG) {
             let _ = (|| -> io::Result<()> {
-                let mut dump = File::create(format!("/tmp/aqua-win-{id}.bgra"))?;
+                let mut dump = File::create(paths::dump(id).to_darling())?;
                 dump.write_all(&(width as u32).to_le_bytes())?;
                 dump.write_all(&(height as u32).to_le_bytes())?;
                 dump.write_all(unsafe { std::slice::from_raw_parts(self.address, self.bytes) })

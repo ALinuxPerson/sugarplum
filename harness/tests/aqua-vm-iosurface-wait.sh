@@ -35,7 +35,7 @@ cleanup() {
     rmdir "$run"
     if [[ -f $ws ]]; then
         while read -r owner wid; do
-            backing=/tmp/aqua-win-$owner-$wid.shm
+            backing=/tmp/sugarplum/surfaces/$owner-$wid.shm
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
         done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
     fi

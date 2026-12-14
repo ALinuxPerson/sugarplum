@@ -10,8 +10,9 @@ mod winit;
 use std::env;
 use std::path::{Path, PathBuf};
 
+use directories::ProjectDirs;
 use ipc::IpcServer;
-use sugarplum_models::paths::SOCKET_PATH;
+use sugarplum_models::paths;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Backend {
@@ -32,7 +33,7 @@ fn parse_args() -> Result<Args, String> {
 }
 
 fn parse_arg_list(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
-    let mut socket = PathBuf::from(SOCKET_PATH);
+    let mut socket = paths::socket().into_path_buf();
     let mut width = 1280u32;
     let mut height = 800u32;
     let mut backend = Backend::Winit;
@@ -78,21 +79,12 @@ fn parse_arg_list(args: impl IntoIterator<Item = String>) -> Result<Args, String
     })
 }
 
-const LOG_FILE_VAR: &str = "A4D_WINDOWSERVER_LOG_FILE";
-
-/// The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else the default.
+/// The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else
+/// `windowserver.log` under the XDG state directory.
 fn log_file_path() -> PathBuf {
-    env::var_os(LOG_FILE_VAR)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
-        .unwrap_or_else(default_log_file)
-}
-
-fn default_log_file() -> PathBuf {
-    env::var_os("HOME")
-        .filter(|home| !home.is_empty())
-        .map(|home| PathBuf::from(home).join("aqua4darling-work/logs/windowserver.log"))
-        .unwrap_or_else(|| env::temp_dir().join("aqua4darling-windowserver.log"))
+    let dirs = ProjectDirs::from("", "", "sugarplum");
+    let state_dir = dirs.as_ref().and_then(ProjectDirs::state_dir);
+    paths::windowserver_log(|name| env::var_os(name), state_dir).into_path_buf()
 }
 
 /// Where screenshots go by default: next to the active log file.
@@ -100,14 +92,7 @@ fn default_screenshot_dir(log_file: &Path) -> PathBuf {
     log_file
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
-        .map_or_else(
-            || {
-                env::var_os("HOME")
-                    .map(|home| PathBuf::from(home).join("aqua4darling-work/logs"))
-                    .unwrap_or_else(env::temp_dir)
-            },
-            Path::to_path_buf,
-        )
+        .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
 fn keyboard_layout_from_env() -> String {
@@ -135,12 +120,17 @@ fn first_entry(value: &str) -> &str {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    a4d_logging::init(LOG_FILE_VAR, &[default_log_file()])?;
+    let log_file = log_file_path();
+    a4d_logging::init(&log_file)?;
 
     let args = parse_args()?;
     let screenshot_dir = args
         .screenshot_dir
-        .unwrap_or_else(|| default_screenshot_dir(&log_file_path()));
+        .unwrap_or_else(|| default_screenshot_dir(&log_file));
+    // Apps create their window buffers here, possibly as another user.
+    if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
+        tracing::warn!(%error, "could not create the runtime directory");
+    }
     let mut ipc = IpcServer::bind(&args.socket, args.width, args.height)?;
     let keyboard_layout = keyboard_layout_from_env();
     tracing::info!("keyboard layout {}", keyboard_layout);

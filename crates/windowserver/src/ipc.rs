@@ -6,7 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::paths::backing_path;
+use sugarplum_models::paths;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
     DockReason, OrderPlace, Pid, ScreenshotError, ScreenshotFlags, Seq, WindowId, WindowLevel,
@@ -78,7 +78,7 @@ impl AquaWindow {
             tags: WindowTags::default(),
             title: String::new(),
             dirty: false,
-            shm_path: backing_path(pid, wid),
+            shm_path: paths::backing(pid, wid).into_path_buf(),
             mmap: None,
             presented: false,
         }

@@ -97,7 +97,7 @@ def main():
         reply = request(client, pid, OP_CREATE, 2, x=POS[0], y=POS[1], w=WIDTH, h=HEIGHT)
         wid = reply[2]
         client.settimeout(None)
-        shm = f"/tmp/aqua-win-{pid}-{wid}.shm"
+        shm = f"/tmp/sugarplum/surfaces/{pid}-{wid}.shm"
         with open(shm, "wb") as backing:
             backing.write(pattern())
         say(f"test window pid={pid} shm={shm}")

@@ -40,7 +40,8 @@ touch -t 202001020000 "$work/logs/dock-20200102-000000.bbbbbb"
 touch -t 202001010000 "$work/logs/dock-20200101-000000.aaaaaa"
 file logs/session-20200101-000000.eeeeee/session.log
 file logs/session-20990101-000000.ffffff/session.log
-echo x >"$tmp/tmp/aqua-win-1-1.shm"
+mkdir -p "$tmp/tmp/sugarplum/surfaces"
+echo x >"$tmp/tmp/sugarplum/surfaces/1-1.shm"
 
 bash "$here/aqua-vm-gc.sh" >/dev/null
 kept logs/dock-20200101-000000.aaaaaa prefix-apple-lsd stage/darling.tar.zst
@@ -58,5 +59,5 @@ gone logs/dock-20200101-000000.aaaaaa logs/native-events-20200101-000000.dddddd/
 kept logs/dock-20200102-000000.bbbbbb logs/finder-20200101-000000.cccccc logs/native-events-20200101-000000.dddddd \
     logs/session-20200101-000000.eeeeee logs/session-20990101-000000.ffffff prefix-apple-desktop/System/x \
     prefix-apple-desktop/var/log/apple-db.stderr prefix-mine stage/iokitd-patched stage/finder-images.txt media/dyld/cache
-[[ ! -e $tmp/tmp/aqua-win-1-1.shm ]] || fail 'kept /tmp window file'
+[[ ! -e $tmp/tmp/sugarplum/surfaces/1-1.shm ]] || fail 'kept /tmp window file'
 echo 'aqua-vm-gc: OK'

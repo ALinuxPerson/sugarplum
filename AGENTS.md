@@ -81,8 +81,9 @@ Guidance for coding agents working in `aqua4darling`.
 - **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in `a4d-windowserver`. SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
 - **64-byte `Frame`**: Little-endian, `magic = 0x41515541U`, with compile-time size and alignment asserts. SkyLight and the compositor both use [`sugarplum-protocol`](crates/protocol/src/frame.rs).
 - **Socket & SHM path mapping across Darling chroot**:
-  - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.
-  - Host Linux `/tmp/aqua-win-<pid>-<wid>.shm` <-> Darling `/Volumes/SystemRoot/tmp/aqua-win-<pid>-<wid>.shm`.
+  - Resolve every runtime path through [`sugarplum_models::paths`](crates/models/src/paths.rs); everything shared is under host `/tmp/sugarplum/` (mode 1777).
+  - Host Linux `/tmp/sugarplum/windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`.
+  - Window buffers are `surfaces/<pid>-<wid>.shm`, debug pixel dumps `dumps/<wid>.bgra` and SkyLight logs `logs/skylight-<pid>.log` in the same directory.
   - Note: Darling's `/tmp` resolves inside the prefix at `$DPREFIX/private/tmp`, whereas `/Volumes/SystemRoot/tmp` accesses host Linux `/tmp` directly.
 - **Pixel format**: `CGBitmapContextCreate(..., 8, w * 4, srgb, 0x2002)` (`kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little`) = Wayland `Fourcc::Argb8888`. `winit` GLES framebuffer compositing uses `Transform::Flipped180` in `renderer.render(...)` so `(0, 0)` maps top-left.
 - **QuartzCore readback**: `SLSSetWindowLayerContext(cid, wid, CAContext *)` passes an Objective-C `CAContext *` directly; software readback renders `[[ca_ctx layer] renderInContext:cg_ctx]` with a thread-local reentrancy guard in [`window.rs`](crates/skylight/src/window.rs).
@@ -137,7 +138,7 @@ aqua4darling runs Apple's own frameworks and apps on Darling's runtime. Darling 
 
 - Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`a4d-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
 - Send the same events to stderr and an append-only file. Use `RUST_LOG` to filter both outputs, with `info` as the default. Set `A4D_WINDOWSERVER_LOG_FILE` or `A4D_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
-- WindowServer defaults to `$HOME/aqua4darling-work/logs/windowserver.log`. Inside Darling, SkyLight uses a per-process `/tmp/aqua4darling-skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
+- WindowServer defaults to `$XDG_STATE_HOME/sugarplum/windowserver.log`. SkyLight uses a per-process host `/tmp/sugarplum/logs/skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
 
 ## GitHub Issues & Project
 

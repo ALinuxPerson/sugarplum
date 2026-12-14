@@ -20,18 +20,18 @@ Set a variable in the environment of the process that reads it:
 | Variable | Values and default |
 | --- | --- |
 | `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. |
-| `A4D_WINDOWSERVER_LOG_FILE` | Log file path. Default `$HOME/aqua4darling-work/logs/windowserver.log`. Screenshots go beside it unless `--screenshot-dir` is given. |
+| `A4D_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
 
 ## SkyLight
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`. |
+| `A4D_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
 | `A4D_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
 | `A4D_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](archive/checkpoints.md#app-activation-on-the-debian-13-vm). |
 | `A4D_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
 | `A4D_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
-| `A4D_SKYLIGHT_LOG_FILE` | Log file path. Default `/tmp/aqua4darling-skylight-<pid>.log`. |
+| `A4D_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
 ## Harness
 

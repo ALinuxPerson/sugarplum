@@ -1,41 +1,229 @@
-//! Where the two sides find each other's files. Everything is under the host's
-//! `/tmp`, which Darling reaches through [`DARLING_HOST_ROOT`].
+//! Every runtime path, and how the two sides of the Darling chroot name it.
+//!
+//! Shared files live under `/tmp/sugarplum` on the host, which Darling reaches
+//! through [`DARLING_HOST_ROOT`]. Functions that honor an environment variable
+//! take the environment as an argument, so tests can supply their own values.
 
+use std::ffi::OsString;
+use std::fs;
+use std::io;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use crate::{Pid, WindowId};
 
-/// The WindowServer socket, as a host path.
-pub const SOCKET_PATH: &str = "/tmp/aqua-windowserver.sock";
-
 /// The host's root directory as seen from inside a Darling prefix.
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";
 
-/// The shared memory file holding a window's pixels, as a host path.
-pub fn backing_path(pid: Pid, wid: WindowId) -> PathBuf {
-    PathBuf::from(format!("/tmp/aqua-win-{pid}-{wid}.shm"))
+const RUNTIME_DIR: &str = "/tmp/sugarplum";
+const SURFACES: &str = "surfaces";
+const DUMPS: &str = "dumps";
+const LOGS: &str = "logs";
+
+/// A path as Linux names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HostPath(PathBuf);
+
+/// A path as a process inside a Darling prefix names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DarlingPath(PathBuf);
+
+impl HostPath {
+    /// The same file as seen from inside a Darling prefix.
+    #[must_use]
+    pub fn to_darling(&self) -> DarlingPath {
+        let mut rooted = PathBuf::from(DARLING_HOST_ROOT);
+        rooted.push(self.0.strip_prefix("/").unwrap_or(&self.0));
+        DarlingPath(rooted)
+    }
+
+    /// Give up the type and return the plain path.
+    #[must_use]
+    pub fn into_path_buf(self) -> PathBuf {
+        self.0
+    }
 }
 
-/// Return the host path as seen from inside a Darling prefix.
-pub fn darling_host_path(path: &Path) -> PathBuf {
-    let mut rooted = PathBuf::from(DARLING_HOST_ROOT);
-    rooted.push(path.strip_prefix("/").unwrap_or(path));
-    rooted
+impl DarlingPath {
+    /// Give up the type and return the plain path.
+    #[must_use]
+    pub fn into_path_buf(self) -> PathBuf {
+        self.0
+    }
+}
+
+impl AsRef<Path> for HostPath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl AsRef<Path> for DarlingPath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
+/// The directory holding everything the two sides share.
+#[must_use]
+pub fn runtime_dir() -> HostPath {
+    HostPath(PathBuf::from(RUNTIME_DIR))
+}
+
+fn in_runtime_dir(dir: &str, name: String) -> HostPath {
+    HostPath(runtime_dir().0.join(dir).join(name))
+}
+
+/// The WindowServer socket.
+#[must_use]
+pub fn socket() -> HostPath {
+    HostPath(runtime_dir().0.join("windowserver.sock"))
+}
+
+/// The shared memory file holding a window's pixels.
+#[must_use]
+pub fn backing(pid: Pid, wid: WindowId) -> HostPath {
+    in_runtime_dir(SURFACES, format!("{pid}-{wid}.shm"))
+}
+
+/// The debug dump of a window's pixels.
+#[must_use]
+pub fn dump(wid: WindowId) -> HostPath {
+    in_runtime_dir(DUMPS, format!("{wid}.bgra"))
+}
+
+fn non_empty(env: impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
+    env(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The socket SkyLight connects to: `A4D_SKYLIGHT_WINDOWSERVER_SOCK`, else [`socket`].
+#[must_use]
+pub fn skylight_socket(env: impl Fn(&str) -> Option<OsString>) -> DarlingPath {
+    non_empty(env, "A4D_SKYLIGHT_WINDOWSERVER_SOCK")
+        .map_or_else(|| socket().to_darling(), DarlingPath)
+}
+
+/// SkyLight's log file: `A4D_SKYLIGHT_LOG_FILE`, else one per process.
+#[must_use]
+pub fn skylight_log(env: impl Fn(&str) -> Option<OsString>, pid: Pid) -> DarlingPath {
+    non_empty(env, "A4D_SKYLIGHT_LOG_FILE").map_or_else(
+        || in_runtime_dir(LOGS, format!("skylight-{pid}.log")).to_darling(),
+        DarlingPath,
+    )
+}
+
+/// WindowServer's log file: `A4D_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
+/// in `state_dir`, else in the runtime directory when there is no state directory.
+#[must_use]
+pub fn windowserver_log(
+    env: impl Fn(&str) -> Option<OsString>,
+    state_dir: Option<&Path>,
+) -> HostPath {
+    const NAME: &str = "windowserver.log";
+    non_empty(env, "A4D_WINDOWSERVER_LOG_FILE").map_or_else(
+        || {
+            state_dir.map_or_else(
+                || in_runtime_dir(LOGS, NAME.into()),
+                |dir| HostPath(dir.join(NAME)),
+            )
+        },
+        HostPath,
+    )
+}
+
+/// Create the runtime directory and its subdirectories under `root`, which is
+/// [`runtime_dir`] as the caller sees it. They are world-writable and sticky,
+/// because the compositor and the apps may run as different users.
+///
+/// # Errors
+///
+/// Returns an error if a directory is missing and cannot be created, or if this
+/// process created it and cannot set its mode.
+pub fn create_runtime_dirs(root: impl AsRef<Path>) -> io::Result<()> {
+    let root = root.as_ref();
+    let subdirs = [SURFACES, DUMPS, LOGS].map(|name| root.join(name));
+    for dir in std::iter::once(root).chain(subdirs.iter().map(PathBuf::as_path)) {
+        let created = match fs::create_dir(dir) {
+            Ok(()) => true,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => false,
+            Err(error) => return Err(error),
+        };
+        // The umask masks the mode at creation, so set it afterwards. Another
+        // user's existing directory cannot be changed, and need not be.
+        match fs::set_permissions(dir, fs::Permissions::from_mode(0o1777)) {
+            Err(error) if created => return Err(error),
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn unset(_: &str) -> Option<OsString> {
+        None
+    }
+
     #[test]
     fn darling_paths() {
         assert_eq!(
-            darling_host_path(Path::new(SOCKET_PATH)),
-            PathBuf::from("/Volumes/SystemRoot/tmp/aqua-windowserver.sock")
+            socket().to_darling().as_ref(),
+            Path::new("/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock")
         );
         assert_eq!(
-            darling_host_path(&backing_path(Pid(258), WindowId(100))),
-            PathBuf::from("/Volumes/SystemRoot/tmp/aqua-win-258-100.shm")
+            backing(Pid(258), WindowId(100)).to_darling().as_ref(),
+            Path::new("/Volumes/SystemRoot/tmp/sugarplum/surfaces/258-100.shm")
         );
+        assert_eq!(
+            dump(WindowId(100)).as_ref(),
+            Path::new("/tmp/sugarplum/dumps/100.bgra")
+        );
+    }
+
+    #[test]
+    fn skylight_defaults() {
+        assert_eq!(skylight_socket(unset), socket().to_darling());
+        assert_eq!(
+            skylight_log(unset, Pid(258)).as_ref(),
+            Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-258.log")
+        );
+    }
+
+    #[test]
+    fn overrides_win_unless_empty() {
+        let set = |_: &str| Some(OsString::from("/x/y"));
+        let empty = |_: &str| Some(OsString::new());
+        assert_eq!(skylight_socket(set).as_ref(), Path::new("/x/y"));
+        assert_eq!(skylight_log(set, Pid(1)).as_ref(), Path::new("/x/y"));
+        assert_eq!(windowserver_log(set, None).as_ref(), Path::new("/x/y"));
+        assert_eq!(skylight_socket(empty), socket().to_darling());
+    }
+
+    #[test]
+    fn windowserver_log_uses_the_state_dir() {
+        assert_eq!(
+            windowserver_log(unset, Some(Path::new("/state/sugarplum"))).as_ref(),
+            Path::new("/state/sugarplum/windowserver.log")
+        );
+        assert_eq!(
+            windowserver_log(unset, None).as_ref(),
+            Path::new("/tmp/sugarplum/logs/windowserver.log")
+        );
+    }
+
+    #[test]
+    fn runtime_dirs_are_shared_and_sticky() {
+        let root = std::env::temp_dir().join(format!("sugarplum-paths-{}", std::process::id()));
+        create_runtime_dirs(&root).unwrap();
+        create_runtime_dirs(&root).unwrap();
+        for dir in [root.clone(), root.join("surfaces"), root.join("logs")] {
+            let mode = fs::metadata(dir).unwrap().permissions().mode();
+            assert_eq!(mode & 0o7777, 0o1777);
+        }
+        fs::remove_dir_all(root).unwrap();
     }
 }

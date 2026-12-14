@@ -1,8 +1,8 @@
 use a4d_base::{
-    APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID, OP_APP_ACTIVATE,
-    OP_APP_POLICY, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE, OP_ORDER, OP_POINTER_MOTION,
-    OP_RELEASE, OP_SCREENSHOT, OP_SHAPE, OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT,
-    backing_path,
+    APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
+    OP_APP_ACTIVATE, OP_APP_POLICY, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL, OP_MOVE,
+    OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_SCREENSHOT, OP_SHAPE, OP_STATUS_FRAME,
+    OP_STATUS_ITEM, OP_TITLE, SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -145,6 +145,8 @@ pub struct IpcServer {
     clients: Vec<IpcClient>,
     pub windows: BTreeMap<WindowKey, AquaWindow>,
     order: Vec<WindowKey>,
+    desktop_width: u32,
+    status: Vec<WindowKey>,
     pub active_pid: Option<u32>,
     seen_pids: HashSet<u32>,
     ui_element_pids: HashSet<u32>,
@@ -154,7 +156,7 @@ pub struct IpcServer {
 }
 
 impl IpcServer {
-    pub fn bind(socket_path: &Path) -> io::Result<Self> {
+    pub fn bind(socket_path: &Path, desktop_width: u32) -> io::Result<Self> {
         if socket_path.exists() {
             let _ = fs::remove_file(socket_path);
         }
@@ -171,6 +173,8 @@ impl IpcServer {
             clients: Vec::new(),
             windows: BTreeMap::new(),
             order: Vec::new(),
+            desktop_width,
+            status: Vec::new(),
             active_pid: None,
             seen_pids: HashSet::new(),
             ui_element_pids: HashSet::new(),
@@ -264,6 +268,8 @@ impl IpcServer {
                 let count = self.windows.len();
                 self.windows.retain(|&(owner, _), _| owner != pid);
                 self.order.retain(|&(owner, _)| owner != pid);
+                self.status.retain(|&(owner, _)| owner != pid);
+                self.layout_status(None);
                 self.ui_element_pids.remove(&pid);
                 changed |= self.windows.len() != count;
                 if self.active_pid == Some(pid) {
@@ -306,6 +312,38 @@ impl IpcServer {
         );
     }
 
+    // Registration order, independent of stacking and per-process window IDs.
+    fn layout_status(&mut self, notify: Option<WindowKey>) {
+        let mut right = self.desktop_width;
+        for index in 0..self.status.len() {
+            let key @ (pid, wid) = self.status[index];
+            let Some(win) = self.windows.get_mut(&key) else {
+                continue;
+            };
+            right = right.saturating_sub(win.w);
+            if (win.x, win.y) == (right as i32, 0) && notify != Some(key) {
+                continue;
+            }
+            win.x = right as i32;
+            win.y = 0;
+            let frame = AquaIpcMsg {
+                magic: AQUA_MAGIC,
+                op: OP_STATUS_FRAME,
+                pid,
+                wid,
+                x: win.x,
+                y: win.y,
+                w: win.w,
+                h: win.h,
+                arg0: 0,
+                seq: 0,
+                text: [0; 24],
+            };
+            tracing::info!(pid, wid, x = frame.x, width = frame.w, "status frame");
+            self.queue(pid, frame);
+        }
+    }
+
     fn handle_msg(&mut self, msg: AquaIpcMsg) -> bool {
         if self.layout_sent.insert(msg.pid) {
             self.send_keyboard_layout(msg.pid);
@@ -314,7 +352,30 @@ impl IpcServer {
         if !self.windows.contains_key(&key) && (OP_CREATE..=OP_FLUSH).contains(&msg.op) {
             self.order.push(key);
         }
-        match msg.op {
+        let status = self.status.contains(&key);
+        // A move or flush may have been sent before the slot reply arrived.
+        let mut msg = msg;
+        if status && let Some(win) = self.windows.get(&key) {
+            msg.x = win.x;
+            msg.y = win.y;
+        }
+        let resized = status
+            && matches!(msg.op, OP_CREATE | OP_SHAPE | OP_FLUSH)
+            && self
+                .windows
+                .get(&key)
+                .is_some_and(|w| (w.w, w.h) != (msg.w, msg.h));
+        let changed = match msg.op {
+            OP_STATUS_ITEM => {
+                let register = msg.arg0 != 0;
+                if register && !status && self.windows.contains_key(&key) {
+                    self.status.push(key);
+                } else if !register {
+                    self.status.retain(|&k| k != key);
+                }
+                self.layout_status(register.then_some(key));
+                true
+            }
             OP_APP_POLICY => {
                 let ui_element = msg.arg0 == APP_POLICY_UI_ELEMENT;
                 tracing::info!("OP_APP_POLICY pid={} ui_element={}", msg.pid, ui_element);
@@ -440,7 +501,10 @@ impl IpcServer {
                         // backing valid while the compositor reads it. OP_FLUSH
                         // announces a frame but does not synchronize later writes
                         // or prevent truncation while a mapping is in use.
-                        #[allow(unsafe_code, reason = "Reuse the shared pixels for texture uploads")]
+                        #[allow(
+                            unsafe_code,
+                            reason = "Reuse the shared pixels for texture uploads"
+                        )]
                         let mapping = unsafe { Mmap::map(&file) };
                         if let Ok(map) = mapping {
                             win.mmap = Some(map);
@@ -476,6 +540,10 @@ impl IpcServer {
             OP_RELEASE => {
                 let front = self.active_pid == Some(msg.pid) && self.front_window() == Some(key);
                 self.windows.remove(&key);
+                if status {
+                    self.status.retain(|&k| k != key);
+                    self.layout_status(None);
+                }
                 self.order.retain(|&item| item != key);
                 tracing::info!("OP_RELEASE pid={} wid={}", msg.pid, msg.wid);
                 // AppKit can close its last document without disconnecting.
@@ -549,7 +617,11 @@ impl IpcServer {
                 tracing::debug!("unhandled op={} pid={} wid={}", other, msg.pid, msg.wid);
                 false
             }
+        };
+        if resized {
+            self.layout_status(Some(key));
         }
+        changed
     }
 
     fn note_launch(&mut self, pid: u32, mapped: bool) {
@@ -606,7 +678,12 @@ impl IpcServer {
                     .filter(visible)
                     .filter(|win| !win.is_menubar() && win.level == DOCK_LEVEL),
             )
-            .chain(windows.clone().filter(visible).filter(|win| win.is_menubar()))
+            .chain(
+                windows
+                    .clone()
+                    .filter(visible)
+                    .filter(|win| win.is_menubar()),
+            )
             .chain(
                 windows
                     .filter(visible)
@@ -710,8 +787,9 @@ mod tests {
 
     fn temp_server() -> IpcServer {
         let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let path = std::env::temp_dir().join(format!("a4d-ipc-test-{}-{id}.sock", std::process::id()));
-        IpcServer::bind(&path).expect("bind test ipc socket")
+        let path =
+            std::env::temp_dir().join(format!("a4d-ipc-test-{}-{id}.sock", std::process::id()));
+        IpcServer::bind(&path, 1280).expect("bind test ipc socket")
     }
 
     fn msg(op: u32, pid: u32, wid: u32, arg0: i32) -> AquaIpcMsg {
@@ -751,6 +829,28 @@ mod tests {
         win.presented = true;
         server.windows.insert(key, win);
         server.order.push(key);
+    }
+
+    #[test]
+    fn status_slots_span_clients_and_resist_stale_flushes() {
+        let mut server = temp_server();
+        for pid in [10, 20] {
+            add_window(&mut server, pid, 1, "item", 25, (-500, 800, 38, 24));
+            server.handle_msg(msg(OP_STATUS_ITEM, pid, 1, 1));
+        }
+        server.handle_msg(msg(OP_STATUS_ITEM, 10, 1, 1));
+        assert_eq!(server.windows[&(10, 1)].x, 1242);
+        assert_eq!(server.windows[&(20, 1)].x, 1204);
+        let mut flush = msg(OP_FLUSH, 10, 1, 0);
+        flush.w = 48;
+        flush.h = 24;
+        server.handle_msg(flush);
+        assert_eq!(server.windows[&(10, 1)].x, 1232);
+        assert_eq!(server.windows[&(20, 1)].x, 1194);
+        server.handle_msg(msg(OP_RELEASE, 10, 1, 0));
+        assert_eq!(server.windows[&(20, 1)].x, 1242);
+        server.handle_msg(msg(OP_STATUS_ITEM, 20, 1, 0));
+        assert!(server.status.is_empty());
     }
 
     #[test]

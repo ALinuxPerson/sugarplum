@@ -32,6 +32,10 @@ pub const OP_APP_POLICY: u32 = 10;
 pub const APP_POLICY_REGULAR: i32 = 0;
 /// `OP_APP_POLICY` `arg0` for a UI element or background-only app.
 pub const APP_POLICY_UI_ELEMENT: i32 = 1;
+/// Register (arg0 = 1) or remove (0) a sorted menu-bar window.
+pub const OP_STATUS_ITEM: u32 = 11;
+/// WindowServer to owner, top-left desktop coordinates for a registered item.
+pub const OP_STATUS_FRAME: u32 = 106;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;
@@ -159,6 +163,8 @@ mod tests {
             OP_APP_ACTIVATE,
             OP_KEYBOARD_LAYOUT,
             OP_SCREENSHOT,
+            OP_STATUS_ITEM,
+            OP_STATUS_FRAME,
         ];
         let mut sorted = ops.to_vec();
         sorted.sort_unstable();

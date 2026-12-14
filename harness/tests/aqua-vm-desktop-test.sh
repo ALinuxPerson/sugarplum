@@ -69,7 +69,7 @@ app=$(cat "$logs/Finder/host.pid")
 app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
 snapshot desktop
-if [[ ${2:-} == systemuiserver ]]; then
+if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     menu_extra=${3:-${A4D_HARNESS_MENU_EXTRA:-both}}
     case $menu_extra in
         both) extras=(Eject TimeMachine) ;;
@@ -116,36 +116,8 @@ if [[ ${2:-} == systemuiserver ]]; then
         timemachine) closed=16d4b8a30ec208eef6c67ffdb8cb44872bf01f57696977379bfda5756eb030b3 ;;
     esac
     check_region systemuiserver "$region" "$closed"
-    x=1260
-    for name in "${extras[@]}"; do
-        case $menu_extra:$name in
-            both:Eject) open_hash=8bb59892bd3ab33c9f1bead473f1e7d7a3c731d7f1947d71e5994b1e48788504 ;;
-            both:TimeMachine) open_hash=539e8c2d13ef8712239b5eab2a4a5aa3bca3de0cc6f654566e79d4c2c5afce14 ;;
-            eject:Eject) open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63 ;;
-            timemachine:TimeMachine) open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df ;;
-        esac
-        open_snap=${name,,}-menu
-        first=$(( $(wc -l < "$log") + 1 ))
-        mouse "$x,12"
-        wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
-        sleep 1
-        snapshot "$open_snap"
-        check_region "$open_snap" "$region" "$open_hash"
-        front finder "tracking-$name"
-        mouse "$x,12"
-        sleep 1
-        snapshot "dismissed-$name"
-        check_region "dismissed-$name" "$region" "$closed"
-        kill -0 "$ui"
-        menu_apps_alive
-        front finder "after-$name"
-        x=$((x - 38))
-    done
-    sample_host
-    exit 0
 fi
 if [[ ${2:-} == controlcenter ]]; then
-    # Evaluation only: record how far Apple's ControlCenter gets. Only the desktop surviving is a hard failure.
     mouse 640,398
     sleep 1
     front finder before-controlcenter
@@ -182,7 +154,7 @@ if [[ ${2:-} == controlcenter ]]; then
         wait "$cc" || cc_exit=$?
         cc_exit=${cc_exit:-0}
     fi
-    snapshot controlcenter || true
+    snapshot controlcenter
     ops=$logs/controlcenter-ops.txt
     : > "$ops"
     if [[ -n $cc_pid ]]; then
@@ -206,58 +178,78 @@ if [[ ${2:-} == controlcenter ]]; then
         echo "CONTROLCENTER_MISSING_SYMBOL=$cc_symbol"
         echo "CONTROLCENTER_CRASH=$cc_crash"
     } | tee "$logs/controlcenter-summary.txt"
-    # Evaluation probes: click each status item, then dismiss. Nothing here may fail the step.
-    if [[ $cc_alive == yes && -n $cc_pid ]]; then
-        for title in BentoBox WiFi Clock; do
-            kill -0 "$cc" 2>/dev/null || break
-            lower=${title,,}
-            upper=${title^^}
-            item_wid=$(sed -nE "s/.*OP_TITLE pid=$cc_pid wid=([0-9]+) title=\"$title\".*/\1/p" "$log" | tail -1 || true)
-            item=
-            if [[ $item_wid =~ ^[0-9]+$ ]]; then
-                item=$(sed -nE "s/.*OP_FLUSH pid=$cc_pid wid=$item_wid pos=\(([-0-9]+),0\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$log" | tail -1 || true)
-            fi
-            if [[ -z $item ]]; then
-                echo "CC_${upper}_OPENED=no (no status item found)" | tee -a "$logs/controlcenter-summary.txt"
-                continue
-            fi
-            read -r item_x item_w <<< "$item"
-            probe_mark=$(wc -l < "$log")
-            mouse "$((item_x + item_w / 2)),12" || true
-            opened=no
-            for ((n=0; n<25; n++)); do
-                if tail -n "+$((probe_mark + 1))" "$log" \
-                    | grep -E "(OP_ORDER pid=$cc_pid .*place=1$|OP_CREATE pid=$cc_pid )" >/dev/null; then
-                    opened=yes
-                    break
-                fi
-                sleep .2
-            done
-            sleep 1
-            snapshot "cc-$lower-open" || true
-            probe_ops=$logs/cc-$lower-ops.txt
-            { tail -n "+$((probe_mark + 1))" "$log" | grep -E " pid=$cc_pid( |$)" || true; } > "$probe_ops"
-            new_windows=$(sed -nE 's/.*OP_CREATE .* size=([0-9]+x[0-9]+).*/\1/p' "$probe_ops" | paste -sd, - || true)
-            if kill -0 "$cc" 2>/dev/null; then probe_alive=yes; else probe_alive=no; fi
-            probe_active=$(ws_active_pid || true)
-            {
-                echo "CC_${upper}_OPENED=$opened"
-                echo "CC_${upper}_NEW_WINDOWS=$new_windows"
-                echo "CC_${upper}_ALIVE=$probe_alive"
-                echo "CC_${upper}_ACTIVE=$probe_active"
-            } | tee -a "$logs/controlcenter-summary.txt"
-            if [[ $probe_alive == no ]]; then
-                cc_crash=$(grep -m1 -F '[crash_trace] signal=' "$cc_app_log" 2>/dev/null || true)
-                echo "CONTROLCENTER_CRASH=$cc_crash" | tee -a "$logs/controlcenter-summary.txt"
-                break
-            fi
-            keys 1 -1 || true
-            sleep 1
-            mouse 640,398 || true
-            sleep 1
-            snapshot "cc-$lower-dismissed" || true
-        done
+    [[ $cc_alive == yes && -n $cc_pid ]]
+    # Omit the ticking clock from the menu pixel comparisons.
+    region=260x106+1020+24
+    closed=6d47d1a8ab7d7c4df5a8e4f10078ed8b245c65a2e2bb095169bd1133c4f9f532
+    menu_extra=combined
+fi
+if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
+    x=1260
+    for name in "${extras[@]}"; do
+        case $menu_extra:$name in
+            combined:Eject) open_hash=634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 ;;
+            combined:TimeMachine) open_hash=00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 ;;
+            both:Eject) open_hash=8bb59892bd3ab33c9f1bead473f1e7d7a3c731d7f1947d71e5994b1e48788504 ;;
+            both:TimeMachine) open_hash=539e8c2d13ef8712239b5eab2a4a5aa3bca3de0cc6f654566e79d4c2c5afce14 ;;
+            eject:Eject) open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63 ;;
+            timemachine:TimeMachine) open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df ;;
+        esac
+        open_snap=${name,,}-menu
+        first=$(( $(wc -l < "$log") + 1 ))
+        mouse "$x,12"
+        wait_for_event "OP_ORDER pid=$owner .*place=1$" "$first"
+        sleep 1
+        snapshot "$open_snap"
+        check_region "$open_snap" "$region" "$open_hash"
+        front finder "tracking-$name"
+        mouse "$x,12"
+        sleep 1
+        snapshot "dismissed-$name"
+        check_region "dismissed-$name" "$region" "$closed"
+        kill -0 "$ui"
+        menu_apps_alive
+        front finder "after-$name"
+        x=$((x - 38))
+    done
+    if [[ $2 == systemuiserver ]]; then
+        sample_host
+        exit 0
     fi
+fi
+if [[ ${2:-} == controlcenter ]]; then
+    # The two 38-point extras occupy [1204,1280). Walk left from there.
+    right=1204
+    for title in Clock BentoBox WiFi; do
+        item_wid=$(sed -nE "s/.*OP_TITLE pid=$cc_pid wid=([0-9]+) title=\"$title\".*/\1/p" "$log" | tail -1)
+        [[ $item_wid =~ ^[0-9]+$ ]]
+        read -r item_x item_w < <(sed -nE "s/.*OP_FLUSH pid=$cc_pid wid=$item_wid pos=\(([0-9]+),0\) size=([0-9]+)x24 .*/\1 \2/p" "$log" | tail -1)
+        (( item_w > 0 && item_x + item_w == right ))
+        right=$item_x
+        [[ $title != Clock ]] || continue
+        lower=${title,,}
+        center=$((item_x + item_w / 2))
+        first=$(( $(wc -l < "$log") + 1 ))
+        mouse "$center,12"
+        wait_for_event "OP_TITLE pid=$cc_pid .*title=\"Control Center\"" "$first"
+        sleep 1
+        snapshot "cc-$lower-open"
+        probe_ops=$logs/cc-$lower-ops.txt
+        tail -n "+$first" "$log" | grep -E " pid=$cc_pid( |$)" > "$probe_ops"
+        panel=$(sed -nE 's/.*OP_TITLE .*wid=([0-9]+) title="Control Center".*/\1/p' "$probe_ops" | tail -1)
+        [[ $panel =~ ^[0-9]+$ ]]
+        read -r left width < <(sed -nE "s/.*OP_FLUSH .*wid=$panel pos=\(([0-9]+),24\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$probe_ops" | tail -1)
+        (( left <= center && center < left + width ))
+        # Both panels have transparent margins around their visible controls.
+        variation=$(timeout 5 convert "$logs/cc-$lower-open.png" -crop 230x75+1020+40 -format '%[fx:standard_deviation]' info:)
+        echo "CC_${title^^}_PANEL=$panel x=$left width=$width variation=$variation" | tee -a "$logs/controlcenter-summary.txt"
+        awk -v v="$variation" 'BEGIN { exit !(v > 0.04) }'
+        front finder "tracking-$lower"
+        mouse "$center,12"
+        sleep 1
+        snapshot "cc-$lower-dismissed"
+        kill -0 "$ui" "$cc"
+    done
     kill -0 "${app_pids[0]}"
     front finder after-controlcenter
     sample_host

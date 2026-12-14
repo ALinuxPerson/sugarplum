@@ -33,7 +33,7 @@ SkyLight keeps state in each app process that Apple's WindowServer shares betwee
 
 1. **Replies.** Add request/reply to the [IPC protocol](../crates/base/src/lib.rs), or push state to clients, so that SkyLight's synchronous queries can be answered.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity and tags live in the server, so window queries and hit testing cover every app.
-3. **Layout and placement.** The server places status items from all processes and applies window placement and level policy.
+3. **Layout and placement.** The server [already places status items across processes](archive/checkpoints.md#shared-status-items-on-drm). Move the remaining window placement and level policy there.
 4. **Spaces.** One model for all processes, replacing the per-process one in [`space.rs`](../crates/skylight/src/space.rs).
 5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
 6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.

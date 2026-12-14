@@ -5,8 +5,8 @@
 #   aqua-vm-sddm-session.sh uninstall  remove all three
 #   aqua-vm-sddm-session.sh desktop|systemuiserver|controlcenter
 #                                      one login with Finder and Dock; systemuiserver adds Apple's SystemUIServer and
-#                                      menu extras; controlcenter only evaluates Apple's ControlCenter (no pass needed;
-#                                      its deadline defaults to 480 s because of the 90 s wait)
+#                                      menu extras. controlcenter tests both extras with ControlCenter
+#                                      and defaults to a 480 s deadline.
 #   aqua-vm-sddm-session.sh check      greeter round trip: SwitchToGreeter, log in as alp through uinput, Calculator
 #                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE on tty1. Needs install first.
 # check evidence goes to ~/aqua4darling-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
@@ -63,9 +63,10 @@ case ${1:-} in
         sudo -A rm -f "$launcher_dst" "$desktop_dst" "$conf_dst"
         echo "removed $launcher_dst $desktop_dst $conf_dst"
         exit 0 ;;
-    systemuiserver)
+    systemuiserver|controlcenter)
         mode=$1
         menu_extra=${A4D_HARNESS_MENU_EXTRA:-both}
+        if [[ $mode == controlcenter ]]; then menu_extra=both; fi
         case $menu_extra in
             both) menu_bundles=("Menu Extras/Eject.menu" "Menu Extras/TimeMachine.menu") ;;
             eject) menu_bundles=("Menu Extras/Eject.menu") ;;
@@ -75,6 +76,10 @@ case ${1:-} in
         core=$work/prefix-apple-desktop/System/Library/CoreServices
         [[ ! -e $session/windowserver.pid && $(realpath "$core") == "$core" && ! -L "$core/Menu Extras" ]]
         mkdir -p "$core/Menu Extras"
+        if [[ $mode == controlcenter ]]; then
+            menu_bundles+=(ControlCenter.app)
+            deadline=${A4D_HARNESS_SDDM_DEADLINE:-480}
+        fi
         for bundle in SystemUIServer.app "${menu_bundles[@]}"; do
             src=$stage/${bundle##*/}
             dest=$core/$bundle
@@ -84,18 +89,6 @@ case ${1:-} in
             binary=$dest/Contents/MacOS/${src##*/}
             chmod 755 "${binary%.*}"
         done ;;
-    controlcenter)
-        mode=$1
-        core=$work/prefix-apple-desktop/System/Library/CoreServices
-        [[ ! -e $session/windowserver.pid && $(realpath "$core") == "$core" ]]
-        src=$stage/ControlCenter.app
-        dest=$core/ControlCenter.app
-        [[ ! -L $dest ]]
-        if [[ ! -e $dest ]]; then cp -a "$src" "$dest"; fi
-        diff -qr --no-dereference "$src" "$dest"
-        chmod 755 "$dest/Contents/MacOS/ControlCenter"
-        # The 90 s ControlCenter wait does not fit the default 300 s session deadline.
-        deadline=${A4D_HARNESS_SDDM_DEADLINE:-480} ;;
     check|desktop) mode=$1 ;;
     *) echo "Usage: $0 {install|uninstall|check|desktop|systemuiserver|controlcenter}" >&2; exit 2 ;;
 esac

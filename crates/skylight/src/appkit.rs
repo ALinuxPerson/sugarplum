@@ -58,6 +58,19 @@ pub(crate) fn tracking_status() -> bool {
     STATUS_TRACKING.get()
 }
 
+#[allow(unsafe_code)]
+pub(crate) fn place_status(id: u32, origin: Point) {
+    // Main run loop only. NSApplication returns a borrowed NSWindow.
+    // -setFrameOrigin: takes a CGPoint in bottom-left screen coordinates.
+    unsafe {
+        let window: Id = msg_send![application(), windowWithWindowNumber: id as isize];
+        tracing::info!(id, ?origin, found = !window.is_null(), "placing status window");
+        if !window.is_null() {
+            let _: () = msg_send![window, setFrameOrigin: origin];
+        }
+    }
+}
+
 static STATUS_POPUP: OnceLock<Option<Imp>> = OnceLock::new();
 
 #[allow(unsafe_code)]

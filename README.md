@@ -42,7 +42,7 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ### ControlCenter in its test session
 
-![Finder's menu bar with ControlCenter's Wi-Fi, Control Center and clock icons on the right](docs/screenshots/controlcenter-menubar.png)
+![Control Center open below Finder’s menu bar alongside Wi-Fi, Clock, Time Machine and Eject](docs/screenshots/controlcenter-menubar.png)
 
 ---
 

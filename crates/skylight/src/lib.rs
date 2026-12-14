@@ -109,7 +109,8 @@ fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcM
         let message = AquaIpcMsg::from_bytes(&frame);
         if message.magic == AQUA_MAGIC
             && message.pid == pid
-            && (OP_POINTER_MOTION..=OP_KEYBOARD_LAYOUT).contains(&message.op)
+            && ((OP_POINTER_MOTION..=OP_KEYBOARD_LAYOUT).contains(&message.op)
+                || message.op == a4d_base::OP_STATUS_FRAME)
         {
             on_input(message);
         }

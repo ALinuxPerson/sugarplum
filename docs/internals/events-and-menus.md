@@ -30,5 +30,5 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - A status window draws its first frame before `SLSTransactionSystemStatusBarRegisterSortedWindow`. Until then, don't let it activate its process. **[run]**
 - Status windows are at level 25. **[run]**
 - ControlCenter owns the Wi-Fi, Control Center (`BentoBox`) and Clock items in Big Sur. Each is an `NSStatusItem` window titled `Item-N` and then renamed to the item's name. **[run]**
-- ControlCenter opens its Control Center and Wi-Fi panels as a separate window titled `Control Center` and anchors it to the status window's AppKit frame. If the server moves the status window without telling AppKit, the panel opens wherever AppKit thinks the item is. **[run]** **[inferred]**
+- ControlCenter opens both panels in windows titled `Control Center`. Moving the status windows only in the compositor left both panels off screen. Calling `-[NSWindow setFrameOrigin:]` on each status window from the main loop, using bottom-left screen coordinates, moved the panel anchors to the visible items. On the 800-point display, a 24-point item at Cocoa y=776 put the panel top at Quartz y=24. **[run]**
 - A click goes to `-[NSStatusItem popUpStatusItemMenu:]`. Its native popup needs status bar metrics a replacement server must supply. **[run]** **[inferred]**

@@ -36,8 +36,9 @@ case ${1:-paired} in
         export A4D_HARNESS_BACKEND=drm
         command=$dock ;;
     finder) command="A4D_HARNESS_CHECK_FREADLINK=1 $finder" ;;
-    systemuiserver)
+    systemuiserver|controlcenter)
         menu_extra=${A4D_HARNESS_MENU_EXTRA:-both}
+        if [[ $1 == controlcenter ]]; then menu_extra=both; fi
         case $menu_extra in
             both) bundle_names=(Eject TimeMachine) ;;
             eject) bundle_names=(Eject) ;;
@@ -58,14 +59,11 @@ case ${1:-paired} in
         "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "${bundles[@]}" \
             "$root/config/cache-allowlists/systemuiserver-images.txt" vm:aqua4darling-work/stage/ || exit 1
         session="bash $stage/aqua-vm-sddm-session.sh"
-        command="$session install && A4D_HARNESS_MENU_EXTRA=$(printf %q "$menu_extra") $session systemuiserver" ;;
-    controlcenter)
-        root=$(cd "$here/../.." && pwd)
-        "$here/vm-scp.sh" -r "$root/media/20G1443/root/System/Library/CoreServices/ControlCenter.app" \
-            "$root/config/cache-allowlists/controlcenter-images.txt" \
-            "$root/config/cache-allowlists/systemuiserver-images.txt" vm:aqua4darling-work/stage/ || exit 1
-        session="bash $stage/aqua-vm-sddm-session.sh"
-        command="$session install && $session controlcenter" ;;
+        if [[ $1 == controlcenter ]]; then
+            "$here/vm-scp.sh" -r "$media/root/$core/ControlCenter.app" \
+                "$root/config/cache-allowlists/controlcenter-images.txt" vm:aqua4darling-work/stage/ || exit 1
+        fi
+        command="$session install && A4D_HARNESS_MENU_EXTRA=$(printf %q "$menu_extra") $session $1" ;;
     desktop-session)
         session="bash $stage/aqua-vm-sddm-session.sh"
         command="$session install && $session desktop && $session desktop" ;;

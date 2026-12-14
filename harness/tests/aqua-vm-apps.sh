@@ -30,6 +30,11 @@ start_desktop_client() {
         diagnostics=(A4D_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1)
     elif [[ $name == ControlCenter ]]; then
         diagnostics=(A4D_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
+        local zone
+        zone=$(realpath /etc/localtime 2>/dev/null || true)
+        if [[ $zone == /usr/share/zoneinfo/* ]]; then
+            diagnostics+=("TZ=${zone#/usr/share/zoneinfo/}")
+        fi
     fi
     mkdir "$logs/$name"
     darling shell /usr/bin/env "${diagnostics[@]}" A4D_SKYLIGHT_SEND_OPEN_APPLICATION=1 A4D_SKYLIGHT_EVENT_PATH=native \

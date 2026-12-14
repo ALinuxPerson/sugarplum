@@ -105,6 +105,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 | Variable | Use here |
 | --- | --- |
+| `TZ` | The ControlCenter test passes the VM’s zone name when `/etc/localtime` resolves under `/usr/share/zoneinfo/`. |
 | `RUST_LOG` | Log filter for the Rust components. Default `info`. |
 | `LIBSEAT_BACKEND` | Set to `seatd` by the DRM runners for the compositor's libseat session. The SDDM session launcher sets `logind` so the compositor uses the logind session SDDM created, because seatd would otherwise be picked first. |
 | `STUB_VERBOSE` | Any value makes Darling's stock stubs print their calls. |

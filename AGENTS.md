@@ -71,6 +71,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
+- **State ownership (INACTIVE: do not apply until [`ROADMAP.md`](ROADMAP.md) marks milestone 7 reached)**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in `a4d-windowserver`. SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
 - **64-byte `AquaIpcMsg` struct**: Little-endian, `magic = 0x41515541U`, with a compile-time size assert. SkyLight and the compositor both use the definition in the [shared Rust IPC crate](crates/base/src/lib.rs).
 - **Socket & SHM path mapping across Darling chroot**:
   - Host Linux `/tmp/aqua-windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/aqua-windowserver.sock`.

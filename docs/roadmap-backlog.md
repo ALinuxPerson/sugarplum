@@ -2,9 +2,24 @@
 
 Detailed plans for post-milestone-7 goals, Apple bundled app tiers, and post-1.0 release maintenance, split from [ROADMAP.md](../ROADMAP.md).
 
+### 25. WindowServer owns shared state
+
+SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `a4d-windowserver` first after milestone 7. SkyLight may cache it but not decide it.
+
+1. **Replies.** Add request/reply to the [IPC protocol](../crates/base/src/lib.rs), or push state to clients, so that SkyLight's synchronous queries can be answered.
+2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity and tags live in the server, so window queries and hit testing cover every app.
+3. **Layout and placement.** The server places status items from all processes and applies window placement and level policy.
+4. **Spaces.** One model for all processes, replacing the per-process one in [`space.rs`](../crates/skylight/src/space.rs).
+5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
+6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.
+
+Rendering each app's Core Animation layers stays in the app. The server is a Linux binary, so work that needs Mach or `launchservicesd` stays on the Darwin side.
+
+**Done:** Two apps get distinct window IDs, and each can find the other's window with its real owner. Caps Lock turned on in one app applies in the other. Status items from two processes don't overlap. A Space created by one process is listed in another. The offline tests pass, and so do the four controls and `finder-browse`.
+
 ### 23. Idiomatic Rust
 
-The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up first after milestone 7, before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
+The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up after [goal 25](#25-windowserver-owns-shared-state), before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.
 
 1. **Typed IPC messages.** Replace the `OP_*` constants and the shared `AquaIpcMsg` fields, whose meaning depends on the opcode, with enums in [`a4d-base`](../crates/base/src/lib.rs). Separate client and server messages so that no code depends on opcode numbering. Keep the 64-byte wire format.
 2. **Enums for other integer sets.** Space types, window and surface placement, screenshot reply codes, event kinds, event field numbers and CGError values. Name or share the remaining bare constants, such as button codes and the XKB offset.

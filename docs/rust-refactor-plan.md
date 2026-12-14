@@ -217,5 +217,9 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
 
 ## Execution
 
-- The work is tracked under goal 23's existing issue (#5). Split it into one sub-issue per phase when work starts, and reference them in commits.
+- The work is tracked under goal 23's issue (#5), with one sub-issue per phase. Reference the phase's issue in commits.
+
+  | Phase | 0 | 1 | 2 | 3 | 4 | 4b | 5 | 6 | 7 |
+  |---|---|---|---|---|---|---|---|---|---|
+  | Issue | #45 | #46 | #47 | #48 | #49 | #50 | #51 | #52 | #53 |
 - Goal 23 stays open until the user says it is finished.

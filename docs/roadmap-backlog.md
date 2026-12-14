@@ -31,11 +31,11 @@ Switching the project over is a separate decision. It needs Apple's WindowServer
 
 SkyLight keeps state in each app process that Apple's WindowServer shares between all of them. Move it into `a4d-windowserver` first after milestone 7. SkyLight may cache it but not decide it.
 
-WindowServer now allocates connection and window IDs and answers cross-process bounds and hit queries. The remaining window metadata and placement policy are next. See the [handoff](../HANDOFF.md) for verification.
+WindowServer now allocates connection and window IDs, answers cross-process bounds, metadata and hit queries, and decides window geometry, stacking and status-item placement. Spaces are next. See the [handoff](../HANDOFF.md) for verification.
 
-1. **Replies.** Add request/reply to the [IPC protocol](../crates/base/src/lib.rs), or push state to clients, so that SkyLight's synchronous queries can be answered.
-2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity and tags live in the server, so window queries and hit testing cover every app.
-3. **Layout and placement.** The server [already places status items across processes](archive/checkpoints.md#shared-status-items-on-drm). Move the remaining window placement and level policy there.
+1. **Replies.** The [IPC protocol](../crates/base/src/lib.rs) carries synchronous query replies and geometry updates from the server.
+2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.
+3. **Layout and placement.** The server chooses the initial origin, preserves it for shapes in window coordinates, and applies level and stacking policy, including [shared status slots](archive/checkpoints.md#shared-status-items-on-drm).
 4. **Spaces.** One model for all processes, replacing the per-process one in [`space.rs`](../crates/skylight/src/space.rs).
 5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
 6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.

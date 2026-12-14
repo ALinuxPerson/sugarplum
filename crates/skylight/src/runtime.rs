@@ -61,6 +61,7 @@ fn app_policy() -> i32 {
 fn receive(message: AquaIpcMsg) {
     match message.op {
         a4d_base::OP_STATUS_FRAME => return window::status_frame(message),
+        a4d_base::OP_REPLY_FRAME => return window::apply_geometry(message),
         OP_APP_ACTIVATE => {
             request_activation(message.arg0 != 0);
             return;

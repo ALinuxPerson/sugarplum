@@ -1,9 +1,10 @@
 use a4d_base::{
     APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
     OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL,
-    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_REPLY, OP_SCREENSHOT, OP_SHAPE,
-    OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT, OP_WINDOW_BOUNDS, SCREENSHOT_CURSOR,
-    SCREENSHOT_OUTPUT, backing_path,
+    OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_REPLY, OP_REPLY_FRAME, OP_SCREENSHOT,
+    OP_SHAPE, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT, OP_WINDOW_BOUNDS,
+    OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION, OP_WINDOW_TAGS, SCREENSHOT_CURSOR,
+    SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE, WINDOW_ORDERED, backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -28,7 +29,11 @@ pub struct AquaWindow {
     pub stride: u32,
     pub level: i32,
     pub mapped: bool,
-    pub explicitly_hidden: bool,
+    ordered: Option<bool>,
+    backing_type: i32,
+    opaque: bool,
+    resolution: f64,
+    tags: [u8; 16],
     pub title: String,
     pub dirty: bool,
     pub shm_path: PathBuf,
@@ -46,6 +51,17 @@ impl AquaWindow {
         reply.h = self.h;
     }
 
+    fn write_metadata(&self, reply: &mut AquaIpcMsg) {
+        reply.wid = self.wid;
+        reply.x = self.level;
+        reply.y = self.backing_type;
+        reply.w = u32::from(self.ordered == Some(true)) * WINDOW_ORDERED
+            | u32::from(self.opaque) * WINDOW_OPAQUE;
+        reply.h = self.owner;
+        reply.text[..16].copy_from_slice(&self.tags);
+        reply.text[16..].copy_from_slice(&self.resolution.to_le_bytes());
+    }
+
     fn new(pid: u32, wid: u32) -> Self {
         Self {
             pid,
@@ -58,7 +74,11 @@ impl AquaWindow {
             stride: 0,
             level: 0,
             mapped: false,
-            explicitly_hidden: false,
+            ordered: None,
+            backing_type: 2,
+            opaque: true,
+            resolution: 1.0,
+            tags: [0; 16],
             title: String::new(),
             dirty: false,
             shm_path: backing_path(pid, wid),
@@ -78,7 +98,7 @@ impl AquaWindow {
     }
 
     pub fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock() && self.level != a4d_base::STATUS_LEVEL
+        !self.is_menubar() && !self.is_dock() && self.level != STATUS_LEVEL
     }
 
     fn pixel_opaque(&self, dx: i64, dy: i64) -> bool {
@@ -170,6 +190,7 @@ pub struct IpcServer {
     pub windows: BTreeMap<WindowKey, AquaWindow>,
     order: Vec<WindowKey>,
     desktop_width: u32,
+    desktop_height: u32,
     status: Vec<WindowKey>,
     pub active_pid: Option<u32>,
     seen_pids: HashSet<u32>,
@@ -180,7 +201,7 @@ pub struct IpcServer {
 }
 
 impl IpcServer {
-    pub fn bind(socket_path: &Path, desktop_width: u32) -> io::Result<Self> {
+    pub fn bind(socket_path: &Path, desktop_width: u32, desktop_height: u32) -> io::Result<Self> {
         if socket_path.exists() {
             let _ = fs::remove_file(socket_path);
         }
@@ -200,6 +221,7 @@ impl IpcServer {
             windows: BTreeMap::new(),
             order: Vec::new(),
             desktop_width,
+            desktop_height,
             status: Vec::new(),
             active_pid: None,
             seen_pids: HashSet::new(),
@@ -353,9 +375,13 @@ impl IpcServer {
                     reply.arg0 = 1000;
                 }
             }
-            OP_WINDOW_BOUNDS if registered && msg.seq != 0 => {
+            OP_WINDOW_BOUNDS | OP_WINDOW_METADATA if registered && msg.seq != 0 => {
                 if let Some(win) = self.windows.values().find(|win| win.wid == msg.wid) {
-                    win.write_bounds(&mut reply);
+                    if msg.op == OP_WINDOW_BOUNDS {
+                        win.write_bounds(&mut reply);
+                    } else {
+                        win.write_metadata(&mut reply);
+                    }
                 } else {
                     reply.arg0 = 1000;
                 }
@@ -370,8 +396,18 @@ impl IpcServer {
                 }
             }
             OP_APP_POLICY | OP_ACTIVATE_PID | OP_SCREENSHOT => return self.handle_msg(msg),
-            OP_SHAPE | OP_MOVE | OP_ORDER | OP_TITLE | OP_FLUSH | OP_RELEASE | OP_LEVEL
-            | OP_STATUS_ITEM
+            OP_SHAPE | OP_MOVE if registered && msg.seq != 0 => {
+                let key = (msg.pid, msg.wid);
+                if self.windows.get(&key).is_some_and(|win| win.owner == id) {
+                    changed = self.handle_msg(msg);
+                    reply.op = OP_REPLY_FRAME;
+                    self.windows[&key].write_bounds(&mut reply);
+                } else {
+                    reply.arg0 = 1000;
+                }
+            }
+            OP_ORDER | OP_TITLE | OP_FLUSH | OP_RELEASE | OP_LEVEL | OP_STATUS_ITEM
+            | OP_WINDOW_OPACITY | OP_WINDOW_RESOLUTION | OP_WINDOW_TAGS
                 if self
                     .windows
                     .get(&(msg.pid, msg.wid))
@@ -456,9 +492,11 @@ impl IpcServer {
             self.order.push(key);
         }
         let status = self.status.contains(&key);
-        // A move or shape may have been sent before the slot reply arrived.
         let mut msg = msg;
-        if status && let Some(win) = self.windows.get(&key) {
+        // Status slots and shapes in window coordinates keep the current origin.
+        if (status || (msg.op == OP_SHAPE && msg.arg0 != 0))
+            && let Some(win) = self.windows.get(&key)
+        {
             msg.x = win.x;
             msg.y = win.y;
         }
@@ -476,7 +514,11 @@ impl IpcServer {
                 } else if !register {
                     self.status.retain(|&k| k != key);
                 }
+                if register && let Some(win) = self.windows.get_mut(&key) {
+                    win.level = STATUS_LEVEL;
+                }
                 self.layout_status(register.then_some(key));
+                self.order_window(key, i32::from(register), 0);
                 true
             }
             OP_APP_POLICY => {
@@ -490,20 +532,28 @@ impl IpcServer {
                 false
             }
             OP_CREATE => {
+                let place = |pos: i32, extent: u32| {
+                    if (0..i64::from(extent)).contains(&i64::from(pos)) {
+                        pos
+                    } else {
+                        120
+                    }
+                };
                 let win = self
                     .windows
                     .entry(key)
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
-                win.x = msg.x;
-                win.y = msg.y;
+                win.x = place(msg.x, self.desktop_width);
+                win.y = place(msg.y, self.desktop_height);
                 win.w = msg.w;
                 win.h = msg.h;
+                win.backing_type = if msg.arg0 == 0 { 2 } else { msg.arg0 };
                 tracing::info!(
                     "OP_CREATE pid={} wid={} pos=({},{}) size={}x{}",
                     msg.pid,
                     msg.wid,
-                    msg.x,
-                    msg.y,
+                    win.x,
+                    win.y,
                     msg.w,
                     msg.h
                 );
@@ -549,29 +599,7 @@ impl IpcServer {
                 true
             }
             OP_ORDER => {
-                let win = self
-                    .windows
-                    .entry(key)
-                    .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
-                win.explicitly_hidden = msg.arg0 == 0;
-                win.mapped = msg.arg0 != 0;
-                let first = win.mapped && win.is_focusable();
-                self.order.retain(|&item| item != key);
-                let relative = self.order.iter().position(|&(_, wid)| wid == msg.w);
-                let index = match (msg.arg0, relative) {
-                    (place, Some(index)) if place > 0 => index + 1,
-                    (_, Some(index)) => index,
-                    (place, None) if place < 0 => 0,
-                    _ => self.order.len(),
-                };
-                self.order.insert(index, key);
-                tracing::info!(
-                    "OP_ORDER pid={} wid={} place={}",
-                    msg.pid,
-                    msg.wid,
-                    msg.arg0
-                );
-                self.note_launch(msg.pid, first);
+                self.order_window(key, msg.arg0, msg.w);
                 true
             }
             OP_TITLE => {
@@ -580,6 +608,11 @@ impl IpcServer {
                     .entry(key)
                     .or_insert_with(|| AquaWindow::new(msg.pid, msg.wid));
                 win.title = msg.text_str();
+                // Mark the extra before its first frame and before AppKit's
+                // later status-slot registration can identify it.
+                if msg.arg0 != 0 || win.title.starts_with("com.apple.menuextra.") {
+                    win.level = STATUS_LEVEL;
+                }
                 tracing::info!(
                     "OP_TITLE pid={} wid={} title=\"{}\"",
                     msg.pid,
@@ -621,7 +654,7 @@ impl IpcServer {
                     msg.w * BYTES_PER_PIXEL
                 };
                 win.dirty = true;
-                if win.w > 0 && win.h > 0 && !win.explicitly_hidden {
+                if win.w > 0 && win.h > 0 && win.ordered != Some(false) {
                     win.mapped = true;
                 }
                 tracing::info!(
@@ -657,7 +690,7 @@ impl IpcServer {
             }
             OP_LEVEL => {
                 if let Some(win) = self.windows.get_mut(&key) {
-                    win.level = msg.arg0;
+                    win.level = if status { STATUS_LEVEL } else { msg.arg0 };
                     tracing::info!(
                         "OP_LEVEL pid={} wid={} level={}",
                         msg.pid,
@@ -668,6 +701,31 @@ impl IpcServer {
                 } else {
                     false
                 }
+            }
+            OP_WINDOW_OPACITY | OP_WINDOW_RESOLUTION | OP_WINDOW_TAGS => {
+                let Some(win) = self.windows.get_mut(&key) else {
+                    return false;
+                };
+                match msg.op {
+                    OP_WINDOW_OPACITY => win.opaque = msg.arg0 != 0,
+                    OP_WINDOW_RESOLUTION => {
+                        let resolution = f64::from_le_bytes(msg.text[..8].try_into().unwrap());
+                        if resolution > 0.0 {
+                            win.resolution = resolution;
+                        }
+                    }
+                    OP_WINDOW_TAGS => {
+                        for (tag, mask) in win.tags.iter_mut().zip(msg.text) {
+                            if msg.arg0 != 0 {
+                                *tag &= !mask;
+                            } else {
+                                *tag |= mask;
+                            }
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                false
             }
             OP_ACTIVATE_PID => {
                 let target = u32::try_from(msg.arg0).unwrap_or(0);
@@ -724,6 +782,28 @@ impl IpcServer {
             self.layout_status(Some(key));
         }
         changed
+    }
+
+    fn order_window(&mut self, key: WindowKey, place: i32, relative_to: u32) {
+        let Some(win) = self.windows.get_mut(&key) else {
+            return;
+        };
+        win.mapped = place != 0;
+        win.ordered = Some(win.mapped);
+        let activates = win.mapped && win.is_focusable();
+        self.order.retain(|&item| item != key);
+        let relative = self.order.iter().position(|&(_, wid)| wid == relative_to);
+        let index = match (place, relative) {
+            (2, _) => self.order.len(),
+            (place, Some(index)) if place > 0 => index + 1,
+            (_, Some(index)) => index,
+            (place, None) if place < 0 => 0,
+            _ => self.order.len(),
+        };
+        self.order.insert(index, key);
+        let (pid, wid) = key;
+        tracing::info!(pid, wid, place, "OP_ORDER");
+        self.note_launch(pid, activates);
     }
 
     fn note_launch(&mut self, pid: u32, mapped: bool) {
@@ -898,7 +978,7 @@ mod tests {
         let id = TEST_COUNTER.fetch_add(1, Ordering::Relaxed);
         let path =
             std::env::temp_dir().join(format!("a4d-ipc-test-{}-{id}.sock", std::process::id()));
-        IpcServer::bind(&path, 1280).expect("bind test ipc socket")
+        IpcServer::bind(&path, 1280, 800).expect("bind test ipc socket")
     }
 
     fn msg(op: u32, pid: u32, wid: u32, arg0: i32) -> AquaIpcMsg {
@@ -933,7 +1013,7 @@ mod tests {
             let mut frame = [0; FRAME_LEN];
             client.read_exact(&mut frame).unwrap();
             let reply = AquaIpcMsg::from_bytes(&frame);
-            if reply.op == OP_REPLY {
+            if matches!(reply.op, OP_REPLY | OP_REPLY_FRAME) {
                 assert_eq!((reply.seq, reply.pid), (seq, req.pid));
                 return reply;
             }
@@ -960,7 +1040,8 @@ mod tests {
             let client = if pid == 10 { &mut a } else { &mut b };
             let mut movement = msg(OP_MOVE, pid, wid, 0);
             movement.x = x;
-            client.write_all(&movement.to_bytes()).unwrap();
+            let moved = exchange(&mut server, client, movement);
+            assert_eq!((moved.op, moved.x, moved.w), (OP_REPLY_FRAME, x, 50));
             // Simulate a frame carrying the window's old origin.
             let mut flush = msg(OP_FLUSH, pid, wid, 0);
             flush.w = 50;
@@ -999,6 +1080,85 @@ mod tests {
         hit.x = 210;
         let empty = exchange(&mut server, &mut a, hit);
         assert_eq!((empty.arg0, empty.wid, empty.w), (0, 0, 0));
+    }
+
+    #[test]
+    fn server_owns_window_metadata_and_placement() {
+        let mut server = temp_server();
+        let mut owner = UnixStream::connect(&server.socket_path).unwrap();
+        let mut observer = UnixStream::connect(&server.socket_path).unwrap();
+        let owner_id = exchange(&mut server, &mut owner, msg(OP_CONNECT, 10, 0, 0)).w;
+        exchange(&mut server, &mut observer, msg(OP_CONNECT, 20, 0, 0));
+        let created = exchange(
+            &mut server,
+            &mut owner,
+            AquaIpcMsg {
+                x: -1,
+                y: 800,
+                w: 50,
+                h: 40,
+                ..msg(OP_CREATE, 10, 0, 3)
+            },
+        );
+        let wid = created.wid;
+        assert_eq!((created.x, created.y), (120, 120));
+        let shape = exchange(
+            &mut server,
+            &mut owner,
+            AquaIpcMsg {
+                x: 700,
+                y: 600,
+                w: 60,
+                h: 30,
+                ..msg(OP_SHAPE, 10, wid, 1)
+            },
+        );
+        assert_eq!((shape.x, shape.y, shape.w, shape.h), (120, 120, 60, 30));
+
+        let mut resolution = msg(OP_WINDOW_RESOLUTION, 10, wid, 0);
+        resolution.text[..8].copy_from_slice(&1.5f64.to_le_bytes());
+        let mut set_tags = msg(OP_WINDOW_TAGS, 10, wid, 0);
+        set_tags.text[0] = 0b110;
+        set_tags.text[15] = 0xff;
+        let mut clear_tags = msg(OP_WINDOW_TAGS, 10, wid, 1);
+        clear_tags.text[0] = 0b010;
+        for request in [
+            msg(OP_LEVEL, 10, wid, 10),
+            msg(OP_ORDER, 10, wid, 1),
+            msg(OP_WINDOW_OPACITY, 10, wid, 0),
+            resolution,
+            set_tags,
+            clear_tags,
+        ] {
+            owner.write_all(&request.to_bytes()).unwrap();
+        }
+        server.poll();
+
+        // The other connection can inspect the window, but cannot mutate it.
+        observer
+            .write_all(&msg(OP_WINDOW_OPACITY, 20, wid, 1).to_bytes())
+            .unwrap();
+        let denied = exchange(&mut server, &mut observer, msg(OP_MOVE, 20, wid, 0));
+        assert_ne!(denied.arg0, 0);
+        let query = msg(OP_WINDOW_METADATA, 20, wid, 0);
+        let meta = exchange(&mut server, &mut observer, query);
+        assert_eq!(
+            (meta.wid, meta.x, meta.y, meta.w, meta.h),
+            (wid, 10, 3, WINDOW_ORDERED, owner_id)
+        );
+        assert_eq!(
+            meta.text[..16],
+            [4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 255]
+        );
+        assert_eq!(meta.text[16..], 1.5f64.to_le_bytes());
+
+        owner
+            .write_all(&msg(OP_STATUS_ITEM, 10, wid, 1).to_bytes())
+            .unwrap();
+        let moved = exchange(&mut server, &mut owner, msg(OP_MOVE, 10, wid, 0));
+        assert_eq!((moved.x, moved.y), (1220, 0));
+        let status = exchange(&mut server, &mut observer, query);
+        assert_eq!((status.x, status.w), (STATUS_LEVEL, WINDOW_ORDERED));
     }
 
     fn add_window(

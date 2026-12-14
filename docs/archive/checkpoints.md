@@ -671,3 +671,7 @@ The transcript records the draft and no posting or reply.
 The DRM `controlcenter` run (`132925.c2aKlA`) and DRM `paired` control (`133202.rvNGwK`) passed with nominal thermals and unchanged stock dyld mtime. Evidence in `logs/vm/debian13-vm/status-20261214/`. The ordinary login still starts Finder and Dock only.
 
 A second DRM `controlcenter` run (`133312.ml0ml3`, nominal, stock dyld unchanged) passed the stricter slot, pixel, panel and Finder checks. Clicking the same icon again hid each panel. With `TZ=Asia/Manila` derived from Debian's `/etc/localtime`, the clock showed 13:34, matching the VM instead of UTC. No Linux settings changes were tested.
+
+### Global window IDs on DRM
+
+**Checkpoint 94, December 14, 2026 (#40).** WindowServer began allocating connection and window IDs and answering cross-process bounds and hit queries. The two-client IPC test passed on Debian. The DRM `paired` run (`142228.9znzeZ`) in an isolated Apple LaunchServices prefix started TextEdit window 106 and Calculator window 107 on their first attempts, completed the paired sequence and restored tty1. Host thermals were nominal and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-registry-20261214/`.

@@ -15,11 +15,15 @@ pub fn backing_path(pid: u32, wid: u32) -> PathBuf {
 }
 
 pub const AQUA_MAGIC: u32 = 0x4151_5541;
+/// Create at the requested bounds, with the backing type in `arg0`.
 pub const OP_CREATE: u32 = 1;
+/// Change window bounds. A nonzero `arg0` preserves the server's origin.
 pub const OP_SHAPE: u32 = 2;
 pub const OP_MOVE: u32 = 3;
 /// Stack relative to the global window ID in `w` (zero for no reference).
+/// Placement 2 raises above all windows in its stacking group.
 pub const OP_ORDER: u32 = 4;
+/// Set the title. A nonzero `arg0` identifies an AppKit status-item popup.
 pub const OP_TITLE: u32 = 5;
 /// Publish a frame for the current window size in `w` and `h`, with the
 /// stride in `arg0` and the producer's frame counter in `seq`.
@@ -45,10 +49,24 @@ pub const OP_WINDOW_BOUNDS: u32 = 13;
 /// The reply gives its ID, origin and owner (connection ID in `w`).
 /// An empty hit has `wid` and `w` equal to zero.
 pub const OP_WINDOW_AT: u32 = 14;
-/// Reply to CONNECT, CREATE, WINDOW_BOUNDS or WINDOW_AT. Echoes `seq`.
-/// `arg0` is zero on success and nonzero on failure. CREATE requests have
-/// `wid = 0`; their replies contain the allocated ID and accepted bounds.
+/// Query window metadata by global ID. The reply carries the level in `x`,
+/// backing type in `y`, flags in `w`, and owner connection in `h`. The first
+/// 16 bytes of `text` hold tags, followed by the little-endian f64 resolution.
+pub const OP_WINDOW_METADATA: u32 = 15;
+pub const WINDOW_ORDERED: u32 = 1;
+pub const WINDOW_OPAQUE: u32 = 2;
+/// Set the window's opacity flag (`arg0`).
+pub const OP_WINDOW_OPACITY: u32 = 16;
+/// Set the window resolution (little-endian f64 in the first 8 bytes of `text`).
+pub const OP_WINDOW_RESOLUTION: u32 = 17;
+/// Apply the first 16 bytes of `text` as a tag mask. Nonzero `arg0` clears bits.
+pub const OP_WINDOW_TAGS: u32 = 18;
+/// Reply to a request. Echoes `seq`, with zero in `arg0` on success.
+/// CREATE replies carry the window ID and accepted bounds.
 pub const OP_REPLY: u32 = 107;
+/// Successful MOVE or SHAPE reply with the server's accepted bounds.
+/// SkyLight applies these bounds on its reader before handling subsequent events.
+pub const OP_REPLY_FRAME: u32 = 108;
 /// WindowServer to owner, top-left desktop coordinates for a registered item.
 pub const OP_STATUS_FRAME: u32 = 106;
 pub const OP_POINTER_MOTION: u32 = 100;
@@ -199,7 +217,12 @@ mod tests {
             OP_CONNECT,
             OP_WINDOW_BOUNDS,
             OP_WINDOW_AT,
+            OP_WINDOW_METADATA,
+            OP_WINDOW_OPACITY,
+            OP_WINDOW_RESOLUTION,
+            OP_WINDOW_TAGS,
             OP_REPLY,
+            OP_REPLY_FRAME,
         ];
         let mut sorted = ops.to_vec();
         sorted.sort_unstable();

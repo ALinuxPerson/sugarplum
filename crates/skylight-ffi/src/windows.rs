@@ -104,15 +104,11 @@ abi! {
         with_logging(|| {
             for i in 0..count as usize {
                 // Big Sur 0x7fff24b4709e receives three parallel arrays of
-                // count 32-bit values. Place 2 orders above all windows.
+                // count 32-bit values.
                 let (id, place, relative) = unsafe {
                     (ids.add(i).read(), places.add(i).read(), relatives.add(i).read())
                 };
-                if place == 2 {
-                    window::order(id, 1, 0);
-                } else {
-                    window::order(id, place, relative);
-                }
+                window::order(id, place, relative);
             }
         });
         0

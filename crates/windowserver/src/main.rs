@@ -136,7 +136,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let screenshot_dir = args
         .screenshot_dir
         .unwrap_or_else(|| default_screenshot_dir(&log_file_path()));
-    let mut ipc = IpcServer::bind(&args.socket, args.width)?;
+    let mut ipc = IpcServer::bind(&args.socket, args.width, args.height)?;
     let keyboard_layout = keyboard_layout_from_env();
     tracing::info!("keyboard layout {}", keyboard_layout);
     ipc.set_keyboard_layout(keyboard_layout);

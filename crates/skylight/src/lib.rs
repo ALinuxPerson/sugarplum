@@ -5,7 +5,7 @@ pub mod event_queue;
 pub mod space;
 use a4d_base::{
     AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_CONNECT, OP_KEYBOARD_LAYOUT,
-    OP_POINTER_MOTION, OP_REPLY, SOCKET_PATH, darling_host_path,
+    OP_POINTER_MOTION, OP_REPLY, OP_REPLY_FRAME, SOCKET_PATH, darling_host_path,
 };
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -169,10 +169,11 @@ fn connect(
         .spawn(move || {
             tracing::dispatcher::with_default(&dispatch, || {
                 read_input(reader, pid, |message| {
-                    if message.op == OP_REPLY {
-                        let _ = reply_tx.send(message);
-                    } else {
+                    if message.op != OP_REPLY {
                         on_input(message);
+                    }
+                    if matches!(message.op, OP_REPLY | OP_REPLY_FRAME) {
+                        let _ = reply_tx.send(message);
                     }
                 });
             });
@@ -187,7 +188,10 @@ fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcM
         if message.magic == AQUA_MAGIC
             && message.pid == pid
             && ((OP_POINTER_MOTION..=OP_KEYBOARD_LAYOUT).contains(&message.op)
-                || matches!(message.op, a4d_base::OP_STATUS_FRAME | OP_REPLY))
+                || matches!(
+                    message.op,
+                    a4d_base::OP_STATUS_FRAME | OP_REPLY | OP_REPLY_FRAME
+                ))
         {
             on_input(message);
         }

@@ -5,7 +5,8 @@ use crate::surface::{Backoff, Stats, Surfaces};
 use crate::{display::DISPLAY, runtime};
 use a4d_base::{
     AquaIpcMsg, OP_CREATE, OP_FLUSH, OP_LEVEL, OP_MOVE, OP_ORDER, OP_RELEASE, OP_SHAPE, OP_TITLE,
-    OP_WINDOW_AT, OP_WINDOW_BOUNDS,
+    OP_WINDOW_AT, OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION,
+    OP_WINDOW_TAGS, WINDOW_OPAQUE, WINDOW_ORDERED,
 };
 use a4d_sys::cf;
 use a4d_sys::darwin::{self, Point, Raw, Rect, Size};
@@ -47,12 +48,6 @@ struct Window {
     menubar: bool,
     status_item: bool,
     popup: bool,
-    ordered: bool,
-    backing_type: i32,
-    opaque: bool,
-    level: i32,
-    resolution: f64,
-    tags: [u8; 16],
     layer_context: Option<Object>,
     surfaces: Surfaces<Object>,
     bitmap: Option<Bitmap>,
@@ -93,25 +88,17 @@ fn geometry_packet(op: u32, id: u32, rect: Rect) -> AquaIpcMsg {
 
 pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<u32> {
     let region = region.unwrap_or(DEFAULT_BOUNDS);
-    let axis = |value: f64, extent: u32| {
-        let value = value as i32;
-        if value < 0 || value >= extent as i32 {
-            120.0
-        } else {
-            f64::from(value)
-        }
-    };
     let bounds = Rect {
         origin: Point {
-            x: axis(origin.x + region.origin.x, DISPLAY.width),
-            y: axis(origin.y + region.origin.y, DISPLAY.height),
+            x: origin.x + region.origin.x,
+            y: origin.y + region.origin.y,
         },
-        size: Size {
-            width: region.size.width.trunc(),
-            height: region.size.height.trunc(),
-        },
+        size: region.size,
     };
-    let reply = runtime::request(geometry_packet(OP_CREATE, 0, bounds))?;
+    let reply = runtime::request(AquaIpcMsg {
+        arg0: backing_type,
+        ..geometry_packet(OP_CREATE, 0, bounds)
+    })?;
     let id = reply.wid;
     let bounds = reply_bounds(reply);
     registry().windows.insert(
@@ -121,12 +108,6 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
             menubar: false,
             status_item: false,
             popup: false,
-            ordered: false,
-            backing_type: if backing_type == 0 { 2 } else { backing_type },
-            opaque: true,
-            level: 0,
-            resolution: 1.0,
-            tags: [0; 16],
             layer_context: None,
             surfaces: Surfaces::new(),
             bitmap: None,
@@ -139,19 +120,21 @@ pub fn create(backing_type: i32, origin: Point, region: Option<Rect>) -> Option<
 }
 
 pub fn order(id: u32, place: i32, relative_to: u32) {
-    let surfaces = registry().windows.get_mut(&id).is_some_and(|window| {
-        window.ordered = place != 0;
-        place != 0 && window.surfaces.has_visible()
-    });
-    if surfaces {
-        reset_observer_backoff();
-        crate::appkit::schedule_repaint();
-    }
     runtime::send(AquaIpcMsg {
         arg0: place,
         w: relative_to,
         ..packet(OP_ORDER, id)
     });
+    if place != 0 {
+        schedule_ordered_surfaces(id);
+    }
+}
+
+fn schedule_ordered_surfaces(id: u32) {
+    if Registry::get(id, false, |window| window.surfaces.has_visible()) {
+        reset_observer_backoff();
+        crate::appkit::schedule_repaint();
+    }
 }
 
 pub fn is_menubar(id: u32) -> bool {
@@ -159,17 +142,13 @@ pub fn is_menubar(id: u32) -> bool {
 }
 
 pub fn title(id: u32, title: &str) {
+    let status_popup = crate::appkit::tracking_status();
     if let Some(window) = registry().windows.get_mut(&id) {
         window.menubar = title == "Menubar";
-        window.popup = crate::appkit::tracking_status() || crate::appkit::tracking_title(title);
-    }
-    // SystemUIServer identifies the extra before its first flush, but only
-    // registers it in the following AppKit pre-commit action. Keep the first
-    // frame from activating this background process.
-    if crate::appkit::tracking_status() || title.starts_with("com.apple.menuextra.") {
-        set_level(id, a4d_base::STATUS_LEVEL);
+        window.popup = status_popup || crate::appkit::tracking_title(title);
     }
     let mut message = packet(OP_TITLE, id);
+    message.arg0 = i32::from(status_popup);
     let bytes = title.as_bytes();
     let length = bytes.len().min(message.text.len() - 1);
     message.text[..length].copy_from_slice(&bytes[..length]);
@@ -222,26 +201,19 @@ pub fn status_item(id: u32, registered: bool) {
     }
     if registered {
         crate::appkit::install_status_menu();
-        set_level(id, a4d_base::STATUS_LEVEL);
     }
     runtime::send(AquaIpcMsg {
         arg0: i32::from(registered),
         ..packet(a4d_base::OP_STATUS_ITEM, id)
     });
-    order(id, i32::from(registered), 0);
+    if registered {
+        schedule_ordered_surfaces(id);
+    }
 }
 
 pub fn move_to(id: u32, origin: Option<Point>) {
-    let mut point = origin.unwrap_or_default();
-    if let Some(window) = registry().windows.get_mut(&id) {
-        if window.status_item {
-            // Ignore AppKit's offscreen parking coordinates.
-            point = window.bounds.origin;
-        } else if origin.is_some() {
-            window.bounds.origin = point;
-        }
-    }
-    runtime::send(AquaIpcMsg {
+    let point = origin.unwrap_or_default();
+    runtime::request(AquaIpcMsg {
         x: point.x as i32,
         y: point.y as i32,
         ..packet(OP_MOVE, id)
@@ -250,22 +222,23 @@ pub fn move_to(id: u32, origin: Option<Point>) {
 
 pub fn resize(id: u32, region: Option<Rect>, offset: Point, window_coordinates: bool) {
     let Some(region) = region else { return };
-    let shape = {
-        let mut state = registry();
-        if let Some(window) = state.windows.get_mut(&id) {
-            window.bounds.size = region.size;
-            if !window.status_item && !window_coordinates {
-                window.bounds.origin = Point {
-                    x: region.origin.x + offset.x,
-                    y: region.origin.y + offset.y,
-                };
-            }
-            window.bounds
-        } else {
-            region
-        }
+    let shape = Rect {
+        origin: Point {
+            x: region.origin.x + offset.x,
+            y: region.origin.y + offset.y,
+        },
+        size: region.size,
     };
-    runtime::send(geometry_packet(OP_SHAPE, id, shape));
+    runtime::request(AquaIpcMsg {
+        arg0: i32::from(window_coordinates),
+        ..geometry_packet(OP_SHAPE, id, shape)
+    });
+}
+
+pub(crate) fn apply_geometry(reply: AquaIpcMsg) {
+    if let Some(window) = registry().windows.get_mut(&reply.wid) {
+        window.bounds = reply_bounds(reply);
+    }
 }
 
 pub(crate) fn input_bounds(id: u32, pointer: Point, update: bool) -> Option<Rect> {
@@ -316,22 +289,28 @@ pub(crate) fn cached_bounds(id: u32) -> Rect {
     Registry::get(id, DEFAULT_BOUNDS, |window| window.bounds)
 }
 pub fn is_ordered(id: u32) -> bool {
-    Registry::get(id, false, |window| window.ordered)
+    metadata(id).is_some_and(|reply| reply.w & WINDOW_ORDERED != 0)
 }
 pub fn backing_type(id: u32) -> i32 {
-    Registry::get(id, 2, |window| window.backing_type)
+    metadata(id).map_or(2, |reply| reply.y)
 }
 pub fn opaque(id: u32) -> bool {
-    Registry::get(id, true, |window| window.opaque)
+    metadata(id).is_none_or(|reply| reply.w & WINDOW_OPAQUE != 0)
 }
 pub fn level(id: u32) -> i32 {
-    Registry::get(id, 0, |window| window.level)
+    metadata(id).map_or(0, |reply| reply.x)
 }
 pub fn resolution(id: u32) -> f64 {
-    Registry::get(id, 1.0, |window| window.resolution)
+    metadata(id).map_or(1.0, |reply| {
+        f64::from_le_bytes(reply.text[16..].try_into().unwrap())
+    })
 }
 pub fn tags(id: u32) -> [u8; 16] {
-    Registry::get(id, [0; 16], |window| window.tags)
+    metadata(id).map_or([0; 16], |reply| reply.text[..16].try_into().unwrap())
+}
+
+fn metadata(id: u32) -> Option<AquaIpcMsg> {
+    runtime::request(packet(OP_WINDOW_METADATA, id))
 }
 
 impl Registry {
@@ -341,47 +320,31 @@ impl Registry {
 }
 
 pub fn set_opaque(id: u32, opaque: bool) {
-    if let Some(window) = registry().windows.get_mut(&id) {
-        window.opaque = opaque;
-    }
+    runtime::send(AquaIpcMsg {
+        arg0: i32::from(opaque),
+        ..packet(OP_WINDOW_OPACITY, id)
+    });
 }
 
 pub fn set_level(id: u32, level: i32) {
-    let found = {
-        let mut state = registry();
-        if let Some(window) = state.windows.get_mut(&id) {
-            window.level = level;
-            true
-        } else {
-            false
-        }
-    };
-    if found {
-        runtime::send(AquaIpcMsg {
-            arg0: level,
-            ..packet(OP_LEVEL, id)
-        });
-    }
+    runtime::send(AquaIpcMsg {
+        arg0: level,
+        ..packet(OP_LEVEL, id)
+    });
 }
 
 pub fn set_resolution(id: u32, resolution: f64) {
-    if resolution > 0.0
-        && let Some(window) = registry().windows.get_mut(&id)
-    {
-        window.resolution = resolution;
-    }
+    let mut message = packet(OP_WINDOW_RESOLUTION, id);
+    message.text[..8].copy_from_slice(&resolution.to_le_bytes());
+    runtime::send(message);
 }
 
 pub fn update_tags(id: u32, tags: &[u8], clear: bool) {
-    if let Some(window) = registry().windows.get_mut(&id) {
-        for (existing, new) in window.tags.iter_mut().zip(tags) {
-            if clear {
-                *existing &= !new
-            } else {
-                *existing |= new
-            }
-        }
-    }
+    let mut message = packet(OP_WINDOW_TAGS, id);
+    message.arg0 = i32::from(clear);
+    let length = tags.len().min(16);
+    message.text[..length].copy_from_slice(&tags[..length]);
+    runtime::send(message);
 }
 
 pub fn set_layer(id: u32, context: Option<Object>) {

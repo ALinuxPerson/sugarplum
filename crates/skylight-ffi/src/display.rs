@@ -1,35 +1,15 @@
-use a4d_skylight::{bitmap, display, runtime};
+use a4d_skylight::{bitmap, display};
 use a4d_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},
 };
 use std::ptr::null_mut;
-use std::sync::{Mutex, Once};
 use sugarplum_models::{CgError, DisplayConfig, DisplayId, DisplayUuid};
 
-use super::{logging::with_logging, write_out};
+use super::{logging::with_logging, skylight, write_out};
 
 fn display_config() -> DisplayConfig {
-    with_logging(runtime::display_config)
-}
-
-static DISPLAYS_IDLE_LOGGED: Once = Once::new();
-static SERVER_PORT_LOGGED: Once = Once::new();
-static WINDOW_SERVER_PORT: Mutex<Option<(u32, cf::Object)>> = Mutex::new(None);
-
-/// The shared compatibility port: its name and CFMachPort, created once. A failed
-/// creation is retried by the next call.
-fn window_server_port() -> Option<(u32, cf::Object)> {
-    let mut port = WINDOW_SERVER_PORT
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner());
-    if port.is_none() {
-        let name = a4d_sys::darwin::mach_port_create();
-        if name != 0 {
-            *port = cf::mach_port(name).map(|object| (name, object));
-        }
-    }
-    port.clone()
+    with_logging(|| skylight().display_config())
 }
 
 const MAIN_DISPLAY_ID: u32 = DisplayId::MAIN.0;
@@ -99,7 +79,7 @@ abi! {
         0
     }
     fn SLSGetDockRectWithOrientation(_: u32, rect: *mut Rect, orientation: *mut i32, reason: *mut i32) -> i32 {
-        let Some((dock, dock_orientation, dock_reason)) = with_logging(display::dock_bounds) else {
+        let Some((dock, dock_orientation, dock_reason)) = with_logging(|| skylight().dock_bounds()) else {
             return CgError::IllegalArgument.code();
         };
         unsafe {
@@ -202,9 +182,7 @@ abi! {
         CgError::IllegalArgument.code()
     }
     fn SLSDisplayManagerRequestDisplaysIdle() -> i32 {
-        DISPLAYS_IDLE_LOGGED.call_once(|| {
-            crate::logging::with_logging(|| tracing::debug!("SLSDisplayManagerRequestDisplaysIdle ignored"));
-        });
+        with_logging(|| skylight().display.request_displays_idle());
         0
     }
     fn SLSCopyDisplayUUID(display: u32, destination: *mut Raw) -> i32 {
@@ -233,14 +211,10 @@ abi! {
         a4d_skylight::runtime::session_dictionary().into_raw()
     }
     fn SLSServerPort() -> u32 {
-        let name = window_server_port().map_or(0, |(name, _)| name);
-        SERVER_PORT_LOGGED.call_once(|| {
-            crate::logging::with_logging(|| tracing::debug!(port = name, "SLSServerPort"));
-        });
-        name
+        with_logging(|| skylight().display.server_port())
     }
     fn SLWindowServerCFMachPort() -> Raw {
-        raw(window_server_port().map(|(_, object)| object))
+        raw(skylight().display.window_server_port().map(|(_, object)| object))
     }
 }
 

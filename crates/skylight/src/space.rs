@@ -5,12 +5,15 @@ pub use sugarplum_protocol::spaces::{
 };
 
 #[cfg(target_os = "macos")]
-pub fn request<T>(request: Request) -> Result<T, Error>
-where
-    T: sugarplum_protocol::spaces::ReplyValue,
-{
-    let payload = sugarplum_protocol::spaces::encode(&request)?;
-    let (status, bytes) = crate::runtime::request_spaces(&payload).ok_or(Error::Transport)?;
-    status?;
-    sugarplum_protocol::spaces::decode(&bytes)
+impl crate::SkyLight {
+    /// Ask WindowServer's Spaces model.
+    pub fn space_request<T>(&'static self, request: Request) -> Result<T, Error>
+    where
+        T: sugarplum_protocol::spaces::ReplyValue,
+    {
+        let payload = sugarplum_protocol::spaces::encode(&request)?;
+        let (status, bytes) = self.request_spaces(&payload).ok_or(Error::Transport)?;
+        status?;
+        sugarplum_protocol::spaces::decode(&bytes)
+    }
 }

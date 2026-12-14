@@ -1,8 +1,4 @@
-use a4d_skylight::{
-    event,
-    input::{EventData, UNICODE_MAX},
-    runtime,
-};
+use a4d_skylight::input::{EventData, UNICODE_MAX};
 use a4d_sys::{
     cf,
     coregraphics::{EventField, EventKind},
@@ -11,10 +7,13 @@ use a4d_sys::{
 use std::ptr::null_mut;
 use sugarplum_models::{CgError, ConnectionId, MouseButton};
 
-use super::{logging::with_logging, write_out};
+use super::{logging::with_logging, skylight, write_out};
 
 fn new_event(data: EventData) -> Raw {
-    event::create(data).map_or(null_mut(), cf::Object::into_raw)
+    skylight()
+        .events
+        .create(data)
+        .map_or(null_mut(), cf::Object::into_raw)
 }
 
 /// Access the event a caller passed, if it is one of ours.
@@ -25,7 +24,7 @@ fn new_event(data: EventData) -> Raw {
 unsafe fn with_event<T>(object: Raw, access: impl FnOnce(&mut EventData) -> T) -> Option<T> {
     // SAFETY: the caller's contract.
     let object = unsafe { cf::Object::retain(object) }?;
-    event::with_data(&object, access)
+    skylight().events.with_data(&object, access)
 }
 
 macro_rules! accessor {
@@ -52,7 +51,7 @@ accessor!(SLEventGetFlags, SLEventSetFlags, flags, u64);
 accessor!(SLEventGetTimestamp, SLEventSetTimestamp, timestamp, u64);
 
 abi! {
-    fn SLEventGetTypeID() -> usize { event::type_id() }
+    fn SLEventGetTypeID() -> usize { skylight().events.type_id() }
     fn SLEventCreate(_: Raw) -> Raw {
         new_event(EventData::new(EventKind::Null, darwin::mach_time_ns()))
     }
@@ -80,7 +79,7 @@ abi! {
     fn SLEventGetUnflippedLocation(object: Raw) -> Point {
         unsafe { with_event(object, |event| Point {
             x: event.location.x,
-            y: f64::from(with_logging(runtime::display_config).height) - event.location.y,
+            y: f64::from(with_logging(|| skylight().display_config()).height) - event.location.y,
         }) }.unwrap_or_default()
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {
@@ -114,16 +113,16 @@ abi! {
     fn SLEventGetEventRecord(_: Raw) -> Raw { null_mut() }
     fn SLEventPost(_: u32, _: Raw) {}
     fn SLEventCreateNextEvent(_: i32) -> Raw {
-        event::dequeue().map_or(null_mut(), cf::Object::into_raw)
+        skylight().events.dequeue().map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSGetEventPort(cid: i32, port: *mut u32) -> i32 {
         if port.is_null() { return CgError::Failure.code(); }
-        let Some(number) = with_logging(|| event::event_port(ConnectionId(cid.cast_unsigned()))) else { return CgError::Failure.code(); };
+        let Some(number) = with_logging(|| skylight().events.port(ConnectionId(cid.cast_unsigned()))) else { return CgError::Failure.code(); };
         unsafe { port.write(number) };
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {
         MouseButton::try_from(button)
-            .is_ok_and(|button| with_logging(|| runtime::button_pressed(button)))
+            .is_ok_and(|button| with_logging(|| skylight().button_pressed(button)))
     }
 }

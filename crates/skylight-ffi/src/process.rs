@@ -1,10 +1,7 @@
-use a4d_skylight::{
-    process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber},
-    runtime,
-};
+use a4d_skylight::process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber};
 use sugarplum_models::CgError;
 
-use super::{logging::with_logging, write_out};
+use super::{logging::with_logging, skylight, write_out};
 
 // Apple's CoreGraphics re-exports CPS process helpers to SkyLight's SLPS
 // exports, and WindowServer tells LaunchServices about front process changes
@@ -102,7 +99,7 @@ abi! {
             // The compositor activates an app once it maps a window, so activate
             // the app's own process here as WindowServer would.
             if psn.high == 0 && psn.low == CURRENT_PROCESS {
-                runtime::request_activation(true);
+                skylight().request_activation(true);
             } else if status == 0
                 && let Some(pid) = process::pid_for_psn(*psn)
             {
@@ -112,7 +109,7 @@ abi! {
                     low = psn.low,
                     "requesting compositor activation"
                 );
-                runtime::activate_pid(pid);
+                skylight().activate_pid(pid);
             }
             0
         })

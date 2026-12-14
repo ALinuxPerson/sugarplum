@@ -1,6 +1,6 @@
 //! AppKit scheduling, activation, and the direct input compatibility path.
 
-use crate::{input::EventData, runtime, window};
+use crate::{SkyLight, input::EventData, runtime};
 use a4d_sys::appkit::{self, Application, Event, EventQuery, EventSpec, Menu, MenuObject};
 use a4d_sys::coregraphics::{EventField, EventKind};
 use a4d_sys::darwin::{self, Point};
@@ -8,10 +8,9 @@ use a4d_sys::launchservices::Asn;
 use a4d_sys::{cf, quartzcore};
 use std::cell::RefCell;
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use sugarplum_models::{WindowId, WindowLevel};
 
-static REPAINT_PENDING: AtomicBool = AtomicBool::new(false);
 const TRACKING_MASK: u64 = (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7);
 
 struct Tracking {
@@ -20,6 +19,8 @@ struct Tracking {
     events: VecDeque<(EventKind, Event)>,
 }
 
+// Main-thread tracking state. It holds AppKit objects, so it stays thread-local
+// rather than in `SkyLight`.
 thread_local! {
     static STATUS_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
@@ -60,90 +61,130 @@ pub(crate) fn place_status(id: WindowId, origin: Point) {
     }
 }
 
-pub(crate) fn install_status_menu() {
-    // Install only after a sorted item registers.
-    appkit::hook_status_menu(status_menu);
-}
-
-fn status_menu(menu: Menu) -> bool {
-    // AppKit invokes this on the main thread during mouseDown:. Its native
-    // placement uses status-bar metrics that our display doesn't provide.
-    let event = Application::shared().and_then(|app| app.current_event());
-    let id = event.map_or(0, |event| event.window_number());
-    if id <= 0 || window::level(WindowId(id as u32)) != WindowLevel::STATUS {
-        return false;
+impl SkyLight {
+    pub(crate) fn install_status_menu(&'static self) {
+        // Install only after a sorted item registers.
+        appkit::hook_status_menu(move |menu| self.status_menu(menu));
     }
-    let rect = window::cached_bounds(WindowId(id as u32));
-    let at = Point {
-        x: rect.origin.x,
-        y: f64::from(runtime::display_config().height) - rect.origin.y - rect.size.height,
-    };
-    runtime::on_main(
-        move || {
-            let previous = STATUS_TRACKING.replace(true);
-            popup(menu.get(), at);
-            STATUS_TRACKING.set(previous);
-        },
-        false,
-    );
-    true
-}
 
-/// Track a menu on the main run loop.
-fn popup(menu: &MenuObject, at: Point) {
-    let previous = MENU_TITLE.replace(Some(menu.title()));
-    let choice = menu.pop_up(at);
-    MENU_TITLE.set(previous);
-    tracing::debug!(choice, "menu selection");
-    schedule_repaint();
-}
-
-pub(crate) fn track_menu(point: Point) {
-    // Called on the main run loop.
-    let Some(app) = Application::shared().filter(|app| app.is_active()) else {
-        return;
-    };
-    let Some(bar) = app.main_menu() else {
-        return;
-    };
-    for menu in bar.submenus() {
-        let Some([top, left, bottom, right]) = menu.title_bounds() else {
-            continue;
+    fn status_menu(&'static self, menu: Menu) -> bool {
+        // AppKit invokes this on the main thread during mouseDown:. Its native
+        // placement uses status-bar metrics that our display doesn't provide.
+        let event = Application::shared().and_then(|app| app.current_event());
+        let id = event.map_or(0, |event| event.window_number());
+        if id <= 0 || self.window_level(WindowId(id as u32)) != WindowLevel::STATUS {
+            return false;
+        }
+        let rect = self.cached_window_bounds(WindowId(id as u32));
+        let at = Point {
+            x: rect.origin.x,
+            y: f64::from(self.display_config().height) - rect.origin.y - rect.size.height,
         };
-        if (left..right).contains(&(point.x as i16)) && (top..bottom).contains(&(point.y as i16)) {
-            // NSMenu takes a bottom-left screen point with a nil view.
-            let at = Point {
-                x: left.into(),
-                y: f64::from(runtime::display_config().height) - f64::from(bottom),
+        runtime::on_main(
+            move || {
+                let previous = STATUS_TRACKING.replace(true);
+                self.popup(menu.get(), at);
+                STATUS_TRACKING.set(previous);
+            },
+            false,
+        );
+        true
+    }
+
+    /// Track a menu on the main run loop.
+    fn popup(&'static self, menu: &MenuObject, at: Point) {
+        let previous = MENU_TITLE.replace(Some(menu.title()));
+        let choice = menu.pop_up(at);
+        MENU_TITLE.set(previous);
+        tracing::debug!(choice, "menu selection");
+        self.schedule_repaint();
+    }
+
+    pub(crate) fn track_menu(&'static self, point: Point) {
+        // Called on the main run loop.
+        let Some(app) = Application::shared().filter(|app| app.is_active()) else {
+            return;
+        };
+        let Some(bar) = app.main_menu() else {
+            return;
+        };
+        for menu in bar.submenus() {
+            let Some([top, left, bottom, right]) = menu.title_bounds() else {
+                continue;
             };
-            popup(&menu, at);
-            break;
+            if (left..right).contains(&(point.x as i16))
+                && (top..bottom).contains(&(point.y as i16))
+            {
+                // NSMenu takes a bottom-left screen point with a nil view.
+                let at = Point {
+                    x: left.into(),
+                    y: f64::from(self.display_config().height) - f64::from(bottom),
+                };
+                self.popup(&menu, at);
+                break;
+            }
         }
     }
-}
 
-pub fn schedule_repaint() {
-    if REPAINT_PENDING.swap(true, Ordering::AcqRel) {
-        return;
+    /// Repaint on the main queue shortly. Requests made meanwhile are merged.
+    pub fn schedule_repaint(&'static self) {
+        if self.repaint_pending.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        darwin::main_after(
+            move || {
+                tracing::dispatcher::with_default(&dispatch, || {
+                    darwin::autorelease_pool(|| self.repaint());
+                    self.repaint_pending.store(false, Ordering::Release);
+                })
+            },
+            20,
+        );
     }
-    let dispatch = tracing::dispatcher::get_default(Clone::clone);
-    darwin::main_after(
-        move || {
-            tracing::dispatcher::with_default(&dispatch, || {
-                darwin::autorelease_pool(repaint);
-                REPAINT_PENDING.store(false, Ordering::Release);
-            })
-        },
-        20,
-    );
-}
 
-fn repaint() {
-    if let Some(app) = Application::shared() {
-        app.update_windows();
+    fn repaint(&'static self) {
+        if let Some(app) = Application::shared() {
+            app.update_windows();
+        }
+        quartzcore::flush_transaction();
+        self.repaint_windows();
     }
-    quartzcore::flush_transaction();
-    window::repaint();
+
+    pub(crate) fn activate(&'static self, active: bool) {
+        let Some(app) = Application::shared() else {
+            return;
+        };
+        // AppKit consults the menu bar owner while handling activation.
+        if active {
+            let status = set_current_front();
+            tracing::info!(?status, "reported front app to Apple launchservicesd");
+        }
+        let previous = app.is_active();
+        tracing::info!(requested = active, before = previous, "app activation");
+        if std::env::var_os("A4D_SKYLIGHT_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
+            if active {
+                app.activate_ignoring_other_apps(true);
+            } else {
+                app.deactivate();
+            }
+        } else if active != previous
+            && let Some(event) = Event::activation(active)
+        {
+            app.send_event(&event);
+        }
+        if active && app.key_window().is_none() {
+            focus_first_window(&app);
+        }
+        // A deactivated app has no key window, which logs as 0.
+        let key_window = app.key_window().map_or(0, |window| window.number());
+        tracing::info!(
+            active = app.is_active(),
+            key_window,
+            "app activation complete"
+        );
+        self.schedule_repaint();
+    }
 }
 
 fn appkit_event(data: &EventData, id: isize) -> Option<Event> {
@@ -254,41 +295,6 @@ fn next_event(query: &EventQuery) -> Option<Option<Event>> {
         TRACKING.with(|tracking| tracking.borrow_mut().polling = false);
     }
     Some(take_tracking_event(query.mask, query.dequeue))
-}
-
-pub fn activate(active: bool) {
-    let Some(app) = Application::shared() else {
-        return;
-    };
-    // AppKit consults the menu bar owner while handling activation.
-    if active {
-        let status = set_current_front();
-        tracing::info!(?status, "reported front app to Apple launchservicesd");
-    }
-    let previous = app.is_active();
-    tracing::info!(requested = active, before = previous, "app activation");
-    if std::env::var_os("A4D_SKYLIGHT_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
-        if active {
-            app.activate_ignoring_other_apps(true);
-        } else {
-            app.deactivate();
-        }
-    } else if active != previous
-        && let Some(event) = Event::activation(active)
-    {
-        app.send_event(&event);
-    }
-    if active && app.key_window().is_none() {
-        focus_first_window(&app);
-    }
-    // A deactivated app has no key window, which logs as 0.
-    let key_window = app.key_window().map_or(0, |window| window.number());
-    tracing::info!(
-        active = app.is_active(),
-        key_window,
-        "app activation complete"
-    );
-    schedule_repaint();
 }
 
 fn focus_first_window(app: &Application) {

@@ -1,4 +1,4 @@
-use a4d_skylight::{runtime, schedule_repaint, window};
+use a4d_skylight::window;
 use a4d_sys::{
     cf, coregraphics,
     darwin::{Point, Raw, Rect, Size},
@@ -7,13 +7,13 @@ use a4d_sys::{
 use std::ptr::null_mut;
 use sugarplum_models::{BackingType, CgError, OrderPlace, WindowId, WindowLevel};
 
-use super::{logging::with_logging, write_out};
+use super::{logging::with_logging, skylight, write_out};
 
 #[allow(unsafe_code)]
 unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
     with_logging(|| {
         let bounds = unsafe { coregraphics::region_bounds(region) };
-        let Some(created) = window::create(
+        let Some(created) = skylight().create_window(
             BackingType(backing),
             Point {
                 x: x.into(),
@@ -32,7 +32,7 @@ unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32
 unsafe fn shape(id: u32, x: f32, y: f32, region: Raw, window_coordinates: bool) -> i32 {
     with_logging(|| {
         let bounds = unsafe { coregraphics::region_bounds(region) };
-        window::resize(
+        skylight().shape_window(
             WindowId(id),
             bounds,
             Point {
@@ -59,7 +59,7 @@ unsafe fn update_tags(id: u32, tags: *const u64, bits: u32, clear: bool) -> i32 
         // The private callers pass bit counts and may supply an unaligned
         // buffer. The byte view keeps the maximum read at two u64 words.
         let bytes = unsafe { std::slice::from_raw_parts(tags.cast::<u8>(), tag_bytes(bits)) };
-        window::update_tags(WindowId(id), bytes, clear);
+        skylight().update_window_tags(WindowId(id), bytes, clear);
     }
     0
 }
@@ -74,11 +74,11 @@ abi! {
     fn SLSTransactionSystemStatusBarRegisterSortedWindow(
         _: Raw, id: u32, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
     ) -> i32 {
-        with_logging(|| window::status_item(WindowId(id), true));
+        with_logging(|| skylight().set_status_item(WindowId(id), true));
         0
     }
     fn SLSTransactionSystemStatusBarUnregisterWindow(_: Raw, id: u32) -> i32 {
-        with_logging(|| window::status_item(WindowId(id), false));
+        with_logging(|| skylight().set_status_item(WindowId(id), false));
         0
     }
 
@@ -94,7 +94,7 @@ abi! {
         unsafe { create(backing, x, y, region, id) }
     }
     fn SLSOrderWindow(_: u32, id: u32, place: i32, relative: u32) -> i32 {
-        with_logging(|| window::order(WindowId(id), OrderPlace::from(place), WindowId(relative)));
+        with_logging(|| skylight().order_window(WindowId(id), OrderPlace::from(place), WindowId(relative)));
         0
     }
     fn SLSOrderWindowList(_: u32, ids: *const u32, places: *const i32,
@@ -109,7 +109,7 @@ abi! {
                 let (id, place, relative) = unsafe {
                     (ids.add(i).read(), places.add(i).read(), relatives.add(i).read())
                 };
-                window::order(WindowId(id), OrderPlace::from(place), WindowId(relative));
+                skylight().order_window(WindowId(id), OrderPlace::from(place), WindowId(relative));
             }
         });
         0
@@ -119,29 +119,29 @@ abi! {
     }
     fn SLSSetWindowTitle(_: u32, id: u32, title: Raw) -> i32 {
         let title = unsafe { cf::read_string(title) }.unwrap_or_default();
-        with_logging(|| window::title(WindowId(id), &title));
+        with_logging(|| skylight().set_window_title(WindowId(id), &title));
         0
     }
     fn SLSMoveWindow(_: u32, id: u32, point: *const Point) -> i32 {
-        with_logging(|| window::move_to(WindowId(id), unsafe { point.as_ref() }.copied()));
+        with_logging(|| skylight().move_window(WindowId(id), unsafe { point.as_ref() }.copied()));
         0
     }
     fn SLSMoveWindowOnMatchingDisplayChangedSeed(cid: u32, id: u32, point: *const Point, _: u32) -> i32 {
         unsafe { SLSMoveWindow(cid, id, point) }
     }
     fn SLSGetWindowBounds(_: u32, id: u32, bounds: *mut Rect) -> i32 {
-        let Some(rect) = with_logging(|| window::bounds(WindowId(id))) else {
+        let Some(rect) = with_logging(|| skylight().window_bounds(WindowId(id))) else {
             return CgError::Failure.code();
         };
         unsafe { write_out(bounds, rect) };
         0
     }
     fn SLSGetWindowSize(id: u32) -> Size {
-        with_logging(|| window::bounds(WindowId(id))).map_or(window::DEFAULT_SIZE, |rect| rect.size)
+        with_logging(|| skylight().window_bounds(WindowId(id))).map_or(window::DEFAULT_SIZE, |rect| rect.size)
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
-        let position = with_logging(runtime::pointer_position).unwrap_or_default();
+        let position = with_logging(|| skylight().pointer_position()).unwrap_or_default();
         unsafe { write_out(point, position) };
         0
     }
@@ -151,7 +151,7 @@ abi! {
         let Some(point) = (unsafe { point.as_ref() }).copied() else {
             return CgError::Failure.code();
         };
-        let Some((id, connection, relative)) = with_logging(|| window::hit(point)) else {
+        let Some((id, connection, relative)) = with_logging(|| skylight().window_at(point)) else {
             return CgError::Failure.code();
         };
         unsafe {
@@ -162,10 +162,10 @@ abi! {
         0
     }
     fn SLSCurrentInputPointerPosition() -> Point {
-        with_logging(runtime::pointer_position).unwrap_or_default()
+        with_logging(|| skylight().pointer_position()).unwrap_or_default()
     }
     fn SLSReleaseWindow(_: u32, id: u32) -> i32 {
-        with_logging(|| window::release(WindowId(id)));
+        with_logging(|| skylight().release_window(WindowId(id)));
         0
     }
     fn SLSSetWindowShape(_: u32, id: u32, x: f32, y: f32, region: Raw) -> i32 {
@@ -181,40 +181,40 @@ abi! {
         unsafe { shape(id, 0.0, 0.0, region, true) }
     }
     fn SLSWindowIsOrderedIn(_: u32, id: u32, ordered: *mut u8) -> i32 {
-        unsafe { write_out(ordered, window::is_ordered(WindowId(id)).into()) };
+        unsafe { write_out(ordered, skylight().window_is_ordered(WindowId(id)).into()) };
         0
     }
     fn SLSGetWindowType(_: u32, id: u32, backing: *mut i32) -> i32 {
-        unsafe { write_out(backing, window::backing_type(WindowId(id)).0) };
+        unsafe { write_out(backing, skylight().window_backing_type(WindowId(id)).0) };
         0
     }
     fn SLSGetWindowOpacity(_: u32, id: u32, opaque: *mut u8) -> i32 {
-        unsafe { write_out(opaque, window::opaque(WindowId(id)).into()) };
+        unsafe { write_out(opaque, skylight().window_opaque(WindowId(id)).into()) };
         0
     }
     fn SLSSetWindowOpacity(_: u32, id: u32, opaque: u8) -> i32 {
-        window::set_opaque(WindowId(id), opaque != 0);
+        skylight().set_window_opaque(WindowId(id), opaque != 0);
         0
     }
     fn SLSGetWindowLevel(_: u32, id: u32, level: *mut i32) -> i32 {
-        unsafe { write_out(level, window::level(WindowId(id)).0) };
+        unsafe { write_out(level, skylight().window_level(WindowId(id)).0) };
         0
     }
     fn SLSSetWindowLevel(_: u32, id: u32, level: i32) -> i32 {
-        window::set_level(WindowId(id), WindowLevel(level));
+        skylight().set_window_level(WindowId(id), WindowLevel(level));
         0
     }
     fn SLSGetWindowResolution(_: u32, id: u32, resolution: *mut f64) -> i32 {
-        unsafe { write_out(resolution, window::resolution(WindowId(id))) };
+        unsafe { write_out(resolution, skylight().window_resolution(WindowId(id))) };
         0
     }
     fn SLSSetWindowResolution(_: u32, id: u32, resolution: f64) -> i32 {
-        window::set_resolution(WindowId(id), resolution);
+        skylight().set_window_resolution(WindowId(id), resolution);
         0
     }
     fn SLSGetWindowTags(_: u32, id: u32, tags: *mut u64, bits: u32) -> i32 {
         if !tags.is_null() {
-            let value = window::tags(WindowId(id)).0;
+            let value = skylight().window_tags(WindowId(id)).0;
             unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), tags.cast::<u8>(), tag_bytes(bits)) };
         }
         0
@@ -226,14 +226,14 @@ abi! {
         unsafe { update_tags(id, tags, bits, true) }
     }
     fn SLWindowContextCreate(_: u32, id: u32, _: Raw) -> Raw {
-        with_logging(|| window::bitmap_context(WindowId(id))).map_or(null_mut(), cf::Object::into_raw)
+        with_logging(|| skylight().window_bitmap_context(WindowId(id))).map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSSetWindowLayerContext(_: u32, id: u32, context: Raw) -> i32 {
-        window::set_layer(WindowId(id), unsafe { CaContext::retain(context) });
+        skylight().set_window_layer(WindowId(id), unsafe { CaContext::retain(context) });
         0
     }
     fn SLSFlushWindowContentRegion(_: u32, id: u32, _: Raw) -> i32 {
-        with_logging(|| window::flush(WindowId(id)));
+        with_logging(|| skylight().flush_window(WindowId(id)));
         0
     }
     fn SLSFlushWindow(cid: u32, id: u32, region: Raw) -> i32 {
@@ -241,7 +241,7 @@ abi! {
     }
     fn SLSReenableUpdateTokenWithSeed(_: u32, _: u32, seed: *mut u32) -> i32 {
         unsafe { write_out(seed, 1) };
-        with_logging(schedule_repaint);
+        with_logging(|| skylight().schedule_repaint());
         0
     }
 }

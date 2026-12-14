@@ -1,29 +1,75 @@
 //! Virtual display exposed to the Big Sur windowing frameworks.
 
 #[cfg(target_os = "macos")]
-use a4d_sys::darwin::{Point, Rect, Size};
+use a4d_sys::{
+    cf,
+    darwin::{Point, Rect, Size},
+};
+#[cfg(target_os = "macos")]
+use std::sync::{Mutex, Once};
 use sugarplum_models::DisplayConfig;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 #[cfg(target_os = "macos")]
 use sugarplum_models::{DockOrientation, DockReason};
 
-/// The current Dock rectangle and Big Sur orientation and reason values.
 #[cfg(target_os = "macos")]
-pub fn dock_bounds() -> Option<(Rect, DockOrientation, DockReason)> {
-    use sugarplum_protocol::{ClientMessage, DockBounds};
+impl crate::SkyLight {
+    /// The current Dock rectangle and Big Sur orientation and reason values.
+    pub fn dock_bounds(&'static self) -> Option<(Rect, DockOrientation, DockReason)> {
+        use sugarplum_protocol::{ClientMessage, DockBounds};
 
-    let dock: DockBounds = crate::runtime::request(ClientMessage::DockBounds)?;
-    let rect = Rect {
-        origin: Point {
-            x: dock.rect.origin.x.into(),
-            y: dock.rect.origin.y.into(),
-        },
-        size: Size {
-            width: dock.rect.size.width.into(),
-            height: dock.rect.size.height.into(),
-        },
-    };
-    Some((rect, dock.orientation, dock.reason))
+        let dock: DockBounds = self.request(ClientMessage::DockBounds)?;
+        let rect = Rect {
+            origin: Point {
+                x: dock.rect.origin.x.into(),
+                y: dock.rect.origin.y.into(),
+            },
+            size: Size {
+                width: dock.rect.size.width.into(),
+                height: dock.rect.size.height.into(),
+            },
+        };
+        Some((rect, dock.orientation, dock.reason))
+    }
+}
+
+/// The WindowServer compatibility port and the display messages logged once.
+#[cfg(target_os = "macos")]
+#[derive(Default)]
+pub struct DisplayState {
+    port: Mutex<Option<(u32, cf::Object)>>,
+    port_logged: Once,
+    idle_logged: Once,
+}
+
+#[cfg(target_os = "macos")]
+impl DisplayState {
+    /// The shared compatibility port: its name and CFMachPort, created once. A
+    /// failed creation is retried by the next call.
+    pub fn window_server_port(&self) -> Option<(u32, cf::Object)> {
+        let mut port = crate::lock(&self.port);
+        if port.is_none() {
+            let name = a4d_sys::darwin::mach_port_create();
+            if name != 0 {
+                *port = cf::mach_port(name).map(|object| (name, object));
+            }
+        }
+        port.clone()
+    }
+
+    /// The compatibility port's name, or 0.
+    pub fn server_port(&self) -> u32 {
+        let name = self.window_server_port().map_or(0, |(name, _)| name);
+        self.port_logged
+            .call_once(|| tracing::debug!(port = name, "SLSServerPort"));
+        name
+    }
+
+    /// `SLSDisplayManagerRequestDisplaysIdle` does nothing here.
+    pub fn request_displays_idle(&self) {
+        self.idle_logged
+            .call_once(|| tracing::debug!("SLSDisplayManagerRequestDisplaysIdle ignored"));
+    }
 }
 
 pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8; 0xd4] {

@@ -5,7 +5,7 @@
 //! Functions that send a request without reading a reply are void in SkyLight.
 //! They return a CGError-style status here, which callers ignore.
 
-use a4d_skylight::space::{self, Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord};
+use a4d_skylight::space::{Error, MANAGEMENT_MODE, ManagedDisplay, Request, SpaceRecord};
 use a4d_sys::{
     cf,
     darwin::{Raw, Rect},
@@ -15,6 +15,8 @@ use sugarplum_models::{
     CgError, DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
     SpaceUuid, WindowId,
 };
+
+use super::skylight;
 
 macro_rules! debug {
     ($($fields:tt)*) => {
@@ -126,7 +128,7 @@ abi! {
     }
     // Big Sur: (u32 cid) -> CFArrayRef (+1); 0x7fff24c63f60.
     fn SLSCopyManagedDisplaySpaces(cid: u32) -> Raw {
-        let Ok(layout) = space::request::<ManagedDisplay>(Request::ManagedDisplay) else {
+        let Ok(layout) = skylight().space_request::<ManagedDisplay>(Request::ManagedDisplay) else {
             return null_mut();
         };
         debug!(cid, spaces = layout.spaces.len(), current = layout.current.id.0, "SLSCopyManagedDisplaySpaces");
@@ -140,7 +142,7 @@ abi! {
     }
     // Big Sur: (u32 cid) -> u64; the argument is ignored and the main connection used; 0x7fff24beca43.
     fn SLSGetActiveSpace(cid: u32) -> u64 {
-        let current = space::request::<SpaceId>(Request::Current).map_or(0, |space| space.0);
+        let current = skylight().space_request::<SpaceId>(Request::Current).map_or(0, |space| space.0);
         debug!(cid, current, "SLSGetActiveSpace");
         current
     }
@@ -148,7 +150,7 @@ abi! {
     fn SLSManagedDisplayGetCurrentSpace(cid: u32, display: Raw) -> u64 {
         let known = display_argument(display) == Some(DisplayUuid::of(DisplayId::MAIN));
         let current = if known {
-            space::request::<SpaceId>(Request::Current).map_or(0, |space| space.0)
+            skylight().space_request::<SpaceId>(Request::Current).map_or(0, |space| space.0)
         } else {
             0
         };
@@ -158,7 +160,7 @@ abi! {
     // Big Sur: (u32 cid, CFStringRef display, u64 sid), request only; 0x7fff24c64c52.
     fn SLSManagedDisplaySetCurrentSpace(cid: u32, display: Raw, space_id: u64) -> i32 {
         let result = match display_argument(display) {
-            Some(display) => space::request(Request::SetCurrent { display, space: SpaceId(space_id) }),
+            Some(display) => skylight().space_request(Request::SetCurrent { display, space: SpaceId(space_id) }),
             None => Err(Error::UnknownDisplay),
         };
         debug!(cid, space_id, ok = result.is_ok(), "SLSManagedDisplaySetCurrentSpace");
@@ -177,7 +179,7 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid) -> CFStringRef (+1), NULL for an unknown Space; 0x7fff24c649b2.
     fn SLSCopyManagedDisplayForSpace(cid: u32, space_id: u64) -> Raw {
-        let identifier = space::request::<Option<DisplayUuid>>(Request::DisplayForSpace(SpaceId(space_id))).ok().flatten();
+        let identifier = skylight().space_request::<Option<DisplayUuid>>(Request::DisplayForSpace(SpaceId(space_id))).ok().flatten();
         debug!(cid, space_id, found = identifier.is_some(), "SLSCopyManagedDisplayForSpace");
         raw(identifier.map(|uuid| cf::string(&uuid.to_string())))
     }
@@ -190,28 +192,28 @@ abi! {
     // Big Sur: (u32 cid, u64 sid) -> i32; 3 when the request fails; 0x7fff24c628df.
     fn SLSSpaceGetType(cid: u32, space_id: u64) -> i32 {
         let request = Request::Kind(SpaceId(space_id));
-        let kind = space::request::<Option<SpaceType>>(request).ok().flatten().map_or(3, i32::from);
+        let kind = skylight().space_request::<Option<SpaceType>>(request).ok().flatten().map_or(3, i32::from);
         debug!(cid, space_id, kind, "SLSSpaceGetType");
         kind
     }
     // Big Sur: (u32 cid, u32 flag, CFDictionaryRef options) -> u64; options are serialized for the
     // server and the type is not visible in the client, so a system Space is created; 0x7fff24c61f49.
     fn SLSSpaceCreate(cid: u32, flag: u32, _: Raw) -> u64 {
-        let created = space::request::<SpaceId>(Request::Create(SpaceType::System));
+        let created = skylight().space_request::<SpaceId>(Request::Create(SpaceType::System));
         let id = created.map_or(0, |space| space.0);
         debug!(cid, flag, id, "SLSSpaceCreate");
         id
     }
     // Big Sur: (u32 cid, u64 sid), request only; 0x7fff24c6214d.
     fn SLSSpaceDestroy(cid: u32, space_id: u64) -> i32 {
-        let result = space::request(Request::Destroy(SpaceId(space_id)));
+        let result = skylight().space_request(Request::Destroy(SpaceId(space_id)));
         debug!(cid, space_id, ok = result.is_ok(), "SLSSpaceDestroy");
         status(result)
     }
     // Big Sur: (u32 cid, u32 mask) -> CFArrayRef of SInt64 CFNumbers (+1); 0x7fff24c6158a.
     // The WindowServer reads the mask bits. Every mask selects all Spaces here.
     fn SLSCopySpaces(cid: u32, mask: u32) -> Raw {
-        let Ok(ids) = space::request::<Vec<SpaceId>>(Request::List(SpaceMask(mask))) else {
+        let Ok(ids) = skylight().space_request::<Vec<SpaceId>>(Request::List(SpaceMask(mask))) else {
             return null_mut();
         };
         debug!(cid, mask, count = ids.len(), "SLSCopySpaces");
@@ -224,7 +226,7 @@ abi! {
             return null_mut();
         };
         let window_count = windows.len();
-        let Ok(ids) = space::request::<Vec<SpaceId>>(Request::ForWindows {
+        let Ok(ids) = skylight().space_request::<Vec<SpaceId>>(Request::ForWindows {
             mask: SpaceMask(mask),
             windows,
         }) else {
@@ -236,7 +238,7 @@ abi! {
     // Big Sur: (u32 cid, CFArrayRef of u32 windows, CFArrayRef of u64 Spaces), request only; 0x7fff24c60b91.
     fn SLSAddWindowsToSpaces(cid: u32, windows: Raw, spaces: Raw) -> i32 {
         let result = match (window_ids(windows), space_ids(spaces)) {
-            (Some(windows), Some(spaces)) => space::request(Request::AddWindows { windows, spaces }),
+            (Some(windows), Some(spaces)) => skylight().space_request(Request::AddWindows { windows, spaces }),
             _ => Err(Error::UnknownSpace),
         };
         debug!(cid, ok = result.is_ok(), "SLSAddWindowsToSpaces");
@@ -245,7 +247,7 @@ abi! {
     // Big Sur: (u32 cid, CFArrayRef of u32 windows, CFArrayRef of u64 Spaces), request only; 0x7fff24c60dba.
     fn SLSRemoveWindowsFromSpaces(cid: u32, windows: Raw, spaces: Raw) -> i32 {
         let result = match (window_ids(windows), space_ids(spaces)) {
-            (Some(windows), Some(spaces)) => space::request(Request::RemoveWindows { windows, spaces }),
+            (Some(windows), Some(spaces)) => skylight().space_request(Request::RemoveWindows { windows, spaces }),
             _ => Err(Error::UnknownSpace),
         };
         debug!(cid, ok = result.is_ok(), "SLSRemoveWindowsFromSpaces");
@@ -254,7 +256,7 @@ abi! {
     // Big Sur: (u32 cid, CFArrayRef of u64 Spaces), request only; 0x7fff24c612fc.
     fn SLSShowSpaces(cid: u32, spaces: Raw) -> i32 {
         let result = match space_ids(spaces) {
-            Some(spaces) => space::request(Request::SetShown { spaces, shown: true }),
+            Some(spaces) => skylight().space_request(Request::SetShown { spaces, shown: true }),
             None => Err(Error::UnknownSpace),
         };
         debug!(cid, ok = result.is_ok(), "SLSShowSpaces");
@@ -263,7 +265,7 @@ abi! {
     // Big Sur: (u32 cid, CFArrayRef of u64 Spaces), request only; 0x7fff24c6143f.
     fn SLSHideSpaces(cid: u32, spaces: Raw) -> i32 {
         let result = match space_ids(spaces) {
-            Some(spaces) => space::request(Request::SetShown { spaces, shown: false }),
+            Some(spaces) => skylight().space_request(Request::SetShown { spaces, shown: false }),
             None => Err(Error::UnknownSpace),
         };
         debug!(cid, ok = result.is_ok(), "SLSHideSpaces");
@@ -271,14 +273,14 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, i32 level), request only; 0x7fff24c63892.
     fn SLSSpaceSetAbsoluteLevel(cid: u32, space_id: u64, level: i32) -> i32 {
-        let result = space::request(Request::SetLevel { space: SpaceId(space_id), level: SpaceLevel(level) });
+        let result = skylight().space_request(Request::SetLevel { space: SpaceId(space_id), level: SpaceLevel(level) });
         debug!(cid, space_id, level, ok = result.is_ok(), "SLSSpaceSetAbsoluteLevel");
         status(result)
     }
     // Big Sur: (u32 cid, u64 sid) -> i32; 0 when the request fails; 0x7fff24c6376d.
     fn SLSSpaceGetAbsoluteLevel(cid: u32, space_id: u64) -> i32 {
         let request = Request::Level(SpaceId(space_id));
-        let level = space::request::<SpaceLevel>(request).map_or(0, |level| level.0);
+        let level = skylight().space_request::<SpaceLevel>(request).map_or(0, |level| level.0);
         debug!(cid, space_id, level, "SLSSpaceGetAbsoluteLevel");
         level
     }
@@ -286,7 +288,7 @@ abi! {
     fn SLSSpaceSetName(cid: u32, space_id: u64, name: Raw) -> i32 {
         let name = if name.is_null() { Some(None) } else { unsafe { cf::read_string(name) }.map(Some) };
         let result = match name {
-            Some(name) => space::request(Request::SetName { space: SpaceId(space_id), name }),
+            Some(name) => skylight().space_request(Request::SetName { space: SpaceId(space_id), name }),
             None => Err(Error::InvalidType),
         };
         debug!(cid, space_id, ok = result.is_ok(), "SLSSpaceSetName");
@@ -294,13 +296,13 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid) -> CFStringRef (+1), NULL when unnamed or on failure; 0x7fff24c625d8.
     fn SLSSpaceCopyName(cid: u32, space_id: u64) -> Raw {
-        let name = space::request::<Option<String>>(Request::Name(SpaceId(space_id))).ok().flatten();
+        let name = skylight().space_request::<Option<String>>(Request::Name(SpaceId(space_id))).ok().flatten();
         debug!(cid, space_id, named = name.is_some(), "SLSSpaceCopyName");
         raw(name.as_deref().map(cf::string))
     }
     // Big Sur: (u32 cid, u64 sid) -> CFArrayRef of SInt32 CFNumbers (+1), NULL on failure; 0x7fff24c62c6c.
     fn SLSSpaceCopyOwners(cid: u32, space_id: u64) -> Raw {
-        let owners = space::request::<Vec<SpaceOwner>>(Request::Owners(SpaceId(space_id)));
+        let owners = skylight().space_request::<Vec<SpaceOwner>>(Request::Owners(SpaceId(space_id)));
         debug!(cid, space_id, ok = owners.is_ok(), "SLSSpaceCopyOwners");
         match owners {
             Ok(owners) => {
@@ -315,7 +317,7 @@ abi! {
         let result = match u32_values(owners) {
             Some(owners) => {
                 let owners = owners.into_iter().map(SpaceOwner).collect();
-                space::request(Request::SetOwners { space: SpaceId(space_id), owners })
+                skylight().space_request(Request::SetOwners { space: SpaceId(space_id), owners })
             }
             None => Err(Error::UnknownSpace),
         };
@@ -324,13 +326,13 @@ abi! {
     }
     // Big Sur: (u32 cid, u64 sid, u32 owner), request only; 0x7fff24c62f3f.
     fn SLSSpaceAddOwner(cid: u32, space_id: u64, owner: u32) -> i32 {
-        let result = space::request(Request::AddOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
+        let result = skylight().space_request(Request::AddOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
         debug!(cid, space_id, owner, ok = result.is_ok(), "SLSSpaceAddOwner");
         status(result)
     }
     // Big Sur: (u32 cid, u64 sid, u32 owner), request only; 0x7fff24c62fdf.
     fn SLSSpaceRemoveOwner(cid: u32, space_id: u64, owner: u32) -> i32 {
-        let result = space::request(Request::RemoveOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
+        let result = skylight().space_request(Request::RemoveOwner { space: SpaceId(space_id), owner: SpaceOwner(owner) });
         debug!(cid, space_id, owner, ok = result.is_ok(), "SLSSpaceRemoveOwner");
         status(result)
     }

@@ -336,7 +336,7 @@ unsafe fn replace_method(class: &CStr, method: &CStr, implementation: Imp) -> Op
 
 /// Decides what happens to a status item's menu. Returns `false` to let AppKit
 /// show it.
-pub type StatusMenuHandler = fn(Menu) -> bool;
+pub type StatusMenuHandler = Box<dyn Fn(Menu) -> bool + Send + Sync>;
 
 static STATUS_HANDLER: OnceLock<StatusMenuHandler> = OnceLock::new();
 static STATUS_ORIGINAL: OnceLock<Imp> = OnceLock::new();
@@ -362,11 +362,11 @@ unsafe extern "C-unwind" fn status_menu(item: *mut AnyObject, selector: Sel, men
 /// successful call installs. Call on the main thread.
 ///
 /// Big Sur's method takes one `NSMenu *` and returns void.
-pub fn hook_status_menu(handler: StatusMenuHandler) {
+pub fn hook_status_menu(handler: impl Fn(Menu) -> bool + Send + Sync + 'static) {
     if STATUS_ORIGINAL.get().is_some() {
         return;
     }
-    let _ = STATUS_HANDLER.set(handler);
+    let _ = STATUS_HANDLER.set(Box::new(handler));
     // SAFETY: `Imp` erases the signature; AppKit calls it with this one.
     let implementation = unsafe { std::mem::transmute::<PopUp, Imp>(status_menu) };
     // SAFETY: `status_menu` has the method's x86_64 signature and is a static function.

@@ -2,8 +2,9 @@
 
 #![cfg(target_os = "macos")]
 
-use a4d_skylight::{runtime, window};
+use a4d_skylight::{SkyLight, runtime};
 use std::ffi::{CStr, c_char};
+use std::sync::LazyLock;
 use sugarplum_protocol::Frame;
 
 macro_rules! abi {
@@ -14,6 +15,13 @@ macro_rules! abi {
             unsafe extern "C" fn $name($($args)*) $(-> $ret)? $body
         )*
     };
+}
+
+/// The process's SkyLight state, the only one there is.
+static SKYLIGHT: LazyLock<SkyLight> = LazyLock::new(SkyLight::new);
+
+fn skylight() -> &'static SkyLight {
+    &SKYLIGHT
 }
 
 mod display;
@@ -35,7 +43,7 @@ unsafe fn write_out<T>(target: *mut T, value: T) {
 
 abi! {
     fn SLSMainConnectionID() -> u32 {
-        logging::with_logging(runtime::main_connection_id).0
+        logging::with_logging(|| skylight().main_connection_id()).0
     }
     fn _SLSDefaultConnection() -> u32 {
         unsafe { SLSMainConnectionID() }
@@ -50,22 +58,22 @@ abi! {
         logging::with_logging(runtime::open_application);
     }
     fn aqua_appkit_post_input(message: Frame, x: f64, y: f64) {
-        logging::with_logging(|| runtime::direct_input(message, x, y));
+        logging::with_logging(|| skylight().direct_input(message, x, y));
     }
     fn aqua_appkit_schedule_repaint() {
-        logging::with_logging(a4d_skylight::schedule_repaint);
+        logging::with_logging(|| skylight().schedule_repaint());
     }
     fn aqua_appkit_set_active(active: i32) {
-        logging::with_logging(|| runtime::request_activation(active != 0));
+        logging::with_logging(|| skylight().request_activation(active != 0));
     }
     fn aqua_appkit_set_keyboard_layout(name: *const c_char) {
         let name = if name.is_null() { String::new() } else {
             unsafe { CStr::from_ptr(name) }.to_string_lossy().into_owned()
         };
-        logging::with_logging(|| runtime::request_layout(name));
+        logging::with_logging(|| skylight().request_layout(name));
     }
     fn aqua_repaint_layer_windows() {
-        logging::with_logging(window::repaint);
+        logging::with_logging(|| skylight().repaint_windows());
     }
 }
 

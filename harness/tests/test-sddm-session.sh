@@ -93,7 +93,7 @@ grep -qx 'LIBSEAT_BACKEND=logind' "$env_file" || fail 'LIBSEAT_BACKEND not login
 grep -qx 'DISPLAY=unset' "$env_file" || fail 'DISPLAY not unset'
 grep -qx 'WAYLAND_DISPLAY=unset' "$env_file" || fail 'WAYLAND_DISPLAY not unset'
 grep -qx "LOG_FILE=$logdir/windowserver.log" "$env_file" || fail 'A4D_WINDOWSERVER_LOG_FILE wrong'
-grep -qx 'RUST_LOG=info,a4d_windowserver=debug' "$env_file" || fail 'RUST_LOG wrong'
+grep -qx 'RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug' "$env_file" || fail 'RUST_LOG wrong'
 grep -qx "ARGS=--backend drm --socket $work/session/windowserver.sock --width 1280 --height 800 --screenshot-dir $logdir" "$env_file" \
     || fail "arguments wrong: $(grep ^ARGS "$env_file")"
 for want in 'session start' 'XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0' 'command: ' \

@@ -6,26 +6,18 @@ use std::path::{Path, PathBuf};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer};
-use smithay::utils::{Buffer, Rectangle, Size, Transform};
+use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
+use sugarplum_windowserver_base::ScreenshotRequest;
 
-use crate::ipc::{IpcServer, ScreenshotRequest};
+use crate::compositor::{Compositor, Mappings};
 use crate::scene::{self, Layout, Scene};
+use sugarplum_windowserver_base::WindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the
 /// readback is already top-first. Set this if the VM shows an upside-down image.
 const READBACK_BOTTOM_FIRST: bool = false;
-
-/// 1 to 23 bytes of `[A-Za-z0-9._-]`, no leading `.`, ending in `.png`.
-pub fn valid_name(name: &str) -> bool {
-    (1..=23).contains(&name.len())
-        && !name.starts_with('.')
-        && name.ends_with(".png")
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
 
 /// An opaque RGBA image, top row first.
 pub struct Shot {
@@ -94,7 +86,7 @@ pub fn write_png(dir: &Path, name: &str, shot: &Shot) -> Result<PathBuf, Failure
 
 /// Write the image (or report the failure), log the result and reply to the requester.
 pub fn complete(
-    ipc: &mut IpcServer,
+    compositor: &mut Compositor,
     dir: &Path,
     request: &ScreenshotRequest,
     mode: &str,
@@ -110,7 +102,7 @@ pub fn complete(
                 size.0,
                 size.1
             );
-            ipc.reply_screenshot(request.pid, request.seq, Ok(()), size);
+            compositor.complete_screenshot(request, Ok(()), size);
         }
         Err(failure) => {
             tracing::warn!(
@@ -118,28 +110,25 @@ pub fn complete(
                 request.name,
                 failure.message
             );
-            ipc.reply_screenshot(request.pid, request.seq, Err(failure.code), (0, 0));
+            compositor.complete_screenshot(request, Err(failure.code), (0, 0));
         }
     }
-}
-
-fn buffer_rect(size: (i32, i32)) -> Rectangle<i32, Buffer> {
-    Rectangle::from_size(Size::from(size))
 }
 
 /// Read the whole framebuffer back as an opaque top-first RGBA image.
 pub fn read_framebuffer(
     renderer: &mut GlesRenderer,
     target: &GlesTarget<'_>,
-    size: (i32, i32),
+    size: Size<i32, Physical>,
 ) -> Result<Shot, Failure> {
+    let buffer = Rectangle::<i32, Buffer>::from_size(Size::from((size.w, size.h)));
     let render =
         |e: &dyn std::fmt::Debug| Failure::new(ScreenshotError::Render, format!("readback: {e:?}"));
     let mapping = renderer
-        .copy_framebuffer(target, buffer_rect(size), Fourcc::Abgr8888)
+        .copy_framebuffer(target, buffer, Fourcc::Abgr8888)
         .map_err(|e| render(&e))?;
     let bytes = renderer.map_texture(&mapping).map_err(|e| render(&e))?;
-    let size = (size.0 as u32, size.1 as u32);
+    let size = (size.w as u32, size.h as u32);
     Ok(Shot {
         rgba: normalize_readback(bytes, size, READBACK_BOTTOM_FIRST),
         size,
@@ -150,69 +139,42 @@ pub fn read_framebuffer(
 pub fn render_desktop(
     renderer: &mut GlesRenderer,
     scene: &mut Scene<GlesTexture>,
-    ipc: &mut IpcServer,
-    desktop: (i32, i32),
+    server: &mut WindowServer<Mappings>,
+    size: Size<i32, Physical>,
     cursor_at: Option<DesktopPoint>,
 ) -> Result<Shot, Failure> {
     let fail = |what: &str, e: &dyn std::fmt::Debug| {
         Failure::new(ScreenshotError::Render, format!("{what}: {e:?}"))
     };
-    scene.import_dirty(renderer, ipc);
+    scene.import_dirty(renderer, server);
     if cursor_at.is_some() {
         scene.ensure_cursor(renderer);
     }
     let mut texture: GlesTexture = renderer
-        .create_buffer(Fourcc::Abgr8888, Size::from(desktop))
+        .create_buffer(Fourcc::Abgr8888, Size::from((size.w, size.h)))
         .map_err(|e| fail("create buffer", &e))?;
     let mut target = renderer.bind(&mut texture).map_err(|e| fail("bind", &e))?;
     {
         let mut frame = renderer
-            .render(&mut target, Size::from(desktop), Transform::Normal)
+            .render(&mut target, size, Transform::Normal)
             .map_err(|e| fail("render", &e))?;
         scene::draw(
             &mut frame,
             scene,
-            ipc,
-            &Layout::identity(desktop),
+            server,
+            &Layout::identity(size),
             cursor_at,
         )
         .map_err(|e| fail("draw", &e))?;
         let sync = frame.finish().map_err(|e| fail("finish", &e))?;
         let _ = sync.wait();
     }
-    read_framebuffer(renderer, &target, desktop)
+    read_framebuffer(renderer, &target, size)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn accepts_plain_png_names() {
-        assert!(valid_name("a.png"));
-        assert!(valid_name("desktop-1_after.png"));
-        assert!(valid_name("123456789012345678.png")); // 22 bytes
-    }
-
-    #[test]
-    fn rejects_bad_names() {
-        assert!(!valid_name(""));
-        assert!(!valid_name(".png"));
-        assert!(!valid_name(".hidden.png"));
-        assert!(!valid_name("noext"));
-        assert!(!valid_name("a.PNG"));
-        assert!(!valid_name("a b.png"));
-        assert!(!valid_name("../x.png"));
-        assert!(!valid_name("dir/x.png"));
-        assert!(!valid_name("ünï.png"));
-        assert!(!valid_name("123456789012345678901.png")); // 25 bytes
-    }
-
-    #[test]
-    fn name_length_limit_is_23_bytes() {
-        assert!(valid_name(&format!("{}.png", "a".repeat(19))));
-        assert!(!valid_name(&format!("{}.png", "a".repeat(20))));
-    }
 
     #[test]
     fn readback_forces_alpha_and_optionally_flips_rows() {

@@ -10,6 +10,9 @@ pub type DesktopPoint = euclid::Point2D<i32, Desktop>;
 /// A size in desktop pixels.
 pub type DesktopSize = euclid::Size2D<u32, Desktop>;
 
+/// A fractional movement across the desktop, in points.
+pub type DesktopVector = euclid::Vector2D<f64, Desktop>;
+
 /// A rectangle on the desktop. The origin may be off screen, so it is signed
 /// while the size is not.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

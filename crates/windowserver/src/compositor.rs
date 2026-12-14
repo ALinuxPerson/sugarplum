@@ -1,0 +1,113 @@
+//! What both backends share: the server state, the client sockets, the window
+//! mappings and the screenshot requests waiting for a renderer.
+
+use std::collections::HashMap;
+use std::fs::File;
+
+use calloop::InsertError;
+use memmap2::Mmap;
+use sugarplum_models::ScreenshotError;
+use sugarplum_models::paths;
+use sugarplum_windowserver_base::{
+    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowServer,
+};
+
+use crate::ipc::IpcServer;
+
+/// Read-only mappings of the windows' shared pixels.
+#[derive(Default)]
+pub struct Mappings(HashMap<WindowKey, Mmap>);
+
+impl Backings for Mappings {
+    fn map(&mut self, key: WindowKey) {
+        if self.0.contains_key(&key) {
+            return;
+        }
+        let Ok(file) = File::open(paths::backing(key.0, key.1).into_path_buf()) else {
+            return;
+        };
+        // SAFETY: the read-only mapping lets texture uploads use the shared
+        // pixels without copying each frame first. This relies on the local
+        // SkyLight producer keeping the backing valid while the compositor
+        // reads it. A flush announces a frame but does not synchronize later
+        // writes or prevent truncation while a mapping is in use.
+        let mapping = unsafe { Mmap::map(&file) };
+        if let Ok(mapping) = mapping {
+            self.0.insert(key, mapping);
+        }
+    }
+
+    fn unmap(&mut self, key: WindowKey) {
+        self.0.remove(&key);
+    }
+
+    fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
+        self.0.get(&key).map(|mapping| &mapping[..])
+    }
+}
+
+/// Stamp events in the host monotonic time domain shared with Darling.
+fn event_time_ns() -> u64 {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
+}
+
+/// For `?` on [`calloop::LoopHandle::insert_source`], whose error carries the
+/// source back.
+pub fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
+    error.error.into()
+}
+
+pub struct Compositor {
+    pub server: WindowServer<Mappings>,
+    ipc: IpcServer,
+    screenshots: Vec<ScreenshotRequest>,
+}
+
+impl Compositor {
+    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer) -> Self {
+        Self {
+            server,
+            ipc,
+            screenshots: Vec::new(),
+        }
+    }
+
+    /// Serve the clients. Returns whether the screen changed.
+    pub fn poll(&mut self) -> bool {
+        let effects = self.ipc.poll(&mut self.server);
+        self.screenshots.extend(effects.screenshots);
+        effects.redraw
+    }
+
+    /// Route input. The returned effects have no deliveries left in them.
+    pub fn input(&mut self, input: Input) -> Effects {
+        let mut effects = self.server.input(input, event_time_ns());
+        self.deliver(&mut effects);
+        effects
+    }
+
+    /// Take the screenshot requests received so far.
+    pub fn take_screenshots(&mut self) -> Vec<ScreenshotRequest> {
+        std::mem::take(&mut self.screenshots)
+    }
+
+    /// Reply to a screenshot request.
+    pub fn complete_screenshot(
+        &mut self,
+        request: &ScreenshotRequest,
+        result: Result<(), ScreenshotError>,
+        size: (u32, u32),
+    ) {
+        let mut effects = self
+            .server
+            .complete_screenshot(request.pid, request.seq, result, size);
+        self.deliver(&mut effects);
+    }
+
+    fn deliver(&mut self, effects: &mut Effects) {
+        for delivery in effects.deliveries.drain(..) {
+            self.ipc.clients.deliver(delivery);
+        }
+    }
+}

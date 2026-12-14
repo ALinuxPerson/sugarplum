@@ -1,10 +1,27 @@
+//! The aqua4darling window server: the client sockets, input devices and screen
+//! around [`sugarplum_windowserver_base`]'s state machine.
+
+#![allow(unsafe_code)]
+#![warn(
+    missing_docs,
+    unsafe_op_in_unsafe_fn,
+    rustdoc::broken_intra_doc_links,
+    clippy::missing_const_for_fn,
+    clippy::missing_errors_doc,
+    clippy::missing_panics_doc,
+    clippy::missing_safety_doc,
+    clippy::mod_module_files,
+    clippy::multiple_unsafe_ops_per_block,
+    clippy::undocumented_unsafe_blocks
+)]
+
+mod compositor;
 mod cursor;
 mod drm;
 mod input;
 mod ipc;
 mod scene;
 mod screenshot;
-mod space;
 mod winit;
 
 use std::env;
@@ -13,9 +30,11 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use calloop::signals::{Signal, Signals};
 use clap::{Parser, ValueEnum};
+use compositor::{Compositor, Mappings};
 use directories::ProjectDirs;
 use ipc::IpcServer;
-use sugarplum_models::paths;
+use sugarplum_models::{DesktopSize, paths};
+use sugarplum_windowserver_base::{Config, WindowServer};
 
 /// The longest layout name the wire format carries.
 const MAX_LAYOUT_LEN: usize = 23;
@@ -114,14 +133,21 @@ fn main() -> anyhow::Result<()> {
     if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
         tracing::warn!(%error, "could not create the runtime directory");
     }
-    let mut ipc = IpcServer::bind(&args.socket, args.width, args.height)
+    let ipc = IpcServer::bind(&args.socket)
         .with_context(|| format!("could not listen on {}", args.socket.display()))?;
     tracing::info!("keyboard layout {}", layout);
-    ipc.set_keyboard_layout(layout);
+    let config = Config {
+        desktop: DesktopSize::new(args.width, args.height),
+        keyboard_layout: layout,
+        // Only the DRM backend owns the keyboard, so only it has shortcuts.
+        hotkeys: args.backend == Backend::Drm,
+    };
+    let server = WindowServer::new(config, Mappings::default());
+    let compositor = Compositor::new(server, ipc);
 
     match signals {
-        Some(signals) => drm::run(ipc, args.width, args.height, &screenshot_dir, signals),
-        None => winit::run(ipc, args.width, args.height, &screenshot_dir),
+        Some(signals) => drm::run(compositor, &screenshot_dir, signals),
+        None => winit::run(compositor, &screenshot_dir),
     }
 }
 

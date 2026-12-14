@@ -1,0 +1,16 @@
+[package]
+name = "sugarplum-windowserver-base"
+version = "0.1.0"
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-models.workspace = true
+sugarplum-protocol.workspace = true
+
+tracing.workspace = true
+
+[dev-dependencies]
+uuid.workspace = true

@@ -59,7 +59,7 @@ install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaq
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 for ((i=0; i<50; i++)); do
     grep -q 'Smithay nested Wayland compositor started' "$ws" && break

@@ -20,14 +20,15 @@ struct Space {
     windows: BTreeSet<WindowId>,
 }
 
-pub struct Model {
+/// Every Space and which one is current.
+pub(crate) struct Spaces {
     display: DisplayUuid,
     current: SpaceId,
     next_id: SpaceId,
     spaces: BTreeMap<SpaceId, Space>,
 }
 
-impl Model {
+impl Spaces {
     pub fn new(display: DisplayUuid) -> Self {
         let user = Space {
             kind: SpaceType::User,
@@ -46,14 +47,17 @@ impl Model {
         }
     }
 
-    pub fn current(&self) -> SpaceId {
+    /// The current Space.
+    pub const fn current(&self) -> SpaceId {
         self.current
     }
 
+    /// Whether the Space exists.
     pub fn contains(&self, space: SpaceId) -> bool {
         self.spaces.contains_key(&space)
     }
 
+    /// A Space's type.
     pub fn kind(&self, space: SpaceId) -> Option<SpaceType> {
         self.spaces.get(&space).map(|space| space.kind)
     }
@@ -204,6 +208,7 @@ impl Model {
         spaces.iter().try_for_each(|id| self.space(*id).map(|_| ()))
     }
 
+    /// Record which Spaces are shown.
     pub fn set_shown(&mut self, spaces: &[SpaceId], shown: bool) -> Result<(), Error> {
         self.check_all(spaces)?;
         for id in spaces {
@@ -217,28 +222,34 @@ impl Model {
         self.space(space).map(|space| space.shown)
     }
 
+    /// Set a Space's level.
     pub fn set_level(&mut self, space: SpaceId, level: SpaceLevel) -> Result<(), Error> {
         self.space_mut(space)?.level = level;
         Ok(())
     }
 
+    /// A Space's level.
     pub fn level(&self, space: SpaceId) -> Result<SpaceLevel, Error> {
         self.space(space).map(|space| space.level)
     }
 
+    /// Name a Space.
     pub fn set_name(&mut self, space: SpaceId, name: Option<String>) -> Result<(), Error> {
         self.space_mut(space)?.name = name;
         Ok(())
     }
 
+    /// A Space's name.
     pub fn name(&self, space: SpaceId) -> Result<Option<&str>, Error> {
         self.space(space).map(|space| space.name.as_deref())
     }
 
+    /// A Space's owners.
     pub fn owners(&self, space: SpaceId) -> Result<&[SpaceOwner], Error> {
         self.space(space).map(|space| space.owners.as_slice())
     }
 
+    /// Replace a Space's owners.
     pub fn set_owners(&mut self, space: SpaceId, owners: &[SpaceOwner]) -> Result<(), Error> {
         let space = self.space_mut(space)?;
         space.owners.clear();
@@ -250,6 +261,7 @@ impl Model {
         Ok(())
     }
 
+    /// Add an owner once.
     pub fn add_owner(&mut self, space: SpaceId, owner: SpaceOwner) -> Result<(), Error> {
         let space = self.space_mut(space)?;
         if !space.owners.contains(&owner) {
@@ -258,6 +270,7 @@ impl Model {
         Ok(())
     }
 
+    /// Remove an owner.
     pub fn remove_owner(&mut self, space: SpaceId, owner: SpaceOwner) -> Result<(), Error> {
         self.space_mut(space)?
             .owners
@@ -266,13 +279,14 @@ impl Model {
     }
 }
 
-impl Default for Model {
+impl Default for Spaces {
     fn default() -> Self {
         Self::new(DisplayUuid::of(DisplayId::MAIN))
     }
 }
 
-pub fn dispatch(model: &mut Model, payload: &[u8]) -> Result<Vec<u8>, Error> {
+/// Answer one Spaces request payload with its reply payload.
+pub(crate) fn dispatch(model: &mut Spaces, payload: &[u8]) -> Result<Vec<u8>, Error> {
     match spaces::decode(payload)? {
         Request::ManagedDisplay => encode(&model.managed_display()),
         Request::Current => encode(&model.current()),
@@ -321,8 +335,8 @@ mod tests {
         DisplayUuid::of(DisplayId::MAIN)
     }
 
-    fn model() -> Model {
-        Model::new(display())
+    fn model() -> Spaces {
+        Spaces::new(display())
     }
 
     #[test]

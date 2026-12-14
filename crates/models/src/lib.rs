@@ -21,7 +21,7 @@ pub mod status;
 pub mod window;
 
 pub use display::{DisplayConfig, DockOrientation, DockReason};
-pub use geometry::{Desktop, DesktopPoint, DesktopRect, DesktopSize};
+pub use geometry::{Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector};
 pub use id::{
     ConnectionId, ContextId, DisplayId, DisplayUuid, Pid, Seq, SpaceId, SpaceOwner, SpaceUuid,
     SurfaceId, WindowId, WindowLevel,

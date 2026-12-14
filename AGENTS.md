@@ -27,7 +27,8 @@ Guidance for coding agents working in `aqua4darling`.
 - [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). New crates use the `sugarplum-` prefix (existing crates keep `a4d-` until the rename); never name a crate, module, or directory `core`.
 - Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `a4d-sys`, `a4d-skylight-ffi`, and the small smithay/`mmap` calls in `a4d-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]` (enabled per crate as converted).
 - [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`a4d-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`a4d-logging`), shared value types in [`crates/models/`](crates/models/src/lib.rs) (`sugarplum-models`), and the IPC wire format in [`crates/protocol/`](crates/protocol/src/lib.rs) (`sugarplum-protocol`).
-- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`a4d-windowserver`, splitting state into `sugarplum-windowserver-base`) + [`ipc.rs`](crates/windowserver/src/ipc.rs) + [`main.rs`](crates/windowserver/src/main.rs) + [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
+- [`crates/windowserver-base/`](crates/windowserver-base/src/lib.rs) — The WindowServer state machine (`sugarplum-windowserver-base`): windows, stacking, Spaces, input routing and sessions, with no I/O. It builds and tests on macOS.
+- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay 0.6` nested Wayland compositor (`a4d-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `a4d-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/a4d-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `aqua4darling/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
@@ -70,7 +71,8 @@ Guidance for coding agents working in `aqua4darling`.
    bash scripts/build-windowserver.sh
    ```
    - Cross-compiles inside native `arm64` Docker (`aqua4darling/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
-   - Output ELF goes to `dist/windowserver/a4d-windowserver` (~5.8 MB).
+   - Output ELF goes to `dist/windowserver/a4d-windowserver` (~9 MB).
+   - After changing the compositor, also run it with `--check` (Linux Clippy and test binaries for the VM); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
    - Rebuilt via `patches/dyld/build-probe.sh`.
@@ -78,7 +80,7 @@ Guidance for coding agents working in `aqua4darling`.
 
 ## Wayland & IPC / SHM Contract
 
-- **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in `a4d-windowserver`. SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
+- **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in WindowServer (`sugarplum-windowserver-base`). SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
 - **64-byte `Frame`**: Little-endian, `magic = 0x41515541U`, with compile-time size and alignment asserts. SkyLight and the compositor both use [`sugarplum-protocol`](crates/protocol/src/frame.rs).
 - **Socket & SHM path mapping across Darling chroot**:
   - Resolve every runtime path through [`sugarplum_models::paths`](crates/models/src/paths.rs); everything shared is under host `/tmp/sugarplum/` (mode 1777).

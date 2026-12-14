@@ -13,6 +13,7 @@ a4d-sys = { path = "crates/sys" }
 a4d-windowserver = { path = "crates/windowserver" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-protocol = { path = "crates/protocol" }
+sugarplum-windowserver-base = { path = "crates/windowserver-base" }
 
 anyhow = "1"
 bitflags = "2"

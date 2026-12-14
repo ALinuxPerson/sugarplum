@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow};
 use calloop::signals::Signals;
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, InsertError, LoopSignal};
+use calloop::{EventLoop, LoopSignal};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags};
@@ -30,13 +30,14 @@ use smithay::reexports::gbm::Device as GbmDevice;
 use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
-use smithay::utils::{DeviceFd, Transform};
+use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
+use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
+use sugarplum_windowserver_base::{Hotkey, Input, ScreenshotRequest, is_modifier};
 
-use crate::input::{Hotkey, InputRouter, abs_to_logical};
-use crate::ipc::{IpcServer, ScreenshotRequest};
+use crate::compositor::{Compositor, insert_error};
+use crate::input;
 use crate::scene::{self, Layout, Scene};
 use crate::screenshot::{self, Failure};
-use sugarplum_models::{ScreenshotError, XkbKeycode};
 
 /// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
 /// uses `Normal`; change this single constant if the VM shows a flipped screen.
@@ -47,16 +48,14 @@ const IDLE_REDRAW: Duration = Duration::from_millis(250);
 type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 
 struct State {
-    ipc: IpcServer,
+    compositor: Compositor,
     renderer: GlesRenderer,
     scene: Scene<GlesTexture>,
     surface: Surface,
     drm: DrmDevice,
     session: LibSeatSession,
     libinput: Libinput,
-    router: InputRouter,
     layout: Layout,
-    desktop: (i32, i32),
     screenshot_dir: PathBuf,
     pending_output: Vec<ScreenshotRequest>,
     active: bool,
@@ -73,10 +72,6 @@ struct Output {
     name: String,
     crtc: crtc::Handle,
     mode: Mode,
-}
-
-fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
-    error.error.into()
 }
 
 fn pick_gpu(seat: &str, udev: &UdevBackend) -> anyhow::Result<PathBuf> {
@@ -131,13 +126,11 @@ fn pick_output(drm: &DrmDevice) -> anyhow::Result<Output> {
 }
 
 pub fn run(
-    mut ipc: IpcServer,
-    width: u32,
-    height: u32,
+    mut compositor: Compositor,
     screenshot_dir: &Path,
     signals: Signals,
 ) -> anyhow::Result<()> {
-    let desktop = (width as i32, height as i32);
+    let desktop = compositor.server.desktop();
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
 
@@ -203,7 +196,7 @@ pub fn run(
 
     let output = pick_output(&drm)?;
     let (mode_w, mode_h) = output.mode.size();
-    let output_size = (i32::from(mode_w), i32::from(mode_h));
+    let output_size = Size::from((i32::from(mode_w), i32::from(mode_h)));
     let layout = Layout::fit(output_size, desktop);
     tracing::info!(
         "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} offset={},{}",
@@ -214,8 +207,8 @@ pub fn run(
         output.mode.vrefresh(),
         u32::from(output.crtc),
         layout.scale,
-        layout.offset.0,
-        layout.offset.1
+        layout.offset.x,
+        layout.offset.y
     );
 
     let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
@@ -252,19 +245,17 @@ pub fn run(
         })
         .map_err(insert_error)?;
 
-    let mut router = InputRouter::new(true);
-    router.set_pointer(&mut ipc, (desktop.0 / 2, desktop.1 / 2));
+    let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
+    compositor.server.place_pointer(center);
     let mut state = State {
-        ipc,
+        compositor,
         renderer,
         scene: Scene::default(),
         surface,
         drm,
         session: session.clone(),
         libinput,
-        router,
         layout,
-        desktop,
         screenshot_dir: screenshot_dir.to_path_buf(),
         pending_output: Vec::new(),
         active: session.is_active(),
@@ -297,7 +288,7 @@ impl State {
     }
 
     fn tick(&mut self) {
-        if self.ipc.poll() {
+        if self.compositor.poll() {
             self.needs_redraw = true;
         }
         self.service_screenshots();
@@ -310,62 +301,67 @@ impl State {
     }
 
     fn service_screenshots(&mut self) {
-        for request in self.ipc.take_screenshots() {
+        for request in self.compositor.take_screenshots() {
             if !self.active {
                 let failure = Failure::new(ScreenshotError::Inactive, "session is not active");
-                screenshot::complete(
-                    &mut self.ipc,
-                    &self.screenshot_dir,
-                    &request,
-                    "desktop",
-                    Err(failure),
-                );
+                self.complete_screenshot(&request, "desktop", Err(failure));
             } else if request.wants_output() {
                 self.pending_output.push(request);
                 self.needs_redraw = true;
             } else {
-                let cursor = request.wants_cursor().then_some(self.ipc.pointer.position);
+                let server = &mut self.compositor.server;
+                let cursor = request.wants_cursor().then(|| server.pointer_position());
+                let desktop = server.desktop().to_i32();
                 let result = screenshot::render_desktop(
                     &mut self.renderer,
                     &mut self.scene,
-                    &mut self.ipc,
-                    self.desktop,
+                    server,
+                    Size::from((desktop.width, desktop.height)),
                     cursor,
                 );
-                screenshot::complete(
-                    &mut self.ipc,
-                    &self.screenshot_dir,
-                    &request,
-                    "desktop",
-                    result,
-                );
+                self.complete_screenshot(&request, "desktop", result);
             }
         }
     }
 
+    fn complete_screenshot(
+        &mut self,
+        request: &ScreenshotRequest,
+        mode: &str,
+        result: Result<screenshot::Shot, Failure>,
+    ) {
+        screenshot::complete(
+            &mut self.compositor,
+            &self.screenshot_dir,
+            request,
+            mode,
+            result,
+        );
+    }
+
     fn compose(&mut self) -> anyhow::Result<SyncPoint> {
-        self.scene.import_dirty(&mut self.renderer, &mut self.ipc);
+        self.scene
+            .import_dirty(&mut self.renderer, &mut self.compositor.server);
         self.scene.ensure_cursor(&mut self.renderer);
-        let size = self.layout.output;
+        let size: Size<i32, Physical> = self.layout.output;
         let (mut dmabuf, _age) = self.surface.next_buffer()?;
         let mut target = self.renderer.bind(&mut dmabuf)?;
         let sync = {
-            let mut frame = self
-                .renderer
-                .render(&mut target, size.into(), OUTPUT_TRANSFORM)?;
+            let mut frame = self.renderer.render(&mut target, size, OUTPUT_TRANSFORM)?;
+            let server = &self.compositor.server;
             scene::draw(
                 &mut frame,
                 &self.scene,
-                &self.ipc,
+                server,
                 &self.layout,
-                Some(self.ipc.pointer.position),
+                Some(server.pointer_position()),
             )?;
             frame.finish()?
         };
         for request in std::mem::take(&mut self.pending_output) {
             let result = screenshot::read_framebuffer(&mut self.renderer, &target, size);
             screenshot::complete(
-                &mut self.ipc,
+                &mut self.compositor,
                 &self.screenshot_dir,
                 &request,
                 "output",
@@ -384,10 +380,11 @@ impl State {
                     self.flip_pending = true;
                     if !self.started {
                         self.started = true;
+                        let desktop = self.layout.desktop;
                         tracing::info!(
                             "Smithay DRM compositor started (desktop={}x{})",
-                            self.desktop.0,
-                            self.desktop.1
+                            desktop.width,
+                            desktop.height
                         );
                     }
                 }
@@ -397,13 +394,7 @@ impl State {
                 tracing::warn!("drm render failed: {e}");
                 for request in std::mem::take(&mut self.pending_output) {
                     let failure = Failure::new(ScreenshotError::Render, format!("compose: {e}"));
-                    screenshot::complete(
-                        &mut self.ipc,
-                        &self.screenshot_dir,
-                        &request,
-                        "output",
-                        Err(failure),
-                    );
+                    self.complete_screenshot(&request, "output", Err(failure));
                 }
             }
         }
@@ -423,16 +414,10 @@ impl State {
                 self.drm.pause();
                 self.active = false;
                 self.flip_pending = false;
-                self.router.release_all(&mut self.ipc);
+                let _ = self.compositor.input(Input::ReleaseAll);
                 for request in std::mem::take(&mut self.pending_output) {
                     let failure = Failure::new(ScreenshotError::Inactive, "session paused");
-                    screenshot::complete(
-                        &mut self.ipc,
-                        &self.screenshot_dir,
-                        &request,
-                        "output",
-                        Err(failure),
-                    );
+                    self.complete_screenshot(&request, "output", Err(failure));
                 }
                 tracing::info!("session paused");
             }
@@ -457,7 +442,7 @@ impl State {
 
     fn on_input(&mut self, event: InputEvent<LibinputInputBackend>) {
         let layout = self.layout;
-        let outcome = match event {
+        let input = match event {
             InputEvent::DeviceAdded { device } => {
                 tracing::info!("input device added name=\"{}\"", device.name());
                 return;
@@ -469,7 +454,7 @@ impl State {
             // Libinput counts devices holding this key. Route the first press and
             // the final release so a second keyboard cannot clear a held modifier.
             InputEvent::Keyboard { ref event, .. }
-                if crate::input::is_modifier(XkbKeycode(event.key_code().raw()))
+                if is_modifier(XkbKeycode(event.key_code().raw()))
                     && event.count() > u32::from(event.state() == KeyState::Pressed) =>
             {
                 return;
@@ -481,23 +466,25 @@ impl State {
             {
                 return;
             }
-            InputEvent::PointerMotion { event } => self.router.motion_relative(
-                &mut self.ipc,
-                (event.delta_x(), event.delta_y()),
-                &layout,
-            ),
-            event => self.router.handle(&mut self.ipc, event, |event| {
-                abs_to_logical(
-                    event.x_transformed(layout.output.0),
-                    event.y_transformed(layout.output.1),
-                    &layout,
-                )
-            }),
+            InputEvent::PointerMotion { event } => {
+                Input::MotionBy(layout.delta_to_desktop(event.delta_x(), event.delta_y()))
+            }
+            event => {
+                let translated = input::translate(event, |event| {
+                    layout.output_to_desktop(Point::from((
+                        event.x_transformed(layout.output.w),
+                        event.y_transformed(layout.output.h),
+                    )))
+                });
+                let Some(input) = translated else { return };
+                input
+            }
         };
-        if outcome.redraw || outcome.moved {
+        let effects = self.compositor.input(input);
+        if effects.redraw || effects.moved {
             self.needs_redraw = true;
         }
-        match outcome.hotkey {
+        match effects.hotkey {
             Some(Hotkey::VtSwitch(vt)) => {
                 tracing::info!("vt switch requested vt={vt}");
                 if let Err(e) = self.session.change_vt(vt) {

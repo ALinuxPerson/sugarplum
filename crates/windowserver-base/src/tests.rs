@@ -1,0 +1,753 @@
+//! Whole-server behavior, with clients and window pixels held in memory.
+
+use std::collections::HashMap;
+
+use sugarplum_models::{
+    BackingType, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DockOrientation,
+    DockReason, EvdevCode, MouseButton, OrderPlace, ScreenshotFlags, SpaceId, SpaceLevel,
+    SpaceMask, SpaceOwner, SpaceType, WindowId, WindowLevel, WindowTags, XkbKeycode,
+};
+use sugarplum_protocol::spaces::{self, Error as SpaceError};
+use sugarplum_protocol::{
+    AppPolicy, ClientMessage, Connected, DockBounds, Geometry, Header, Hit, InputAction,
+    InputEvent, Metadata, PointerState, Reply,
+};
+
+use super::*;
+
+/// Window pixels a test fills in. Nothing needs mapping.
+#[derive(Default)]
+struct Memory(HashMap<WindowKey, Vec<u8>>);
+
+impl Backings for Memory {
+    fn map(&mut self, _key: WindowKey) {}
+
+    fn unmap(&mut self, key: WindowKey) {
+        self.0.remove(&key);
+    }
+
+    fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
+        self.0.get(&key).map(Vec::as_slice)
+    }
+}
+
+type Server = WindowServer<Memory>;
+
+fn server_with_size(width: u32, height: u32) -> Server {
+    let config = Config {
+        desktop: DesktopSize::new(width, height),
+        keyboard_layout: "us".to_string(),
+        hotkeys: false,
+    };
+    WindowServer::new(config, Memory::default())
+}
+
+fn server() -> Server {
+    server_with_size(1280, 800)
+}
+
+/// A client socket and the process behind it.
+#[derive(Clone, Copy)]
+struct Client {
+    id: ConnectionId,
+    pid: Pid,
+}
+
+fn open(server: &mut Server, pid: u32) -> Client {
+    Client {
+        id: server.connect().unwrap(),
+        pid: Pid(pid),
+    }
+}
+
+/// Send a message that asks for no reply.
+fn send(server: &mut Server, client: Client, message: ClientMessage) -> Effects {
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &[])
+}
+
+/// Send a request and return its reply, skipping events.
+fn exchange(server: &mut Server, client: Client, message: ClientMessage) -> Reply {
+    let header = Header {
+        pid: client.pid,
+        seq: Seq(42),
+    };
+    server
+        .handle(client.id, header, message, &[])
+        .deliveries
+        .into_iter()
+        .find_map(|delivery| match delivery.message {
+            ServerMessage::Reply(reply) | ServerMessage::FrameReply(reply) => {
+                assert_eq!((delivery.to, delivery.pid), (client.id, client.pid));
+                assert_eq!(reply.seq(), Seq(42));
+                Some(reply)
+            }
+            _ => None,
+        })
+        .expect("a reply")
+}
+
+fn connect(server: &mut Server, pid: u32) -> (Client, Connected) {
+    let client = open(server, pid);
+    let connected = exchange(server, client, ClientMessage::Connect)
+        .body()
+        .expect("connected");
+    (client, connected)
+}
+
+fn geometry(server: &mut Server, client: Client, message: ClientMessage) -> Option<Geometry> {
+    exchange(server, client, message).body()
+}
+
+fn exchange_space<T: spaces::ReplyValue>(
+    server: &mut Server,
+    client: Client,
+    request: spaces::Request,
+) -> Result<T, SpaceError> {
+    let payload = spaces::encode(&request).unwrap();
+    let header = Header {
+        pid: client.pid,
+        seq: Seq(43),
+    };
+    let message = ClientMessage::Spaces {
+        len: payload.len() as u32,
+    };
+    let delivery = server
+        .handle(client.id, header, message, &payload)
+        .deliveries
+        .pop()
+        .expect("a reply");
+    let ServerMessage::SpacesReply { seq, status, len } = delivery.message else {
+        panic!("expected a Spaces reply, got {:?}", delivery.message);
+    };
+    assert_eq!((seq, delivery.pid), (Seq(43), client.pid));
+    assert_eq!(len as usize, delivery.payload.len());
+    status?;
+    spaces::decode(&delivery.payload)
+}
+
+fn rect(x: i32, y: i32, width: u32, height: u32) -> DesktopRect {
+    DesktopRect::new(x, y, width, height)
+}
+
+fn create(wid: u32, width: u32, height: u32) -> ClientMessage {
+    ClientMessage::Create {
+        wid: WindowId(wid),
+        rect: rect(0, 0, width, height),
+        backing_type: BackingType::RETAINED,
+    }
+}
+
+fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
+    ClientMessage::Flush {
+        wid: WindowId(wid),
+        size: DesktopSize::new(width, height),
+        stride: 0,
+        frame: 1,
+    }
+}
+
+fn status_item(wid: u32, registered: bool) -> ClientMessage {
+    ClientMessage::StatusItem {
+        wid: WindowId(wid),
+        registered,
+    }
+}
+
+fn move_to(wid: u32, x: i32, y: i32) -> ClientMessage {
+    ClientMessage::Move {
+        wid: WindowId(wid),
+        origin: DesktopPoint::new(x, y),
+    }
+}
+
+fn key(pid: u32, wid: u32) -> WindowKey {
+    (Pid(pid), WindowId(wid))
+}
+
+/// Put a presented window on top, owned by `client`.
+fn add_window(
+    server: &mut Server,
+    client: Client,
+    wid: u32,
+    title: &str,
+    level: WindowLevel,
+    bounds: DesktopRect,
+) -> WindowKey {
+    let key = (client.pid, WindowId(wid));
+    let win = server.windows.entry(key);
+    win.owner = client.id;
+    win.title = title.to_string();
+    win.level = level;
+    win.rect = bounds;
+    win.stride = bounds.size.width * 4;
+    win.mapped = true;
+    win.presented = true;
+    server.stacking.push(key);
+    key
+}
+
+fn x_of(server: &Server, pid: u32, wid: u32) -> i32 {
+    server.window(key(pid, wid)).unwrap().rect().origin.x
+}
+
+#[test]
+fn clients_share_spaces_and_see_updates_from_other_clients() {
+    use spaces::{ManagedDisplay as Layout, Request::*};
+
+    let mut server = server();
+    let (a, a_connected) = connect(&mut server, 10);
+    let (b, b_connected) = connect(&mut server, 20);
+    assert_ne!(a_connected.connection, b_connected.connection);
+
+    let space: SpaceId = exchange_space(&mut server, a, Create(SpaceType::System)).unwrap();
+    let ids: Vec<SpaceId> = exchange_space(&mut server, b, List(SpaceMask(7))).unwrap();
+    assert_eq!(ids, [SpaceId::USER, space]);
+
+    let name = "Shared Space 🪟".repeat(100);
+    let set_name = SetName {
+        space,
+        name: Some(name.clone()),
+    };
+    assert_eq!(exchange_space(&mut server, b, set_name), Ok(()));
+    assert_eq!(exchange_space(&mut server, a, Name(space)), Ok(Some(name)));
+    let level = SpaceLevel(-3);
+    assert_eq!(
+        exchange_space(&mut server, a, SetLevel { space, level }),
+        Ok(())
+    );
+    assert_eq!(exchange_space(&mut server, b, Level(space)), Ok(level));
+    let owner = SpaceOwner(42);
+    assert_eq!(
+        exchange_space(&mut server, a, AddOwner { space, owner }),
+        Ok(())
+    );
+    assert_eq!(
+        exchange_space(&mut server, b, Owners(space)),
+        Ok(vec![owner])
+    );
+
+    let fullscreen: SpaceId =
+        exchange_space(&mut server, b, Create(SpaceType::Fullscreen)).unwrap();
+    let layout: Layout = exchange_space(&mut server, a, ManagedDisplay).unwrap();
+    assert_eq!(
+        layout
+            .spaces
+            .iter()
+            .map(|record| record.id)
+            .collect::<Vec<_>>(),
+        [SpaceId::USER, fullscreen]
+    );
+    let set_current = SetCurrent {
+        display: layout.identifier,
+        space: fullscreen,
+    };
+    assert_eq!(exchange_space(&mut server, b, set_current), Ok(()));
+    let updated: Layout = exchange_space(&mut server, a, ManagedDisplay).unwrap();
+    assert_eq!(updated.current, layout.spaces[1]);
+
+    let _ = server.disconnect(a.id);
+    assert_eq!(
+        exchange_space(&mut server, b, List(SpaceMask(7))),
+        Ok(vec![SpaceId::USER, space, fullscreen])
+    );
+    assert_eq!(exchange_space(&mut server, b, Destroy(space)), Ok(()));
+    assert_eq!(
+        exchange_space::<()>(&mut server, b, Destroy(space)),
+        Err(SpaceError::UnknownSpace)
+    );
+    assert_eq!(exchange_space(&mut server, b, Destroy(fullscreen)), Ok(()));
+    assert_eq!(exchange_space(&mut server, b, Current), Ok(SpaceId::USER));
+}
+
+#[test]
+fn clients_share_pointer_position_and_buttons_without_a_window() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let pointer = |server: &mut Server, client| -> PointerState {
+        exchange(server, client, ClientMessage::PointerState)
+            .body()
+            .expect("pointer state")
+    };
+    let button = |button: MouseButton, down| Input::Button {
+        code: button.evdev(),
+        down,
+    };
+    server.place_pointer(DesktopPoint::new(640, 400));
+    let time = 1_000;
+    assert!(
+        server
+            .input(Input::Motion(DesktopPoint::new(150, 200)), time)
+            .moved
+    );
+    let first = pointer(&mut server, a);
+    assert_eq!(first.position, DesktopPoint::new(150, 200));
+    assert_eq!(first.input.timestamp_ns, time);
+    let _ = server.input(button(MouseButton::Right, true), time + 1);
+    let _ = server.input(button(MouseButton::Center, true), time + 2);
+    let _ = server.input(button(MouseButton::Right, false), time + 3);
+    for client in [a, b] {
+        let reply = pointer(&mut server, client);
+        assert_eq!(reply.position, DesktopPoint::new(150, 200));
+        assert_eq!(reply.input.timestamp_ns, time + 3);
+        assert!(reply.input.is_pressed(MouseButton::Center));
+        assert!(!reply.input.is_pressed(MouseButton::Right));
+    }
+    let _ = server.input(Input::ReleaseAll, time + 4);
+    assert_eq!(pointer(&mut server, b).input.buttons, 0);
+}
+
+#[test]
+fn clients_query_each_others_windows_and_owners() {
+    let mut server = server();
+    let (a, a_connected) = connect(&mut server, 10);
+    let (b, b_connected) = connect(&mut server, 20);
+    let (a_id, b_id) = (a_connected.connection, b_connected.connection);
+    let a_win = geometry(&mut server, a, create(0, 50, 40)).unwrap().wid;
+    let b_win = geometry(&mut server, b, create(0, 50, 40)).unwrap().wid;
+    assert_ne!(a_win, b_win);
+
+    let bounds = |wid| ClientMessage::WindowBounds { wid };
+    for (client, wid, x) in [(a, a_win, 100), (b, b_win, 200)] {
+        let moved = geometry(&mut server, client, move_to(wid.0, x, 0)).unwrap();
+        assert_eq!((moved.rect.origin.x, moved.rect.size.width), (x, 50));
+        // A frame carrying the window's old origin.
+        let _ = send(&mut server, client, flush(wid.0, 50, 40));
+        let found = geometry(&mut server, client, bounds(wid)).unwrap().rect;
+        assert_eq!(found, rect(x, 0, 50, 40));
+        server.mark_presented((client.pid, wid));
+    }
+
+    for (client, wid, owner, x) in [(a, b_win, b_id, 200), (b, a_win, a_id, 100)] {
+        let found = geometry(&mut server, client, bounds(wid)).unwrap();
+        assert_eq!(
+            (found.wid, found.rect.origin.x, found.rect.size.width),
+            (wid, x, 50)
+        );
+        let at = ClientMessage::WindowAt {
+            point: DesktopPoint::new(x + 10, 10),
+        };
+        let hit: Hit = exchange(&mut server, client, at).body().unwrap();
+        assert_eq!((hit.wid, hit.owner, hit.origin.x), (wid, owner, x));
+    }
+
+    let _ = send(&mut server, a, ClientMessage::Release { wid: a_win });
+    assert_eq!(geometry(&mut server, a, bounds(a_win)), None);
+    let _ = server.disconnect(b.id);
+    assert_eq!(geometry(&mut server, a, bounds(b_win)), None);
+    let at = ClientMessage::WindowAt {
+        point: DesktopPoint::new(210, 0),
+    };
+    let empty: Hit = exchange(&mut server, a, at).body().unwrap();
+    assert_eq!(empty, Hit::default());
+}
+
+#[test]
+fn server_owns_window_metadata_and_placement() {
+    let mut server = server();
+    let (owner, owner_connected) = connect(&mut server, 10);
+    let (observer, _) = connect(&mut server, 20);
+    let request = ClientMessage::Create {
+        wid: WindowId::NONE,
+        rect: rect(-1, 800, 50, 40),
+        backing_type: BackingType(3),
+    };
+    let created = geometry(&mut server, owner, request).unwrap();
+    let wid = created.wid;
+    assert_eq!(created.rect.origin, DesktopPoint::new(120, 120));
+    let request = ClientMessage::Shape {
+        wid,
+        rect: rect(700, 600, 60, 30),
+        keep_origin: true,
+    };
+    let shape = geometry(&mut server, owner, request).unwrap();
+    assert_eq!(shape.rect, rect(120, 120, 60, 30));
+
+    let mut set = [0; 16];
+    set[0] = 0b110;
+    set[15] = 0xff;
+    let mut clear = [0; 16];
+    clear[0] = 0b010;
+    let tags = |mask, clear| ClientMessage::WindowTags {
+        wid,
+        mask: WindowTags(mask),
+        clear,
+    };
+    for request in [
+        ClientMessage::Level {
+            wid,
+            level: WindowLevel(10),
+        },
+        ClientMessage::Order {
+            wid,
+            place: OrderPlace::Above,
+            relative_to: WindowId::NONE,
+        },
+        ClientMessage::WindowOpacity { wid, opaque: false },
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 1.5,
+        },
+        tags(set, false),
+        tags(clear, true),
+    ] {
+        let _ = send(&mut server, owner, request);
+    }
+
+    // The other connection can inspect the window, but cannot mutate it.
+    let opaque = ClientMessage::WindowOpacity { wid, opaque: true };
+    let _ = send(&mut server, observer, opaque);
+    let movement = move_to(wid.0, 0, 0);
+    assert_eq!(geometry(&mut server, observer, movement.clone()), None);
+    let query = ClientMessage::WindowMetadata { wid };
+    let meta: Metadata = exchange(&mut server, observer, query.clone())
+        .body()
+        .unwrap();
+    let mut expected_tags = [0; 16];
+    expected_tags[0] = 4;
+    expected_tags[15] = 255;
+    assert_eq!(
+        meta,
+        Metadata {
+            wid,
+            level: WindowLevel(10),
+            backing_type: BackingType(3),
+            ordered: true,
+            opaque: false,
+            owner: owner_connected.connection,
+            tags: WindowTags(expected_tags),
+            resolution: 1.5,
+        }
+    );
+
+    let _ = send(&mut server, owner, status_item(wid.0, true));
+    let moved = geometry(&mut server, owner, movement).unwrap();
+    assert_eq!(moved.rect.origin, DesktopPoint::new(1220, 0));
+    let status: Metadata = exchange(&mut server, observer, query).body().unwrap();
+    assert_eq!((status.level, status.ordered), (WindowLevel::STATUS, true));
+}
+
+#[test]
+fn a_client_cannot_hold_more_than_its_window_limit() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    for _ in 0..64 {
+        assert!(geometry(&mut server, app, create(0, 1, 1)).is_some());
+    }
+    assert_eq!(geometry(&mut server, app, create(0, 1, 1)), None);
+}
+
+#[test]
+fn a_socket_stays_bound_to_its_first_process() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let other = Client {
+        pid: Pid(11),
+        ..app
+    };
+    let header = Header {
+        pid: other.pid,
+        seq: Seq(42),
+    };
+    let fx = server.handle(app.id, header, create(0, 5, 5), &[]);
+    assert!(fx.deliveries.is_empty());
+    assert!(server.windows.iter().next().is_none());
+    assert!(!server.identify(app.id, Pid::default()));
+}
+
+#[test]
+fn status_slots_span_clients_and_resist_stale_flushes() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    for client in [a, b] {
+        let bounds = rect(-500, 800, 38, 24);
+        add_window(&mut server, client, 1, "item", WindowLevel::STATUS, bounds);
+        let _ = send(&mut server, client, status_item(1, true));
+    }
+    let _ = send(&mut server, a, status_item(1, true));
+    assert_eq!(x_of(&server, 10, 1), 1242);
+    assert_eq!(x_of(&server, 20, 1), 1204);
+    let shape = ClientMessage::Shape {
+        wid: WindowId(1),
+        rect: rect(0, 0, 48, 24),
+        keep_origin: false,
+    };
+    assert!(geometry(&mut server, a, shape).is_some());
+    assert!(!send(&mut server, a, flush(1, 38, 24)).redraw);
+    assert_eq!(x_of(&server, 10, 1), 1232);
+    assert_eq!(x_of(&server, 20, 1), 1194);
+    let _ = send(&mut server, a, ClientMessage::Release { wid: WindowId(1) });
+    assert_eq!(x_of(&server, 20, 1), 1242);
+    let _ = send(&mut server, b, status_item(1, false));
+    assert!(server.stacking.status.is_empty());
+}
+
+#[test]
+fn visible_windows_use_four_tiers() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let (popup, menu, normal) = (WindowLevel(101), WindowLevel(24), WindowLevel(0));
+    add_window(&mut server, a, 100, "Popup", popup, rect(0, 0, 100, 100));
+    add_window(&mut server, a, 101, "Menubar", menu, rect(0, 0, 1280, 24));
+    let screen = rect(0, 0, 1280, 800);
+    add_window(&mut server, b, 100, "Dock", WindowLevel::DOCK, screen);
+    add_window(
+        &mut server,
+        a,
+        102,
+        "Normal",
+        normal,
+        rect(100, 100, 200, 200),
+    );
+    server.sessions.active = Some(Pid(10));
+
+    let ordered: Vec<WindowKey> = server.visible_windows().map(Window::key).collect();
+    assert_eq!(
+        ordered,
+        vec![key(10, 102), key(20, 100), key(10, 101), key(10, 100)]
+    );
+    assert_eq!(server.front_window(), Some(key(10, 100)));
+}
+
+#[test]
+fn status_item_overlays_menu_without_taking_keyboard_focus() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let (menu, normal) = (WindowLevel(24), WindowLevel(0));
+    add_window(
+        &mut server,
+        a,
+        100,
+        "Normal",
+        normal,
+        rect(100, 100, 200, 200),
+    );
+    add_window(&mut server, a, 101, "Menubar", menu, rect(0, 0, 1280, 24));
+    let item = rect(1242, 0, 38, 24);
+    add_window(&mut server, b, 100, "Item", WindowLevel::STATUS, item);
+    server.sessions.active = Some(Pid(10));
+    assert_eq!(server.visible_windows().last().unwrap().pid(), Pid(20));
+    assert_eq!(server.front_window(), Some(key(10, 100)));
+}
+
+#[test]
+fn dock_transparent_pixels_pass_through_to_window_below() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let square = rect(0, 0, 100, 100);
+    add_window(&mut server, a, 100, "App", WindowLevel(0), square);
+    let dock = add_window(&mut server, b, 101, "Dock", WindowLevel::DOCK, square);
+
+    // Row 90, column 50 is opaque in the Dock's shelf.
+    let mut pixels = vec![0; 100 * 100 * 4];
+    pixels[(90 * 100 + 50) * 4 + 3] = 255;
+    server.backings.0.insert(dock, pixels);
+
+    assert_eq!(
+        server.window_at(DesktopPoint::new(50, 10)),
+        Some(key(10, 100))
+    );
+    assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(dock));
+}
+
+#[test]
+fn clients_share_display_mode_and_visible_dock_bounds() {
+    let mut server = server_with_size(1440, 900);
+    let (app, app_connected) = connect(&mut server, 10);
+    let (dock, dock_connected) = connect(&mut server, 20);
+    assert_ne!(app_connected.connection, dock_connected.connection);
+    let display = DisplayConfig {
+        width: 1440,
+        height: 900,
+        refresh_hz: 60,
+    };
+    assert_eq!(app_connected.display, display);
+    assert_eq!(dock_connected.display, display);
+
+    let query = |server: &mut Server, client| {
+        let bounds: DockBounds = exchange(server, client, ClientMessage::DockBounds)
+            .body()
+            .expect("dock bounds");
+        assert_eq!(
+            (bounds.orientation, bounds.reason),
+            (DockOrientation::BOTTOM, DockReason::NONE)
+        );
+        bounds.rect
+    };
+    assert_eq!(query(&mut server, app), rect(0, 900, 1440, 0));
+    let bounds = rect(30, 896, 10, 6);
+    let window = add_window(&mut server, dock, 101, "Dock", WindowLevel::DOCK, bounds);
+    server.windows.get_mut(window).unwrap().stride = 48;
+    let mut pixels = vec![0; 48 * 6];
+    pixels[3] = 255;
+    pixels[7] = 40;
+    pixels[3 * 48 + 5 * 4 + 3] = 255;
+    pixels[3 * 48 + 11 * 4 + 3] = 255; // Row padding.
+    pixels[4 * 48 + 9 * 4 + 3] = 255; // Below the desktop.
+    server.backings.0.insert(window, pixels);
+    assert_eq!(query(&mut server, app), rect(30, 896, 6, 4));
+    assert_eq!(query(&mut server, dock), rect(30, 896, 6, 4));
+
+    let order_out = ClientMessage::Order {
+        wid: WindowId(101),
+        place: OrderPlace::Out,
+        relative_to: WindowId::NONE,
+    };
+    let _ = send(&mut server, dock, order_out);
+    assert_eq!(query(&mut server, app), rect(0, 900, 1440, 0));
+}
+
+#[test]
+fn activate_pid_raises_target_windows_and_updates_active_pid() {
+    let mut server = server();
+    let (calculator, _) = connect(&mut server, 10);
+    let (finder, _) = connect(&mut server, 20);
+    let (dock, _) = connect(&mut server, 30);
+    let normal = WindowLevel(0);
+    let small = rect(100, 100, 200, 200);
+    add_window(&mut server, calculator, 100, "Calculator", normal, small);
+    let large = rect(100, 100, 400, 400);
+    add_window(&mut server, finder, 100, "Finder", normal, large);
+    let screen = rect(0, 0, 1280, 800);
+    add_window(&mut server, dock, 101, "Dock", WindowLevel::DOCK, screen);
+    server.sessions.active = Some(Pid(20));
+
+    let activate = ClientMessage::ActivatePid { target: Pid(10) };
+    assert!(send(&mut server, dock, activate).redraw);
+    assert_eq!(server.active_pid(), Some(Pid(10)));
+    assert_eq!(server.front_window(), Some(key(10, 100)));
+    assert_eq!(server.front_window_for(Pid(20)), Some(key(20, 100)));
+}
+
+#[test]
+fn ui_element_pid_is_not_activated_by_its_first_flush() {
+    let mut server = server();
+    server.sessions.active = Some(Pid(20));
+    let (extra, _) = connect(&mut server, 30);
+    let (app, _) = connect(&mut server, 40);
+    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
+    assert!(!send(&mut server, extra, policy).redraw);
+    for client in [extra, app] {
+        let wid = geometry(&mut server, client, create(0, 38, 24))
+            .unwrap()
+            .wid;
+        let _ = send(&mut server, client, flush(wid.0, 38, 24));
+        if client.pid == Pid(30) {
+            assert_eq!(server.active_pid(), Some(Pid(20)));
+        }
+    }
+    // A regular app still activates on its first flush.
+    assert_eq!(server.active_pid(), Some(Pid(40)));
+}
+
+/// The input events in `fx` with their recipients.
+fn inputs(fx: &Effects) -> Vec<(ConnectionId, InputEvent)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::Input(event) => Some((delivery.to, event)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn input_goes_to_the_clicked_window_and_is_released_there() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel(0);
+    add_window(&mut server, a, 100, "A", normal, rect(0, 0, 100, 100));
+    add_window(&mut server, b, 101, "B", normal, rect(200, 0, 100, 100));
+    let left = |down| Input::Button {
+        code: MouseButton::Left.evdev(),
+        down,
+    };
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 1);
+    let press = server.input(left(true), 2);
+    assert!(press.redraw);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    // Dragging onto the other window still reports to the first.
+    let drag = server.input(Input::Motion(DesktopPoint::new(210, 10)), 3);
+    assert_eq!(inputs(&drag)[0].0, a.id);
+    let _ = server.input(left(false), 4);
+
+    // Keys follow the clicked window, wherever the pointer is.
+    let shift = Input::Key {
+        code: XkbKeycode::from(EvdevCode(42)),
+        down: true,
+    };
+    let typed = server.input(shift, 5);
+    let [(to, event)] = inputs(&typed)[..] else {
+        panic!("expected one event");
+    };
+    assert_eq!((to, event.wid), (a.id, WindowId(100)));
+
+    let released = server.input(Input::ReleaseAll, 6);
+    let [(to, event)] = inputs(&released)[..] else {
+        panic!("expected one release");
+    };
+    assert_eq!(to, a.id);
+    assert!(matches!(event.action, InputAction::Key { down: false, .. }));
+    assert!(event.modifiers.is_empty());
+    assert!(inputs(&server.input(Input::ReleaseAll, 7)).is_empty());
+}
+
+#[test]
+fn hotkeys_are_reported_and_never_forwarded() {
+    let mut server = server();
+    server.keyboard = Keyboard::new(true);
+    let (a, _) = connect(&mut server, 10);
+    add_window(&mut server, a, 100, "A", WindowLevel(0), rect(0, 0, 9, 9));
+    let press = |server: &mut Server, evdev, down| {
+        let code = XkbKeycode::from(EvdevCode(evdev));
+        server.input(Input::Key { code, down }, 1)
+    };
+    assert_eq!(inputs(&press(&mut server, 29, true)).len(), 1); // Ctrl
+    assert_eq!(inputs(&press(&mut server, 56, true)).len(), 1); // Alt
+    let hotkey = press(&mut server, 59, true); // F1
+    assert_eq!(hotkey.hotkey, Some(Hotkey::VtSwitch(1)));
+    assert!(inputs(&hotkey).is_empty());
+    assert!(inputs(&press(&mut server, 59, false)).is_empty());
+    // Only the forwarded Ctrl and Alt need releasing.
+    assert_eq!(inputs(&server.input(Input::ReleaseAll, 2)).len(), 2);
+}
+
+#[test]
+fn a_bad_screenshot_name_is_answered_at_once() {
+    let mut server = server();
+    let (tool, _) = connect(&mut server, 10);
+    let request = |name: &str| ClientMessage::Screenshot {
+        name: name.to_string(),
+        flags: ScreenshotFlags::empty(),
+    };
+    let refused = send(&mut server, tool, request("../x.png"));
+    assert!(refused.screenshots.is_empty());
+    assert!(refused.deliveries.iter().any(|delivery| matches!(
+        delivery.message,
+        ServerMessage::Screenshot {
+            result: Err(ScreenshotError::Name),
+            ..
+        }
+    )));
+    let accepted = send(&mut server, tool, request("x.png"));
+    assert_eq!(accepted.screenshots[0].name, "x.png");
+    let done = server.complete_screenshot(tool.pid, Seq::default(), Ok(()), (2, 3));
+    assert!(matches!(
+        done.deliveries[0].message,
+        ServerMessage::Screenshot {
+            result: Ok(()),
+            width: 2,
+            height: 3,
+            ..
+        }
+    ));
+}

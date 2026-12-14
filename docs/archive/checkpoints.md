@@ -792,3 +792,11 @@ All 65 offline tests passed, including new ones for replies arriving out of orde
 
 DRM `paired` (`212646.W67c6C`, nominal), `direct` (`212803.Bxcjsf`, fair), `layout-de` (`212903.exotR9`, fair), `dock-launch` (`213011.ZhUQoT`, fair) and `systemuiserver` (`213111.yBcBWt`, fair) passed on their first run. Calculator hit the slow-start diagnostic in `direct`. Dock installed the surface observer and bound surfaces, and both status items were placed and opened. The first `menus` run (`212931.HocJdN`) failed with exit 137: the runner's first input helper was killed at its time limit without output, and the VM journal has no `sudo` entry for it. The cause is unknown. A rerun of the same build passed (`213316.FzxgNr`). All runs preserved the stock dyld mtime. Evidence is under `logs/vm/debian13-vm/phase5-20261214/`.
 
+
+## Sans-IO WindowServer state
+
+**Checkpoint 109, December 14, 2026 (#52).** Goal 23 phase 6. Window, stacking, Spaces, pointer, keyboard and session state moved into `sugarplum-windowserver-base`. `WindowServer::handle` and `WindowServer::input` return the messages to send, screenshot requests and redraw and hotkey flags; the compositor owns sockets, send queues, mappings and rendering. Dock click-through reads pixels through a `Backings` trait. The winit backend runs on calloop like the DRM one, and `scene::Layout` uses typed output and desktop units. The wire format is unchanged.
+
+The compositor had not built from `main` since phase 3: the commit changed a `map_err` to `with_context` after the last build, so the phase 4 and 5 runs used the compositor built before it. Nothing in `just check` builds that crate. `scripts/build-windowserver.sh --check` now runs Linux Clippy and builds its tests, and the compositor has the unsafe lints.
+
+`just check` passed, including 36 base tests on macOS. On Debian all 63 tests passed (36 base, 26 compositor, 1 logging). Winit `paired` (`220502.RNYbix`), DRM `paired` (`220625.SNpKrm`), `dock-launch` (`220756.Eymg7K`) and `layout-de` (`220854.yhdo2c`) passed, and DRM `paired` passed again on the final build (`221109.HEB406`). Thermals were nominal or fair, tty1 was restored and the stock dyld mtime was unchanged. Closing the winit window was not exercised. Evidence is under `logs/vm/debian13-vm/goal23-phase6-20261214/`.

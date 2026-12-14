@@ -10,6 +10,7 @@ workspace = true
 a4d-logging.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
+sugarplum-windowserver-base.workspace = true
 
 anyhow.workspace = true
 calloop.workspace = true
@@ -20,4 +21,3 @@ png.workspace = true
 rustix.workspace = true
 smithay.workspace = true
 tracing.workspace = true
-uuid.workspace = true

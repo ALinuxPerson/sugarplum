@@ -1,0 +1,558 @@
+//! Client messages.
+
+use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::{
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
+    DockReason, OrderPlace, Pid, ScreenshotError, Seq, WindowId, WindowLevel,
+};
+use sugarplum_protocol::spaces::Error as SpaceError;
+use sugarplum_protocol::{
+    AppPolicy, ClientMessage, Connected, DockBounds, Header, Hit, PointerState, Reply,
+    ServerMessage,
+};
+
+use crate::{
+    Backings, Delivery, Effects, ScreenshotRequest, Window, WindowKey, WindowServer, screenshot,
+    spaces,
+};
+
+/// Where a new window goes on an axis if the app asks for a spot off screen.
+const OFF_SCREEN_PLACEMENT: i32 = 120;
+
+impl<B: Backings> WindowServer<B> {
+    /// Handle one message from a client. `payload` holds the bytes that followed
+    /// its frame.
+    pub fn handle(
+        &mut self,
+        client: ConnectionId,
+        header: Header,
+        message: ClientMessage,
+        payload: &[u8],
+    ) -> Effects {
+        let mut fx = Effects::default();
+        if self.identify(client, header.pid) {
+            fx.redraw = self.request(client, header, message, payload, &mut fx);
+        }
+        fx
+    }
+
+    /// Check a message against its sender, apply it and reply. Returns whether
+    /// the screen changed.
+    fn request(
+        &mut self,
+        client: ConnectionId,
+        Header { pid, seq }: Header,
+        mut message: ClientMessage,
+        payload: &[u8],
+        fx: &mut Effects,
+    ) -> bool {
+        use ClientMessage as C;
+        let registered = self.sessions.is_registered(client);
+        // Replies need a sequence number, and most requests a registered socket.
+        let request = registered && seq != Seq::default();
+        let owned = self
+            .windows
+            .get((pid, message.wid()))
+            .is_some_and(|win| win.owner == client);
+        let mut changed = false;
+        let reply = match message {
+            C::Spaces { .. } if seq != Seq::default() => {
+                let result = if registered {
+                    spaces::dispatch(&mut self.spaces, payload)
+                } else {
+                    Err(SpaceError::Transport)
+                };
+                let (status, payload) = match result {
+                    Ok(payload) => (Ok(()), payload),
+                    Err(error) => (Err(error), Vec::new()),
+                };
+                fx.deliveries.push(Delivery {
+                    to: client,
+                    pid,
+                    message: ServerMessage::SpacesReply {
+                        seq,
+                        status,
+                        len: payload.len() as u32,
+                    },
+                    payload,
+                });
+                return false;
+            }
+            C::Connect if seq != Seq::default() => {
+                self.sessions.register(client);
+                let desktop = self.config.desktop;
+                let connected = Connected {
+                    connection: client,
+                    display: DisplayConfig {
+                        width: desktop.width,
+                        height: desktop.height,
+                        refresh_hz: 60,
+                    },
+                };
+                ServerMessage::Reply(Reply::new(seq, &connected))
+            }
+            C::Create {
+                wid: WindowId::NONE,
+                ..
+            } if request => match self.windows.allocate(client) {
+                Some(assigned) => {
+                    if let C::Create { wid, .. } = &mut message {
+                        *wid = assigned;
+                    }
+                    changed = self.apply(pid, seq, message, fx);
+                    let win = self
+                        .windows
+                        .get_mut((pid, assigned))
+                        .expect("created window");
+                    win.owner = client;
+                    ServerMessage::Reply(Reply::new(seq, &win.geometry()))
+                }
+                None => ServerMessage::Reply(Reply::failed(seq)),
+            },
+            C::WindowBounds { wid } | C::WindowMetadata { wid } if request => {
+                ServerMessage::Reply(match self.windows.find(wid) {
+                    Some(win) if matches!(message, C::WindowBounds { .. }) => {
+                        Reply::new(seq, &win.geometry())
+                    }
+                    Some(win) => Reply::new(seq, &win.metadata()),
+                    None => Reply::failed(seq),
+                })
+            }
+            C::WindowAt { point } if request => {
+                let hit = self
+                    .window_at(point)
+                    .and_then(|key| self.windows.get(key))
+                    .map(|win| Hit {
+                        wid: win.wid(),
+                        owner: win.owner,
+                        origin: win.rect.origin,
+                    });
+                ServerMessage::Reply(Reply::new(seq, &hit.unwrap_or_default()))
+            }
+            C::PointerState if request => {
+                let state = PointerState {
+                    position: self.pointer.position,
+                    input: self.pointer.snapshot(None),
+                };
+                ServerMessage::Reply(Reply::new(seq, &state))
+            }
+            C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
+            C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
+                return self.apply(pid, seq, message, fx);
+            }
+            C::Shape { wid, .. } | C::Move { wid, .. } if request => {
+                if owned {
+                    changed = self.apply(pid, seq, message, fx);
+                    let win = self.windows.get((pid, wid)).expect("owned window");
+                    ServerMessage::FrameReply(Reply::new(seq, &win.geometry()))
+                } else {
+                    ServerMessage::Reply(Reply::failed(seq))
+                }
+            }
+            C::Order { .. }
+            | C::Title { .. }
+            | C::Flush { .. }
+            | C::Release { .. }
+            | C::Level { .. }
+            | C::StatusItem { .. }
+            | C::WindowOpacity { .. }
+            | C::WindowResolution { .. }
+            | C::WindowTags { .. }
+                if owned =>
+            {
+                return self.apply(pid, seq, message, fx);
+            }
+            _ => return false,
+        };
+        fx.send(client, pid, reply);
+        changed
+    }
+
+    /// Change the state as an accepted message says. Returns whether the screen
+    /// changed.
+    fn apply(&mut self, pid: Pid, seq: Seq, mut message: ClientMessage, fx: &mut Effects) -> bool {
+        use ClientMessage as C;
+        if self.sessions.needs_layout(pid) {
+            let name = self.config.keyboard_layout.clone();
+            tracing::info!(pid = pid.0, layout = %name, "sending keyboard layout");
+            self.notify(pid, ServerMessage::KeyboardLayout { name }, fx);
+        }
+        let wid = message.wid();
+        let key = (pid, wid);
+        let places = matches!(
+            message,
+            C::Create { .. }
+                | C::Shape { .. }
+                | C::Move { .. }
+                | C::Order { .. }
+                | C::Title { .. }
+                | C::Flush { .. }
+        );
+        if places && !self.windows.contains(key) {
+            self.stacking.push(key);
+        }
+        let status = self.stacking.status.contains(&key);
+        // Status slots and shapes in window coordinates keep the current origin.
+        if let Some(win) = self.windows.get(key) {
+            match &mut message {
+                C::Create { rect, .. } if status => rect.origin = win.rect.origin,
+                C::Shape {
+                    rect, keep_origin, ..
+                } if status || *keep_origin => rect.origin = win.rect.origin,
+                C::Move { origin, .. } if status => *origin = win.rect.origin,
+                _ => {}
+            }
+        }
+        let resized = status
+            && match message {
+                C::Create { rect, .. } | C::Shape { rect, .. } => self
+                    .windows
+                    .get(key)
+                    .is_some_and(|win| win.rect.size != rect.size),
+                _ => false,
+            };
+        let changed = match message {
+            C::StatusItem {
+                registered: register,
+                ..
+            } => {
+                if register && !status && self.windows.contains(key) {
+                    self.stacking.status.push(key);
+                } else if !register {
+                    self.stacking.status.retain(|&k| k != key);
+                }
+                if register && let Some(win) = self.windows.get_mut(key) {
+                    win.level = WindowLevel::STATUS;
+                }
+                self.layout_status(register.then_some(key), fx);
+                let place = if register {
+                    OrderPlace::Above
+                } else {
+                    OrderPlace::Out
+                };
+                self.order_window(key, place, WindowId::NONE, fx);
+                true
+            }
+            C::AppPolicy(policy) => {
+                let ui_element = policy == AppPolicy::UiElement;
+                tracing::info!(pid = pid.0, ui_element, "app policy");
+                self.sessions.set_ui_element(pid, ui_element);
+                false
+            }
+            C::Create {
+                rect, backing_type, ..
+            } => {
+                let desktop = self.config.desktop;
+                let place = |pos: i32, extent: u32| {
+                    if (0..i64::from(extent)).contains(&i64::from(pos)) {
+                        pos
+                    } else {
+                        OFF_SCREEN_PLACEMENT
+                    }
+                };
+                let win = self.windows.entry(key);
+                win.rect = DesktopRect {
+                    origin: DesktopPoint::new(
+                        place(rect.origin.x, desktop.width),
+                        place(rect.origin.y, desktop.height),
+                    ),
+                    size: rect.size,
+                };
+                win.backing_type = if backing_type == BackingType::RETAINED {
+                    BackingType::BUFFERED
+                } else {
+                    backing_type
+                };
+                tracing::info!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
+                    "window created"
+                );
+                true
+            }
+            C::Shape { rect, .. } => {
+                let win = self.windows.entry(key);
+                if win.rect.size != rect.size {
+                    self.backings.unmap(key);
+                }
+                win.rect = rect;
+                tracing::info!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
+                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
+                    "window shaped"
+                );
+                true
+            }
+            C::Move { origin, .. } => {
+                self.windows.entry(key).rect.origin = origin;
+                tracing::info!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", origin.x, origin.y),
+                    "window moved"
+                );
+                true
+            }
+            C::Order {
+                place, relative_to, ..
+            } => {
+                self.order_window(key, place, relative_to, fx);
+                true
+            }
+            C::Title {
+                title,
+                status_popup,
+                ..
+            } => {
+                let win = self.windows.entry(key);
+                win.title = title;
+                // Mark the extra before its first frame and before AppKit's
+                // later status-slot registration can identify it.
+                if status_popup || win.title.starts_with("com.apple.menuextra.") {
+                    win.level = WindowLevel::STATUS;
+                }
+                tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
+                true
+            }
+            C::Flush {
+                size,
+                stride,
+                frame,
+                ..
+            } => {
+                let Some(win) = self.windows.get_mut(key) else {
+                    return false;
+                };
+                // Geometry comes from create, move and shape requests. A
+                // frame produced before a resize cannot resize the window back.
+                if win.rect.size != size {
+                    return false;
+                }
+                self.backings.map(key);
+                win.stride = if stride > 0 {
+                    stride
+                } else {
+                    size.width * BYTES_PER_PIXEL
+                };
+                win.dirty = true;
+                if !win.rect.size.is_empty() && win.ordered != Some(false) {
+                    win.mapped = true;
+                }
+                tracing::info!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+                    size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
+                    stride = win.stride,
+                    seq = frame,
+                    "window flushed"
+                );
+                if win.mapped && win.is_focusable() {
+                    self.note_launch(pid, fx);
+                }
+                true
+            }
+            C::Release { .. } => {
+                let front = self.sessions.active == Some(pid) && self.front_window() == Some(key);
+                if self.windows.remove(key).is_some() {
+                    self.spaces.forget_window(wid);
+                    self.backings.unmap(key);
+                }
+                if status {
+                    self.stacking.status.retain(|&k| k != key);
+                    self.layout_status(None, fx);
+                }
+                self.stacking.remove(key);
+                tracing::info!(pid = pid.0, wid = wid.0, "window released");
+                // AppKit can close its last document without disconnecting.
+                // Activate the same window owner that will receive the next key.
+                if front && let Some((next, _)) = self.front_window() {
+                    self.activate(next, fx);
+                }
+                true
+            }
+            C::Level { level, .. } => {
+                if let Some(win) = self.windows.get_mut(key) {
+                    win.level = if status { WindowLevel::STATUS } else { level };
+                    tracing::info!(
+                        pid = pid.0,
+                        wid = wid.0,
+                        level = win.level.0,
+                        "window level set"
+                    );
+                    true
+                } else {
+                    false
+                }
+            }
+            C::WindowOpacity { opaque, .. } => {
+                if let Some(win) = self.windows.get_mut(key) {
+                    win.opaque = opaque;
+                }
+                false
+            }
+            C::WindowResolution { resolution, .. } => {
+                if resolution > 0.0
+                    && let Some(win) = self.windows.get_mut(key)
+                {
+                    win.resolution = resolution;
+                }
+                false
+            }
+            C::WindowTags { mask, clear, .. } => {
+                if let Some(win) = self.windows.get_mut(key) {
+                    if clear {
+                        win.tags.remove(mask);
+                    } else {
+                        win.tags.insert(mask);
+                    }
+                }
+                false
+            }
+            C::ActivatePid { target } => {
+                if target == Pid::default() {
+                    return false;
+                }
+                let windows = &self.windows;
+                let raised = self.stacking.raise(|k| {
+                    k.0 == target
+                        && windows
+                            .get(k)
+                            .is_some_and(|win| win.mapped && win.is_focusable())
+                });
+                tracing::info!(
+                    requester = pid.0,
+                    target = target.0,
+                    windows = raised,
+                    "activation requested"
+                );
+                if raised == 0 {
+                    return false;
+                }
+                self.activate(target, fx);
+                true
+            }
+            C::Screenshot { name, flags } => {
+                if screenshot::valid_name(&name) {
+                    fx.screenshots.push(ScreenshotRequest {
+                        pid,
+                        seq,
+                        name,
+                        flags,
+                    });
+                } else {
+                    tracing::warn!("screenshot failed name={name:?} error=invalid name");
+                    self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0), fx);
+                }
+                false
+            }
+            C::Connect
+            | C::WindowBounds { .. }
+            | C::WindowAt { .. }
+            | C::WindowMetadata { .. }
+            | C::Spaces { .. }
+            | C::PointerState
+            | C::DockBounds => {
+                tracing::debug!("unhandled request pid={pid}");
+                false
+            }
+        };
+        if resized {
+            self.layout_status(Some(key), fx);
+        }
+        changed
+    }
+
+    /// Place the status items right to left from the top right corner, and tell
+    /// the apps whose item moved. `notify` is told even if its item did not.
+    pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Effects) {
+        let mut right = self.config.desktop.width;
+        for index in 0..self.stacking.status.len() {
+            let key @ (pid, wid) = self.stacking.status[index];
+            let Some(win) = self.windows.get_mut(key) else {
+                continue;
+            };
+            right = right.saturating_sub(win.rect.size.width);
+            let slot = DesktopPoint::new(right as i32, 0);
+            if win.rect.origin == slot && notify != Some(key) {
+                continue;
+            }
+            win.rect.origin = slot;
+            let frame = win.geometry();
+            tracing::info!(
+                pid = pid.0,
+                wid = wid.0,
+                x = frame.rect.origin.x,
+                width = frame.rect.size.width,
+                "status frame"
+            );
+            self.notify(pid, ServerMessage::StatusFrame(frame), fx);
+        }
+    }
+
+    pub(crate) fn order_window(
+        &mut self,
+        key: WindowKey,
+        place: OrderPlace,
+        relative_to: WindowId,
+        fx: &mut Effects,
+    ) {
+        let Some(win) = self.windows.get_mut(key) else {
+            return;
+        };
+        win.mapped = place != OrderPlace::Out;
+        win.ordered = Some(win.mapped);
+        let activates = win.mapped && win.is_focusable();
+        self.stacking.place(key, place, relative_to);
+        let (pid, wid) = key;
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            place = i32::from(place),
+            "window ordered"
+        );
+        if activates {
+            self.note_launch(pid, fx);
+        }
+    }
+
+    /// Activate an app when its first window appears.
+    fn note_launch(&mut self, pid: Pid, fx: &mut Effects) {
+        if self.sessions.launched(pid) {
+            self.activate(pid, fx);
+        }
+    }
+
+    fn dock_bounds(&self) -> DockBounds {
+        let desktop = self.config.desktop;
+        // The Dock's window can cover the desktop. Only its visible pixels
+        // occupy screen space, just as only those pixels receive clicks.
+        let bounds = self
+            .visible_windows()
+            .filter(|win| win.is_dock())
+            .filter_map(|win: &Window| win.pixel_bounds(self.backings.pixels(win.key())?, desktop))
+            .reduce(|[l, t, r, b], [left, top, right, bottom]| {
+                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
+            });
+        let rect = if let Some([left, top, right, bottom]) = bounds {
+            DesktopRect::new(
+                left as i32,
+                top as i32,
+                (right - left) as u32,
+                (bottom - top) as u32,
+            )
+        } else {
+            DesktopRect::new(0, desktop.height as i32, desktop.width, 0)
+        };
+        // Big Sur's bottom Dock orientation, with no special reason.
+        DockBounds {
+            rect,
+            orientation: DockOrientation::BOTTOM,
+            reason: DockReason::NONE,
+        }
+    }
+}

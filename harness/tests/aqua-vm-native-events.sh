@@ -123,7 +123,7 @@ install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
 aqua_backend_enter "$logs/compositor.pid"
-A4D_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
+A4D_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
 echo "$ws_pid" > "$logs/compositor.pid"
 start_checks=50

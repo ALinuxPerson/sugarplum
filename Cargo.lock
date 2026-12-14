@@ -69,8 +69,8 @@ dependencies = [
  "smithay",
  "sugarplum-models",
  "sugarplum-protocol",
+ "sugarplum-windowserver-base",
  "tracing",
- "uuid",
 ]
 
 [[package]]
@@ -2014,6 +2014,16 @@ dependencies = [
  "thiserror 2.0.21",
  "uuid",
  "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-windowserver-base"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

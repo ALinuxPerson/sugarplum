@@ -19,7 +19,7 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Values and default |
 | --- | --- |
-| `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. |
+| `A4D_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. The `--keyboard-layout` argument overrides it. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. A layout name over 23 bytes is an error. |
 | `A4D_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
 
 ## SkyLight

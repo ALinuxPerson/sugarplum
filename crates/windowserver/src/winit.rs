@@ -21,8 +21,10 @@ pub fn run(
     width: u32,
     height: u32,
     screenshot_dir: &Path,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let (mut backend, mut winit_evt_loop) = winit::init::<GlesRenderer>()?;
+) -> anyhow::Result<()> {
+    // winit::Error is not Send, so anyhow cannot wrap it.
+    let (mut backend, mut winit_evt_loop) = winit::init::<GlesRenderer>()
+        .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
     backend.window().set_title("aqua4darling (Smithay Wayland)");
     let _ = backend
         .window()

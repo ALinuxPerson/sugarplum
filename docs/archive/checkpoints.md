@@ -755,3 +755,11 @@ The Mac tests passed, the overlay build verified its load commands and exports, 
 The Mac tests, the overlay build checks, the harness GC and SDDM session tests and all 52 WindowServer tests on Debian passed. On DRM, `paired`, `finder-browse` and `desktop-session` passed, and `dock` ran to its expected 45-second timeout with two windows and two flushes. The runners override the log paths, so the defaults were checked separately: a `SkyLight` probe in `prefix-apple-session` wrote `/tmp/sugarplum/logs/skylight-45.log` and tried the new socket, and a WindowServer started with only `XDG_STATE_HOME` set wrote its log there. Host thermals were nominal or fair and the stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal23-paths-20261214/`.
 
 Clippy for `a4d-windowserver` on Linux reports two older errors (`collapsible_if` in `ipc.rs`, `clone_on_copy` in `space.rs`); `just check` does not cover that crate.
+
+## Compositor logging and arguments
+
+**Checkpoint 104, December 14, 2026 (#48).** Goal 23 phase 3. Both components write their log files through `tracing-appender`: SkyLight directly, and WindowServer from a writer thread that never drops lines. WindowServer parses arguments with `clap` and returns `anyhow` errors. Unknown arguments, unparsable or zero sizes and unusable keyboard layout names are now errors. The new `--keyboard-layout` argument overrides `A4D_WINDOWSERVER_KEYBOARD_LAYOUT`. The DRM backend blocks SIGTERM and SIGINT before the writer thread starts, so the thread inherits the mask. The two Linux Clippy errors found in phase 2 are fixed.
+
+`just check`, the overlay build and Linux Clippy on `a4d-windowserver` and `a4d-logging` passed, as did all 53 WindowServer tests and the new logging test in the build container. DRM `paired` (`192126.g8uLik`) returned `5` and logged `exiting reason=SIGTERM`. Winit `layout-de` (`192238.9sSShJ`) typed `qwertz y"`. In both runs the log file held the same lines as stderr. Thermals were nominal before the runs and fair after, and the stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal23-phase3-20261214/`.
+
+A first pair of runs used the new SkyLight with the compositor already in `~/aqua4darling-work/bin/`, because `just vm-stage` does not copy it. Those runs are not counted.

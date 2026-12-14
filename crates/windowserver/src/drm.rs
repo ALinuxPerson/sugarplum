@@ -1,10 +1,10 @@
 //! The native DRM/KMS backend: scanout through GBM and EGL, libseat sessions and libinput.
 
-use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use calloop::signals::{Signal, Signals};
+use anyhow::{Context, anyhow};
+use calloop::signals::Signals;
 use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, InsertError, LoopSignal};
 use smithay::backend::allocator::Fourcc;
@@ -75,11 +75,11 @@ struct Output {
     mode: Mode,
 }
 
-fn insert_error<T>(error: InsertError<T>) -> Box<dyn Error> {
-    Box::new(error.error)
+fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
+    error.error.into()
 }
 
-fn pick_gpu(seat: &str, udev: &UdevBackend) -> Result<PathBuf, Box<dyn Error>> {
+fn pick_gpu(seat: &str, udev: &UdevBackend) -> anyhow::Result<PathBuf> {
     if let Some(path) = primary_gpu(seat)? {
         return Ok(path);
     }
@@ -89,10 +89,10 @@ fn pick_gpu(seat: &str, udev: &UdevBackend) -> Result<PathBuf, Box<dyn Error>> {
             path.file_name()
                 .is_some_and(|name| name.to_string_lossy().starts_with("card"))
         })
-        .ok_or_else(|| "no GPU found on this seat".into())
+        .context("no GPU found on this seat")
 }
 
-fn pick_output(drm: &DrmDevice) -> Result<Output, Box<dyn Error>> {
+fn pick_output(drm: &DrmDevice) -> anyhow::Result<Output> {
     let resources = drm.resource_handles()?;
     for &handle in resources.connectors() {
         let info = drm.get_connector(handle, true)?;
@@ -127,7 +127,7 @@ fn pick_output(drm: &DrmDevice) -> Result<Output, Box<dyn Error>> {
             mode,
         });
     }
-    Err("no connected connector with a usable CRTC".into())
+    Err(anyhow!("no connected connector with a usable CRTC"))
 }
 
 pub fn run(
@@ -135,12 +135,13 @@ pub fn run(
     width: u32,
     height: u32,
     screenshot_dir: &Path,
-) -> Result<(), Box<dyn Error>> {
+    signals: Signals,
+) -> anyhow::Result<()> {
     let desktop = (width as i32, height as i32);
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
 
-    let (mut session, notifier) = LibSeatSession::new().map_err(|e| {
+    let (mut session, notifier) = LibSeatSession::new().with_context(|e| {
         format!(
             "could not open a seat session: {e}; start seatd and set LIBSEAT_BACKEND=seatd \
              (the user needs the seatd group, e.g. video)"
@@ -231,7 +232,7 @@ pub fn run(
     let mut libinput = Libinput::new_with_udev(LibinputSessionInterface::from(session.clone()));
     libinput
         .udev_assign_seat(&seat)
-        .map_err(|()| format!("libinput could not assign seat {seat}"))?;
+        .map_err(|()| anyhow!("libinput could not assign seat {seat}"))?;
     handle
         .insert_source(
             LibinputInputBackend::new(libinput.clone()),
@@ -240,12 +241,9 @@ pub fn run(
         .map_err(insert_error)?;
 
     handle
-        .insert_source(
-            Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?,
-            |event, _, state| {
-                state.request_exit(format!("{:?}", event.signal()));
-            },
-        )
+        .insert_source(signals, |event, _, state| {
+            state.request_exit(format!("{:?}", event.signal()));
+        })
         .map_err(insert_error)?;
     handle
         .insert_source(Timer::from_duration(TICK), |_, _, state| {
@@ -345,7 +343,7 @@ impl State {
         }
     }
 
-    fn compose(&mut self) -> Result<SyncPoint, Box<dyn Error>> {
+    fn compose(&mut self) -> anyhow::Result<SyncPoint> {
         self.scene.import_dirty(&mut self.renderer, &mut self.ipc);
         self.scene.ensure_cursor(&mut self.renderer);
         let size = self.layout.output;

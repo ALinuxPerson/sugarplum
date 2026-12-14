@@ -10,73 +10,46 @@ mod winit;
 use std::env;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context;
+use calloop::signals::{Signal, Signals};
+use clap::{Parser, ValueEnum};
 use directories::ProjectDirs;
 use ipc::IpcServer;
 use sugarplum_models::paths;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// The longest layout name the wire format carries.
+const MAX_LAYOUT_LEN: usize = 23;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
 enum Backend {
+    /// A window on the host Wayland compositor.
     Winit,
+    /// Scanout through DRM/KMS on a VT of its own.
     Drm,
 }
 
+/// The aqua4darling window server.
+#[derive(Debug, Parser)]
+#[command(version)]
 struct Args {
+    /// Where apps connect.
+    #[arg(long, default_value_os_t = paths::socket().into_path_buf())]
     socket: PathBuf,
+    /// Desktop width in points.
+    #[arg(long, default_value_t = 1280, value_parser = clap::value_parser!(u32).range(1..=i64::from(i32::MAX)))]
     width: u32,
+    /// Desktop height in points.
+    #[arg(long, default_value_t = 800, value_parser = clap::value_parser!(u32).range(1..=i64::from(i32::MAX)))]
     height: u32,
+    /// Where the desktop is shown.
+    #[arg(long, value_enum, default_value_t = Backend::Winit)]
     backend: Backend,
+    /// Where screenshots are written [default: next to the log file].
+    #[arg(long)]
     screenshot_dir: Option<PathBuf>,
-}
-
-fn parse_args() -> Result<Args, String> {
-    parse_arg_list(env::args().skip(1))
-}
-
-fn parse_arg_list(args: impl IntoIterator<Item = String>) -> Result<Args, String> {
-    let mut socket = paths::socket().into_path_buf();
-    let mut width = 1280u32;
-    let mut height = 800u32;
-    let mut backend = Backend::Winit;
-    let mut screenshot_dir = None;
-
-    let mut args = args.into_iter();
-    while let Some(arg) = args.next() {
-        match arg.as_str() {
-            "--socket" => {
-                if let Some(v) = args.next() {
-                    socket = PathBuf::from(v);
-                }
-            }
-            "--width" => {
-                if let Some(v) = args.next() {
-                    width = v.parse().unwrap_or(width);
-                }
-            }
-            "--height" => {
-                if let Some(v) = args.next() {
-                    height = v.parse().unwrap_or(height);
-                }
-            }
-            "--backend" => {
-                backend = match args.next().as_deref() {
-                    Some("winit") => Backend::Winit,
-                    Some("drm") => Backend::Drm,
-                    other => return Err(format!("unknown --backend {other:?} (winit or drm)")),
-                };
-            }
-            "--screenshot-dir" => {
-                screenshot_dir = args.next().map(PathBuf::from);
-            }
-            _ => {}
-        }
-    }
-    Ok(Args {
-        socket,
-        width,
-        height,
-        backend,
-        screenshot_dir,
-    })
+    /// XKB layout, or `layout:variant`. Empty falls back to XKB_DEFAULT_LAYOUT, then `us`.
+    #[arg(long, env = "A4D_WINDOWSERVER_KEYBOARD_LAYOUT")]
+    keyboard_layout: Option<String>,
 }
 
 /// The log file the subscriber appends to: `A4D_WINDOWSERVER_LOG_FILE`, else
@@ -95,35 +68,45 @@ fn default_screenshot_dir(log_file: &Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-fn keyboard_layout_from_env() -> String {
-    let non_empty = |name: &str| env::var(name).ok().filter(|v| !v.trim().is_empty());
-    let raw = non_empty("A4D_WINDOWSERVER_KEYBOARD_LAYOUT").or_else(|| {
-        non_empty("XKB_DEFAULT_LAYOUT").map(|layout| match non_empty("XKB_DEFAULT_VARIANT") {
-            Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
-            None => layout,
+/// The layout announced to apps: the first entry of `requested`, else of the
+/// XKB defaults in `env`, else `us`.
+fn keyboard_layout(
+    requested: Option<&str>,
+    env: impl Fn(&str) -> Option<String>,
+) -> anyhow::Result<String> {
+    let first_entry = |value: &str| value.split(',').next().unwrap_or("").trim().to_string();
+    let non_empty = |value: Option<String>| value.filter(|v| !v.trim().is_empty());
+
+    let raw = non_empty(requested.map(str::to_string)).or_else(|| {
+        non_empty(env("XKB_DEFAULT_LAYOUT")).map(|layout| {
+            match non_empty(env("XKB_DEFAULT_VARIANT")) {
+                Some(variant) => format!("{}:{}", first_entry(&layout), first_entry(&variant)),
+                None => layout,
+            }
         })
     });
-    let first = raw
-        .as_deref()
-        .map(first_entry)
-        .filter(|v| !v.is_empty())
-        .unwrap_or("us");
-    let mut end = first.len().min(23);
-    while !first.is_char_boundary(end) {
-        end -= 1;
-    }
-    first[..end].to_string()
+    let layout = raw.map_or_else(|| "us".to_string(), |raw| first_entry(&raw));
+    anyhow::ensure!(!layout.is_empty(), "keyboard layout has no first entry");
+    anyhow::ensure!(
+        layout.len() <= MAX_LAYOUT_LEN,
+        "keyboard layout {layout:?} is longer than {MAX_LAYOUT_LEN} bytes"
+    );
+    Ok(layout)
 }
 
-fn first_entry(value: &str) -> &str {
-    value.split(',').next().unwrap_or("").trim()
-}
+fn main() -> anyhow::Result<()> {
+    let args = Args::parse();
+    // The DRM backend reads these signals from its event loop. Block them now,
+    // before the log writer thread starts, so that it inherits the mask.
+    let signals = match args.backend {
+        Backend::Drm => Some(Signals::new(&[Signal::SIGTERM, Signal::SIGINT])?),
+        Backend::Winit => None,
+    };
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
     let log_file = log_file_path();
-    a4d_logging::init(&log_file)?;
+    let _log = a4d_logging::init(&log_file)?;
 
-    let args = parse_args()?;
+    let layout = keyboard_layout(args.keyboard_layout.as_deref(), |name| env::var(name).ok())?;
     let screenshot_dir = args
         .screenshot_dir
         .unwrap_or_else(|| default_screenshot_dir(&log_file));
@@ -131,14 +114,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if let Err(error) = paths::create_runtime_dirs(paths::runtime_dir()) {
         tracing::warn!(%error, "could not create the runtime directory");
     }
-    let mut ipc = IpcServer::bind(&args.socket, args.width, args.height)?;
-    let keyboard_layout = keyboard_layout_from_env();
-    tracing::info!("keyboard layout {}", keyboard_layout);
-    ipc.set_keyboard_layout(keyboard_layout);
+    let mut ipc = IpcServer::bind(&args.socket, args.width, args.height)
+        .with_context(|| format!("could not listen on {}", args.socket.display()))?;
+    tracing::info!("keyboard layout {}", layout);
+    ipc.set_keyboard_layout(layout);
 
-    match args.backend {
-        Backend::Winit => winit::run(ipc, args.width, args.height, &screenshot_dir),
-        Backend::Drm => drm::run(ipc, args.width, args.height, &screenshot_dir),
+    match signals {
+        Some(signals) => drm::run(ipc, args.width, args.height, &screenshot_dir, signals),
+        None => winit::run(ipc, args.width, args.height, &screenshot_dir),
     }
 }
 
@@ -146,8 +129,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::*;
 
-    fn parse(args: &[&str]) -> Result<Args, String> {
-        parse_arg_list(args.iter().map(|arg| arg.to_string()))
+    fn parse(args: &[&str]) -> Result<Args, clap::Error> {
+        Args::try_parse_from(std::iter::once("a4d-windowserver").chain(args.iter().copied()))
     }
 
     #[test]
@@ -178,9 +161,34 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_backends() {
-        assert!(parse(&["--backend", "x11"]).is_err());
-        assert!(parse(&["--backend"]).is_err());
+    fn rejects_unknown_and_malformed_arguments() {
+        for args in [
+            &["--backend", "x11"][..],
+            &["--backend"],
+            &["--fullscreen"],
+            &["extra"],
+            &["--width", "wide"],
+            &["--width", "0"],
+            &["--height", "4294967295"],
+            &["--socket"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
+    }
+
+    #[test]
+    fn picks_the_first_keyboard_layout() {
+        let xkb = |name: &str| match name {
+            "XKB_DEFAULT_LAYOUT" => Some("de,us".to_string()),
+            "XKB_DEFAULT_VARIANT" => Some("nodeadkeys,".to_string()),
+            _ => None,
+        };
+        let unset = |_: &str| None;
+        assert_eq!(keyboard_layout(None, unset).unwrap(), "us");
+        assert_eq!(keyboard_layout(Some("fr, de"), xkb).unwrap(), "fr");
+        assert_eq!(keyboard_layout(Some(" "), xkb).unwrap(), "de:nodeadkeys");
+        assert!(keyboard_layout(Some(",de"), unset).is_err());
+        assert!(keyboard_layout(Some(&"x".repeat(24)), unset).is_err());
     }
 
     #[test]

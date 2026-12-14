@@ -11,7 +11,9 @@ a4d-logging.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
+anyhow.workspace = true
 calloop.workspace = true
+clap.workspace = true
 directories.workspace = true
 memmap2.workspace = true
 png.workspace = true

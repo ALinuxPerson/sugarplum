@@ -79,7 +79,7 @@ impl Model {
     pub fn managed_display(&self) -> ManagedDisplay {
         let listed = |space: &Space| matches!(space.kind, SpaceType::User | SpaceType::Fullscreen);
         ManagedDisplay {
-            identifier: self.display.clone(),
+            identifier: self.display,
             current: self.record(self.current).expect("the current Space exists"),
             spaces: self
                 .spaces

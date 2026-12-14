@@ -803,22 +803,19 @@ impl IpcServer {
                 if win.rect.size != size {
                     return false;
                 }
-                if win.mmap.is_none() {
-                    if let Ok(file) = File::open(&win.shm_path) {
-                        // Keep the read-only mapping so texture uploads can use the
-                        // shared pixels directly without copying each frame first.
-                        // This relies on the local SkyLight producer keeping the
-                        // backing valid while the compositor reads it. A flush
-                        // announces a frame but does not synchronize later writes
-                        // or prevent truncation while a mapping is in use.
-                        #[allow(
-                            unsafe_code,
-                            reason = "Reuse the shared pixels for texture uploads"
-                        )]
-                        let mapping = unsafe { Mmap::map(&file) };
-                        if let Ok(map) = mapping {
-                            win.mmap = Some(map);
-                        }
+                if win.mmap.is_none()
+                    && let Ok(file) = File::open(&win.shm_path)
+                {
+                    // Keep the read-only mapping so texture uploads can use the
+                    // shared pixels directly without copying each frame first.
+                    // This relies on the local SkyLight producer keeping the
+                    // backing valid while the compositor reads it. A flush
+                    // announces a frame but does not synchronize later writes
+                    // or prevent truncation while a mapping is in use.
+                    #[allow(unsafe_code, reason = "Reuse the shared pixels for texture uploads")]
+                    let mapping = unsafe { Mmap::map(&file) };
+                    if let Ok(map) = mapping {
+                        win.mmap = Some(map);
                     }
                 }
                 win.stride = if stride > 0 {

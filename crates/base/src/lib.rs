@@ -1,5 +1,7 @@
 //! Wire protocol between SkyLight and WindowServer.
 
+pub mod spaces;
+
 use std::path::PathBuf;
 
 /// Big Sur kCGStatusWindowLevel.
@@ -61,6 +63,10 @@ pub const OP_WINDOW_OPACITY: u32 = 16;
 pub const OP_WINDOW_RESOLUTION: u32 = 17;
 /// Apply the first 16 bytes of `text` as a tag mask. Nonzero `arg0` clears bits.
 pub const OP_WINDOW_TAGS: u32 = 18;
+/// Spaces request. The header's `w` holds the byte length of its JSON payload.
+pub const OP_SPACES: u32 = 19;
+/// Spaces reply. Echoes `seq`; `arg0` is the Spaces status and `w` is the payload length.
+pub const OP_SPACES_REPLY: u32 = 109;
 /// Reply to a request. Echoes `seq`, with zero in `arg0` on success.
 /// CREATE replies carry the window ID and accepted bounds.
 pub const OP_REPLY: u32 = 107;

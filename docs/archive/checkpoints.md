@@ -675,3 +675,9 @@ A second DRM `controlcenter` run (`133312.ml0ml3`, nominal, stock dyld unchanged
 ### Global window IDs on DRM
 
 **Checkpoint 94, December 14, 2026 (#40).** WindowServer began allocating connection and window IDs and answering cross-process bounds and hit queries. The two-client IPC test passed on Debian. The DRM `paired` run (`142228.9znzeZ`) in an isolated Apple LaunchServices prefix started TextEdit window 106 and Calculator window 107 on their first attempts, completed the paired sequence and restored tty1. Host thermals were nominal and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-registry-20261214/`.
+
+### Shared Spaces on DRM
+
+**Checkpoint 95, December 14, 2026 (#40).** WindowServer owns one Spaces model per session. SkyLight sends the existing Space queries and mutations over its registered compositor socket. The 64-byte IPC header carries a length for the Spaces payload. The Linux test created a Space through one client and listed it through another, then checked shared names, levels, owners and the current Space. All 47 WindowServer tests passed on Debian.
+
+Isolated DRM `paired` (`144416.QycyYf`) started TextEdit and Calculator on their first attempts. TextEdit accepted typing, resized and closed. Calculator displayed `5` after focus returned and `2 + 3 =` was entered. Thermals were nominal, tty1 was restored and stock dyld mtime was unchanged. The Mach-O build kept `LC_DYLD_INFO_ONLY` and local Spaces exports. The Darwin Spaces checks passed. The existing `process::tests::equal_matches_psn_fields` assertion failed on both the worktree and the unchanged baseline. Evidence is under `logs/vm/debian13-vm/goal25-spaces-20261214/`.

@@ -5,7 +5,7 @@ pub mod event_queue;
 pub mod space;
 use a4d_base::{
     AQUA_MAGIC, AquaIpcMsg, FRAME_LEN, OP_APP_POLICY, OP_CONNECT, OP_KEYBOARD_LAYOUT,
-    OP_POINTER_MOTION, OP_REPLY, OP_REPLY_FRAME, SOCKET_PATH, darling_host_path,
+    OP_POINTER_MOTION, OP_REPLY, OP_REPLY_FRAME, OP_SPACES_REPLY, SOCKET_PATH, darling_host_path,
 };
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
@@ -19,7 +19,7 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(2);
 
 struct Connection {
     stream: UnixStream,
-    replies: Receiver<AquaIpcMsg>,
+    replies: Receiver<(AquaIpcMsg, Vec<u8>)>,
 }
 
 #[derive(Default)]
@@ -44,7 +44,18 @@ impl Client {
 
     pub fn send(
         &mut self,
+        message: AquaIpcMsg,
+        on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
+        open_application: impl FnOnce(),
+        app_policy: impl FnOnce() -> i32,
+    ) {
+        self.send_payload(message, &[], on_input, open_application, app_policy);
+    }
+
+    fn send_payload(
+        &mut self,
         mut message: AquaIpcMsg,
+        payload: &[u8],
         on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
         open_application: impl FnOnce(),
         app_policy: impl FnOnce() -> i32,
@@ -86,7 +97,11 @@ impl Client {
             }
         }
         if let Some(connection) = &mut self.connection
-            && connection.stream.write_all(&message.to_bytes()).is_err()
+            && connection
+                .stream
+                .write_all(&message.to_bytes())
+                .and_then(|()| connection.stream.write_all(payload))
+                .is_err()
         {
             self.disconnect();
         }
@@ -94,21 +109,34 @@ impl Client {
 
     pub(crate) fn request(
         &mut self,
-        mut message: AquaIpcMsg,
+        message: AquaIpcMsg,
         on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
         open_application: impl FnOnce(),
         app_policy: impl FnOnce() -> i32,
     ) -> Option<AquaIpcMsg> {
+        let (reply, _) =
+            self.request_payload(message, &[], on_input, open_application, app_policy)?;
+        (reply.arg0 == 0).then_some(reply)
+    }
+
+    pub(crate) fn request_payload(
+        &mut self,
+        mut message: AquaIpcMsg,
+        payload: &[u8],
+        on_input: impl FnMut(AquaIpcMsg) + Send + 'static,
+        open_application: impl FnOnce(),
+        app_policy: impl FnOnce() -> i32,
+    ) -> Option<(AquaIpcMsg, Vec<u8>)> {
         self.sequence = self.sequence.wrapping_add(1).max(1);
         message.seq = self.sequence;
-        self.send(message, on_input, open_application, app_policy);
+        self.send_payload(message, payload, on_input, open_application, app_policy);
         let deadline = Instant::now() + REQUEST_TIMEOUT;
         let replies = &self.connection.as_ref()?.replies;
-        while let Ok(reply) =
+        while let Ok((reply, payload)) =
             replies.recv_timeout(deadline.saturating_duration_since(Instant::now()))
         {
             if reply.seq == message.seq {
-                return (reply.arg0 == 0).then_some(reply);
+                return Some((reply, payload));
             }
         }
         tracing::warn!(
@@ -168,32 +196,47 @@ fn connect(
         .name("a4d-sky-ipc".into())
         .spawn(move || {
             tracing::dispatcher::with_default(&dispatch, || {
-                read_input(reader, pid, |message| {
-                    if message.op != OP_REPLY {
+                read_input(reader, pid, |message, payload| match message.op {
+                    OP_REPLY | OP_SPACES_REPLY => {
+                        let _ = reply_tx.send((message, payload));
+                    }
+                    OP_REPLY_FRAME => {
                         on_input(message);
+                        let _ = reply_tx.send((message, payload));
                     }
-                    if matches!(message.op, OP_REPLY | OP_REPLY_FRAME) {
-                        let _ = reply_tx.send(message);
-                    }
+                    _ => on_input(message),
                 });
             });
         })?;
     Ok(Connection { stream, replies })
 }
 
-fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcMsg)) {
+fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcMsg, Vec<u8>)) {
     let mut frame = [0; FRAME_LEN];
     while reader.read_exact(&mut frame).is_ok() {
         let message = AquaIpcMsg::from_bytes(&frame);
-        if message.magic == AQUA_MAGIC
-            && message.pid == pid
+        if message.magic != AQUA_MAGIC {
+            continue;
+        }
+        let mut payload = Vec::new();
+        if message.op == OP_SPACES_REPLY {
+            let len = message.w as usize;
+            if len > a4d_base::spaces::MAX_PAYLOAD_LEN {
+                break;
+            }
+            payload.resize(len, 0);
+            if reader.read_exact(&mut payload).is_err() {
+                break;
+            }
+        }
+        if message.pid == pid
             && ((OP_POINTER_MOTION..=OP_KEYBOARD_LAYOUT).contains(&message.op)
                 || matches!(
                     message.op,
-                    a4d_base::OP_STATUS_FRAME | OP_REPLY | OP_REPLY_FRAME
+                    a4d_base::OP_STATUS_FRAME | OP_REPLY | OP_REPLY_FRAME | OP_SPACES_REPLY
                 ))
         {
-            on_input(message);
+            on_input(message, payload);
         }
     }
 }
@@ -201,6 +244,34 @@ fn read_input(mut reader: impl Read, pid: u32, mut on_input: impl FnMut(AquaIpcM
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn spaces_payload_does_not_consume_the_following_event() {
+        let mut reply = AquaIpcMsg::new(OP_SPACES_REPLY);
+        reply.pid = 1;
+        reply.w = 80;
+        let mut frames = reply.to_bytes().to_vec();
+        frames.extend([0x7f; 80]);
+        reply.pid = 2;
+        reply.w = 3;
+        frames.extend(reply.to_bytes());
+        frames.extend(b"[1]");
+        let mut event = AquaIpcMsg::new(OP_POINTER_MOTION);
+        event.pid = 2;
+        frames.extend(event.to_bytes());
+
+        let mut received = Vec::new();
+        read_input(frames.as_slice(), 2, |message, payload| {
+            received.push((message.op, payload));
+        });
+        assert_eq!(
+            received,
+            [
+                (OP_SPACES_REPLY, b"[1]".to_vec()),
+                (OP_POINTER_MOTION, Vec::new())
+            ]
+        );
+    }
 
     #[test]
     fn fragmented_input_and_wrong_pid() {
@@ -228,7 +299,7 @@ mod tests {
                 self.0.read(&mut buffer[..count])
             }
         }
-        read_input(Fragmented(&frames), 2, |msg| received.push(msg));
+        read_input(Fragmented(&frames), 2, |msg, _| received.push(msg));
         assert_eq!(received.len(), 1);
         assert_eq!(received[0].x, -5);
     }

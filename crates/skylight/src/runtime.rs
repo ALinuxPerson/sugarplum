@@ -47,6 +47,22 @@ pub(crate) fn request(message: AquaIpcMsg) -> Option<AquaIpcMsg> {
     client.request(message, receive, appkit::open_application, app_policy)
 }
 
+pub(crate) fn request_spaces(payload: &[u8]) -> Option<(AquaIpcMsg, Vec<u8>)> {
+    initialize();
+    let mut client = CLIENT.lock().unwrap_or_else(|poison| poison.into_inner());
+    client.register(receive, appkit::open_application, app_policy)?;
+    let mut message = AquaIpcMsg::new(a4d_base::OP_SPACES);
+    message.w = payload.len() as u32;
+    let (reply, bytes) = client.request_payload(
+        message,
+        payload,
+        receive,
+        appkit::open_application,
+        app_policy,
+    )?;
+    (reply.op == a4d_base::OP_SPACES_REPLY).then_some((reply, bytes))
+}
+
 /// `OP_APP_POLICY` argument: UI-element and background-only apps are never activated by launching.
 fn app_policy() -> i32 {
     let ui_element = a4d_sys::cf::main_bundle_flag("LSUIElement")

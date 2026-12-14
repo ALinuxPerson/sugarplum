@@ -4,6 +4,7 @@ mod input;
 mod ipc;
 mod scene;
 mod screenshot;
+mod space;
 mod winit;
 
 use std::env;

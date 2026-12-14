@@ -18,29 +18,12 @@ impl VirtualDisplay {
     /// The UUID of a display. `SLSCopyDisplayUUID` and the managed display
     /// identifier use this one source.
     pub fn uuid_bytes(display: u32) -> [u8; 16] {
-        [
-            0xa4,
-            0xda,
-            0x11,
-            0x7b,
-            0x20,
-            0x67,
-            0x44,
-            0x30,
-            0x80,
-            0x01,
-            0,
-            0,
-            0,
-            0,
-            0,
-            display as u8,
-        ]
+        a4d_base::spaces::display_uuid_bytes(display)
     }
 
     /// The uppercase 8-4-4-4-12 form of a display UUID.
     pub fn uuid_string(display: u32) -> String {
-        crate::space::format_uuid(Self::uuid_bytes(display))
+        a4d_base::spaces::format_uuid(Self::uuid_bytes(display))
     }
 
     pub fn mode_description(&self, requested_length: usize) -> [u8; 0xd4] {

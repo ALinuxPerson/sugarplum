@@ -1,10 +1,12 @@
+use a4d_base::spaces::{Error as SpaceError, MAX_PAYLOAD_LEN};
 use a4d_base::{
     APP_POLICY_UI_ELEMENT, AQUA_MAGIC, AquaIpcMsg, BYTES_PER_PIXEL, FRAME_LEN, OP_ACTIVATE_PID,
     OP_APP_ACTIVATE, OP_APP_POLICY, OP_CONNECT, OP_CREATE, OP_FLUSH, OP_KEYBOARD_LAYOUT, OP_LEVEL,
     OP_MOVE, OP_ORDER, OP_POINTER_MOTION, OP_RELEASE, OP_REPLY, OP_REPLY_FRAME, OP_SCREENSHOT,
-    OP_SHAPE, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT, OP_WINDOW_BOUNDS,
-    OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION, OP_WINDOW_TAGS, SCREENSHOT_CURSOR,
-    SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE, WINDOW_ORDERED, backing_path,
+    OP_SHAPE, OP_SPACES, OP_SPACES_REPLY, OP_STATUS_FRAME, OP_STATUS_ITEM, OP_TITLE, OP_WINDOW_AT,
+    OP_WINDOW_BOUNDS, OP_WINDOW_METADATA, OP_WINDOW_OPACITY, OP_WINDOW_RESOLUTION, OP_WINDOW_TAGS,
+    SCREENSHOT_CURSOR, SCREENSHOT_OUTPUT, STATUS_LEVEL, WINDOW_OPAQUE, WINDOW_ORDERED,
+    backing_path,
 };
 use memmap2::Mmap;
 use std::collections::{BTreeMap, HashSet, VecDeque};
@@ -148,26 +150,35 @@ struct IpcClient {
     registered: bool,
     pid: Option<u32>,
     buf: Vec<u8>,
-    outgoing: VecDeque<[u8; FRAME_LEN]>,
+    outgoing: VecDeque<([u8; FRAME_LEN], Vec<u8>)>,
     written: usize,
 }
 
 impl IpcClient {
     fn push(&mut self, msg: AquaIpcMsg) {
+        self.push_payload(msg, Vec::new());
+    }
+
+    fn push_payload(&mut self, msg: AquaIpcMsg, payload: Vec<u8>) {
         if self.outgoing.len() >= 256 {
             let _ = self.stream.shutdown(std::net::Shutdown::Both);
             return;
         }
-        self.outgoing.push_back(msg.to_bytes());
+        self.outgoing.push_back((msg.to_bytes(), payload));
     }
 
     fn flush_input(&mut self) -> io::Result<()> {
-        while let Some(frame) = self.outgoing.front() {
-            match self.stream.write(&frame[self.written..]) {
+        while let Some((frame, payload)) = self.outgoing.front() {
+            let remaining = if self.written < FRAME_LEN {
+                &frame[self.written..]
+            } else {
+                &payload[self.written - FRAME_LEN..]
+            };
+            match self.stream.write(remaining) {
                 Ok(0) => return Err(io::ErrorKind::WriteZero.into()),
                 Ok(n) => {
                     self.written += n;
-                    if self.written == frame.len() {
+                    if self.written == FRAME_LEN + payload.len() {
                         self.outgoing.pop_front();
                         self.written = 0;
                     }
@@ -198,6 +209,7 @@ pub struct IpcServer {
     layout_sent: HashSet<u32>,
     keyboard_layout: String,
     screenshots: VecDeque<ScreenshotRequest>,
+    spaces: crate::space::Model,
 }
 
 impl IpcServer {
@@ -229,6 +241,7 @@ impl IpcServer {
             layout_sent: HashSet::new(),
             keyboard_layout: "us".to_string(),
             screenshots: VecDeque::new(),
+            spaces: crate::space::Model::default(),
         })
     }
 
@@ -279,20 +292,34 @@ impl IpcServer {
                         break;
                     }
                     Ok(n) => {
-                        self.clients[i].buf.extend_from_slice(&tmp[..n]);
-                        while self.clients[i].buf.len() >= FRAME_LEN {
-                            let mut frame = [0u8; FRAME_LEN];
-                            frame.copy_from_slice(&self.clients[i].buf[..FRAME_LEN]);
-                            self.clients[i].buf.drain(..FRAME_LEN);
-                            let msg = AquaIpcMsg::from_bytes(&frame);
+                        let client = &mut self.clients[i];
+                        client.buf.extend_from_slice(&tmp[..n]);
+                        let mut consumed = 0;
+                        while let Some(frame) = client.buf.get(consumed..consumed + FRAME_LEN) {
+                            let msg = AquaIpcMsg::from_bytes(frame.try_into().unwrap());
+                            let payload_len = if msg.magic == AQUA_MAGIC && msg.op == OP_SPACES {
+                                msg.w as usize
+                            } else {
+                                0
+                            };
+                            if payload_len > MAX_PAYLOAD_LEN {
+                                disconnected = true;
+                                break;
+                            }
+                            let end = consumed + FRAME_LEN + payload_len;
+                            let Some(payload) = client.buf.get(consumed + FRAME_LEN..end) else {
+                                break;
+                            };
+                            consumed = end;
                             if msg.magic != AQUA_MAGIC || msg.pid == 0 {
                                 continue;
                             }
-                            let pid = self.clients[i].pid.get_or_insert(msg.pid);
+                            let pid = client.pid.get_or_insert(msg.pid);
                             if *pid == msg.pid {
-                                msgs.push((self.clients[i].id, msg));
+                                msgs.push((client.id, msg, payload.to_vec()));
                             }
                         }
+                        client.buf.drain(..consumed);
                     }
                     Err(ref e) if e.kind() == io::ErrorKind::WouldBlock => break,
                     Err(e) => {
@@ -315,7 +342,14 @@ impl IpcServer {
 
         for (id, pid) in closed {
             let count = self.windows.len();
-            self.windows.retain(|_, win| win.owner != id);
+            self.windows.retain(|_, win| {
+                if win.owner == id {
+                    self.spaces.forget_window(win.wid);
+                    false
+                } else {
+                    true
+                }
+            });
             if self.windows.len() != count {
                 self.order.retain(|key| self.windows.contains_key(key));
                 self.status.retain(|key| self.windows.contains_key(key));
@@ -335,15 +369,15 @@ impl IpcServer {
                 }
             }
         }
-        for (id, msg) in msgs {
+        for (id, msg, payload) in msgs {
             if let Some(index) = self.clients.iter().position(|client| client.id == id) {
-                changed |= self.handle_peer(index, msg);
+                changed |= self.handle_peer(index, msg, &payload);
             }
         }
         changed
     }
 
-    fn handle_peer(&mut self, index: usize, mut msg: AquaIpcMsg) -> bool {
+    fn handle_peer(&mut self, index: usize, mut msg: AquaIpcMsg, payload: &[u8]) -> bool {
         let client = &self.clients[index];
         let id = client.id;
         let registered = client.registered;
@@ -354,6 +388,26 @@ impl IpcServer {
         };
         let mut changed = false;
         match msg.op {
+            OP_SPACES if msg.seq != 0 => {
+                let result = if registered {
+                    crate::space::dispatch(&mut self.spaces, payload)
+                } else {
+                    Err(SpaceError::Transport)
+                };
+                reply.op = OP_SPACES_REPLY;
+                let payload = match result {
+                    Ok(payload) => payload,
+                    Err(error) => {
+                        reply.arg0 = error as i32;
+                        Vec::new()
+                    }
+                };
+                reply.w = payload.len() as u32;
+                let client = &mut self.clients[index];
+                client.push_payload(reply, payload);
+                let _ = client.flush_input();
+                return false;
+            }
             OP_CONNECT if msg.seq != 0 => {
                 self.clients[index].registered = true;
                 reply.w = id;
@@ -674,7 +728,9 @@ impl IpcServer {
             }
             OP_RELEASE => {
                 let front = self.active_pid == Some(msg.pid) && self.front_window() == Some(key);
-                self.windows.remove(&key);
+                if self.windows.remove(&key).is_some() {
+                    self.spaces.forget_window(msg.wid);
+                }
                 if status {
                     self.status.retain(|&k| k != key);
                     self.layout_status(None);
@@ -950,7 +1006,7 @@ impl IpcServer {
     fn queue_for(client: &mut IpcClient, pid: u32, mut msg: AquaIpcMsg) {
         msg.pid = pid;
         if msg.op == OP_POINTER_MOTION && client.outgoing.len() > usize::from(client.written != 0) {
-            if let Some(frame) = client.outgoing.back_mut() {
+            if let Some((frame, _)) = client.outgoing.back_mut() {
                 if AquaIpcMsg::from_bytes(frame).op == OP_POINTER_MOTION {
                     *frame = msg.to_bytes();
                     return;
@@ -1018,6 +1074,135 @@ mod tests {
                 return reply;
             }
         }
+    }
+
+    fn exchange_space<T: a4d_base::spaces::ReplyValue>(
+        server: &mut IpcServer,
+        client: &mut UnixStream,
+        pid: u32,
+        request: a4d_base::spaces::Request,
+    ) -> Result<T, SpaceError> {
+        let payload = a4d_base::spaces::encode(&request).unwrap();
+        let mut header = msg(OP_SPACES, pid, 0, 0);
+        header.seq = 43;
+        header.w = payload.len() as u32;
+        client.write_all(&header.to_bytes()).unwrap();
+        // Exercise a header and partial payload arriving before the rest.
+        let split = payload.len() / 2;
+        client.write_all(&payload[..split]).unwrap();
+        server.poll();
+        client.write_all(&payload[split..]).unwrap();
+        server.poll();
+
+        let mut frame = [0; FRAME_LEN];
+        client.read_exact(&mut frame).unwrap();
+        let reply = AquaIpcMsg::from_bytes(&frame);
+        assert_eq!((reply.op, reply.seq, reply.pid), (OP_SPACES_REPLY, 43, pid));
+        let mut payload = vec![0; reply.w as usize];
+        client.read_exact(&mut payload).unwrap();
+        if reply.arg0 != 0 {
+            return Err(SpaceError::from_status(reply.arg0));
+        }
+        a4d_base::spaces::decode(&payload)
+    }
+
+    #[test]
+    fn app_sockets_share_spaces_and_see_updates_from_other_clients() {
+        use a4d_base::spaces::{
+            ManagedDisplay as Layout, Request::*, TYPE_FULLSCREEN, TYPE_SYSTEM,
+        };
+
+        let mut server = temp_server();
+        let mut a = UnixStream::connect(&server.socket_path).unwrap();
+        let mut b = UnixStream::connect(&server.socket_path).unwrap();
+        assert_ne!(
+            exchange(&mut server, &mut a, msg(OP_CONNECT, 10, 0, 0)).w,
+            exchange(&mut server, &mut b, msg(OP_CONNECT, 20, 0, 0)).w,
+        );
+
+        let space: u64 = exchange_space(&mut server, &mut a, 10, Create(TYPE_SYSTEM)).unwrap();
+        let ids: Vec<u64> = exchange_space(&mut server, &mut b, 20, List(7)).unwrap();
+        assert_eq!(ids, [1, space]);
+
+        let name = "Shared Space 🪟".repeat(100);
+        assert_eq!(
+            exchange_space(
+                &mut server,
+                &mut b,
+                20,
+                SetName {
+                    space,
+                    name: Some(name.clone())
+                }
+            ),
+            Ok(())
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut a, 10, Name(space)),
+            Ok(Some(name))
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut a, 10, SetLevel { space, level: -3 }),
+            Ok(())
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, Level(space)),
+            Ok(-3)
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut a, 10, AddOwner { space, owner: 42 }),
+            Ok(())
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, Owners(space)),
+            Ok(vec![42_u32])
+        );
+
+        let fullscreen: u64 =
+            exchange_space(&mut server, &mut b, 20, Create(TYPE_FULLSCREEN)).unwrap();
+        let layout: Layout = exchange_space(&mut server, &mut a, 10, ManagedDisplay).unwrap();
+        assert_eq!(
+            layout
+                .spaces
+                .iter()
+                .map(|record| record.id)
+                .collect::<Vec<_>>(),
+            [1, fullscreen]
+        );
+        assert_eq!(
+            exchange_space(
+                &mut server,
+                &mut b,
+                20,
+                SetCurrent {
+                    display: layout.identifier.to_ascii_lowercase(),
+                    space: fullscreen,
+                }
+            ),
+            Ok(())
+        );
+        let updated: Layout = exchange_space(&mut server, &mut a, 10, ManagedDisplay).unwrap();
+        assert_eq!(updated.current, layout.spaces[1]);
+
+        drop(a);
+        server.poll();
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, List(7)),
+            Ok(vec![1, space, fullscreen])
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, Destroy(space)),
+            Ok(())
+        );
+        assert_eq!(
+            exchange_space::<()>(&mut server, &mut b, 20, Destroy(space)),
+            Err(SpaceError::UnknownSpace)
+        );
+        assert_eq!(
+            exchange_space(&mut server, &mut b, 20, Destroy(fullscreen)),
+            Ok(())
+        );
+        assert_eq!(exchange_space(&mut server, &mut b, 20, Current), Ok(1_u64));
     }
 
     #[test]

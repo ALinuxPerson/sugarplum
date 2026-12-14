@@ -205,9 +205,9 @@ Each phase is its own commit or commits. Phases 1 to 6 change the shared runtime
 
 ### Phase 6b: environment variables
 
-- One `sugarplum_models::env` module names every variable the Rust crates read and turns each into a typed value. Its functions take the lookup as an argument, as `paths` does, so tests supply their own values.
-- Today they are read in SkyLight and `skylight-ffi`, in WindowServer (also through clap), in `a4d-logging` (`RUST_LOG`) and in `paths`. Build scripts stay as they are.
-- Names, defaults and accepted values do not change.
+- One `sugarplum_models::env` module names every variable the Rust crates read and turns each into a typed value. Its functions read the process environment, which tests replace for their own thread with `env::with_vars`.
+- Today they are read in SkyLight and `skylight-ffi`, in WindowServer (also through clap), in `a4d-logging` and in `paths`. Build scripts stay as they are.
+- Names, defaults and accepted values do not change, except that `SUGARPLUM_LOG` replaces `RUST_LOG`.
 - **Verify:** Mac tests, the overlay build checks, `build-windowserver.sh --check`, and `paired`, `direct` and `layout-de`.
 
 ### Phase 7: finishing (ongoing, during each phase)

@@ -9,8 +9,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use sugarplum_models::paths;
 use sugarplum_models::{ConnectionId, DisplayConfig, Pid, Seq};
+use sugarplum_models::{env, paths};
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Connected, Encode, FRAME_LEN, Frame, FrameDecoder, Header,
     ServerMessage,
@@ -251,10 +251,7 @@ impl Client {
                 }
                 self.attach(connection);
                 tracing::info!("connected to aqua-windowserver socket {}", path.display());
-                if !self.sent_open_application
-                    && std::env::var_os("A4D_SKYLIGHT_SEND_OPEN_APPLICATION").as_deref()
-                        == Some("1".as_ref())
-                {
+                if !self.sent_open_application && env::skylight::send_open_application() {
                     self.sent_open_application = true;
                     host.open_application();
                 }
@@ -300,7 +297,7 @@ impl Client {
 }
 
 fn socket_path() -> PathBuf {
-    paths::skylight_socket(|name| std::env::var_os(name)).into_path_buf()
+    paths::skylight_socket().into_path_buf()
 }
 
 fn connect(path: &Path, pid: Pid, host: impl Host) -> io::Result<Connection> {

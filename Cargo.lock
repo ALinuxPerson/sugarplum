@@ -6,6 +6,7 @@ version = 4
 name = "a4d-logging"
 version = "0.1.0"
 dependencies = [
+ "sugarplum-models",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",

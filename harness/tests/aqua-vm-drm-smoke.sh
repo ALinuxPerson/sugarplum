@@ -83,7 +83,7 @@ aqua_vt_enter "$vt" "$pidfile" || fail "could not enter vt $vt"
 
 log "step 1: start the compositor"
 rm -f "$sock"
-env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=seatd RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug A4D_WINDOWSERVER_LOG_FILE="$ws_log" \
+env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=seatd SUGARPLUM_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug A4D_WINDOWSERVER_LOG_FILE="$ws_log" \
     "$windowserver" --backend drm --socket "$sock" --width 1280 --height 800 --screenshot-dir "$logs" \
     > "$logs/compositor.out" 2>&1 &
 echo $! > "$pidfile"

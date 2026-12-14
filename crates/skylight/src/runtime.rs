@@ -4,6 +4,7 @@ use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, input, keyboard, lock, space};
 use a4d_sys::coregraphics::EventKind;
 use a4d_sys::darwin::{self, Point};
+use sugarplum_models::env::{self, skylight::EventPath};
 use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Decode, Frame, InputAction, InputEvent, PointerState, ReplyBody,
@@ -108,8 +109,7 @@ impl SkyLight {
             y: point.y - bounds.origin.y,
         };
         let direct = *self.direct_events.get_or_init(|| {
-            let direct =
-                std::env::var_os("A4D_SKYLIGHT_EVENT_PATH").is_some_and(|value| value == "direct");
+            let direct = env::skylight::event_path() == EventPath::Direct;
             tracing::info!(
                 path = if direct { "direct" } else { "native" },
                 "selected event path"

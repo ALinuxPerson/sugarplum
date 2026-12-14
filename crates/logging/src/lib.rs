@@ -13,6 +13,7 @@
 use std::io;
 use std::path::Path;
 
+use sugarplum_models::env;
 use tracing::Dispatch;
 use tracing_appender::non_blocking::{NonBlockingBuilder, WorkerGuard};
 use tracing_appender::rolling::{InitError, RollingFileAppender, Rotation};
@@ -66,7 +67,9 @@ fn subscriber(path: &Path, file: Result<BoxMakeWriter, InitError>) -> Dispatch {
         Ok(file) => (Some(file), None),
         Err(error) => (None, Some(error)),
     };
-    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info"));
+    let filter = env::log_filter()
+        .and_then(|filter| EnvFilter::try_new(filter).ok())
+        .unwrap_or_else(|| EnvFilter::new("info"));
     let subscriber = fmt()
         .with_env_filter(filter)
         .with_ansi(false)

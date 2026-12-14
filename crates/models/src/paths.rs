@@ -1,16 +1,15 @@
 //! Every runtime path, and how the two sides of the Darling chroot name it.
 //!
 //! Shared files live under `/tmp/sugarplum` on the host, which Darling reaches
-//! through [`DARLING_HOST_ROOT`]. Functions that honor an environment variable
-//! take the environment as an argument, so tests can supply their own values.
+//! through [`DARLING_HOST_ROOT`]. Environment overrides are read through
+//! [`crate::env`].
 
-use std::ffi::OsString;
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Pid, WindowId};
+use crate::{Pid, WindowId, env as vars};
 
 /// The host's root directory as seen from inside a Darling prefix.
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";
@@ -92,23 +91,16 @@ pub fn dump(wid: WindowId) -> HostPath {
     in_runtime_dir(DUMPS, format!("{wid}.bgra"))
 }
 
-fn non_empty(env: impl Fn(&str) -> Option<OsString>, name: &str) -> Option<PathBuf> {
-    env(name)
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from)
-}
-
 /// The socket SkyLight connects to: `A4D_SKYLIGHT_WINDOWSERVER_SOCK`, else [`socket`].
 #[must_use]
-pub fn skylight_socket(env: impl Fn(&str) -> Option<OsString>) -> DarlingPath {
-    non_empty(env, "A4D_SKYLIGHT_WINDOWSERVER_SOCK")
-        .map_or_else(|| socket().to_darling(), DarlingPath)
+pub fn skylight_socket() -> DarlingPath {
+    vars::skylight::windowserver_sock().map_or_else(|| socket().to_darling(), DarlingPath)
 }
 
 /// SkyLight's log file: `A4D_SKYLIGHT_LOG_FILE`, else one per process.
 #[must_use]
-pub fn skylight_log(env: impl Fn(&str) -> Option<OsString>, pid: Pid) -> DarlingPath {
-    non_empty(env, "A4D_SKYLIGHT_LOG_FILE").map_or_else(
+pub fn skylight_log(pid: Pid) -> DarlingPath {
+    vars::skylight::log_file().map_or_else(
         || in_runtime_dir(LOGS, format!("skylight-{pid}.log")).to_darling(),
         DarlingPath,
     )
@@ -117,12 +109,9 @@ pub fn skylight_log(env: impl Fn(&str) -> Option<OsString>, pid: Pid) -> Darling
 /// WindowServer's log file: `A4D_WINDOWSERVER_LOG_FILE`, else `windowserver.log`
 /// in `state_dir`, else in the runtime directory when there is no state directory.
 #[must_use]
-pub fn windowserver_log(
-    env: impl Fn(&str) -> Option<OsString>,
-    state_dir: Option<&Path>,
-) -> HostPath {
+pub fn windowserver_log(state_dir: Option<&Path>) -> HostPath {
     const NAME: &str = "windowserver.log";
-    non_empty(env, "A4D_WINDOWSERVER_LOG_FILE").map_or_else(
+    vars::windowserver::log_file().map_or_else(
         || {
             state_dir.map_or_else(
                 || in_runtime_dir(LOGS, NAME.into()),
@@ -164,10 +153,6 @@ pub fn create_runtime_dirs(root: impl AsRef<Path>) -> io::Result<()> {
 mod tests {
     use super::*;
 
-    fn unset(_: &str) -> Option<OsString> {
-        None
-    }
-
     #[test]
     fn darling_paths() {
         assert_eq!(
@@ -186,33 +171,44 @@ mod tests {
 
     #[test]
     fn skylight_defaults() {
-        assert_eq!(skylight_socket(unset), socket().to_darling());
-        assert_eq!(
-            skylight_log(unset, Pid(258)).as_ref(),
-            Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-258.log")
-        );
+        vars::with_vars(&[], || {
+            assert_eq!(skylight_socket(), socket().to_darling());
+            assert_eq!(
+                skylight_log(Pid(258)).as_ref(),
+                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-258.log")
+            );
+        });
     }
 
     #[test]
     fn overrides_win_unless_empty() {
-        let set = |_: &str| Some(OsString::from("/x/y"));
-        let empty = |_: &str| Some(OsString::new());
-        assert_eq!(skylight_socket(set).as_ref(), Path::new("/x/y"));
-        assert_eq!(skylight_log(set, Pid(1)).as_ref(), Path::new("/x/y"));
-        assert_eq!(windowserver_log(set, None).as_ref(), Path::new("/x/y"));
-        assert_eq!(skylight_socket(empty), socket().to_darling());
+        let set = [
+            (vars::skylight::WINDOWSERVER_SOCK, "/x/y"),
+            (vars::skylight::LOG_FILE, "/x/y"),
+            (vars::windowserver::LOG_FILE, "/x/y"),
+        ];
+        vars::with_vars(&set, || {
+            assert_eq!(skylight_socket().as_ref(), Path::new("/x/y"));
+            assert_eq!(skylight_log(Pid(1)).as_ref(), Path::new("/x/y"));
+            assert_eq!(windowserver_log(None).as_ref(), Path::new("/x/y"));
+        });
+        vars::with_vars(&[(vars::skylight::WINDOWSERVER_SOCK, "")], || {
+            assert_eq!(skylight_socket(), socket().to_darling());
+        });
     }
 
     #[test]
     fn windowserver_log_uses_the_state_dir() {
-        assert_eq!(
-            windowserver_log(unset, Some(Path::new("/state/sugarplum"))).as_ref(),
-            Path::new("/state/sugarplum/windowserver.log")
-        );
-        assert_eq!(
-            windowserver_log(unset, None).as_ref(),
-            Path::new("/tmp/sugarplum/logs/windowserver.log")
-        );
+        vars::with_vars(&[], || {
+            assert_eq!(
+                windowserver_log(Some(Path::new("/state/sugarplum"))).as_ref(),
+                Path::new("/state/sugarplum/windowserver.log")
+            );
+            assert_eq!(
+                windowserver_log(None).as_ref(),
+                Path::new("/tmp/sugarplum/logs/windowserver.log")
+            );
+        });
     }
 
     #[test]

@@ -9,6 +9,7 @@ use a4d_sys::{cf, quartzcore};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::sync::atomic::Ordering;
+use sugarplum_models::env::{self, skylight::ActivationMode};
 use sugarplum_models::{WindowId, WindowLevel};
 
 const TRACKING_MASK: u64 = (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7);
@@ -162,7 +163,7 @@ impl SkyLight {
         }
         let previous = app.is_active();
         tracing::info!(requested = active, before = previous, "app activation");
-        if std::env::var_os("A4D_SKYLIGHT_ACTIVATION_MODE").is_some_and(|mode| mode == "api") {
+        if env::skylight::activation_mode() == ActivationMode::Api {
             if active {
                 app.activate_ignoring_other_apps(true);
             } else {

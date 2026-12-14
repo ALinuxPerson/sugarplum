@@ -1,6 +1,6 @@
 # Environment variables
 
-The variables aqua4darling reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). Update this file when you add, rename or remove a variable.
+The variables aqua4darling reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read them all through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
 
 Set a variable in the environment of the process that reads it:
 
@@ -14,6 +14,12 @@ Set a variable in the environment of the process that reads it:
 | --- | --- | --- |
 | `DARLING_DSMOS_KEY` | `mldr`, with patch [`0002`](../patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch) | The 64-byte key for protected segments, needed to launch Finder. Keep it in the gitignored repo-root `.env`. [`test-dsmos.sh`](../harness/tests/test-dsmos.sh) and [`vm-stage-dsmos-key.sh`](../harness/vm/vm-stage-dsmos-key.sh) read it from that file. Never log or commit it. |
 | `DARLING_DYLD_CACHE_PROBE_IMAGE` | The [experimental dyld](../patches/dyld/build-probe.sh) | Colon-separated absolute paths of the images to load from the Big Sur cache. Also needs `DYLD_SHARED_REGION=private` and `DYLD_SHARED_CACHE_DIR`. |
+
+## All Rust components
+
+| Variable | Values and default |
+| --- | --- |
+| `SUGARPLUM_LOG` | Log filter for the compositor and SkyLight, in `tracing` directive syntax. Default `info`. `RUST_LOG` is not read. |
 
 ## Compositor (`a4d-windowserver`)
 
@@ -106,7 +112,6 @@ The [harness README](../harness/README.md) describes the scripts.
 | Variable | Use here |
 | --- | --- |
 | `TZ` | The ControlCenter test passes the VM’s zone name when `/etc/localtime` resolves under `/usr/share/zoneinfo/`. |
-| `RUST_LOG` | Log filter for the Rust components. Default `info`. |
 | `LIBSEAT_BACKEND` | Set to `seatd` by the DRM runners for the compositor's libseat session. The SDDM session launcher sets `logind` so the compositor uses the logind session SDDM created, because seatd would otherwise be picked first. |
 | `STUB_VERBOSE` | Any value makes Darling's stock stubs print their calls. |
 | `LS_DATABASE_DIR` | Big Sur LaunchServices user container override. The isolated `apple-db` job sets it to `/var/db/aqua-lsd` for `lsd` to bypass a failed `_dirhelper` lookup. |

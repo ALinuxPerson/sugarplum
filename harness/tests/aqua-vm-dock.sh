@@ -161,7 +161,7 @@ timeout -k 2 10 darling shell sw_vers </dev/null >> "$logs/setup.log" 2>&1
 grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
 grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 aqua_backend_enter "$logs/compositor.pid"
-A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug \
+A4D_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug \
     aqua_backend_exec "$work/bin/a4d-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
 echo "$ws" > "$logs/compositor.pid"

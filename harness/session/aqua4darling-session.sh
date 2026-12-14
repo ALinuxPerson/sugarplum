@@ -35,7 +35,7 @@ ln -sfn "$logdir" "$session/current"
 slog "session start pid=$$ user=$(id -un)"
 slog "XDG_SESSION_ID=${XDG_SESSION_ID:-} XDG_VTNR=${XDG_VTNR:-} XDG_SESSION_TYPE=${XDG_SESSION_TYPE:-} XDG_SEAT=${XDG_SEAT:-}"
 cmd=("$bin" --backend drm --socket "$sock" --width 1280 --height 800 --screenshot-dir "$logdir")
-slog "command: env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind A4D_WINDOWSERVER_LOG_FILE=$logdir/windowserver.log RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug ${cmd[*]}"
+slog "command: env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind A4D_WINDOWSERVER_LOG_FILE=$logdir/windowserver.log SUGARPLUM_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug ${cmd[*]}"
 
 ws_pid=
 killer=
@@ -55,7 +55,7 @@ trap 'forward HUP' HUP
 trap 'forward INT' INT
 
 env -u DISPLAY -u WAYLAND_DISPLAY LIBSEAT_BACKEND=logind \
-    A4D_WINDOWSERVER_LOG_FILE="$logdir/windowserver.log" RUST_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug \
+    A4D_WINDOWSERVER_LOG_FILE="$logdir/windowserver.log" SUGARPLUM_LOG=info,a4d_windowserver=debug,sugarplum_windowserver_base=debug \
     "${cmd[@]}" > "$logdir/wayland.log" 2>&1 &
 ws_pid=$!
 echo "$ws_pid" > "$pidfile"

@@ -1,5 +1,5 @@
 //! Plain data shared by SkyLight and WindowServer: IDs, desktop geometry, the
-//! integer sets both sides use and runtime paths.
+//! integer sets both sides use, runtime paths and environment variables.
 
 #![forbid(unsafe_code)]
 #![warn(
@@ -12,6 +12,7 @@
 )]
 
 pub mod display;
+pub mod env;
 pub mod geometry;
 pub mod id;
 pub mod input;

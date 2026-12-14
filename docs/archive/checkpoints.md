@@ -719,3 +719,13 @@ DRM `dock-launch` (`154203.F6p29K`) launched Calculator from its persistent tile
 DRM `calculator` (`154252.ju7OSq`), `layout-de` (`154311.uHZ7MA`), `direct` (`154334.mKYRms`) and `finder-browse` (`154424.LFa3tj`) also passed. Finder browsed `FinderTest` and quit cleanly. Host thermals were nominal in the startup controls and ranged from nominal to fair during Finder browsing. Every run restored tty1 and preserved the stock dyld mtime.
 
 The Mach-O build passed its load-command and export checks. The Darwin run reproduced the pre-existing `process::tests::equal_matches_psn_fields` failure. All 42 remaining tests passed. Evidence is under `logs/vm/debian13-vm/goal25-display-20261214/`.
+
+### Darwin process identity and Goal 25 acceptance
+
+**Checkpoint 100, December 14, 2026 (#40, #43).** An x86_64 probe compared the same synthetic PSNs through `_LSCompareASNsLong` on both systems. The pair with only a high-word difference returned zero on macOS 27.2.1 under Rosetta and `-1` with Big Sur `20G1443` in the isolated Darling prefix. The VM probe ran at nominal host thermals and preserved the stock dyld mtime. See the [LaunchServices notes](../internals/launch-services.md#becoming-frontmost).
+
+The offline tests now check exact field comparison when LaunchServices is absent and check the call arguments and return handling with a controlled comparator. All 42 Darwin tests passed. The rebuilt SkyLight kept `LC_DYLD_INFO_ONLY`, had no chained fixups and passed the export check.
+
+In DRM `paired` (`161613.umnreR`), TextEdit and Calculator started on the first attempt with window IDs 106 and 107. The run verified shared Caps Lock and Shift, resized and closed TextEdit, and returned to Calculator for `2 + 3 = 5`. Host thermals ranged from nominal to fair, tty1 was restored and stock dyld mtime was unchanged. Evidence is under `logs/vm/debian13-vm/goal25-process-identity-20261214/`.
+
+Goal 25 acceptance also uses the preceding evidence. The two-client WindowServer test checked distinct window IDs and queries that returned the other client's owning connection in both directions. Checkpoints [93](#shared-status-items-on-drm), [95](#shared-spaces-on-drm) and [96](#shared-caps-lock-on-drm) cover status-item placement, Spaces and Caps Lock. [Checkpoint 99](#shared-display-configuration-and-dock-bounds-on-drm) covers all 52 Debian WindowServer tests, all four DRM controls and `finder-browse`.

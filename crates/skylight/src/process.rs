@@ -21,16 +21,27 @@ pub const CURRENT_PROCESS: u32 = 2;
 /// `procNotFound` (-600) returned by `SLPSGetCurrentProcess` and `SLPSGetFrontProcess`.
 pub const PROC_NOT_FOUND: i32 = -600;
 
+type CompareAsnsLong = unsafe extern "C" fn(i32, u32, u32, u32, u32) -> i32;
+
 /// Compare two process serial numbers via Big Sur `_LSCompareASNsLong`.
 #[allow(unsafe_code)]
 pub fn equal(a: ProcessSerialNumber, b: ProcessSerialNumber) -> bool {
-    type CompareAsnsLong = unsafe extern "C" fn(i32, u32, u32, u32, u32) -> i32;
     // SAFETY: `_LSCompareASNsLong` takes session ID and two (high, low) PSN pairs
     // and returns 0 when the ASNs refer to the same process (Big Sur 0x7fff2082e276).
-    let Some(compare) = (unsafe { a4d_sys::darwin_fn!(c"_LSCompareASNsLong", CompareAsnsLong) })
-    else {
+    let compare = unsafe { a4d_sys::darwin_fn!(c"_LSCompareASNsLong", CompareAsnsLong) };
+    equal_with(a, b, compare)
+}
+
+#[allow(unsafe_code)]
+fn equal_with(
+    a: ProcessSerialNumber,
+    b: ProcessSerialNumber,
+    compare: Option<CompareAsnsLong>,
+) -> bool {
+    let Some(compare) = compare else {
         return a == b;
     };
+    // SAFETY: The resolved LaunchServices comparator accepts these integers by value.
     unsafe { compare(CURRENT_SESSION, a.high, a.low, b.high, b.low) == 0 }
 }
 
@@ -133,12 +144,10 @@ pub fn pid_for_psn(psn: ProcessSerialNumber) -> Option<u32> {
 mod tests {
     use super::*;
 
-    #[allow(unsafe_code)]
-    #[link(name = "CoreServices", kind = "framework")]
-    unsafe extern "C" {}
-
     #[test]
-    fn equal_matches_psn_fields() {
+    fn equal_without_launchservices_matches_both_psn_fields() {
+        // LaunchServices can resolve aliases in its session. Only the fallback
+        // promises a field-by-field comparison for synthetic PSNs.
         let a = ProcessSerialNumber {
             high: 0,
             low: 0x2002,
@@ -160,9 +169,36 @@ mod tests {
             low: CURRENT_PROCESS,
         };
 
-        assert!(equal(a, b));
-        assert!(!equal(a, diff_low));
-        assert!(!equal(a, diff_high));
-        assert!(equal(self_psn, self_psn));
+        assert!(equal_with(a, b, None));
+        assert!(!equal_with(a, diff_low, None));
+        assert!(!equal_with(a, diff_high, None));
+        assert!(equal_with(self_psn, self_psn, None));
+    }
+
+    #[test]
+    fn equal_uses_launchservices_result_when_available() {
+        extern "C" fn compare(
+            session: i32,
+            a_high: u32,
+            a_low: u32,
+            b_high: u32,
+            b_low: u32,
+        ) -> i32 {
+            if (session, a_high, a_low, b_high, b_low) == (-2, 0, 2, 1, 0x2002) {
+                return 0;
+            }
+            -1
+        }
+
+        let current = ProcessSerialNumber {
+            high: 0,
+            low: CURRENT_PROCESS,
+        };
+        let registered = ProcessSerialNumber {
+            high: 1,
+            low: 0x2002,
+        };
+        assert!(equal_with(current, registered, Some(compare)));
+        assert!(!equal_with(registered, registered, Some(compare)));
     }
 }

@@ -58,6 +58,7 @@ A 410 registration carries a listener endpoint, a `clientid`, a set of codes and
 
 - A check-in reply with `LSWantsToComeForwardAtRegistrationTimeKey` makes an app launched outside LaunchServices request activation itself. **[run]**
 - `_SLPSEqualProcess` must compare PSNs (through `_LSCompareASNsLong`). A stub returning "not equal" gives Dock duplicate tiles and stale running dots. **[run]**
+- `_LSCompareASNsLong` returns zero for identical PSN words and can resolve differing PSNs through the LaunchServices session. **[binary]** A probe comparing synthetic PSNs `(0, 0x2002)` and `(1, 0x2002)` returned `-1` with Big Sur on Darling and `0` with macOS 27.2.1 (`26B131`) under Rosetta. **[run]**
 
 ## Process death
 

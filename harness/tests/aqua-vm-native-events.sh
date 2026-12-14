@@ -256,6 +256,15 @@ calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 2 -2 42 13 -13 -42 2 -2 13 -13
+if [[ $event_path == native ]]; then
+    # Enable Caps Lock in Calculator, then type in TextEdit without toggling it there.
+    keys 58 -58
+    mouse 500,185
+    keys 30 -30 16 -16 22 -22 30 -30
+    sleep .6
+    aqua_snap "$sock" caps-lock
+    keys 58 -58 14 -14 14 -14 14 -14 14 -14
+fi
 mouse 500,185
 keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20
 sleep .6

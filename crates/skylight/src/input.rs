@@ -1,7 +1,9 @@
 //! Compositor input transformed into native SkyLight or direct AppKit events.
 
 use crate::keymap::{CAPS, KEY_COUNT, KEYS, SHIFT};
-use a4d_base::{AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION};
+use a4d_base::{
+    AquaIpcMsg, INPUT_CAPS_LOCK, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+};
 use a4d_sys::darwin::Point;
 
 pub const UNICODE_MAX: usize = 32;
@@ -100,7 +102,6 @@ struct Click {
 
 pub struct Input {
     modifiers: [bool; KEY_COUNT],
-    caps: bool,
     down: [bool; 2],
     numbers: [i64; 2],
     clicks: [i64; 2],
@@ -113,7 +114,6 @@ impl Input {
     pub const fn new() -> Self {
         Self {
             modifiers: [false; KEY_COUNT],
-            caps: false,
             down: [false; 2],
             numbers: [0; 2],
             clicks: [0; 2],
@@ -151,9 +151,14 @@ impl Input {
         Some(event)
     }
 
-    fn flags(&self, native: bool) -> u64 {
+    fn flags(&self, native: bool, message: AquaIpcMsg) -> u64 {
         let mut flags = if native {
-            0x100 | if self.caps { CAPS } else { 0 }
+            0x100
+                | if message.h & INPUT_CAPS_LOCK != 0 {
+                    CAPS
+                } else {
+                    0
+                }
         } else {
             0
         };
@@ -181,12 +186,9 @@ impl Input {
             self.modifiers[code] = down;
             kind = 12;
         } else if native && key.code == 57 {
-            if down {
-                self.caps = !self.caps;
-            }
             kind = 12;
         }
-        let flags = self.flags(native);
+        let flags = self.flags(native, message);
         let mut event = EventData::new(kind, now);
         event.flags = flags;
         event.set_integer(8, 0);
@@ -274,7 +276,7 @@ impl Input {
             )
         };
         let mut event = EventData::new(kind, now);
-        event.flags = self.flags(native);
+        event.flags = self.flags(native, message);
         event.set_integer(0, number);
         event.set_integer(1, clicks);
         event.set_double(2, if self.dragging() { 1.0 } else { 0.0 });
@@ -351,15 +353,28 @@ mod tests {
     }
 
     #[test]
-    fn caps_lock_toggles_letters_only() {
-        let mut input = Input::new();
-        let caps = key(&mut input, KEY_CAPS_LOCK, true, true).expect("caps lock");
+    fn caps_lock_snapshot_applies_to_an_app_that_missed_the_toggle() {
+        let mut first_app = Input::new();
+        let mut second_app = Input::new();
+        let build = |input: &mut Input, op, code, caps_lock| {
+            let mut message = AquaIpcMsg::new(op);
+            message.w = code;
+            message.arg0 = 1;
+            message.h = if caps_lock { INPUT_CAPS_LOCK } else { 0 };
+            input
+                .build(message, Point::default(), 0, true)
+                .expect("input")
+        };
+        let caps = build(&mut first_app, OP_KEYBOARD_KEY, KEY_CAPS_LOCK, true);
         assert_eq!((caps.kind, caps.flags), (12, 0x10100));
-        key(&mut input, KEY_CAPS_LOCK, false, true).expect("caps release");
-        let letter = key(&mut input, KEY_A, true, true).expect("a");
+        let click = build(&mut second_app, OP_POINTER_BUTTON, LEFT_BUTTON, true);
+        assert_eq!(click.flags, 0x10100);
+        let letter = build(&mut second_app, OP_KEYBOARD_KEY, KEY_A, true);
         assert_eq!(letter.unicode(), [u16::from(b'A')]);
-        let digit = key(&mut input, KEY_1, true, true).expect("1");
+        let digit = build(&mut second_app, OP_KEYBOARD_KEY, KEY_1, true);
         assert_eq!(digit.unicode(), [u16::from(b'1')]);
+        let plain = build(&mut first_app, OP_KEYBOARD_KEY, KEY_A, false);
+        assert_eq!(plain.unicode(), [u16::from(b'a')]);
     }
 
     #[test]

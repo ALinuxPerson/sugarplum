@@ -2,7 +2,9 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use a4d_base::{AQUA_MAGIC, AquaIpcMsg, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION};
+use a4d_base::{
+    AQUA_MAGIC, AquaIpcMsg, INPUT_CAPS_LOCK, OP_KEYBOARD_KEY, OP_POINTER_BUTTON, OP_POINTER_MOTION,
+};
 use smithay::backend::input::{
     ButtonState, InputBackend, InputEvent, KeyState, KeyboardKeyEvent, PointerButtonEvent,
 };
@@ -13,6 +15,7 @@ use crate::scene::Layout;
 const KEY_BACKSPACE: u32 = 14;
 const KEY_LEFTCTRL: u32 = 29;
 const KEY_LEFTALT: u32 = 56;
+const KEY_CAPSLOCK: u32 = 58;
 const KEY_RIGHTCTRL: u32 = 97;
 const KEY_RIGHTALT: u32 = 100;
 const BTN_LEFT: u32 = 0x110;
@@ -107,6 +110,7 @@ pub struct InputRouter {
     keyboard_focus: Option<WindowKey>,
     pointer_grab: Option<WindowKey>,
     held_modifiers: HashSet<u32>,
+    caps_lock: bool,
     swallowed: HashSet<u32>,
     hotkeys: bool,
 }
@@ -121,6 +125,7 @@ impl InputRouter {
             keyboard_focus: None,
             pointer_grab: None,
             held_modifiers: HashSet::new(),
+            caps_lock: false,
             swallowed: HashSet::new(),
             hotkeys,
         }
@@ -150,6 +155,23 @@ impl InputRouter {
             held(KEY_LEFTCTRL, KEY_RIGHTCTRL),
             held(KEY_LEFTALT, KEY_RIGHTALT),
         )
+    }
+
+    fn update_modifier(&mut self, evdev: u32, pressed: bool) {
+        if !matches!(
+            evdev,
+            KEY_LEFTCTRL | KEY_RIGHTCTRL | KEY_LEFTALT | KEY_RIGHTALT | KEY_CAPSLOCK
+        ) {
+            return;
+        }
+        if pressed {
+            let first_press = self.held_modifiers.insert(evdev);
+            if evdev == KEY_CAPSLOCK && first_press {
+                self.caps_lock = !self.caps_lock;
+            }
+        } else {
+            self.held_modifiers.remove(&evdev);
+        }
     }
 
     /// Move the pointer by a relative delta in output pixels.
@@ -220,16 +242,7 @@ impl InputRouter {
                 let pressed = event.state() == KeyState::Pressed;
                 let raw = event.key_code().raw();
                 let evdev = raw.saturating_sub(XKB_OFFSET);
-                if matches!(
-                    evdev,
-                    KEY_LEFTCTRL | KEY_RIGHTCTRL | KEY_LEFTALT | KEY_RIGHTALT
-                ) {
-                    if pressed {
-                        self.held_modifiers.insert(evdev);
-                    } else {
-                        self.held_modifiers.remove(&evdev);
-                    }
-                }
+                self.update_modifier(evdev, pressed);
                 if self.hotkeys {
                     if !pressed && self.swallowed.remove(&raw) {
                         return outcome;
@@ -292,7 +305,7 @@ impl InputRouter {
             x: self.pointer.0,
             y: self.pointer.1,
             w: code,
-            h: 0,
+            h: if self.caps_lock { INPUT_CAPS_LOCK } else { 0 },
             arg0: pressed,
             seq: 0,
             text: [0; 24],
@@ -384,6 +397,23 @@ mod tests {
         held.record(OP_KEYBOARD_KEY, 37, true, (7, 1));
         held.record(OP_KEYBOARD_KEY, 37, false, (7, 1));
         assert!(held.drain().is_empty());
+    }
+
+    #[test]
+    fn caps_lock_snapshot_survives_release_and_session_pause() {
+        let mut router = InputRouter::new(false);
+        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, 0);
+        router.update_modifier(KEY_CAPSLOCK, true);
+        router.update_modifier(KEY_CAPSLOCK, true);
+        router.update_modifier(KEY_CAPSLOCK, false);
+        assert_eq!(
+            router.message(OP_POINTER_BUTTON, BTN_LEFT, 1).h,
+            INPUT_CAPS_LOCK
+        );
+        router.reset();
+        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, INPUT_CAPS_LOCK);
+        router.update_modifier(KEY_CAPSLOCK, true);
+        assert_eq!(router.message(OP_KEYBOARD_KEY, 38, 1).h, 0);
     }
 
     #[test]

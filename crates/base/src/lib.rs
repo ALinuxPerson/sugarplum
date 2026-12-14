@@ -75,6 +75,8 @@ pub const OP_REPLY: u32 = 107;
 pub const OP_REPLY_FRAME: u32 = 108;
 /// WindowServer to owner, top-left desktop coordinates for a registered item.
 pub const OP_STATUS_FRAME: u32 = 106;
+/// Input events carry a snapshot of session state in `h`.
+pub const INPUT_CAPS_LOCK: u32 = 1;
 pub const OP_POINTER_MOTION: u32 = 100;
 pub const OP_POINTER_BUTTON: u32 = 101;
 pub const OP_KEYBOARD_KEY: u32 = 102;

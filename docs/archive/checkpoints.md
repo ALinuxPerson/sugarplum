@@ -681,3 +681,9 @@ A second DRM `controlcenter` run (`133312.ml0ml3`, nominal, stock dyld unchanged
 **Checkpoint 95, December 14, 2026 (#40).** WindowServer owns one Spaces model per session. SkyLight sends the existing Space queries and mutations over its registered compositor socket. The 64-byte IPC header carries a length for the Spaces payload. The Linux test created a Space through one client and listed it through another, then checked shared names, levels, owners and the current Space. All 47 WindowServer tests passed on Debian.
 
 Isolated DRM `paired` (`144416.QycyYf`) started TextEdit and Calculator on their first attempts. TextEdit accepted typing, resized and closed. Calculator displayed `5` after focus returned and `2 + 3 =` was entered. Thermals were nominal, tty1 was restored and stock dyld mtime was unchanged. The Mach-O build kept `LC_DYLD_INFO_ONLY` and local Spaces exports. The Darwin Spaces checks passed. The existing `process::tests::equal_matches_psn_fields` assertion failed on both the worktree and the unchanged baseline. Evidence is under `logs/vm/debian13-vm/goal25-spaces-20261214/`.
+
+### Shared Caps Lock on DRM
+
+**Checkpoint 96, December 14, 2026 (#40).** WindowServer stores Caps Lock and attaches its state to keyboard and pointer events. In isolated DRM `paired` (`145945.iedfy7`), Caps Lock was enabled in Calculator. After focus changed, TextEdit showed `AQUA` with no Shift held, then `aqua text` after Caps Lock was turned off. TextEdit resized and closed, and Calculator showed `5` after `2 + 3 =`. Both apps started on the first attempt at nominal host thermals. The runner restored tty1 and stock dyld mtime was unchanged.
+
+All 48 WindowServer tests passed on Debian. The Darwin tests passed apart from the pre-existing `process::tests::equal_matches_psn_fields` failure. Evidence is under `logs/vm/debian13-vm/goal25-caps-20261214/`.

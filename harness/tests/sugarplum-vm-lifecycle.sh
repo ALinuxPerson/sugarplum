@@ -78,7 +78,7 @@ verify_list() {
 
 start_app() {
     local name=$1 exe=$2 images=$3 frame=$4 attempt_dir=$logs/$1
-    local event_path=native first started=$SECONDS deadline=0
+    local first started=$SECONDS deadline=0
     first=$(( $(wc -l < "$life_log") + 1 ))
     mkdir "$attempt_dir"
     launch "$name" "$exe" "$images" -ApplePersistenceIgnoreState YES

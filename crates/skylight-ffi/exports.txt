@@ -220,8 +220,6 @@ T __SLPSGetCurrentProcess
 T __SLPSGetFrontProcess
 T __SLPSSetFrontProcessWithOptions
 T __SLSDefaultConnection
-T _aqua_appkit_open_application
-T _aqua_appkit_post_input
 T _aqua_appkit_schedule_repaint
 T _aqua_appkit_set_active
 T _aqua_appkit_set_keyboard_layout

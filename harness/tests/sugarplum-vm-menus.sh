@@ -15,7 +15,7 @@ menu_apps_alive() {
 
 menu_launch() {
     local name=$1 executable=$2 images=$3 frame=$4 attempt_dir=$logs/$1
-    local event_path=native first started=$SECONDS deadline=0
+    local first started=$SECONDS deadline=0
     mkdir "$attempt_dir"
     first=$(( $(wc -l < "$logs/wayland.log") + 1 ))
     launch "$name" "$executable" "$images" -ApplePersistenceIgnoreState YES

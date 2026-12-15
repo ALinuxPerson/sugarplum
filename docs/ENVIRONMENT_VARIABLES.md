@@ -7,7 +7,7 @@ Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names. Rebu
 Set a variable in the environment of the process that reads it:
 
 - The compositor runs on the Linux host.
-- SkyLight runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_SKYLIGHT_EVENT_PATH=direct …`.
+- SkyLight runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug …`.
 - The VM runners set several component variables themselves and overwrite yours. See [Harness](#harness) for the ones they let you choose.
 
 ## Darling
@@ -21,7 +21,7 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_LOG` | Log filter for the compositor and SkyLight, in `tracing` directive syntax. Default `info`. `RUST_LOG` is not read. |
+| `SUGARPLUM_LOG` | Log filter for the compositor and SkyLight, in `tracing` directive syntax. Default `info`. Add `sugarplum_skylight_ffi::stubs=debug` to trace SkyLight stub calls. Darling uses its own `STUB_VERBOSE`. `RUST_LOG` is not read. |
 
 ## Compositor (`sugarplum-windowserver`)
 
@@ -32,13 +32,11 @@ Set a variable in the environment of the process that reads it:
 
 ## SkyLight
 
+SkyLight delivers input through the native event port and activates apps with AppKit-defined events. It sends the open-application AppleEvent once, after the first successful compositor connection.
+
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
-| `SUGARPLUM_SKYLIGHT_EVENT_PATH` | `direct` uses the `sendEvent:` bridge. Anything else uses the native event port. |
-| `SUGARPLUM_SKYLIGHT_ACTIVATION_MODE` | `api` activates apps with the AppKit methods. See the [activation notes](archive/checkpoints.md#app-activation-on-the-debian-13-vm). |
-| `SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION` | `1` sends the open-application event after the first compositor connection. |
-| `SUGARPLUM_SKYLIGHT_STUB_VERBOSE` | Any value prints calls to the overlay's stubs. Darling's own stubs use `STUB_VERBOSE`. |
 | `SUGARPLUM_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
 ## Harness
@@ -51,7 +49,7 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 
 ### Native event runner
 
-[`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) also reads `SUGARPLUM_SKYLIGHT_EVENT_PATH` (default `native`) and `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes them on.
+[`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) also reads `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes it on.
 
 | Variable | Values and default |
 | --- | --- |

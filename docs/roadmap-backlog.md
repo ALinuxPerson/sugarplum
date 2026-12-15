@@ -44,7 +44,7 @@ WindowServer now allocates connection and window IDs, answers cross-process boun
 
 Rendering each app's Core Animation layers stays in the app. The server is a Linux binary, so work that needs Mach or `launchservicesd` stays on the Darwin side.
 
-**Done:** Two apps get distinct window IDs, and each can find the other's window with its real owner. Caps Lock turned on in one app applies in the other. Status items from two processes don't overlap. A Space created by one process is listed in another. The offline tests pass, and so do the four controls and `finder-browse`.
+**Done:** Two apps get distinct window IDs, and each can find the other's window with its real owner. Caps Lock turned on in one app applies in the other. Status items from two processes don't overlap. A Space created by one process is listed in another. The offline tests pass, and so do the startup controls and `finder-browse`.
 
 ### 23. Idiomatic Rust
 
@@ -59,7 +59,7 @@ The `abi!` signatures keep Apple's integer widths. Convert to Rust types just in
 
 Items 2–4 were done together with a wider cleanup: the protocol and models crates, runtime paths, unsafe isolation, a SkyLight struct and a sans-IO WindowServer crate. [RUST_STYLE.md](RUST_STYLE.md) keeps the rules that came out of it.
 
-**Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the four controls and `finder-browse`.
+**Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the startup controls and `finder-browse`.
 
 ### 8. Retina scaling
 
@@ -69,7 +69,7 @@ SkyLight reports a 1280×800 display at 1× scale ([display.rs](../crates/skylig
 2. **Sharp text and images.** Report a 2× display mode: 1280×800 points backed by 2560×1600 pixels. AppKit then sets a backing scale factor of 2 and draws every window at double resolution, as on a Retina Mac. SkyLight's window buffers, shared-memory sizes and `renderInContext:` readback must work in pixels, while window frames and input stay in points. The compositor draws 2× buffers 1:1 on the physical display and uses Apple's 2× cursors.
 3. **Fractional host scales.** For a host scale such as 1.5, render at 2× and let the compositor scale down, which is how macOS's own "looks like" display modes work. Offer those modes, and a choice of desktop size, in the Displays pane once [goal 14](#14-settings-and-menu-extras-control-linux) connects it.
 
-**Done:** On a HiDPI host the menu bar and windows are the same physical size as native apps. Text is sharp at 2× and at a fractional host scale. Clicks land on the right controls at every scale. The four controls and `finder-browse` pass at 1× and 2×, and screenshots are saved at full pixel resolution.
+**Done:** On a HiDPI host the menu bar and windows are the same physical size as native apps. Text is sharp at 2× and at a fractional host scale. Clicks land on the right controls at every scale. The startup controls and `finder-browse` pass at 1× and 2×, and screenshots are saved at full pixel resolution.
 
 ### 9. Mac cursors
 
@@ -206,7 +206,7 @@ One command turns a Debian machine into a Sugarplum machine from the user's own 
 3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
 4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
 
-**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The four controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no Sugarplum files behind, and a scan of the package finds no Apple files.
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The startup controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no Sugarplum files behind, and a scan of the package finds no Apple files.
 
 ### 22. Mirabelle live image
 
@@ -232,7 +232,7 @@ Today the compositor is GPU-accelerated (GLES through EGL on virgl), but Mac app
 
 **Triggers to start sooner:** stalls or dropped frames traced to CPU drawing or upload, Dock needing cross-process window surfaces, or an app that won't draw without OpenGL or Metal.
 
-**Done:** All four controls and `finder-browse` pass with GPU-backed windows. A test OpenGL app and a test Metal app render correctly, and frame times beat the measurements from stage 1.
+**Done:** All startup controls and `finder-browse` pass with GPU-backed windows. A test OpenGL app and a test Metal app render correctly, and frame times beat the measurements from stage 1.
 
 ### 20. Newer macOS, one release at a time, up to Tahoe
 
@@ -254,17 +254,17 @@ Every step also needs:
 - **SkyLight:** check every call the [Rust SkyLight](../crates/skylight/) implements against the new cache. Signatures change between releases.
 - **Media and pins:** extract that release's installer and pin its cache identity in the probe.
 
-Each intermediate release is a stepping stone, not a supported target. Support one macOS version at a time, as the analysis recommends. At each step, get the four controls and `finder-browse` passing, then the goals reached so far, then move on. Don't fix problems that only matter for that release's own polish. If a step passes quickly, try skipping the next release. If it fails, step back to the skipped release.
+Each intermediate release is a stepping stone, not a supported target. Support one macOS version at a time, as the analysis recommends. At each step, get the startup controls and `finder-browse` passing, then the goals reached so far, then move on. Don't fix problems that only matter for that release's own polish. If a step passes quickly, try skipping the next release. If it fails, step back to the skipped release.
 
 Start once goals 8–19 work on Big Sur. Until then, keep Big Sur-specific details in SkyLight behind clear boundaries, such as display mode layouts and private call signatures, so each release can replace them without a rewrite. Make the remaining goals rely on macOS services rather than on particular apps or panes, so they survive changes such as the move to System Settings.
 
-**Done for each step:** the four controls and `finder-browse` pass on that release, then the goals reached so far, with the blockers found recorded in the handoff. **Done:** the same on Tahoe.
+**Done for each step:** the startup controls and `finder-browse` pass on that release, then the goals reached so far, with the blockers found recorded in the handoff. **Done:** the same on Tahoe.
 
 ### 21. macOS 27 Golden Gate on ARM64
 
 macOS 27 Golden Gate runs only on Apple Silicon, so it is not one more step of goal 20. It also moves the whole project to a second architecture: ARM64 Linux running Apple's arm64e binaries. Apple's system apps are already universal (`x86_64 arm64e`) in Big Sur, and Tahoe still ships both, so change one thing at a time:
 
-1. **New architecture, same release.** Run Tahoe's arm64e build on ARM64 Linux until the four controls, `finder-browse` and the goals reached so far pass, as they already do on x86_64.
+1. **New architecture, same release.** Run Tahoe's arm64e build on ARM64 Linux until the startup controls, `finder-browse` and the goals reached so far pass, as they already do on x86_64.
 2. **Same architecture, new release.** Then move to Golden Gate the way goal 20 moves between releases.
 
 What the ARM64 port needs:
@@ -276,7 +276,7 @@ What the ARM64 port needs:
 - **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#19-gpu-acceleration).
 - **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
 
-**Done:** On ARM64 Linux, Tahoe's arm64e build passes the four controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.
+**Done:** On ARM64 Linux, Tahoe's arm64e build passes the startup controls and `finder-browse`, then Golden Gate passes them, followed by the goals reached so far. The x86_64 build on Tahoe still passes its controls.
 
 ## Apple's bundled apps
 

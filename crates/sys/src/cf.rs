@@ -3,7 +3,7 @@
 use crate::darwin::Raw;
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFBundle, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
-    CFRetained, CFRunLoop, CFString, CFType, CFUUID, Type,
+    CFRetained, CFString, CFType, CFUUID, Type,
 };
 use std::marker::PhantomData;
 use std::ptr::{NonNull, null_mut};
@@ -223,23 +223,6 @@ pub fn mach_port(port: u32) -> Option<Object> {
     // SAFETY: a null callback and context are allowed, and `free` is a valid out pointer.
     let value = unsafe { CFMachPort::with_port(None, port, None, null_mut(), &mut free) };
     value.map(|value| Object(value.into()))
-}
-
-/// Spin a named AppKit run loop mode, supplied by the Objective-C caller.
-///
-/// # Safety
-/// `mode` must be null or a live CFString.
-pub(crate) unsafe fn run_mode(mode: Raw, timeout: f64) {
-    // SAFETY: the caller guarantees the mode is null or a live CFString.
-    let mode = unsafe { mode.cast::<CFString>().as_ref() };
-    CFRunLoop::run_in_mode(mode, timeout, false);
-}
-
-/// Stop the main run loop's current run.
-pub fn stop_main() {
-    if let Some(run_loop) = CFRunLoop::main() {
-        run_loop.stop();
-    }
 }
 
 /// A boolean Info.plist value as AppKit reads it: a CFBoolean, a nonzero CFNumber, or a string that

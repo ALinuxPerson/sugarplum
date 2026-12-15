@@ -4,7 +4,6 @@
 # Caller sets work, stage, logs, sock, probe, dsmos_key, DPREFIX, app, app_pids, ws, images.
 # shellcheck disable=SC2154,SC2034
 
-event_path=native
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
 # shellcheck source=harness/sugarplum-vm-readiness.sh
@@ -195,8 +194,8 @@ run_dock_launch() {
     mkdir -p "$finder_dir"
     finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
     finder_first_line=$(($(wc -l < "$logs/wayland.log") + 1))
-    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1 \
-        SUGARPLUM_SKYLIGHT_EVENT_PATH=native "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug \
+        "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$finder_dir/skylight.log" DYLD_SHARED_REGION=private \
         "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$finder_images" OBJC_DISABLE_PREOPTIMIZATION=YES \

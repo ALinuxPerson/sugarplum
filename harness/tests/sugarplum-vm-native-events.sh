@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Paired TextEdit and Calculator workflow (typing, resize, close, Calculator return) with the
-# native SkyLight event path (SUGARPLUM_SKYLIGHT_EVENT_PATH, default native), the stage/native-events overlays,
+# native SkyLight event path, the stage/native-events overlays,
 # and a keyboard layout announced by the compositor (SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT, default us).
 # SUGARPLUM_HARNESS_MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
 # SUGARPLUM_HARNESS_MODE=calculator runs the standalone Calculator control.
@@ -29,7 +29,6 @@ export SUDO_ASKPASS=$stage/vm-askpass.sh
 source "$stage/sugarplum-vm-backend.sh"
 ws_pid=
 app_pids=()
-event_path=${SUGARPLUM_SKYLIGHT_EVENT_PATH:-native}
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
 lsd_candidates=("$DPREFIX/private/var/log/sugarplum-launchservicesd.log" "$DPREFIX/var/log/sugarplum-launchservicesd.log" "$DPREFIX/private/tmp/sugarplum-launchservicesd.log")
@@ -97,7 +96,7 @@ trap 'exit 143' TERM
 exec > >(tee "$logs/harness.log") 2>&1
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
-echo "SUGARPLUM_HARNESS_MODE=$mode SUGARPLUM_SKYLIGHT_EVENT_PATH=$event_path SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
+echo "SUGARPLUM_HARNESS_MODE=$mode SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
 backup=${SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 lsd=System/Library/CoreServices/launchservicesd
@@ -256,21 +255,19 @@ calc_pos=$(calculator_position)
 read -r calc_x calc_y <<< "$calc_pos"
 mouse "$((calc_x+179)),$((calc_y+45))"
 keys 2 -2 42 13 -13 -42 2 -2 13 -13
-if [[ $event_path == native ]]; then
-    # Hold right Shift in Calculator, switch apps, then type and release in TextEdit.
-    aqua_input 18 keys --pointer-log "$ws" 54 500,185 30 -30 16 -16 22 -22 30 -30 -54
-    sleep .6
-    aqua_snap "$sock" held-shift
-    keys 14 -14 14 -14 14 -14 14 -14
-    mouse "$((calc_x+179)),$((calc_y+45))"
-    # Enable Caps Lock in Calculator, then type in TextEdit without toggling it there.
-    keys 58 -58
-    mouse 500,185
-    keys 30 -30 16 -16 22 -22 30 -30
-    sleep .6
-    aqua_snap "$sock" caps-lock
-    keys 58 -58 14 -14 14 -14 14 -14 14 -14
-fi
+# Hold right Shift in Calculator, switch apps, then type and release in TextEdit.
+aqua_input 18 keys --pointer-log "$ws" 54 500,185 30 -30 16 -16 22 -22 30 -30 -54
+sleep .6
+aqua_snap "$sock" held-shift
+keys 14 -14 14 -14 14 -14 14 -14
+mouse "$((calc_x+179)),$((calc_y+45))"
+# Enable Caps Lock in Calculator, then type in TextEdit without toggling it there.
+keys 58 -58
+mouse 500,185
+keys 30 -30 16 -16 22 -22 30 -30
+sleep .6
+aqua_snap "$sock" caps-lock
+keys 58 -58 14 -14 14 -14 14 -14 14 -14
 mouse 500,185
 keys 30 -30 16 -16 22 -22 30 -30 57 -57 20 -20 18 -18 45 -45 20 -20
 sleep .6

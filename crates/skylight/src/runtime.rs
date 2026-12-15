@@ -1,12 +1,10 @@
 //! IPC delivery and the requests that don't belong to a window.
 
 use crate::client::{self, Delivery, Host};
-use crate::{SkyLight, appkit, input, keyboard, lock, space};
-use sugarplum_models::env::{self, skylight::EventPath};
+use crate::{SkyLight, appkit, keyboard, lock, space};
 use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Decode, Frame, InputAction, InputEvent, PointerState, ReplyBody,
-    ServerMessage,
+    AppPolicy, ClientMessage, InputAction, PointerState, ReplyBody, ServerMessage,
 };
 use sugarplum_sys::coregraphics::EventKind;
 use sugarplum_sys::darwin::{self, Point, RunLoopModes};
@@ -17,7 +15,7 @@ impl Host for &'static SkyLight {
     }
 
     fn open_application(self) {
-        open_application();
+        appkit::open_application();
     }
 
     /// UI-element and background-only apps are never activated by launching.
@@ -108,45 +106,20 @@ impl SkyLight {
             x: point.x - bounds.origin.x,
             y: point.y - bounds.origin.y,
         };
-        let path = *self.event_path.get_or_init(|| {
-            let path = env::skylight::event_path();
-            tracing::info!(
-                path = match path {
-                    EventPath::Direct => "direct",
-                    EventPath::Native => "native",
-                },
-                "selected event path"
-            );
-            path
-        });
-        if path == EventPath::Direct {
-            self.deliver_direct(event, relative.x, bounds.size.height - relative.y);
-        } else {
-            let (data, dragging) = self.build_event(event, relative, EventPath::Native);
-            let pressed = data
-                .as_ref()
-                .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
-            if pressed && self.window_is_menubar(event.wid) {
-                on_main(move || self.track_menu(point), RunLoopModes::Default);
-                return;
-            }
-            if let Some(data) = data
-                && self.events.enqueue(data)
-                && (event.action != InputAction::Motion || dragging)
-            {
-                self.schedule_repaint();
-            }
+        let data = lock(&self.input).build(event, relative);
+        let pressed = data
+            .as_ref()
+            .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
+        if pressed && self.window_is_menubar(event.wid) {
+            on_main(move || self.track_menu(point), RunLoopModes::Default);
+            return;
         }
-    }
-
-    fn build_event(
-        &self,
-        event: InputEvent,
-        point: Point,
-        path: EventPath,
-    ) -> (Option<input::EventData>, bool) {
-        let data = lock(&self.input).build(event, point, path);
-        (data, event.snapshot.buttons != 0)
+        if let Some(data) = data
+            && self.events.enqueue(data)
+            && (event.action != InputAction::Motion || event.snapshot.buttons != 0)
+        {
+            self.schedule_repaint();
+        }
     }
 
     /// Where WindowServer's pointer is.
@@ -162,29 +135,6 @@ impl SkyLight {
     pub fn button_pressed(&'static self, button: MouseButton) -> bool {
         self.request::<PointerState>(ClientMessage::PointerState)
             .is_some_and(|state| state.input.is_pressed(button))
-    }
-
-    /// Deliver a raw input frame, as the `aqua_appkit_post_input` export receives it.
-    pub fn direct_input(&'static self, frame: Frame, x: f64, y: f64) {
-        if let Ok(ServerMessage::Input(event)) = ServerMessage::decode(&frame) {
-            self.deliver_direct(event, x, y);
-        }
-    }
-
-    fn deliver_direct(&'static self, event: InputEvent, x: f64, y: f64) {
-        let relative = Point { x, y };
-        on_main(
-            move || {
-                let (data, dragging) = self.build_event(event, relative, EventPath::Direct);
-                if let Some(data) = data
-                    && appkit::deliver(&data, event.wid)
-                    && (event.action != InputAction::Motion || dragging)
-                {
-                    self.schedule_repaint();
-                }
-            },
-            RunLoopModes::Common,
-        );
     }
 
     /// Activate or deactivate the app on its main run loop.
@@ -218,11 +168,6 @@ pub fn on_main(operation: impl Fn() + Send + 'static, modes: RunLoopModes) {
         },
         modes,
     );
-}
-
-/// Send the app its open-application event.
-pub fn open_application() {
-    appkit::open_application();
 }
 
 /// The login session as `SLSessionCopyCurrentDictionary` describes it.

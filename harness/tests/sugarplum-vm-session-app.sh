@@ -17,7 +17,6 @@ probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 session=$work/session
 sock=$session/windowserver.sock
-event_path=${SUGARPLUM_SKYLIGHT_EVENT_PATH:-native}
 app=${1:-}
 
 die() { echo "sugarplum-vm-session-app: $*" >&2; exit 1; }
@@ -55,7 +54,7 @@ attempt_dir=$logdir/$app
 mkdir -p "$attempt_dir"
 first_line=$(( $(wc -l < "$ws") + 1 ))
 setsid timeout -k 3 300 darling shell /usr/bin/env \
-    STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_EVENT_PATH=$event_path" \
+    STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 \
     "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
     DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared TextEdit and Calculator image lists and launch for the native and Finder menus runners.
-# The caller supplies probe, work, event_path, sock, attempt_dir and the app_pids array.
+# The caller supplies probe, work, sock, attempt_dir and the app_pids array.
 # shellcheck disable=SC2154,SC2034
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 selection=$core:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$probe/calculator-boundary-selection.txt")
@@ -11,7 +11,7 @@ launch() {
     shift 3
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
-        STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_EVENT_PATH=$event_path" \
+        STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
@@ -27,9 +27,9 @@ start_desktop_client() {
     shift 3
     local diagnostics=()
     if [[ $name == SystemUIServer ]]; then
-        diagnostics=(SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1)
+        diagnostics=(SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1)
     elif [[ $name == ControlCenter ]]; then
-        diagnostics=(SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
+        diagnostics=(SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
         local zone
         zone=$(realpath /etc/localtime 2>/dev/null || true)
         if [[ $zone == /usr/share/zoneinfo/* ]]; then
@@ -37,7 +37,7 @@ start_desktop_client() {
         fi
     fi
     mkdir "$logs/$name"
-    darling shell /usr/bin/env "${diagnostics[@]}" SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1 SUGARPLUM_SKYLIGHT_EVENT_PATH=native \
+    darling shell /usr/bin/env "${diagnostics[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

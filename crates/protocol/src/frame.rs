@@ -11,8 +11,7 @@ pub const FRAME_LEN: usize = 64;
 /// The first word of every frame, "AUQA" on the wire.
 pub const MAGIC: u32 = 0x4151_5541;
 
-/// One message on the socket. It is also passed by value through the
-/// `aqua_appkit_post_input` export.
+/// One message on the socket.
 ///
 /// Apart from `magic`, `op`, `pid` and `seq`, each opcode gives the fields its
 /// own meaning.

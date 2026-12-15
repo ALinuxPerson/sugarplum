@@ -5,9 +5,8 @@ use crate::display::DisplayState;
 use crate::event::Events;
 use crate::input::Input;
 use crate::window::{Observer, Registry};
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Mutex, OnceLock};
-use sugarplum_models::env::skylight::EventPath;
 
 /// Everything SkyLight keeps for its app. `sugarplum-skylight-ffi` holds the one value
 /// in its `static SKYLIGHT`. Methods that send to WindowServer or schedule work on
@@ -15,8 +14,8 @@ use sugarplum_models::env::skylight::EventPath;
 ///
 /// Each part has its own lock. The only state outside is thread-local: the
 /// reentrancy guard around window rendering (`window.rs`) and the main thread's
-/// menu and mouse tracking, which holds AppKit objects (`appkit.rs`). `sugarplum-sys`
-/// keeps the swizzled methods' handlers and original implementations.
+/// menu tracking (`appkit.rs`). `sugarplum-sys` keeps the status menu handler
+/// and original implementation.
 ///
 /// # Lock order
 ///
@@ -37,8 +36,6 @@ use sugarplum_models::env::skylight::EventPath;
 pub struct SkyLight {
     pub(crate) client: Mutex<Client>,
     pub(crate) input: Mutex<Input>,
-    /// Whether input goes straight to AppKit, chosen at the first input event.
-    pub(crate) event_path: OnceLock<EventPath>,
     pub(crate) windows: Mutex<Registry>,
     pub(crate) render: Mutex<()>,
     pub(crate) observer: Observer,

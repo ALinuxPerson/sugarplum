@@ -20,7 +20,7 @@ def collect(summary):
     text = summary.read_text()
     runs = re.split(r"(?m)^CONTROL=", text)[1:]
     expected = [(mode, n) for mode, count in (
-        ("calculator", 10), ("paired", 10), ("layout-de", 1), ("direct", 1)
+        ("calculator", 10), ("paired", 10), ("layout-de", 1)
     ) for n in range(1, count + 1)]
     require(len(runs) == len(expected) and "All input sequences completed." in text,
             "incomplete suite")
@@ -37,10 +37,8 @@ def collect(summary):
                 and path not in directories, f"bad run directory {path}")
         directories.add(path)
         require(f"APPLE_LSD status=0 logs={path}\n" in run, f"failed {label}")
-        native = "paired" if mode == "direct" else mode
-        event = "direct" if mode == "direct" else "native"
         layout = "de" if mode == "layout-de" else "us"
-        require(f"SUGARPLUM_HARNESS_MODE={native} SUGARPLUM_SKYLIGHT_EVENT_PATH={event} "
+        require(f"SUGARPLUM_HARNESS_MODE={mode} "
                 f"SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
                 f"unexpected control settings for {label}")
         require(re.search(r"(?m)^Stock dyld mtime before=(.+) after=\1$", run)

@@ -35,9 +35,7 @@ USER=alp
 LOGNAME=alp
 PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 STUB_VERBOSE=1
-SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1
-SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1
-SUGARPLUM_SKYLIGHT_EVENT_PATH=native
+SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug
 SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock
 SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/rbs-child-skylight.log
 SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$logs/rbs-child.log

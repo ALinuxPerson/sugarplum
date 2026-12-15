@@ -1,4 +1,4 @@
-//! The AppKit classes SkyLight messages, and its two method replacements.
+//! The AppKit classes SkyLight messages, and its status menu hook.
 //!
 //! AppKit is looked up at runtime, so this links without it. Every constructor
 //! of a class returns `None` when AppKit is not loaded.
@@ -8,14 +8,12 @@ use std::sync::OnceLock;
 
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Bool, Imp, NSObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventSubtype, NSEventType, NSMenu, NSWindow,
 };
-use objc2_foundation::{NSDate, NSProcessInfo, NSString};
+use objc2_foundation::{NSProcessInfo, NSString};
 
-use crate::cf;
-use crate::coregraphics::EventKind;
 use crate::darwin::{Point, Raw};
 
 #[cfg(feature = "link-frameworks")]
@@ -64,11 +62,6 @@ impl Application {
         self.0.isActive()
     }
 
-    /// Whether its event loop is running.
-    pub fn is_running(&self) -> bool {
-        self.0.isRunning()
-    }
-
     /// Find a window by its server ID.
     pub fn window_with_number(&self, number: isize) -> Option<Window> {
         self.0.windowWithWindowNumber(number).map(Window)
@@ -82,17 +75,6 @@ impl Application {
     /// Update all windows.
     pub fn update_windows(&self) {
         self.0.updateWindows();
-    }
-
-    /// Deactivate the application.
-    pub fn deactivate(&self) {
-        self.0.deactivate();
-    }
-
-    /// Activate using Big Sur's API.
-    #[allow(deprecated)]
-    pub fn activate_ignoring_other_apps(&self, ignore: bool) {
-        self.0.activateIgnoringOtherApps(ignore);
     }
 
     /// The application's windows, front to back.
@@ -120,11 +102,6 @@ impl Window {
     /// Whether the window is on screen.
     pub fn is_visible(&self) -> bool {
         self.0.isVisible()
-    }
-
-    /// Whether the window receives keyboard input.
-    pub fn is_key(&self) -> bool {
-        self.0.isKeyWindow()
     }
 
     /// Whether the window accepts keyboard input.
@@ -199,20 +176,6 @@ impl Menu {
     }
 }
 
-/// The arguments of `+[NSEvent keyEventWithType:...]` and
-/// `+[NSEvent mouseEventWithType:...]` that both share.
-#[derive(Clone, Copy, Debug)]
-pub struct EventSpec {
-    /// The event type.
-    pub kind: EventKind,
-    /// The location in window coordinates.
-    pub location: Point,
-    /// The modifier flags.
-    pub flags: u64,
-    /// The window number.
-    pub window: isize,
-}
-
 impl Event {
     /// The window number the event belongs to.
     pub fn window_number(&self) -> isize {
@@ -224,77 +187,11 @@ impl Event {
         self.0.r#type().0 as u64
     }
 
-    /// The virtual key code of a key event.
-    pub fn key_code(&self) -> u16 {
-        self.0.keyCode()
-    }
-
-    /// Whether a key event is a repeat.
-    pub fn is_repeat(&self) -> bool {
-        self.0.isARepeat()
-    }
-
-    /// The characters of a key event.
-    pub fn characters(&self) -> Option<String> {
-        self.0.characters().map(|text| text.to_string())
-    }
-
-    /// The click count of a mouse event.
-    pub fn click_count(&self) -> isize {
-        self.0.clickCount()
-    }
-
-    /// The event number of a mouse event.
-    pub fn event_number(&self) -> isize {
-        self.0.eventNumber()
-    }
-
-    /// The pressure of a mouse event.
-    pub fn pressure(&self) -> f32 {
-        self.0.pressure()
-    }
-
-    /// The location in window coordinates.
-    pub fn location_in_window(&self) -> Point {
-        self.0.locationInWindow()
-    }
-
     fn uptime() -> f64 {
         if AnyClass::get(c"NSProcessInfo").is_none() {
             return 0.0;
         }
         NSProcessInfo::processInfo().systemUptime()
-    }
-
-    /// A key down, key up or modifier event carrying UTF-16 characters.
-    pub fn key(spec: EventSpec, characters: &[u16], key_code: u16) -> Option<Self> {
-        AnyClass::get(c"NSEvent")?;
-        AnyClass::get(c"NSString")?;
-        // SAFETY: the slice provides exactly this many UTF-16 units, copied by NSString.
-        let text = unsafe {
-            NSString::stringWithCharacters_length(
-                std::ptr::NonNull::from(characters).cast(),
-                characters.len(),
-            )
-        };
-        NSEvent::keyEventWithType_location_modifierFlags_timestamp_windowNumber_context_characters_charactersIgnoringModifiers_isARepeat_keyCode(
-            NSEventType(u32::from(spec.kind) as usize), spec.location, NSEventModifierFlags(spec.flags as usize),
-            Self::uptime(), spec.window, None, &text, &text, false, key_code,
-        ).map(Self)
-    }
-
-    /// A mouse button or motion event.
-    pub fn mouse(
-        spec: EventSpec,
-        event_number: isize,
-        click_count: isize,
-        pressure: f32,
-    ) -> Option<Self> {
-        AnyClass::get(c"NSEvent")?;
-        NSEvent::mouseEventWithType_location_modifierFlags_timestamp_windowNumber_context_eventNumber_clickCount_pressure(
-            NSEventType(u32::from(spec.kind) as usize), spec.location, NSEventModifierFlags(spec.flags as usize),
-            Self::uptime(), spec.window, None, event_number, click_count, pressure,
-        ).map(Self)
     }
 
     /// The event WindowServer sends an app when it gains or loses activation.
@@ -377,91 +274,6 @@ pub fn hook_status_menu(handler: impl Fn(Menu) -> bool + Send + Sync + 'static) 
     }
 }
 
-/// The arguments of one `nextEventMatchingMask:untilDate:inMode:dequeue:` call.
-pub struct EventQuery {
-    /// The `NSEventMask` of wanted events.
-    pub mask: u64,
-    /// Whether to remove the returned event from the queue.
-    pub dequeue: bool,
-    until: *mut NSDate,
-    mode: Raw,
-}
-
-impl EventQuery {
-    /// Seconds left until the caller's date. A nil date means don't wait.
-    pub fn remaining(&self) -> f64 {
-        if self.until.is_null() {
-            return 0.0;
-        }
-        // SAFETY: AppKit passes a live NSDate, which answers this with a double.
-        unsafe { &*self.until }.timeIntervalSinceNow()
-    }
-
-    /// Run the caller's run loop mode for up to `seconds`.
-    pub fn run_mode(&self, seconds: f64) {
-        // SAFETY: the mode is the NSString the caller passed, toll-free bridged.
-        unsafe { cf::run_mode(self.mode, seconds) };
-    }
-}
-
-/// Answers an event query, or returns `None` to let AppKit answer it.
-pub type NextEventHandler = fn(&EventQuery) -> Option<Option<Event>>;
-
-static NEXT_HANDLER: OnceLock<NextEventHandler> = OnceLock::new();
-static NEXT_ORIGINAL: OnceLock<Imp> = OnceLock::new();
-
-type NextEvent =
-    unsafe extern "C-unwind" fn(*mut AnyObject, Sel, u64, *mut NSDate, Raw, Bool) -> *mut NSEvent;
-
-unsafe extern "C-unwind" fn next_event(
-    app: *mut AnyObject,
-    selector: Sel,
-    mask: u64,
-    until: *mut NSDate,
-    mode: Raw,
-    dequeue: Bool,
-) -> *mut NSEvent {
-    let query = EventQuery {
-        mask,
-        dequeue: dequeue.as_bool(),
-        until,
-        mode,
-    };
-    if let Some(event) = NEXT_HANDLER.get().and_then(|handler| handler(&query)) {
-        return event.map_or(std::ptr::null_mut(), |event| {
-            Retained::autorelease_return(event.0)
-        });
-    }
-    let Some(original) = NEXT_ORIGINAL.get() else {
-        return std::ptr::null_mut();
-    };
-    // SAFETY: this is the implementation replaced for this selector.
-    let original = unsafe { std::mem::transmute::<Imp, NextEvent>(*original) };
-    // SAFETY: the arguments are the ones AppKit passed.
-    unsafe { original(app, selector, mask, until, mode, dequeue) }
-}
-
-/// Route `-[NSApplication nextEventMatchingMask:untilDate:inMode:dequeue:]`
-/// through `handler`. Only the first successful call installs. Call on the main
-/// thread. Returns whether the method is replaced.
-pub fn hook_next_event(handler: NextEventHandler) -> bool {
-    if NEXT_ORIGINAL.get().is_some() {
-        return true;
-    }
-    let _ = NEXT_HANDLER.set(handler);
-    // SAFETY: `Imp` erases the signature; AppKit calls it with this one.
-    let implementation = unsafe { std::mem::transmute::<NextEvent, Imp>(next_event) };
-    // SAFETY: `next_event` has the method's x86_64 signature and is a static function.
-    let original = unsafe {
-        replace_method(
-            c"NSApplication",
-            c"nextEventMatchingMask:untilDate:inMode:dequeue:",
-            implementation,
-        )
-    };
-    original.is_some_and(|original| NEXT_ORIGINAL.set(original).is_ok())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -474,58 +286,6 @@ mod tests {
                 let event = Event::activation(active).expect("event");
                 assert_eq!((event.type_number(), event.0.subtype().0), (13, expected));
             }
-        });
-    }
-
-    #[test]
-    fn key_characters_preserve_utf16_code_units() {
-        autorelease_pool(|| {
-            let spec = EventSpec {
-                kind: EventKind::KeyDown,
-                location: Point::default(),
-                flags: 0,
-                window: 100,
-            };
-            for text in ["", "ß", "𝄞", "e\u{301}"] {
-                let units: Vec<_> = text.encode_utf16().collect();
-                let event = Event::key(spec, &units, 0).expect("key event");
-                assert_eq!(event.characters().as_deref(), Some(text));
-            }
-        });
-    }
-
-    #[test]
-    fn key_and_mouse_events_keep_their_fields() {
-        autorelease_pool(|| {
-            let spec = EventSpec {
-                kind: EventKind::KeyDown,
-                location: Point { x: 12.0, y: 34.0 },
-                flags: 0,
-                window: 100,
-            };
-            let key = Event::key(spec, &[u16::from(b'a')], 0).expect("key event");
-            assert_eq!(
-                (key.type_number(), key.key_code(), key.window_number()),
-                (10, 0, 100)
-            );
-            assert!(!key.is_repeat());
-            assert_eq!(key.characters().as_deref(), Some("a"));
-
-            let spec = EventSpec {
-                kind: EventKind::LeftMouseDown,
-                ..spec
-            };
-            let mouse = Event::mouse(spec, 1, 1, 1.0).expect("mouse event");
-            assert_eq!(
-                (
-                    mouse.type_number(),
-                    mouse.click_count(),
-                    mouse.event_number()
-                ),
-                (1, 1, 1)
-            );
-            assert_eq!(mouse.pressure(), 1.0);
-            assert_eq!(mouse.location_in_window(), Point { x: 12.0, y: 34.0 });
         });
     }
 }

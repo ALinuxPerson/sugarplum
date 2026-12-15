@@ -11,12 +11,11 @@ if [[ ${1:-} == --apple-lsd ]]; then
     runner=$work/stage/sugarplum-vm-apple-lsd.sh
     sha256sum "$work/stage/apple-lsd/"{SkyLight,launchservicesd,RunningBoard,libapple-lsd-shim.dylib}
 fi
-for test in calculator paired layout-de direct; do
+for test in calculator paired layout-de; do
     count=1
-    export SUGARPLUM_HARNESS_MODE=$test SUGARPLUM_SKYLIGHT_EVENT_PATH=native
+    export SUGARPLUM_HARNESS_MODE=$test
     case $test in
         calculator|paired) count=10 ;;
-        direct) SUGARPLUM_HARNESS_MODE=paired; SUGARPLUM_SKYLIGHT_EVENT_PATH=direct ;;
     esac
     for ((n=1; n<=count; n++)); do
         echo "CONTROL=$test RUN=$n"

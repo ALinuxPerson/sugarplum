@@ -4,8 +4,7 @@
 
 use std::ffi::{CStr, c_char};
 use std::sync::LazyLock;
-use sugarplum_protocol::Frame;
-use sugarplum_skylight::{SkyLight, runtime};
+use sugarplum_skylight::SkyLight;
 
 macro_rules! abi {
     ($(fn $name:ident($($args:tt)*) $(-> $ret:ty)? $body:block)*) => {
@@ -57,12 +56,6 @@ abi! {
     fn SLSGetDenyWindowServerConnections() -> i32 { 0 }
     fn SLSServerMightHaveAcceleration() -> i32 { 0 }
 
-    fn aqua_appkit_open_application() {
-        logging::with_logging(runtime::open_application);
-    }
-    fn aqua_appkit_post_input(message: Frame, x: f64, y: f64) {
-        logging::with_logging(|| skylight().direct_input(message, x, y));
-    }
     fn aqua_appkit_schedule_repaint() {
         logging::with_logging(|| skylight().schedule_repaint());
     }
@@ -86,9 +79,7 @@ macro_rules! stub {
     ($($name:ident),* $(,)?) => {
         abi! {
             $(fn $name() -> std::ffi::c_long {
-                if sugarplum_models::env::skylight::stub_verbose() {
-                    logging::with_logging(|| tracing::info!(symbol = stringify!($name), "STUB"));
-                }
+                    logging::with_logging(|| tracing::debug!(target: "sugarplum_skylight_ffi::stubs", symbol = stringify!($name), "STUB"));
                 0
             })*
         }

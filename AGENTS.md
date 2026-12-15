@@ -98,7 +98,7 @@ Guidance for coding agents working on Sugarplum.
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.
-  - Shared runtime changes (SkyLight, launchservicesd, compositor, dyld probe): one `paired` run. Add `calculator`, `layout-de`, or `direct` only if the change touches standalone launch, keyboard layout, or the direct event path.
+  - Shared runtime changes (SkyLight, launchservicesd, compositor, dyld probe): one `paired` run. Add `calculator` or `layout-de` only if the change touches standalone launch or keyboard layout.
   - `suite`: only when the user asks for it, or to accept a change meant to improve startup reliability (see [`ROADMAP.md`](ROADMAP.md)). Do not repeat it on a build that already passed.
   - Say which modes ran. A single pass shows that the change works, not that startup is reliable.
 - **Verify after every remote run**: compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
@@ -156,6 +156,7 @@ The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/1
 
 ## Tooling & Repo Conventions
 
+- **Remove superseded code paths.** Once the replacement passes the relevant acceptance tests, remove the old implementation in the same change, including any switches, bindings, harness modes and tests used only by that path. Preserve regression coverage for supported behavior and update the active documentation.
 - **Environment variables**: name them after whatever reads them. Every variable is listed in [`docs/ENVIRONMENT_VARIABLES.md`](docs/ENVIRONMENT_VARIABLES.md); update it with any change.
   - Read by Darling, including our patches to it: `DARLING_*` (`DARLING_DSMOS_KEY`, `DARLING_DYLD_CACHE_PROBE_IMAGE`).
   - Read by Sugarplum: `SUGARPLUM_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `RBS` (the RunningBoard shim), `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.

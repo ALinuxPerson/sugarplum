@@ -74,7 +74,7 @@ launch() {
     local name=$1 executable=$2 images=$3
     echo "START $name"
     timeout -k 3 150 darling shell /usr/bin/env \
-        STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_STUB_VERBOSE=1 SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION=1 DYLD_PRINT_LIBRARIES=1 \
+        STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \

@@ -74,49 +74,12 @@ variables! {
 pub mod skylight {
     use super::{OsString, PathBuf, path};
 
-    /// How SkyLight hands input to AppKit.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum EventPath {
-        /// Through the app's native event port.
-        Native,
-        /// Through the `sendEvent:` bridge.
-        Direct,
-    }
-
-    /// How SkyLight activates an app.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum ActivationMode {
-        /// By sending an activation event.
-        Event,
-        /// With the AppKit methods.
-        Api,
-    }
-
     variables! {
         /// The compositor socket SkyLight connects to.
         WINDOWSERVER_SOCK = "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK"
             => fn windowserver_sock -> Option<PathBuf> = path;
         /// SkyLight's log file.
         LOG_FILE = "SUGARPLUM_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-        /// `direct`, else the native event port.
-        EVENT_PATH = "SUGARPLUM_SKYLIGHT_EVENT_PATH" => fn event_path -> EventPath =
-            |value| match value {
-                Some(value) if value == "direct" => EventPath::Direct,
-                _ => EventPath::Native,
-            };
-        /// `api`, else an activation event.
-        ACTIVATION_MODE = "SUGARPLUM_SKYLIGHT_ACTIVATION_MODE"
-            => fn activation_mode -> ActivationMode = |value| match value {
-                Some(value) if value == "api" => ActivationMode::Api,
-                _ => ActivationMode::Event,
-            };
-        /// `1` sends the open-application event.
-        SEND_OPEN_APPLICATION = "SUGARPLUM_SKYLIGHT_SEND_OPEN_APPLICATION"
-            => fn send_open_application -> bool =
-            |value| value.is_some_and(|value| value == "1");
-        /// Any value logs calls to the overlay's stubs.
-        STUB_VERBOSE = "SUGARPLUM_SKYLIGHT_STUB_VERBOSE" => fn stub_verbose -> bool =
-            |value| value.is_some();
     }
 }
 
@@ -172,40 +135,14 @@ pub mod xkb {
 mod tests {
     use std::path::Path;
 
-    use super::skylight::{ActivationMode, EventPath};
     use super::*;
 
     #[test]
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
             assert_eq!(skylight::windowserver_sock(), None);
-            assert_eq!(skylight::event_path(), EventPath::Native);
-            assert_eq!(skylight::activation_mode(), ActivationMode::Event);
-            assert!(!skylight::send_open_application());
-            assert!(!skylight::stub_verbose());
             assert_eq!(xkb::default_layout(), None);
             assert_eq!(log_filter(), None);
-        });
-    }
-
-    #[test]
-    fn switches_accept_only_their_value() {
-        let path = |value| with_vars(&[(skylight::EVENT_PATH, value)], skylight::event_path);
-        assert_eq!(path("direct"), EventPath::Direct);
-        assert_eq!(path("Direct"), EventPath::Native);
-        with_vars(&[(skylight::ACTIVATION_MODE, "api")], || {
-            assert_eq!(skylight::activation_mode(), ActivationMode::Api);
-        });
-        let open = |value| {
-            with_vars(
-                &[(skylight::SEND_OPEN_APPLICATION, value)],
-                skylight::send_open_application,
-            )
-        };
-        assert!(open("1"));
-        assert!(!open("yes"));
-        with_vars(&[(skylight::STUB_VERBOSE, "")], || {
-            assert!(skylight::stub_verbose());
         });
     }
 

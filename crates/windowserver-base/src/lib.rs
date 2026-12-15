@@ -17,9 +17,6 @@ mod spaces;
 mod stacking;
 mod window;
 
-#[cfg(test)]
-mod tests;
-
 use sugarplum_models::{ConnectionId, DesktopPoint, DesktopSize, Pid, ScreenshotError, Seq};
 use sugarplum_protocol::ServerMessage;
 

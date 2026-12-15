@@ -18,6 +18,3 @@ pub use frame::{Decode, DecodeError, Encode, FRAME_LEN, Frame, Header, MAGIC, Op
 pub use reply::{Connected, DockBounds, Geometry, Hit, Metadata, PointerState, Reply, ReplyBody};
 pub use server::{InputAction, InputEvent, ServerMessage};
 pub use stream::{FrameDecoder, Message, Packet, PayloadTooLarge};
-
-#[cfg(test)]
-mod tests;

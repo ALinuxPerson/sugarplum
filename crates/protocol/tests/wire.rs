@@ -1,15 +1,20 @@
+//! The frames and messages on the wire.
+
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
     DockOrientation, DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid,
     ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
-
-use super::*;
+use sugarplum_protocol::{
+    AppPolicy, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode, FRAME_LEN, Frame,
+    FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent, MAGIC, Metadata, Opcode,
+    PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage, spaces,
+};
 
 /// The fields after the magic number and pid, as the wire has always had them.
 type Wire = (u32, u32, i32, i32, u32, u32, i32, u32);
 
-fn wire(frame: Frame) -> Wire {
+const fn wire(frame: Frame) -> Wire {
     (
         frame.op.get(),
         frame.wid.get(),

@@ -42,6 +42,10 @@ pub enum InputAction {
     },
     /// The pointer moved.
     Motion,
+    /// The pointer entered the shape of the app's background events.
+    Entered,
+    /// The pointer left the shape of the app's background events.
+    Exited,
 }
 
 /// A message from WindowServer to a client. The recipient's pid is in the
@@ -139,6 +143,8 @@ impl Encode for ServerMessage {
                         (Opcode::PointerButton, button.evdev().into(), down)
                     }
                     InputAction::Motion => (Opcode::PointerMotion, 0, false),
+                    InputAction::Entered => (Opcode::PointerEntered, 0, false),
+                    InputAction::Exited => (Opcode::PointerExited, 0, false),
                 };
                 frame.w.set(code);
                 frame.arg0.set(down.into());
@@ -211,6 +217,8 @@ impl Decode for ServerMessage {
                 input(InputAction::Button { button, down })?
             }
             Opcode::PointerMotion => input(InputAction::Motion)?,
+            Opcode::PointerEntered => input(InputAction::Entered)?,
+            Opcode::PointerExited => input(InputAction::Exited)?,
             Opcode::AppActivate => Self::AppActivate { active: down },
             Opcode::KeyboardLayout => Self::KeyboardLayout {
                 name: frame.text_str(),
@@ -250,7 +258,9 @@ impl Decode for ServerMessage {
             | Opcode::WindowTags
             | Opcode::Spaces
             | Opcode::PointerState
-            | Opcode::DockBounds => return Err(DecodeError::Direction(op)),
+            | Opcode::DockBounds
+            | Opcode::BackgroundEvents
+            | Opcode::BackgroundMask => return Err(DecodeError::Direction(op)),
         })
     }
 }

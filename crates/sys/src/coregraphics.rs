@@ -19,6 +19,9 @@ use objc2_core_graphics::{
 
 late_bound! {
     region_bounds_get = c"CGSGetRegionBounds": unsafe extern "C" fn(Raw, *mut Rect) -> i32;
+    region_enumerator = c"CGSRegionEnumerator": unsafe extern "C" fn(Raw) -> Raw;
+    region_next_rect = c"CGSNextRect": unsafe extern "C" fn(Raw) -> *const Rect;
+    region_enumerator_release = c"CGSReleaseRegionEnumerator": unsafe extern "C" fn(Raw);
     context_set_base_ctm = c"CGContextSetBaseCTM": unsafe extern "C" fn(Raw, CGAffineTransform);
     bitmap_delegate_create = c"CGBitmapContextDelegateCreateWithDictionary": unsafe extern "C" fn(
         Raw,
@@ -291,6 +294,58 @@ pub unsafe fn region_bounds(region: Raw) -> Option<Rect> {
     (status == 0 && rect.size.width >= 1.0 && rect.size.height >= 1.0).then_some(rect)
 }
 
+/// An iterator over the rectangles of a CoreGraphics region.
+///
+/// Releases the underlying `CGSRegionEnumerator` when dropped.
+pub struct RegionRects {
+    enumerator: Raw,
+    next: unsafe extern "C" fn(Raw) -> *const Rect,
+    release: unsafe extern "C" fn(Raw),
+}
+
+impl RegionRects {
+    /// The rectangles of `region`. `None` if CoreGraphics does not export the
+    /// enumerator, or `region` is null.
+    ///
+    /// # Safety
+    /// `region` must be null or a live CoreGraphics region.
+    pub unsafe fn new(region: Raw) -> Option<Self> {
+        if region.is_null() {
+            return None;
+        }
+        let (create, next, release) = (
+            region_enumerator().ok()?,
+            region_next_rect().ok()?,
+            region_enumerator_release().ok()?,
+        );
+        // SAFETY: the caller guarantees the region.
+        let enumerator = unsafe { create(region) };
+        (!enumerator.is_null()).then_some(Self {
+            enumerator,
+            next,
+            release,
+        })
+    }
+}
+
+impl Iterator for RegionRects {
+    type Item = Rect;
+
+    fn next(&mut self) -> Option<Rect> {
+        // SAFETY: `enumerator` is live until `drop`.
+        let rect = unsafe { (self.next)(self.enumerator) };
+        // SAFETY: a non-null result points to a rectangle that lives until the next call.
+        unsafe { rect.as_ref() }.copied()
+    }
+}
+
+impl Drop for RegionRects {
+    fn drop(&mut self) {
+        // SAFETY: `enumerator` came from `CGSRegionEnumerator` and is not used again.
+        unsafe { (self.release)(self.enumerator) };
+    }
+}
+
 /// `CGEventType`, which `NSEventType` shares for these values.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, FromPrimitive, IntoPrimitive)]
 #[repr(u32)]
@@ -311,6 +366,10 @@ pub enum EventKind {
     LeftMouseDragged = 6,
     /// The pointer moved with the right button held.
     RightMouseDragged = 7,
+    /// The pointer entered a background event shape.
+    MouseEntered = 8,
+    /// The pointer left a background event shape.
+    MouseExited = 9,
     /// A key went down.
     KeyDown = 10,
     /// A key went up.

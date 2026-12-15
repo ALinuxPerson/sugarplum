@@ -966,3 +966,179 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .expect("dock bounds");
     assert_eq!(dock_bounds.rect, rect(30, 896, 6, 4));
 }
+
+/// Set an app's background events, as SkyLight does.
+fn set_background(
+    server: &mut Server,
+    client: Client,
+    mask: u32,
+    rects: &[DesktopRect],
+) -> Effects {
+    let payload = sugarplum_protocol::background::encode(rects);
+    let message = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask,
+        keep_shape: false,
+        len: payload.len() as u32,
+    };
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &payload)
+}
+
+fn move_pointer(server: &mut Server, x: i32, y: i32, time: u64) -> Effects {
+    server.input(Input::Motion(DesktopPoint::new(x, y)), time)
+}
+
+fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
+    inputs(fx)
+        .into_iter()
+        .filter(|&(recipient, _)| recipient == to)
+        .map(|(_, event)| (event.action, event.wid))
+        .collect()
+}
+
+#[test]
+fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    let _ = set_background(&mut server, app, 0x300, &[hot]);
+
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [(InputAction::Entered, WindowId::NONE)]
+    );
+    // Moving inside is not asked for by this mask.
+    assert!(inputs(&move_pointer(&mut server, 220, 10, 2)).is_empty());
+    let exited = move_pointer(&mut server, 500, 500, 3);
+    assert_eq!(
+        actions(&exited, app.id),
+        [(InputAction::Exited, WindowId::NONE)]
+    );
+    assert!(inputs(&move_pointer(&mut server, 501, 500, 4)).is_empty());
+}
+
+#[test]
+fn background_masks_choose_the_events_delivered() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    // Only moves and left button presses.
+    let _ = set_background(&mut server, app, (1 << 5) | (1 << 1), &[hot]);
+    assert!(!inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+    let moved = move_pointer(&mut server, 211, 10, 2);
+    assert_eq!(
+        actions(&moved, app.id),
+        [(InputAction::Motion, WindowId::NONE)]
+    );
+    let press = |button, down| Input::Button { code: button, down };
+    let down = server.input(press(MouseButton::Left.evdev(), true), 3);
+    assert!(matches!(
+        actions(&down, app.id)[..],
+        [(
+            InputAction::Button {
+                button: MouseButton::Left,
+                down: true
+            },
+            _
+        )]
+    ));
+    // The release and a right press are not in the mask.
+    assert!(inputs(&server.input(press(MouseButton::Left.evdev(), false), 4)).is_empty());
+    assert!(inputs(&server.input(press(MouseButton::Right.evdev(), true), 5)).is_empty());
+    let _ = server.input(press(MouseButton::Right.evdev(), false), 6);
+    // Outside the shape nothing is sent.
+    assert!(inputs(&move_pointer(&mut server, 500, 500, 7)).is_empty());
+}
+
+#[test]
+fn a_window_owner_gets_each_event_once() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let key = add_window(
+        &mut server,
+        app,
+        "Dock",
+        WindowLevel::Normal,
+        rect(200, 0, 100, 100),
+    );
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let _ = set_background(&mut server, app, 0x320, &[rect(200, 0, 100, 100)]);
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [(InputAction::Entered, key.1), (InputAction::Motion, key.1)]
+    );
+    let moved = move_pointer(&mut server, 220, 10, 2);
+    assert_eq!(actions(&moved, app.id), [(InputAction::Motion, key.1)]);
+}
+
+#[test]
+fn a_mask_alone_keeps_the_shape_and_is_read_back() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let mask = |server: &mut Server| {
+        exchange(server, app, ClientMessage::BackgroundMask { cid: 7 })
+            .body::<sugarplum_protocol::BackgroundMask>()
+            .expect("mask")
+            .mask
+    };
+    assert_eq!(mask(&mut server), 0);
+    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
+    assert_eq!(mask(&mut server), 0x300);
+    let header = Header {
+        pid: app.pid,
+        seq: Seq::default(),
+    };
+    let keep = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask: 0x320,
+        keep_shape: true,
+        len: 0,
+    };
+    let _ = server.handle(app.id, header, keep, &[]);
+    assert_eq!(mask(&mut server), 0x320);
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [
+            (InputAction::Entered, WindowId::NONE),
+            (InputAction::Motion, WindowId::NONE)
+        ]
+    );
+}
+
+#[test]
+fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(210, 10));
+    let hot = rect(200, 0, 50, 50);
+    let set = set_background(&mut server, app, 0x300, &[hot]);
+    assert_eq!(
+        actions(&set, app.id),
+        [(InputAction::Entered, WindowId::NONE)]
+    );
+    // Setting the same shape again is not a new crossing.
+    assert!(inputs(&set_background(&mut server, app, 0x300, &[hot])).is_empty());
+    assert!(inputs(&set_background(&mut server, app, 0, &[])).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 500, 500, 1)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 210, 10, 2)).is_empty());
+}
+
+#[test]
+fn background_shapes_go_when_the_client_disconnects() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
+    let _ = server.disconnect(app.id);
+    assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+}

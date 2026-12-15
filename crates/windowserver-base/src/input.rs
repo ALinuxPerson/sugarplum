@@ -212,6 +212,8 @@ impl<B: Backings> WindowServer<B> {
             .filter(|&key| self.windows.contains(key))
             .or_else(|| self.window_at(position));
         fx.moved = true;
+        // Crossings come first, so an app sees entered before the move.
+        self.background_motion(position, target, fx);
         self.send(InputAction::Motion, target, fx);
     }
 
@@ -234,6 +236,7 @@ impl<B: Backings> WindowServer<B> {
             fx.redraw |= self.activate(key.0, fx);
         }
         self.send(Press::Button(button).action(pressed), target, fx);
+        self.background_button(Press::Button(button).action(pressed), target, fx);
     }
 
     fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
@@ -296,11 +299,11 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// The event for `action`. [`Self::send_input`] fills in the window.
-    fn input_event(&self, action: InputAction) -> InputEvent {
+    pub(crate) fn input_event(&self, action: InputAction) -> InputEvent {
         let button = match action {
             InputAction::Button { button, .. } => Some(button),
             InputAction::Motion => self.pointer.snapshot(None).first_pressed(),
-            InputAction::Key { .. } => None,
+            InputAction::Key { .. } | InputAction::Entered | InputAction::Exited => None,
         };
         InputEvent {
             wid: WindowId::NONE,
@@ -321,7 +324,7 @@ impl<B: Backings> WindowServer<B> {
             InputAction::Button { button, down } => {
                 self.keyboard.record(Press::Button(button), down, target);
             }
-            InputAction::Motion => {}
+            InputAction::Motion | InputAction::Entered | InputAction::Exited => {}
         }
         self.send_input(target, self.input_event(action), fx);
     }

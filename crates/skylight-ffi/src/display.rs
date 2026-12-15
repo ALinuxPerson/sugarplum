@@ -94,6 +94,7 @@ abi! {
         let Some((dock, dock_orientation, dock_reason)) = with_logging(|| skylight().dock_bounds()) else {
             return CgError::IllegalArgument.code();
         };
+        with_logging(|| tracing::debug!(?dock, orientation = ?dock_orientation, reason = ?dock_reason, "SLSGetDockRectWithOrientation"));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(rect, dock) };
         // SAFETY: the out-pointer is null or the caller's storage for this value.

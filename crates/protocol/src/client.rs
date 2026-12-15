@@ -158,6 +158,26 @@ pub enum ClientMessage {
     PointerState,
     /// Answered with [`DockBounds`](crate::DockBounds).
     DockBounds,
+    /// Set an app's background event mask and shape, which gives it the events
+    /// in `mask` while the pointer is over the shape, wherever the windows are.
+    /// A zero mask clears them. Followed on the socket by `len` bytes: the
+    /// shape's rectangles, see [`background`](crate::background). With
+    /// `keep_shape`, the payload is empty and the shape already set stays.
+    BackgroundEvents {
+        /// The connection ID the app set them for.
+        cid: u32,
+        /// One bit per `CGEventType` number.
+        mask: u32,
+        /// Whether to keep the shape already set instead of replacing it.
+        keep_shape: bool,
+        /// The payload's length.
+        len: u32,
+    },
+    /// Answered with [`BackgroundMask`](crate::BackgroundMask).
+    BackgroundMask {
+        /// The connection ID the app set the mask for.
+        cid: u32,
+    },
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -208,6 +228,8 @@ impl ClientMessage {
             | Self::Spaces { .. }
             | Self::PointerState
             | Self::DockBounds
+            | Self::BackgroundEvents { .. }
+            | Self::BackgroundMask { .. }
             | Self::Screenshot { .. } => WindowId::NONE,
         }
     }
@@ -317,6 +339,22 @@ impl Encode for ClientMessage {
             }
             Self::PointerState => Opcode::PointerState,
             Self::DockBounds => Opcode::DockBounds,
+            Self::BackgroundEvents {
+                cid,
+                mask,
+                keep_shape,
+                len,
+            } => {
+                frame.x.set(cid.cast_signed());
+                frame.y.set(keep_shape.into());
+                frame.arg0.set(mask.cast_signed());
+                frame.w.set(len);
+                Opcode::BackgroundEvents
+            }
+            Self::BackgroundMask { cid } => {
+                frame.x.set(cid.cast_signed());
+                Opcode::BackgroundMask
+            }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
                 frame.arg0.set(flags.bits() as i32);
@@ -403,6 +441,15 @@ impl Decode for ClientMessage {
             Opcode::Spaces => Self::Spaces { len: frame.w.get() },
             Opcode::PointerState => Self::PointerState,
             Opcode::DockBounds => Self::DockBounds,
+            Opcode::BackgroundEvents => Self::BackgroundEvents {
+                cid: frame.x.get().cast_unsigned(),
+                mask: arg0.cast_unsigned(),
+                keep_shape: frame.y.get() != 0,
+                len: frame.w.get(),
+            },
+            Opcode::BackgroundMask => Self::BackgroundMask {
+                cid: frame.x.get().cast_unsigned(),
+            },
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
@@ -415,7 +462,9 @@ impl Decode for ClientMessage {
             | Opcode::StatusFrame
             | Opcode::Reply
             | Opcode::ReplyFrame
-            | Opcode::SpacesReply => return Err(DecodeError::Direction(op)),
+            | Opcode::SpacesReply
+            | Opcode::PointerEntered
+            | Opcode::PointerExited => return Err(DecodeError::Direction(op)),
         })
     }
 }
@@ -423,7 +472,7 @@ impl Decode for ClientMessage {
 impl Message for ClientMessage {
     fn payload_len(&self) -> usize {
         match *self {
-            Self::Spaces { len } => len as usize,
+            Self::Spaces { len } | Self::BackgroundEvents { len, .. } => len as usize,
             _ => 0,
         }
     }

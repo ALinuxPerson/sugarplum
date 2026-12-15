@@ -6,9 +6,9 @@ use sugarplum_models::{
     ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode, FRAME_LEN, Frame,
-    FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent, MAGIC, Metadata, Opcode,
-    PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage, spaces,
+    AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
+    FRAME_LEN, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent, MAGIC,
+    Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage, spaces,
 };
 
 /// The fields after the magic number and pid, as the wire has always had them.
@@ -94,6 +94,9 @@ fn client_messages_keep_their_frames() {
         (C::Spaces { len: 80 }, (19, 0, 0, 0, 80, 0, 0, 9), text(b"")),
         (C::PointerState, (20, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::DockBounds, (21, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
+        (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
+        (C::BackgroundMask { cid: 5 }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
         (C::Screenshot { name: "a.png".into(), flags: ScreenshotFlags::all() }, (105, 0, 0, 0, 0, 0, 3, 9), text(b"a.png")),
     ];
     for (message, expected, expected_text) in cases {
@@ -148,6 +151,8 @@ fn server_messages_keep_their_frames() {
         (S::SpacesReply { seq: Seq(9), status: Err(spaces::Error::UnknownDisplay), len: 80 }, (109, 0, 0, 0, 80, 0, 2, 9), text(b"")),
         (S::StatusFrame(geometry), (106, 5, -1, 2, 3, 4, 0, 0), text(b"")),
         (input(InputAction::Motion), (100, 5, -1, 2, 0, 8, 0, 0), input_text),
+        (input(InputAction::Entered), (110, 5, -1, 2, 0, 8, 0, 0), input_text),
+        (input(InputAction::Exited), (111, 5, -1, 2, 0, 8, 0, 0), input_text),
         (input(button), (101, 5, -1, 2, 0x110, 8, 1, 0), input_text),
         (input(key), (102, 5, -1, 2, 38, 8, 0, 0), input_text),
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
@@ -231,6 +236,7 @@ fn reply_bodies_round_trip() {
             ..InputSnapshot::default()
         },
     });
+    check(BackgroundMask { mask: 0x302 });
     check(DockBounds {
         rect: RECT,
         orientation: DockOrientation::Bottom,

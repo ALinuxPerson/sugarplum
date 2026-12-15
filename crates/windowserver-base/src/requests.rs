@@ -7,8 +7,8 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Connected, DockBounds, Header, Hit, PointerState, Reply,
-    ServerMessage,
+    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, Header, Hit, PointerState,
+    Reply, ServerMessage,
 };
 
 use crate::{
@@ -130,6 +130,20 @@ impl<B: Backings> WindowServer<B> {
                     input: self.pointer.snapshot(None),
                 };
                 ServerMessage::Reply(Reply::new(seq, &state))
+            }
+            C::BackgroundEvents {
+                cid,
+                mask,
+                keep_shape,
+                ..
+            } => {
+                let rects = (!keep_shape).then(|| sugarplum_protocol::background::decode(payload));
+                self.set_background(client, cid, mask, rects, fx);
+                return false;
+            }
+            C::BackgroundMask { cid } if request => {
+                let mask = self.background_mask(client, cid);
+                ServerMessage::Reply(Reply::new(seq, &BackgroundMask { mask }))
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
             C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
@@ -476,6 +490,8 @@ impl<B: Backings> WindowServer<B> {
             | C::WindowMetadata { .. }
             | C::Spaces { .. }
             | C::PointerState
+            | C::BackgroundEvents { .. }
+            | C::BackgroundMask { .. }
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false

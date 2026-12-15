@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod background;
 mod backing;
 mod input;
 mod pointer;
@@ -27,6 +28,7 @@ pub use input::{Hotkey, Input, is_modifier};
 pub use screenshot::ScreenshotRequest;
 pub use window::{Window, WindowKey};
 
+use background::Background;
 use input::Keyboard;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -98,6 +100,7 @@ pub struct WindowServer<B> {
     spaces: Spaces,
     pointer: Pointer,
     keyboard: Keyboard,
+    background: Background,
     sessions: Sessions,
 }
 
@@ -113,6 +116,7 @@ impl<B: Backings> WindowServer<B> {
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
+            background: Background::default(),
             sessions: Sessions::default(),
         }
     }
@@ -225,6 +229,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
+        self.background.remove_client(client);
         let released = self.windows.remove_owned_by(client);
         for &key in &released {
             self.spaces.forget_window(key.1);

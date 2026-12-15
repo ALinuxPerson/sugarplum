@@ -135,6 +135,15 @@ impl Input {
             InputAction::Key { code, down } => self.key(input, code, down)?,
             InputAction::Button { button, down } => Self::mouse(input, Some((button, down))),
             InputAction::Motion => Self::mouse(input, None),
+            InputAction::Entered | InputAction::Exited => {
+                let mut event = Self::mouse(input, None);
+                event.kind = if input.action == InputAction::Entered {
+                    EventKind::MouseEntered
+                } else {
+                    EventKind::MouseExited
+                };
+                event
+            }
         };
         event.locate(input, relative);
         Some(event)

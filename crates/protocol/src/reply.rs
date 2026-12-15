@@ -274,6 +274,29 @@ impl Decode for PointerState {
     }
 }
 
+/// The background event mask an app last set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackgroundMask {
+    /// One bit per `CGEventType` number; 0 if none is set.
+    pub mask: u32,
+}
+
+impl ReplyBody for BackgroundMask {}
+
+impl Encode for BackgroundMask {
+    fn encode_into(&self, frame: &mut Frame) {
+        frame.w.set(self.mask);
+    }
+}
+
+impl Decode for BackgroundMask {
+    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
+        Ok(Self {
+            mask: frame.w.get(),
+        })
+    }
+}
+
 /// The visible Dock, with Big Sur's orientation and reason values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DockBounds {

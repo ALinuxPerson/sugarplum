@@ -66,7 +66,7 @@ impl Layer {
     /// without this a Dock-sized tree in a screen-sized window blurs the screen.
     pub fn render_in(&self, context: &coregraphics::Context, shadows: bool) {
         let draw = || {
-            if let Some(area) = self.drawn_bounds().map(|_| Rect { origin: Point { x: -1.0e5, y: -1.0e5 }, size: Size { width: 2.0e5, height: 2.0e5 } }) { // TEMP A/B
+            if let Some(area) = self.drawn_bounds() {
                 context.within(area, || self.0.renderInContext(context.graphics()));
             }
         };
@@ -256,6 +256,25 @@ mod tests {
             let area = Layer(root).drawn_bounds().expect("area");
             assert_eq!((area.origin.x, area.origin.y), (10.0, 20.0));
             assert_eq!((area.size.width, area.size.height), (117.0, 57.0));
+        });
+    }
+
+    #[test]
+    fn rendering_without_shadows_leaves_them_as_they_were() {
+        objc2::rc::autoreleasepool(|_| {
+            let root = CALayer::layer();
+            let child = CALayer::layer();
+            // SAFETY: `child` is a live `CALayer` taking a `float`.
+            unsafe {
+                let _: () = msg_send![&child, setShadowOpacity: 0.25f32];
+            }
+            root.addSublayer(&child);
+            let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+            let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
+            Layer(root).render_in(&context, false);
+            // SAFETY: `child` is a live `CALayer`.
+            let shadow: f32 = unsafe { msg_send![&child, shadowOpacity] };
+            assert_eq!(shadow, 0.25);
         });
     }
 

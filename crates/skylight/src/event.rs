@@ -88,15 +88,40 @@ impl Events {
         if depth.is_multiple_of(512) {
             tracing::warn!(depth, "native event queue reader is not draining");
         }
+        tracing::debug!(
+            target: "sugarplum_skylight::input_trace",
+            depth,
+            wake,
+            port,
+            "enqueued"
+        );
         if wake && port != 0 {
             self.send_wake(port);
+        } else if wake {
+            tracing::debug!(
+                target: "sugarplum_skylight::input_trace",
+                "wake skipped: event port not created yet"
+            );
         }
         true
     }
 
     /// The oldest unread event.
     pub fn dequeue(&self) -> Option<cf::Object> {
-        lock(&self.port).queue.pop()
+        let (event, port) = {
+            let mut state = lock(&self.port);
+            (state.queue.pop(), state.number)
+        };
+        let kind = event
+            .as_ref()
+            .and_then(|object| self.with_data(object, |data| u32::from(data.kind)));
+        tracing::debug!(
+            target: "sugarplum_skylight::input_trace",
+            kind = ?kind,
+            port,
+            "dequeued"
+        );
+        event
     }
 
     fn send_wake(&self, port: u32) {

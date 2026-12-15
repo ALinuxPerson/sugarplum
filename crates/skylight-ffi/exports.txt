@@ -131,6 +131,7 @@ T _SLSFlushWindow
 T _SLSFlushWindowContentRegion
 T _SLSGetActiveDisplayList
 T _SLSGetActiveSpace
+T _SLSGetBackgroundEventMask
 T _SLSGetCurrentCursorLocation
 T _SLSGetCurrentDisplayMode
 T _SLSGetDenyWindowServerConnections
@@ -178,6 +179,8 @@ T _SLSRemoveWindowsFromSpaces
 T _SLSServerIsConnected
 T _SLSServerMightHaveAcceleration
 T _SLSServerPort
+T _SLSSetBackgroundEventMask
+T _SLSSetBackgroundEventMaskAndShape
 T _SLSSetSurfaceBounds
 T _SLSSetSurfaceOpacity
 T _SLSSetSurfaceProperty

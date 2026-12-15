@@ -2,12 +2,14 @@
 
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, keyboard, lock, space};
-use sugarplum_models::{ConnectionId, DisplayConfig, MouseButton, Pid};
+use sugarplum_models::{ConnectionId, DesktopRect, DisplayConfig, MouseButton, Pid, WindowId};
+use sugarplum_protocol::background;
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, InputAction, PointerState, ReplyBody, ServerMessage,
+    AppPolicy, BackgroundMask, ClientMessage, InputAction, InputEvent, PointerState, ReplyBody,
+    ServerMessage,
 };
 use sugarplum_sys::coregraphics::EventKind;
-use sugarplum_sys::darwin::{self, Point, RunLoopModes};
+use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes};
 
 impl Host for &'static SkyLight {
     fn receive(self, message: ServerMessage) {
@@ -99,7 +101,23 @@ impl SkyLight {
             x: event.position.x.into(),
             y: event.position.y.into(),
         };
-        let Some(bounds) = self.input_bounds(event.wid) else {
+        // Background events belong to no window, so their location is the screen's.
+        let bounds = if event.wid == WindowId::NONE {
+            Some(Rect::default())
+        } else {
+            self.input_bounds(event.wid)
+        };
+        let Some(bounds) = bounds else {
+            tracing::debug!(
+                target: "sugarplum_skylight::input_trace",
+                wid = event.wid.0,
+                action = ?event.action,
+                x = point.x,
+                y = point.y,
+                buttons = event.snapshot.buttons,
+                outcome = "dropped: no input bounds",
+                "input"
+            );
             return;
         };
         let relative = Point {
@@ -113,15 +131,46 @@ impl SkyLight {
             .as_ref()
             .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
         if pressed && self.window_is_menubar(event.wid) {
+            trace_input(&event, point, relative, "menu track");
             on_main(move || self.track_menu(point), RunLoopModes::Default);
             return;
         }
-        if let Some(data) = data
-            && self.events.enqueue(data)
-            && (event.action != InputAction::Motion || event.snapshot.buttons != 0)
-        {
+        let Some(data) = data else {
+            trace_input(&event, point, relative, "no event built");
+            return;
+        };
+        let queued = self.events.enqueue(data);
+        trace_input(
+            &event,
+            point,
+            relative,
+            if queued { "enqueued" } else { "enqueue failed" },
+        );
+        if queued && (event.action != InputAction::Motion || event.snapshot.buttons != 0) {
             self.schedule_repaint();
         }
+    }
+
+    /// Ask WindowServer for the events in `mask` while the pointer is over
+    /// `shape`, or over the shape already set if `shape` is `None`. A zero mask
+    /// clears them.
+    pub fn set_background_events(&'static self, cid: u32, mask: u32, shape: Option<Vec<Rect>>) {
+        let keep_shape = shape.is_none();
+        let rects: Vec<_> = shape.into_iter().flatten().map(background_rect).collect();
+        let payload = background::encode(&rects);
+        let message = ClientMessage::BackgroundEvents {
+            cid,
+            mask,
+            keep_shape,
+            len: payload.len() as u32,
+        };
+        lock(&self.client).send_with_payload(self, message, &payload);
+    }
+
+    /// The mask WindowServer has for `cid`, or 0.
+    pub fn background_event_mask(&'static self, cid: u32) -> u32 {
+        self.request::<BackgroundMask>(ClientMessage::BackgroundMask { cid })
+            .map_or(0, |reply| reply.mask)
     }
 
     /// Where WindowServer's pointer is.
@@ -186,4 +235,36 @@ pub fn session_dictionary() -> sugarplum_sys::cf::Object {
         ),
         (&cf::string("kCGSSessionConsoleSetKey"), &cf::number(0)),
     ])
+}
+
+/// Debug-only record of what became of one input event, for
+/// `SUGARPLUM_LOG=sugarplum_skylight::input_trace=debug`.
+fn trace_input(event: &InputEvent, point: Point, relative: Point, outcome: &str) {
+    tracing::debug!(
+        target: "sugarplum_skylight::input_trace",
+        wid = event.wid.0,
+        action = ?event.action,
+        x = point.x,
+        y = point.y,
+        relative_x = relative.x,
+        relative_y = relative.y,
+        buttons = event.snapshot.buttons,
+        outcome,
+        "input"
+    );
+}
+
+/// A shape's rectangle as whole desktop points covering all of it.
+fn background_rect(rect: Rect) -> DesktopRect {
+    let (left, top) = (rect.origin.x.floor(), rect.origin.y.floor());
+    let (right, bottom) = (
+        (rect.origin.x + rect.size.width).ceil(),
+        (rect.origin.y + rect.size.height).ceil(),
+    );
+    DesktopRect::new(
+        left as i32,
+        top as i32,
+        (right - left).max(0.0) as u32,
+        (bottom - top).max(0.0) as u32,
+    )
 }

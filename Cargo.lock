@@ -1782,6 +1782,7 @@ version = "0.1.0"
 dependencies = [
  "sugarplum-logging",
  "sugarplum-models",
+ "sugarplum-protocol",
  "sugarplum-skylight",
  "sugarplum-sys",
  "tracing",

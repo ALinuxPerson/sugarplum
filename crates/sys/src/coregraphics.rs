@@ -216,6 +216,14 @@ impl Context {
         CGContext::restore_g_state(context);
     }
 
+    /// Draw clipped to `rect`, keeping the current coordinates.
+    pub fn within(&self, rect: Rect, draw: impl FnOnce()) {
+        self.saved(|| {
+            CGContext::clip_to_rect(Some(self.graphics()), rect);
+            draw();
+        });
+    }
+
     /// Draw in the clipped rectangle's local coordinates.
     pub fn clipped(&self, rect: Rect, draw: impl FnOnce()) {
         self.saved(|| {

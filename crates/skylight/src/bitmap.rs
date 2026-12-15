@@ -11,6 +11,16 @@ use sugarplum_sys::darwin::{Point, Rect, Size};
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 use sugarplum_sys::{cf, shm::Pixels};
 
+/// How much a render draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Detail {
+    /// Everything.
+    Full,
+    /// Without layer shadows, which cost far more than the rest of a frame
+    /// because CoreGraphics blurs them on the CPU.
+    Fast,
+}
+
 /// A window's bitmap context and the pixels it draws into.
 #[derive(Clone)]
 pub struct Bitmap {
@@ -94,9 +104,9 @@ impl Bitmap {
         self.width * BYTES_PER_PIXEL as usize
     }
 
-    /// A hash of the current pixels.
-    pub fn digest(&self) -> u64 {
-        self.pixels.digest()
+    /// Whether the pixels differ from the published ones.
+    pub fn changed(&self) -> bool {
+        self.pixels.differs_from_published()
     }
 
     /// Copy a completed, non-empty frame to the shared backing. CoreGraphics has
@@ -122,7 +132,13 @@ impl Bitmap {
     /// Clear the bitmap, draw the window's layer context (if any), then each
     /// surface rect bottom to top. Surface rects are window-relative in logical
     /// points with a top-left origin.
-    pub fn render(&self, context: Option<&CaContext>, popup: bool, surfaces: &[(Rect, CaContext)]) {
+    pub fn render(
+        &self,
+        context: Option<&CaContext>,
+        popup: bool,
+        surfaces: &[(Rect, CaContext)],
+        detail: Detail,
+    ) {
         self.pixels.clear();
         let layer = context.and_then(CaContext::layer);
         if layer.is_none() && surfaces.is_empty() {
@@ -131,20 +147,20 @@ impl Bitmap {
         if let Some(layer) = layer {
             self.context.saved(|| {
                 self.context.scale(self.scale);
-                self.draw_window_layer(&layer, popup);
+                self.draw_window_layer(&layer, popup, detail);
             });
         }
         for (rect, context) in surfaces {
             self.context.saved(|| {
                 self.context.scale(self.scale);
-                self.render_surface(*rect, context);
+                self.render_surface(*rect, context, detail);
             });
         }
         self.context.flush();
     }
 
-    fn draw_window_layer(&self, layer: &Layer, popup: bool) {
-        layer.render_in(&self.context);
+    fn draw_window_layer(&self, layer: &Layer, popup: bool, detail: Detail) {
+        layer.render_in(&self.context, detail == Detail::Full);
         // Software readback omits the menu material behind the labels.
         // Composite a neutral backdrop behind the text, inside the rounded edges.
         if popup && self.logical.width > 12.0 && self.logical.height > 12.0 {
@@ -164,7 +180,7 @@ impl Bitmap {
     /// CoreGraphics' bitmap origin is bottom-left in scaled user-space points,
     /// so the window-relative top-left point rect `(x, y, w, h)` maps to
     /// `(x, logical.height - y - h)`.
-    fn render_surface(&self, rect: Rect, context: &CaContext) {
+    fn render_surface(&self, rect: Rect, context: &CaContext, detail: Detail) {
         if rect.size.width < 1.0 || rect.size.height < 1.0 {
             return;
         }
@@ -178,8 +194,9 @@ impl Bitmap {
             },
             size: rect.size,
         };
-        self.context
-            .clipped(device, || layer.render_in(&self.context));
+        self.context.clipped(device, || {
+            layer.render_in(&self.context, detail == Detail::Full)
+        });
     }
 }
 

@@ -1,11 +1,10 @@
 //! Local rendering resources and IPC updates for WindowServer windows.
 
-use crate::bitmap::Bitmap;
+use crate::bitmap::{Bitmap, Detail};
 use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
@@ -49,8 +48,8 @@ struct Window {
     surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
     flush_sequence: u32,
-    /// Hash of the last published frame, kept for windows with surfaces.
-    last_digest: Option<u64>,
+    /// Whether the published frame was drawn without shadows.
+    degraded: bool,
 }
 
 const fn wire_rect(rect: Rect) -> DesktopRect {
@@ -84,7 +83,6 @@ fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
     {
         window.bitmap = Some(Bitmap::new(window.bounds.size, scale, Some(id))?);
         window.generation = window.generation.wrapping_add(1);
-        window.last_digest = None;
     }
     window.bitmap.as_ref()
 }
@@ -112,7 +110,7 @@ pub enum TagChange {
 enum Publish {
     /// Every frame.
     Always,
-    /// Only a frame whose hash differs from the last published one.
+    /// Only a frame that differs from the published one.
     IfChanged,
 }
 
@@ -146,26 +144,33 @@ enum Flushed {
 // the main loop is about to wait. Order 2_100_000 is after CoreAnimation's own
 // commit observer (2_000_000), so the commit has happened.
 //
+// Passes are paced from the start of the previous one. Input resets the
+// backoff, and the next tick then replaces a pass already scheduled further out.
+//
 // Rendering can itself wake the loop inside Dock (layout, implicit
 // transactions), so a pass can never assume it was caused by a real change.
 // Two things bound the cost instead of a skip-our-own-pass flag, which would
 // drop a real commit that lands in the same iteration: a pass publishes only
 // frames whose hash differs from the last published one, and the interval
-// between passes backs off from 100 ms to 1 s while passes find nothing new.
+// between passes backs off from 16 ms to 1 s while passes find nothing new.
 // A throttled tick is deferred to the end of the interval, not dropped.
 const OBSERVER_ORDER: isize = 2_100_000;
+/// The least time the main queue gets between passes, however long they take.
+const PASS_GAP: Duration = Duration::from_millis(4);
 
 /// The run-loop observer that repaints surface windows.
 #[derive(Default)]
 pub(crate) struct Observer {
     installed: OnceLock<()>,
-    pass_pending: AtomicBool,
     state: Mutex<ObserverState>,
 }
 
 #[derive(Default)]
 struct ObserverState {
+    /// When the last pass started.
     last_pass: Option<Instant>,
+    /// When the scheduled pass is due.
+    pending: Option<Instant>,
     /// The first pass, which the summaries count from.
     epoch: Option<Instant>,
     backoff: Backoff,
@@ -210,7 +215,7 @@ impl SkyLight {
                 surfaces: Surfaces::new(),
                 bitmap: None,
                 flush_sequence: 0,
-                last_digest: None,
+                degraded: false,
             },
         );
         tracing::info!(wid = id.0, ?bounds, "created window");
@@ -354,11 +359,7 @@ impl SkyLight {
 
     pub(crate) fn apply_geometry(&self, geometry: Geometry) {
         if let Some(window) = lock(&self.windows).windows.get_mut(&geometry.wid) {
-            let bounds = desktop_rect(geometry.rect);
-            if window.bounds.size != bounds.size {
-                window.last_digest = None;
-            }
-            window.bounds = bounds;
+            window.bounds = desktop_rect(geometry.rect);
         }
     }
 
@@ -453,7 +454,6 @@ impl SkyLight {
             && window.scale != scale
         {
             window.scale = scale;
-            window.last_digest = None;
         }
         self.send(ClientMessage::WindowResolution {
             wid: id,
@@ -511,10 +511,13 @@ impl SkyLight {
         self.flush_frame(id, Publish::Always);
     }
 
-    /// Render and publish a window. With [`Publish::IfChanged`], a frame whose
-    /// hash equals the last published one is not published, so an idle surface
-    /// window sends nothing. Any published frame of a surface window records its
-    /// hash.
+    /// Render and publish a window. With [`Publish::IfChanged`], a frame equal
+    /// to the published one is not published, so an idle surface window sends
+    /// nothing.
+    ///
+    /// Passes that look for change draw without shadows, since a changing
+    /// window needs frames more than it needs a shadow. Once a pass finds
+    /// nothing new it draws the settled frame in full.
     fn flush_frame(&'static self, id: WindowId, publish: Publish) -> Flushed {
         if RENDERING.with(|active| active.replace(true)) {
             return Flushed::Nothing;
@@ -527,6 +530,21 @@ impl SkyLight {
         }
         let _reset = Reset;
         let _render = lock(&self.render);
+        let detail = match publish {
+            Publish::Always => Detail::Full,
+            Publish::IfChanged => Detail::Fast,
+        };
+        let flushed = self.render_frame(id, publish, detail);
+        if flushed == Flushed::Unchanged
+            && detail == Detail::Fast
+            && self.window_field(id, false, |window| window.degraded)
+        {
+            return self.render_frame(id, publish, Detail::Full);
+        }
+        flushed
+    }
+
+    fn render_frame(&'static self, id: WindowId, publish: Publish, detail: Detail) -> Flushed {
         self.resolve_surfaces(id);
         let snapshot = lock(&self.windows).windows.get_mut(&id).and_then(|window| {
             let layer = window.layer_context.clone();
@@ -550,6 +568,7 @@ impl SkyLight {
             ))
         });
         let mut rendered = None;
+        let mut render_us = 0;
         if let Some((layer, popup, surfaces, bitmap, generation)) = snapshot {
             tracing::debug!(
                 wid = id.0,
@@ -557,7 +576,9 @@ impl SkyLight {
                 surfaces = surfaces.len(),
                 "rendering window"
             );
-            bitmap.render(layer.as_ref(), popup, &surfaces);
+            let started = Instant::now();
+            bitmap.render(layer.as_ref(), popup, &surfaces, detail);
+            render_us = started.elapsed().as_micros() as u64;
             rendered = Some(generation);
         }
         let message = {
@@ -573,17 +594,31 @@ impl SkyLight {
             {
                 return Flushed::Nothing;
             }
-            let digest = (!window.surfaces.is_empty()).then(|| bitmap.digest());
-            if publish == Publish::IfChanged && digest.is_some() && digest == window.last_digest {
+            let started = Instant::now();
+            let unchanged = publish == Publish::IfChanged && !bitmap.changed();
+            let compare_us = started.elapsed().as_micros() as u64;
+            if unchanged {
+                if detail == Detail::Full {
+                    window.degraded = false;
+                }
                 return Flushed::Unchanged;
             }
+            let started = Instant::now();
             if !bitmap.publish(id) {
                 return Flushed::Nothing;
             }
-            if digest.is_some() {
-                window.last_digest = digest;
-            }
+            tracing::debug!(
+                wid = id.0,
+                width = bitmap.width,
+                height = bitmap.height,
+                ?detail,
+                render_us,
+                compare_us,
+                publish_us = started.elapsed().as_micros() as u64,
+                "frame timing"
+            );
             window.flush_sequence = window.flush_sequence.wrapping_add(1);
+            window.degraded = detail == Detail::Fast;
             ClientMessage::Flush {
                 wid: id,
                 size: DesktopSize::new(bitmap.width as u32, bitmap.height as u32),
@@ -639,7 +674,7 @@ impl SkyLight {
     }
 
     /// Observe at the fast interval again after a surface or window change.
-    fn reset_observer_backoff(&self) {
+    pub(crate) fn reset_observer_backoff(&self) {
         lock(&self.observer.state).backoff.reset();
     }
 
@@ -654,22 +689,36 @@ impl SkyLight {
     }
 
     fn observer_tick(&'static self) {
-        if !self.has_surface_windows() || self.observer.pass_pending.swap(true, Ordering::AcqRel) {
+        if !self.has_surface_windows() {
             return;
         }
-        let delay = {
-            let state = lock(&self.observer.state);
+        let (due, delay) = {
+            let mut state = lock(&self.observer.state);
             let interval = Duration::from_millis(state.backoff.interval_ms());
-            state.last_pass.map_or(Duration::ZERO, |last| {
-                interval.saturating_sub(last.elapsed())
-            })
+            let now = Instant::now();
+            let due = state
+                .last_pass
+                .map_or(now, |last| (last + interval).max(now + PASS_GAP));
+            if state.pending.is_some_and(|pending| pending <= due) {
+                return;
+            }
+            state.pending = Some(due);
+            (due, due - now)
         };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         darwin::main_after(
             move || {
                 tracing::dispatcher::with_default(&dispatch, || {
+                    {
+                        let mut state = lock(&self.observer.state);
+                        // An earlier pass has replaced this one.
+                        if state.pending != Some(due) {
+                            return;
+                        }
+                        state.pending = None;
+                        state.last_pass = Some(Instant::now());
+                    }
                     darwin::autorelease_pool(|| self.observer_pass());
-                    self.observer.pass_pending.store(false, Ordering::Release);
                 })
             },
             delay.as_millis() as u64,
@@ -680,7 +729,6 @@ impl SkyLight {
         let (rendered, published) = self.repaint_surfaces();
         let mut state = lock(&self.observer.state);
         let next = state.backoff.record(published > 0);
-        state.last_pass = Some(Instant::now());
         tracing::debug!(
             rendered,
             published,

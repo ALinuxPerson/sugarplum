@@ -2,6 +2,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::time::Instant;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
@@ -235,6 +236,7 @@ impl<T> Scene<T> {
             let Some(data) = packed_pixels(pixels, size, win.stride() as usize) else {
                 continue;
             };
+            let started = Instant::now();
             match renderer.import_memory(
                 &data,
                 Fourcc::Argb8888,
@@ -242,6 +244,14 @@ impl<T> Scene<T> {
                 false,
             ) {
                 Ok(tex) => {
+                    tracing::debug!(
+                        pid = %key.0,
+                        wid = %key.1,
+                        width = size.width,
+                        height = size.height,
+                        upload_us = started.elapsed().as_micros() as u64,
+                        "texture upload"
+                    );
                     self.textures.insert(key, tex);
                     server.mark_presented(key);
                 }

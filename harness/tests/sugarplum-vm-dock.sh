@@ -190,7 +190,9 @@ fi
 if [[ -n ${database_mode:-} ]]; then
     db_library=:/usr/local/libexec/libapple-db-shim.dylib
 fi
-timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug \
+skylight_log=info,sugarplum_skylight_ffi::stubs=debug
+if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then skylight_log+=,sugarplum_skylight::window=debug; fi
+timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=$skylight_log" \
     DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

@@ -107,6 +107,8 @@ impl SkyLight {
             y: point.y - bounds.origin.y,
         };
         let data = lock(&self.input).build(event, relative);
+        // The app may change its layers in response, so look again soon.
+        self.reset_observer_backoff();
         let pressed = data
             .as_ref()
             .is_some_and(|event| event.kind == EventKind::LeftMouseDown);

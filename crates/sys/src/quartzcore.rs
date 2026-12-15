@@ -1,13 +1,14 @@
 //! `CAContext`, its layer tree and software rendering.
 
+use objc2::Message;
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
 use objc2_foundation::NSArray;
 use objc2_quartz_core::{CALayer, CATransaction};
 
 use crate::coregraphics;
-use crate::darwin::Raw;
+use crate::darwin::{Point, Raw, Rect, Size};
 
 /// A retained `CAContext`.
 #[derive(Clone)]
@@ -56,9 +57,130 @@ impl CaContext {
 pub struct Layer(Retained<CALayer>);
 
 impl Layer {
-    /// Draw the layer tree into `context` with `renderInContext:`.
-    pub fn render_in(&self, context: &coregraphics::Context) {
-        self.0.renderInContext(context.graphics());
+    /// Draw the layer tree into `context` with `renderInContext:`. Without
+    /// `shadows`, layers draw as if their shadow opacity were zero, which saves
+    /// the Gaussian blur CoreGraphics runs on the CPU for each shadow.
+    ///
+    /// The context is clipped to [`Layer::drawn_bounds`] first. CoreGraphics
+    /// sizes the transparency layers behind shadows and filters by the clip, so
+    /// without this a Dock-sized tree in a screen-sized window blurs the screen.
+    pub fn render_in(&self, context: &coregraphics::Context, shadows: bool) {
+        let draw = || {
+            if let Some(area) = self.drawn_bounds().map(|_| Rect { origin: Point { x: -1.0e5, y: -1.0e5 }, size: Size { width: 2.0e5, height: 2.0e5 } }) { // TEMP A/B
+                context.within(area, || self.0.renderInContext(context.graphics()));
+            }
+        };
+        if shadows {
+            draw();
+            return;
+        }
+        let mut shadowed = Vec::new();
+        collect_shadows(&self.0, &mut shadowed);
+        set_shadows(&shadowed, |_| 0.0);
+        draw();
+        set_shadows(&shadowed, |original| original);
+    }
+
+    /// A rectangle covering everything the visible layers of this tree can
+    /// draw, in this layer's coordinates. `None` if nothing has any area.
+    pub fn drawn_bounds(&self) -> Option<Rect> {
+        let mut area = None;
+        include(&self.0, &self.0, &mut area);
+        let [left, bottom, right, top] = area?;
+        let (x, y) = (f64::floor(left), f64::floor(bottom));
+        Some(Rect {
+            origin: Point { x, y },
+            size: Size {
+                width: f64::ceil(right) - x,
+                height: f64::ceil(top) - y,
+            },
+        })
+    }
+}
+
+/// Every layer of the tree with a shadow, and its shadow opacity.
+fn collect_shadows(layer: &CALayer, out: &mut Vec<(Retained<CALayer>, f32)>) {
+    // SAFETY: this reads a documented `CALayer` property.
+    let opacity: f32 = unsafe { msg_send![layer, shadowOpacity] };
+    if opacity > 0.0 {
+        out.push((layer.retain(), opacity));
+    }
+    // SAFETY: `sublayers` returns an NSArray of CALayer or nil.
+    let sublayers: Option<Retained<NSArray<CALayer>>> = unsafe { msg_send![layer, sublayers] };
+    if let Some(sublayers) = sublayers {
+        for index in 0..sublayers.count() {
+            collect_shadows(&sublayers.objectAtIndex(index), out);
+        }
+    }
+}
+
+/// Set each layer's shadow opacity to `value(original)`, without animating it.
+fn set_shadows(layers: &[(Retained<CALayer>, f32)], value: impl Fn(f32) -> f32) {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    for (layer, original) in layers {
+        // SAFETY: `layer` is a live `CALayer` and the property takes a `float`.
+        unsafe {
+            let _: () = msg_send![&**layer, setShadowOpacity: value(*original)];
+        }
+    }
+    CATransaction::commit();
+}
+
+/// How far past its bounds a layer with filters is assumed to draw.
+const FILTER_MARGIN: f64 = 32.0;
+
+/// Grow `area` (left, bottom, right, top, in `root`'s coordinates) to cover
+/// `layer` and its sublayers.
+fn include(layer: &CALayer, root: &CALayer, area: &mut Option<[f64; 4]>) {
+    // SAFETY: each of these reads a documented `CALayer` property.
+    let hidden: Bool = unsafe { msg_send![layer, isHidden] };
+    // SAFETY: as above.
+    let opacity: f32 = unsafe { msg_send![layer, opacity] };
+    if hidden.as_bool() || opacity <= 0.0 {
+        return;
+    }
+    // SAFETY: as above.
+    let bounds: Rect = unsafe { msg_send![layer, bounds] };
+    if bounds.size.width > 0.0 && bounds.size.height > 0.0 {
+        // SAFETY: as above.
+        let shadow: f32 = unsafe { msg_send![layer, shadowOpacity] };
+        // SAFETY: as above.
+        let filters: Option<Retained<NSArray<AnyObject>>> = unsafe { msg_send![layer, filters] };
+        let mut margin = 0.0;
+        if shadow > 0.0 {
+            // SAFETY: as above.
+            let radius: f64 = unsafe { msg_send![layer, shadowRadius] };
+            // SAFETY: as above.
+            let offset: Size = unsafe { msg_send![layer, shadowOffset] };
+            margin = 3.0 * radius + offset.width.abs().max(offset.height.abs());
+        }
+        if filters.is_some_and(|filters| filters.count() > 0) {
+            margin += FILTER_MARGIN;
+        }
+        let grown = Rect {
+            origin: Point {
+                x: bounds.origin.x - margin,
+                y: bounds.origin.y - margin,
+            },
+            size: Size {
+                width: bounds.size.width + 2.0 * margin,
+                height: bounds.size.height + 2.0 * margin,
+            },
+        };
+        // SAFETY: both arguments are live layers of one tree.
+        let rect: Rect = unsafe { msg_send![layer, convertRect: grown, toLayer: root] };
+        let [x0, y0] = [rect.origin.x, rect.origin.y];
+        let [x1, y1] = [x0 + rect.size.width, y0 + rect.size.height];
+        let [left, bottom, right, top] = area.unwrap_or([x0, y0, x1, y1]);
+        *area = Some([left.min(x0), bottom.min(y0), right.max(x1), top.max(y1)]);
+    }
+    // SAFETY: `sublayers` returns an NSArray of CALayer or nil.
+    let sublayers: Option<Retained<NSArray<CALayer>>> = unsafe { msg_send![layer, sublayers] };
+    if let Some(sublayers) = sublayers {
+        for index in 0..sublayers.count() {
+            include(&sublayers.objectAtIndex(index), root, area);
+        }
     }
 }
 
@@ -80,7 +202,60 @@ mod tests {
         let pixels = Arc::new(Pixels::private(4 * 4 * 3));
         let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
         objc2::rc::autoreleasepool(|_| {
-            Layer(CALayer::layer()).render_in(&context);
+            Layer(CALayer::layer()).render_in(&context, true);
+        });
+    }
+
+    #[test]
+    fn drawn_bounds_cover_visible_layers_and_their_shadows() {
+        let layer = |x: f64, y: f64, side: f64| {
+            let layer = CALayer::layer();
+            let frame = Rect {
+                origin: Point { x, y },
+                size: Size {
+                    width: side,
+                    height: side,
+                },
+            };
+            // SAFETY: `layer` is a live `CALayer` taking a `CGRect`.
+            unsafe {
+                let _: () = msg_send![&layer, setFrame: frame];
+            }
+            layer
+        };
+        objc2::rc::autoreleasepool(|_| {
+            let root = CALayer::layer();
+            assert_eq!(Layer(root.clone()).drawn_bounds(), None);
+
+            root.addSublayer(&layer(10.0, 20.0, 4.0));
+            let shadowed = layer(100.0, 50.0, 10.0);
+            let offset = Size {
+                width: 0.0,
+                height: 2.0,
+            };
+            // SAFETY: `shadowed` is a live `CALayer` taking a `float`.
+            unsafe {
+                let _: () = msg_send![&shadowed, setShadowOpacity: 0.5f32];
+            }
+            // SAFETY: `shadowed` is a live `CALayer` taking a `CGFloat`.
+            unsafe {
+                let _: () = msg_send![&shadowed, setShadowRadius: 5.0f64];
+            }
+            // SAFETY: `shadowed` is a live `CALayer` taking a `CGSize`.
+            unsafe {
+                let _: () = msg_send![&shadowed, setShadowOffset: offset];
+            }
+            root.addSublayer(&shadowed);
+            let hidden = layer(900.0, 900.0, 10.0);
+            // SAFETY: `hidden` is a live `CALayer` taking a `BOOL`.
+            unsafe {
+                let _: () = msg_send![&hidden, setHidden: Bool::YES];
+            }
+            root.addSublayer(&hidden);
+
+            let area = Layer(root).drawn_bounds().expect("area");
+            assert_eq!((area.origin.x, area.origin.y), (10.0, 20.0));
+            assert_eq!((area.size.width, area.size.height), (117.0, 57.0));
         });
     }
 
@@ -106,7 +281,7 @@ mod tests {
 
             let unscaled = Arc::new(Pixels::private(8 * 8 * 4));
             let ctx1 = coregraphics::Context::bitmap(&unscaled, 8, 8).expect("unscaled");
-            layer.render_in(&ctx1);
+            layer.render_in(&ctx1, true);
             ctx1.flush();
             let mut bytes = Vec::new();
             unscaled.write_to(&mut bytes).expect("unscaled bytes");
@@ -123,7 +298,7 @@ mod tests {
             let scaled = Arc::new(Pixels::private(8 * 8 * 4));
             let ctx2 = coregraphics::Context::bitmap(&scaled, 8, 8).expect("scaled");
             ctx2.scale(2.0);
-            layer.render_in(&ctx2);
+            layer.render_in(&ctx2, true);
             ctx2.flush();
             bytes.clear();
             scaled.write_to(&mut bytes).expect("scaled bytes");

@@ -359,6 +359,7 @@ impl State {
     }
 
     fn compose(&mut self) -> anyhow::Result<SyncPoint> {
+        let started = Instant::now();
         self.scene
             .import_dirty(&mut self.renderer, &mut self.compositor.server);
         self.renderer
@@ -389,6 +390,10 @@ impl State {
                 result,
             );
         }
+        tracing::debug!(
+            compose_us = started.elapsed().as_micros() as u64,
+            "composed frame"
+        );
         Ok(sync)
     }
 

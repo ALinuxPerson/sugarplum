@@ -103,6 +103,43 @@ print(f"{wid} {fx} {fy} {fw} {fh} {cx} {cy}")
 PY
 }
 
+# Frame rate run: hover across the magnified Dock and summarize only what was logged meanwhile.
+run_dock_sweep() {
+    local seconds=10 wayland_before skylight_before
+    sleep 5
+    aqua_snap "$sock" sweep-before 10
+    local sampler= host_pid
+    if [[ $SUGARPLUM_HARNESS_DOCK_SWEEP == perf ]]; then
+        # Needs linux-perf. Resolve the addresses on the Mac with `ipsw dyld a2s`.
+        host_pid=$(ps -eo pid=,comm=,args= | awk -v exe="$exe" '$2=="mldr" && $3==exe {print $1}')
+        sudo -A cat "/proc/$host_pid/maps" > "$logs/perf-maps.log"
+        sudo -A perf record -e cpu-clock -F 499 -g -p "$host_pid" -o "$logs/perf.data" -- sleep "$((seconds + 3))" \
+            > "$logs/perf-record.log" 2>&1 &
+        sampler=$!
+    fi
+    # Dock sometimes ignores a hover run entirely (no layer changes), so retry up to three times and say so.
+    local attempt
+    for attempt in 1 2 3; do
+        wayland_before=$(wc -l < "$logs/wayland.log")
+        skylight_before=$(wc -l < "$logs/skylight.log")
+        aqua_input 40 sweep --seconds "$seconds" "$logs/wayland.log" 520,775 760,775
+        tail -n "+$((wayland_before + 1))" "$logs/wayland.log" > "$logs/sweep-wayland.log"
+        tail -n "+$((skylight_before + 1))" "$logs/skylight.log" > "$logs/sweep-skylight.log"
+        if grep -q 'window flushed' "$logs/sweep-wayland.log"; then break; fi
+        echo "SWEEP_NO_FRAMES attempt=$attempt"
+    done
+    echo "SWEEP_ATTEMPTS=$attempt"
+    if [[ -n $sampler ]]; then
+        wait "$sampler" || true
+        sudo -A perf script -i "$logs/perf.data" -F comm,ip,dso > "$logs/perf-script.txt" 2>> "$logs/perf-record.log"
+        sudo -A chown "$(id -u)" "$logs/perf.data" "$logs/perf-script.txt"
+    fi
+    aqua_snap "$sock" sweep-after 10
+    # The sweep slice also holds the helper's calibration moves, about a second of extra frames.
+    python3 -I "$stage/sugarplum-vm-perf.py" "$seconds" "$logs/sweep-wayland.log" "$logs/sweep-skylight.log" \
+        | tee "$logs/perf.log"
+}
+
 run_dock_launch() {
     local dock_pid= deadline tile tile_count tile_x tile_y i
     local launched=0 calc_first_line attempt_dir calc_host_pid= owner
@@ -128,6 +165,10 @@ run_dock_launch() {
     grep -Eq "window level set pid=$dock_pid wid=101 level=20" "$logs/wayland.log"
     echo "DOCK_READY pid=$dock_pid"
     sleep 1
+    if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then
+        run_dock_sweep
+        return
+    fi
 
     tile=
     for ((i = 0; i < 6; i++)); do

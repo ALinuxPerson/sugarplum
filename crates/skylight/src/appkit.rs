@@ -11,6 +11,7 @@ use sugarplum_sys::quartzcore;
 
 // Menu tracking runs on the AppKit main thread.
 thread_local! {
+    static REPAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static STATUS_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
@@ -114,18 +115,23 @@ impl SkyLight {
 
     /// Repaint on the main queue shortly. Requests made meanwhile are merged.
     pub fn schedule_repaint(&'static self) {
-        if self.repaint_pending.swap(true, Ordering::AcqRel) {
+        // A request made by the repaint itself is already being served.
+        if REPAINTING.get() || self.repaint_pending.swap(true, Ordering::AcqRel) {
             return;
         }
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         darwin::main_after(
             move || {
+                // Cleared first, so a request that arrives while painting gets
+                // its own pass instead of being dropped.
+                self.repaint_pending.store(false, Ordering::Release);
                 tracing::dispatcher::with_default(&dispatch, || {
+                    REPAINTING.set(true);
                     darwin::autorelease_pool(|| self.repaint());
-                    self.repaint_pending.store(false, Ordering::Release);
+                    REPAINTING.set(false);
                 })
             },
-            20,
+            8,
         );
     }
 

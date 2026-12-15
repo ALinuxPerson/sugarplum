@@ -61,7 +61,7 @@ Items 2–4 were done together with a wider cleanup: the protocol and models cra
 
 **Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the startup controls and `finder-browse`.
 
-**Verified:** [Checkpoint 111](archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers acceptance. [Checkpoint 113](archive/checkpoints.md#typed-input-and-skylight-ffi) covers the later refinements. The goal stays open until the owner signs it off.
+**Verified:** [Checkpoint 111](archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers acceptance. [Checkpoint 113](archive/checkpoints.md#typed-input-and-skylight-ffi) covers the later refinements. The owner signed it off on December 15.
 
 ### 8. Retina scaling
 

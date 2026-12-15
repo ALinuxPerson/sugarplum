@@ -39,12 +39,13 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
     let (backend, events) = winit::init::<GlesRenderer>()
         .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
     backend.window().set_title("Sugarplum (Smithay Wayland)");
-    let _ = backend
-        .window()
-        .request_inner_size(smithay::reexports::winit::dpi::LogicalSize::new(
+    let _ = backend.window().request_surface_size(
+        smithay::reexports::winit::dpi::LogicalSize::new(
             f64::from(desktop.width),
             f64::from(desktop.height),
-        ));
+        )
+        .into(),
+    );
 
     handle
         .insert_source(events, |event, _, state| state.on_winit(event))

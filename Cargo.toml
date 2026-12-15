@@ -27,7 +27,7 @@ dispatch2 = "0.3"
 euclid = "0.22"
 evdev = "0.13"
 libc = "0.2"
-mach2 = "0.7"
+mach2 = "0.8"
 memmap2 = "0.9"
 num_enum = "0.7"
 objc2 = "0.6"
@@ -40,7 +40,7 @@ png = { version = "0.18", default-features = false }
 rustix = { version = "1.1", features = ["event", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-smithay = { version = "0.6", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
+smithay = { git = "https://github.com/Smithay/smithay", rev = "66ded2f19c47c6ac9f1f9ce131a66d641ef17b68", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }
 thiserror = "2"
 tracing = "0.1"
 tracing-appender = "0.2"

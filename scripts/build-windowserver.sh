@@ -31,6 +31,7 @@ docker run --rm --network=host \
     -v "$OUT_DIR:/out" \
     -v aqua4darling-ws-target:/target \
     -v aqua4darling-ws-cargo:/usr/local/cargo/registry \
+    -v aqua4darling-ws-cargo-git:/usr/local/cargo/git \
     -w /src \
     "$IMAGE" \
     bash -c '

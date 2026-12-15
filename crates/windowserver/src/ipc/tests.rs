@@ -133,7 +133,7 @@ impl Harness {
         let create = ClientMessage::Create {
             wid: WindowId::NONE,
             rect: DesktopRect::new(0, 0, 100, 100),
-            backing_type: BackingType::BUFFERED,
+            backing_type: BackingType::Buffered,
         };
         pipe.send(pid, 2, &create);
         let flush = ClientMessage::Flush {

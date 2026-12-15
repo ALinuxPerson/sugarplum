@@ -55,11 +55,13 @@ The Rust crates grew around Apple's C ABI, and its integer conventions spread in
 3. **Smaller cleanups.** Return `Result` instead of collapsing it to `bool`, replace unclear boolean parameters and parallel arrays, and reject unknown compositor arguments.
 4. **Review the rest.** The first survey did not review `sugarplum-sys` or `sugarplum-logging`, and only searched the DRM and winit backends.
 
-The `abi!` signatures keep Apple's integer widths. Convert to Rust types just inside that boundary.
+The `abi!` signatures keep Apple's integer widths. Use matching transparent newtypes in signatures and decode opaque inputs at the boundary.
 
 Items 2–4 were done together with a wider cleanup: the protocol and models crates, runtime paths, unsafe isolation, a SkyLight struct and a sans-IO WindowServer crate. [RUST_STYLE.md](RUST_STYLE.md) keeps the rules that came out of it.
 
 **Done:** Raw opcodes and status codes appear only where bytes or Apple's ABI are decoded and encoded. The offline tests pass, including `legacy_frame` with its bytes unchanged. The overlay checks in [AGENTS.md](../AGENTS.md#build--verification-workflows) pass, and so do the startup controls and `finder-browse`.
+
+**Verified:** [Checkpoint 111](archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers acceptance. [Checkpoint 113](archive/checkpoints.md#typed-input-and-skylight-ffi) covers the final refinements.
 
 ### 8. Retina scaling
 

@@ -70,14 +70,14 @@ fn client_messages_keep_their_frames() {
         (C::Connect, (12, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::AppPolicy(AppPolicy::Regular), (10, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::AppPolicy(AppPolicy::UiElement), (10, 0, 0, 0, 0, 0, 1, 9), text(b"")),
-        (C::Create { wid: WindowId::NONE, rect: RECT, backing_type: BackingType::BUFFERED }, (1, 0, -1, 2, 3, 4, 2, 9), text(b"")),
+        (C::Create { wid: WindowId::NONE, rect: RECT, backing_type: BackingType::Buffered }, (1, 0, -1, 2, 3, 4, 2, 9), text(b"")),
         (C::Shape { wid, rect: RECT, keep_origin: true }, (2, 5, -1, 2, 3, 4, 1, 9), text(b"")),
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
         (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
         (C::Flush { wid, size: DesktopSize::new(3, 4), stride: 12, frame: 7 }, (6, 5, 0, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
-        (C::Level { wid, level: WindowLevel(20) }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
+        (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
         (C::ActivatePid { target: Pid(42) }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),
         (C::StatusItem { wid, registered: true }, (11, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowBounds { wid }, (13, 5, 0, 0, 0, 0, 0, 9), text(b"")),
@@ -188,8 +188,8 @@ fn reply_bodies_round_trip() {
     });
     check(Metadata {
         wid: WindowId(5),
-        level: WindowLevel::STATUS,
-        backing_type: BackingType::BUFFERED,
+        level: WindowLevel::Status,
+        backing_type: BackingType::Buffered,
         ordered: true,
         opaque: false,
         owner: ConnectionId(6),
@@ -205,7 +205,12 @@ fn reply_bodies_round_trip() {
     });
     check(DockBounds {
         rect: RECT,
-        orientation: DockOrientation::BOTTOM,
+        orientation: DockOrientation::Bottom,
+        reason: DockReason::NONE,
+    });
+    check(DockBounds {
+        rect: RECT,
+        orientation: DockOrientation::Other(-1),
         reason: DockReason::NONE,
     });
 }

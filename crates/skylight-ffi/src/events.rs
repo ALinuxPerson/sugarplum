@@ -3,7 +3,7 @@ use sugarplum_models::{CgError, ConnectionId, MouseButton};
 use sugarplum_skylight::input::{EventData, UNICODE_MAX};
 use sugarplum_sys::{
     cf,
-    coregraphics::{EventField, EventKind},
+    coregraphics::{CGEventFlags, EventField, EventKind},
     darwin::{self, Point, Raw},
 };
 
@@ -49,10 +49,17 @@ accessor!(
     window_location,
     Point
 );
-accessor!(SLEventGetFlags, SLEventSetFlags, flags, u64);
 accessor!(SLEventGetTimestamp, SLEventSetTimestamp, timestamp, u64);
 
 abi! {
+    fn SLEventGetFlags(object: Raw) -> CGEventFlags {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
+        unsafe { with_event(object, |event| event.flags) }.unwrap_or_else(CGEventFlags::empty)
+    }
+    fn SLEventSetFlags(object: Raw, flags: CGEventFlags) {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
+        unsafe { with_event(object, |event| event.flags = flags) };
+    }
     fn SLEventGetTypeID() -> usize { skylight().events.type_id() }
     fn SLEventCreate(_: Raw) -> Raw {
         new_event(EventData::new(EventKind::Null, darwin::mach_time_ns()))

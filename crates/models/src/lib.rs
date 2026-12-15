@@ -17,9 +17,9 @@ pub use display::{DisplayConfig, DockOrientation, DockReason};
 pub use geometry::{Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector};
 pub use id::{
     ConnectionId, ContextId, DisplayId, DisplayUuid, Pid, Seq, SpaceId, SpaceOwner, SpaceUuid,
-    SurfaceId, WindowId, WindowLevel,
+    SurfaceId, WindowId,
 };
 pub use input::{EvdevCode, InputSnapshot, Modifiers, MouseButton, XkbKeycode};
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
-pub use window::{BackingType, OrderPlace, SurfacePlace, WindowTags};
+pub use window::{BackingType, OrderPlace, SurfacePlace, WindowLevel, WindowTags};

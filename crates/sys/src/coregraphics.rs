@@ -12,6 +12,7 @@ use crate::darwin::{Raw, Rect};
 use crate::late::late_bound;
 use crate::shm::Pixels;
 use objc2_core_foundation::CFRetained;
+pub use objc2_core_graphics::CGEventFlags;
 use objc2_core_graphics::{
     CGBitmapContextCreateWithData, CGBlendMode, CGColorSpace, CGContext, kCGColorSpaceSRGB,
 };

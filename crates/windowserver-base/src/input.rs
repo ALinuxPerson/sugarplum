@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 
+use evdev::KeyCode;
 use sugarplum_models::{
     DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton, WindowId, XkbKeycode,
 };
@@ -9,16 +10,20 @@ use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
 use crate::{Backings, Effects, WindowKey, WindowServer};
 
-const KEY_BACKSPACE: EvdevCode = EvdevCode(14);
-const KEY_LEFTCTRL: EvdevCode = EvdevCode(29);
-const KEY_LEFTSHIFT: EvdevCode = EvdevCode(42);
-const KEY_RIGHTSHIFT: EvdevCode = EvdevCode(54);
-const KEY_LEFTALT: EvdevCode = EvdevCode(56);
-const KEY_CAPSLOCK: EvdevCode = EvdevCode(58);
-const KEY_RIGHTCTRL: EvdevCode = EvdevCode(97);
-const KEY_RIGHTALT: EvdevCode = EvdevCode(100);
-const KEY_LEFTMETA: EvdevCode = EvdevCode(125);
-const KEY_RIGHTMETA: EvdevCode = EvdevCode(126);
+const KEY_BACKSPACE: EvdevCode = EvdevCode::from_key(KeyCode::KEY_BACKSPACE);
+const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
+const KEY_LEFTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT);
+const KEY_RIGHTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTSHIFT);
+const KEY_LEFTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTALT);
+const KEY_CAPSLOCK: EvdevCode = EvdevCode::from_key(KeyCode::KEY_CAPSLOCK);
+const KEY_RIGHTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTCTRL);
+const KEY_RIGHTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTALT);
+const KEY_LEFTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTMETA);
+const KEY_RIGHTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTMETA);
+const KEY_F1: u32 = KeyCode::KEY_F1.code() as u32;
+const KEY_F10: u32 = KeyCode::KEY_F10.code() as u32;
+const KEY_F11: u32 = KeyCode::KEY_F11.code() as u32;
+const KEY_F12: u32 = KeyCode::KEY_F12.code() as u32;
 
 /// Something the user did.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -84,9 +89,9 @@ fn hotkey_for(code: EvdevCode, modifiers: Modifiers) -> Option<Hotkey> {
     // F1 to F10 are consecutive evdev codes, F11 and F12 are not.
     match code {
         KEY_BACKSPACE => Some(Hotkey::Exit),
-        EvdevCode(n @ 59..=68) => Some(Hotkey::VtSwitch(n as i32 - 58)),
-        EvdevCode(87) => Some(Hotkey::VtSwitch(11)),
-        EvdevCode(88) => Some(Hotkey::VtSwitch(12)),
+        EvdevCode(n @ KEY_F1..=KEY_F10) => Some(Hotkey::VtSwitch((n - KEY_F1 + 1) as i32)),
+        EvdevCode(KEY_F11) => Some(Hotkey::VtSwitch(11)),
+        EvdevCode(KEY_F12) => Some(Hotkey::VtSwitch(12)),
         _ => None,
     }
 }

@@ -25,6 +25,7 @@ derive_more = { version = "2", features = ["debug", "display", "from", "into"] }
 directories = "6"
 dispatch2 = "0.3"
 euclid = "0.22"
+evdev = "0.13"
 libc = "0.2"
 mach2 = "0.7"
 memmap2 = "0.9"
@@ -32,7 +33,7 @@ num_enum = "0.7"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSApplicationScripting", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow"] }
 objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "objc2", "CFArray", "CFBase", "CFBundle", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "CFUUID"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColorSpace", "CGContext", "CGEventTypes", "CGImage"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
 png = { version = "0.18", default-features = false }

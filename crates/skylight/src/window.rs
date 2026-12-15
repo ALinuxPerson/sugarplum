@@ -391,7 +391,7 @@ impl SkyLight {
     /// A window's backing store type, buffered if it is unknown.
     pub fn window_backing_type(&'static self, id: WindowId) -> BackingType {
         self.window_metadata(id)
-            .map_or(BackingType::BUFFERED, |window| window.backing_type)
+            .map_or(BackingType::Buffered, |window| window.backing_type)
     }
 
     /// Whether a window is opaque, `true` if it is unknown.
@@ -440,10 +440,10 @@ impl SkyLight {
     }
 
     /// Set or clear the tag bits `tags` names.
-    pub fn update_window_tags(&'static self, id: WindowId, tags: &[u8], change: TagChange) {
+    pub fn update_window_tags(&'static self, id: WindowId, tags: WindowTags, change: TagChange) {
         self.send(ClientMessage::WindowTags {
             wid: id,
-            mask: WindowTags::from_prefix(tags),
+            mask: tags,
             clear: change == TagChange::Clear,
         });
     }

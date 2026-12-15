@@ -7,6 +7,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - HIToolbox asks for a Mach port with `SLSGetEventPort`, wraps it in a `CFMachPort`, and on each wake calls `SLEventCreateNextEvent` until it returns NULL. A header-only Mach message is enough to wake it. **[binary]** **[run]**
 - HIToolbox and AppKit read events only through `SLEvent*` accessors. AppKit takes the window number from field 51. **[binary]**
 - An event is a CF type. **[binary]**
+- Big Sur `SLEventGetFlags` zero-extends the event's 32-bit flags field, and `SLEventSetFlags` writes the low 32 bits. The public CoreGraphics `CGEventFlags` type is 64 bits. The left/right modifier masks are named in IOKit's `IOLLEvent.h`. **[binary]** [Big Sur IOKit header](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/IOKit.framework/Versions/A/Headers/hidsystem/IOLLEvent.h#L230-L238)
 - WindowServer, not the app, translates keycodes with the keyboard layout and tracks dead-key state (we use `UCKeyTranslate` with the current TIS source's `uchr` data). **[inferred]** **[run]**
 - With the native event bridge, Big Sur TextEdit accepts uppercase input after Caps Lock was enabled in another app. SkyLight produces the translated text and sets the Caps Lock flag on each event from the state sent by the compositor. **[run]**
 - A control's mouse-down runs a nested event loop inside `nextEventMatchingMask:`, so drag and release must arrive through the same run loop. **[run]**

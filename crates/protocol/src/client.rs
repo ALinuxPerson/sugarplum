@@ -270,7 +270,7 @@ impl Encode for ClientMessage {
             }
             Self::Release { .. } => Opcode::Release,
             Self::Level { level, .. } => {
-                frame.arg0.set(level.0);
+                frame.arg0.set(level.into());
                 Opcode::Level
             }
             Self::ActivatePid { target } => {
@@ -340,7 +340,7 @@ impl Decode for ClientMessage {
             Opcode::Create => Self::Create {
                 wid,
                 rect: DesktopRect::decode(frame)?,
-                backing_type: BackingType(arg0),
+                backing_type: BackingType::from(arg0),
             },
             Opcode::Shape => Self::Shape {
                 wid,
@@ -367,7 +367,7 @@ impl Decode for ClientMessage {
             Opcode::Release => Self::Release { wid },
             Opcode::Level => Self::Level {
                 wid,
-                level: WindowLevel(arg0),
+                level: WindowLevel::from(arg0),
             },
             Opcode::ActivatePid => Self::ActivatePid {
                 target: Pid(u32::try_from(arg0).unwrap_or(0)),

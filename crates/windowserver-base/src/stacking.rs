@@ -76,13 +76,13 @@ impl Stacking {
             });
         visible
             .clone()
-            .filter(|win| !win.is_menubar() && win.level < WindowLevel::DOCK)
+            .filter(|win| !win.is_menubar() && win.level < WindowLevel::Dock)
             .chain(
                 visible
                     .clone()
-                    .filter(|win| !win.is_menubar() && win.level == WindowLevel::DOCK),
+                    .filter(|win| !win.is_menubar() && win.level == WindowLevel::Dock),
             )
             .chain(visible.clone().filter(|win| win.is_menubar()))
-            .chain(visible.filter(|win| !win.is_menubar() && win.level > WindowLevel::DOCK))
+            .chain(visible.filter(|win| !win.is_menubar() && win.level > WindowLevel::Dock))
     }
 }

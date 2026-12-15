@@ -28,7 +28,7 @@ impl cf::Payload for EventData {
         format!(
             "<CGEvent {address:p} type={} flags={:#x}>",
             u32::from(self.kind),
-            self.flags
+            self.flags.bits()
         )
     }
 }
@@ -127,7 +127,7 @@ mod tests {
         let second = first.clone();
         drop(first);
         let read = events.with_data(&second, |event| {
-            event.flags = 0x100;
+            event.flags = sugarplum_sys::coregraphics::CGEventFlags::MaskNonCoalesced;
             (
                 u32::from(event.kind),
                 event.timestamp,

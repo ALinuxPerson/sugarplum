@@ -1,9 +1,9 @@
 //! Compositor input transformed into native SkyLight events.
 
-use crate::keymap::{CAPS, KEYBOARD_TYPE, KEYS, SHIFT, modifier_flags};
+use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
 use sugarplum_models::{MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
-use sugarplum_sys::coregraphics::{EventField, EventKind};
+use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
 use sugarplum_sys::hitoolbox::Layout;
 
@@ -27,7 +27,7 @@ pub struct EventData {
     /// The position within the event's window.
     pub window_location: Point,
     /// `CGEventFlags`.
-    pub flags: u64,
+    pub flags: CGEventFlags,
     /// When it happened, in nanoseconds.
     pub timestamp: u64,
     fields: [Field; 256],
@@ -43,7 +43,7 @@ impl EventData {
             timestamp,
             location: Point::default(),
             window_location: Point::default(),
-            flags: 0,
+            flags: CGEventFlags::empty(),
             fields: [Field::Unset; 256],
             unicode: [0; UNICODE_MAX],
             unicode_len: 0,
@@ -165,9 +165,9 @@ impl Input {
             {
                 event.set_unicode(&translated[..length]);
             } else {
-                let capital =
-                    flags & CAPS != 0 && (u16::from(b'a')..=u16::from(b'z')).contains(&key.plain);
-                let character = if (flags & SHIFT != 0) ^ capital {
+                let capital = flags.contains(CGEventFlags::MaskAlphaShift)
+                    && (u16::from(b'a')..=u16::from(b'z')).contains(&key.plain);
+                let character = if flags.contains(CGEventFlags::MaskShift) ^ capital {
                     key.shifted
                 } else {
                     key.plain
@@ -233,13 +233,14 @@ impl Default for Input {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sugarplum_models::{DesktopPoint, InputSnapshot, Modifiers, WindowId};
+    use evdev::KeyCode;
+    use sugarplum_models::{DesktopPoint, EvdevCode, InputSnapshot, Modifiers, WindowId};
 
     // XKB keycodes, which are evdev codes plus 8.
-    const KEY_1: XkbKeycode = XkbKeycode(10);
-    const KEY_A: XkbKeycode = XkbKeycode(38);
-    const KEY_LEFT_SHIFT: XkbKeycode = XkbKeycode(50);
-    const KEY_CAPS_LOCK: XkbKeycode = XkbKeycode(66);
+    const KEY_1: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_1).xkb();
+    const KEY_A: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_A).xkb();
+    const KEY_LEFT_SHIFT: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT).xkb();
+    const KEY_CAPS_LOCK: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_CAPSLOCK).xkb();
     const LEFT_BUTTON: MouseButton = MouseButton::Left;
 
     fn event(action: InputAction, modifiers: Modifiers, snapshot: InputSnapshot) -> InputEvent {
@@ -282,7 +283,7 @@ mod tests {
         let right = Modifiers::RIGHT_SHIFT;
         let shift = key(&mut first_app, KEY_LEFT_SHIFT, true, left).expect("shift");
         assert_eq!(
-            (shift.kind, shift.flags),
+            (shift.kind, shift.flags.bits()),
             (EventKind::FlagsChanged, 0x20102)
         );
         let press = InputAction::Button {
@@ -290,15 +291,26 @@ mod tests {
             down: true,
         };
         let click = send(&mut second_app, press, left | right, 0).expect("click");
-        assert_eq!(click.flags, 0x20106);
+        assert_eq!(click.flags.bits(), 0x20106);
         let shifted = key(&mut second_app, KEY_A, true, right).expect("shifted a");
-        assert_eq!((shifted.kind, shifted.flags), (EventKind::KeyDown, 0x20104));
+        assert_eq!(
+            (shifted.kind, shifted.flags.bits()),
+            (EventKind::KeyDown, 0x20104)
+        );
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
         assert_eq!(shifted.integer(EventField::Window), 100);
         let none = Modifiers::empty();
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
-        assert_eq!((plain.kind, plain.flags), (EventKind::KeyUp, 0x100));
+        assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    #[test]
+    fn arrow_keeps_its_event_flags_and_device_modifier_bits() {
+        let mut input = Input::new();
+        let up = EvdevCode::from_key(KeyCode::KEY_UP).xkb();
+        let arrow = key(&mut input, up, true, Modifiers::RIGHT_CONTROL).expect("up arrow");
+        assert_eq!(arrow.flags.bits(), 0x00a4_2100);
     }
 
     #[test]
@@ -312,7 +324,10 @@ mod tests {
         };
         let press = |code| InputAction::Key { code, down: true };
         let caps = build(&mut first_app, press(KEY_CAPS_LOCK), true);
-        assert_eq!((caps.kind, caps.flags), (EventKind::FlagsChanged, 0x10100));
+        assert_eq!(
+            (caps.kind, caps.flags.bits()),
+            (EventKind::FlagsChanged, 0x10100)
+        );
         let click = build(
             &mut second_app,
             InputAction::Button {
@@ -321,7 +336,7 @@ mod tests {
             },
             true,
         );
-        assert_eq!(click.flags, 0x10100);
+        assert_eq!(click.flags.bits(), 0x10100);
         let letter = build(&mut second_app, press(KEY_A), true);
         assert_eq!(letter.unicode(), [u16::from(b'A')]);
         let digit = build(&mut second_app, press(KEY_1), true);

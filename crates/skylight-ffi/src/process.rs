@@ -1,4 +1,4 @@
-use sugarplum_models::CgError;
+use sugarplum_models::{CgError, WindowId};
 use sugarplum_skylight::process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber};
 
 use super::{logging::with_logging, skylight, write_out};
@@ -72,13 +72,13 @@ abi! {
     // to the options variant with the caller's PSN pointer unchanged.
     fn SLPSSetFrontProcess(psn: *const ProcessSerialNumber) -> i32 {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { _SLPSSetFrontProcessWithOptions(psn, 0, 0) }
+        unsafe { _SLPSSetFrontProcessWithOptions(psn, WindowId::NONE, 0) }
     }
 
     // Big Sur 20G1443 at 0x7fff24d36148 jumps directly to _SLPSSetFrontProcessWithOptions.
     fn SLPSSetFrontProcessWithOptions(
         psn: *const ProcessSerialNumber,
-        window: u32,
+        window: WindowId,
         options: u32,
     ) -> i32 {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
@@ -87,7 +87,7 @@ abi! {
 
     fn _SLPSSetFrontProcessWithOptions(
         psn: *const ProcessSerialNumber,
-        window: u32,
+        window: WindowId,
         options: u32,
     ) -> i32 {
         with_logging(|| {
@@ -101,7 +101,7 @@ abi! {
             tracing::info!(
                 high = psn.high,
                 low = psn.low,
-                window,
+                window = window.0,
                 options,
                 status,
                 "set front process"

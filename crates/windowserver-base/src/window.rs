@@ -47,7 +47,7 @@ impl Window {
             level: WindowLevel::default(),
             mapped: false,
             ordered: None,
-            backing_type: BackingType::BUFFERED,
+            backing_type: BackingType::Buffered,
             opaque: true,
             resolution: 1.0,
             tags: WindowTags::default(),
@@ -88,11 +88,11 @@ impl Window {
     }
 
     pub(crate) fn is_dock(&self) -> bool {
-        self.level == WindowLevel::DOCK
+        self.level == WindowLevel::Dock
     }
 
     pub(crate) fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock() && self.level != WindowLevel::STATUS
+        !self.is_menubar() && !self.is_dock() && self.level != WindowLevel::Status
     }
 
     pub(crate) const fn geometry(&self) -> Geometry {

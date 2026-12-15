@@ -1,9 +1,10 @@
 //! Intel Big Sur C ABI for the Rust SkyLight implementation.
-
+#![allow(non_snake_case)]
 #![cfg(target_os = "macos")]
 
 use std::ffi::{CStr, c_char};
 use std::sync::LazyLock;
+use sugarplum_models::ConnectionId;
 use sugarplum_skylight::SkyLight;
 
 macro_rules! abi {
@@ -43,10 +44,10 @@ unsafe fn write_out<T>(target: *mut T, value: T) {
 }
 
 abi! {
-    fn SLSMainConnectionID() -> u32 {
-        logging::with_logging(|| skylight().main_connection_id()).0
+    fn SLSMainConnectionID() -> ConnectionId {
+        logging::with_logging(|| skylight().main_connection_id())
     }
-    fn _SLSDefaultConnection() -> u32 {
+    fn _SLSDefaultConnection() -> ConnectionId {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSMainConnectionID() }
     }

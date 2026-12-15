@@ -1,5 +1,7 @@
 use std::ptr::null_mut;
-use sugarplum_models::{BackingType, CgError, OrderPlace, WindowId, WindowLevel};
+use sugarplum_models::{
+    BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
+};
 use sugarplum_skylight::window::{self, ShapeCoordinates, TagChange};
 use sugarplum_sys::{
     cf, coregraphics,
@@ -9,45 +11,6 @@ use sugarplum_sys::{
 
 use super::{logging::with_logging, skylight, write_out};
 
-#[allow(unsafe_code)]
-unsafe fn create(backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
-    with_logging(|| {
-        // SAFETY: the caller passes null or a live CGSRegion.
-        let bounds = unsafe { coregraphics::region_bounds(region) };
-        let Some(created) = skylight().create_window(
-            BackingType(backing),
-            Point {
-                x: x.into(),
-                y: y.into(),
-            },
-            bounds,
-        ) else {
-            return CgError::Failure.code();
-        };
-        // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(id, created.0) };
-        0
-    })
-}
-
-#[allow(unsafe_code)]
-unsafe fn shape(id: u32, x: f32, y: f32, region: Raw, coordinates: ShapeCoordinates) -> i32 {
-    with_logging(|| {
-        // SAFETY: the caller passes null or a live CGSRegion.
-        let bounds = unsafe { coregraphics::region_bounds(region) };
-        skylight().shape_window(
-            WindowId(id),
-            bounds,
-            Point {
-                x: x.into(),
-                y: y.into(),
-            },
-            coordinates,
-        );
-        0
-    })
-}
-
 fn tag_bytes(bits: u32) -> usize {
     match bits {
         0 => 0,
@@ -56,56 +19,86 @@ fn tag_bytes(bits: u32) -> usize {
     }
 }
 
+/// Read the prefix supplied by the caller, which may be unaligned.
 #[allow(unsafe_code)]
-unsafe fn update_tags(id: u32, tags: *const u64, bits: u32, change: TagChange) -> i32 {
-    if !tags.is_null() {
-        // The private callers pass bit counts and may supply an unaligned
-        // buffer. The byte view keeps the maximum read at two u64 words.
-        // SAFETY: `tags` is non-null and holds `bits` bits, of which at most 128 are read.
-        let bytes = unsafe { std::slice::from_raw_parts(tags.cast::<u8>(), tag_bytes(bits)) };
-        skylight().update_window_tags(WindowId(id), bytes, change);
+unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
+    if tags.is_null() {
+        return None;
     }
-    0
+    // SAFETY: the caller provides at least tag_bytes(bits) readable bytes.
+    let bytes = unsafe { std::slice::from_raw_parts(tags.cast::<u8>(), tag_bytes(bits)) };
+    Some(WindowTags::from_prefix(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    #[allow(unsafe_code)]
+    fn tag_decoder_accepts_unaligned_prefixes_and_null() {
+        #[repr(align(8))]
+        struct Buffer([u8; 17]);
+
+        let buffer = Buffer([0x5a; 17]);
+        // SAFETY: the slice begins one byte past an aligned address and has 16 bytes.
+        let tags = unsafe { read_window_tags(buffer.0[1..].as_ptr().cast(), 4) };
+        assert_eq!(tags, Some(WindowTags::from_prefix(&[0x5a; 4])));
+        // SAFETY: a null buffer carries no tag mask.
+        let tags = unsafe { read_window_tags(std::ptr::null(), 128) };
+        assert_eq!(tags, None);
+    }
 }
 
 abi! {
     // Big Sur NSCGSStatusItemMark releases the transaction after commit.
     // Our window operations are immediate, but each transaction still needs
     // a distinct CF object with Create ownership.
-    fn SLSTransactionCreate(_: u32) -> Raw {
+    fn SLSTransactionCreate(_: ConnectionId) -> Raw {
         cf::dictionary(&[]).into_raw()
     }
     fn SLSTransactionSystemStatusBarRegisterSortedWindow(
-        _: Raw, id: u32, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
+        _: Raw, id: WindowId, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
     ) -> i32 {
-        with_logging(|| skylight().set_status_item(WindowId(id), true));
+        with_logging(|| skylight().set_status_item(id, true));
         0
     }
-    fn SLSTransactionSystemStatusBarUnregisterWindow(_: Raw, id: u32) -> i32 {
-        with_logging(|| skylight().set_status_item(WindowId(id), false));
+    fn SLSTransactionSystemStatusBarUnregisterWindow(_: Raw, id: WindowId) -> i32 {
+        with_logging(|| skylight().set_status_item(id, false));
         0
     }
 
-    fn SLSNewWindow(_: u32, backing: i32, x: f32, y: f32, region: Raw, id: *mut u32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { create(backing, x, y, region, id) }
+    fn SLSNewWindow(_: ConnectionId, backing: i32, x: f32, y: f32, region: Raw, id: *mut WindowId) -> i32 {
+        let created = with_logging(|| {
+            // SAFETY: the caller passes null or a live CGSRegion.
+            let region_bounds = unsafe { coregraphics::region_bounds(region) };
+            skylight().create_window(
+                BackingType::from(backing),
+                Point { x: x.into(), y: y.into() },
+                region_bounds,
+            )
+        });
+        let Some(created) = created else { return CgError::Failure.code() };
+        // SAFETY: the out-pointer is null or the caller's storage for a window ID.
+        unsafe { write_out(id, created) };
+        CgError::Success.code()
     }
-    fn SLSNewWindowWithOpaqueShape(_: u32, backing: i32, region: Raw, _: Raw,
-        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut u32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { create(backing, x, y, region, id) }
+    fn SLSNewWindowWithOpaqueShape(cid: ConnectionId, backing: i32, region: Raw, _: Raw,
+        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut WindowId) -> i32 {
+        // SAFETY: the region and window ID pointer have the same contract as SLSNewWindow.
+        unsafe { SLSNewWindow(cid, backing, x, y, region, id) }
     }
-    fn SLSNewWindowWithOpaqueShapeAndContext(_: u32, backing: i32, region: Raw, _: Raw,
-        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut u32, _: Raw) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { create(backing, x, y, region, id) }
+    fn SLSNewWindowWithOpaqueShapeAndContext(cid: ConnectionId, backing: i32, region: Raw, _: Raw,
+        _: u32, _: *const u64, x: f32, y: f32, _: u32, id: *mut WindowId, _: Raw) -> i32 {
+        // SAFETY: the region and window ID pointer have the same contract as SLSNewWindow.
+        unsafe { SLSNewWindow(cid, backing, x, y, region, id) }
     }
-    fn SLSOrderWindow(_: u32, id: u32, place: i32, relative: u32) -> i32 {
-        with_logging(|| skylight().order_window(WindowId(id), OrderPlace::from(place), WindowId(relative)));
+    fn SLSOrderWindow(_: ConnectionId, id: WindowId, place: i32, relative: WindowId) -> i32 {
+        with_logging(|| skylight().order_window(id, OrderPlace::from(place), relative));
         0
     }
-    fn SLSOrderWindowList(_: u32, ids: *const u32, places: *const i32,
-        relatives: *const u32, count: u32) -> i32 {
+    fn SLSOrderWindowList(_: ConnectionId, ids: *const WindowId, places: *const i32,
+        relatives: *const WindowId, count: u32) -> i32 {
         if count == 0 || ids.is_null() || places.is_null() || relatives.is_null() {
             return CgError::Failure.code();
         }
@@ -119,40 +112,40 @@ abi! {
         let relatives = unsafe { std::slice::from_raw_parts(relatives, count) };
         with_logging(|| {
             for ((&id, &place), &relative) in ids.iter().zip(places).zip(relatives) {
-                skylight().order_window(WindowId(id), OrderPlace::from(place), WindowId(relative));
+                skylight().order_window(id, OrderPlace::from(place), relative);
             }
         });
         0
     }
-    fn SLSOrderFrontConditionally(cid: u32, id: u32, _: u64) -> i32 {
+    fn SLSOrderFrontConditionally(cid: ConnectionId, id: WindowId, _: u64) -> i32 {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { SLSOrderWindow(cid, id, 1, 0) }
+        unsafe { SLSOrderWindow(cid, id, 1, WindowId::NONE) }
     }
-    fn SLSSetWindowTitle(_: u32, id: u32, title: Raw) -> i32 {
+    fn SLSSetWindowTitle(_: ConnectionId, id: WindowId, title: Raw) -> i32 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
         let title = unsafe { cf::read_string(title) }.unwrap_or_default();
-        with_logging(|| skylight().set_window_title(WindowId(id), &title));
+        with_logging(|| skylight().set_window_title(id, &title));
         0
     }
-    fn SLSMoveWindow(_: u32, id: u32, point: *const Point) -> i32 {
+    fn SLSMoveWindow(_: ConnectionId, id: WindowId, point: *const Point) -> i32 {
         // SAFETY: the pointer is null or points to the caller's value.
-        with_logging(|| skylight().move_window(WindowId(id), unsafe { point.as_ref() }.copied()));
+        with_logging(|| skylight().move_window(id, unsafe { point.as_ref() }.copied()));
         0
     }
-    fn SLSMoveWindowOnMatchingDisplayChangedSeed(cid: u32, id: u32, point: *const Point, _: u32) -> i32 {
+    fn SLSMoveWindowOnMatchingDisplayChangedSeed(cid: ConnectionId, id: WindowId, point: *const Point, _: u32) -> i32 {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSMoveWindow(cid, id, point) }
     }
-    fn SLSGetWindowBounds(_: u32, id: u32, bounds: *mut Rect) -> i32 {
-        let Some(rect) = with_logging(|| skylight().window_bounds(WindowId(id))) else {
+    fn SLSGetWindowBounds(_: ConnectionId, id: WindowId, bounds: *mut Rect) -> i32 {
+        let Some(rect) = with_logging(|| skylight().window_bounds(id)) else {
             return CgError::Failure.code();
         };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(bounds, rect) };
         0
     }
-    fn SLSGetWindowSize(id: u32) -> Size {
-        with_logging(|| skylight().window_bounds(WindowId(id))).map_or(window::DEFAULT_SIZE, |rect| rect.size)
+    fn SLSGetWindowSize(id: WindowId) -> Size {
+        with_logging(|| skylight().window_bounds(id)).map_or(window::DEFAULT_SIZE, |rect| rect.size)
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
@@ -161,8 +154,8 @@ abi! {
         unsafe { write_out(point, position) };
         0
     }
-    fn SLSFindWindowAndOwner(_: u32, _: u32, _: u32, _: u8, point: *const Point,
-        local: *mut Point, wid: *mut u32, owner: *mut u32) -> i32 {
+    fn SLSFindWindowAndOwner(_: ConnectionId, _: u32, _: u32, _: u8, point: *const Point,
+        local: *mut Point, wid: *mut WindowId, owner: *mut ConnectionId) -> i32 {
         // Big Sur 20G1443, 0x7fff24b47d12: CGPoint in/out and two 32-bit IDs.
         // SAFETY: the pointer is null or points to the caller's value.
         let Some(point) = (unsafe { point.as_ref() }).copied() else {
@@ -174,100 +167,114 @@ abi! {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(local, relative) };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(wid, id.0) };
+        unsafe { write_out(wid, id) };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(owner, connection.0) };
+        unsafe { write_out(owner, connection) };
         0
     }
     fn SLSCurrentInputPointerPosition() -> Point {
         with_logging(|| skylight().pointer_position()).unwrap_or_default()
     }
-    fn SLSReleaseWindow(_: u32, id: u32) -> i32 {
-        with_logging(|| skylight().release_window(WindowId(id)));
+    fn SLSReleaseWindow(_: ConnectionId, id: WindowId) -> i32 {
+        with_logging(|| skylight().release_window(id));
         0
     }
-    fn SLSSetWindowShape(_: u32, id: u32, x: f32, y: f32, region: Raw) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { shape(id, x, y, region, ShapeCoordinates::Screen) }
+    fn SLSSetWindowShape(_: ConnectionId, id: WindowId, x: f32, y: f32, region: Raw) -> i32 {
+        with_logging(|| {
+            // SAFETY: the caller passes null or a live CGSRegion.
+            let bounds = unsafe { coregraphics::region_bounds(region) };
+            skylight().shape_window(id, bounds, Point { x: x.into(), y: y.into() }, ShapeCoordinates::Screen);
+        });
+        0
     }
-    fn SLSSetWindowShapeWithWeighting(_: u32, id: u32, x: f32, y: f32, region: Raw, _: i32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { shape(id, x, y, region, ShapeCoordinates::Screen) }
+    fn SLSSetWindowShapeWithWeighting(cid: ConnectionId, id: WindowId, x: f32, y: f32, region: Raw, _: i32) -> i32 {
+        // SAFETY: this export has the same region pointer contract as SLSSetWindowShape.
+        unsafe { SLSSetWindowShape(cid, id, x, y, region) }
     }
-    fn SLSSetWindowShapeInWindowCoordinates(_: u32, id: u32, x: f32, y: f32, region: Raw) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { shape(id, x, y, region, ShapeCoordinates::Window) }
+    fn SLSSetWindowShapeInWindowCoordinates(_: ConnectionId, id: WindowId, x: f32, y: f32, region: Raw) -> i32 {
+        with_logging(|| {
+            // SAFETY: the caller passes null or a live CGSRegion.
+            let bounds = unsafe { coregraphics::region_bounds(region) };
+            skylight().shape_window(id, bounds, Point { x: x.into(), y: y.into() }, ShapeCoordinates::Window);
+        });
+        0
     }
-    fn SLSShapeWindowInWindowCoordinates(_: u32, id: u32, region: Raw, _: Raw, _: Raw, _: i32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { shape(id, 0.0, 0.0, region, ShapeCoordinates::Window) }
+    fn SLSShapeWindowInWindowCoordinates(cid: ConnectionId, id: WindowId, region: Raw, _: Raw, _: Raw, _: i32) -> i32 {
+        // SAFETY: this export has the same region pointer contract as SLSSetWindowShapeInWindowCoordinates.
+        unsafe { SLSSetWindowShapeInWindowCoordinates(cid, id, 0.0, 0.0, region) }
     }
-    fn SLSWindowIsOrderedIn(_: u32, id: u32, ordered: *mut u8) -> i32 {
+    fn SLSWindowIsOrderedIn(_: ConnectionId, id: WindowId, ordered: *mut u8) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(ordered, skylight().window_is_ordered(WindowId(id)).into()) };
+        unsafe { write_out(ordered, skylight().window_is_ordered(id).into()) };
         0
     }
-    fn SLSGetWindowType(_: u32, id: u32, backing: *mut i32) -> i32 {
+    fn SLSGetWindowType(_: ConnectionId, id: WindowId, backing: *mut i32) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(backing, skylight().window_backing_type(WindowId(id)).0) };
+        unsafe { write_out(backing, skylight().window_backing_type(id).into()) };
         0
     }
-    fn SLSGetWindowOpacity(_: u32, id: u32, opaque: *mut u8) -> i32 {
+    fn SLSGetWindowOpacity(_: ConnectionId, id: WindowId, opaque: *mut u8) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(opaque, skylight().window_opaque(WindowId(id)).into()) };
+        unsafe { write_out(opaque, skylight().window_opaque(id).into()) };
         0
     }
-    fn SLSSetWindowOpacity(_: u32, id: u32, opaque: u8) -> i32 {
-        skylight().set_window_opaque(WindowId(id), opaque != 0);
+    fn SLSSetWindowOpacity(_: ConnectionId, id: WindowId, opaque: u8) -> i32 {
+        skylight().set_window_opaque(id, opaque != 0);
         0
     }
-    fn SLSGetWindowLevel(_: u32, id: u32, level: *mut i32) -> i32 {
+    fn SLSGetWindowLevel(_: ConnectionId, id: WindowId, level: *mut i32) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(level, skylight().window_level(WindowId(id)).0) };
+        unsafe { write_out(level, skylight().window_level(id).into()) };
         0
     }
-    fn SLSSetWindowLevel(_: u32, id: u32, level: i32) -> i32 {
-        skylight().set_window_level(WindowId(id), WindowLevel(level));
+    fn SLSSetWindowLevel(_: ConnectionId, id: WindowId, level: i32) -> i32 {
+        skylight().set_window_level(id, WindowLevel::from(level));
         0
     }
-    fn SLSGetWindowResolution(_: u32, id: u32, resolution: *mut f64) -> i32 {
+    fn SLSGetWindowResolution(_: ConnectionId, id: WindowId, resolution: *mut f64) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(resolution, skylight().window_resolution(WindowId(id))) };
+        unsafe { write_out(resolution, skylight().window_resolution(id)) };
         0
     }
-    fn SLSSetWindowResolution(_: u32, id: u32, resolution: f64) -> i32 {
-        skylight().set_window_resolution(WindowId(id), resolution);
+    fn SLSSetWindowResolution(_: ConnectionId, id: WindowId, resolution: f64) -> i32 {
+        skylight().set_window_resolution(id, resolution);
         0
     }
-    fn SLSGetWindowTags(_: u32, id: u32, tags: *mut u64, bits: u32) -> i32 {
+    fn SLSGetWindowTags(_: ConnectionId, id: WindowId, tags: *mut u64, bits: u32) -> i32 {
         if !tags.is_null() {
-            let value = skylight().window_tags(WindowId(id)).0;
+            let value = skylight().window_tags(id).0;
             // SAFETY: `tags` is non-null with room for `bits` bits, of which at most 128 are written.
             unsafe { std::ptr::copy_nonoverlapping(value.as_ptr(), tags.cast::<u8>(), tag_bytes(bits)) };
         }
         0
     }
-    fn SLSSetWindowTags(_: u32, id: u32, tags: *const u64, bits: u32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { update_tags(id, tags, bits, TagChange::Set) }
+    fn SLSSetWindowTags(_: ConnectionId, id: WindowId, tags: *const u64, bits: u32) -> i32 {
+        // SAFETY: tags is null or points to at least tag_bytes(bits) readable bytes.
+        if let Some(tags) = unsafe { read_window_tags(tags, bits) } {
+            skylight().update_window_tags(id, tags, TagChange::Set);
+        }
+        0
     }
-    fn SLSClearWindowTags(_: u32, id: u32, tags: *const u64, bits: u32) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { update_tags(id, tags, bits, TagChange::Clear) }
+    fn SLSClearWindowTags(_: ConnectionId, id: WindowId, tags: *const u64, bits: u32) -> i32 {
+        // SAFETY: tags is null or points to at least tag_bytes(bits) readable bytes.
+        if let Some(tags) = unsafe { read_window_tags(tags, bits) } {
+            skylight().update_window_tags(id, tags, TagChange::Clear);
+        }
+        0
     }
-    fn SLWindowContextCreate(_: u32, id: u32, _: Raw) -> Raw {
-        with_logging(|| skylight().window_bitmap_context(WindowId(id))).map_or(null_mut(), cf::Object::into_raw)
+    fn SLWindowContextCreate(_: ConnectionId, id: WindowId, _: Raw) -> Raw {
+        with_logging(|| skylight().window_bitmap_context(id)).map_or(null_mut(), cf::Object::into_raw)
     }
-    fn SLSSetWindowLayerContext(_: u32, id: u32, context: Raw) -> i32 {
+    fn SLSSetWindowLayerContext(_: ConnectionId, id: WindowId, context: Raw) -> i32 {
         // SAFETY: the caller passes null or a live CAContext.
-        skylight().set_window_layer(WindowId(id), unsafe { CaContext::retain(context) });
+        skylight().set_window_layer(id, unsafe { CaContext::retain(context) });
         0
     }
-    fn SLSFlushWindowContentRegion(_: u32, id: u32, _: Raw) -> i32 {
-        with_logging(|| skylight().flush_window(WindowId(id)));
+    fn SLSFlushWindowContentRegion(_: ConnectionId, id: WindowId, _: Raw) -> i32 {
+        with_logging(|| skylight().flush_window(id));
         0
     }
-    fn SLSFlushWindow(cid: u32, id: u32, region: Raw) -> i32 {
+    fn SLSFlushWindow(cid: ConnectionId, id: WindowId, region: Raw) -> i32 {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSFlushWindowContentRegion(cid, id, region) }
     }

@@ -222,7 +222,7 @@ impl<B: Backings> WindowServer<B> {
                     self.stacking.status.retain(|&k| k != key);
                 }
                 if register && let Some(win) = self.windows.get_mut(key) {
-                    win.level = WindowLevel::STATUS;
+                    win.level = WindowLevel::Status;
                 }
                 self.layout_status(register.then_some(key), fx);
                 let place = if register {
@@ -258,8 +258,8 @@ impl<B: Backings> WindowServer<B> {
                     ),
                     size: rect.size,
                 };
-                win.backing_type = if backing_type == BackingType::RETAINED {
-                    BackingType::BUFFERED
+                win.backing_type = if backing_type == BackingType::Retained {
+                    BackingType::Buffered
                 } else {
                     backing_type
                 };
@@ -313,7 +313,7 @@ impl<B: Backings> WindowServer<B> {
                 // Mark the extra before its first frame and before AppKit's
                 // later status-slot registration can identify it.
                 if status_popup || win.title.starts_with("com.apple.menuextra.") {
-                    win.level = WindowLevel::STATUS;
+                    win.level = WindowLevel::Status;
                 }
                 tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
                 true
@@ -377,11 +377,11 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Level { level, .. } => {
                 if let Some(win) = self.windows.get_mut(key) {
-                    win.level = if status { WindowLevel::STATUS } else { level };
+                    win.level = if status { WindowLevel::Status } else { level };
                     tracing::info!(
                         pid = pid.0,
                         wid = wid.0,
-                        level = win.level.0,
+                        level = i32::from(win.level),
                         "window level set"
                     );
                     true
@@ -551,7 +551,7 @@ impl<B: Backings> WindowServer<B> {
         // Big Sur's bottom Dock orientation, with no special reason.
         DockBounds {
             rect,
-            orientation: DockOrientation::BOTTOM,
+            orientation: DockOrientation::Bottom,
             reason: DockReason::NONE,
         }
     }

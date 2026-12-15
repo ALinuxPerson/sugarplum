@@ -137,7 +137,7 @@ fn create(wid: u32, width: u32, height: u32) -> ClientMessage {
     ClientMessage::Create {
         wid: WindowId(wid),
         rect: rect(0, 0, width, height),
-        backing_type: BackingType::RETAINED,
+        backing_type: BackingType::Retained,
     }
 }
 
@@ -354,7 +354,7 @@ fn server_owns_window_metadata_and_placement() {
     let request = ClientMessage::Create {
         wid: WindowId::NONE,
         rect: rect(-1, 800, 50, 40),
-        backing_type: BackingType(3),
+        backing_type: BackingType::Other(3),
     };
     let created = geometry(&mut server, owner, request).unwrap();
     let wid = created.wid;
@@ -380,7 +380,7 @@ fn server_owns_window_metadata_and_placement() {
     for request in [
         ClientMessage::Level {
             wid,
-            level: WindowLevel(10),
+            level: WindowLevel::Other(10),
         },
         ClientMessage::Order {
             wid,
@@ -414,8 +414,8 @@ fn server_owns_window_metadata_and_placement() {
         meta,
         Metadata {
             wid,
-            level: WindowLevel(10),
-            backing_type: BackingType(3),
+            level: WindowLevel::Other(10),
+            backing_type: BackingType::Other(3),
             ordered: true,
             opaque: false,
             owner: owner_connected.connection,
@@ -428,7 +428,7 @@ fn server_owns_window_metadata_and_placement() {
     let moved = geometry(&mut server, owner, movement).unwrap();
     assert_eq!(moved.rect.origin, DesktopPoint::new(1220, 0));
     let status: Metadata = exchange(&mut server, observer, query).body().unwrap();
-    assert_eq!((status.level, status.ordered), (WindowLevel::STATUS, true));
+    assert_eq!((status.level, status.ordered), (WindowLevel::Status, true));
 }
 
 #[test]
@@ -466,7 +466,7 @@ fn status_slots_span_clients_and_resist_stale_flushes() {
     let (b, _) = connect(&mut server, 20);
     for client in [a, b] {
         let bounds = rect(-500, 800, 38, 24);
-        add_window(&mut server, client, 1, "item", WindowLevel::STATUS, bounds);
+        add_window(&mut server, client, 1, "item", WindowLevel::Status, bounds);
         let _ = send(&mut server, client, status_item(1, true));
     }
     let _ = send(&mut server, a, status_item(1, true));
@@ -492,11 +492,15 @@ fn visible_windows_use_four_tiers() {
     let mut server = server();
     let (a, _) = connect(&mut server, 10);
     let (b, _) = connect(&mut server, 20);
-    let (popup, menu, normal) = (WindowLevel(101), WindowLevel(24), WindowLevel(0));
+    let (popup, menu, normal) = (
+        WindowLevel::PopUpMenu,
+        WindowLevel::MainMenu,
+        WindowLevel::Normal,
+    );
     add_window(&mut server, a, 100, "Popup", popup, rect(0, 0, 100, 100));
     add_window(&mut server, a, 101, "Menubar", menu, rect(0, 0, 1280, 24));
     let screen = rect(0, 0, 1280, 800);
-    add_window(&mut server, b, 100, "Dock", WindowLevel::DOCK, screen);
+    add_window(&mut server, b, 100, "Dock", WindowLevel::Dock, screen);
     add_window(
         &mut server,
         a,
@@ -520,7 +524,7 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
     let mut server = server();
     let (a, _) = connect(&mut server, 10);
     let (b, _) = connect(&mut server, 20);
-    let (menu, normal) = (WindowLevel(24), WindowLevel(0));
+    let (menu, normal) = (WindowLevel::MainMenu, WindowLevel::Normal);
     add_window(
         &mut server,
         a,
@@ -531,7 +535,7 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
     );
     add_window(&mut server, a, 101, "Menubar", menu, rect(0, 0, 1280, 24));
     let item = rect(1242, 0, 38, 24);
-    add_window(&mut server, b, 100, "Item", WindowLevel::STATUS, item);
+    add_window(&mut server, b, 100, "Item", WindowLevel::Status, item);
     server.sessions.active = Some(Pid(10));
     assert_eq!(server.visible_windows().last().unwrap().pid(), Pid(20));
     assert_eq!(server.front_window(), Some(key(10, 100)));
@@ -543,8 +547,8 @@ fn dock_transparent_pixels_pass_through_to_window_below() {
     let (a, _) = connect(&mut server, 10);
     let (b, _) = connect(&mut server, 20);
     let square = rect(0, 0, 100, 100);
-    add_window(&mut server, a, 100, "App", WindowLevel(0), square);
-    let dock = add_window(&mut server, b, 101, "Dock", WindowLevel::DOCK, square);
+    add_window(&mut server, a, 100, "App", WindowLevel::Normal, square);
+    let dock = add_window(&mut server, b, 101, "Dock", WindowLevel::Dock, square);
 
     // Row 90, column 50 is opaque in the Dock's shelf.
     let mut pixels = vec![0; 100 * 100 * 4];
@@ -578,13 +582,13 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
             .expect("dock bounds");
         assert_eq!(
             (bounds.orientation, bounds.reason),
-            (DockOrientation::BOTTOM, DockReason::NONE)
+            (DockOrientation::Bottom, DockReason::NONE)
         );
         bounds.rect
     };
     assert_eq!(query(&mut server, app), rect(0, 900, 1440, 0));
     let bounds = rect(30, 896, 10, 6);
-    let window = add_window(&mut server, dock, 101, "Dock", WindowLevel::DOCK, bounds);
+    let window = add_window(&mut server, dock, 101, "Dock", WindowLevel::Dock, bounds);
     server.windows.get_mut(window).unwrap().stride = 48;
     let mut pixels = vec![0; 48 * 6];
     pixels[3] = 255;
@@ -611,13 +615,13 @@ fn activate_pid_raises_target_windows_and_updates_active_pid() {
     let (calculator, _) = connect(&mut server, 10);
     let (finder, _) = connect(&mut server, 20);
     let (dock, _) = connect(&mut server, 30);
-    let normal = WindowLevel(0);
+    let normal = WindowLevel::Normal;
     let small = rect(100, 100, 200, 200);
     add_window(&mut server, calculator, 100, "Calculator", normal, small);
     let large = rect(100, 100, 400, 400);
     add_window(&mut server, finder, 100, "Finder", normal, large);
     let screen = rect(0, 0, 1280, 800);
-    add_window(&mut server, dock, 101, "Dock", WindowLevel::DOCK, screen);
+    add_window(&mut server, dock, 101, "Dock", WindowLevel::Dock, screen);
     server.sessions.active = Some(Pid(20));
 
     let activate = ClientMessage::ActivatePid { target: Pid(10) };
@@ -664,7 +668,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     let mut server = server();
     let (a, _) = connect(&mut server, 10);
     let (b, _) = connect(&mut server, 20);
-    let normal = WindowLevel(0);
+    let normal = WindowLevel::Normal;
     add_window(&mut server, a, 100, "A", normal, rect(0, 0, 100, 100));
     add_window(&mut server, b, 101, "B", normal, rect(200, 0, 100, 100));
     let left = |down| Input::Button {
@@ -706,7 +710,14 @@ fn hotkeys_are_reported_and_never_forwarded() {
     let mut server = server();
     server.keyboard = Keyboard::new(true);
     let (a, _) = connect(&mut server, 10);
-    add_window(&mut server, a, 100, "A", WindowLevel(0), rect(0, 0, 9, 9));
+    add_window(
+        &mut server,
+        a,
+        100,
+        "A",
+        WindowLevel::Normal,
+        rect(0, 0, 9, 9),
+    );
     let press = |server: &mut Server, evdev, down| {
         let code = XkbKeycode::from(EvdevCode(evdev));
         server.input(Input::Key { code, down }, 1)

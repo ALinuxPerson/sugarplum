@@ -58,7 +58,7 @@ impl SkyLight {
         // placement uses status-bar metrics that our display doesn't provide.
         let event = Application::shared().and_then(|app| app.current_event());
         let id = event.map_or(0, |event| event.window_number());
-        if id <= 0 || self.window_level(WindowId(id as u32)) != WindowLevel::STATUS {
+        if id <= 0 || self.window_level(WindowId(id as u32)) != WindowLevel::Status {
             return false;
         }
         let rect = self.cached_window_bounds(WindowId(id as u32));

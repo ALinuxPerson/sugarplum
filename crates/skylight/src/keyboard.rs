@@ -1,7 +1,8 @@
 //! XKB-to-TIS layout selection and Big Sur dead-key translation.
 
-use crate::keymap::{CAPS, COMMAND, CONTROL, KEYBOARD_TYPE, OPTION, SHIFT};
+use crate::keymap::KEYBOARD_TYPE;
 use sugarplum_sys::Unavailable;
+use sugarplum_sys::coregraphics::CGEventFlags;
 use sugarplum_sys::hitoolbox::{InputSource, Layout};
 
 /// The active keyboard layout and its pending dead key.
@@ -30,20 +31,20 @@ impl Keyboard {
     pub fn translate(
         &mut self,
         key: u16,
-        flags: u64,
+        flags: CGEventFlags,
         down: bool,
         buffer: &mut [u16],
     ) -> Option<usize> {
         let layout = self.layout.as_ref()?;
         let modifiers = [
-            (COMMAND, 1),
-            (SHIFT, 2),
-            (CAPS, 4),
-            (OPTION, 8),
-            (CONTROL, 16),
+            (CGEventFlags::MaskCommand, 1),
+            (CGEventFlags::MaskShift, 2),
+            (CGEventFlags::MaskAlphaShift, 4),
+            (CGEventFlags::MaskAlternate, 8),
+            (CGEventFlags::MaskControl, 16),
         ]
         .into_iter()
-        .filter(|(flag, _)| flags & flag != 0)
+        .filter(|(flag, _)| flags.contains(*flag))
         .map(|(_, mask)| mask)
         .sum();
         // A key release must not consume the pending dead key.

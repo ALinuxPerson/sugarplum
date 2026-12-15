@@ -215,7 +215,7 @@ impl Encode for Metadata {
         flags.set(WindowFlags::ORDERED, self.ordered);
         flags.set(WindowFlags::OPAQUE, self.opaque);
         frame.wid.set(self.wid.0);
-        frame.x.set(self.level.0);
+        frame.x.set(self.level.into());
         frame.y.set(self.backing_type.into());
         frame.w.set(flags.bits());
         frame.h.set(self.owner.0);
@@ -232,8 +232,8 @@ impl Decode for Metadata {
         let text: MetadataText = zerocopy::transmute!(frame.text);
         Ok(Self {
             wid: WindowId(frame.wid.get()),
-            level: WindowLevel(frame.x.get()),
-            backing_type: BackingType(frame.y.get()),
+            level: WindowLevel::from(frame.x.get()),
+            backing_type: BackingType::from(frame.y.get()),
             ordered: flags.contains(WindowFlags::ORDERED),
             opaque: flags.contains(WindowFlags::OPAQUE),
             owner: ConnectionId(frame.h.get()),
@@ -308,7 +308,7 @@ impl Decode for DockBounds {
         let text: DockText = zerocopy::transmute!(frame.text);
         Ok(Self {
             rect: DesktopRect::decode(frame)?,
-            orientation: DockOrientation(text.orientation.get()),
+            orientation: DockOrientation::from(text.orientation.get()),
             reason: DockReason(text.reason.get()),
         })
     }

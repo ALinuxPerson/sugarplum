@@ -1,5 +1,6 @@
 //! Keyboard and pointer state shared by WindowServer and SkyLight.
 
+use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
 use crate::id::newtype;
@@ -8,7 +9,7 @@ use crate::id::newtype;
 const XKB_OFFSET: u32 = 8;
 
 /// The evdev code of the left button (`BTN_LEFT`).
-const BTN_LEFT: u32 = 0x110;
+const BTN_LEFT: u32 = KeyCode::BTN_LEFT.code() as u32;
 
 newtype! {
     /// A Linux evdev code, naming a key or a button.
@@ -17,6 +18,18 @@ newtype! {
 newtype! {
     /// An XKB keycode, which is the evdev code plus 8.
     XkbKeycode(u32)
+}
+
+impl EvdevCode {
+    /// A named Linux input code.
+    pub const fn from_key(code: KeyCode) -> Self {
+        Self(code.code() as u32)
+    }
+
+    /// The XKB code under the evdev keymap.
+    pub const fn xkb(self) -> XkbKeycode {
+        XkbKeycode(self.0 + XKB_OFFSET)
+    }
 }
 
 impl XkbKeycode {
@@ -31,7 +44,7 @@ impl XkbKeycode {
 
 impl From<EvdevCode> for XkbKeycode {
     fn from(code: EvdevCode) -> Self {
-        Self(code.0 + XKB_OFFSET)
+        code.xkb()
     }
 }
 

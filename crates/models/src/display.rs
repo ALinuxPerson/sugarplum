@@ -21,18 +21,36 @@ pub struct DisplayConfig {
     pub refresh_hz: u32,
 }
 
-newtype! {
-    /// The screen edge the Dock is on, as `SLSGetDockRectWithOrientation` reports it.
-    DockOrientation(i32)
+/// The screen edge the Dock is on, as `SLSGetDockRectWithOrientation` reports it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DockOrientation {
+    /// The bottom edge.
+    Bottom,
+    /// Another orientation code reported by WindowServer.
+    Other(i32),
 }
+
 newtype! {
     /// Why the Dock has its bounds, as `SLSGetDockRectWithOrientation` reports it.
     DockReason(i32)
 }
 
-impl DockOrientation {
-    /// The bottom edge.
-    pub const BOTTOM: Self = Self(2);
+impl From<i32> for DockOrientation {
+    fn from(code: i32) -> Self {
+        match code {
+            2 => Self::Bottom,
+            code => Self::Other(code),
+        }
+    }
+}
+
+impl From<DockOrientation> for i32 {
+    fn from(orientation: DockOrientation) -> Self {
+        match orientation {
+            DockOrientation::Bottom => 2,
+            DockOrientation::Other(code) => code,
+        }
+    }
 }
 
 impl DockReason {

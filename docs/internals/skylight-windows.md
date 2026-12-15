@@ -21,6 +21,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 ## Windows
 
 - AppKit creates windows from a region, often at 1×1, then sets the real shape. **[run]**
+- The macOS 11.3 SDK assigns public backing-store values 0 to retained, 1 to nonretained, and 2 to buffered. Big Sur `20G1443` SkyLight takes a 32-bit backing argument in `SLSNewWindow`, and its creation path also has distinct cases for 5 and 6. The public SDK leaves those cases unnamed. **[binary]** [macOS 11.3 SDK CGWindow.h](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/CoreGraphics.framework/Versions/A/Headers/CGWindow.h#L22-L27)
+- The macOS 11.3 SDK declares `CGWindowLevel` as a signed 32-bit integer. `CGWindowLevelKey` is a separate enum whose members resolve to levels through `CGWindowLevelForKey`. [macOS 11.3 SDK CGWindowLevel.h](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/CoreGraphics.framework/Versions/A/Headers/CGWindowLevel.h#L18-L48)
+- In Big Sur `20G1443`, CoreGraphics re-exports this lookup from SkyLight as `SLWindowLevelForKey`. Its table agrees with the SDK's named numeric levels. The Dock key 7 maps to level 20, and Floating and Torn-Off Menu both map to 3. **[binary]**
 - Backing contexts are 8-bit premultiplied ARGB, little-endian (`CGBitmapInfo` `0x2002`). **[run]**
 - A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, but omits the menu material behind menu labels. **[run]**
 - `SLWindowServerCFMachPort` must return a port with a send right. **[run]**
@@ -35,6 +38,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 ## Display
 
 - `SLSGetDockRectWithOrientation` asks WindowServer for the Dock rectangle. In Big Sur `20G1443`, the reply carries four single-precision coordinates, which SkyLight widens to the caller's `CGRect`. The orientation and reason outputs are each four bytes. **[binary]**
+- Big Sur `20G1443` Dock sends orientation codes 2, 3, and 4 to `SLSSetDockRectWithOrientation`. The reconstructed HIServices header assigns those values to Bottom, Left, and Right. It also lists Top as 1, which this Dock call site does not emit. **[binary]** **[inferred]** [CoreDockPrivate.h](https://github.com/rcarmo/qsb-mac/blob/master/QuickSearchBox/externals/UndocumentedGoodness/CoreDock/CoreDockPrivate.h)
+- The same Dock call site passes reason separately from orientation. Its callers supply 1, 4, and 5 on several paths. The older `SLSSetDockRectWithReason` wrapper supplies zero for the extra orientation argument. The binary establishes these values but leaves the reason names unresolved. **[binary]**
 - AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](../../crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
 - MonitorPanel's `-[MPDisplay refreshModes]` gets the mode count with `SLSGetNumberOfDisplayModes(display, int32_t *count)`, then fills `count` records of 0xd4 bytes with `SLSGetDisplayModeDescriptionsOfLength(display, buf, int32_t *count, int32_t length)`. The second call takes the capacity in `*count`, zeroes it, and writes back how many it filled. MonitorPanel then sizes a dictionary from that count. **[binary]** **[run]**
@@ -45,4 +50,5 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 
 - WindowServer keeps the state and Dock manages it. **[inferred]**
 - Management mode 1 is "displays have separate Spaces", the Big Sur default. Space types: 0 user, 2 system, 4 full screen. **[binary]**
+- The reconstructed `CGSSpaceMask` uses bits 0, 1, and 2 for current, other, and user Spaces, plus bit 16 for visibility. Hammerspoon passes the combined low three bits to `SLSCopySpacesForWindows`. Big Sur's individual filter semantics still need confirming. **[inferred]** [CGSSpace.h](https://github.com/NUIKit/CGSInternal/blob/master/CGSSpace.h) · [Hammerspoon Spaces implementation](https://github.com/Hammerspoon/hammerspoon/blob/master/extensions/spaces/libspaces.m)
 - `SLSCopyManagedDisplaySpaces` returns, per display, `Display Identifier` (the display UUID string), `Current Space` and `Spaces`. Each Space has `ManagedSpaceID`, `id64`, `type`, `uuid` and `wsid`. **[binary]** **[run]**

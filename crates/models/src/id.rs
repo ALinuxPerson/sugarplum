@@ -61,10 +61,6 @@ newtype! {
     /// A `CAContext`'s `contextId`. Zero names no context.
     ContextId(u32)
 }
-newtype! {
-    /// A `CGWindowLevel`.
-    WindowLevel(i32)
-}
 
 impl WindowId {
     /// No window.
@@ -79,13 +75,6 @@ impl DisplayId {
 impl SpaceId {
     /// The first user Space, which always exists.
     pub const USER: Self = Self(1);
-}
-
-impl WindowLevel {
-    /// `kCGDockWindowLevel`.
-    pub const DOCK: Self = Self(20);
-    /// Big Sur's `kCGStatusWindowLevel`.
-    pub const STATUS: Self = Self(25);
 }
 
 impl Pid {

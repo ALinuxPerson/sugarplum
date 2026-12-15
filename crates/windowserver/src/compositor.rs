@@ -3,8 +3,12 @@
 
 use std::collections::HashMap;
 use std::fs::File;
+use std::io;
+use std::os::fd::OwnedFd;
+use std::time::Duration;
 
-use calloop::InsertError;
+use calloop::generic::Generic;
+use calloop::{InsertError, Interest, Mode};
 use memmap2::Mmap;
 use sugarplum_models::ScreenshotError;
 use sugarplum_models::paths;
@@ -13,6 +17,9 @@ use sugarplum_windowserver_base::{
 };
 
 use crate::ipc::IpcServer;
+
+/// How long the screen may go without being drawn again.
+pub const IDLE_REDRAW: Duration = Duration::from_millis(250);
 
 /// Read-only mappings of the windows' shared pixels.
 #[derive(Default)]
@@ -65,6 +72,24 @@ impl Compositor {
             ipc,
             screenshots: Vec::new(),
         }
+    }
+
+    /// The event source that calls for [`Compositor::poll`].
+    pub fn client_source(&self) -> io::Result<Generic<OwnedFd>> {
+        Ok(Generic::new(
+            self.ipc.readiness_fd()?,
+            Interest::READ,
+            Mode::Level,
+        ))
+    }
+
+    /// Write the events queued while dispatching.
+    pub fn flush(&mut self) {
+        self.ipc.flush();
+    }
+
+    pub fn resume_accepting(&mut self) {
+        self.ipc.resume_accepting();
     }
 
     /// Serve the clients. Returns whether the screen changed.

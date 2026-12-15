@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow};
 use calloop::signals::Signals;
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, LoopSignal};
+use calloop::{EventLoop, LoopSignal, PostAction};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags};
@@ -34,7 +34,7 @@ use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
 use sugarplum_windowserver_base::{Hotkey, Input, ScreenshotRequest, is_modifier};
 
-use crate::compositor::{Compositor, insert_error};
+use crate::compositor::{Compositor, IDLE_REDRAW, insert_error};
 use crate::input;
 use crate::scene::{self, Layout, Scene};
 use crate::screenshot::{self, Failure};
@@ -42,8 +42,6 @@ use crate::screenshot::{self, Failure};
 /// The transform that puts (0, 0) at the top left of the scanout buffer. A dmabuf render target
 /// uses `Normal`; change this single constant if the VM shows a flipped screen.
 const OUTPUT_TRANSFORM: Transform = Transform::Normal;
-const TICK: Duration = Duration::from_millis(8);
-const IDLE_REDRAW: Duration = Duration::from_millis(250);
 
 type Surface = GbmBufferedSurface<GbmAllocator<DrmDeviceFd>, ()>;
 
@@ -239,9 +237,16 @@ pub fn run(
         })
         .map_err(insert_error)?;
     handle
-        .insert_source(Timer::from_duration(TICK), |_, _, state| {
-            state.tick();
-            TimeoutAction::ToDuration(TICK)
+        .insert_source(compositor.client_source()?, |_, _, state| {
+            if state.compositor.poll() {
+                state.needs_redraw = true;
+            }
+            Ok(PostAction::Continue)
+        })
+        .map_err(insert_error)?;
+    handle
+        .insert_source(Timer::from_duration(IDLE_REDRAW), |_, _, state| {
+            TimeoutAction::ToDuration(state.idle())
         })
         .map_err(insert_error)?;
 
@@ -267,7 +272,10 @@ pub fn run(
         signal: event_loop.get_signal(),
     };
 
+    // The first frame, which no event asks for.
+    state.after_dispatch();
     event_loop.run(None, &mut state, |state| {
+        state.after_dispatch();
         if state.exit.is_some() {
             state.signal.stop();
         }
@@ -287,17 +295,24 @@ impl State {
         self.signal.stop();
     }
 
-    fn tick(&mut self) {
-        if self.compositor.poll() {
-            self.needs_redraw = true;
-        }
+    /// Act on what the dispatched events left to do.
+    fn after_dispatch(&mut self) {
         self.service_screenshots();
-        if self.active
-            && !self.flip_pending
-            && (self.needs_redraw || self.last_redraw.elapsed() >= IDLE_REDRAW)
-        {
+        if self.active && !self.flip_pending && self.needs_redraw {
             self.render();
         }
+        self.compositor.flush();
+    }
+
+    /// Returns how long to wait before the next call.
+    fn idle(&mut self) -> Duration {
+        self.compositor.resume_accepting();
+        let elapsed = self.last_redraw.elapsed();
+        if elapsed < IDLE_REDRAW {
+            return IDLE_REDRAW - elapsed;
+        }
+        self.needs_redraw = true;
+        IDLE_REDRAW
     }
 
     fn service_screenshots(&mut self) {

@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, LoopSignal};
+use calloop::{EventLoop, LoopSignal, PostAction};
 use smithay::backend::input::AbsolutePositionEvent;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Frame, Renderer};
@@ -13,13 +13,10 @@ use smithay::utils::{Physical, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
 use sugarplum_windowserver_base::Input;
 
-use crate::compositor::{Compositor, insert_error};
+use crate::compositor::{Compositor, IDLE_REDRAW, insert_error};
 use crate::input;
 use crate::scene::{self, Layout, Scene};
 use crate::screenshot::{self, Failure};
-
-const TICK: Duration = Duration::from_millis(8);
-const IDLE_REDRAW: Duration = Duration::from_millis(250);
 
 struct State {
     compositor: Compositor,
@@ -53,9 +50,16 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
         .insert_source(events, |event, _, state| state.on_winit(event))
         .map_err(insert_error)?;
     handle
-        .insert_source(Timer::from_duration(TICK), |_, _, state| {
-            state.tick();
-            TimeoutAction::ToDuration(TICK)
+        .insert_source(compositor.client_source()?, |_, _, state| {
+            if state.compositor.poll() {
+                state.needs_redraw = true;
+            }
+            Ok(PostAction::Continue)
+        })
+        .map_err(insert_error)?;
+    handle
+        .insert_source(Timer::from_duration(IDLE_REDRAW), |_, _, state| {
+            TimeoutAction::ToDuration(state.idle())
         })
         .map_err(insert_error)?;
 
@@ -75,14 +79,22 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
         failure: None,
         signal: event_loop.get_signal(),
     };
-    event_loop.run(None, &mut state, |_| {})?;
+    // Ask for the first frame.
+    state.after_dispatch();
+    event_loop.run(None, &mut state, State::after_dispatch)?;
     state.failure.map_or(Ok(()), Err)
 }
 
 impl State {
     fn on_winit(&mut self, event: WinitEvent) {
         match event {
-            WinitEvent::Resized { .. } | WinitEvent::Redraw => self.needs_redraw = true,
+            WinitEvent::Resized { .. } => self.needs_redraw = true,
+            WinitEvent::Redraw => {
+                if let Err(error) = self.render() {
+                    self.failure = Some(error);
+                    self.signal.stop();
+                }
+            }
             WinitEvent::CloseRequested => {
                 tracing::info!("close requested; exiting");
                 self.signal.stop();
@@ -107,17 +119,26 @@ impl State {
         }
     }
 
-    fn tick(&mut self) {
-        if self.compositor.poll() {
-            self.needs_redraw = true;
-        }
-        if (self.needs_redraw || self.last_redraw.elapsed() >= IDLE_REDRAW)
-            && let Err(error) = self.render()
-        {
-            self.failure = Some(error);
-            self.signal.stop();
-        }
+    /// Act on what the dispatched events left to do.
+    fn after_dispatch(&mut self) {
         self.service_screenshots();
+        if self.needs_redraw {
+            // winit answers with [`WinitEvent::Redraw`] once the host
+            // compositor is ready for another frame.
+            self.backend.window().request_redraw();
+        }
+        self.compositor.flush();
+    }
+
+    /// Returns how long to wait before the next call.
+    fn idle(&mut self) -> Duration {
+        self.compositor.resume_accepting();
+        let elapsed = self.last_redraw.elapsed();
+        if elapsed < IDLE_REDRAW {
+            return IDLE_REDRAW - elapsed;
+        }
+        self.needs_redraw = true;
+        IDLE_REDRAW
     }
 
     fn render(&mut self) -> anyhow::Result<()> {

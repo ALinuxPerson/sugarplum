@@ -5,10 +5,12 @@ use std::collections::{BTreeMap, VecDeque};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
+use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
+use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_models::ConnectionId;
 use sugarplum_protocol::{
     ClientMessage, Encode, FRAME_LEN, FrameDecoder, InputAction, InputEvent, MAGIC, ServerMessage,
@@ -42,6 +44,8 @@ struct Client<T> {
     decoder: FrameDecoder,
     outgoing: VecDeque<Outgoing>,
     written: usize,
+    /// Whether the event loop also waits for the stream to take more bytes.
+    watching_write: bool,
 }
 
 impl<T: Transport> Client<T> {
@@ -121,12 +125,13 @@ impl<T: Transport> Clients<T> {
                 decoder: FrameDecoder::default(),
                 outgoing: VecDeque::new(),
                 written: 0,
+                watching_write: false,
             },
         );
         tracing::info!("client connected (total={})", self.map.len());
     }
 
-    /// Queue a message. Replies are written at once, events on the next poll, so
+    /// Queue a message. Replies are written at once, events on the next flush, so
     /// that newer pointer motion can still replace older.
     pub fn deliver(&mut self, delivery: Delivery) {
         let Some(client) = self.map.get_mut(&delivery.to) else {
@@ -143,6 +148,21 @@ impl<T: Transport> Clients<T> {
         if reply {
             // A failed write shows up again on the next poll, which disconnects.
             let _ = client.flush();
+        }
+    }
+
+    /// Write what is queued. `watch` is called for each client whose need to
+    /// hear that its stream takes more bytes has changed.
+    pub fn flush(&mut self, mut watch: impl FnMut(&T, bool)) {
+        for client in self.map.values_mut() {
+            // A broken stream is also reported to the event loop, and the next
+            // poll disconnects it.
+            let _ = client.flush();
+            let blocked = !client.outgoing.is_empty();
+            if blocked != client.watching_write {
+                client.watching_write = blocked;
+                watch(&client.stream, blocked);
+            }
         }
     }
 
@@ -218,11 +238,21 @@ impl<T: Transport> Clients<T> {
     }
 }
 
-/// The listening socket and the clients on it.
+/// The listening socket and the clients on it, watched by one epoll instance
+/// so that the event loop has a single descriptor to wait on.
 pub struct IpcServer {
     listener: UnixListener,
     socket_path: PathBuf,
+    poller: OwnedFd,
+    /// False after a failed accept, until [`IpcServer::resume_accepting`].
+    accepting: bool,
     pub clients: Clients<UnixStream>,
+}
+
+/// Start watching `source` for input.
+fn watch_input(poller: &OwnedFd, source: impl AsFd) -> io::Result<()> {
+    epoll::add(poller, source, EventData::new_u64(0), EventFlags::IN)?;
+    Ok(())
 }
 
 impl IpcServer {
@@ -236,33 +266,70 @@ impl IpcServer {
         let listener = UnixListener::bind(socket_path)?;
         listener.set_nonblocking(true)?;
         fs::set_permissions(socket_path, fs::Permissions::from_mode(0o666))?;
+        let poller = epoll::create(CreateFlags::CLOEXEC)?;
+        watch_input(&poller, &listener)?;
         tracing::info!("listening on unix socket {}", socket_path.display());
         Ok(Self {
             listener,
             socket_path: socket_path.to_path_buf(),
+            poller,
+            accepting: true,
             clients: Clients::default(),
         })
     }
 
+    /// A descriptor that is readable while [`IpcServer::poll`] has work to do.
+    pub fn readiness_fd(&self) -> io::Result<OwnedFd> {
+        self.poller.try_clone()
+    }
+
     /// Accept new clients, then [`Clients::poll`].
     pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Effects {
-        loop {
+        while self.accepting {
             match self.listener.accept() {
                 Ok((stream, _)) => {
-                    if stream.set_nonblocking(true).is_ok()
-                        && let Some(id) = server.connect()
-                    {
-                        self.clients.add(id, stream);
+                    // Closing a client's stream also ends the watch on it.
+                    let ready = stream
+                        .set_nonblocking(true)
+                        .and_then(|()| watch_input(&self.poller, &stream));
+                    match ready {
+                        Ok(()) => {
+                            if let Some(id) = server.connect() {
+                                self.clients.add(id, stream);
+                            }
+                        }
+                        Err(e) => tracing::warn!("could not watch a client: {e}"),
                     }
                 }
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => break,
                 Err(e) => {
                     tracing::warn!("accept error: {e}");
+                    // The connection stays pending, which would wake the loop again at once.
+                    self.accepting = epoll::delete(&self.poller, &self.listener).is_err();
                     break;
                 }
             }
         }
         self.clients.poll(server)
+    }
+
+    /// Watch the listener again after a failed accept.
+    pub fn resume_accepting(&mut self) {
+        if !self.accepting {
+            self.accepting = watch_input(&self.poller, &self.listener).is_ok();
+        }
+    }
+
+    /// Write the queued events, and wait for room where a client has none.
+    pub fn flush(&mut self) {
+        let poller = &self.poller;
+        self.clients.flush(|stream, blocked| {
+            let mut flags = EventFlags::IN;
+            flags.set(EventFlags::OUT, blocked);
+            if let Err(e) = epoll::modify(poller, stream, EventData::new_u64(0), flags) {
+                tracing::warn!("could not watch a client: {e}");
+            }
+        });
     }
 }
 
@@ -278,6 +345,7 @@ mod tests {
     use std::cell::RefCell;
     use std::rc::Rc;
 
+    use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_models::{
         BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, Seq, SpaceId, SpaceMask, WindowId,
     };
@@ -515,6 +583,23 @@ mod tests {
     }
 
     #[test]
+    fn a_blocked_client_is_watched_for_room_until_its_queue_drains() {
+        let mut harness = Harness::new();
+        let pipe = harness.connect(10);
+        harness.window(&pipe, 10);
+        let mut changes = Vec::new();
+        pipe.0.borrow_mut().room = 7;
+        harness.input(Input::Motion(DesktopPoint::new(10, 5)));
+        for _ in 0..2 {
+            harness.clients.flush(|_, blocked| changes.push(blocked));
+        }
+        assert_eq!(changes, [true]);
+        pipe.0.borrow_mut().room = usize::MAX;
+        harness.clients.flush(|_, blocked| changes.push(blocked));
+        assert_eq!(changes, [true, false]);
+    }
+
+    #[test]
     fn frames_with_bad_magic_or_another_pid_are_ignored() {
         let mut harness = Harness::new();
         let pipe = harness.connect(10);
@@ -537,7 +622,14 @@ mod tests {
             std::env::temp_dir().join(format!("sugarplum-ipc-test-{}.sock", std::process::id()));
         let mut ipc = IpcServer::bind(&path).expect("bind");
         let mut harness = Harness::new();
+        let poller = ipc.readiness_fd().unwrap();
+        let ready = || {
+            let mut fds = [PollFd::new(&poller, PollFlags::IN)];
+            poll(&mut fds, Some(&Timespec::default())).unwrap() == 1
+        };
+        assert!(!ready());
         let mut app = UnixStream::connect(&path).unwrap();
+        assert!(ready());
         let header = Header {
             pid: Pid(10),
             seq: Seq(9),
@@ -545,6 +637,7 @@ mod tests {
         let request: [u8; FRAME_LEN] = ClientMessage::Connect.encode(header).into();
         app.write_all(&request).unwrap();
         let _ = ipc.poll(&mut harness.server);
+        assert!(!ready());
         let mut reply = [0; FRAME_LEN];
         app.read_exact(&mut reply).unwrap();
         assert!(matches!(

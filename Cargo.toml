@@ -37,7 +37,7 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
 png = { version = "0.18", default-features = false }
-rustix = { version = "1.1", features = ["time"] }
+rustix = { version = "1.1", features = ["event", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 smithay = { version = "0.6", default-features = false, features = ["backend_drm", "backend_egl", "backend_gbm", "backend_libinput", "backend_session_libseat", "backend_udev", "backend_winit", "renderer_gl", "renderer_glow", "wayland_frontend"] }

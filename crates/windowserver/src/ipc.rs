@@ -347,7 +347,8 @@ mod tests {
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_models::{
-        BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, Seq, SpaceId, SpaceMask, WindowId,
+        BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, PixelSize, Seq, SpaceId,
+        SpaceMask, WindowId,
     };
     use sugarplum_protocol::{Decode, Frame, Header, spaces};
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
@@ -482,7 +483,7 @@ mod tests {
             pipe.send(pid, 2, &create);
             let flush = ClientMessage::Flush {
                 wid,
-                size: DesktopSize::new(100, 100),
+                size: PixelSize::new(100, 100),
                 stride: 0,
                 generation: 1,
                 frame: 1,

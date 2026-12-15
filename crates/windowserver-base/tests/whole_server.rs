@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, ScreenshotError,
-    ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, WindowId,
-    WindowLevel, WindowTags, XkbKeycode,
+    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, PixelSize,
+    ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
+    WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::{
@@ -160,7 +160,7 @@ const fn create(wid: u32, width: u32, height: u32) -> ClientMessage {
 const fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
     ClientMessage::Flush {
         wid: WindowId(wid),
-        size: DesktopSize::new(width, height),
+        size: PixelSize::new(width, height),
         stride: 0,
         generation: 1,
         frame: 1,
@@ -619,7 +619,7 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
     server.backings().staged.borrow_mut().insert(window, pixels);
     let padded = ClientMessage::Flush {
         wid: window.1,
-        size: bounds.size,
+        size: PixelSize::new(bounds.size.width, bounds.size.height),
         stride: 48,
         generation: 1,
         frame: 2,
@@ -834,7 +834,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     assert!(send(&mut server, app, flush(wid.0, 200, 100)).redraw);
     let win = server.window((app.pid, wid)).unwrap();
     assert_eq!(win.rect().size, DesktopSize::new(100, 50));
-    assert_eq!(win.backing_size(), DesktopSize::new(200, 100));
+    assert_eq!(win.backing_size(), PixelSize::new(200, 100));
     assert_eq!(win.stride(), 800);
     assert!(server.backings().pixels((app.pid, wid)).is_some());
 
@@ -854,7 +854,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         app,
         ClientMessage::Flush {
             wid,
-            size: DesktopSize::new(200, 100),
+            size: PixelSize::new(200, 100),
             stride: 800,
             generation: 2,
             frame: 2,
@@ -955,7 +955,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         dock,
         ClientMessage::Flush {
             wid: bounded.1,
-            size: DesktopSize::new(20, 12),
+            size: PixelSize::new(20, 12),
             stride: stride as u32,
             generation: 1,
             frame: 2,

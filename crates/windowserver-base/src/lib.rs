@@ -19,7 +19,8 @@ mod stacking;
 mod window;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq,
+    ConnectionId, DesktopOffset, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError,
+    Seq,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -207,7 +208,7 @@ impl<B: Backings> WindowServer<B> {
                 let dy = i64::from(point.y) - i64::from(rect.origin.y);
                 (0..i64::from(rect.size.width)).contains(&dx)
                     && (0..i64::from(rect.size.height)).contains(&dy)
-                    && win.pixel_opaque(self.backings.pixels(win.key()), dx, dy)
+                    && win.pixel_opaque(self.backings.pixels(win.key()), DesktopOffset::new(dx, dy))
             })
             .map(Window::key)
     }

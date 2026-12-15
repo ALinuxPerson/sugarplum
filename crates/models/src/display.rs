@@ -1,6 +1,6 @@
 //! The virtual display and its pixel format.
 
-use crate::geometry::DesktopSize;
+use crate::geometry::{DesktopSize, PixelScale, PixelSize};
 use crate::id::newtype;
 
 /// Bytes in one window pixel.
@@ -47,43 +47,53 @@ impl DisplayConfig {
 
     /// WindowServer's backing contract. A layer's source density does not
     /// change the destination bitmap used by all drawing paths.
-    pub fn window_scale(self, resolution: f64) -> f64 {
+    pub fn window_scale(self, resolution: f64) -> PixelScale {
         let display = f64::from(self.scale_factor());
-        if resolution.is_finite() {
+        PixelScale::new(if resolution.is_finite() {
             resolution.max(display)
         } else {
             display
-        }
+        })
     }
 
-    /// Backing pixel width for this mode.
+    /// The mode's size in desktop points.
     #[inline]
-    pub const fn pixel_width(self) -> u32 {
-        self.width.saturating_mul(self.scale_factor())
+    pub const fn size(self) -> DesktopSize {
+        DesktopSize::new(self.width, self.height)
     }
 
-    /// Backing pixel height for this mode.
+    /// The mode's size in backing pixels.
     #[inline]
-    pub const fn pixel_height(self) -> u32 {
-        self.height.saturating_mul(self.scale_factor())
+    pub const fn pixel_size(self) -> PixelSize {
+        PixelSize::new(
+            self.width.saturating_mul(self.scale_factor()),
+            self.height.saturating_mul(self.scale_factor()),
+        )
+    }
+
+    /// Backing pixels per point as a typed scale.
+    #[inline]
+    pub fn scale(self) -> PixelScale {
+        PixelScale::new(f64::from(self.scale_factor()))
     }
 }
 
-/// Pixel dimensions for a window or surface given its logical `logical` size in
-/// points and backing `resolution`. Returns an empty size for empty inputs.
-pub fn backing_size(logical: DesktopSize, resolution: f64) -> DesktopSize {
+/// Pixel dimensions for a window or surface given its `logical` size in
+/// points and backing `scale`. Returns an empty size for empty inputs and
+/// treats a non-positive or non-finite scale as 1.
+pub fn backing_size(logical: DesktopSize, scale: PixelScale) -> PixelSize {
     if logical.is_empty() {
-        return DesktopSize::default();
+        return PixelSize::default();
     }
-    let scale = if resolution.is_finite() && resolution > 0.0 {
-        resolution
+    let scale = if scale.get().is_finite() && scale.get() > 0.0 {
+        scale.get()
     } else {
         1.0
     };
     let axis = |points: u32| {
         ((f64::from(points) * scale).round() as u64).clamp(1, u64::from(MAX_BACKING_SIDE)) as u32
     };
-    DesktopSize::new(axis(logical.width), axis(logical.height))
+    PixelSize::new(axis(logical.width), axis(logical.height))
 }
 
 /// The screen edge the Dock is on, as `SLSGetDockRectWithOrientation` reports it.
@@ -132,7 +142,7 @@ mod tests {
         let default = DisplayConfig::default();
         assert_eq!(default.scale, 1);
         assert_eq!(default.scale_factor(), 1);
-        assert_eq!((default.pixel_width(), default.pixel_height()), (0, 0));
+        assert_eq!(default.pixel_size(), PixelSize::new(0, 0));
 
         let zero_scale = DisplayConfig {
             width: 1280,
@@ -141,10 +151,7 @@ mod tests {
             scale: 0,
         };
         assert_eq!(zero_scale.scale_factor(), 1);
-        assert_eq!(
-            (zero_scale.pixel_width(), zero_scale.pixel_height()),
-            (1280, 800)
-        );
+        assert_eq!(zero_scale.pixel_size(), PixelSize::new(1280, 800));
 
         let retina = DisplayConfig {
             width: 1280,
@@ -153,39 +160,41 @@ mod tests {
             scale: 2,
         };
         assert_eq!(retina.scale_factor(), 2);
-        assert_eq!((retina.pixel_width(), retina.pixel_height()), (2560, 1600));
+        assert_eq!(retina.scale().get(), 2.0);
+        assert_eq!(retina.size(), DesktopSize::new(1280, 800));
+        assert_eq!(retina.pixel_size(), PixelSize::new(2560, 1600));
     }
 
     #[test]
     fn backing_size_scales_and_clamps() {
         assert_eq!(
-            backing_size(DesktopSize::new(0, 100), 2.0),
-            DesktopSize::default()
+            backing_size(DesktopSize::new(0, 100), PixelScale::new(2.0)),
+            PixelSize::default()
         );
         assert_eq!(
-            backing_size(DesktopSize::new(100, 0), 2.0),
-            DesktopSize::default()
+            backing_size(DesktopSize::new(100, 0), PixelScale::new(2.0)),
+            PixelSize::default()
         );
         assert_eq!(
-            backing_size(DesktopSize::new(232, 321), 1.0),
-            DesktopSize::new(232, 321)
+            backing_size(DesktopSize::new(232, 321), PixelScale::new(1.0)),
+            PixelSize::new(232, 321)
         );
         assert_eq!(
-            backing_size(DesktopSize::new(232, 321), 2.0),
-            DesktopSize::new(464, 642)
+            backing_size(DesktopSize::new(232, 321), PixelScale::new(2.0)),
+            PixelSize::new(464, 642)
         );
         assert_eq!(
-            backing_size(DesktopSize::new(100, 101), 1.5),
-            DesktopSize::new(150, 152)
+            backing_size(DesktopSize::new(100, 101), PixelScale::new(1.5)),
+            PixelSize::new(150, 152)
         );
         assert_eq!(
-            backing_size(DesktopSize::new(5000, 100), 2.0),
-            DesktopSize::new(MAX_BACKING_SIDE, 200)
+            backing_size(DesktopSize::new(5000, 100), PixelScale::new(2.0)),
+            PixelSize::new(MAX_BACKING_SIDE, 200)
         );
         for bad in [0.0, -2.0, f64::NAN, f64::INFINITY] {
             assert_eq!(
-                backing_size(DesktopSize::new(120, 80), bad),
-                DesktopSize::new(120, 80)
+                backing_size(DesktopSize::new(120, 80), PixelScale::new(bad)),
+                PixelSize::new(120, 80)
             );
         }
     }

@@ -1,8 +1,8 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, DesktopSize, OrderPlace, Pid, ScreenshotFlags,
-    WindowId, WindowLevel, WindowTags,
+    BackingType, DesktopPoint, DesktopRect, OrderPlace, Pid, PixelSize, ScreenshotFlags, WindowId,
+    WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -78,7 +78,7 @@ pub enum ClientMessage {
         /// The window.
         wid: WindowId,
         /// The size of the published pixels.
-        size: DesktopSize,
+        size: PixelSize,
         /// Bytes per row.
         stride: u32,
         /// Changes whenever the producer replaces the shared file, even at the same size.
@@ -402,7 +402,7 @@ impl Decode for ClientMessage {
             },
             Opcode::Flush => Self::Flush {
                 wid,
-                size: DesktopSize::new(frame.w.get(), frame.h.get()),
+                size: PixelSize::new(frame.w.get(), frame.h.get()),
                 stride: u32::try_from(arg0).unwrap_or(0),
                 generation: frame.x.get() as u32,
                 frame: frame.seq.get(),

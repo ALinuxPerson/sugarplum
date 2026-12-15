@@ -6,9 +6,9 @@ use std::time::Instant;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
-use smithay::utils::{Physical, Point, Rectangle, Size, Transform};
+use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{DesktopPoint, DesktopSize, DesktopVector};
+use sugarplum_models::{DesktopPoint, DesktopSize, DesktopVector, PixelSize};
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
@@ -31,6 +31,16 @@ const MENUBAR_COLOR: [f32; 4] = [0.88, 0.90, 0.94, 1.0];
 
 const fn color(rgba: [f32; 4]) -> Color32F {
     Color32F::new(rgba[0], rgba[1], rgba[2], rgba[3])
+}
+
+/// A size in backing pixels as smithay's output size.
+pub fn physical_size(size: PixelSize) -> Size<i32, Physical> {
+    Size::from((size.width as i32, size.height as i32))
+}
+
+/// A size in backing pixels as smithay's texture size.
+pub fn buffer_size(size: PixelSize) -> Size<i32, Buffer> {
+    Size::from((size.width as i32, size.height as i32))
 }
 
 /// Maps the logical desktop onto the output: `scale`, then `offset` in output pixels.
@@ -160,7 +170,7 @@ impl Layout {
 
 // GLES import_memory has no stride argument. Avoid a copy for SkyLight's
 // usual tightly packed buffers.
-fn packed_pixels(pixels: &[u8], size: DesktopSize, stride: usize) -> Option<Cow<'_, [u8]>> {
+fn packed_pixels(pixels: &[u8], size: PixelSize, stride: usize) -> Option<Cow<'_, [u8]>> {
     let row = size.width as usize * BYTES_PER_PIXEL as usize;
     if size.is_empty() || stride < row {
         return None;
@@ -237,12 +247,7 @@ impl<T> Scene<T> {
                 continue;
             };
             let started = Instant::now();
-            match renderer.import_memory(
-                &data,
-                Fourcc::Argb8888,
-                Size::from((size.width as i32, size.height as i32)),
-                false,
-            ) {
+            match renderer.import_memory(&data, Fourcc::Argb8888, buffer_size(size), false) {
                 Ok(tex) => {
                     tracing::debug!(
                         pid = %key.0,
@@ -535,7 +540,7 @@ mod tests {
 
     #[test]
     fn upload_omits_padding_and_checks_length() {
-        let size = DesktopSize::new(1, 2);
+        let size = PixelSize::new(1, 2);
         let data = [1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0];
         assert_eq!(
             packed_pixels(&data, size, 8).unwrap().as_ref(),

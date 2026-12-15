@@ -1832,6 +1832,7 @@ dependencies = [
 name = "sugarplum-windowserver-base"
 version = "0.1.0"
 dependencies = [
+ "euclid",
  "evdev",
  "sugarplum-models",
  "sugarplum-protocol",

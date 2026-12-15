@@ -11,7 +11,7 @@ use sugarplum_models::{DesktopPoint, ScreenshotError};
 use sugarplum_windowserver_base::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Scene, physical_size};
 use sugarplum_windowserver_base::WindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
@@ -155,12 +155,8 @@ pub fn render_desktop(
         Failure::new(ScreenshotError::Render, format!("{what}: {e:?}"))
     };
     let display = server.display();
-    let pixel_size = Size::from((display.pixel_width() as i32, display.pixel_height() as i32));
-    let layout = Layout::at_scale(
-        pixel_size,
-        server.desktop(),
-        f64::from(display.scale_factor()),
-    );
+    let pixel_size = physical_size(display.pixel_size());
+    let layout = Layout::at_scale(pixel_size, server.desktop(), display.scale().get());
     renderer
         .upscale_filter(TextureFilter::Nearest)
         .map_err(|e| fail("upscale filter", &e))?;

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, DesktopSize, OrderPlace,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, OrderPlace, PixelScale,
     SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
@@ -39,7 +39,7 @@ pub(crate) struct Registry {
 
 struct Window {
     bounds: Rect,
-    scale: f64,
+    scale: PixelScale,
     generation: u32,
     menubar: bool,
     status_item: bool,
@@ -502,7 +502,7 @@ impl SkyLight {
                 None
             }
         };
-        let bitmap = bitmap.or_else(|| Bitmap::new(DEFAULT_SIZE, 1.0, None))?;
+        let bitmap = bitmap.or_else(|| Bitmap::new(DEFAULT_SIZE, PixelScale::new(1.0), None))?;
         bitmap.drawing_context()
     }
 
@@ -519,13 +519,13 @@ impl SkyLight {
     /// window needs frames more than it needs a shadow. Once a pass finds
     /// nothing new it draws the settled frame in full.
     fn flush_frame(&'static self, id: WindowId, publish: Publish) -> Flushed {
-        if RENDERING.with(|active| active.replace(true)) {
+        if RENDERING.replace(true) {
             return Flushed::Nothing;
         }
         struct Reset;
         impl Drop for Reset {
             fn drop(&mut self) {
-                RENDERING.with(|active| active.set(false));
+                RENDERING.set(false);
             }
         }
         let _reset = Reset;
@@ -572,7 +572,7 @@ impl SkyLight {
         if let Some((layer, popup, surfaces, bitmap, generation)) = snapshot {
             tracing::debug!(
                 wid = id.0,
-                scale = bitmap.scale,
+                scale = bitmap.scale.get(),
                 surfaces = surfaces.len(),
                 "rendering window"
             );
@@ -609,8 +609,8 @@ impl SkyLight {
             }
             tracing::debug!(
                 wid = id.0,
-                width = bitmap.width,
-                height = bitmap.height,
+                width = bitmap.size.width,
+                height = bitmap.size.height,
                 ?detail,
                 render_us,
                 compare_us,
@@ -621,7 +621,7 @@ impl SkyLight {
             window.degraded = detail == Detail::Fast;
             ClientMessage::Flush {
                 wid: id,
-                size: DesktopSize::new(bitmap.width as u32, bitmap.height as u32),
+                size: bitmap.size,
                 stride: bitmap.stride() as u32,
                 generation: window.generation,
                 frame: window.flush_sequence,

@@ -2,8 +2,8 @@
 
 use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DockOrientation, DockReason,
-    OrderPlace, Pid, ScreenshotError, Seq, WindowId, WindowLevel,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason, OrderPlace,
+    Pid, PixelSize, ScreenshotError, Seq, WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
@@ -284,7 +284,7 @@ impl<B: Backings> WindowServer<B> {
             C::Shape { rect, .. } => {
                 let win = self.windows.entry(key);
                 if win.rect.size != rect.size {
-                    win.backing_size = DesktopSize::default();
+                    win.backing_size = PixelSize::default();
                     self.backings.unmap(key);
                 }
                 win.rect = rect;
@@ -431,7 +431,7 @@ impl<B: Backings> WindowServer<B> {
                     if win.backing_size
                         != backing_size(win.rect.size, display.window_scale(resolution))
                     {
-                        win.backing_size = DesktopSize::default();
+                        win.backing_size = PixelSize::default();
                         self.backings.unmap(key);
                     }
                 }
@@ -571,15 +571,13 @@ impl<B: Backings> WindowServer<B> {
             .visible_windows()
             .filter(|win| win.is_dock())
             .filter_map(|win: &Window| win.pixel_bounds(self.backings.pixels(win.key())?, desktop))
-            .reduce(|[l, t, r, b], [left, top, right, bottom]| {
-                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
-            });
-        let rect = if let Some([left, top, right, bottom]) = bounds {
+            .reduce(|visible, other| visible.union(&other));
+        let rect = if let Some(visible) = bounds {
             DesktopRect::new(
-                left as i32,
-                top as i32,
-                (right - left) as u32,
-                (bottom - top) as u32,
+                visible.min.x as i32,
+                visible.min.y as i32,
+                visible.width() as u32,
+                visible.height() as u32,
             )
         } else {
             DesktopRect::new(0, desktop.height as i32, desktop.width, 0)

@@ -1,9 +1,9 @@
 //! The frames and messages on the wire.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid,
-    ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
+    DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid, PixelSize, ScreenshotFlags,
+    Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -80,7 +80,7 @@ fn client_messages_keep_their_frames() {
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
         (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
-        (C::Flush { wid, size: DesktopSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
+        (C::Flush { wid, size: PixelSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
         (C::ActivatePid { target: Pid(42) }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),

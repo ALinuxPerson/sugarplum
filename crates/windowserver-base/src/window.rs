@@ -1,8 +1,10 @@
 use std::collections::BTreeMap;
 
+use euclid::Point2D;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopRect, DesktopSize, Pid, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, Pid, PixelMap,
+    PixelOffset, PixelSize, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -22,7 +24,7 @@ pub struct Window {
     wid: WindowId,
     pub(crate) owner: ConnectionId,
     pub(crate) rect: DesktopRect,
-    pub(crate) backing_size: DesktopSize,
+    pub(crate) backing_size: PixelSize,
     pub(crate) generation: u32,
     pub(crate) stride: u32,
     pub(crate) level: WindowLevel,
@@ -45,7 +47,7 @@ impl Window {
             wid,
             owner: ConnectionId::default(),
             rect: DesktopRect::default(),
-            backing_size: DesktopSize::default(),
+            backing_size: PixelSize::default(),
             generation: 0,
             stride: 0,
             level: WindowLevel::default(),
@@ -82,7 +84,7 @@ impl Window {
     }
 
     /// Size of the latest flushed backing buffer, in pixels.
-    pub const fn backing_size(&self) -> DesktopSize {
+    pub const fn backing_size(&self) -> PixelSize {
         self.backing_size
     }
 
@@ -126,24 +128,30 @@ impl Window {
 
     /// Whether the window takes a click at this point offset from its top left.
     /// Only the Dock lets clicks through its transparent pixels.
-    pub(crate) fn pixel_opaque(&self, pixels: Option<&[u8]>, dx: i64, dy: i64) -> bool {
+    pub(crate) fn pixel_opaque(&self, pixels: Option<&[u8]>, offset: DesktopOffset) -> bool {
         if !self.is_dock() {
             return true;
         }
         let Some(pixels) = pixels else {
             return false;
         };
-        let lw = i64::from(self.rect.size.width);
-        let lh = i64::from(self.rect.size.height);
-        let bw = i64::from(self.backing_size.width);
-        let bh = i64::from(self.backing_size.height);
-        if dx < 0 || dy < 0 || dx >= lw || dy >= lh || lw == 0 || lh == 0 || bw == 0 || bh == 0 {
+        let Some(map) = PixelMap::new(self.rect.size, self.backing_size) else {
+            return false;
+        };
+        let extent = DesktopOffset::new(
+            i64::from(self.rect.size.width),
+            i64::from(self.rect.size.height),
+        );
+        if offset.x < 0 || offset.y < 0 || offset.x >= extent.x || offset.y >= extent.y {
             return false;
         }
-        let px_lo = (dx * bw / lw) as usize;
-        let px_hi = (((dx + 1) * bw / lw).max(dx * bw / lw + 1).min(bw)) as usize;
-        let py_lo = (dy * bh / lh) as usize;
-        let py_hi = (((dy + 1) * bh / lh).max(dy * bh / lh + 1).min(bh)) as usize;
+        let low = map.to_pixels_floor(offset);
+        let next = map.to_pixels_floor(offset + DesktopOffset::new(1, 1));
+        let backing = map.pixels();
+        let (bw, bh) = (i64::from(backing.width), i64::from(backing.height));
+        let (px_lo, py_lo) = (low.x as usize, low.y as usize);
+        let px_hi = next.x.max(low.x + 1).min(bw) as usize;
+        let py_hi = next.y.max(low.y + 1).min(bh) as usize;
         let stride = self.stride as usize;
         let bytes_per_pixel = BYTES_PER_PIXEL as usize;
         for py in py_lo..py_hi {
@@ -166,29 +174,33 @@ impl Window {
         false
     }
 
-    /// The left, top, right and bottom of the window's visible area on the
-    /// desktop, in points.
-    pub(crate) fn pixel_bounds(&self, pixels: &[u8], desktop: DesktopSize) -> Option<[i64; 4]> {
+    /// The visible area of the window on the desktop, in points.
+    pub(crate) fn pixel_bounds(&self, pixels: &[u8], desktop: DesktopSize) -> Option<DesktopBox> {
         let stride = self.stride as usize;
-        let lw = i64::from(self.rect.size.width);
-        let lh = i64::from(self.rect.size.height);
-        let bw = i64::from(self.backing_size.width);
-        let bh = i64::from(self.backing_size.height);
-        if stride == 0 || lw == 0 || lh == 0 || bw == 0 || bh == 0 {
+        let map = PixelMap::new(self.rect.size, self.backing_size)?;
+        if stride == 0 {
             return None;
         }
-        let (x, y) = (i64::from(self.rect.origin.x), i64::from(self.rect.origin.y));
-        let left = x.max(0);
-        let top = y.max(0);
-        let right = (x + lw).min(desktop.width.into());
-        let bottom = (y + lh).min(desktop.height.into());
-        if left >= right || top >= bottom {
+        let backing = map.pixels();
+        let (bw, bh) = (i64::from(backing.width), i64::from(backing.height));
+        let origin =
+            DesktopOffset::new(i64::from(self.rect.origin.x), i64::from(self.rect.origin.y));
+        let extent = DesktopOffset::new(
+            i64::from(self.rect.size.width),
+            i64::from(self.rect.size.height),
+        );
+        let top_left = DesktopOffset::new(origin.x.max(0), origin.y.max(0));
+        let bottom_right = DesktopOffset::new(
+            (origin.x + extent.x).min(desktop.width.into()),
+            (origin.y + extent.y).min(desktop.height.into()),
+        );
+        if top_left.x >= bottom_right.x || top_left.y >= bottom_right.y {
             return None;
         }
-        let px_start = ((left - x) * bw / lw) as usize;
-        let px_end = (((right - x) * bw) / lw).min(bw) as usize;
-        let py_start = ((top - y) * bh / lh) as usize;
-        let py_end = (((bottom - y) * bh) / lh).min(bh) as usize;
+        let start = map.to_pixels_floor(top_left - origin);
+        let end = map.to_pixels_floor(bottom_right - origin);
+        let (px_start, py_start) = (start.x as usize, start.y as usize);
+        let (px_end, py_end) = (end.x.min(bw) as usize, end.y.min(bh) as usize);
         if px_start >= px_end || py_start >= py_end {
             return None;
         }
@@ -223,12 +235,13 @@ impl Window {
         if min_px >= max_px_excl {
             return None;
         }
-        Some([
-            (x + (min_px as i64 * lw) / bw).max(left),
-            (y + (min_py as i64 * lh) / bh).max(top),
-            (x + (max_px_excl as i64 * lw + bw - 1) / bw).min(right),
-            (y + (max_py_excl as i64 * lh + bh - 1) / bh).min(bottom),
-        ])
+        let min = map.to_points_floor(PixelOffset::new(min_px as i64, min_py as i64)) + origin;
+        let max =
+            map.to_points_ceil(PixelOffset::new(max_px_excl as i64, max_py_excl as i64)) + origin;
+        Some(DesktopBox::new(
+            Point2D::new(min.x.max(top_left.x), min.y.max(top_left.y)),
+            Point2D::new(max.x.min(bottom_right.x), max.y.min(bottom_right.y)),
+        ))
     }
 }
 

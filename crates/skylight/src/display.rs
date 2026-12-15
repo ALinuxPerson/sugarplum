@@ -77,9 +77,8 @@ impl DisplayState {
 pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8; 0xd4] {
     let mut bytes = [0; 0xd4];
     let scale = display.scale_factor();
-    let pixel_width = display.pixel_width();
-    let pixel_height = display.pixel_height();
-    let row_bytes = pixel_width * BYTES_PER_PIXEL;
+    let pixels = display.pixel_size();
+    let row_bytes = pixels.width * BYTES_PER_PIXEL;
     let refresh_rate = display.refresh_hz;
     let fields = [
         (0x04, 7),
@@ -97,8 +96,8 @@ pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8;
         (0xb8, 0xd4),
         (0xbc, refresh_rate << 16),
         (0xc0, (1 << 25) | 7),
-        (0xc8, pixel_width),
-        (0xcc, pixel_height),
+        (0xc8, pixels.width),
+        (0xcc, pixels.height),
         (0xd0, (scale as f32).to_bits()),
     ];
     for (offset, value) in fields {

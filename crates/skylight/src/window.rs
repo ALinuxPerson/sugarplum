@@ -40,6 +40,8 @@ pub(crate) struct Registry {
 
 struct Window {
     bounds: Rect,
+    scale: f64,
+    generation: u32,
     menubar: bool,
     status_item: bool,
     popup: bool,
@@ -74,12 +76,15 @@ fn desktop_rect(rect: DesktopRect) -> Rect {
 }
 
 fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
+    let scale = window.scale;
     if !window
         .bitmap
         .as_ref()
-        .is_some_and(|bitmap| bitmap.matches(window.bounds.size))
+        .is_some_and(|bitmap| bitmap.matches(window.bounds.size, scale))
     {
-        window.bitmap = Some(Bitmap::new(window.bounds.size, Some(id))?);
+        window.bitmap = Some(Bitmap::new(window.bounds.size, scale, Some(id))?);
+        window.generation = window.generation.wrapping_add(1);
+        window.last_digest = None;
     }
     window.bitmap.as_ref()
 }
@@ -190,11 +195,14 @@ impl SkyLight {
             backing_type,
         })?;
         let id = geometry.wid;
+        let scale = self.display_config().window_scale(1.0);
         let bounds = desktop_rect(geometry.rect);
         lock(&self.windows).windows.insert(
             id,
             Window {
                 bounds,
+                scale,
+                generation: 0,
                 menubar: false,
                 status_item: false,
                 popup: false,
@@ -346,7 +354,11 @@ impl SkyLight {
 
     pub(crate) fn apply_geometry(&self, geometry: Geometry) {
         if let Some(window) = lock(&self.windows).windows.get_mut(&geometry.wid) {
-            window.bounds = desktop_rect(geometry.rect);
+            let bounds = desktop_rect(geometry.rect);
+            if window.bounds.size != bounds.size {
+                window.last_digest = None;
+            }
+            window.bounds = bounds;
         }
     }
 
@@ -433,6 +445,16 @@ impl SkyLight {
 
     /// Set a window's backing scale.
     pub fn set_window_resolution(&'static self, id: WindowId, resolution: f64) {
+        if !resolution.is_finite() || resolution <= 0.0 {
+            return;
+        }
+        let scale = self.display_config().window_scale(resolution);
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id)
+            && window.scale != scale
+        {
+            window.scale = scale;
+            window.last_digest = None;
+        }
         self.send(ClientMessage::WindowResolution {
             wid: id,
             resolution,
@@ -469,14 +491,19 @@ impl SkyLight {
         self.send(ClientMessage::Release { wid: id });
     }
 
-    /// The window's bitmap context. An unknown window gets a private one of the
-    /// default size.
+    /// A fresh bitmap context backed by the window's pixels. An unknown window
+    /// gets a private one of the default size.
     pub fn window_bitmap_context(&self, id: WindowId) -> Option<cf::Object> {
-        let mut state = lock(&self.windows);
-        if let Some(window) = state.windows.get_mut(&id) {
-            return bitmap(window, id).map(|bitmap| bitmap.context().clone());
-        }
-        Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context().clone())
+        let bitmap = {
+            let mut state = lock(&self.windows);
+            if let Some(window) = state.windows.get_mut(&id) {
+                Some(bitmap(window, id)?.clone())
+            } else {
+                None
+            }
+        };
+        let bitmap = bitmap.or_else(|| Bitmap::new(DEFAULT_SIZE, 1.0, None))?;
+        bitmap.drawing_context()
     }
 
     /// Render a window and send the frame to WindowServer.
@@ -501,26 +528,37 @@ impl SkyLight {
         let _reset = Reset;
         let _render = lock(&self.render);
         self.resolve_surfaces(id);
-        let render = {
-            let mut state = lock(&self.windows);
-            state.windows.get_mut(&id).and_then(|window| {
-                let layer = window.layer_context.clone();
-                let surfaces: Vec<(Rect, CaContext)> = window
-                    .surfaces
-                    .visible()
-                    .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
-                    .collect();
-                if layer.is_none() && surfaces.is_empty() {
-                    return None;
-                }
-                (window.bounds.size.width >= 1.0 && window.bounds.size.height >= 1.0)
-                    .then_some(())?;
-                Some((layer, surfaces, bitmap(window, id)?.clone(), window.popup))
-            })
-        };
-        if let Some((layer, surfaces, bitmap, popup)) = render {
-            tracing::debug!(wid = id.0, surfaces = surfaces.len(), "rendering window");
+        let snapshot = lock(&self.windows).windows.get_mut(&id).and_then(|window| {
+            let layer = window.layer_context.clone();
+            let surfaces: Vec<_> = window
+                .surfaces
+                .visible()
+                .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
+                .collect();
+            if (layer.is_none() && surfaces.is_empty())
+                || window.bounds.size.width < 1.0
+                || window.bounds.size.height < 1.0
+            {
+                return None;
+            }
+            Some((
+                layer,
+                window.popup,
+                surfaces,
+                bitmap(window, id)?.clone(),
+                window.generation,
+            ))
+        });
+        let mut rendered = None;
+        if let Some((layer, popup, surfaces, bitmap, generation)) = snapshot {
+            tracing::debug!(
+                wid = id.0,
+                scale = bitmap.scale,
+                surfaces = surfaces.len(),
+                "rendering window"
+            );
             bitmap.render(layer.as_ref(), popup, &surfaces);
+            rendered = Some(generation);
         }
         let message = {
             let mut state = lock(&self.windows);
@@ -530,6 +568,11 @@ impl SkyLight {
             let Some(bitmap) = &window.bitmap else {
                 return Flushed::Nothing;
             };
+            if rendered.is_some_and(|generation| generation != window.generation)
+                || !bitmap.matches(window.bounds.size, window.scale)
+            {
+                return Flushed::Nothing;
+            }
             let digest = (!window.surfaces.is_empty()).then(|| bitmap.digest());
             if publish == Publish::IfChanged && digest.is_some() && digest == window.last_digest {
                 return Flushed::Unchanged;
@@ -545,6 +588,7 @@ impl SkyLight {
                 wid: id,
                 size: DesktopSize::new(bitmap.width as u32, bitmap.height as u32),
                 stride: bitmap.stride() as u32,
+                generation: window.generation,
                 frame: window.flush_sequence,
             }
         };

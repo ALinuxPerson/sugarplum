@@ -438,6 +438,7 @@ mod tests {
         fn new() -> Self {
             let config = Config {
                 desktop: DesktopSize::new(1280, 800),
+                scale: 1,
                 keyboard_layout: "us".to_string(),
                 hotkeys: false,
             };
@@ -483,6 +484,7 @@ mod tests {
                 wid,
                 size: DesktopSize::new(100, 100),
                 stride: 0,
+                generation: 1,
                 frame: 1,
             };
             pipe.send(pid, 0, &flush);

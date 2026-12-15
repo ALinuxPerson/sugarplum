@@ -36,23 +36,30 @@ ws_active_pid() {
 find_calc_tile() {
     local png=$1
     python3 -I - "$png" <<'PY'
-import subprocess, sys
+import struct, subprocess, sys
 
+png = sys.argv[1]
+with open(png, "rb") as f:
+    sig = f.read(24)
+assert len(sig) == 24 and sig[:8] == b"\x89PNG\r\n\x1a\n" and sig[12:16] == b"IHDR", png
+w, h = struct.unpack(">II", sig[16:24])
+crop_y = 700 * h // 800
+crop_h = h - crop_y
 raw = subprocess.check_output(
-    ["convert", sys.argv[1], "-crop", "1280x100+0+700", "+repage", "-depth", "8", "rgb:-"]
+    ["convert", png, "-crop", f"{w}x{crop_h}+0+{crop_y}", "+repage", "-depth", "8", "rgb:-"]
 )
-assert len(raw) == 1280 * 100 * 3, len(raw)
+assert len(raw) == w * crop_h * 3, (len(raw), w, crop_h)
 xs = ys = count = 0
 for idx in range(0, len(raw), 3):
     r, g, b = raw[idx], raw[idx + 1], raw[idx + 2]
     if r > 200 and 100 < g < 185 and b < 60:
         px = idx // 3
-        xs += px % 1280
-        ys += 700 + px // 1280
+        xs += px % w
+        ys += crop_y + px // w
         count += 1
 if count < 20:
     sys.exit(1)
-print(f"{count} {xs // count} {ys // count}")
+print(f"{count} {(xs * 1280) // (count * w)} {(ys * 800) // (count * h)}")
 PY
 }
 

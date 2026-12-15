@@ -76,7 +76,10 @@ impl DisplayState {
 /// Big Sur's layout. `requested_length` selects the older timing fields.
 pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8; 0xd4] {
     let mut bytes = [0; 0xd4];
-    let row_bytes = display.width * BYTES_PER_PIXEL;
+    let scale = display.scale_factor();
+    let pixel_width = display.pixel_width();
+    let pixel_height = display.pixel_height();
+    let row_bytes = pixel_width * BYTES_PER_PIXEL;
     let refresh_rate = display.refresh_hz;
     let fields = [
         (0x04, 7),
@@ -93,9 +96,10 @@ pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8;
         (0xb4, 1),
         (0xb8, 0xd4),
         (0xbc, refresh_rate << 16),
-        (0xc8, display.width),
-        (0xcc, display.height),
-        (0xd0, 1.0f32.to_bits()),
+        (0xc0, (1 << 25) | 7),
+        (0xc8, pixel_width),
+        (0xcc, pixel_height),
+        (0xd0, (scale as f32).to_bits()),
     ];
     for (offset, value) in fields {
         bytes[offset..offset + 4].copy_from_slice(&value.to_le_bytes());
@@ -114,15 +118,25 @@ pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8;
 mod tests {
     use super::*;
 
+    fn u32_at(bytes: &[u8], offset: usize) -> u32 {
+        u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
+    }
+
     #[test]
     fn mode_description_layouts() {
         let display = DisplayConfig {
             width: 1440,
             height: 900,
             refresh_hz: 75,
+            scale: 1,
         };
         let current = mode_description(display, 0xd4);
         assert_eq!(current[0x08..0x10], [0xa0, 5, 0, 0, 0x84, 3, 0, 0]);
+        assert_eq!(u32_at(&current, 0x14), 1440 * 4);
+        assert_eq!(u32_at(&current, 0xc0), (1 << 25) | 7);
+        assert_eq!(u32_at(&current, 0xc8), 1440);
+        assert_eq!(u32_at(&current, 0xcc), 900);
+        assert_eq!(u32_at(&current, 0xd0), 1.0f32.to_bits());
         assert_eq!(
             current[0xb4..0xc0],
             [1, 0, 0, 0, 0xd4, 0, 0, 0, 0, 0, 75, 0]
@@ -133,5 +147,18 @@ mod tests {
             legacy[0x74..0x84],
             [1, 0, 0, 0, 0x84, 0, 0, 0, 0, 0, 75, 0, 0, 0, 0, 0]
         );
+
+        let retina = DisplayConfig {
+            width: 1280,
+            height: 800,
+            refresh_hz: 60,
+            scale: 2,
+        };
+        let desc = mode_description(retina, 0xd4);
+        assert_eq!((u32_at(&desc, 0x08), u32_at(&desc, 0x0c)), (1280, 800));
+        assert_eq!(u32_at(&desc, 0x14), 10240);
+        assert_eq!(u32_at(&desc, 0xc0), (1 << 25) | 7);
+        assert_eq!((u32_at(&desc, 0xc8), u32_at(&desc, 0xcc)), (2560, 1600));
+        assert_eq!(u32_at(&desc, 0xd0), 2.0f32.to_bits());
     }
 }

@@ -44,13 +44,18 @@ impl Backings for Memory {
 
 type Server = WindowServer<Memory>;
 
-fn server_with_size(width: u32, height: u32) -> Server {
+fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
     let config = Config {
         desktop: DesktopSize::new(width, height),
+        scale,
         keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     WindowServer::new(config, Memory::default())
+}
+
+fn server_with_size(width: u32, height: u32) -> Server {
+    server_with_scale(width, height, 1)
 }
 
 fn server() -> Server {
@@ -157,6 +162,7 @@ const fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
         wid: WindowId(wid),
         size: DesktopSize::new(width, height),
         stride: 0,
+        generation: 1,
         frame: 1,
     }
 }
@@ -201,7 +207,11 @@ fn add_window(
     for message in [
         title,
         ClientMessage::Level { wid, level },
-        flush(wid.0, width, height),
+        flush(
+            wid.0,
+            width * server.display().scale_factor(),
+            height * server.display().scale_factor(),
+        ),
     ] {
         let _ = send(server, client, message);
     }
@@ -582,6 +592,7 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
         width: 1440,
         height: 900,
         refresh_hz: 60,
+        scale: 1,
     };
     assert_eq!(app_connected.display, display);
     assert_eq!(dock_connected.display, display);
@@ -610,6 +621,7 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
         wid: window.1,
         size: bounds.size,
         stride: 48,
+        generation: 1,
         frame: 2,
     };
     let _ = send(&mut server, dock, padded);
@@ -727,6 +739,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
 fn hotkeys_are_reported_and_never_forwarded() {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
+        scale: 1,
         keyboard_layout: "us".to_string(),
         hotkeys: true,
     };
@@ -777,4 +790,179 @@ fn a_bad_screenshot_name_is_answered_at_once() {
             ..
         }
     ));
+}
+
+#[test]
+fn retina_session_announces_scale_and_tracks_backing_pixels() {
+    let mut server = server_with_scale(1280, 800, 2);
+    let (app, connected) = connect(&mut server, 10);
+    assert_eq!(
+        connected.display,
+        DisplayConfig {
+            width: 1280,
+            height: 800,
+            refresh_hz: 60,
+            scale: 2,
+        }
+    );
+
+    let wid = geometry(&mut server, app, create(0, 100, 50)).unwrap().wid;
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 2.0,
+        },
+    );
+    // Pre-resolution 1x flush is rejected because both window resolution and display scale are 2.
+    assert!(!send(&mut server, app, flush(wid.0, 100, 50)).redraw);
+    assert!(
+        server
+            .window((app.pid, wid))
+            .unwrap()
+            .backing_size()
+            .is_empty()
+    );
+
+    // Valid 2x flush maps pixels and sets backing_size.
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert((app.pid, wid), vec![0xaa; 200 * 100 * 4]);
+    assert!(send(&mut server, app, flush(wid.0, 200, 100)).redraw);
+    let win = server.window((app.pid, wid)).unwrap();
+    assert_eq!(win.rect().size, DesktopSize::new(100, 50));
+    assert_eq!(win.backing_size(), DesktopSize::new(200, 100));
+    assert_eq!(win.stride(), 800);
+    assert!(server.backings().pixels((app.pid, wid)).is_some());
+
+    // The display still requires 2x, so the same backing remains valid.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 1.0,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_some());
+    // Same-sized replacement must unmap even when the next file is missing.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::Flush {
+            wid,
+            size: DesktopSize::new(200, 100),
+            stride: 800,
+            generation: 2,
+            frame: 2,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_none());
+    // A different destination size invalidates the backing.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 3.0,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_none());
+    assert!(
+        server
+            .window((app.pid, wid))
+            .unwrap()
+            .backing_size()
+            .is_empty()
+    );
+}
+
+#[test]
+fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
+    let mut server = server_with_scale(1440, 900, 2);
+    let (app, _) = connect(&mut server, 10);
+    let (dock, _) = connect(&mut server, 20);
+    let below = add_window(
+        &mut server,
+        app,
+        "App",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+
+    // At 2x, point (50, 90) maps to backing pixels (100..102, 180..182); mark subpixel (101, 181).
+    let full_dock = add_window(
+        &mut server,
+        dock,
+        "DockFull",
+        WindowLevel::Dock,
+        rect(0, 0, 100, 100),
+    );
+    let mut full_pixels = vec![0; 200 * 200 * 4];
+    full_pixels[(181 * 200 + 101) * 4 + 3] = 255;
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert(full_dock, full_pixels);
+    let _ = send(&mut server, dock, flush(full_dock.1.0, 200, 200));
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::WindowResolution {
+            wid: full_dock.1,
+            resolution: 2.0,
+        },
+    );
+    assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
+    assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(full_dock));
+
+    // Replace with a 2x Dock window at the bottom edge with stride=96 (16 bytes row padding):
+    // - Backing (1, 0) corresponds to desktop point (30, 896).
+    // - Backing (10, 7) corresponds to desktop point (35, 899).
+    // - Row padding (px 21) and below-desktop row (py 8 -> point 900) must be ignored.
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::Release { wid: full_dock.1 },
+    );
+    let bounds = rect(30, 896, 10, 6);
+    let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::Dock, bounds);
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::WindowResolution {
+            wid: bounded.1,
+            resolution: 2.0,
+        },
+    );
+    let stride = 96;
+    let mut padded = vec![0; stride * 12];
+    padded[7] = 255;
+    padded[7 * stride + 10 * 4 + 3] = 255;
+    padded[7 * stride + 21 * 4 + 3] = 255;
+    padded[8 * stride + 18 * 4 + 3] = 255;
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert(bounded, padded);
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::Flush {
+            wid: bounded.1,
+            size: DesktopSize::new(20, 12),
+            stride: stride as u32,
+            generation: 1,
+            frame: 2,
+        },
+    );
+    let dock_bounds: DockBounds = exchange(&mut server, app, ClientMessage::DockBounds)
+        .body()
+        .expect("dock bounds");
+    assert_eq!(dock_bounds.rect, rect(30, 896, 6, 4));
 }

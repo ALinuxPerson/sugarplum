@@ -17,7 +17,9 @@ mod spaces;
 mod stacking;
 mod window;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopSize, Pid, ScreenshotError, Seq};
+use sugarplum_models::{
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq,
+};
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
@@ -37,6 +39,8 @@ use window::Windows;
 pub struct Config {
     /// The logical desktop size.
     pub desktop: DesktopSize,
+    /// Backing pixels per desktop point (1 or 2).
+    pub scale: u32,
     /// The XKB layout announced to apps.
     pub keyboard_layout: String,
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
@@ -118,6 +122,20 @@ impl<B: Backings> WindowServer<B> {
         self.config.desktop
     }
 
+    /// The virtual display mode announced to connecting clients.
+    pub const fn display(&self) -> DisplayConfig {
+        DisplayConfig {
+            width: self.config.desktop.width,
+            height: self.config.desktop.height,
+            refresh_hz: 60,
+            scale: if self.config.scale == 0 {
+                1
+            } else {
+                self.config.scale
+            },
+        }
+    }
+
     /// The window pixels.
     pub const fn backings(&self) -> &B {
         &self.backings
@@ -140,9 +158,9 @@ impl<B: Backings> WindowServer<B> {
 
     /// Windows whose latest frame has not been presented.
     pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
-        self.windows
-            .iter()
-            .filter(|win| win.dirty && !win.rect().size.is_empty())
+        self.windows.iter().filter(|win| {
+            win.dirty && !win.rect().size.is_empty() && !win.backing_size().is_empty()
+        })
     }
 
     /// Record that a window's latest frame reached the renderer. A window is

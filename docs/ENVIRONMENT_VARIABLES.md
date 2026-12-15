@@ -29,6 +29,7 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. The `--keyboard-layout` argument overrides it. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. A layout name over 23 bytes is an error. |
 | `SUGARPLUM_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
+| `SUGARPLUM_WINDOWSERVER_SCALE` | Backing pixels per desktop point (`1` or `2`). Defaults to `2` on HiDPI outputs (`> 1.0`), else `1`. `--scale` overrides it. |
 
 ## SkyLight
 
@@ -45,7 +46,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
 
-`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 

@@ -149,8 +149,8 @@ abi! {
         cf::array(&[&cf::number(0)]).into_raw()
     }
     fn SLDisplayModeGetIOFlags(_: Raw) -> u32 { (1 << 25) | 7 }
-    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { display_config().width as usize }
-    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { display_config().height as usize }
+    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { display_config().pixel_width() as usize }
+    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { display_config().pixel_height() as usize }
     fn SLSDisplayGetCurrentHeadroom(_: DisplayId) -> f32 { 1.0 }
     fn SLSDisplayGetPotentialHeadroom(_: DisplayId) -> f32 { 1.0 }
     fn SLSDisplayGetReferenceHeadroom(_: DisplayId) -> f32 { 1.0 }

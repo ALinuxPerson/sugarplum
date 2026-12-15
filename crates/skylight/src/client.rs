@@ -184,6 +184,7 @@ impl Client {
                 tracing::info!(
                     width = mode.width,
                     height = mode.height,
+                    scale = mode.scale_factor(),
                     "received virtual display mode"
                 );
                 self.display = Some(mode);

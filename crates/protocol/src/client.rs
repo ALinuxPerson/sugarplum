@@ -81,6 +81,8 @@ pub enum ClientMessage {
         size: DesktopSize,
         /// Bytes per row.
         stride: u32,
+        /// Changes whenever the producer replaces the shared file, even at the same size.
+        generation: u32,
         /// The producer's frame counter.
         frame: u32,
     },
@@ -259,12 +261,14 @@ impl Encode for ClientMessage {
             Self::Flush {
                 size,
                 stride,
+                generation,
                 frame: counter,
                 ..
             } => {
                 frame.w.set(size.width);
                 frame.h.set(size.height);
                 frame.arg0.set(stride as i32);
+                frame.x.set(generation as i32);
                 frame.seq.set(counter);
                 Opcode::Flush
             }
@@ -362,6 +366,7 @@ impl Decode for ClientMessage {
                 wid,
                 size: DesktopSize::new(frame.w.get(), frame.h.get()),
                 stride: u32::try_from(arg0).unwrap_or(0),
+                generation: frame.x.get() as u32,
                 frame: frame.seq.get(),
             },
             Opcode::Release => Self::Release { wid },

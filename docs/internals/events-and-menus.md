@@ -25,6 +25,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 ## Menu bar
 
 - Each app draws its own menu bar in windows titled `Menubar`, and registers them with `SLSSetMenuBars`. The server shows the active app's. **[run]**
+- On Big Sur `20G1443`, HIToolbox's `WindowData::ResetCGContext` resets the transform on the context from `SLWindowContextCreate`, then translates and flips it in points. This discards scaling applied with `CGContextScaleCTM`. **[binary]**
+- Setting `kCGContextDeviceScale` on the [bitmap delegate](../../crates/sys/src/coregraphics.rs) keeps the device scale through that reset. At 2×, Calculator's menu labels and Apple logo then occupy rows 6–37 of the 48-pixel bar. With only the drawing transform scaled, they occupied rows 27–43. **[run]**
 - HIToolbox `_GetMenuTitleBounds` gives each title's rectangle in top-left global coordinates. `NSMenu` itself wants bottom-left screen points. **[binary]** **[run]**
 - Big Sur backs `NSMenu` with `NSCarbonMenuImpl`, reached through `_menuImpl` and `_principalMenuRef`. **[binary]**
 

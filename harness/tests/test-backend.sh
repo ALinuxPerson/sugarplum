@@ -70,6 +70,22 @@ if STUB_FAIL=1 run drm 'aqua_snap /s.sock x 6'; then fail "failed client reporte
 if STUB_EMPTY=1 run drm 'aqua_snap /s.sock x 6'; then fail "missing file reported success"; fi
 echo "ok snapshots"
 
+# Use the same point rectangles for both supported desktop screenshot sizes.
+(
+    export probe="$here/../../config/cache-allowlists"
+    # shellcheck source=harness/tests/sugarplum-vm-menus.sh
+    source "$stage/sugarplum-vm-menus.sh"
+    timeout() { printf '%s' "$mock_dimensions"; }
+    mock_dimensions=1280x800
+    [[ $(desktop_scale shot.png) == 1 && $(desktop_crop 1 360x24+0+0) == 360x24+0+0 ]]
+    mock_dimensions=2560x1600
+    [[ $(desktop_scale shot.png) == 2 && $(desktop_crop 2 230x75+1020+40) == 460x150+2040+80 ]]
+    mock_dimensions=3420x2148
+    if desktop_scale shot.png 2>/dev/null; then fail "accepted a scanout screenshot"; fi
+    if desktop_crop 2 invalid; then fail "accepted invalid crop"; fi
+)
+echo "ok desktop crops"
+
 # aqua_backend_exec: $! is the compositor PID, env assignments reach it, drm adds its flags.
 run winit 'MARK=hello aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid'
 grep -q 'env=hello args=--socket /s$' "$tmp/out" || fail "winit exec: $(cat "$tmp/out")"

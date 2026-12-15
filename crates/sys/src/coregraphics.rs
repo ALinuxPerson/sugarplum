@@ -9,9 +9,9 @@ use sugarplum_models::display::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL};
 
 use crate::cf;
 use crate::darwin::{Raw, Rect};
-use crate::late::late_bound;
+use crate::late::{late_bound, late_constant};
 use crate::shm::Pixels;
-use objc2_core_foundation::CFRetained;
+use objc2_core_foundation::{CFRetained, CGAffineTransform};
 pub use objc2_core_graphics::CGEventFlags;
 use objc2_core_graphics::{
     CGBitmapContextCreateWithData, CGBlendMode, CGColorSpace, CGContext, kCGColorSpaceSRGB,
@@ -19,6 +19,26 @@ use objc2_core_graphics::{
 
 late_bound! {
     region_bounds_get = c"CGSGetRegionBounds": unsafe extern "C" fn(Raw, *mut Rect) -> i32;
+    context_set_base_ctm = c"CGContextSetBaseCTM": unsafe extern "C" fn(Raw, CGAffineTransform);
+    bitmap_delegate_create = c"CGBitmapContextDelegateCreateWithDictionary": unsafe extern "C" fn(
+        Raw,
+        usize,
+        usize,
+        usize,
+        usize,
+        usize,
+        Raw,
+        u32,
+        f64,
+        f64,
+        Raw,
+    ) -> Raw;
+    context_set_delegate = c"CGContextSetDelegate": unsafe extern "C" fn(Raw, Raw);
+    context_delegate_release = c"CGContextDelegateRelease": unsafe extern "C" fn(Raw);
+}
+
+late_constant! {
+    device_scale_key = c"kCGContextDeviceScale";
 }
 
 /// The reference a bitmap context holds on its pixels.
@@ -98,6 +118,86 @@ impl Context {
         Some(Self(cf::Object::from_retained(context)))
     }
 
+    /// A premultiplied ARGB8888 bitmap context drawing into `pixels` whose
+    /// `kCGContextDeviceScale` delegate preserves `scale` across `CGContextResetCTM`.
+    ///
+    /// Falls back to CTM + BaseCTM scaling if the CoreGraphics delegate symbols
+    /// are unavailable.
+    pub fn bitmap_with_device_scale(
+        pixels: &Arc<Pixels>,
+        width: usize,
+        height: usize,
+        scale: f64,
+    ) -> Option<Self> {
+        let context = Self::bitmap(pixels, width, height)?;
+        if scale.is_finite()
+            && scale > 0.0
+            && (scale - 1.0).abs() > f64::EPSILON
+            && !context.attach_device_scale_delegate(pixels, width, height, scale)
+        {
+            context.scale(scale);
+            context.set_base_scale(scale);
+        }
+        Some(context)
+    }
+
+    fn attach_device_scale_delegate(
+        &self,
+        pixels: &Arc<Pixels>,
+        width: usize,
+        height: usize,
+        scale: f64,
+    ) -> bool {
+        let Ok(create_delegate) = bitmap_delegate_create() else {
+            return false;
+        };
+        let Ok(set_delegate) = context_set_delegate() else {
+            return false;
+        };
+        let Ok(release_delegate) = context_delegate_release() else {
+            return false;
+        };
+        let Ok(key_raw) = device_scale_key() else {
+            return false;
+        };
+        // SAFETY: `device_scale_key` resolves CoreGraphics' constant `kCGContextDeviceScale` CFString.
+        let Some(key) = (unsafe { cf::Object::retain(key_raw) }) else {
+            return false;
+        };
+        let value = cf::number_f64(scale);
+        let options = cf::dictionary(&[(&key, &value)]);
+        let space = color_space();
+        let space_raw = space.as_ref().map_or(null_mut(), cf::Object::as_raw);
+        let Some(stride) = width.checked_mul(BYTES_PER_PIXEL as usize) else {
+            return false;
+        };
+        // SAFETY: `Self::bitmap` verified `pixels` holds `height` rows of `stride` bytes,
+        // and `space_raw` and `options` stay live across this call.
+        let delegate = unsafe {
+            create_delegate(
+                pixels.address().cast(),
+                width,
+                height,
+                8,
+                (BYTES_PER_PIXEL as usize) * 8,
+                stride,
+                space_raw,
+                BITMAP_INFO_ARGB8888,
+                72.0,
+                72.0,
+                options.as_raw(),
+            )
+        };
+        if delegate.is_null() {
+            return false;
+        }
+        // SAFETY: `self.0` is a live CGContext and `delegate` is a non-null CGContextDelegate.
+        unsafe { set_delegate(self.0.as_raw(), delegate) };
+        // SAFETY: `set_delegate` retained `delegate`; drop creation ownership here.
+        unsafe { release_delegate(delegate) };
+        true
+    }
+
     /// The context as a CF object.
     pub const fn object(&self) -> &cf::Object {
         &self.0
@@ -124,6 +224,34 @@ impl Context {
             CGContext::translate_ctm(context, rect.origin.x, rect.origin.y);
             draw();
         });
+    }
+
+    /// Scale subsequent drawing on this context uniformly along both axes.
+    pub fn scale(&self, factor: f64) {
+        if factor.is_finite() && factor > 0.0 && (factor - 1.0).abs() > f64::EPSILON {
+            CGContext::scale_ctm(Some(self.graphics()), factor, factor);
+        }
+    }
+
+    /// Record a uniform backing scale in the context's base CTM for AppKit
+    /// and QuartzCore.
+    pub fn set_base_scale(&self, factor: f64) {
+        if !(factor.is_finite() && factor > 0.0) {
+            return;
+        }
+        let Ok(set_base_ctm) = context_set_base_ctm() else {
+            return;
+        };
+        let transform = CGAffineTransform {
+            a: factor,
+            b: 0.0,
+            c: 0.0,
+            d: factor,
+            tx: 0.0,
+            ty: 0.0,
+        };
+        // SAFETY: `self.0` retains a valid CGContextRef for this borrow.
+        unsafe { set_base_ctm(self.0.as_raw(), transform) };
     }
 
     /// Fill behind existing content. Call inside [`Context::saved`] to restore the blend mode.
@@ -268,5 +396,126 @@ mod tests {
     fn unknown_event_types_keep_their_number() {
         assert_eq!(EventKind::from(10), EventKind::KeyDown);
         assert_eq!(u32::from(EventKind::from(99)), 99);
+    }
+
+    #[test]
+    fn scale_and_base_scale_apply_to_bitmap_drawing() {
+        use crate::darwin::{Point, Size};
+
+        late_bound! {
+            context_get_base_ctm = c"CGContextGetBaseCTM": unsafe extern "C" fn(Raw) -> CGAffineTransform;
+        }
+
+        let pixels = Arc::new(Pixels::private(4 * 4 * 4));
+        let context = Context::bitmap(&pixels, 4, 4).expect("bitmap context");
+        context.scale(2.0);
+        context.set_base_scale(2.0);
+
+        let rect = Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size: Size {
+                width: 2.0,
+                height: 2.0,
+            },
+        };
+        context.saved(|| context.fill_behind(rect, 0.5));
+        context.flush();
+
+        let mut bytes = Vec::new();
+        pixels.write_to(&mut bytes).expect("pixels");
+        let opaque = bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[3] != 0)
+            .count();
+        assert_eq!(opaque, 16);
+
+        let ctm = CGContext::ctm(Some(context.graphics()));
+        assert_eq!((ctm.a, ctm.d), (2.0, 2.0));
+        let get_base_ctm = context_get_base_ctm().expect("CGContextGetBaseCTM");
+        // SAFETY: `context.0` retains a valid CGContextRef for this borrow.
+        let base = unsafe { get_base_ctm(context.0.as_raw()) };
+        assert_eq!((base.a, base.d), (2.0, 2.0));
+    }
+
+    #[test]
+    fn device_scale_bitmap_survives_reset_ctm_and_releases_pixels() {
+        use crate::darwin::{Point, Size};
+
+        late_bound! {
+            context_reset_ctm = c"CGContextResetCTM": unsafe extern "C" fn(Raw);
+            context_reset_clip = c"CGContextResetClip": unsafe extern "C" fn(Raw);
+            context_user_to_device = c"CGContextGetUserSpaceToDeviceSpaceTransform":
+                unsafe extern "C" fn(Raw) -> CGAffineTransform;
+        }
+
+        let pixels = Arc::new(Pixels::private(8 * 8 * 4));
+        let weak = Arc::downgrade(&pixels);
+        let context = Context::bitmap_with_device_scale(&pixels, 8, 8, 2.0)
+            .expect("device-scale bitmap context");
+        drop(pixels);
+        assert!(weak.upgrade().is_some());
+
+        // Simulate HIToolbox `WindowData::ResetCGContext`: ResetCTM + ResetClip +
+        // top-left flip in 4x4 pt logical space.
+        let reset_ctm = context_reset_ctm().expect("CGContextResetCTM");
+        let reset_clip = context_reset_clip().expect("CGContextResetClip");
+        // SAFETY: `context.0` retains a valid CGContextRef for these calls.
+        unsafe { reset_ctm(context.0.as_raw()) };
+        // SAFETY: `context.0` retains a valid CGContextRef for this call.
+        unsafe { reset_clip(context.0.as_raw()) };
+
+        let cg = Some(context.graphics());
+        CGContext::translate_ctm(cg, 0.0, 4.0);
+        CGContext::scale_ctm(cg, 1.0, -1.0);
+        CGContext::clip_to_rect(
+            cg,
+            Rect {
+                origin: Point { x: 1.0, y: 1.0 },
+                size: Size {
+                    width: 2.0,
+                    height: 1.0,
+                },
+            },
+        );
+        CGContext::set_rgb_fill_color(cg, 1.0, 0.0, 0.0, 1.0);
+        CGContext::fill_rect(
+            cg,
+            Rect {
+                origin: Point { x: 0.0, y: 0.0 },
+                size: Size {
+                    width: 4.0,
+                    height: 4.0,
+                },
+            },
+        );
+        context.flush();
+
+        let get_u2d =
+            context_user_to_device().expect("CGContextGetUserSpaceToDeviceSpaceTransform");
+        // SAFETY: `context.0` retains a valid CGContextRef for this borrow.
+        let u2d = unsafe { get_u2d(context.0.as_raw()) };
+        assert_eq!((u2d.a, u2d.d), (2.0, 2.0));
+
+        let mut bytes = Vec::new();
+        weak.upgrade()
+            .expect("live pixels")
+            .write_to(&mut bytes)
+            .expect("pixels");
+        for y in 0..8 {
+            for x in 0..8 {
+                let alpha = bytes[(y * 8 + x) * 4 + 3];
+                let expected = if (2..6).contains(&x) && (2..4).contains(&y) {
+                    255
+                } else {
+                    0
+                };
+                assert_eq!(alpha, expected, "pixel ({x}, {y})");
+            }
+        }
+
+        drop(context);
+        assert!(weak.upgrade().is_none());
     }
 }

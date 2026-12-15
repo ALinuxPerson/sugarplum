@@ -80,7 +80,7 @@ fn client_messages_keep_their_frames() {
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
         (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
-        (C::Flush { wid, size: DesktopSize::new(3, 4), stride: 12, frame: 7 }, (6, 5, 0, 0, 3, 4, 12, 7), text(b"")),
+        (C::Flush { wid, size: DesktopSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
         (C::ActivatePid { target: Pid(42) }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),
@@ -180,8 +180,31 @@ fn reply_bodies_round_trip() {
             width: 1440,
             height: 900,
             refresh_hz: 60,
+            scale: 2,
         },
     });
+    // Zero scale bytes from an older peer decode safely as 1.
+    let legacy_connected = Reply::new(
+        Seq(1),
+        &Connected {
+            connection: ConnectionId(0x10001),
+            display: DisplayConfig {
+                width: 1440,
+                height: 900,
+                refresh_hz: 60,
+                scale: 1,
+            },
+        },
+    );
+    let mut legacy_frame = Frame::from(<[u8; FRAME_LEN]>::from(
+        ServerMessage::Reply(legacy_connected).encode(Pid(1).into()),
+    ));
+    legacy_frame.text[12..16].fill(0);
+    let Ok(ServerMessage::Reply(reply)) = ServerMessage::decode(&legacy_frame) else {
+        panic!("expected reply");
+    };
+    let decoded: Connected = reply.body().expect("connected");
+    assert_eq!(decoded.display.scale, 1);
     check(Geometry {
         wid: WindowId(5),
         rect: RECT,

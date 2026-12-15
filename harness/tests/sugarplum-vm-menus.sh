@@ -31,10 +31,31 @@ menu_launch() {
     done
 }
 
-# SHA-256 of raw RGBA regions on the pinned Big Sur desktop. Menu references
-# are from checkpoint 65. Check only the result, avoiding the cursor and caret.
+# The desktop screenshot is in backing pixels. All crop arguments are points.
+desktop_scale() {
+    local dimensions
+    dimensions=$(timeout 5 identify -format '%wx%h' "$1") || return 1
+    case $dimensions in
+        1280x800) echo 1 ;;
+        2560x1600) echo 2 ;;
+        *) echo "Unexpected desktop size $dimensions" >&2; return 1 ;;
+    esac
+}
+
+desktop_crop() {
+    local scale=$1
+    [[ $2 =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] || return 1
+    printf '%dx%d+%d+%d' "$((BASH_REMATCH[1]*scale))" "$((BASH_REMATCH[2]*scale))" \
+        "$((BASH_REMATCH[3]*scale))" "$((BASH_REMATCH[4]*scale))"
+}
+
+# SHA-256 of raw RGBA crops at 1x and 2x, respectively. Each scale
+# rasterizes glyphs independently. Avoid the cursor and caret.
 check_region() {
-    local image=$1 region=$2 expected=$3 actual
+    local image=$1 region=$2 expected=$3 actual scale
+    scale=$(desktop_scale "$logs/$image.png") || return 1
+    if ((scale == 2)); then expected=${4:?missing 2x reference for $image}; fi
+    region=$(desktop_crop "$scale" "$region") || return 1
     actual=$(timeout 5 convert "$logs/$image.png" -crop "$region" -depth 8 rgba:- | sha256sum)
     echo "$image $region $actual"
     if [[ ${actual%% *} != "$expected" ]]; then
@@ -44,24 +65,46 @@ check_region() {
 }
 
 check_menu_frame() {
-    local label=$1 bar
+    local label=$1
+    local -a bar
     case $label in
-        calculator*|scientific|basic|closed|restored) bar=a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3 ;;
-        finder*|list|icons) bar=c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be ;;
-        textedit|undone) bar=fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c ;;
+        calculator*|scientific|basic|closed|restored) bar=(a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3
+            cdb61856d3e6ce19e54d9ac91847681fc12adc9abea86446db6884acbc3a6f4b) ;;
+        finder*|list|icons) bar=(c18dcffbd07baca16f1c6129db4bd6c9b56c3367ca9e66806acac564bf2571be
+            fde1e8d2dc22ff591e492d555d3f995bb98ffab464c1b551e8b1306604bff152) ;;
+        textedit|undone) bar=(fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c
+            f7c926587d1466edecaa82f90bdc24ec06a37eafa62e832c42247268a026c615) ;;
     esac
-    check_region "$label" 360x24+0+0 "$bar"
+    check_region "$label" 360x24+0+0 "${bar[@]}"
     case $label in
-        calculator|calculator-relaunch|basic) check_region "$label" "$display_region" 39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb ;;
-        calculator-return|closed) check_region "$label" "$display_region" 909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 ;;
-        finder|icons) check_region "$label" 190x25+336+240 7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 ;;
-        finder-return) check_region "$label" 190x25+336+240 931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 ;;
-        scientific) check_region "$label" 320x180+180+170 479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 ;;
+        calculator|calculator-relaunch|basic) check_region "$label" "$display_region" \
+            39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb \
+            1daa6906045eedd961cfc59687f4189661127c3e05049647a3f2859ff4a6794f ;;
+        calculator-return|closed) check_region "$label" "$display_region" \
+            909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 \
+            224325581a621d4a349b6941a58c96b3d683ff832c154dc7ce62b2e9e6a9e268 ;;
+        finder|icons) check_region "$label" 190x25+336+240 \
+            7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 \
+            9fbf1690e6cea0d4a98bf69cd84c1289b3c55722385a21c23458a6159835bbac ;;
+        finder-return) check_region "$label" 190x25+336+240 \
+            931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 \
+            713d0f70c13b5f467a6dfbaa71c0f354f13027b91196d3407872bbb892b66db5 ;;
+        scientific) check_region "$label" 320x180+180+170 \
+            479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 \
+            dbb6e2c58f27d5fc95c3ca72ed8fff06f68d29115e71336adb9739aeac0b088b ;;
         # Compare all three names and the selection, excluding IconServices thumbnails.
-        list) check_region "$label" 150x65+360+194 15a23650b935a9c60f1aa74fa96308801742dc8a19a5c90f56241d00d75e2e51 ;;
-        undone) check_region "$label" 22x20+126+140 3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea ;;
-        restored) check_region "$label" "$display_region" 48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0 ;;
-        textedit) check_region "$label" 26x20+122+140 b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 ;;
+        list) check_region "$label" 150x65+360+194 \
+            15a23650b935a9c60f1aa74fa96308801742dc8a19a5c90f56241d00d75e2e51 \
+            71bf333bd11cd560cc9f736e2d2737d32ffb22867a425e604b5341550680697d ;;
+        undone) check_region "$label" 22x20+126+140 \
+            3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea \
+            620cb83b4f6e9c091d08b6965c8cbb5ebc479877ae68831297036a400728f1ad ;;
+        restored) check_region "$label" "$display_region" \
+            48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0 \
+            d6adaf83b8e5764c15c0d8f9cd2b7c5c2cf16e36fc57f0b58a2fab755e25df76 ;;
+        textedit) check_region "$label" 26x20+122+140 \
+            b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 \
+            7ae3fecc3b0def2d14a568a68237d94e28e34d4a3fa0611272c6e850226baf86 ;;
     esac
 }
 

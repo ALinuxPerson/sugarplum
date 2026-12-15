@@ -7,14 +7,17 @@ use calloop::timer::{TimeoutAction, Timer};
 use calloop::{EventLoop, LoopSignal, PostAction};
 use smithay::backend::input::AbsolutePositionEvent;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
-use smithay::backend::renderer::{Frame, Renderer};
+use smithay::backend::renderer::{Frame, Renderer, TextureFilter};
 use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
-use smithay::utils::{Physical, Size, Transform};
-use sugarplum_models::{DesktopPoint, ScreenshotError};
-use sugarplum_windowserver_base::Input;
+use smithay::reexports::winit::dpi::LogicalSize;
+use smithay::reexports::winit::window::WindowAttributes;
+use smithay::utils::{Physical, Point, Transform};
+use sugarplum_models::ScreenshotError;
+use sugarplum_windowserver_base::{Config, Input, WindowServer};
 
-use crate::compositor::{Compositor, IDLE_REDRAW, insert_error};
+use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
+use crate::ipc::IpcServer;
 use crate::scene::{self, Layout, Scene};
 use crate::screenshot::{self, Failure};
 
@@ -22,6 +25,8 @@ struct State {
     compositor: Compositor,
     backend: WinitGraphicsBackend<GlesRenderer>,
     scene: Scene<GlesTexture>,
+    layout: Layout,
+    pointer: Option<Point<f64, Physical>>,
     screenshot_dir: PathBuf,
     needs_redraw: bool,
     last_redraw: Instant,
@@ -30,22 +35,32 @@ struct State {
     signal: LoopSignal,
 }
 
-pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> {
-    let desktop = compositor.server.desktop();
+pub fn run(
+    mut config: Config,
+    scale: Option<u32>,
+    ipc: IpcServer,
+    screenshot_dir: &Path,
+) -> anyhow::Result<()> {
+    let desktop = config.desktop;
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
 
-    // winit::Error is not Send, so anyhow cannot wrap it.
-    let (backend, events) = winit::init::<GlesRenderer>()
-        .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
-    backend.window().set_title("Sugarplum (Smithay Wayland)");
-    let _ = backend.window().request_surface_size(
-        smithay::reexports::winit::dpi::LogicalSize::new(
+    let attributes = WindowAttributes::default()
+        .with_surface_size(LogicalSize::new(
             f64::from(desktop.width),
             f64::from(desktop.height),
-        )
-        .into(),
-    );
+        ))
+        .with_title("Sugarplum (Smithay Wayland)")
+        .with_visible(true);
+    // winit::Error is not Send, so anyhow cannot wrap it.
+    let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)
+        .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
+    let host_scale = backend.scale_factor();
+    config.scale = scale.unwrap_or_else(|| scene::backing_scale(host_scale));
+    let backing_scale = config.scale;
+    let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
+    let server = WindowServer::new(config, Mappings::default());
+    let compositor = Compositor::new(server, ipc);
 
     handle
         .insert_source(events, |event, _, state| state.on_winit(event))
@@ -65,15 +80,21 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
         .map_err(insert_error)?;
 
     tracing::info!(
-        "Smithay nested Wayland compositor started (window={}x{})",
+        "Smithay nested Wayland compositor started (window={}x{} output={}x{} scale={} backing_scale={})",
         desktop.width,
-        desktop.height
+        desktop.height,
+        layout.output.w,
+        layout.output.h,
+        layout.scale,
+        backing_scale
     );
 
     let mut state = State {
         compositor,
         backend,
         scene: Scene::default(),
+        layout,
+        pointer: None,
         screenshot_dir: screenshot_dir.to_path_buf(),
         needs_redraw: true,
         last_redraw: Instant::now(),
@@ -87,9 +108,32 @@ pub fn run(compositor: Compositor, screenshot_dir: &Path) -> anyhow::Result<()> 
 }
 
 impl State {
+    fn refresh_layout(&mut self) -> Layout {
+        let host_scale = self.backend.scale_factor();
+        let layout = Layout::at_scale(
+            self.backend.window_size(),
+            self.compositor.server.desktop(),
+            host_scale,
+        );
+        if layout != self.layout {
+            tracing::info!(
+                output = %format_args!("{}x{}", layout.output.w, layout.output.h),
+                host_scale,
+                scale = layout.scale,
+                offset = %format_args!("{},{}", layout.offset.x, layout.offset.y),
+                "winit layout updated"
+            );
+            self.layout = layout;
+        }
+        layout
+    }
+
     fn on_winit(&mut self, event: WinitEvent) {
         match event {
-            WinitEvent::Resized { .. } => self.needs_redraw = true,
+            WinitEvent::Resized { .. } => {
+                self.refresh_layout();
+                self.needs_redraw = true;
+            }
             WinitEvent::Redraw => {
                 if let Err(error) = self.render() {
                     self.failure = Some(error);
@@ -104,15 +148,15 @@ impl State {
                 let _ = self.compositor.input(Input::ReleaseAll);
             }
             WinitEvent::Input(event) => {
-                // The window's pixels are desktop points here.
-                let size = self.backend.window_size();
+                let layout = self.refresh_layout();
                 let input = input::translate(event, |event| {
-                    DesktopPoint::new(
-                        event.x_transformed(size.w) as i32,
-                        event.y_transformed(size.h) as i32,
-                    )
+                    let pixel = Point::from((event.x(), event.y()));
+                    self.pointer = Some(pixel);
+                    layout.output_to_desktop(pixel)
                 });
-                if let Some(input) = input {
+                if let Some(input) =
+                    input.filter(|input| allows_input(input, &layout, self.pointer))
+                {
                     self.needs_redraw |= self.compositor.input(input).redraw;
                 }
             }
@@ -143,13 +187,19 @@ impl State {
     }
 
     fn render(&mut self) -> anyhow::Result<()> {
-        let size = self.backend.window_size();
+        let layout = self.refresh_layout();
+        if layout.output.w <= 0 || layout.output.h <= 0 {
+            self.needs_redraw = false;
+            return Ok(());
+        }
         {
             let (renderer, mut framebuffer) = self.backend.bind()?;
+            renderer.downscale_filter(TextureFilter::Linear)?;
             self.scene
                 .import_dirty(renderer, &mut self.compositor.server);
-            let layout = Layout::identity(size);
-            let mut frame = renderer.render(&mut framebuffer, size, Transform::Flipped180)?;
+            renderer.upscale_filter(self.scene.filter(&self.compositor.server, &layout))?;
+            let mut frame =
+                renderer.render(&mut framebuffer, layout.output, Transform::Flipped180)?;
             scene::draw(
                 &mut frame,
                 &self.scene,
@@ -167,24 +217,15 @@ impl State {
 
     fn service_screenshots(&mut self) {
         for request in self.compositor.take_screenshots() {
-            let size: Size<i32, Physical> = self.backend.window_size();
             let result = if request.wants_output() {
                 Err(Failure::new(
                     ScreenshotError::Unsupported,
                     "output screenshots need the drm backend",
                 ))
-            } else if size.w <= 0 || size.h <= 0 {
-                Err(Failure::new(ScreenshotError::Render, "window has no size"))
             } else {
                 let server = &mut self.compositor.server;
                 let cursor = request.wants_cursor().then(|| server.pointer_position());
-                screenshot::render_desktop(
-                    self.backend.renderer(),
-                    &mut self.scene,
-                    server,
-                    size,
-                    cursor,
-                )
+                screenshot::render_desktop(self.backend.renderer(), &mut self.scene, server, cursor)
             };
             screenshot::complete(
                 &mut self.compositor,
@@ -194,5 +235,34 @@ impl State {
                 result,
             );
         }
+    }
+}
+
+fn allows_input(input: &Input, layout: &Layout, pointer: Option<Point<f64, Physical>>) -> bool {
+    !matches!(input, Input::Button { down: true, .. })
+        || pointer.is_some_and(|p| layout.contains(p))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sugarplum_models::{DesktopSize, EvdevCode};
+
+    #[test]
+    fn margins_block_presses_but_allow_drag_releases() {
+        let layout = Layout::at_scale((3420, 2004).into(), DesktopSize::new(1280, 800), 2.0);
+        let button = |down| Input::Button {
+            code: EvdevCode(272),
+            down,
+        };
+        for p in [(429., 202.), (430., 201.), (2990., 202.), (430., 1802.)] {
+            assert!(!allows_input(&button(true), &layout, Some(p.into())));
+            assert!(allows_input(&button(false), &layout, Some(p.into())));
+        }
+        assert!(allows_input(
+            &button(true),
+            &layout,
+            Some((430., 202.).into())
+        ));
     }
 }

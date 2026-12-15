@@ -1,9 +1,9 @@
 //! Client messages.
 
-use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, OrderPlace, Pid, ScreenshotError, Seq, WindowId, WindowLevel,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DockOrientation, DockReason,
+    OrderPlace, Pid, ScreenshotError, Seq, WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
@@ -80,14 +80,9 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Connect if seq != Seq::default() => {
                 self.sessions.register(client);
-                let desktop = self.config.desktop;
                 let connected = Connected {
                     connection: client,
-                    display: DisplayConfig {
-                        width: desktop.width,
-                        height: desktop.height,
-                        refresh_hz: 60,
-                    },
+                    display: self.display(),
                 };
                 ServerMessage::Reply(Reply::new(seq, &connected))
             }
@@ -275,6 +270,7 @@ impl<B: Backings> WindowServer<B> {
             C::Shape { rect, .. } => {
                 let win = self.windows.entry(key);
                 if win.rect.size != rect.size {
+                    win.backing_size = DesktopSize::default();
                     self.backings.unmap(key);
                 }
                 win.rect = rect;
@@ -321,25 +317,37 @@ impl<B: Backings> WindowServer<B> {
             C::Flush {
                 size,
                 stride,
+                generation,
                 frame,
                 ..
             } => {
+                let display = self.display();
                 let Some(win) = self.windows.get_mut(key) else {
                     return false;
                 };
                 // Geometry comes from create, move and shape requests. A
-                // frame produced before a resize cannot resize the window back.
-                if win.rect.size != size {
+                // frame produced before a resize or resolution switch cannot
+                // replace the backing with the wrong dimensions.
+                if win.rect.size.is_empty() || size.is_empty() {
                     return false;
                 }
+                if size != backing_size(win.rect.size, display.window_scale(win.resolution)) {
+                    return false;
+                }
+                let min_stride = size.width.saturating_mul(BYTES_PER_PIXEL);
+                let effective_stride = if stride > 0 { stride } else { min_stride };
+                if effective_stride < min_stride {
+                    return false;
+                }
+                if win.backing_size != size || win.generation != generation {
+                    self.backings.unmap(key);
+                }
+                win.generation = generation;
+                win.backing_size = size;
+                win.stride = effective_stride;
                 self.backings.map(key);
-                win.stride = if stride > 0 {
-                    stride
-                } else {
-                    size.width * BYTES_PER_PIXEL
-                };
                 win.dirty = true;
-                if !win.rect.size.is_empty() && win.ordered != Some(false) {
+                if win.ordered != Some(false) {
                     win.mapped = true;
                 }
                 tracing::info!(
@@ -347,6 +355,7 @@ impl<B: Backings> WindowServer<B> {
                     wid = wid.0,
                     pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
                     size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
+                    backing = %format_args!("{}x{}", size.width, size.height),
                     stride = win.stride,
                     seq = frame,
                     "window flushed"
@@ -396,10 +405,21 @@ impl<B: Backings> WindowServer<B> {
                 false
             }
             C::WindowResolution { resolution, .. } => {
-                if resolution > 0.0
+                let display = self.display();
+                if resolution.is_finite()
+                    && resolution > 0.0
                     && let Some(win) = self.windows.get_mut(key)
+                    && (win.resolution - resolution).abs() > f64::EPSILON
                 {
                     win.resolution = resolution;
+                    // A late resolution notification can describe the already
+                    // presented Dock. Its observer skips identical frames.
+                    if win.backing_size
+                        != backing_size(win.rect.size, display.window_scale(resolution))
+                    {
+                        win.backing_size = DesktopSize::default();
+                        self.backings.unmap(key);
+                    }
                 }
                 false
             }

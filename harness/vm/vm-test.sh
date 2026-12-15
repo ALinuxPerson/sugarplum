@@ -76,8 +76,8 @@ case ${1:-paired} in
     paired|calculator|layout-de) command="SUGARPLUM_HARNESS_MODE=${1:-paired} $native" ;;
     *) echo "Usage: $0 [paired|calculator|layout-de|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|systemuiserver|controlcenter|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
-# Forward the compositor backend selection (SUGARPLUM_HARNESS_BACKEND=drm just vm-test calculator).
-for name in SUGARPLUM_HARNESS_BACKEND SUGARPLUM_HARNESS_VT SUGARPLUM_HARNESS_DOCK_TIMEOUT SUGARPLUM_HARNESS_MENU_EXTRA; do
+# Forward the compositor backend and scale selection (SUGARPLUM_HARNESS_BACKEND=drm just vm-test calculator).
+for name in SUGARPLUM_HARNESS_BACKEND SUGARPLUM_HARNESS_VT SUGARPLUM_HARNESS_DOCK_TIMEOUT SUGARPLUM_HARNESS_MENU_EXTRA SUGARPLUM_WINDOWSERVER_SCALE; do
     if [[ -n ${!name:-} ]]; then command="$name=$(printf %q "${!name}") $command"; fi
 done
 if [[ $(uname -s) != Darwin ]]; then

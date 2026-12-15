@@ -44,6 +44,18 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ![Control Center open below Finder’s menu bar alongside Wi-Fi, Clock, Time Machine and Eject](docs/screenshots/controlcenter-menubar.png)
 
+## License
+
+Sugarplum is licensed under the [Mozilla Public License 2.0](LICENSE). Unless a file says otherwise, this notice applies to every file in the repository:
+
+> This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. If a copy of the MPL was not distributed with this file, You can obtain one at https://mozilla.org/MPL/2.0/.
+
+Third-party material keeps its own license:
+
+- [Darling patches](patches/darling/) are under the licenses of the Darling components they modify. New files they add carry their own headers: GPL-3.0-or-later, and LGPL-2.1-or-later for Paul Kocher's Blowfish code (`mldr_blowfish.c`).
+- [dyld patches](patches/dyld/) modify Apple's dyld and stay under the Apple Public Source License 2.0.
+- Apple's software and artwork in the [screenshots](docs/screenshots/) belong to Apple and are not covered.
+
 ---
 
 _Sugarplum is an independent project, not affiliated with or endorsed by Apple Inc. It does not distribute Apple software, and Apple owns its trademarks and the artwork shown in the screenshots. You are responsible for complying with Apple's license terms. The software is provided as is, without warranty. See [Legal](docs/LEGAL.md)._

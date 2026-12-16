@@ -218,6 +218,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     fn button(&mut self, code: EvdevCode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
+        tracing::debug!(code = code.0, pressed, "button");
         let Some(button) = MouseButton::from_evdev(code) else {
             return;
         };

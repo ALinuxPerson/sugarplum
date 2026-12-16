@@ -193,7 +193,7 @@ folder=/Users/$(id -un)/FinderTest
 SUGARPLUM_HARNESS_GOTO_PATH=${SUGARPLUM_HARNESS_GOTO_PATH:-$folder}
 browse=${SUGARPLUM_HARNESS_FINDER_BROWSE:-0}
 menus=0
-if [[ ${SUGARPLUM_HARNESS_MODE:-} == menus ]]; then
+if [[ ${SUGARPLUM_HARNESS_MODE:-} == menus || ${SUGARPLUM_HARNESS_MODE:-} == menu-perf ]]; then
     [[ $(aqua_backend) == drm ]] || exit 2
     menus=1
     browse=1
@@ -485,6 +485,10 @@ for ((i=0; i<80; i++)); do
                 fi
                 # shellcheck source=harness/sugarplum-vm-menus.sh
                 source "$stage/sugarplum-vm-menus.sh"
+                if [[ ${SUGARPLUM_HARNESS_MODE:-} == menu-perf ]]; then
+                    run_menu_perf
+                    exit
+                fi
                 run_menus
                 exit 0
             elif [[ $browse == 1 && -n ${first_folder_line:-} ]]; then

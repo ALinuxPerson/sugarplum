@@ -1058,6 +1058,37 @@ fn background_masks_choose_the_events_delivered() {
 }
 
 #[test]
+fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_left() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    // Left presses and releases.
+    let _ = set_background(&mut server, app, (1 << 1) | (1 << 2), &[hot]);
+    let _ = move_pointer(&mut server, 210, 10, 1);
+    let press = |down| Input::Button {
+        code: MouseButton::Left.evdev(),
+        down,
+    };
+    let down = server.input(press(true), 2);
+    assert_eq!(actions(&down, app.id).len(), 1);
+    let _ = move_pointer(&mut server, 500, 500, 3);
+    let up = server.input(press(false), 4);
+    assert!(matches!(
+        actions(&up, app.id)[..],
+        [(
+            InputAction::Button {
+                button: MouseButton::Left,
+                down: false
+            },
+            _
+        )]
+    ));
+    // A later release with no press sent is not delivered.
+    assert!(inputs(&server.input(press(false), 5)).is_empty());
+}
+
+#[test]
 fn a_window_owner_gets_each_event_once() {
     let mut server = server();
     let (app, _) = connect(&mut server, 10);

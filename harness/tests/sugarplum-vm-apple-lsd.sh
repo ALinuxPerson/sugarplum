@@ -33,7 +33,7 @@ case ${1:-native-events} in
         runner=dock
         echo "7edf911d454f62118915abd889929affb2b4d4516b26022fadfdaf5ecaac97c9  $stage/apple-lsd/lsd" | sha256sum -c -
         test -s "$stage/apple-lsd/com.apple.lsd.plist" ;;
-    finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles)
+    finder|finder-folder|finder-browse|menus|menu-perf|dock|lifecycle|bundles)
         base=$work/prefix-finder-diag
         prefix=$work/prefix-apple-lsd-finder
         runner=finder

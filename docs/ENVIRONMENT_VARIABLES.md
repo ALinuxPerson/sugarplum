@@ -46,7 +46,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
 
-`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -70,6 +70,13 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$SUGARPLUM_HARNESS_WORK/bin/sugarplum-windowserver`). |
 | `SUGARPLUM_HARNESS_SDDM_DEADLINE` | Seconds the [`sugarplum-vm-sddm-session.sh check`](../harness/tests/sugarplum-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
 | `SUGARPLUM_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS` | Times `just vm-test menu-perf` clicks through File, Edit, View, Go, Window and Help with no wait between clicks (default 5). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP` | Seconds between the rapid-fire clicks of `menu-perf` (default 0.1, about ten clicks a second). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS` | Rounds of single File, Edit and View opens in `menu-perf` (default 2). The first two rounds also sweep the pointer over View's items. Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS` | Length of each pointer sweep over View's items in `menu-perf` (default 3). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS` | `menu-perf` fails if the 90th-percentile time from a menu bar click to a menu showing (rapid-fire and single opens) is over this (default 500). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS` | `menu-perf` fails if a menu opens later than this after the pointer, moving along the menu bar with a menu open, reaches its title (default 750). Closing the open menu takes about 300 ms of that. Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS` | `menu-perf` fails if the 90th-percentile gap between frames of an open menu during a pointer sweep is over this (default 400). Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh) keeps regardless of age. Default `5`. |
 | `SUGARPLUM_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |
 | `SUGARPLUM_HARNESS_GC_TMP` | Directory it cleans window and run files from. Default `/tmp`. For the offline test only. |

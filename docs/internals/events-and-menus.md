@@ -43,6 +43,17 @@ The mask and shape each live only in WindowServer, and SkyLight keeps no copy. `
 - HIToolbox `_GetMenuTitleBounds` gives each title's rectangle in top-left global coordinates. `NSMenu` itself wants bottom-left screen points. **[binary]** **[run]**
 - Big Sur backs `NSMenu` with `NSCarbonMenuImpl`, reached through `_menuImpl` and `_principalMenuRef`. **[binary]**
 
+### Clicking and sweeping the bar while a menu is open
+
+Big Sur `20G1443` HIToolbox, with the menu bar windows our server draws. **[run]**
+
+- A menu opened with `-[NSMenu popUpMenuPositioningItem:atLocation:inView:]` runs its own tracking loop on the main thread. A block queued for the default run loop mode does not run until it ends, so a press on another title queued behind it opens that menu only after the first closes. Rapid clicking then replayed every click in turn, seconds late.
+- `-[NSMenu cancelTracking]` did not end that loop. A press that belongs to no window (window 0) does, as a click on the desktop would, and the loop takes about 300 ms to return. Send it once per open menu: each further one is another event the app must work through.
+- A press or release passed to the menu bar window makes HIToolbox open and close a menu of its own, which kept Finder busy for seconds during a burst of clicks. Our server opens the title's menu itself and drops the release over the bar. A release over the menu is still passed on, even though the server sends it to the menu bar window that took the press, so press, drag and release on an item chooses it. SkyLight tells the two apart by the pointer's position.
+- Moving the pointer into another title with a menu open opens that title's menu, with or without a button down, after a 40 ms wait so that a pointer which jumps to a title and presses at once counts as the press. Switching takes about 350 ms in the VM, most of it closing the open menu.
+- While a menu is open, the app's large windows are republished only every 250 ms, so a menu highlight keeps its frame rate. HIToolbox switches menus inside its own tracking loop, so SkyLight takes the open title from the position of the pop-up window ordered in last.
+- Menus are windows AppKit keeps and orders in again, so after the first open nothing is created. Pop-up windows opened by HIToolbox on its own carry no title or flag from our side, so menu repaints pick windows by size.
+
 ## Status items and menu extras
 
 - SystemUIServer loads the extras named in its `menuExtras` argument. **[run]**

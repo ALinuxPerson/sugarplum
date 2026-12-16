@@ -47,11 +47,15 @@ impl Shape {
 #[derive(Debug, Default)]
 pub(crate) struct Background {
     shapes: BTreeMap<(ConnectionId, u32), Shape>,
+    /// Which apps were sent each button's press, so its release reaches them wherever the pointer
+    /// has gone.
+    pressed: Vec<(MouseButton, ConnectionId)>,
 }
 
 impl Background {
     pub fn remove_client(&mut self, client: ConnectionId) {
         self.shapes.retain(|&(owner, _), _| owner != client);
+        self.pressed.retain(|&(_, owner)| owner != client);
     }
 }
 
@@ -170,25 +174,45 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// A button changed. Apps whose shape is under the pointer and want it get
-    /// the event unless the window that received it is theirs.
+    /// A button changed. On a press, apps whose shape is under the pointer and want it get the
+    /// event unless the window that received it is theirs. A release goes to the apps that got
+    /// the press and want it, even if the pointer has left their shape since.
     pub(crate) fn background_button(
-        &self,
+        &mut self,
         action: InputAction,
         target: Option<WindowKey>,
         fx: &mut Effects,
     ) {
         let owner = self.owner_of(target);
+        let (button, down) = match action {
+            InputAction::Button { button, down } => (button, down),
+            _ => (MouseButton::Left, true),
+        };
         let mut sent: Vec<ConnectionId> = Vec::new();
         for (&(client, _), shape) in &self.background.shapes {
-            if shape.inside
+            let eligible = if down {
+                shape.inside
+            } else {
+                self.background.pressed.contains(&(button, client))
+            };
+            if eligible
                 && owner != Some(client)
                 && !sent.contains(&client)
                 && event_type(action, None).is_some_and(|event| shape.wants(event))
             {
                 sent.push(client);
-                self.send_background(client, action, target, fx);
             }
+        }
+        if matches!(action, InputAction::Button { .. }) {
+            self.background.pressed.retain(|&(held, _)| held != button);
+            if down {
+                self.background
+                    .pressed
+                    .extend(sent.iter().map(|&client| (button, client)));
+            }
+        }
+        for client in sent {
+            self.send_background(client, action, target, fx);
         }
     }
 

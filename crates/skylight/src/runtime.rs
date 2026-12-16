@@ -97,6 +97,8 @@ impl SkyLight {
             | ServerMessage::SpacesReply { .. }
             | ServerMessage::Screenshot { .. } => return,
         };
+        // Real input and the delayed menu switch build and queue their events one at a time.
+        let _serial = lock(&INPUT_SERIAL);
         let point = Point {
             x: event.position.x.into(),
             y: event.position.y.into(),
@@ -130,10 +132,70 @@ impl SkyLight {
         let pressed = data
             .as_ref()
             .is_some_and(|event| event.kind == EventKind::LeftMouseDown);
+        let released = data
+            .as_ref()
+            .is_some_and(|event| event.kind == EventKind::LeftMouseUp);
+        // The press opened its menu here. Passed on, its release reaches the menu bar window, where
+        // AppKit would open a menu of its own for it, and a burst of clicks then keeps the app busy
+        // for seconds. The menu does not need it. A release over the menu itself is passed on, so
+        // pressing on a title and releasing on an item still chooses it.
+        if released {
+            let handled = appkit::take_menu_press();
+            // The release goes to the window the press went to, the menu bar, even over the menu.
+            if let Some(synthetic) = handled
+                && self.window_is_menubar(event.wid)
+            {
+                if synthetic {
+                    self.outside_click(event, point, false);
+                }
+                if release_dropped(bounds, point) {
+                    trace_input(&event, point, relative, "menu release dropped");
+                    return;
+                }
+            }
+        }
         if pressed && self.window_is_menubar(event.wid) {
+            let action = appkit::menubar_press(point.x);
+            // A press while a menu is open closes it with a press that belongs to no window, like a
+            // click on the desktop. A block queued for the main run loop waits until that menu
+            // closes, and passing the press to the menu bar window instead makes AppKit open and
+            // close that title's own menu for every press. Only the first press of a menu sends it.
+            let mut dismissing = action != appkit::PressAction::Open && appkit::begin_dismiss();
+            if dismissing && !self.outside_click(event, point, true) {
+                appkit::cancel_dismiss();
+                dismissing = false;
+            }
+            appkit::note_menu_press(dismissing);
             trace_input(&event, point, relative, "menu track");
-            on_main(move || self.track_menu(point), RunLoopModes::Default);
+            self.open_menu_at(point, action != appkit::PressAction::Close);
             return;
+        }
+        // Moving along the bar, with or without a button down, opens each title's menu in turn. It
+        // waits a moment, so a pointer that jumps to a title and presses there at once is handled as
+        // that press and not as two switches.
+        if event.action == InputAction::Motion
+            && self.window_is_menubar(event.wid)
+            && let Some(title) = appkit::menubar_hover_switches(point.x)
+        {
+            trace_input(&event, point, relative, "menu switch requested");
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            std::thread::spawn(move || {
+                std::thread::sleep(HOVER_SWITCH_DELAY);
+                tracing::dispatcher::with_default(&dispatch, || {
+                    // A real press in the wait is handled first and withdraws this switch.
+                    let _serial = lock(&INPUT_SERIAL);
+                    if let Some(click) = appkit::claim_switch(title) {
+                        self.open_menu(point, click);
+                        if appkit::begin_dismiss() {
+                            if self.outside_click(event, point, true) {
+                                self.outside_click(event, point, false);
+                            } else {
+                                appkit::cancel_dismiss();
+                            }
+                        }
+                    }
+                });
+            });
         }
         let Some(data) = data else {
             trace_input(&event, point, relative, "no event built");
@@ -146,9 +208,38 @@ impl SkyLight {
             relative,
             if queued { "enqueued" } else { "enqueue failed" },
         );
-        if queued && (event.action != InputAction::Motion || event.snapshot.buttons != 0) {
+        if queued
+            && (event.action != InputAction::Motion
+                || event.snapshot.buttons != 0
+                || crate::appkit::menu_tracking())
+        {
             self.schedule_repaint();
         }
+    }
+
+    /// Open the menu under `point` on the main run loop, replacing any press still waiting to.
+    /// With `open` false it only drops those.
+    fn open_menu_at(&'static self, point: Point, open: bool) {
+        let click = appkit::next_menu_click();
+        if open {
+            self.open_menu(point, click);
+        }
+    }
+
+    fn open_menu(&'static self, point: Point, click: u64) {
+        let received = std::time::Instant::now();
+        on_main(
+            move || self.track_menu(point, received, click),
+            RunLoopModes::Default,
+        );
+    }
+
+    /// Send the app a press or release that belongs to no window, as a click on the desktop would.
+    /// It ends the tracking loop of an open menu. `false` if it could not be built or queued.
+    fn outside_click(&self, event: InputEvent, point: Point, down: bool) -> bool {
+        lock(&self.input)
+            .build(outside_click_event(event, down), point)
+            .is_some_and(|data| self.events.enqueue(data))
     }
 
     /// Ask WindowServer for the events in `mask` while the pointer is over
@@ -237,6 +328,41 @@ pub fn session_dictionary() -> sugarplum_sys::cf::Object {
     ])
 }
 
+/// Serializes handling of real input with the delayed menu switch, which queues events of its own.
+static INPUT_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Whether a release after a menu bar press is dropped: only one over the bar itself is, since
+/// HIToolbox would open a menu of its own for it. One over the open menu chooses an item.
+fn release_dropped(menubar: Rect, point: Point) -> bool {
+    (menubar.origin.x..menubar.origin.x + menubar.size.width).contains(&point.x)
+        && (menubar.origin.y..menubar.origin.y + menubar.size.height).contains(&point.y)
+}
+
+/// The click a menu bar press or release stands for when it goes to no window: a single left
+/// click, the button down for the press and up for the release.
+const fn outside_click_event(event: InputEvent, down: bool) -> InputEvent {
+    let left = MouseButton::Left.mask();
+    let mut snapshot = event.snapshot;
+    snapshot.click_count = 1;
+    snapshot.buttons = if down {
+        snapshot.buttons | left
+    } else {
+        snapshot.buttons & !left
+    };
+    InputEvent {
+        wid: WindowId::NONE,
+        action: InputAction::Button {
+            button: MouseButton::Left,
+            down,
+        },
+        snapshot,
+        ..event
+    }
+}
+
+/// How long the pointer must stay on another title before its menu replaces the open one.
+const HOVER_SWITCH_DELAY: std::time::Duration = std::time::Duration::from_millis(40);
+
 /// Debug-only record of what became of one input event, for
 /// `SUGARPLUM_LOG=sugarplum_skylight::input_trace=debug`.
 fn trace_input(event: &InputEvent, point: Point, relative: Point, outcome: &str) {
@@ -267,4 +393,43 @@ fn background_rect(rect: Rect) -> DesktopRect {
         (right - left).max(0.0) as u32,
         (bottom - top).max(0.0) as u32,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sugarplum_models::{DesktopPoint, InputSnapshot, Modifiers};
+
+    fn bar() -> Rect {
+        Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size: sugarplum_sys::darwin::Size {
+                width: 800.0,
+                height: 24.0,
+            },
+        }
+    }
+
+    #[test]
+    fn release_over_the_bar_is_dropped_and_over_the_menu_is_not() {
+        assert!(release_dropped(bar(), Point { x: 100.0, y: 10.0 }));
+        assert!(!release_dropped(bar(), Point { x: 100.0, y: 60.0 }));
+    }
+
+    #[test]
+    fn synthetic_clicks_are_single_left_clicks() {
+        let motion = InputEvent {
+            wid: WindowId(5),
+            position: DesktopPoint::new(1, 2),
+            modifiers: Modifiers::empty(),
+            action: InputAction::Motion,
+            snapshot: InputSnapshot::default(),
+        };
+        let down = outside_click_event(motion, true);
+        assert_eq!(down.wid, WindowId::NONE);
+        assert_eq!(down.snapshot.click_count, 1);
+        assert_eq!(down.snapshot.buttons, MouseButton::Left.mask());
+        let up = outside_click_event(down, false);
+        assert_eq!((up.snapshot.click_count, up.snapshot.buttons), (1, 0));
+    }
 }

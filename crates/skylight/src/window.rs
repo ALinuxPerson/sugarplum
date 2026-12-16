@@ -29,7 +29,16 @@ pub const DEFAULT_BOUNDS: Rect = Rect {
 
 thread_local! {
     static RENDERING: Cell<bool> = const { Cell::new(false) };
+    /// When the large windows were last published during menu tracking.
+    static LARGE_PUBLISHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
+
+/// A pop-up menu window opened from the menu bar starts above this screen y, which tells it from
+/// a submenu.
+const MENU_TOP_LIMIT: f64 = 60.0;
+
+/// How often the large windows are published while a menu is open.
+const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 
 /// What SkyLight knows about its app's windows.
 #[derive(Default)]
@@ -44,6 +53,9 @@ struct Window {
     menubar: bool,
     status_item: bool,
     popup: bool,
+    /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
+    /// HIToolbox opens by itself when the pointer moves to another title.
+    popup_level: bool,
     layer_context: Option<CaContext>,
     surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
@@ -110,8 +122,10 @@ pub enum TagChange {
 enum Publish {
     /// Every frame.
     Always,
-    /// Only a frame that differs from the published one.
+    /// Only a frame that differs from the published one, drawn without shadows.
     IfChanged,
+    /// Only a frame that differs from the published one, drawn in full.
+    IfChangedFull,
 }
 
 /// What a `SLSBindSurface` call asks for.
@@ -211,6 +225,7 @@ impl SkyLight {
                 menubar: false,
                 status_item: false,
                 popup: false,
+                popup_level: false,
                 layer_context: None,
                 surfaces: Surfaces::new(),
                 bitmap: None,
@@ -230,6 +245,16 @@ impl SkyLight {
             relative_to,
         });
         if place != OrderPlace::Out {
+            // HIToolbox switches menus inside its own tracking loop, so a menu window ordered in
+            // tells which title is open.
+            if crate::appkit::menu_tracking()
+                && self.window_field(id, false, |window| window.popup || window.popup_level)
+            {
+                let bounds = self.cached_window_bounds(id);
+                if bounds.origin.y < MENU_TOP_LIMIT {
+                    crate::appkit::menu_window_shown(bounds.origin.x);
+                }
+            }
             self.schedule_ordered_surfaces(id);
         }
     }
@@ -441,6 +466,9 @@ impl SkyLight {
 
     /// Move a window to another level.
     pub fn set_window_level(&'static self, id: WindowId, level: WindowLevel) {
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
+            window.popup_level = level == WindowLevel::PopUpMenu;
+        }
         self.send(ClientMessage::Level { wid: id, level });
     }
 
@@ -531,7 +559,7 @@ impl SkyLight {
         let _reset = Reset;
         let _render = lock(&self.render);
         let detail = match publish {
-            Publish::Always => Detail::Full,
+            Publish::Always | Publish::IfChangedFull => Detail::Full,
             Publish::IfChanged => Detail::Fast,
         };
         let flushed = self.render_frame(id, publish, detail);
@@ -561,7 +589,7 @@ impl SkyLight {
             }
             Some((
                 layer,
-                window.popup,
+                window.popup || window.popup_level,
                 surfaces,
                 bitmap(window, id)?.clone(),
                 window.generation,
@@ -595,7 +623,7 @@ impl SkyLight {
                 return Flushed::Nothing;
             }
             let started = Instant::now();
-            let unchanged = publish == Publish::IfChanged && !bitmap.changed();
+            let unchanged = publish != Publish::Always && !bitmap.changed();
             let compare_us = started.elapsed().as_micros() as u64;
             if unchanged {
                 if detail == Detail::Full {
@@ -637,6 +665,40 @@ impl SkyLight {
             window.layer_context.is_some() || window.surfaces.has_visible()
         }) {
             self.flush_window(id);
+        }
+    }
+
+    /// Repaint only the windows a menu can change, publishing the ones that changed. Menu tracking
+    /// redraws a highlight per pointer move, so the desktop and the app's large windows are
+    /// published only every quarter second instead. A menu window is told by its size, not by a
+    /// flag, because the ones HIToolbox opens when the pointer moves to another title carry none.
+    pub fn repaint_menu_windows(&'static self) {
+        let display = self.display_config();
+        let limit = f64::from(display.width) * f64::from(display.height) / 4.0;
+        let is_menu = |window: &Window| {
+            window.popup
+                || window.popup_level
+                || window.menubar
+                || window.bounds.size.width * window.bounds.size.height < limit
+        };
+        for id in self.windows_matching(|window| {
+            is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        }) {
+            self.flush_frame(id, Publish::IfChangedFull);
+        }
+        // The app's large windows still change while a menu is open, but not per pointer move.
+        let now = Instant::now();
+        if LARGE_PUBLISHED
+            .get()
+            .is_some_and(|at| at.elapsed() < LARGE_PUBLISH_INTERVAL)
+        {
+            return;
+        }
+        LARGE_PUBLISHED.set(Some(now));
+        for id in self.windows_matching(|window| {
+            !is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        }) {
+            self.flush_frame(id, Publish::IfChanged);
         }
     }
 

@@ -202,3 +202,87 @@ run_menus() {
     wait "$app"
     echo 'Three-app focus sequence completed'
 }
+
+# `just vm-test menu-perf`: first click File, Edit, View, Go, Window and Help in turn, as fast as a hand can and
+# several times over, with no wait between clicks. Then open File, Edit and View one at a time, several rounds, and sweep
+# the pointer over View's items while it is open. The compositor's own log timestamps give the times
+# (sugarplum-vm-menu-perf.py), so helper startup and SSH latency do not count. Budgets, rounds and the sweep length
+# come from SUGARPLUM_HARNESS_MENU_* (docs/ENVIRONMENT_VARIABLES.md).
+run_menu_perf() {
+    local log=$logs/wayland.log finder_pid finder_wid popup first perf_first skylight_first round title status=0
+    local rounds=${SUGARPLUM_HARNESS_MENU_PERF_ROUNDS:-2} sweep_seconds=${SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS:-3}
+    local -a titles=("124,12" "165,12" "218,12") # File, Edit, View
+    wait_for_event 'window titled .*title="FinderTest"$' "${first_folder_line:?}"
+    read -r finder_pid finder_wid < <(sed -nE 's/.*window titled pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
+    # Click into the Finder window so its menu bar is the one showing, then let the desktop settle.
+    mouse 950,350
+    sleep 2
+    snapshot menu-perf-before
+    # Rapid fire: Finder's File, Edit, View, Go, Window and Help titles, one click after another.
+    local rapid_first rapid_skylight_first rapid_repeats=${SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS:-5}
+    rapid_first=$(( $(wc -l < "$log") + 1 ))
+    rapid_skylight_first=$(( $(wc -l < "$logs/skylight.log") + 1 ))
+    aqua_input 90 rapid --repeats "$rapid_repeats" --gap "${SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP:-0.1}" "$log" 120,12 162,12 206,12 256,12 294,12 363,12
+    sleep 4 # Anything the app still has queued shows up in this window.
+    snapshot menu-perf-rapid-after
+    tail -n "+$rapid_first" "$log" > "$logs/menu-perf-rapid-wayland.log"
+    tail -n "+$rapid_skylight_first" "$logs/skylight.log" > "$logs/menu-perf-rapid-skylight.log"
+    python3 -I "$stage/sugarplum-vm-menu-perf.py" --rapid --expect-last-title Help \
+        --open-budget-ms "${SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS:-500}" --expect-opens "$((rapid_repeats * 6))" \
+        "$logs/menu-perf-rapid-wayland.log" "$logs/menu-perf-rapid-skylight.log" || status=$?
+    keys 1 -1 # Close whatever menu is left open.
+    sleep 1
+    menu_apps_alive
+    # Bar sweep: open File, then move along the bar with no button down. Each title's menu should open.
+    local bar_first bar_status=0
+    bar_first=$(( $(wc -l < "$log") + 1 ))
+    mouse 124,12
+    wait_for_event "window ordered pid=$finder_pid wid=[0-9]+ place=1$" "$bar_first" 60
+    aqua_input 30 sweep --seconds 5 --period 5 --rate 60 "$log" 124,12 395,12
+    sleep 1
+    keys 1 -1
+    sleep 1
+    # From the rapid burst on, so the windows AppKit kept from it are known. Only the sweep is judged.
+    tail -n "+$rapid_first" "$log" > "$logs/menu-perf-bar-wayland.log"
+    python3 -I "$stage/sugarplum-vm-menu-perf.py" --bar-sweep --first-line "$((bar_first - rapid_first))" \
+        --open-budget-ms "${SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS:-750}" \
+        "$logs/menu-perf-bar-wayland.log" || status=$?
+    menu_apps_alive
+    perf_first=$(( $(wc -l < "$log") + 1 ))
+    skylight_first=$(( $(wc -l < "$logs/skylight.log") + 1 ))
+    local slow_offset=$((perf_first - rapid_first))
+    for ((round=1; round<=rounds; round++)); do
+        for title in "${titles[@]}"; do
+            echo "Menu perf round=$round title=$title"
+            first=$(( $(wc -l < "$log") + 1 ))
+            mouse "$title"
+            # Allow far longer than the budget, so a slow menu is measured instead of reported as missing.
+            wait_for_event "window ordered pid=$finder_pid wid=[0-9]+ place=1$" "$first" 60
+            popup=$(tail -n "+$first" "$log" | sed -nE "s/.*window ordered pid=$finder_pid wid=([0-9]+) place=1$/\1/p" | head -1)
+            sleep .6 # Let the menu's first full frame land.
+            if [[ $title == 218,12 && $round -le 2 ]]; then
+                # View: as Icons, as List, as Columns and as Gallery sit about 22 points apart from y=36.
+                aqua_input 30 sweep --seconds "$sweep_seconds" --period 0.4 --rate 60 "$log" 249,36 249,102
+                sleep .4
+            fi
+            if ((round == 1)); then snapshot "menu-perf-$title-open"; fi
+            first=$(( $(wc -l < "$log") + 1 ))
+            keys 1 -1 # Escape closes the menu without choosing.
+            wait_for_event "window ordered pid=$finder_pid wid=$popup place=0$" "$first" 30
+            sleep .6
+            menu_apps_alive
+        done
+    done
+    # Start at the rapid burst, so the windows AppKit kept from it are known. Only later clicks are judged.
+    tail -n "+$rapid_first" "$log" > "$logs/menu-perf-wayland.log"
+    tail -n "+$skylight_first" "$logs/skylight.log" > "$logs/menu-perf-skylight.log"
+    python3 -I "$stage/sugarplum-vm-menu-perf.py" \
+        --open-budget-ms "${SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS:-500}" \
+        --gap-budget-ms "${SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS:-400}" --first-line "$slow_offset" \
+        --expect-opens "$((rounds * ${#titles[@]}))" --expect-sweeps "$(( rounds < 2 ? rounds : 2 ))" \
+        "$logs/menu-perf-wayland.log" "$logs/menu-perf-skylight.log" || status=$?
+    send_finder_quit
+    wait_for_finder_exit 48
+    wait "$app"
+    return "$status"
+}

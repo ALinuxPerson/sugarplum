@@ -21,3 +21,7 @@ dist/mldr/
 
 # Local notes that stay off GitHub
 /private/
+
+# Nix
+result
+.direnv/

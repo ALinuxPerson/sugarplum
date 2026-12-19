@@ -44,6 +44,10 @@ Captured on the development VM. Apple's apps and interface are shown as they cur
 
 ![Control Center open below Finder’s menu bar alongside Wi-Fi, Clock, Time Machine and Eject](docs/screenshots/controlcenter-menubar.png)
 
+## Nix
+
+`nix develop` (or `direnv allow`) gives a shell with the Rust toolchain and the repo's tools (`just`, `7zz`, `xar`, `ipsw`, `shellcheck` and more). On macOS it keeps Apple's Command Line Tools for compiling, as the scripts expect, and Rosetta is still needed for the `x86_64-apple-darwin` tests. On Linux, `nix build .#sugarplum-windowserver` builds the compositor.
+
 ## License
 
 Sugarplum is licensed under the [Mozilla Public License 2.0](LICENSE). Unless a file says otherwise, this notice applies to every file in the repository:

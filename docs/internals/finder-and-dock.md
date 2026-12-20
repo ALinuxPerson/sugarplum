@@ -18,6 +18,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Both are [protected binaries](dyld-sha
 - It commits Core Animation transactions without flushing its windows, so a client-side renderer must watch the run loop itself. CoreAnimation's commit observer runs at order 2,000,000. **[run]** **[binary]**
 - Something in Dock keeps waking its run loop after each pass, so only publish frames that changed. **[run]**
 - Its first window holds the desktop picture and was never ordered in in our runs. **[run]**
+- On Big Sur, Dock asks `SLSGetDisplaysWithUUID` for the main display, opens a second connection (`SLSNewConnection`) and creates the desktop picture window there at `INT32_MIN + 24`, before `LPSpringboard` and `Dock` (level 20) on its main connection. **[mac]** Under Darling the stock `SLSGetDisplaysWithUUID` returns 0, and Dock opens no second connection and makes no desktop picture window: two windows instead of three (December 20 traces). **[run]** The display lookup is the likely cause. **[inferred]**
+- Big Sur's `SLSCopyManagedDisplaySpaces` names the display `FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF`, the same value as `SLSCopyActiveMenuBarDisplayIdentifier`; ours returns the display's UUID. **[mac]**
 - The `SLSWindowQueryKey*` constants are CFStrings equal to their own names. **[binary]**
 - It imports about 108 SkyLight functions directly and 184 `CGS*` functions through CoreGraphics, 59 of them for Spaces. **[binary]**
 - Clicking a persistent tile launches the app through [RunningBoard](runningboard.md). **[run]**

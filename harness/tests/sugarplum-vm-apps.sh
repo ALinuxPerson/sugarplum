@@ -3,10 +3,12 @@
 # The caller supplies probe, work, sock, attempt_dir and the app_pids array.
 # SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 inserts the Big Sur probe's tracer (libsugarplum-trace.dylib, staged by
 # vm-stage.sh from dist/macos-probe/) into the app; its JSONL lands in $attempt_dir/trace. The command line is
-# unchanged without it.
+# unchanged without it. The tracer setup is shared with the Finder and Dock runners (sugarplum-vm-trace.sh).
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=sugarplum-vm-os-log.sh
 source "$stage/sugarplum-vm-os-log.sh"
+# shellcheck source=sugarplum-vm-trace.sh
+source "$stage/sugarplum-vm-trace.sh"
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 selection=$core:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 calc=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection
@@ -14,21 +16,9 @@ launch() {
     local name=$1 executable=$2 images=$3
     if [[ $executable != /System/Applications/* && $executable != /Volumes/SystemRoot/* ]]; then executable=/Volumes/SystemRoot$executable; fi
     shift 3
-    local inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib trace_env=() var
-    if [[ ${SUGARPLUM_HARNESS_SKYLIGHT_TRACE:-} == 1 ]]; then
-        [[ -f $stage/libsugarplum-trace.dylib ]] || {
-            echo "SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 but $stage/libsugarplum-trace.dylib is missing: build it with harness/macos-probe/build.sh, then run just vm-stage" >&2
-            return 1
-        }
-        install -m 0755 "$stage/libsugarplum-trace.dylib" "$DPREFIX/usr/lib/libsugarplum-trace.dylib"
-        inserts+=:/usr/lib/libsugarplum-trace.dylib
-        mkdir -p "$attempt_dir/trace"
-        trace_env=("SUGARPLUM_HARNESS_TRACE_DIR=/Volumes/SystemRoot$attempt_dir/trace")
-        for var in BACKTRACE FILTER SKIP MAX_CALLS; do
-            var=SUGARPLUM_HARNESS_TRACE_$var
-            [[ -z ${!var:-} ]] || trace_env+=("$var=${!var}")
-        done
-    fi
+    local inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
+    trace_setup "$attempt_dir/trace" || return 1
+    inserts+=$trace_inserts
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
         STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
@@ -58,12 +48,14 @@ start_desktop_client() {
         fi
     fi
     mkdir "$logs/$name"
+    trace_setup "$logs/$name/trace" || return 1
     darling shell /usr/bin/env "${diagnostics[@]}" "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$extra" \
+        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$extra$trace_inserts" \
+        ${trace_env[@]+"${trace_env[@]}"} \
         "DARLING_DSMOS_KEY=$dsmos_key" "/System/Library/CoreServices/$name.app/Contents/MacOS/$name" \
         -NSWindowHostsLayersInWindowServer NO -ApplePersistenceIgnoreState YES "$@" \
         </dev/null > "$logs/$name/app.log" 2>&1 &

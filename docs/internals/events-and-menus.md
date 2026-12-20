@@ -34,6 +34,8 @@ The mask and shape each live only in WindowServer, and SkyLight keeps no copy. `
 ## Activation
 
 - WindowServer tells an app it is active with an `NSEventTypeAppKitDefined` (13) event, subtype 1 activated or 2 deactivated. **[run]**
+- On Big Sur the event an app pulls when it is activated (Calculator and Finder by the probe's `activate-app`, `GPU=off`) has type **20**, flags `0x40`, location (0, 0), no window field (51), its own connection in field 52, field 59 = 64 and the timestamp in 58. In the same launches, type 13 events arrived only with a window number (51) and a point, not at activation. Which NSEvent this becomes, and its subtype, is for the event tap (audit T-4). **[mac]**
+- Right after that event AppKit builds the menu bar windows, calls `SLSSetWindowLevelsForActivation(cid, bar image window, 24, 24)` and then `SLSOrderFrontConditionally(cid, key window, t)`, where `t` is the activation event's timestamp in nanoseconds (Finder: 1 ns less, a double round trip). At launch the same call orders the first window with `t` = 0. **[mac]** The argument probably lets WindowServer skip the order if a newer event has already changed the front window. **[inferred]**
 - `activateIgnoringOtherApps:` and `deactivate` alone left `NSApp.active` unchanged. **[run]**
 - AppKit checks the LaunchServices menu bar owner while activating, so report the front app first. See [LaunchServices](launch-services.md). **[run]**
 - A UI-element (`LSUIElement`) or background-only app must not be activated because it launched. ControlCenter flushes each status window before giving it level 25, so a server that activates an app on its first ordinary-looking frame hands ControlCenter the menu bar. Our server learns the policy from SkyLight before the first window. **[run]**
@@ -110,6 +112,12 @@ AppKit sets window levels and orders windows through SkyLight transactions, not 
 - `int SLSTransactionCommit(txn, bool synchronous)` appends 0xff, sends the buffer and returns a status.
 - `SLSTransactionOrderWindowGroup(txn, wid, mode, relative)` (opcode 2, same shape as the window order) and `SLSTransactionResetWindow(txn, wid)` (opcode 0x16) return void.
 - `int SLSSetWindowLevelsForActivation(int cid, uint32 wid, int32 active, int32 inactive)` sets the window properties `kCGSActiveWindowLevel` and `kCGSInactiveWindowLevel` to those values and a window flag (tag 0x1c) that says they differ. With equal levels it clears both and the flag, which is what AppKit does for menus (`101, 101`).
+
+What launches do on Big Sur `20G1443` (`GPU=off`, a launch plus idle seconds, December 20, 2026): **[mac]**
+
+- Calculator, TextEdit and Finder's first browser window reach the screen through `SLSOrderFrontConditionally(cid, wid, 0)`; AppKit made no `SLSOrderWindow` or `SLSOrderWindowList` call and Calculator and TextEdit made no transaction. Under Darling the same calls appear for Calculator and TextEdit **[run]**, so those windows do not need our server's "visible at first flush" rule. **[inferred]**
+- Finder made three transactions, each committed with `synchronous` 0: one setting its desktop window's level to `kCGDesktopIconWindowLevel` (`INT32_MIN + 45`); one with two `SLSTransactionAddWindowToSpaceAndRemoveFromSpaces` and `SLSTransactionOrderWindowGroup(desktop window, -1, 0)`; and one `SLSTransactionOrderWindowGroup(browser window, -1, other browser window)`. The commit returned the same value that unrelated void functions left in `eax`, so an asynchronous commit's result is not a status. **[inferred]**
+- Dock does not use AppKit for its windows. It orders them with `SLSOrderWindow(…, 1, 0)` and `SLSOrderSurface(…, 1, 0)`, and once with `SLSOrderWindowListWithOperation` (one window, place 1) from a background thread. Its desktop picture window is on a second connection at `INT32_MIN + 24`, one below `kCGDesktopWindowLevel`.
 
 Implemented: `SLSTransactionSetWindowLevel`, `SLSTransactionOrderWindow` and `SLSTransactionCommit` (returns 0). Each operation is applied at once, through the same SkyLight path as `SLSSetWindowLevel` and `SLSOrderWindow`, because we have no transactions on the server. Stock stubs: the group and reset operations and `SLSSetWindowLevelsForActivation`. **[run]**
 

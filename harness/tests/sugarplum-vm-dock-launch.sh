@@ -241,13 +241,15 @@ run_dock_launch() {
     finder_dir=$logs/finder
     mkdir -p "$finder_dir"
     finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
+    trace_setup "$finder_dir/trace"
     finder_first_line=$(($(wc -l < "$logs/wayland.log") + 1))
     timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$finder_dir/skylight.log" DYLD_SHARED_REGION=private \
         "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$finder_images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-        DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
+        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$trace_inserts" \
+        ${trace_env[@]+"${trace_env[@]}"} \
         "DARLING_DSMOS_KEY=$dsmos_key" \
         /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder \
         -NSWindowHostsLayersInWindowServer NO -QuitMenuItem YES -ApplePersistenceIgnoreState YES /Users/alp/FinderTest \

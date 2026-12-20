@@ -44,13 +44,15 @@ const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Default)]
 pub(crate) struct Registry {
     windows: BTreeMap<WindowId, Window>,
+    /// The window the app last named as its menu bar image in `SLSSetMenuBars`, and its inactive
+    /// one: the app's own information, kept to know which of its windows hold the bar.
+    menu_bar_windows: [WindowId; 2],
 }
 
 struct Window {
     bounds: Rect,
     scale: PixelScale,
     generation: u32,
-    menubar: bool,
     status_item: bool,
     /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
     /// HIToolbox opens by itself when the pointer moves to another title.
@@ -223,7 +225,6 @@ impl SkyLight {
                 bounds,
                 scale,
                 generation: 0,
-                menubar: false,
                 status_item: false,
                 popup_level: false,
                 ordered: false,
@@ -303,7 +304,7 @@ impl SkyLight {
 
     /// Flush every window that has something to render, publishing only the frames that changed.
     pub fn repaint_changed_windows(&'static self) {
-        for id in self.windows_matching(|window| {
+        for id in self.windows_matching(|_, window| {
             window.layer_context.is_some() || window.surfaces.has_visible()
         }) {
             self.flush_frame(id, Publish::IfChangedFull);
@@ -339,11 +340,8 @@ impl SkyLight {
         lock(&self.windows).windows.get(&id).map_or(default, field)
     }
 
-    /// Name a window. The title also marks the menu bar window.
+    /// Name a window.
     pub fn set_window_title(&'static self, id: WindowId, title: &str) {
-        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
-            window.menubar = title == "Menubar";
-        }
         self.send(ClientMessage::Title {
             wid: id,
             title: title.to_owned(),
@@ -536,6 +534,7 @@ impl SkyLight {
     /// Tell WindowServer what the app's menu bar looks like (`SLSSetMenuBars`). WindowServer keeps
     /// the record and draws it when the app owns the bar; SkyLight decides nothing from it.
     pub fn set_menu_bars(&'static self, record: MenuBarRecord) {
+        lock(&self.windows).menu_bar_windows = [record.image_window, record.inactive_image_window];
         self.send(ClientMessage::MenuBars(record));
     }
 
@@ -728,7 +727,7 @@ impl SkyLight {
 
     /// Flush every window that has something to render.
     pub fn repaint_windows(&'static self) {
-        for id in self.windows_matching(|window| {
+        for id in self.windows_matching(|_, window| {
             window.layer_context.is_some() || window.surfaces.has_visible()
         }) {
             self.flush_window(id);
@@ -740,9 +739,10 @@ impl SkyLight {
     /// published only every quarter second instead. A menu window is one at the pop-up menu level, a
     /// status pop-up or the menu bar.
     pub fn repaint_menu_windows(&'static self) {
-        let is_menu = |window: &Window| window.popup_level || window.menubar;
-        for id in self.windows_matching(|window| {
-            is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        let image = self.menu_bar_image();
+        let is_menu = |id: WindowId, window: &Window| window.popup_level || id == image;
+        for id in self.windows_matching(|id, window| {
+            is_menu(id, window) && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
             self.flush_frame(id, Publish::IfChangedFull);
         }
@@ -755,26 +755,37 @@ impl SkyLight {
             return;
         }
         LARGE_PUBLISHED.set(Some(now));
-        for id in self.windows_matching(|window| {
-            !is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        for id in self.windows_matching(|id, window| {
+            !is_menu(id, window)
+                && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
             self.flush_frame(id, Publish::IfChanged);
         }
     }
 
-    fn windows_matching(&self, select: impl Fn(&Window) -> bool) -> Vec<WindowId> {
+    fn windows_matching(&self, select: impl Fn(WindowId, &Window) -> bool) -> Vec<WindowId> {
         lock(&self.windows)
             .windows
             .iter()
-            .filter_map(|(&id, window)| select(window).then_some(id))
+            .filter_map(|(&id, window)| select(id, window).then_some(id))
             .collect()
+    }
+
+    /// Whether the window is one the app named as holding its menu bar, which is never on screen.
+    pub(crate) fn is_menu_bar_window(&self, id: WindowId) -> bool {
+        id != WindowId::NONE && lock(&self.windows).menu_bar_windows.contains(&id)
+    }
+
+    /// The window the app last named as its menu bar image, or [`WindowId::NONE`].
+    fn menu_bar_image(&self) -> WindowId {
+        lock(&self.windows).menu_bar_windows[0]
     }
 
     /// Repaint only windows that have ordered-in bound surfaces, publishing only
     /// frames that changed. Returns the windows rendered and the frames published.
     pub fn repaint_surfaces(&'static self) -> (usize, usize) {
         let (mut rendered, mut published) = (0, 0);
-        for id in self.windows_matching(|window| window.surfaces.has_visible()) {
+        for id in self.windows_matching(|_, window| window.surfaces.has_visible()) {
             match self.flush_frame(id, Publish::IfChanged) {
                 Flushed::Nothing => {}
                 Flushed::Unchanged => rendered += 1,
@@ -1076,7 +1087,6 @@ mod tests {
             bounds: DEFAULT_BOUNDS,
             scale: PixelScale::default(),
             generation: 0,
-            menubar: false,
             status_item: false,
             popup_level: false,
             ordered: false,

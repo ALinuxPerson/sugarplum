@@ -11,33 +11,26 @@ use super::{logging::with_logging, skylight, spaces::display_identifier};
 /// What `SLSSetMenuBars` returns for a NULL array of bars (`kCGErrorIllegalArgument` is 1001).
 const NO_BARS: i32 = 0x3e9;
 
-/// The menu bar's keys. The ones with two names are the string Big Sur's HIToolbox sends and the
-/// name of the constant SkyLight exports, which Darling's HIToolbox may use instead.
-const IMAGE_WINDOW: &[&str] = &["menuBarImageWindow"];
-const INACTIVE_IMAGE_WINDOW: &[&str] = &["menuBarInactiveImageWindow"];
-const AVAILABLE_SPACE: &[&str] = &["menuBarStatusBarAvailableSpace"];
-const FLAGS: &[&str] = &["menuBarFlags"];
-const REVEALED: &[&str] = &["kSLMenuBarIsRevealedKey", "menuBarIsRevealed"];
-const TITLES: &[&str] = &["menuBarMenuTitlesArray"];
-const TINT: &[&str] = &[
-    "menuBarTitleMaterialTintColor",
-    "kSLMenuBarTitleMaterialTintColorKey",
-];
-const REDUCE_TRANSPARENCY: &[&str] = &["kSLSMenuBarReduceTransparency"];
-const INCREASED_CONTRAST: &[&str] = &["kSLSMenuBarIncreasedContrast"];
-const RTL: &[&str] = &["menuBarRTL", "kSLSMenuBarRTLKey"];
+/// The menu bar's keys, as Big Sur's HIToolbox and Darling's both send them.
+const IMAGE_WINDOW: &str = "menuBarImageWindow";
+const INACTIVE_IMAGE_WINDOW: &str = "menuBarInactiveImageWindow";
+const AVAILABLE_SPACE: &str = "menuBarStatusBarAvailableSpace";
+const FLAGS: &str = "menuBarFlags";
+const REVEALED: &str = "kSLMenuBarIsRevealedKey";
+const TITLES: &str = "menuBarMenuTitlesArray";
+const TINT: &str = "menuBarTitleMaterialTintColor";
+const REDUCE_TRANSPARENCY: &str = "kSLSMenuBarReduceTransparency";
+const INCREASED_CONTRAST: &str = "kSLSMenuBarIncreasedContrast";
+const RTL: &str = "menuBarRTL";
 
 // The CF arguments below are checked for null and type by the `cf` readers. The caller of each
 // exported function guarantees that a non-null argument is a live CF object.
 
-/// The first value stored under any of the keys, borrowed, or null.
+/// The value stored under `key`, borrowed, or null.
 #[allow(unsafe_code)]
-fn value(dictionary: Raw, keys: &[&str]) -> Raw {
-    keys.iter()
-        // SAFETY: `dictionary` is null or live, and the readers check its type.
-        .map(|key| unsafe { cf::dictionary_value(dictionary, key) })
-        .find(|value| !value.is_null())
-        .unwrap_or(std::ptr::null_mut())
+fn value(dictionary: Raw, key: &str) -> Raw {
+    // SAFETY: `dictionary` is null or live, and the readers check its type.
+    unsafe { cf::dictionary_value(dictionary, key) }
 }
 
 /// A CFNumber, or a CFBoolean, as an integer.

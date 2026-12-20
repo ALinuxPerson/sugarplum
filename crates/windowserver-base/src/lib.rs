@@ -20,8 +20,7 @@ mod stacking;
 mod window;
 
 use sugarplum_models::{
-    ConnectionId, DesktopOffset, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError,
-    Seq, WindowId,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -185,9 +184,11 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// The windows on screen, bottom first.
+    /// The windows on screen, bottom first, not counting the menu bar the server draws itself.
     pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking.visible(&self.windows, self.sessions.active)
+        self.stacking
+            .visible(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
     }
 
     /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
@@ -214,10 +215,10 @@ impl<B: Backings> WindowServer<B> {
             .filter(|win| !self.is_bar_image(win))
     }
 
-    /// Whether the window only holds menu bar pixels for the server to draw: a window titled
-    /// `Menubar`, or one that its own connection named in `SLSSetMenuBars`.
+    /// Whether the window only holds menu bar pixels for the server to draw: one that its own
+    /// connection named in `SLSSetMenuBars`. It is on no screen and takes no events.
     fn is_bar_image(&self, win: &Window) -> bool {
-        win.is_menubar() || self.menu_bars.names_image(win.owner, win.wid())
+        self.menu_bars.names_image(win.owner, win.wid())
     }
 
     /// The menu bar to draw: the bar owner's record, or until it has one the previous record, as long
@@ -288,18 +289,11 @@ impl<B: Backings> WindowServer<B> {
             .map(Window::key)
     }
 
-    /// The window that receives a click at this point.
+    /// The window that receives a click at this point. The menu bar is not a window here.
     pub fn window_at(&self, point: DesktopPoint) -> Option<WindowKey> {
         self.visible_windows()
             .rev()
-            .find(|win| {
-                let rect = win.rect();
-                let dx = i64::from(point.x) - i64::from(rect.origin.x);
-                let dy = i64::from(point.y) - i64::from(rect.origin.y);
-                (0..i64::from(rect.size.width)).contains(&dx)
-                    && (0..i64::from(rect.size.height)).contains(&dy)
-                    && win.pixel_opaque(self.backings.pixels(win.key()), DesktopOffset::new(dx, dy))
-            })
+            .find(|win| self.hits(win, point))
             .map(Window::key)
     }
 
@@ -321,7 +315,8 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         };
         self.background.remove_client(client);
-        if self.menu_bars.disconnect(client) {
+        let bar_changed = self.menu_bars.disconnect(client);
+        if bar_changed {
             fx.redraw = true;
         }
         let released = self.windows.remove_owned_by(client);
@@ -331,8 +326,10 @@ impl<B: Backings> WindowServer<B> {
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);
-            self.layout_status(None, &mut fx);
             fx.redraw = true;
+        }
+        if !released.is_empty() || bar_changed {
+            self.layout_status(None, &mut fx);
         }
         if !self.sessions.is_connected(pid) {
             self.sessions.forget(pid);
@@ -397,6 +394,8 @@ impl<B: Backings> WindowServer<B> {
             && self.menu_bars.set_owner(client)
         {
             tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
+            // The owner's record decides how much of the bar the status items get.
+            self.layout_status(None, fx);
         }
         if let Some(previous) = previous {
             self.notify(previous, ServerMessage::AppActivate { active: false }, fx);

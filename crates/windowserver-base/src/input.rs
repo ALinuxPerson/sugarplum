@@ -4,12 +4,14 @@ use std::collections::{BTreeMap, HashSet};
 
 use evdev::KeyCode;
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton, WindowId,
-    XkbKeycode,
+    ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton,
+    WindowId, WindowLevel, XkbKeycode,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
 use crate::{Backings, Delivery, Effects, WindowKey, WindowServer};
+
+use crate::menu_bar::bar_rect;
 
 const KEY_BACKSPACE: EvdevCode = EvdevCode::from_key(KeyCode::KEY_BACKSPACE);
 const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
@@ -97,6 +99,18 @@ fn hotkey_for(code: EvdevCode, modifiers: Modifiers) -> Option<Hotkey> {
     }
 }
 
+/// Where a pointer event goes: a window of an app, or the menu bar the server owns.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Target {
+    /// An app's window. A key has no window: it is held by the app that got it, as
+    /// `(pid, WindowId::NONE)`.
+    Window(WindowKey),
+    /// The menu bar, [`WindowId::MENU_BAR`], whose events go to the connection that owned the bar
+    /// when the press or move happened (none if nothing did, and then they are dropped). A drag and
+    /// the release stay with that connection even if the bar changes owner meanwhile.
+    Bar(Option<ConnectionId>),
+}
+
 /// A key or button that can be held. Buttons sort first, so they are released first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Press {
@@ -115,9 +129,8 @@ impl Press {
 
 /// Keyboard state, and the presses forwarded to apps.
 pub(crate) struct Keyboard {
-    /// Forwarded and not yet released, with the window that got each button. A key has no window: it
-    /// is held by the app that got it, as `(pid, WindowId::NONE)`.
-    held: BTreeMap<Press, WindowKey>,
+    /// Forwarded and not yet released, with where each went.
+    held: BTreeMap<Press, Target>,
     modifiers: Modifiers,
     caps_lock: bool,
     /// Keys kept from apps as hotkeys, whose release is kept too.
@@ -136,7 +149,7 @@ impl Keyboard {
         }
     }
 
-    fn record(&mut self, press: Press, down: bool, target: WindowKey) {
+    fn record(&mut self, press: Press, down: bool, target: Target) {
         if down {
             self.held.insert(press, target);
         } else {
@@ -233,15 +246,18 @@ impl<B: Backings> WindowServer<B> {
         self.pointer.position = position;
         self.pointer.timestamp_ns = timestamp_ns;
         tracing::debug!("pointer at {},{}", position.x, position.y);
-        // A drag stays with the window it started in.
+        // A drag stays with the window it started in, or the menu bar's owner.
         let target = self
             .pointer
             .snapshot(None)
             .first_pressed()
             .and_then(|button| self.keyboard.held.get(&Press::Button(button)))
             .copied()
-            .filter(|&key| self.windows.contains(key))
-            .or_else(|| self.window_at(position));
+            .filter(|&target| match target {
+                Target::Window(key) => self.windows.contains(key),
+                Target::Bar(_) => true,
+            })
+            .or_else(|| self.target_at(position));
         fx.moved = true;
         // Crossings come first, so an app sees entered before the move.
         self.background_motion(position, target, fx);
@@ -251,9 +267,53 @@ impl<B: Backings> WindowServer<B> {
         let target = if held {
             target
         } else {
-            self.open_menu_motion_target(target).or(target)
+            self.open_menu_motion_target(target)
+                .map(Target::Window)
+                .or(target)
         };
         self.send(InputAction::Motion, target, fx);
+    }
+
+    /// Where an event at this point goes: the window that takes it, or the menu bar if the point is on
+    /// it and no window above the Dock's level is there. Everything at or below the Dock's level is
+    /// under the bar.
+    pub(crate) fn target_at(&self, point: DesktopPoint) -> Option<Target> {
+        let bar = bar_rect(self.config.desktop.width, self.config.desktop.height);
+        let on_bar = (0..i64::from(bar.size.width)).contains(&i64::from(point.x))
+            && (0..i64::from(bar.size.height)).contains(&i64::from(point.y));
+        let bar_target = Target::Bar(self.menu_bars.owner());
+        let mut under_bar = false;
+        for win in self.visible_windows().rev() {
+            if !under_bar && win.level <= WindowLevel::Dock {
+                under_bar = true;
+                if on_bar {
+                    return Some(bar_target);
+                }
+            }
+            if self.hits(win, point) {
+                return Some(Target::Window(win.key()));
+            }
+        }
+        (!under_bar && on_bar).then_some(bar_target)
+    }
+
+    /// Whether the window takes a click at this point.
+    pub(crate) fn hits(&self, win: &crate::Window, point: DesktopPoint) -> bool {
+        let rect = win.rect();
+        let dx = i64::from(point.x) - i64::from(rect.origin.x);
+        let dy = i64::from(point.y) - i64::from(rect.origin.y);
+        (0..i64::from(rect.size.width)).contains(&dx)
+            && (0..i64::from(rect.size.height)).contains(&dy)
+            && win.pixel_opaque(self.backings.pixels(win.key()), DesktopOffset::new(dx, dy))
+    }
+
+    /// The connection that gets events for a target, if it is connected.
+    pub(crate) fn target_owner(&self, target: Target) -> Option<ConnectionId> {
+        let owner = match target {
+            Target::Window(key) => self.windows.get(key)?.owner,
+            Target::Bar(owner) => owner?,
+        };
+        self.sessions.contains(owner).then_some(owner)
     }
 
     fn button(&mut self, code: EvdevCode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
@@ -263,15 +323,14 @@ impl<B: Backings> WindowServer<B> {
         };
         self.pointer.button(button, pressed, timestamp_ns);
         let target = if pressed {
-            self.window_at(self.pointer.position)
+            self.target_at(self.pointer.position)
         } else {
             self.keyboard.held.get(&Press::Button(button)).copied()
         };
-        if let Some(key) = target.filter(|&key| {
-            button == MouseButton::Left
-                && pressed
-                && self.windows.get(key).is_some_and(|win| win.is_focusable())
-        }) {
+        // A press on the bar never activates anything.
+        if let Some(Target::Window(key)) = target.filter(|_| button == MouseButton::Left && pressed)
+            && self.windows.get(key).is_some_and(|win| win.is_focusable())
+        {
             fx.redraw |= self.activate(key.0, fx);
         }
         self.send(Press::Button(button).action(pressed), target, fx);
@@ -305,11 +364,10 @@ impl<B: Backings> WindowServer<B> {
     /// or no window at all still gets them. With no active app the owner of the front window gets
     /// them. A release goes to the app that got the press.
     fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Effects) {
-        let held = self
-            .keyboard
-            .held
-            .get(&Press::Key(code))
-            .map(|&(pid, _)| pid);
+        let held = match self.keyboard.held.get(&Press::Key(code)) {
+            Some(&Target::Window((pid, _))) => Some(pid),
+            _ => None,
+        };
         let pid = match held.filter(|_| !pressed) {
             Some(pid) => pid,
             None => match self
@@ -325,8 +383,11 @@ impl<B: Backings> WindowServer<B> {
         if pressed {
             fx.redraw |= self.activate(pid, fx);
         }
-        self.keyboard
-            .record(Press::Key(code), pressed, (pid, WindowId::NONE));
+        self.keyboard.record(
+            Press::Key(code),
+            pressed,
+            Target::Window((pid, WindowId::NONE)),
+        );
         let event = self.input_event(Press::Key(code).action(pressed));
         self.notify(pid, ServerMessage::Input(event), fx);
     }
@@ -342,16 +403,16 @@ impl<B: Backings> WindowServer<B> {
                 }
                 Press::Button(button) => self.pointer.button(button, false, timestamp_ns),
             }
-            tracing::debug!(
-                "synthetic release {press:?} pid={} wid={}",
-                target.0,
-                target.1
-            );
-            if matches!(press, Press::Key(_)) {
-                let event = self.input_event(press.action(false));
-                self.notify(target.0, ServerMessage::Input(event), fx);
-            } else if self.windows.contains(target) {
-                self.send_input(target, self.input_event(press.action(false)), fx);
+            tracing::debug!("synthetic release {press:?} {target:?}");
+            match (press, target) {
+                (Press::Key(_), Target::Window((pid, _))) => {
+                    let event = self.input_event(press.action(false));
+                    self.notify(pid, ServerMessage::Input(event), fx);
+                }
+                (Press::Button(_), target) => {
+                    self.send_input(target, self.input_event(press.action(false)), fx);
+                }
+                (Press::Key(_), Target::Bar(_)) => {}
             }
         }
         self.pointer.reset();
@@ -376,7 +437,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    fn send(&mut self, action: InputAction, target: Option<WindowKey>, fx: &mut Effects) {
+    fn send(&mut self, action: InputAction, target: Option<Target>, fx: &mut Effects) {
         let Some(target) = target else { return };
         match action {
             InputAction::Button { button, down } => {
@@ -390,25 +451,40 @@ impl<B: Backings> WindowServer<B> {
         self.send_input(target, self.input_event(action), fx);
     }
 
-    /// Deliver an event to the connection that created the window.
-    fn send_input(&self, target: WindowKey, mut event: InputEvent, fx: &mut Effects) {
-        if let Some(win) = self.windows.get(target)
-            && self.sessions.contains(win.owner)
-        {
-            self.tag_input(&mut event, target, win.owner);
-            fx.send(win.owner, target.0, ServerMessage::Input(event));
-        }
+    /// Deliver an event to the connection that created the window, or owns the menu bar.
+    fn send_input(&self, target: Target, mut event: InputEvent, fx: &mut Effects) {
+        let Some(owner) = self.target_owner(target) else {
+            return;
+        };
+        let pid = match target {
+            Target::Window(key) => key.0,
+            Target::Bar(_) => match self.sessions.pid_of(owner) {
+                Some(pid) => pid,
+                None => return,
+            },
+        };
+        self.tag_input(&mut event, target, owner);
+        fx.send(owner, pid, ServerMessage::Input(event));
     }
 
-    /// Make `event` one for `target`, owned by `owner`, with the pointer relative to it.
-    pub(crate) fn tag_input(&self, event: &mut InputEvent, target: WindowKey, owner: ConnectionId) {
-        event.wid = target.1;
+    /// Make `event` one for `target`, owned by `owner`, with the pointer relative to it. The bar's
+    /// top left corner is the desktop's, so its events carry the screen position.
+    pub(crate) fn tag_input(&self, event: &mut InputEvent, target: Target, owner: ConnectionId) {
         event.owner = owner;
-        if let Some(win) = self.windows.get(target) {
-            event.window_position = DesktopPoint::new(
-                event.position.x.saturating_sub(win.rect.origin.x),
-                event.position.y.saturating_sub(win.rect.origin.y),
-            );
+        match target {
+            Target::Window(key) => {
+                event.wid = key.1;
+                if let Some(win) = self.windows.get(key) {
+                    event.window_position = DesktopPoint::new(
+                        event.position.x.saturating_sub(win.rect.origin.x),
+                        event.position.y.saturating_sub(win.rect.origin.y),
+                    );
+                }
+            }
+            Target::Bar(_) => {
+                event.wid = WindowId::MENU_BAR;
+                event.window_position = event.position;
+            }
         }
     }
 }
@@ -427,17 +503,17 @@ mod tests {
     #[test]
     fn held_presses_keep_their_target_and_release_buttons_first() {
         let mut keyboard = Keyboard::new(false);
-        keyboard.record(Press::Key(XkbKeycode(37)), true, key(7, 1));
-        keyboard.record(Press::Button(LEFT), true, key(8, 2));
+        keyboard.record(Press::Key(XkbKeycode(37)), true, Target::Window(key(7, 1)));
+        keyboard.record(Press::Button(LEFT), true, Target::Window(key(8, 2)));
         assert_eq!(
             keyboard.held.clone().into_iter().collect::<Vec<_>>(),
             [
-                (Press::Button(LEFT), key(8, 2)),
-                (Press::Key(XkbKeycode(37)), key(7, 1))
+                (Press::Button(LEFT), Target::Window(key(8, 2))),
+                (Press::Key(XkbKeycode(37)), Target::Window(key(7, 1)))
             ]
         );
-        keyboard.record(Press::Button(LEFT), false, key(8, 2));
-        keyboard.record(Press::Key(XkbKeycode(37)), false, key(7, 1));
+        keyboard.record(Press::Button(LEFT), false, Target::Window(key(8, 2)));
+        keyboard.record(Press::Key(XkbKeycode(37)), false, Target::Window(key(7, 1)));
         assert!(keyboard.held.is_empty());
     }
 

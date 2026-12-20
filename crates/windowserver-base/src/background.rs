@@ -3,9 +3,10 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, Pid, WindowLevel};
+use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, WindowLevel};
 use sugarplum_protocol::{InputAction, ServerMessage};
 
+use crate::input::Target;
 use crate::stacking::Stacking;
 use crate::window::Windows;
 use crate::{Backings, Effects, Window, WindowKey, WindowServer};
@@ -63,7 +64,7 @@ pub(crate) struct Background {
     shapes: BTreeMap<(ConnectionId, u32), Shape>,
     /// Which apps were sent each button's press and for which window, so its release reaches them
     /// wherever the pointer has gone.
-    pressed: Vec<(MouseButton, ConnectionId, Option<WindowKey>)>,
+    pressed: Vec<(MouseButton, ConnectionId, Option<Target>)>,
 }
 
 impl Background {
@@ -77,11 +78,10 @@ impl Background {
 fn open_menu_window(
     stacking: &Stacking,
     windows: &Windows,
-    active: Option<Pid>,
     client: ConnectionId,
 ) -> Option<WindowKey> {
     stacking
-        .visible(windows, active)
+        .visible(windows)
         .rev()
         .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
         .map(Window::key)
@@ -165,7 +165,7 @@ impl<B: Backings> WindowServer<B> {
             .is_some_and(|action| event_type(action, None).is_some_and(|event| shape.wants(event)));
         self.background.shapes.insert((client, cid), shape);
         if let (true, Some(action)) = (wanted, transition) {
-            let under = self.window_at(self.pointer.position);
+            let under = self.target_at(self.pointer.position);
             self.send_background(client, action, under, fx);
         }
     }
@@ -178,12 +178,12 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn background_motion(
         &mut self,
         position: DesktopPoint,
-        target: Option<WindowKey>,
+        target: Option<Target>,
         fx: &mut Effects,
     ) {
         let owner = self.owner_of(target);
         let pressed = self.pointer.snapshot(None).first_pressed();
-        let mut events: Vec<(ConnectionId, InputAction, Option<WindowKey>)> = Vec::new();
+        let mut events: Vec<(ConnectionId, InputAction, Option<Target>)> = Vec::new();
         for (&(client, _), shape) in &mut self.background.shapes {
             let inside = shape.contains(position);
             if inside != shape.inside {
@@ -205,15 +205,14 @@ impl<B: Backings> WindowServer<B> {
                     .any(|&(other, action, _)| other == client && action == InputAction::Motion)
             {
                 let menu = match shape.region {
-                    Region::Screen => open_menu_window(
-                        &self.stacking,
-                        &self.windows,
-                        self.sessions.active,
-                        client,
-                    ),
+                    Region::Screen => open_menu_window(&self.stacking, &self.windows, client),
                     Region::Rects(_) => None,
                 };
-                events.push((client, InputAction::Motion, menu.or(target)));
+                events.push((
+                    client,
+                    InputAction::Motion,
+                    menu.map(Target::Window).or(target),
+                ));
             }
         }
         for (client, action, tag) in events {
@@ -225,13 +224,13 @@ impl<B: Backings> WindowServer<B> {
     /// `target` has a whole-screen region that wants moves and an open menu window, every move is an
     /// event for that menu window, wherever the pointer is, as on macOS. `None` when the move goes to
     /// `target` as usual: no such region or menu, or the menu is the target.
-    pub(crate) fn open_menu_motion_target(&self, target: Option<WindowKey>) -> Option<WindowKey> {
+    pub(crate) fn open_menu_motion_target(&self, target: Option<Target>) -> Option<WindowKey> {
         let client = self.owner_of(target)?;
         let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
             owner == client && matches!(shape.region, Region::Screen) && shape.wants(MOUSE_MOVED)
         });
-        let menu = open_menu_window(&self.stacking, &self.windows, self.sessions.active, client)?;
-        (wants && Some(menu) != target).then_some(menu)
+        let menu = open_menu_window(&self.stacking, &self.windows, client)?;
+        (wants && Some(Target::Window(menu)) != target).then_some(menu)
     }
 
     /// A button changed. On a press, apps whose region is under the pointer and want it get the
@@ -241,7 +240,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn background_button(
         &mut self,
         action: InputAction,
-        target: Option<WindowKey>,
+        target: Option<Target>,
         fx: &mut Effects,
     ) {
         let owner = self.owner_of(target);
@@ -249,7 +248,7 @@ impl<B: Backings> WindowServer<B> {
             InputAction::Button { button, down } => (button, down),
             _ => (MouseButton::Left, true),
         };
-        let mut sent: Vec<(ConnectionId, Option<WindowKey>)> = Vec::new();
+        let mut sent: Vec<(ConnectionId, Option<Target>)> = Vec::new();
         for (&(client, _), shape) in &self.background.shapes {
             let tag = if down {
                 shape.inside.then_some(target)
@@ -258,7 +257,7 @@ impl<B: Backings> WindowServer<B> {
                     .pressed
                     .iter()
                     .find(|&&(held, owner, _)| held == button && owner == client)
-                    .map(|&(_, _, tag)| tag.filter(|&key| self.windows.contains(key)))
+                    .map(|&(_, _, tag)| tag.filter(|&tag| self.target_owner(tag).is_some()))
             };
             if let Some(tag) = tag
                 && owner != Some(client)
@@ -283,28 +282,26 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    fn owner_of(&self, target: Option<WindowKey>) -> Option<ConnectionId> {
-        target
-            .and_then(|key| self.windows.get(key))
-            .map(|win| win.owner)
+    fn owner_of(&self, target: Option<Target>) -> Option<ConnectionId> {
+        target.and_then(|target| self.target_owner(target))
     }
 
-    /// Deliver an event to `client` for the window `tag`, or for no window.
+    /// Deliver an event to `client` for the target `tag`, or for no window.
     fn send_background(
         &self,
         client: ConnectionId,
         action: InputAction,
-        tag: Option<WindowKey>,
+        tag: Option<Target>,
         fx: &mut Effects,
     ) {
         let Some(pid) = self.sessions.pid_of(client) else {
             return;
         };
         let mut event = self.input_event(action);
-        if let Some(key) = tag
-            && let Some(owner) = self.owner_of(Some(key))
+        if let Some(tag) = tag
+            && let Some(owner) = self.owner_of(Some(tag))
         {
-            self.tag_input(&mut event, key, owner);
+            self.tag_input(&mut event, tag, owner);
         }
         fx.send(client, pid, ServerMessage::Input(event));
     }

@@ -151,6 +151,9 @@ impl<B: Backings> WindowServer<B> {
             C::MenuBars(record) => {
                 // Whoever sends it, the record is kept; only the owner's changes the screen.
                 let changed = self.menu_bars.set(client, record);
+                if changed {
+                    self.layout_status(None, fx);
+                }
                 tracing::debug!(
                     pid = pid.0,
                     cid = client.0,
@@ -255,6 +258,9 @@ impl<B: Backings> WindowServer<B> {
                     self.stacking.status.push(key);
                 } else if !register {
                     self.stacking.status.retain(|&k| k != key);
+                    if let Some(win) = self.windows.get_mut(key) {
+                        win.status_hidden = false;
+                    }
                 }
                 if register && let Some(win) = self.windows.get_mut(key) {
                     win.level = WindowLevel::Status;
@@ -531,18 +537,37 @@ impl<B: Backings> WindowServer<B> {
         changed
     }
 
-    /// Place the status items right to left from the top right corner, and tell
-    /// the apps whose item moved. `notify` is told even if its item did not.
+    /// Place the status items right to left from the top right corner, and tell the apps whose item
+    /// moved or came back. `notify` is told even if its item did not move.
+    ///
+    /// The items get the rightmost `min(available space, bar width)` points, where the available
+    /// space is the one in the record on screen (the whole bar without one). Every item from the
+    /// first that does not fit is hidden: neither drawn nor hit, and sent no frame. Items that stay
+    /// visible do not move. The owner of a hidden item is not told that it was hidden, as real macOS
+    /// does; its window only stops being on screen.
     pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Effects) {
-        let mut right = self.config.desktop.width;
+        let width = self.config.desktop.width;
+        let room = self
+            .menu_bars
+            .shown()
+            .and_then(|(_, record)| record.available_space)
+            .map_or(width, |space| u32::try_from(space).unwrap_or(0).min(width));
+        let mut used = 0u32;
+        let mut fits = true;
         for index in 0..self.stacking.status.len() {
             let key @ (pid, wid) = self.stacking.status[index];
             let Some(win) = self.windows.get_mut(key) else {
                 continue;
             };
-            right = right.saturating_sub(win.rect.size.width);
-            let slot = DesktopPoint::new(right as i32, 0);
-            if win.rect.origin == slot && notify != Some(key) {
+            fits = fits && used.saturating_add(win.rect.size.width) <= room;
+            if !fits {
+                win.status_hidden = true;
+                continue;
+            }
+            used += win.rect.size.width;
+            let was_hidden = std::mem::take(&mut win.status_hidden);
+            let slot = DesktopPoint::new(width.saturating_sub(used) as i32, 0);
+            if win.rect.origin == slot && notify != Some(key) && !was_hidden {
                 continue;
             }
             win.rect.origin = slot;

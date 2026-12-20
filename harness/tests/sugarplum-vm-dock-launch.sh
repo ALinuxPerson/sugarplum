@@ -272,7 +272,7 @@ run_dock_launch() {
         sleep .5
     done
     if [[ -z $finder_pid ]]; then
-        echo 'Timed out waiting for Finder non-menubar window flushed' >&2
+        echo 'Timed out waiting for a Finder window taller than the menu bar to flush' >&2
         return 1
     fi
 

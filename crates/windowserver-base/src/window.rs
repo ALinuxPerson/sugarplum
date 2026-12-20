@@ -38,6 +38,8 @@ pub struct Window {
     pub(crate) dirty: bool,
     /// Set after the renderer's first successful texture import.
     pub(crate) presented: bool,
+    /// A status item the bar has no room for: it is neither drawn nor hit.
+    pub(crate) status_hidden: bool,
     /// `FadeOnOrderOut`: ordering the window out fades it instead of removing it at once.
     pub(crate) fade_on_order_out: bool,
     /// `FadeDuration`, in milliseconds.
@@ -87,6 +89,7 @@ impl Window {
             title: String::new(),
             dirty: false,
             presented: false,
+            status_hidden: false,
             fade_on_order_out: false,
             fade_duration_ms: 0,
             fade: None,
@@ -168,11 +171,6 @@ impl Window {
         self.stride
     }
 
-    /// Whether this is an app's menu bar.
-    pub fn is_menubar(&self) -> bool {
-        self.title == "Menubar"
-    }
-
     pub(crate) fn is_dock(&self) -> bool {
         self.level == WindowLevel::Dock
     }
@@ -181,7 +179,7 @@ impl Window {
     /// The Dock, menu bar, status items, pop-up menus and overlays are all at or above it. A menu
     /// still gets its clicks, but it never becomes the key target or moves activation.
     pub(crate) fn is_focusable(&self) -> bool {
-        !self.is_menubar() && i32::from(self.level) < i32::from(WindowLevel::Dock)
+        i32::from(self.level) < i32::from(WindowLevel::Dock)
     }
 
     pub(crate) const fn geometry(&self) -> Geometry {

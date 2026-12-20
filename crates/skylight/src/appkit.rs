@@ -88,7 +88,7 @@ impl SkyLight {
             app.send_event(&event);
         }
         if active && app.key_window().is_none() {
-            focus_first_window(&app);
+            focus_first_window(self, &app);
         }
         // A deactivated app has no key window, which logs as 0.
         let key_window = app.key_window().map_or(0, |window| window.number());
@@ -101,12 +101,13 @@ impl SkyLight {
     }
 }
 
-fn focus_first_window(app: &Application) {
+fn focus_first_window(skylight: &SkyLight, app: &Application) {
     let window = app.ordered_windows().into_iter().find(|window| {
-        // A window without a title isn't the menu bar.
+        // The windows the app named as its menu bar are not windows to focus.
         window.is_visible()
             && window.can_become_key()
-            && window.title().as_deref() != Some("Menubar")
+            && !u32::try_from(window.number())
+                .is_ok_and(|id| skylight.is_menu_bar_window(WindowId(id)))
     });
     if let Some(window) = window {
         window.make_key();

@@ -438,6 +438,33 @@ mod tests {
     }
 
     #[test]
+    fn a_press_on_the_menu_bar_is_for_window_3_with_the_screen_point_as_both_locations() {
+        let mut input = Input::new();
+        let mut press = event(
+            InputAction::Button {
+                button: LEFT_BUTTON,
+                down: true,
+            },
+            Modifiers::empty(),
+            InputSnapshot::default(),
+        );
+        press.wid = WindowId::MENU_BAR;
+        press.owner = ConnectionId(7);
+        press.position = DesktopPoint::new(500, 10);
+        press.window_position = press.position;
+        // The process owns no window 3, so the runtime locates the event by `window_position`.
+        let relative = Point { x: 500.0, y: 10.0 };
+        let data = input.build(press, relative).expect("press");
+        assert_eq!(data.integer(EventField::Window), 3);
+        assert_eq!(data.integer(EventField::WindowOwner), 7);
+        assert_eq!((data.location.x, data.location.y), (500.0, 10.0));
+        assert_eq!(
+            (data.window_location.x, data.window_location.y),
+            (500.0, 10.0)
+        );
+    }
+
+    #[test]
     fn arrow_keeps_its_event_flags_and_device_modifier_bits() {
         let mut input = Input::new();
         let up = EvdevCode::from_key(KeyCode::KEY_UP).xkb();

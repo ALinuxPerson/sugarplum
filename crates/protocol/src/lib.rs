@@ -14,7 +14,7 @@ mod server;
 pub mod spaces;
 mod stream;
 
-pub use client::{AppPolicy, ClientMessage};
+pub use client::{AppPolicy, ClientMessage, FadeProperty};
 pub use frame::{Decode, DecodeError, Encode, FRAME_LEN, Frame, Header, MAGIC, Opcode};
 pub use reply::{
     BackgroundMask, Connected, DockBounds, Geometry, Hit, Metadata, PointerState, Reply, ReplyBody,

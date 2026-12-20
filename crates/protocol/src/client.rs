@@ -126,6 +126,14 @@ pub enum ClientMessage {
         /// The window.
         wid: WindowId,
     },
+    /// Set one of the properties that make a window fade out when it is ordered out. The server
+    /// keeps both, and the fade is its to run.
+    WindowFade {
+        /// The window.
+        wid: WindowId,
+        /// The property and its value.
+        property: FadeProperty,
+    },
     /// Set whether a window is opaque.
     WindowOpacity {
         /// The window.
@@ -203,6 +211,15 @@ struct TagsText {
     unused: [u8; 8],
 }
 
+/// A window property that decides how it leaves the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeProperty {
+    /// `FadeOnOrderOut`: whether ordering the window out fades it.
+    OnOrderOut(bool),
+    /// `FadeDuration`, in milliseconds.
+    DurationMs(u32),
+}
+
 impl ClientMessage {
     /// The window the message is about, or [`WindowId::NONE`].
     pub const fn wid(&self) -> WindowId {
@@ -218,6 +235,7 @@ impl ClientMessage {
             | Self::StatusItem { wid, .. }
             | Self::WindowBounds { wid }
             | Self::WindowMetadata { wid }
+            | Self::WindowFade { wid, .. }
             | Self::WindowOpacity { wid, .. }
             | Self::WindowResolution { wid, .. }
             | Self::WindowTags { wid, .. } => wid,
@@ -314,6 +332,16 @@ impl Encode for ClientMessage {
                 Opcode::WindowAt
             }
             Self::WindowMetadata { .. } => Opcode::WindowMetadata,
+            Self::WindowFade { property, .. } => {
+                let (kind, millis) = match property {
+                    FadeProperty::OnOrderOut(false) => (0, 0),
+                    FadeProperty::OnOrderOut(true) => (1, 0),
+                    FadeProperty::DurationMs(millis) => (2, millis),
+                };
+                frame.arg0.set(kind);
+                frame.w.set(millis);
+                Opcode::WindowFade
+            }
             Self::WindowOpacity { opaque, .. } => {
                 frame.arg0.set(opaque.into());
                 Opcode::WindowOpacity
@@ -422,6 +450,20 @@ impl Decode for ClientMessage {
             Opcode::WindowBounds => Self::WindowBounds { wid },
             Opcode::WindowAt => Self::WindowAt { point },
             Opcode::WindowMetadata => Self::WindowMetadata { wid },
+            Opcode::WindowFade => Self::WindowFade {
+                wid,
+                property: match arg0 {
+                    0 => FadeProperty::OnOrderOut(false),
+                    1 => FadeProperty::OnOrderOut(true),
+                    2 => FadeProperty::DurationMs(frame.w.get()),
+                    value => {
+                        return Err(DecodeError::Value {
+                            field: "fade property",
+                            value: value.into(),
+                        });
+                    }
+                },
+            },
             Opcode::WindowOpacity => Self::WindowOpacity { wid, opaque: flag },
             Opcode::WindowResolution => {
                 let text: ResolutionText = zerocopy::transmute!(frame.text);

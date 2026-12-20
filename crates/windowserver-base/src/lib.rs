@@ -37,6 +37,9 @@ use spaces::Spaces;
 use stacking::Stacking;
 use window::Windows;
 
+/// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
+pub const FADE_STEP: std::time::Duration = std::time::Duration::from_millis(34);
+
 /// What stays fixed for a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
@@ -180,6 +183,32 @@ impl<B: Backings> WindowServer<B> {
     /// The windows on screen, bottom first.
     pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
         self.stacking.visible(&self.windows, self.sessions.active)
+    }
+
+    /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
+    pub fn drawn_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.stacking.drawn(&self.windows, self.sessions.active)
+    }
+
+    /// Whether a window is fading out, so the screen changes with time and wants a frame every
+    /// [`FADE_STEP`] until it is over.
+    pub fn fading(&self) -> bool {
+        self.windows.iter().any(Window::is_fading)
+    }
+
+    /// Move the fades to `now_ns`, a monotonic time. The first call after a fade began is when it
+    /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
+    pub fn tick(&mut self, now_ns: u64) -> bool {
+        let mut changed = false;
+        for win in self.windows.iter_mut() {
+            if win.is_fading() {
+                changed = true;
+                if win.advance_fade(now_ns) {
+                    tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");
+                }
+            }
+        }
+        changed
     }
 
     /// The topmost window that can take the keyboard.

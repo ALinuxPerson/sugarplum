@@ -67,12 +67,33 @@ impl Stacking {
         windows: &'a Windows,
         active: Option<Pid>,
     ) -> impl DoubleEndedIterator<Item = &'a Window> {
+        self.tiers(windows, active, false)
+    }
+
+    /// The windows to draw: the visible ones and those fading out, which are no longer on screen
+    /// for any other purpose.
+    pub fn drawn<'a>(
+        &'a self,
+        windows: &'a Windows,
+        active: Option<Pid>,
+    ) -> impl DoubleEndedIterator<Item = &'a Window> {
+        self.tiers(windows, active, true)
+    }
+
+    fn tiers<'a>(
+        &'a self,
+        windows: &'a Windows,
+        active: Option<Pid>,
+        fading: bool,
+    ) -> impl DoubleEndedIterator<Item = &'a Window> {
         let visible = self
             .order
             .iter()
             .filter_map(|&key| windows.get(key))
             .filter(move |win| {
-                win.mapped && win.presented && (!win.is_menubar() || Some(win.pid()) == active)
+                (win.mapped || (fading && win.is_fading()))
+                    && win.presented
+                    && (!win.is_menubar() || Some(win.pid()) == active)
             });
         visible
             .clone()

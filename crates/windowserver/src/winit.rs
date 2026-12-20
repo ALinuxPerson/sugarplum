@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, LoopSignal, PostAction};
+use calloop::{EventLoop, LoopHandle, LoopSignal, PostAction};
 use smithay::backend::input::AbsolutePositionEvent;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTexture};
 use smithay::backend::renderer::{Frame, Renderer, TextureFilter};
@@ -13,7 +13,7 @@ use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
 use sugarplum_models::ScreenshotError;
-use sugarplum_windowserver_base::{Config, Input, WindowServer};
+use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
@@ -33,6 +33,9 @@ struct State {
     /// A rendering error, which ends the loop.
     failure: Option<anyhow::Error>,
     signal: LoopSignal,
+    handle: LoopHandle<'static, State>,
+    /// Whether the timer that steps window fades is armed. It is only while one runs.
+    fade_timer: bool,
 }
 
 pub fn run(
@@ -100,6 +103,8 @@ pub fn run(
         last_redraw: Instant::now(),
         failure: None,
         signal: event_loop.get_signal(),
+        handle: handle.clone(),
+        fade_timer: false,
     };
     // Ask for the first frame.
     state.after_dispatch();
@@ -164,6 +169,36 @@ impl State {
         }
     }
 
+    /// Step the fades one frame, and keep stepping while any runs.
+    fn fade_step(&mut self) -> TimeoutAction {
+        if self.compositor.tick() {
+            self.needs_redraw = true;
+        }
+        if self.compositor.server.fading() {
+            TimeoutAction::ToDuration(FADE_STEP)
+        } else {
+            self.fade_timer = false;
+            TimeoutAction::Drop
+        }
+    }
+
+    /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
+    /// event driven, so nothing ticks when no window fades.
+    fn arm_fade_timer(&mut self) {
+        if self.fade_timer || !self.compositor.server.fading() {
+            return;
+        }
+        self.fade_timer = true;
+        let timer = Timer::from_duration(FADE_STEP);
+        if self
+            .handle
+            .insert_source(timer, |_, _, state| state.fade_step())
+            .is_err()
+        {
+            self.fade_timer = false;
+        }
+    }
+
     /// Act on what the dispatched events left to do.
     fn after_dispatch(&mut self) {
         self.service_screenshots();
@@ -172,6 +207,7 @@ impl State {
             // compositor is ready for another frame.
             self.backend.window().request_redraw();
         }
+        self.arm_fade_timer();
         self.compositor.flush();
     }
 
@@ -187,6 +223,7 @@ impl State {
     }
 
     fn render(&mut self) -> anyhow::Result<()> {
+        self.compositor.tick();
         let layout = self.refresh_layout();
         if layout.output.w <= 0 || layout.output.h <= 0 {
             self.needs_redraw = false;

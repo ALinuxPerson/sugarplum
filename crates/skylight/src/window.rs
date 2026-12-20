@@ -5,13 +5,14 @@ use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
     BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, OrderPlace, PixelScale,
     SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
+use sugarplum_protocol::{ClientMessage, FadeProperty, Geometry, Hit, Metadata};
 use sugarplum_sys::cf;
 use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
 use sugarplum_sys::quartzcore::CaContext;
@@ -252,6 +253,10 @@ impl SkyLight {
             window.ordered = place != OrderPlace::Out;
         }
         if place != OrderPlace::Out {
+            if self.window_field(id, false, |window| window.popup_level || window.popup) {
+                // A menu opening, or switching to another, cancels the passes a close scheduled.
+                self.settle_epoch.fetch_add(1, Ordering::AcqRel);
+            }
             self.schedule_ordered_surfaces(id);
         } else if ended_menu && !self.menu_tracking() {
             self.schedule_settling_repaints();
@@ -271,14 +276,20 @@ impl SkyLight {
     /// Nothing else tells SkyLight that such a window changed (AppKit does not flush the layer-hosted
     /// ones), so read the windows again a few times over the next second, publishing only what
     /// changed. A change made right after a menu closes is therefore published at most 1.5 s later.
+    ///
+    /// Each close starts a new epoch, and a pass runs only in the epoch that scheduled it, so a burst
+    /// of menus opening and closing leaves one set of passes pending, not one per close. HIToolbox
+    /// switches menus with one order-out and one order-in: the out looks like a close, and the in
+    /// that follows (a new epoch) cancels its passes.
     fn schedule_settling_repaints(&'static self) {
+        let epoch = self.settle_epoch.fetch_add(1, Ordering::AcqRel) + 1;
         for delay_ms in SETTLING_REPAINTS_MS {
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
             darwin::main_after(
                 move || {
                     tracing::dispatcher::with_default(&dispatch, || {
                         darwin::autorelease_pool(|| {
-                            if !self.menu_tracking() {
+                            if self.settling_current(epoch) && !self.menu_tracking() {
                                 self.repaint_changed_windows();
                             }
                         });
@@ -287,6 +298,11 @@ impl SkyLight {
                 delay_ms,
             );
         }
+    }
+
+    /// Whether no menu has opened or closed since `epoch` began.
+    fn settling_current(&self, epoch: u64) -> bool {
+        self.settle_epoch.load(Ordering::Acquire) == epoch
     }
 
     /// Flush every window that has something to render, publishing only the frames that changed.
@@ -523,6 +539,12 @@ impl SkyLight {
             window.popup_level = level == WindowLevel::PopUpMenu;
         }
         self.send(ClientMessage::Level { wid: id, level });
+    }
+
+    /// Tell WindowServer one of the properties that make a window fade out when it is ordered out
+    /// (`SLSSetWindowProperty`). The fade is WindowServer's: SkyLight keeps nothing.
+    pub fn set_window_fade(&'static self, id: WindowId, property: FadeProperty) {
+        self.send(ClientMessage::WindowFade { wid: id, property });
     }
 
     /// Set a window's backing scale.
@@ -1129,6 +1151,35 @@ mod tests {
         // A window ordered out twice, as HIToolbox does, ends it only once.
         skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
         assert!(!skylight.ends_menu(WindowId(1), OrderPlace::Out));
+    }
+
+    #[test]
+    fn settling_repaints_belong_to_the_last_menu_event() {
+        let skylight = skylight_with(&[1, 2]);
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        skylight.set_window_level(WindowId(2), WindowLevel::PopUpMenu);
+        let epoch = || skylight.settle_epoch.load(Ordering::Acquire);
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        // HIToolbox switches menus with an order-out and an order-in: the out starts a set of passes
+        // (the schedule needs the main queue, so count the epoch only) and the in cancels it.
+        let first = epoch();
+        assert!(skylight.settling_current(first));
+        skylight.ends_menu(WindowId(1), OrderPlace::Out);
+        skylight.settle_epoch.fetch_add(1, Ordering::AcqRel);
+        let after_close = epoch();
+        assert!(!skylight.settling_current(first));
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(
+            !skylight.settling_current(after_close),
+            "opening a menu cancels the passes"
+        );
+        let reopened = epoch();
+        assert!(skylight.settling_current(reopened));
+        // An ordinary window changes nothing.
+        let skylight = skylight_with(&[3]);
+        let before = skylight.settle_epoch.load(Ordering::Acquire);
+        skylight.order_window(WindowId(3), OrderPlace::Above, WindowId::NONE);
+        assert_eq!(skylight.settle_epoch.load(Ordering::Acquire), before);
     }
 
     #[test]

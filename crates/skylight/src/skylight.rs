@@ -6,7 +6,7 @@ use crate::event::Events;
 use crate::input::Input;
 use crate::window::{Observer, Registry};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 /// Everything SkyLight keeps for its app. `sugarplum-skylight-ffi` holds the one value
 /// in its `static SKYLIGHT`. Methods that send to WindowServer or schedule work on
@@ -42,6 +42,8 @@ pub struct SkyLight {
     pub(crate) render: Mutex<()>,
     pub(crate) observer: Observer,
     pub(crate) repaint_pending: AtomicBool,
+    /// Counts menus opening and closing, so the repaints a close schedules can tell they are old.
+    pub(crate) settle_epoch: AtomicU64,
     next_context_id: AtomicU32,
     /// The native event class, queue and Mach port.
     pub events: Events,

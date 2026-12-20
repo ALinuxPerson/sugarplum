@@ -190,6 +190,7 @@ T _SLSSetSurfaceResolution
 T _SLSSetWindowLayerContext
 T _SLSSetWindowLevel
 T _SLSSetWindowOpacity
+T _SLSSetWindowProperty
 T _SLSSetWindowResolution
 T _SLSSetWindowShape
 T _SLSSetWindowShapeInWindowCoordinates

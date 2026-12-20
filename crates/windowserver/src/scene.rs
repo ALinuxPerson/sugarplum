@@ -194,7 +194,7 @@ impl<T: Texture> Scene<T> {
     /// GLES selects one magnification filter per frame. Use nearest only
     /// when all magnified textures land on whole pixel multiples.
     pub fn filter<B: Backings>(&self, server: &WindowServer<B>, layout: &Layout) -> TextureFilter {
-        for win in server.visible_windows() {
+        for win in server.drawn_windows() {
             let Some(tex) = self.textures.get(&win.key()) else {
                 continue;
             };
@@ -306,7 +306,7 @@ pub fn draw<F: Frame, B: Backings>(
         color(DESKTOP_BACKGROUND),
     )?;
 
-    for win in server.visible_windows() {
+    for win in server.drawn_windows() {
         let Some(tex) = scene.textures.get(&win.key()) else {
             continue;
         };
@@ -322,7 +322,7 @@ pub fn draw<F: Frame, B: Backings>(
         let src = Rectangle::from_size(Size::from((f64::from(size.w), f64::from(size.h))));
         let dst = layout.window_rect(win);
         let dmg = [Rectangle::<i32, Physical>::from_size(dst.size)];
-        frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, 1.0)?;
+        frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, win.alpha())?;
     }
 
     if let (Some(point), Some(tex)) = (cursor_at, scene.cursor.as_ref()) {

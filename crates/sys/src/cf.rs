@@ -159,6 +159,26 @@ pub unsafe fn read_i64(object: Raw) -> Option<i64> {
     object.downcast_ref::<CFNumber>()?.as_i64()
 }
 
+/// The value of a CFBoolean, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_bool(object: Raw) -> Option<bool> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    Some(object.downcast_ref::<CFBoolean>()?.as_bool())
+}
+
+/// The value of a CFNumber as a double, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_f64(object: Raw) -> Option<f64> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    object.downcast_ref::<CFNumber>()?.as_f64()
+}
+
 /// The element count of an array, or `None` for null or another type.
 ///
 /// # Safety

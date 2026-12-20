@@ -7,8 +7,8 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
-    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, Header, Hit, PointerState,
-    Reply, ServerMessage,
+    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, FadeProperty, Header, Hit,
+    PointerState, Reply, ServerMessage,
 };
 
 use crate::{
@@ -166,6 +166,7 @@ impl<B: Backings> WindowServer<B> {
             | C::Release { .. }
             | C::Level { .. }
             | C::StatusItem { .. }
+            | C::WindowFade { .. }
             | C::WindowOpacity { .. }
             | C::WindowResolution { .. }
             | C::WindowTags { .. }
@@ -419,6 +420,15 @@ impl<B: Backings> WindowServer<B> {
                     false
                 }
             }
+            C::WindowFade { property, .. } => {
+                if let Some(win) = self.windows.get_mut(key) {
+                    match property {
+                        FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
+                        FadeProperty::DurationMs(ms) => win.fade_duration_ms = ms,
+                    }
+                }
+                false
+            }
             C::WindowOpacity { opaque, .. } => {
                 if let Some(win) = self.windows.get_mut(key) {
                     win.opaque = opaque;
@@ -548,8 +558,25 @@ impl<B: Backings> WindowServer<B> {
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
+        // An order-out with the fade property set keeps the window drawn, fading, though it is
+        // ordered out in every other way; a second order-out or an order-in ends the fade at once.
+        let was_fading = win.is_fading();
+        let fades = place == OrderPlace::Out && !was_fading && win.start_fade();
+        if !fades {
+            win.end_fade();
+        }
         win.mapped = place != OrderPlace::Out;
         win.ordered = Some(win.mapped);
+        if fades {
+            tracing::debug!(
+                pid = key.0.0,
+                wid = key.1.0,
+                duration_ms = win.fade_duration_ms,
+                "fade started"
+            );
+        } else if was_fading {
+            tracing::debug!(pid = key.0.0, wid = key.1.0, "fade cut short");
+        }
         let activates = win.mapped && win.is_focusable();
         self.stacking.place(key, place, relative_to);
         let (pid, wid) = key;

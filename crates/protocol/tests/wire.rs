@@ -7,8 +7,9 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
-    FRAME_LEN, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent, MAGIC,
-    Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage, spaces,
+    FRAME_LEN, FadeProperty, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent,
+    MAGIC, Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage,
+    spaces,
 };
 
 /// The fields after the magic number and pid, as the wire has always had them.
@@ -88,6 +89,8 @@ fn client_messages_keep_their_frames() {
         (C::WindowBounds { wid }, (13, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::WindowAt { point: DesktopPoint::new(-1, 2) }, (14, 0, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::WindowMetadata { wid }, (15, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::WindowFade { wid, property: FadeProperty::OnOrderOut(true) }, (24, 5, 0, 0, 0, 0, 1, 9), text(b"")),
+        (C::WindowFade { wid, property: FadeProperty::DurationMs(236) }, (24, 5, 0, 0, 236, 0, 2, 9), text(b"")),
         (C::WindowOpacity { wid, opaque: true }, (16, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowResolution { wid, resolution: 1.5 }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
         (C::WindowTags { wid, mask: WindowTags(tags), clear: true }, (18, 5, 0, 0, 0, 0, 1, 9), text(&tags)),

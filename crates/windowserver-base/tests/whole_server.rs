@@ -11,8 +11,8 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Connected, DockBounds, Geometry, Header, Hit, InputAction,
-    InputEvent, Metadata, PointerState, Reply, ServerMessage,
+    AppPolicy, ClientMessage, Connected, DockBounds, FadeProperty, Geometry, Header, Hit,
+    InputAction, InputEvent, Metadata, PointerState, Reply, ServerMessage,
 };
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, Hotkey, Input, Window, WindowKey, WindowServer,
@@ -1958,4 +1958,113 @@ fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_e
             .iter()
             .all(|&(_, buttons, modifiers)| buttons == 0 && modifiers.is_empty())
     );
+}
+
+const fn fade_property(wid: WindowId, property: FadeProperty) -> ClientMessage {
+    ClientMessage::WindowFade { wid, property }
+}
+
+/// An app with a normal window and a menu that has been told to fade out over 236 ms.
+fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let window = add_window(
+        &mut server,
+        app,
+        "Window",
+        WindowLevel::Normal,
+        rect(0, 0, 400, 400),
+    );
+    let menu = add_window(
+        &mut server,
+        app,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(100, 100, 100, 100),
+    );
+    for property in [
+        FadeProperty::DurationMs(236),
+        FadeProperty::OnOrderOut(on_order_out),
+    ] {
+        let _ = send(&mut server, app, fade_property(menu.1, property));
+    }
+    (server, app, window, menu)
+}
+
+const MS: u64 = 1_000_000;
+
+#[test]
+fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything_else() {
+    let (mut server, app, window, menu) = fading_menu(true);
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let fading = server.window(menu).unwrap();
+    assert!(fading.is_fading());
+    // Drawn, with full opacity until the first tick times the fade.
+    assert!(server.drawn_windows().any(|win| win.key() == menu));
+    assert!((fading.alpha() - 1.0).abs() < f32::EPSILON);
+    // Logically ordered out: no hit, no focus, not an open menu, not on screen.
+    assert!(!server.visible_windows().any(|win| win.key() == menu));
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(window));
+    assert_eq!(server.front_window(), Some(window));
+    assert!(server.fading());
+
+    // The curve (1 + cos(pi t)) / 2: full, half, then gone at the duration.
+    assert!(server.tick(1_000 * MS));
+    assert!((server.window(menu).unwrap().alpha() - 1.0).abs() < 1e-6);
+    assert!(server.tick(1_000 * MS + 118 * MS));
+    assert!((server.window(menu).unwrap().alpha() - 0.5).abs() < 1e-3);
+    let _ = server.tick(1_000 * MS + 236 * MS);
+    assert!(!server.fading());
+    assert!(!server.drawn_windows().any(|win| win.key() == menu));
+    assert!(
+        !server.tick(2_000 * MS),
+        "nothing is fading, so nothing changes"
+    );
+}
+
+#[test]
+fn a_second_order_out_an_order_in_or_a_false_property_end_the_fade_at_once() {
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = server.tick(1_000 * MS);
+    let _ = server.tick(1_000 * MS + 100 * MS);
+    assert!(server.window(menu).unwrap().alpha() < 1.0);
+    // The second order-out HIToolbox makes when its own timer ends.
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
+
+    // An order-in cancels the fade, shows the window at full opacity and hits it again.
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = server.tick(1_000 * MS);
+    let _ = server.tick(1_000 * MS + 100 * MS);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    let shown = server.window(menu).unwrap();
+    assert!(!shown.is_fading() && (shown.alpha() - 1.0).abs() < f32::EPSILON);
+    assert!(server.visible_windows().any(|win| win.key() == menu));
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
+
+    // Without the property, or with it set back to false, there is no fade.
+    let (mut server, app, _, menu) = fading_menu(false);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = send(
+        &mut server,
+        app,
+        fade_property(menu.1, FadeProperty::OnOrderOut(false)),
+    );
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading());
+}
+
+#[test]
+fn a_fade_goes_with_its_client() {
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(server.fading());
+    let _ = server.disconnect(app.id);
+    assert!(!server.fading());
+    assert!(server.window(menu).is_none());
 }

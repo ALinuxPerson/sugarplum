@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
     BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
 };
+use sugarplum_protocol::FadeProperty;
 use sugarplum_skylight::window::{self, ShapeCoordinates, TagChange};
 use sugarplum_sys::{
     cf, coregraphics,
@@ -17,6 +18,21 @@ fn tag_bytes(bits: u32) -> usize {
         0 => 0,
         1..=7 => 4,
         _ => ((bits / 8) as usize).min(16),
+    }
+}
+
+/// The fade property a `SLSSetWindowProperty` key and value set, if it is one. `flag` is the value as a
+/// CFBoolean (missing counts as false) and `seconds` as a CFNumber. HIToolbox sets `FadeDuration` to
+/// 0.236 and `FadeOnOrderOut` to true before it orders a menu out, and back to false after.
+fn fade_property(key: &str, flag: Option<bool>, seconds: Option<f64>) -> Option<FadeProperty> {
+    match key {
+        "FadeOnOrderOut" => Some(FadeProperty::OnOrderOut(flag.unwrap_or(false))),
+        "FadeDuration" => {
+            // Over a minute is not a fade; clamp so the conversion is exact.
+            let millis = (seconds? * 1000.0).round().clamp(0.0, 60_000.0);
+            Some(FadeProperty::DurationMs(millis as u32))
+        }
+        _ => None,
     }
 }
 
@@ -60,6 +76,32 @@ unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_fade_properties_are_forwarded() {
+        assert_eq!(
+            fade_property("FadeOnOrderOut", Some(true), None),
+            Some(FadeProperty::OnOrderOut(true))
+        );
+        assert_eq!(
+            fade_property("FadeOnOrderOut", None, None),
+            Some(FadeProperty::OnOrderOut(false))
+        );
+        assert_eq!(
+            fade_property("FadeDuration", None, Some(0.236)),
+            Some(FadeProperty::DurationMs(236))
+        );
+        assert_eq!(fade_property("FadeDuration", None, None), None);
+        assert_eq!(
+            fade_property("FadeDuration", None, Some(-1.0)),
+            Some(FadeProperty::DurationMs(0))
+        );
+        assert_eq!(
+            fade_property("kCGSActiveWindowLevel", Some(true), Some(1.0)),
+            None
+        );
+        assert_eq!(fade_property("FadeOnOrderIn", Some(true), None), None);
+    }
 
     #[test]
     fn transaction_order_modes_are_signed_bytes() {
@@ -301,6 +343,24 @@ abi! {
     fn SLSGetWindowResolution(_: ConnectionId, id: WindowId, resolution: *mut f64) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(resolution, skylight().window_resolution(id)) };
+        0
+    }
+    // Big Sur 20G1443, 0x7fff24b4a916: (int cid, uint32 wid, CFStringRef key, CFTypeRef value) -> int,
+    // 0x3e8 for a bad connection or window. The value may be NULL. Only the fade properties HIToolbox
+    // sets around a menu's order-out are used; every other key does nothing and returns 0, as the
+    // stock stub does. `FadeOnOrderIn` is not used yet.
+    fn SLSSetWindowProperty(_: ConnectionId, id: WindowId, key: Raw, value: Raw) -> i32 {
+        // SAFETY: the caller passes null or live CoreFoundation objects.
+        let Some(key) = (unsafe { cf::read_string(key) }) else {
+            return 0;
+        };
+        // SAFETY: as above.
+        let flag = unsafe { cf::read_bool(value) };
+        // SAFETY: as above.
+        let seconds = unsafe { cf::read_f64(value) };
+        if let Some(property) = fade_property(&key, flag, seconds) {
+            with_logging(|| skylight().set_window_fade(id, property));
+        }
         0
     }
     fn SLSSetWindowResolution(_: ConnectionId, id: WindowId, resolution: f64) -> i32 {

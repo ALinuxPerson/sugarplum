@@ -132,6 +132,16 @@ Native tracking carried out 30 clicks 100 ms apart one by one and finished 4.6 s
 4. Fix the `menu-perf` rapid expectation, which does not match the Mac: with an even number of title clicks the Mac ends with no menu open (the clicks pair up into open and close), so `--expect-last-title Help` is wrong for that case.
 5. Do not add a rule that drops presses: the Mac never drops them.
 
+### Step 6 status (December 20)
+
+Evidence in `logs/vm/debian13-vm/native-menus-step6-20261220/` (DRM, nominal thermals).
+
+- Measured from the compositor log: a switch on hover shows the next menu 33 to 70 ms after the move; a close takes about 300 ms, 240 of them HIToolbox's own fade timer; our share is under 10 ms per transition (two flushes of the bar, no readback of the menu). A first open creates the window and takes about 100 ms (440 ms for Finder's View).
+- The backlog was ours in one place: the repaints after a menu closes were scheduled for every switch and ran back to back when the burst ended. Only the last close's passes run now. 30 clicks about 150 ms apart: the last menu came 2.3 and 2.6 s after the last click, down from 3.7 to 4.0 s; every click is honoured and none dropped.
+- The close fade is in WindowServer (`FadeOnOrderOut`, `FadeDuration` through `SLSSetWindowProperty`). The log shows fades of 236 ms starting and ending; no screenshot of a half-faded menu was taken.
+- `menu-perf` reports the rapid phase without judging it. Budget still to decide: the plan proposed 1.5 s at 100 ms per click; what is left is mostly the six first opens in the burst and the fade timer real macOS also pays.
+- Not done: applying the two entries of `SLSOrderWindowList` in one server step.
+
 ## Step 7: status items (separate issue)
 
 Retry AppKit's own `popUpStatusItemMenu:` with native tracking in place. It "entered HIToolbox without displaying a menu" before, and `SLSCopySystemStatusBarMetrics` is still a stub. If it works, remove the swizzle and the `popup` and `STATUS_TRACKING` flags. Open an issue for this when step 4 lands; it does not block #60.

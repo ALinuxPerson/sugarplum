@@ -163,6 +163,8 @@ pub enum Opcode {
     BackgroundEvents = 22,
     /// Query an app's background event mask.
     BackgroundMask = 23,
+    /// Set a window's fade on order-out.
+    WindowFade = 24,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.

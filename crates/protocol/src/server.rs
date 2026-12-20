@@ -354,7 +354,8 @@ impl Decode for ServerMessage {
             | Opcode::PointerState
             | Opcode::DockBounds
             | Opcode::BackgroundEvents
-            | Opcode::BackgroundMask => return Err(DecodeError::Direction(op)),
+            | Opcode::BackgroundMask
+            | Opcode::WindowFade => return Err(DecodeError::Direction(op)),
         })
     }
 }

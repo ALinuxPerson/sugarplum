@@ -28,6 +28,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 - A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, but omits the menu material behind menu labels. **[run]**
 - `SLWindowServerCFMachPort` must return a port with a send right. **[run]**
 
+- Queries about a window of this process (`SLSGetWindowBounds`, `SLSGetWindowSize`, `SLSGetWindowLevel`, `SLSGetWindowResolution`, `SLSGetWindowTags`, `SLSWindowIsOrderedIn` and the other metadata getters) are answered from the last `Geometry` and `Metadata` replies WindowServer gave for that window; only the first query after a change is a round trip. Finder made 220 bounds queries in 30 rapid menu clicks, each waiting for the server's frame. **[run]** The cache is dropped for a window whenever SkyLight sends a message that can change the answer (create, shape, move, order, title, level, status item, opacity, resolution, tags, release), after the message is written so a reply already in flight is not kept, and when WindowServer pushes a `StatusFrame`. Flushes and fade properties do not drop it: neither is part of either reply, and the server changes a window's geometry or metadata only for those messages and for status item layout (its `StatusFrame`), as read in our server's code. Windows the process does not own are asked every time. Offline-tested only. **[inferred]**
+
 ## Layer contexts and surfaces
 
 - QuartzCore creates a `CAContext` by calling `SLSCreateLayerContext`, and drops the context on any non-zero result. **[binary]**

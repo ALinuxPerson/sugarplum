@@ -43,7 +43,10 @@ impl SkyLight {
 
     /// Send a message that has no reply.
     pub fn send(&'static self, message: ClientMessage) {
-        lock(&self.client).send(self, message);
+        // After the write: a query that read the cache epoch before this point may have sent its
+        // request ahead of the message, and its reply must not be kept.
+        lock(&self.client).send(self, message.clone());
+        lock(&self.windows).invalidate(&message);
     }
 
     /// The process's connection ID, or 0 without a WindowServer.
@@ -74,10 +77,14 @@ impl SkyLight {
     }
 
     fn exchange(&'static self, message: ClientMessage, payload: &[u8]) -> Option<Delivery> {
-        client::exchange(&self.client, |client| {
+        let sent = message.clone();
+        let delivery = client::exchange(&self.client, |client| {
             client.register(self)?;
             client.start(self, message, payload)
-        })
+        });
+        // After the reply, for the reason given in `send`.
+        lock(&self.windows).invalidate(&sent);
+        delivery
     }
 
     /// Runs on the IPC reader thread, so it takes only leaf locks. See the lock

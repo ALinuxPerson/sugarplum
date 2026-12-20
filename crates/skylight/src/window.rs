@@ -49,8 +49,103 @@ pub(crate) struct Registry {
     menu_bar_windows: [WindowId; 2],
 }
 
+/// Which of a window's cached WindowServer replies a query reads.
+type Slot<T> = fn(&mut Window) -> &mut Option<T>;
+
+impl Registry {
+    /// Forget what WindowServer said about a window, for every message that can change what it
+    /// would answer. This is the one place that decides, so a new message must be listed here: no
+    /// variant is matched by a wildcard. The socket is ordered, so a request made after the message
+    /// sees its effect. A reply that was already in flight is dropped by the epoch, see
+    /// [`cached_reply`].
+    pub(crate) fn invalidate(&mut self, message: &ClientMessage) {
+        use ClientMessage as C;
+        let wid = match *message {
+            // Geometry: bounds, and for a status item whatever origin the server keeps.
+            C::Create { wid, .. } | C::Shape { wid, .. } | C::Move { wid, .. } => wid,
+            // Metadata: `ordered`, the level, tags, opacity, resolution. The title can make the
+            // server give a menu extra the status level. A status registration sets that level.
+            C::Order { wid, .. }
+            | C::Title { wid, .. }
+            | C::Level { wid, .. }
+            | C::StatusItem { wid, .. }
+            | C::WindowOpacity { wid, .. }
+            | C::WindowResolution { wid, .. }
+            | C::WindowTags { wid, .. } => wid,
+            // The window is gone, and with it its entry; nothing answers for it any more.
+            C::Release { wid } => wid,
+            // Neither a window's geometry nor its metadata carries a frame's pixels, the fade
+            // properties, or anything else these set.
+            C::Flush { .. }
+            | C::WindowFade { .. }
+            | C::WindowBounds { .. }
+            | C::WindowMetadata { .. }
+            | C::Connect
+            | C::AppPolicy(_)
+            | C::ActivatePid { .. }
+            | C::WindowAt { .. }
+            | C::Spaces { .. }
+            | C::PointerState
+            | C::DockBounds
+            | C::BackgroundEvents { .. }
+            | C::BackgroundMask { .. }
+            | C::MenuBars(_)
+            | C::Screenshot { .. } => return,
+        };
+        self.forget_replies(wid);
+    }
+
+    fn forget_replies(&mut self, wid: WindowId) {
+        if let Some(window) = self.windows.get_mut(&wid) {
+            window.geometry = None;
+            window.metadata = None;
+            window.cache_epoch = window.cache_epoch.wrapping_add(1);
+        }
+    }
+}
+
+/// The reply WindowServer gave to a query about one of this process's windows, from the cache if
+/// there is one, else from `fetch`, which makes the round trip. Windows the process does not own are
+/// never cached. A reply is kept only if nothing that could change it was sent while it was in
+/// flight, which the window's epoch tells.
+fn cached_reply<T: Copy>(
+    registry: &Mutex<Registry>,
+    id: WindowId,
+    slot: Slot<T>,
+    fetch: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    let epoch = {
+        let mut state = lock(registry);
+        let window = state.windows.get_mut(&id);
+        match window {
+            None => None,
+            Some(window) => {
+                if let Some(reply) = *slot(window) {
+                    return Some(reply);
+                }
+                Some(window.cache_epoch)
+            }
+        }
+    };
+    let reply = fetch()?;
+    if let Some(epoch) = epoch
+        && let Some(window) = lock(registry).windows.get_mut(&id)
+        && window.cache_epoch == epoch
+    {
+        *slot(window) = Some(reply);
+    }
+    Some(reply)
+}
+
 struct Window {
     bounds: Rect,
+    /// The last [`Geometry`] and [`Metadata`] WindowServer answered for this window, dropped when
+    /// a message that can change them is sent or WindowServer moves the window (see
+    /// [`Registry::invalidate`]).
+    geometry: Option<Geometry>,
+    metadata: Option<Metadata>,
+    /// Counts the times the cache was dropped.
+    cache_epoch: u64,
     scale: PixelScale,
     generation: u32,
     status_item: bool,
@@ -223,6 +318,9 @@ impl SkyLight {
             id,
             Window {
                 bounds,
+                geometry: None,
+                metadata: None,
+                cache_epoch: 0,
                 scale,
                 generation: 0,
                 status_item: false,
@@ -356,6 +454,8 @@ impl SkyLight {
         };
         {
             let mut state = lock(&self.windows);
+            // WindowServer moved the window itself: what it answered before is out of date.
+            state.forget_replies(wid);
             let Some(window) = state.windows.get_mut(&wid) else {
                 return;
             };
@@ -469,8 +569,13 @@ impl SkyLight {
 
     /// A window's bounds as WindowServer has them.
     pub fn window_bounds(&'static self, id: WindowId) -> Option<Rect> {
-        self.request(ClientMessage::WindowBounds { wid: id })
-            .map(|geometry: Geometry| desktop_rect(geometry.rect))
+        cached_reply(
+            &self.windows,
+            id,
+            |window| &mut window.geometry,
+            || self.request(ClientMessage::WindowBounds { wid: id }),
+        )
+        .map(|geometry| desktop_rect(geometry.rect))
     }
 
     /// Whether a window is ordered in. `false` if it is unknown.
@@ -509,7 +614,12 @@ impl SkyLight {
     }
 
     fn window_metadata(&'static self, id: WindowId) -> Option<Metadata> {
-        self.request(ClientMessage::WindowMetadata { wid: id })
+        cached_reply(
+            &self.windows,
+            id,
+            |window| &mut window.metadata,
+            || self.request(ClientMessage::WindowMetadata { wid: id }),
+        )
     }
 
     /// Declare a window opaque or not.
@@ -1085,6 +1195,9 @@ mod tests {
     fn window() -> Window {
         Window {
             bounds: DEFAULT_BOUNDS,
+            geometry: None,
+            metadata: None,
+            cache_epoch: 0,
             scale: PixelScale::default(),
             generation: 0,
             status_item: false,
@@ -1195,5 +1308,239 @@ mod tests {
         assert!(!ordered());
         // An unknown window is ordered through the server and changes nothing here.
         skylight.order_front_conditionally(WindowId(99));
+    }
+
+    fn geometry(wid: u32, x: i32) -> Geometry {
+        Geometry {
+            wid: WindowId(wid),
+            rect: DesktopRect::new(x, 0, 10, 10),
+        }
+    }
+
+    fn metadata(wid: u32) -> Metadata {
+        Metadata {
+            wid: WindowId(wid),
+            level: WindowLevel::default(),
+            backing_type: BackingType::Buffered,
+            ordered: false,
+            opaque: true,
+            owner: ConnectionId(1),
+            tags: WindowTags::default(),
+            resolution: 1.0,
+        }
+    }
+
+    /// A registry holding window 1 with both replies cached.
+    fn cached_registry() -> Mutex<Registry> {
+        let mut registry = Registry::default();
+        let mut cached = window();
+        cached.geometry = Some(geometry(1, 0));
+        cached.metadata = Some(metadata(1));
+        registry.windows.insert(WindowId(1), cached);
+        Mutex::new(registry)
+    }
+
+    fn cached(registry: &Mutex<Registry>) -> (bool, bool) {
+        let state = lock(registry);
+        let window = &state.windows[&WindowId(1)];
+        (window.geometry.is_some(), window.metadata.is_some())
+    }
+
+    #[test]
+    fn a_repeated_query_makes_one_request() {
+        let registry = Mutex::new(Registry::default());
+        lock(&registry).windows.insert(WindowId(1), window());
+        let mut requests = 0;
+        for _ in 0..3 {
+            let reply = cached_reply(
+                &registry,
+                WindowId(1),
+                |window| &mut window.geometry,
+                || {
+                    requests += 1;
+                    Some(geometry(1, 5))
+                },
+            );
+            assert_eq!(reply, Some(geometry(1, 5)));
+        }
+        assert_eq!(requests, 1);
+        // The two replies are cached apart, and a failed request keeps nothing.
+        let none = cached_reply(
+            &registry,
+            WindowId(1),
+            |window| &mut window.metadata,
+            || None,
+        );
+        assert_eq!((none, cached(&registry)), (None, (true, false)));
+    }
+
+    #[test]
+    fn a_window_the_process_does_not_own_is_never_cached() {
+        let registry = cached_registry();
+        let mut requests = 0;
+        for _ in 0..3 {
+            let reply = cached_reply(
+                &registry,
+                WindowId(77),
+                |window| &mut window.geometry,
+                || {
+                    requests += 1;
+                    Some(geometry(77, 0))
+                },
+            );
+            assert_eq!(reply, Some(geometry(77, 0)));
+        }
+        assert_eq!(requests, 3);
+        assert!(!lock(&registry).windows.contains_key(&WindowId(77)));
+    }
+
+    #[test]
+    fn every_message_that_can_change_an_answer_drops_both_replies() {
+        use ClientMessage as C;
+        let wid = WindowId(1);
+        let rect = DesktopRect::new(0, 0, 5, 5);
+        let messages = [
+            C::Shape {
+                wid,
+                rect,
+                keep_origin: false,
+            },
+            C::Move {
+                wid,
+                origin: DesktopPoint::new(1, 2),
+            },
+            C::Order {
+                wid,
+                place: OrderPlace::Above,
+                relative_to: WindowId::NONE,
+            },
+            C::Title {
+                wid,
+                title: "x".into(),
+            },
+            C::Level {
+                wid,
+                level: WindowLevel::PopUpMenu,
+            },
+            C::StatusItem {
+                wid,
+                registered: true,
+            },
+            C::WindowOpacity { wid, opaque: false },
+            C::WindowResolution {
+                wid,
+                resolution: 2.0,
+            },
+            C::WindowTags {
+                wid,
+                mask: WindowTags::default(),
+                clear: false,
+            },
+            C::Release { wid },
+        ];
+        for message in messages {
+            let registry = cached_registry();
+            assert_eq!(cached(&registry), (true, true));
+            lock(&registry).invalidate(&message);
+            assert_eq!(cached(&registry), (false, false), "{message:?}");
+        }
+        // These cannot change a window's geometry or metadata, and flushes are the most frequent.
+        let flush = C::Flush {
+            wid,
+            size: sugarplum_models::PixelSize::new(1, 1),
+            stride: 4,
+            generation: 1,
+            frame: 1,
+        };
+        let fade = C::WindowFade {
+            wid,
+            property: FadeProperty::OnOrderOut(true),
+        };
+        for message in [
+            flush,
+            fade,
+            C::WindowBounds { wid },
+            C::WindowMetadata { wid },
+        ] {
+            let registry = cached_registry();
+            lock(&registry).invalidate(&message);
+            assert_eq!(cached(&registry), (true, true), "{message:?}");
+        }
+        // Another window's message leaves this one alone.
+        let registry = cached_registry();
+        lock(&registry).invalidate(&C::Release { wid: WindowId(2) });
+        assert_eq!(cached(&registry), (true, true));
+    }
+
+    #[test]
+    fn the_calls_that_send_those_messages_invalidate() {
+        let skylight = skylight_with(&[1]);
+        let seed = || {
+            let mut state = lock(&skylight.windows);
+            let cached = state.windows.get_mut(&WindowId(1)).unwrap();
+            cached.geometry = Some(geometry(1, 0));
+            cached.metadata = Some(metadata(1));
+        };
+        let dropped = || {
+            let state = lock(&skylight.windows);
+            let cached = &state.windows[&WindowId(1)];
+            cached.geometry.is_none() && cached.metadata.is_none()
+        };
+        let calls: [(&str, &dyn Fn()); 6] = [
+            ("level", &|| {
+                skylight.set_window_level(WindowId(1), WindowLevel::Status);
+            }),
+            ("order", &|| {
+                skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+            }),
+            ("opacity", &|| {
+                skylight.set_window_opaque(WindowId(1), false)
+            }),
+            ("resolution", &|| {
+                skylight.set_window_resolution(WindowId(1), 2.0);
+            }),
+            ("title", &|| skylight.set_window_title(WindowId(1), "t")),
+            ("move", &|| {
+                skylight.move_window(WindowId(1), Some(Point { x: 3.0, y: 4.0 }));
+            }),
+        ];
+        for (name, call) in calls {
+            seed();
+            call();
+            assert!(dropped(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_status_frame_from_the_server_drops_the_replies() {
+        let skylight = skylight_with(&[1]);
+        {
+            let mut state = lock(&skylight.windows);
+            let cached = state.windows.get_mut(&WindowId(1)).unwrap();
+            cached.geometry = Some(geometry(1, 0));
+            cached.metadata = Some(metadata(1));
+        }
+        skylight.window_status_frame(geometry(1, 900));
+        let state = lock(&skylight.windows);
+        let cached = &state.windows[&WindowId(1)];
+        assert!(cached.geometry.is_none() && cached.metadata.is_none());
+    }
+
+    #[test]
+    fn a_reply_that_was_in_flight_during_a_mutation_is_not_kept() {
+        let registry = cached_registry();
+        lock(&registry).forget_replies(WindowId(1));
+        let reply = cached_reply(
+            &registry,
+            WindowId(1),
+            |window| &mut window.geometry,
+            || {
+                // The message goes out while the request waits.
+                lock(&registry).invalidate(&ClientMessage::Release { wid: WindowId(1) });
+                Some(geometry(1, 5))
+            },
+        );
+        assert_eq!(reply, Some(geometry(1, 5)));
+        assert_eq!(cached(&registry), (false, false));
     }
 }

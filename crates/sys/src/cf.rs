@@ -175,6 +175,20 @@ pub unsafe fn read_bool(object: Raw) -> Option<bool> {
     Some(object.downcast_ref::<CFBoolean>()?.as_bool())
 }
 
+/// The bytes of a CFUUID, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_uuid(object: Raw) -> Option<[u8; 16]> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    let b = object.downcast_ref::<CFUUID>()?.uuid_bytes();
+    Some([
+        b.byte0, b.byte1, b.byte2, b.byte3, b.byte4, b.byte5, b.byte6, b.byte7, b.byte8, b.byte9,
+        b.byte10, b.byte11, b.byte12, b.byte13, b.byte14, b.byte15,
+    ])
+}
+
 /// The value of a CFNumber as a double, or `None` for null or another type.
 ///
 /// # Safety

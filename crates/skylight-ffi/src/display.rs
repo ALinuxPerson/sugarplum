@@ -48,6 +48,13 @@ abi! {
         // SAFETY: this export's pointer contract is the callee's, which checks for null.
         unsafe { SLSGetActiveDisplayList(max, displays, count) }
     }
+    // Big Sur: CGError (u32 max, u32 *displays (may be NULL), u32 *count); 0x7fff24cb9b0d. Dock calls it twice.
+    fn SLSGetPotentiallyActiveDisplayList(max: u32, displays: *mut DisplayId, count: *mut u32) -> i32 {
+        // SAFETY: this export's pointer contract is the callee's, which checks for null.
+        unsafe { SLSGetActiveDisplayList(max, displays, count) }
+    }
+    // Big Sur: u32 (u32 display); 0x7fff24b5c501 (shared display query, selector 2); 1 for the main display on the VM.
+    fn SLDisplayIsOnline(id: DisplayId) -> u32 { u32::from(id == DisplayId::MAIN) }
     // Big Sur: (u32 max, u32 *displays, u32 *count) -> i32 (0); 0x7fff24d04be6. The count is
     // written only if the pointer is non-null.
     fn SLGetActiveDisplayList(max: u32, displays: *mut DisplayId, count: *mut u32) -> i32 {
@@ -90,7 +97,10 @@ abi! {
         unsafe { write_out(rect, bounds) };
         0
     }
-    fn SLSGetDockRectWithOrientation(_: ConnectionId, rect: *mut Rect, orientation: *mut i32, reason: *mut DockReason) -> i32 {
+    // Big Sur: (int cid, CGRect *rect, int32_t *reason, int32_t *orientation), void; 0x7fff24beab66. The client copies the
+    // reply fields in order, so the first integer is what Dock sent first to SLSSetDockRectWithOrientation (reason, then
+    // orientation). We keep Rust's i32 return of 0 (callers ignore it; Apple returns void).
+    fn SLSGetDockRectWithOrientation(_: ConnectionId, rect: *mut Rect, reason: *mut DockReason, orientation: *mut i32) -> i32 {
         let Some((dock, dock_orientation, dock_reason)) = with_logging(|| skylight().dock_bounds()) else {
             return CgError::IllegalArgument.code();
         };
@@ -98,9 +108,9 @@ abi! {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(rect, dock) };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(orientation, dock_orientation.into()) };
-        // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(reason, dock_reason) };
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(orientation, dock_orientation.into()) };
         0
     }
     fn SLSGetCurrentDisplayMode(_: DisplayId, mode: *mut i32) -> i32 {
@@ -217,6 +227,25 @@ abi! {
         unsafe { destination.write(uuid) };
         if uuid.is_null() { CgError::Failure.code() } else { 0 }
     }
+    // Big Sur: void (CFUUIDRef uuid, u32 max, u32 *displays (may be NULL), u32 *count); 0x7fff24cbfdc7. Writes count 0 and
+    // displays[0] = 0 first, then count = min(matches, max) over the active display list.
+    fn SLSGetDisplaysWithUUID(uuid: Raw, max: u32, displays: *mut DisplayId, count: *mut u32) {
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(count, 0) };
+        if max != 0 {
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(displays, DisplayId(0)) };
+        }
+        // SAFETY: `uuid` is null or the caller's CFUUID.
+        let Some(bytes) = (unsafe { cf::read_uuid(uuid) }) else { return };
+        // The active display list is the main display only.
+        if max != 0 && bytes == DisplayUuid::of(DisplayId::MAIN).into_bytes() {
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(displays, DisplayId::MAIN) };
+            // SAFETY: the out-pointer is null or the caller's storage for this value.
+            unsafe { write_out(count, 1) };
+        }
+    }
     fn SLSGetDisplayDepth(_: DisplayId, depth: *mut i32) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(depth, 4) };
@@ -256,6 +285,21 @@ abi! {
 )]
 mod tests {
     use super::*;
+
+    #[test]
+    fn displays_with_uuid_maps_back() {
+        let uuid = cf::uuid(DisplayUuid::of(DisplayId::MAIN).into_bytes()).unwrap();
+        let other = cf::uuid([7; 16]).unwrap();
+        let (mut displays, mut count) = ([9u32; 2].map(DisplayId), 9);
+        unsafe {
+            SLSGetDisplaysWithUUID(uuid.as_raw(), 2, displays.as_mut_ptr(), &raw mut count);
+            assert_eq!((count, displays[0]), (1, DisplayId::MAIN));
+            SLSGetDisplaysWithUUID(other.as_raw(), 2, displays.as_mut_ptr(), &raw mut count);
+            assert_eq!((count, displays[0]), (0, DisplayId(0)));
+            SLSGetDisplaysWithUUID(null_mut(), 0, null_mut(), &raw mut count);
+            assert_eq!(count, 0);
+        }
+    }
 
     #[test]
     fn power_state_argument_checks() {

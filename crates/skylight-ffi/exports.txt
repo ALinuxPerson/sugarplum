@@ -51,6 +51,7 @@ T _SLDisplayBounds
 T _SLDisplayCopyAllDisplayModes
 T _SLDisplayCopyColorSpace
 T _SLDisplayIsActive
+T _SLDisplayIsOnline
 T _SLDisplayModeGetIOFlags
 T _SLDisplayModeGetPixelsHigh
 T _SLDisplayModeGetPixelsWide
@@ -140,11 +141,13 @@ T _SLSGetDisplayBounds
 T _SLSGetDisplayDepth
 T _SLSGetDisplayModeDescriptionOfLength
 T _SLSGetDisplayModeDescriptionsOfLength
+T _SLSGetDisplaysWithUUID
 T _SLSGetDockRectWithOrientation
 T _SLSGetEventPort
 T _SLSGetNumberOfDisplayModes
 T _SLSGetNumberOfDisplays
 T _SLSGetOnlineDisplayList
+T _SLSGetPotentiallyActiveDisplayList
 T _SLSGetSpaceManagementMode
 T _SLSGetSurfaceBounds
 T _SLSGetSurfaceOpacity

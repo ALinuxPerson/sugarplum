@@ -60,7 +60,8 @@ abi! {
         1
     }
     fn SLSGetDenyWindowServerConnections() -> i32 { 0 }
-    fn SLSServerMightHaveAcceleration() -> i32 { 0 }
+    // Big Sur: a one-byte bool (0x7fff24b55970).
+    fn SLSServerMightHaveAcceleration() -> u8 { 0 }
 
     fn aqua_appkit_schedule_repaint() {
         logging::with_logging(|| skylight().schedule_repaint());

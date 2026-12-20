@@ -1,0 +1,242 @@
+# Audit: what to recheck against real Big Sur
+
+Status: written December 20, 2026, from the code at `1481541`. Nothing in it has been run on the reference VM yet. It is a work list: delete each item once it is checked, and move the facts it produces to [`docs/internals/`](internals/README.md) with a **[mac]** tag. Delete this file when the list is empty or has moved into issues.
+
+## Why
+
+Until December 19 the only evidence about macOS behavior came from Apple's binaries (**[binary]**) and from our own Darling runs (**[run]**), which show what Apple's apps *accept*, not what Apple's WindowServer *does*. Much of SkyLight and `sugarplum-windowserver` was therefore designed to make an app pass a test, and the design choices were never compared with the real thing. The Big Sur 11.7.11 reference VM (SIP and AMFI off; folders and logins in the gitignored `DEVELOPMENT_VM.md`) and the [macOS probe and SkyLight tracer](../harness/macos-probe/README.md) now make that comparison possible. The first day of tracing (menu bar, menu tracking, owner and status layout, fades) already overturned several assumptions; see [Menu bar tracking on real macOS](internals/events-and-menus.md#menu-bar-tracking-on-real-macos).
+
+This audit lists every place, found by reading the code, where SkyLight, WindowServer or a shim decides something that real macOS might decide differently, and says how to check each one on the VM.
+
+## How to read it
+
+Each item has an ID, what we do now (with the file), what is known, and the check to run. Known status is one of:
+
+- **guess**: chosen by us with no evidence, or to make a test pass.
+- **run**: seen in a Darling run only. Shows what an app tolerates, not what macOS does.
+- **binary**: read from Apple's binary; the run-time behavior is still unseen.
+- **mismatch**: real macOS was already seen to do something else. The fix may already be planned.
+
+Priority:
+
+- **P0**: blocks or shapes current work: native menu tracking ([plan](menu-bar-native-tracking-plan.md), #60, #62), events, activation and ordering.
+- **P1**: state every app sees (stacking, focus, event fields, status items, Dock, displays). Wrong answers cause subtle bugs in later apps.
+- **P2**: matters only for later goals (multiple displays, Spaces, cursors, GPU), or is a diagnostic.
+
+Line numbers drift, so items name files and functions. All paths are relative to the repository root.
+
+## Caveats about the reference
+
+- **Software rendering.** The VM boots with `GPU=off` (std VGA, 1280×800). This matches what our stack sees, but some paths differ from real hardware: `kSLSMenuBarReduceTransparency` came out 1 without the user setting it, and the translucent menu bar keys were never sent. Note which boot was used with each result; use `vm-up.sh --vm bigsur -- --gpu` only when hardware behavior is the question.
+- **One display.** Every multi-display question (inactive menu bars, display lists, `SLGetDisplaysWithRect`) needs a second virtual display first. A QEMU second head is untested.
+- **`-NSWindowHostsLayersInWindowServer NO`.** Every one of our runners and the RunningBoard replacement pass it (item S-1). Real apps run without it, so AppKit hosts layers in WindowServer and calls a different set of `SLS*` surface and context functions. A trace taken without the argument describes a different path from ours. For each surface or flush question, trace both ways.
+- **SIP and AMFI off, debugger attached.** DTrace and lldb slow the traced process; the menu timings show warm software-rendered numbers alongside slower DTrace-attached ones. Quote warm, untraced timings for budgets.
+- **Our apps run as `alp` in a Sugarplum session; the VM runs loginwindow's real session.** Session, audit and launchd facts (L-*) depend on that difference.
+
+## Tooling the audit needs first
+
+Most items below can be answered by four probe upgrades. Doing these first turns most checks into one command.
+
+| ID | Work | Why |
+| --- | --- | --- |
+| T-1 | **Trace every export.** Generate wrapper stubs in [`trace_skylight.c`](../harness/macos-probe/trace/trace_skylight.c) for every symbol in [`exports.txt`](../crates/skylight-ffi/exports.txt) and for each stock-stub symbol in [the stub list](#12-notification-procs-and-other-stock-stubs), logging arguments as raw integers and pointers where the prototype is unverified. The tracer covers 16 functions today; we export 182 functions (and 49 data symbols). | One traced launch of Calculator, TextEdit, Finder and Dock answers "which calls, in what order, with what values" for every subsystem. |
+| T-2 | **Run the tracer under Darling too.** It is already built with `-no_fixup_chains` for that. Insert it into the same app on the Debian VM and write a diff tool (`harness/macos-probe/trace-diff.py`) that aligns two JSONL traces by function and reports calls only one side makes, different argument values and different return values. | Turns every subsystem check into a differential test, and catches calls we never knew about. |
+| T-3 | **Dump WindowServer's view.** Add `windows` with every `CGWindowListCopyWindowInfo` key plus `SLSGetWindowLevel`, tags and `SLSWindowIsOrderedIn`, in stacking order, to `probectl.py`, and the same snapshot from our server through a new debug IPC op. | Stacking, level and visibility questions become a diff of two lists. |
+| T-4 | **Event tap per scenario.** The `tap_start` command already logs all fields. Record a fixed set of scenarios (click, double click, drag, key with modifiers, dead key, scroll, menu open, sheet, modal) and keep the JSON as golden files under `logs/vm/bigsur/`. | Event field and routing checks (E-*) compare against fixed references. |
+
+Record facts, not Apple code: summaries go into the internals notes as their README requires; traces stay in gitignored `logs/vm/bigsur/`.
+
+## Priority summary
+
+| Priority | Items |
+| --- | --- |
+| P0 | O-1 to O-5 (transactions and ordering), A-1 to A-4 (activation and key focus), E-1 to E-5 (event fields and routing), M-1 to M-4 (menu bar; mostly tracked by the plan) |
+| P1 | W-1 to W-7 (window creation and stacking), E-6 to E-12, K-1 to K-4 (keyboard), ST-1 to ST-4 (status items), D-1 to D-6 (display, Dock), R-1 to R-5 (rendering and flush), N-1 (notification procs), S-1 to S-4 (launch arguments and environment), L-1 to L-4 (RunningBoard and LaunchServices) |
+| P2 | SP-1 to SP-5 (Spaces), C-1 (cursor), D-7 to D-9, X-1 to X-6 (other shims), IDs and limits (W-8) |
+
+---
+
+## 1. Window ordering and transactions
+
+AppKit sets levels and orders windows through SkyLight transactions, not through `SLSSetWindowLevel` and `SLSOrderWindow` **[mac]**. We implement only `SLSTransactionSetWindowLevel` (sent at once) and a `SLSTransactionCommit` that returns 0; the rest falls to stock stubs ([`windows.rs`](../crates/skylight-ffi/src/windows.rs)).
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| O-1 | P0 | `SLSTransactionOrderWindow`, `…OrderWindowGroup`, `…ResetWindow` and `SLSSetWindowLevelsForActivation` are stock stubs, so orders through transactions are dropped. | mismatch | T-1 trace of window open, close, minimize, sheet and modal in TextEdit: list every transaction operation with its window and mode, and which of them reach the screen in which order. Confirms the plan's step 4 list is complete. |
+| O-2 | P0 | Server: **a window becomes visible at its first flush** unless ordered out ([`requests.rs`](../crates/windowserver-base/src/requests.rs), flush handling). | guess | With T-3, create a window in the probe (`test window`) and flush it without ordering it in: is it on screen? Finder's first window is never ordered in under Darling ([finder-and-dock](internals/finder-and-dock.md)); see whether real Finder orders it. |
+| O-3 | P0 | `SLSTransactionCommit` ignores its synchronous flag and the transaction object is an empty `CFDictionary` instead of Apple's 0x30-byte CF instance. | binary | Trace which callers commit synchronously, and whether any caller reads the transaction (`CFGetTypeID`) after creating it. |
+| O-4 | P0 | `SLSOrderWindowList` applies its entries one at a time; real macOS swaps menus with one two-entry call **[mac]**. `OrderPlace` maps 0 out, 2 front, other positive above, negative below ([`models/window.rs`](../crates/models/src/window.rs)); `SLSOrderWindowListWithOperation` remaps 2 to above and caps the count at 0x400. | binary for the cap; guess for 2 and the sign rule | Trace `SLSOrderWindow`, `SLSOrderWindowList` and the transaction order mode values across the scenarios in O-1; note every mode value seen and its visible effect. |
+| O-5 | P0 | `SLSOrderFrontConditionally` ignores its third argument and orders the window to the front unconditionally. | mismatch in part: HIToolbox calls it on every press while tracking **[mac]** | Find what the 8-byte argument means (vary the case: window already front, window of an inactive app) and whether it ever leaves the order alone. |
+
+## 2. Windows, shapes and stacking
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| W-1 | P1 | **Stacking tiers** ([`stacking.rs`](../crates/windowserver-base/src/stacking.rs) `visible`): windows below the Dock level, then the Dock, then the active app's `Menubar` window, then everything above the Dock. Inside a tier, order is insertion and order-request order, **not level**: a Floating window ordered below a Normal one draws under it. | guess | T-3 with windows at levels 0, 3, 8 (modal panel), 20, 24, 25, 101: order a higher-level window below a lower one with `SLSOrderWindow(…, -1, rel)` and read back the order. Real WindowServer is expected to sort by level first. |
+| W-2 | P1 | **Regions become bounding boxes** at create and reshape (`region_bounds` in [`windows.rs`](../crates/skylight-ffi/src/windows.rs)); the opaque shape, weighting and the two extra regions of `SLSShapeWindowInWindowCoordinates` are dropped. Hit testing treats every window as its rectangle except the Dock, which passes clicks through transparent pixels ([`window.rs`](../crates/windowserver-base/src/window.rs)). | guess | Trace the regions AppKit passes for a rounded window, a menu and the Dock (log the rectangles via `CGSRegionEnumerator`). Click just inside the rounded corner of a window and in a transparent part of the Dock: which window gets the press? This decides whether hit testing needs shapes rather than alpha. |
+| W-3 | P1 | Server: an origin off the desktop on either axis becomes **120** (`OFF_SCREEN_PLACEMENT`, [`requests.rs`](../crates/windowserver-base/src/requests.rs)). | guess | Create a probe window at (−500, −500) and at (5000, 0): does WindowServer keep the origin? Then decide whether the clamp belongs in AppKit-facing code or nowhere. |
+| W-4 | P1 | Server turns a `Retained` backing into `Buffered`; SkyLight defaults unknown windows to Buffered. | guess | `windows` reports `store_type` for every window: record the values for ordinary windows, menu bar image windows (known to differ **[mac]**) and menus. |
+| W-5 | P1 | A window without a region gets **240×320** at the origin ([`skylight/window.rs`](../crates/skylight/src/window.rs) `DEFAULT_SIZE`), and `SLSGetWindowSize` falls back to it on failure. | guess | Call `SLSNewWindow` with a NULL region from the probe and read the bounds back. |
+| W-6 | P1 | Coordinates are truncated to integers on the wire, and `SLSMoveWindow` with a NULL point moves to (0, 0). | guess | Move a window to (100.5, 100.25) and read the bounds back; call `SLSMoveWindow` with NULL and record the error. |
+| W-7 | P1 | `SLSSetWindowAlpha` is a stock stub, and the server has no per-window alpha: `WindowOpacity` only stores a flag and the scene draws every window at alpha 1. No shadows. | mismatch: the server fades closing menus with alpha, and AppKit sets alpha on teardown **[mac]** | Trace `SLSSetWindowAlpha` over the O-1 scenarios and a Dock hover; check whether shadows are server-drawn (the spike saw a separate `L008` shadow surface **[run]** in Apple's server). |
+| W-8 | P2 | Window IDs start at **100**, are never reused, and each connection may own at most **64** windows (`WINDOW_LIMIT`). Connection IDs start at `0x10001`. | guess | Record window numbers and `SLSMainConnectionID` values for a freshly launched app; open more than 64 windows (TextEdit documents) and see whether anything stops. |
+| W-9 | P1 | `SLSFindWindowAndOwner` ignores its two `u32` and one `u8` arguments and asks the server for the topmost window at a floored point. | binary for the prototype; guess for the semantics | Trace callers and their argument values (Dock drag and drop, `NSWindow windowNumberAtPoint:`), and test whether menus, status items and windows of other apps are skipped by some argument. |
+
+## 3. Activation, front process and key focus
+
+Our model: one active pid in the server, which owns the menu bar and the keyboard; key focus is the last left-clicked window ([`input.rs`](../crates/windowserver-base/src/input.rs), [`sessions.rs`](../crates/windowserver-base/src/sessions.rs)). SkyLight builds the activation event itself and passes it to `-[NSApplication sendEvent:]` ([`appkit.rs`](../crates/skylight/src/appkit.rs)).
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| A-1 | P0 | **Any key event activates the app that owns its target window** (`send` in [`input.rs`](../crates/windowserver-base/src/input.rs)). | guess | With the probe active, post a key while another app's window is frontmost-but-inactive: does the other app ever activate? Expected: no, keys go to the active app's key window. |
+| A-2 | P0 | Activation is an `NSEventTypeAppKitDefined` event (subtype 1 or 2) built in the app, with location 0, window 0 and `systemUptime` as timestamp, delivered with `sendEvent:` directly instead of through the event port. If there is no key window afterwards, SkyLight picks the first visible key-capable window not titled `Menubar` and calls `makeKeyWindow`. | run (the subtype); guess (delivery, fields, key window choice) | T-4 tap with all event types during activation by click, by Dock and by `activate-app`: record the AppKit-defined events' subtypes, data fields, window and timestamp. Note whether AppKit, not WindowServer, chooses the key window. |
+| A-3 | P0 | Server activates an app at its **first mapped focusable window** unless SkyLight reported it as UI-element or background-only (`AppPolicy`, a Sugarplum-only message). Any client may activate any pid (`ActivatePid`) with no check; SkyLight activates itself locally for `kCurrentProcess`. | guess; real WindowServer learns the front process from CPS (`_XSetFrontProcess` → `SetFrontProcessRec`) **[mac]** | Trace `SLPSSetFrontProcessWithOptions` (window and options arguments) for a Dock launch, a `open` launch and an app that activates itself; DTrace `CPXSetFrontProcess` in WindowServer to see which requests change the front process and which are refused. Decide whether `AppPolicy` can go once activation follows CPS. |
+| A-4 | P0 | Pop-up menu windows (level 101) and other high-level windows are focusable, so a press on them can take key focus and activation; only `Menubar`, Dock-level and Status-level windows are not ([`window.rs`](../crates/windowserver-base/src/window.rs) `is_focusable`). The key target falls back from the last-clicked window to the active app's topmost focusable window, then to the global topmost. | guess | Click a menu, a tooltip, a floating panel and a status item: which app is front and which window is key afterwards (`windows` plus `apps`)? Record the fallback when the key window closes. |
+| A-5 | P1 | Only a left-button press activates; right and other buttons do not. Every press is delivered, including the first click into an inactive window. | guess | Right-click and middle-click an inactive window: does it activate? Does the first click reach the inactive app (AppKit's `acceptsFirstMouse` decides in the app; check that the server delivers it). |
+| A-6 | P1 | `SLPSGetFrontProcess` does not write the PSN on failure, `SLPSGetCurrentProcess` zeroes it; `SLPSSetFrontProcess` returns success when LaunchServices is not loaded. | guess | Low cost to check in the probe; only matters for error paths. |
+
+## 4. Events and input routing
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| E-1 | P0 | **Event fields.** `locate` writes the same window into fields 51, 91 and 92, the owner into 52 and our pid into 40, for every event including key events ([`skylight/input.rs`](../crates/skylight/src/input.rs)). We never set 39 (PSN), 41/43/44 (poster), 55 (`NSEvent` type) or 58. | mismatch: key events have no field 51; 91 and 92 name the window under the pointer and differ during tracking **[mac]** | Done in part. Finish with T-4: a table of every field per event type, then match it in `EventData`. |
+| E-2 | P0 | No system-defined event before a mouse down or up. | mismatch: real macOS sends one before each **[mac]** | Record its subtype and data fields with T-4, then decide whether AppKit needs it (it may drive button state in `NSEvent pressedMouseButtons`). |
+| E-3 | P0 | Background events: a mask without a shape covers the whole screen; a shape set while the pointer is inside sends entered at once; moves for a whole-screen region go to the app's topmost level-101 window; an app never gets a background copy for its own window ([`background.rs`](../crates/windowserver-base/src/background.rs)). | mismatch in part, guess in part (documented as "our choice") | Already seen: moves during tracking go to the open menu window **[mac]**. Still to check: entered on a shape set under the pointer (Dock: set the shape while hovering), whether an app gets copies for its own windows, and what `0x400005f` and `0xffc01cfe` masks deliver. |
+| E-4 | P0 | `SLSInputButtonState` and `SLSInputModifierKeyState` are implemented but not exported (stock stubs return 0). | binary and mac for the ABI; mismatch in behavior | Planned (step 4). Also confirm modifier indexes 0–3 and 5–8 by holding each key during a traced press (only Command is confirmed). |
+| E-5 | P0 | Pointer queries (`SLSCurrentInputPointerPosition`, `SLSGetCurrentCursorLocation`) make a synchronous IPC round trip each call and return (0, 0) on failure; real SkyLight reads shared memory. | binary | Count calls per second during a drag and during tracking with T-1. If they are frequent, the round trip matters for latency; the answer decides whether to add a shared-memory page. |
+| E-6 | P1 | Double-click: **500 ms** and **4 points** on each axis, hard-coded ([`pointer.rs`](../crates/windowserver-base/src/pointer.rs)); one `event_number` counter for all buttons. | guess | Read `defaults read -g com.apple.mouse.doubleClickThreshold` and post clicks at 300, 500 and 700 ms and at 3, 5 and 8 points apart; record field 1. Check whether `event_number` is per button. |
+| E-7 | P1 | **Scroll events are not implemented**: winit and libinput axis events are dropped and the protocol has no opcode. | gap | T-4 with continuous (trackpad) and line (wheel) scrolls: record type 22 fields (deltas, phases, `isContinuous`, momentum), so the protocol can carry what AppKit reads. |
+| E-8 | P1 | Mouse events: pressure 1.0 when any button is down, click count 0 on motion, motion without a button counts as left. | guess | T-4 move, drag and press. |
+| E-9 | P1 | `SLEventPost` is a no-op; `SLEventCopyIOHIDEvent` and `SLEventGetEventRecord` return NULL. | guess | Trace whether any of the four apps calls them; if AppKit reads the record (layout known **[mac]**), implement it. |
+| E-10 | P1 | Field values live in a 256-slot table; fields above 255 are dropped and the integer/double conversion between slots is guessed. Field 77 holds the first ASCII character. | guess | T-4 reads fields 0–255 and a few above through both getters; compare. |
+| E-11 | P1 | Event timestamps are Linux `CLOCK_MONOTONIC` ns, matched to Darling's `mach_absolute_time`; the activation event uses `systemUptime` seconds. | run | Compare event timestamps with `mach_absolute_time` in the probe; only the units and base matter. |
+| E-12 | P1 | IPC: unsent motion is coalesced, and a client with over 256 queued messages is disconnected. | guess | Check whether real WindowServer coalesces moves (count moved events per second during a fast drag with T-4). |
+
+## 5. Keyboard
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| K-1 | P1 | Translation from keycode to text happens **in the app** with `UCKeyTranslate`; the server sends XKB keycodes and announces a layout name once per process. | inferred: our note says WindowServer translates and keeps dead-key state | T-4 a dead key sequence (`⌥e e`) and a key with a non-US layout selected: do the events arrive with their Unicode string already filled? Trace `UCKeyTranslate` in the app (lldb breakpoint count) to see whether the app translates at all. |
+| K-2 | P1 | Keyboard type hard-coded to **40**; autorepeat always 0; fn and numeric-pad flags on arrows and function keys hard-coded ([`keymap.rs`](../crates/skylight/src/keymap.rs)). | guess | T-4 arrows, F-keys, a held key (autorepeat field 8) and `LMGetKbdType`. The VM's keyboard type may differ from a Mac's; record it. |
+| K-3 | P1 | Modifiers use a private bitmask in the protocol; Caps Lock toggles in the server and survives `ReleaseAll`; flags-changed events come from SkyLight. | run | T-4 each modifier, left and right: record flags-changed events and the device-dependent bits (`NX_DEVICEL*`). |
+| K-4 | P1 | Unicode string capped at 32 UTF-16 units; a US fallback (shift XOR caps) when no layout is loaded; 23-entry XKB → TIS layout table ([`keyboard.rs`](../crates/skylight/src/keyboard.rs)). | guess | Compare the TIS input source IDs on the VM for each XKB name in the table (`defaults read com.apple.HIToolbox AppleEnabledInputSources` after adding each). |
+
+## 6. Menu bar
+
+The [native tracking plan](menu-bar-native-tracking-plan.md) already covers what real macOS does and how to get there. Its items are listed only so this audit is complete; do not duplicate the work.
+
+| ID | Pri | What we do | Known | Next |
+| --- | --- | --- | --- | --- |
+| M-1 | P0 | SkyLight intercepts presses on the `Menubar` window, finds the title with HIToolbox's `_GetMenuTitleBounds`, opens it with `popUpMenuPositioningItem:`, closes with a synthetic press on window 0, switches on hover after 40 ms, drops superseded presses and takes the open title from the position of the last pop-up ordered in ([`runtime.rs`](../crates/skylight/src/runtime.rs), [`appkit.rs`](../crates/skylight/src/appkit.rs)). | mismatch | Plan step 4. |
+| M-2 | P0 | The bar is the app's own `Menubar` window found **by title**, drawn over a 24-point strip of a hard-coded light gray ([`scene.rs`](../crates/windowserver/src/scene.rs)). `SLSSetMenuBars` and `SLSCopyActiveMenuBarDisplayIdentifier` are stock stubs. | mismatch | Plan step 5. Still unchecked: whether HIToolbox orders the image windows in at all once `SLSSetMenuBars` exists (on Darling), and the opaque bar color in software rendering (capture window 3). |
+| M-3 | P0 | No fades: `SLSSetWindowProperty` is a stock stub. | mismatch | Plan step 6. Also trace every other key apps set with `SLSSetWindowProperty`; the fade keys are the only ones known. |
+| M-4 | P0 | During tracking, large windows are republished only every 250 ms, and "menu window" means pop-up, level 101, menu bar, **or under a quarter of the display** ([`skylight/window.rs`](../crates/skylight/src/window.rs) `repaint_menu_windows`). | guess | Plan step 3. |
+| M-5 | P1 | Menu backdrop: a 0.925 gray rounded rectangle inset 6 points drawn behind menu text, because `renderInContext:` omits the material ([`bitmap.rs`](../crates/skylight/src/bitmap.rs)). | guess | Capture a menu window with `capture` in software rendering and compare color, corner radius and inset. Find where the material comes from: an app layer, or a server-side backdrop (trace `SLSSetWindowProperty` and surface calls on the menu window, with and without S-1). |
+
+## 7. Status items
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| ST-1 | P1 | Server layout from the right edge in **registration order**, no spacing or margin, and ignores `menuBarStatusBarAvailableSpace` ([`requests.rs`](../crates/windowserver-base/src/requests.rs)). | mismatch: real layout uses the owner's available space and orders out overflow **[mac]** | Remaining unknown: the order and spacing of items. `SLSTransactionSystemStatusBarRegisterSortedWindow` has a priority argument we ignore; trace its values for each item (Clock, Control Center, Wi-Fi, Spotlight, input menu) and compare with their x positions. |
+| ST-2 | P1 | Status windows are moved by SkyLight calling `-[NSWindow setFrameOrigin:]` on the app's own window when the server sends `StatusFrame`. | guess | Trace how a status window moves on real macOS when another item appears: does the app get a reshape or move request, or does WindowServer move it without telling AppKit? This decides whether `StatusFrame` survives. |
+| ST-3 | P1 | `-[NSStatusItem popUpStatusItemMenu:]` is swizzled: a press on a level-25 window opens the menu with `popUpMenuPositioningItem:` at the item's corner. `SLSCopySystemStatusBarMetrics` returns NULL. | guess (workaround) | Plan step 7. Trace `SLSCopySystemStatusBarMetrics` (return value) and what AppKit does between the press and the menu showing. |
+| ST-4 | P1 | Windows titled `com.apple.menuextra.*`, or flagged `status_popup`, get the status level before registration (a Sugarplum flag). | guess | Record the levels of menu extra windows and their panels before and after registration with T-3. |
+
+## 8. Displays, Dock and scale
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| D-1 | P1 | **Display mode descriptions**: only the 0xd4 and 0x84 layouts are verified. Values at 0x04 (7), 0x1c (8), 0x20 (3), 0xb4 (1), the pixel encoding string, refresh and scale were filled by us ([`skylight/display.rs`](../crates/skylight/src/display.rs)). | binary for layout; guess for values | Call `SLSGetDisplayModeDescriptionOfLength` from the probe for every mode and hex-dump the records (std VGA and GPU boots). |
+| D-2 | P1 | `SLDisplayCopyAllDisplayModes` returns an array holding **CFNumber 0** instead of `CGDisplayMode` objects, and the `SLDisplayModeGet*` accessors ignore their argument; one mode only; IOFlags `(1<<25)|7`. | guess | `CGDisplayCopyAllDisplayModes` in the probe: count, types, flags and sizes. Check which apps call it (System Preferences' Displays pane, goal 14). |
+| D-3 | P1 | Display UUID `A4DA117B-2067-4430-8001-0000000000NN`, display ID 1. | guess; `SLSCopyActiveMenuBarDisplayIdentifier` gave `FFFFFFFF-…` **[mac]** | Record `CGMainDisplayID`, `SLSCopyDisplayUUID` and `CGDisplayCreateUUIDFromDisplayID` on the VM. Check whether anything compares the UUID to a fixed value. |
+| D-4 | P1 | Dock rect from the opaque-pixel bounds of level-20 windows; orientation always 2 (bottom), reason 0. `SLSSetDockRectWithOrientation` is a stock stub. | binary for the codes; guess for the derivation | Trace Dock's `SLSSetDockRectWithOrientation` with the Dock at the bottom, left and right and with magnification on, and compare with `SLSGetDockRectWithOrientation` from another app. If the Dock tells the server its rect, store what it sends instead of deriving it from pixels. |
+| D-5 | P1 | `SLSServerMightHaveAcceleration` returns 0. | guess | Read it on both VM boots; record which code paths in AppKit or QuartzCore change on it. |
+| D-6 | P1 | Backing scale is `max(requested resolution, display scale)`; scale 1 or 2 chosen from the host. | inferred ("WindowServer's backing contract") | On a 2× GPU boot, ask for resolution 1.0 on a window (`SLSSetWindowResolution`) and capture it: does the backing stay at 1×? |
+| D-7 | P2 | Single display: `SLGetDisplaysWithRect` and `SLDisplayBounds` ignore their arguments; flips to bottom-left coordinates use the cached display height (0 before the first connection). | guess | Needs a second display; record only the single-display answers now. |
+| D-8 | P2 | Power-state notifications are registered and never called back; `SLSDisplayManagerRequestDisplaysIdle` returns 0 (an archived note says real SkyLight returns 1004 without a display manager); headroom 1.0, depth 4, theme 0, underscan 0. | guess | Read each in the probe; cheap. |
+| D-9 | P2 | `SLSCopyWindowColorSpace` returns the display's sRGB space for every window. | guess | Read it for an ordinary window and a menu bar image window. |
+
+## 9. Rendering, flush and repaint
+
+These are Sugarplum's own design (software readback of the layer tree), so there is no one-to-one macOS behavior; the checks look for what our scheduling assumes about apps.
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| R-1 | P1 | `schedule_repaint` runs `[NSApp updateWindows]`, a CoreAnimation flush and a repaint of every window 8 ms after a request; a run-loop observer at order 2,100,000 repaints surface windows with a 16 ms to 1 s backoff, because Dock never flushes after a commit. | run | Trace `SLSFlushWindow*`, `SLSReenableUpdateTokenWithSeed` and transaction commits for Dock, with and without S-1. If Dock relies on the server to composite its layers when hosting in WindowServer, our observer is the stand-in; document that instead of treating it as an app quirk. |
+| R-2 | P1 | `SLSFlushWindowContentRegion` ignores its region; `SLSReenableUpdateTokenWithSeed` writes seed 1. | guess | Trace the regions and seeds apps pass and the seed values real SkyLight returns. |
+| R-3 | P1 | `SLSCreateLayerContext` returns a local counter ID and port 0, and refuses the capability probe (cid `0x21cef90`) so QuartzCore renders in the app. | binary | With S-1 both ways, trace `SLSCreateLayerContext` returns on the VM to confirm the probe's meaning. |
+| R-4 | P1 | `SLSBindSurface` supports only kind 4; surface opacity, resolution and properties are stored but ignored. | binary | Trace which kinds and properties appear on the VM (with S-1 both ways). |
+| R-5 | P1 | Shadows are dropped from frames drawn while a window changes, then one full frame is drawn after it settles. Blank frames are never published. | run | Visual only. Capture the same window on both systems to compare shadow size and offset once shadows are server-side (W-7). |
+
+## 10. Spaces
+
+Spaces live in the server, but nothing on screen depends on them yet: switching Spaces hides nothing.
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| SP-1 | P2 | Space masks are ignored: every query returns every Space. | inferred (CGSInternal headers, Hammerspoon) | Create two desktops in Mission Control and call `SLSCopySpaces` and `SLSCopySpacesForWindows` with each mask bit alone. |
+| SP-2 | P2 | `SLSSpaceCreate` always creates a system Space (type 2) and ignores its flag and options. | guess | Trace the arguments Dock passes when the user adds a desktop and when an app goes full screen. |
+| SP-3 | P2 | `id64`, `ManagedSpaceID` and `wsid` are equal; the user Space is 1 with no UUID; created Spaces count from 2. | guess | The probe's `spaces` command already dumps the real dictionary; compare values. |
+| SP-4 | P2 | Spaces never affect visibility. | gap | Record which windows `CGWindowListCopyWindowInfo` reports on screen after switching desktops, and which levels stay on every Space (menu bar, Dock, status items). |
+| SP-5 | P2 | Single display for every managed-display call. | guess | Needs a second display. |
+
+## 11. Cursor
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| C-1 | P2 | No cursor API: the DRM backend draws a fixed 12×19 arrow, winit none. | gap; the cursor is a WindowServer window in software rendering **[mac]** | For [goal 9](roadmap-backlog.md#9-mac-cursors): trace cursor calls (`SLSSetCursor*`, `SLSRegisterCursorWithData`, hide and show) during an I-beam hover, a resize and a busy app. Add them to T-1. |
+
+## 12. Notification procs and other stock stubs
+
+Real apps learn about activation, display, space and window changes through `SLSRegisterNotifyProc` and `SLSRegisterConnectionNotifyProc`. All of these fall to stock stubs, and our code pokes AppKit directly instead (activation, status windows, keyboard layout).
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| N-1 | P1 | `SLSRegisterNotifyProc`, `SLSRegisterConnectionNotifyProc`, `SLPSSetNotifications`, `SLPSModifyConnectionNotifications`, `_SLPSRegisterWithServer` are stock stubs. | gap | Trace the notification types each app registers, then DTrace which ones WindowServer sends during activation, a display change, a Space switch and a window close. This list is the best guide to which of our AppKit pokes can become notifications. |
+| N-2 | P1 | Also stock stubs, seen called: `SLSManagedDisplaysCopyRoleWindows`, `SLSAddTrackingRegion`, `SLSGetSymbolicHotKeyValue`, `SLSSetSymbolicHotKey`, `SLSGetGestureEventSubmask`, `SLSSetGestureEventSubmask`, `SLSSecondsSinceLastInputEvent`, `SLSSetConnectionProperty`, `SLSDisplayStatusQuery`, `SLSPackagesEnableConnectionOcclusionNotifications`, `SLSGetAppearanceThemeLegacy`, `SLSSetKitVersion`. Dock imports 184 `CGS*` functions, most still stubs. Zero stubs in our own overlay: `SLSCoordinatedLocalNotificationCenter`, `SLSCopyCoordinatedDistributedNotificationFencePort`, `SLSHWCaptureWindowListInRectWithSeed`, VBL and HDR queries, two Space spacer calls, two status bar transaction calls. | gap | T-1 then T-2: rank by call count and by whether the caller checks the result. Implement only those whose answers change behavior. |
+| N-3 | P1 | `SLSessionCopyCurrentDictionary` returns a fixed dictionary (on console, login done under both `kCGSessionLoginDoneKey` and `kCGSSessionLoginDoneKey`, user ID, console set 0) with no session or audit ID or user name. | guess | Dump `CGSessionCopyCurrentDictionary` on the VM and match keys and types. |
+| N-4 | P1 | `SLSServerPort` and `SLWindowServerCFMachPort` return a local receive port nobody services. | run | Trace what callers send on it, if anything. |
+| N-5 | P1 | On first connection SkyLight sends the app its own open-application AppleEvent. | run (needed for `applicationDidFinishLaunching:`) | Trace where real apps get `aevt/oapp` (LaunchServices launch vs `open`); the fix belongs in the launch path (L-1), not in SkyLight. |
+
+## 13. Launch arguments, environment and session
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| S-1 | P1 | Every app gets **`-NSWindowHostsLayersInWindowServer NO`** from the runners ([`sugarplum-vm-apps.sh`](../harness/tests/sugarplum-vm-apps.sh) and the others) and from the RunningBoard replacement ([`sugarplum-runningboardd.m`](../harness/shims/sugarplum-runningboardd.m)). | inferred | `ps -o args=` for Dock-launched and `open`-launched apps (no such argument expected); then T-2 Calculator with and without it. This also gates R-1 to R-4 and M-5. |
+| S-2 | P1 | Every app gets `-ApplePersistenceIgnoreState YES`; Finder gets `-QuitMenuItem YES`. | run | Confirm real launches pass neither, and that Finder reads `QuitMenuItem` from its defaults (`defaults read com.apple.finder QuitMenuItem`). These are fine as session defaults but should move to preferences rather than arguments. |
+| S-3 | P1 | Environment: `HOME`, `USER`, `LOGNAME` and `PATH` fixed to `alp`; the RunningBoard replacement lets its own base file override the caller's `__additionalEnvironment`. | guess | Dump the environment of a Dock-launched app (`ps eww`, `launchctl procinfo`) and record what LaunchServices puts in `__additionalEnvironment`. |
+| S-4 | P1 | Dock and Finder are started directly by our session script with three shim libraries inserted; macOS starts them through `com.apple.Dock.agent` and loginwindow. | gap | `launchctl print gui/501/com.apple.Dock.agent` and the Finder and SystemUIServer jobs: arguments, environment and keep-alive policy, for [goal 10](roadmap-backlog.md#10-loginwindow-runs-the-session). |
+
+## 14. RunningBoard and LaunchServices
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| L-1 | P1 | The RunningBoard replacement spawns apps itself with `posix_spawn` (stdin `/dev/null`); real RunningBoard creates launchd jobs. Handshake replies have empty key arrays; audit token words are faked (session 100000, pid version 1); assertions are stateless; monitors get only exit events (type 1 clean, 2 otherwise, domain 2 for signals); everything else gets error 501. | run (the whole [RunningBoard note](internals/runningboard.md)) | Insert a trace-only XPC interposer (adapt [`apple-lsd-shim.c`](../harness/shims/apple-lsd-shim.c)) into the real `runningboardd`: capture handshakes, a Dock launch request, state updates to monitors, and exit events for a quit, `kill -9` and a crash. `launchctl print gui/501` for the `application.*` jobs. |
+| L-2 | P1 | The launchservicesd shim adds `LSWantsToComeForwardAtRegistrationTimeKey = true` to every foreground process that is not cacheable, and maps audit session 0 to 100000. | run | `lsappinfo info` for a launched app: is the key present? Audit session IDs of GUI processes. |
+| L-3 | P1 | Command numbers (500 = check-in is inferred), asynchronous replies and notification codes 512–517 in the [LaunchServices note](internals/launch-services.md) are from Darling runs. | run | `lsappinfo listen +all` during app switching, and the trace-only shim in the real `launchservicesd`. |
+| L-4 | P1 | The database shim forces `FSNode canReadURL:` to YES for Calculator and TextEdit, and falls back to `rename()` when saving the store; `LS_DATABASE_DIR` and `lsd runAsRoot` are set by the runner. | run | `fs_usage` on `lsd` during `lsregister -f`; check the store name and whether `LS_DATABASE_DIR` is honored. |
+
+## 15. Other shims and overlays
+
+| ID | Pri | What we do | Known | Check on the VM |
+| --- | --- | --- | --- | --- |
+| X-1 | P1 | The startup metadata probe, inserted into every app, forces `_NSURLApplicationNapIsDisabledKey` = true and `_NSURLApplicationHighResolutionModeIsMagnifiedKey` = false ([`app_startup_metadata_probe.c`](../overlays/src/app_startup_metadata_probe.c)). | run | Read both keys for Calculator, TextEdit and Finder on the VM; if real answers differ (App Nap on by default), the workaround changes behavior beyond avoiding the lock cycle. |
+| X-2 | P2 | The eligibility overlay returns 2 from `os_eligibility_get_domain_answer` without writing its output, 0 from `_os_feature_enabled_simple_impl` (every feature flag off), NULL from `__user_local_dirname` and `container_*` ([`libsystem_eligibility_compat.c`](../overlays/src/libsystem_eligibility_compat.c)). | guess | Call each in a probe on the VM; list the feature flags Big Sur's frameworks query (`/System/Library/FeatureFlags`) and whether any of them is on by default. |
+| X-3 | P2 | Dock preferences plist: one Calculator tile with a bare path (`_CFURLStringType 0`), version 1; the shim keeps CoreFoundation in direct file access ([`sugarplum-vm-dock-setup.sh`](../harness/tests/sugarplum-vm-dock-setup.sh), [`apple-dock-prefs-shim.c`](../harness/shims/apple-dock-prefs-shim.c)). | run | `defaults read com.apple.dock` for a fresh user (expected `file://` URLs, type 15, `GUID`, `book`); whether Dock is sandboxed. |
+| X-4 | P2 | IconServices shims: report sandbox success, `ENOATTR` for quarantine, and a fallback cache directory. | run | Which users run `iconservicesagent`, its cache directory and sandbox state. |
+| X-5 | P2 | `SystemVersion.plist` overlay (`ProductCopyright 1983-2024`, `iOSSupportVersion 14.7`) and no `SystemVersionCompat.plist`. | guess | `cat` both files on the VM and copy the real values. |
+| X-6 | P2 | Cache allowlists ([`config/cache-allowlists/`](../config/cache-allowlists/)) were selected by trial; the Finder prefix drops `com.apple.ProgressReporting` from FileCoordination. | run | Run each app with `DYLD_PRINT_LIBRARIES=1` on the VM and diff against allowlist plus Darling-provided images; `launchctl print system/com.apple.FileCoordination`. |
+
+Darling-only workarounds (crash trace's nested `os_log` drop, `freadlink`, the dyld cache probe, the `mldr` patches) have nothing to compare on macOS, apart from the DSMOS check: dump a decrypted Finder `__TEXT` page in lldb on the VM and compare it byte for byte with `mldr`'s output.
+
+## Already verified, no action
+
+So nobody repeats them: the menu bar picture, owner rules and status item layout; `SLSSetMenuBars` contents and frequency; menu open, switch, close, fade and rapid-click timing; event fields 39, 40, 51, 52, 91 and 92 during tracking; the legacy event record layout; window levels from `SLWindowLevelForKey`; transaction opcodes for level and order; `SLSInputButtonState` and `SLSInputModifierKeyState` ABIs. See [Events and menus](internals/events-and-menus.md) and [SkyLight windows](internals/skylight-windows.md).
+
+## Suggested order
+
+1. T-1 and T-2 (tracer everywhere, differential traces), then one traced run each of Calculator, TextEdit, Finder and Dock on both VMs. This settles most of O-*, N-*, R-*, D-4 and the stock-stub list in one pass.
+2. T-3 and T-4, then the P0 checks in sections 1, 3 and 4, which feed directly into step 4 of the menu plan.
+3. S-1, because it decides how to read every surface and flush trace.
+4. P1 checks by subsystem, each closing with an internals note update and an issue for any mismatch worth fixing.
+5. P2 when the goal that needs them starts.

@@ -13,7 +13,7 @@ Traced on the Big Sur reference VM with DTrace and lldb on December 20. Details 
 - The bar on screen is WindowServer's own window (number 3, level 24, full width). The app draws its titles into an off-screen image window and names it in `SLSSetMenuBars`, together with the highlighted title's rectangle and a tint color. WindowServer draws the image and, we infer, the highlight. Our server instead shows HIToolbox's `Menubar` window as an ordinary window found by its title.
 - `SLSSetMenuBars` is sent on every highlight change, not once.
 - During tracking, moves anywhere go to the app as events for its open menu window; presses over another app's window go to the tracking app as events for that window, tagged with the owner's connection, and to the owner as usual. Presses, drags and the release on the bar go to the bar window.
-- Menus open on the press, 20–70 ms later. A chosen item is ordered out about 110 ms after the release and again about 240 ms later; only then does tracking end. Neither close calls `SLSSetWindowAlpha`.
+- Menus open on the press, about 5 ms later when warm. Closing on an item takes about 347 ms (a 104 ms item blink, then a 236 ms fade that WindowServer runs from two window properties); a click outside about 250 ms; Escape about 5 ms. Real macOS honours every rapid click and falls about 1.2 s behind at 100 ms per click.
 - `SLSInputButtonState(1, button)` returns an 8-bit bool; HIToolbox reads buttons 0–31 on each press.
 - The app draws the highlighted title in white into the image window itself; WindowServer only adds the pill behind it. The app's four other bar windows are light- and dark-text copies, sent only for a translucent bar, which software rendering never has.
 
@@ -37,6 +37,8 @@ HIToolbox sets `SLSSetBackgroundEventMask(cid, 0x24000fe)` with no shape about 1
   - A release goes to the window that got the press.
   - An app still never gets one event twice: nothing extra is sent when the window under the pointer is its own.
 - Replace the old "window 0" rule. Real macOS tagged a desktop press with Finder's desktop window; window 0 remains only for points no window covers.
+- The fields to fill, as real macOS does: field 51 the window number and 52 its owner connection, except for the bar window, where 52 is the receiving app's own connection; 39 and 40 always the receiving app; the window-relative location (what `SLEventGetWindowLocation` returns) relative to the window in 51, which for moves during tracking is the open menu window. If the protocol carries only the screen location, add the window-relative one or what is needed to derive it.
+- HIToolbox calls `SLSOrderFrontConditionally(menu, 0)` on every press while tracking; keep that cheap and never treat it as an open.
 - Tests in `windowserver-base`: with a shapeless mask, a press over the desktop and over another app's window reaches the tracking client tagged with that window and owner and still reaches the owner; moves reach the client for its menu window; over its own window nothing extra is sent; clearing the mask stops them; the Dock's shape tests are unchanged.
 - VM: `paired` and `dock` once each (the Dock is the other user of background events).
 
@@ -68,8 +70,8 @@ Today "a menu is open" means "SkyLight called `pop_up`". Native tracking never s
 - Harness: [`sugarplum-vm-menu-perf.py`](../harness/tests/sugarplum-vm-menu-perf.py) reads `opening menu from the menu bar` lines that will no longer exist; make it work from the compositor log alone. Add the #62 case to `menus`: press on a title, drag to an item, release, check the result.
 - Acceptance on DRM, all in one build:
   - `menus` passes, including Finder View → as List, which failed in the experiment. If it still fails after steps 1–2, find out why before going on; do not put interception back.
-  - `menu-perf`: bar sweep, single opens and hover gap within their current budgets. For reference, real macOS opened a menu 20–70 ms after the press, with the GPU.
-  - Closing takes about 350 ms from release to the end of tracking on real macOS too (two order-outs 240 ms apart), so do not count that gap as a Darling cost.
+  - `menu-perf`: bar sweep, single opens and hover gap within their current budgets. For reference, real macOS in software rendering: open about 5 ms warm (45 ms when the menu's window is created), bar sweep switch 6–16 ms.
+  - Closing takes about 347 ms from release on an item and about 250 ms for a click outside on real macOS too, almost all of it HIToolbox's own blink and fade timers, so do not count it as a Darling cost.
   - `paired` and `finder-browse` pass.
   - Rapid clicks are measured and reported, and judged in step 6.
 - Rewrite "Clicking and sweeping the bar while a menu is open" in the internals note to describe what is true afterwards.
@@ -95,12 +97,13 @@ Replaces "register the menu bar instead of matching its title". On real macOS th
 
 ## Step 6: rapid clicks
 
-Native tracking carried out 30 clicks 100 ms apart one by one and finished 4.6 s late. The old code met the 500 ms budget by discarding clicks.
+Native tracking carried out 30 clicks 100 ms apart one by one and finished 4.6 s late. The old code met the 500 ms budget by discarding clicks. Real macOS (see the internals note) drops nothing either: at about 96 ms per click its last menu came 1.1–1.3 s after the last press, and at 150 ms or more it kept up. So our backlog is about 3.5 times the Mac's, and the gap is our cost per open and close, not a missing discard rule.
 
-1. Measure rapid clicks on real macOS first, on the Big Sur reference VM with the probe posting the same 30 clicks, so the budget is based on what a Mac does.
-2. Measure one open and one close in the app on Darling with the perf setup from `logs/vm/debian13-vm/perf-20261215/`. The roughly 240 ms between the two order-outs is normal macOS behaviour and not a cost to remove. Real macOS does not call `SLSSetWindowAlpha` on close, yet a closed menu window was left at alpha 0.04, so the fade goes through some other call: find it with the tracer before implementing anything. The other candidate is software readback of the menu on open.
-3. Re-measure. Then the owner decides between keeping the 500 ms budget and one that matches what the Mac did in item 1.
-4. Only if the budget stays and cannot be met by making menus cheaper: one rule in WindowServer that drops a menu bar press when a newer one is already waiting for the same app. Record it in the issue as a shortcut.
+1. Measure one open and one close in the app on Darling with the perf setup from `logs/vm/debian13-vm/perf-20261215/`, and compare with the Mac: open about 5 ms warm, close on an item about 347 ms, a click outside about 250 ms. Software readback of the menu on open is the first candidate.
+2. Close fade in WindowServer: store the window properties `FadeOnOrderOut` (bool) and `FadeDuration` (float seconds) from `SLSSetWindowProperty`; on an order-out with the flag set, keep the window on screen, ease its alpha to 0 along the cosine curve over the duration, then order it out; a later order-out or any order-in ends the fade at once and an order-in shows the window at full alpha. Support `SLSOrderWindowList` with one and two entries. This is only visual: HIToolbox waits its own 236 ms timer either way, so ordering out at once is also correct in timing.
+3. Re-measure. Proposed budget for the owner to decide: at 100 ms per click, all 30 clicks honoured in order and the last menu within about 1.5 s of the last press; at 150 ms or more, no backlog.
+4. Fix the `menu-perf` rapid expectation, which does not match the Mac: with an even number of title clicks the Mac ends with no menu open (the clicks pair up into open and close), so `--expect-last-title Help` is wrong for that case.
+5. Do not add a rule that drops presses: the Mac never drops them.
 
 ## Step 7: status items (separate issue)
 

@@ -3,6 +3,11 @@
 # no trailing newline, written to a temporary name and renamed). The key goes over stdin, never argv, and is never printed. sugarplum-vm-finder.sh reads it from there.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
+here=$root/harness/vm
+# shellcheck source=vm-env.sh
+. "$here/vm-env.sh"
+vm_select_env
+vm_require debian
 key=$(sed -nE 's/^(export[[:space:]]+)?DARLING_DSMOS_KEY=(.*)$/\2/p' "$root/.env" | tail -n 1)
 key=${key#[\"\']}
 key=${key%[\"\']}

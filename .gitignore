@@ -21,6 +21,7 @@ dist/mldr/
 
 # Local notes that stay off GitHub
 /private/
+/DEVELOPMENT_VM.md
 
 # Nix
 result

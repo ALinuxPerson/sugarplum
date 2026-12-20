@@ -109,13 +109,7 @@ Guidance for coding agents working on Sugarplum.
 - **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/sugarplum-work/`.
 - **Required runtime settings for Big Sur AppKit**:
   - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
-- **Credentials**: Only the development VM login below may be committed.
-
-## Debian 13 Development VM
-
-- SSH endpoint: `127.0.0.1:2222`
-- SSH username: `alp`
-- SSH password: `123456`
+- **Development VMs**: a Debian 13 VM for Darling runs (the default) and an x86_64 Big Sur VM with SIP and AMFI off for reference and debugging. Their folders, SSH endpoints and logins are in the gitignored `DEVELOPMENT_VM.md` and `.env`; select one with `SUGARPLUM_HARNESS_VM` or `--vm` (see [`harness/README.md`](harness/README.md)). Never commit VM credentials.
 
 ## Replacing Apple Components
 
@@ -168,7 +162,7 @@ The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/1
 - **Inspecting Big Sur shared cache**:
   - `ipsw dyld symaddr <cache> <symbol>` resolves **one** symbol per invocation (extra symbol arguments are silently ignored).
   - `ipsw dyld disass` only supports `arm64` caches; for `x86_64`, read raw bytes using the `dyld_shared_cache_x86_64` mapping table and disassemble with `/opt/homebrew/opt/binutils/bin/objdump -D -b binary -m i386:x86-64 -M intel --adjust-vma=<vma>`.
-- **Harness scripts**: When you write a script during your work that would help automate the workflow later (a VM runner, a sampler, a deploy or log-collection helper), put it in [`harness/`](harness/README.md) rather than leaving it in a scratch directory or only on the VM. Give it a header comment and add a line for it to [`harness/README.md`](harness/README.md), which describes the harness's purpose and every script in it. Keep VM credentials limited to the development VM login above.
+- **Harness scripts**: When you write a script during your work that would help automate the workflow later (a VM runner, a sampler, a deploy or log-collection helper), put it in [`harness/`](harness/README.md) rather than leaving it in a scratch directory or only on the VM. Give it a header comment and add a line for it to [`harness/README.md`](harness/README.md), which describes the harness's purpose and every script in it. Do not put VM credentials in committed docs; they belong in `DEVELOPMENT_VM.md`.
 - **Documentation integrity**: Save VM probe logs and screenshots locally under gitignored `logs/vm/` (never commit logs or evidence to Git), record only observed facts, and verify **0 broken local Markdown links** (`python3 scripts/check-md-links.py`) before committing.
 - **macOS internals notes**: when you learn something about how macOS works that is interesting or likely to help later development, write it up in [`docs/internals/`](docs/internals/README.md) in the same task, following its README. This applies to every role; a coder that only reports back passes the finding to the orchestrator.
 - **Are We Desktop Yet?**: when a change to the [`ROADMAP.md`](ROADMAP.md) status affects what a user can do, update [`docs/ARE_WE_DESKTOP_YET.md`](docs/ARE_WE_DESKTOP_YET.md) and its date in the same change. Keep it in plain language and claim only verified behavior. Its headline and "But" line are repeated in [`README.md`](README.md), so change both together. The headline stays "No" until 1.0.

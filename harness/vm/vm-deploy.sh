@@ -4,6 +4,10 @@
 # prefix-apple-desktop. Refuses while a session is running. Does not rebuild Darling, iokitd or dyld-cache-probe.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=vm-env.sh
+. "$here/vm-env.sh"
+vm_select_env
+vm_require debian
 root=$(cd "$here/../.." && pwd)
 cd "$root"
 # shellcheck disable=SC2016 # the remote shell expands these

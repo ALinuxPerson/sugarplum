@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# `just vm-bootstrap`: sets up a clean Debian 13 development VM (127.0.0.1:2222) so that `just vm-test calculator` and
+# `just vm-bootstrap`: sets up a clean Debian 13 development VM (the Debian VM; see harness/vm/vm-env.sh) so that `just vm-test calculator` and
 # `just deploy` work, from the user's own Big Sur 11.7.11 (20G1443) installer and the Darling archive in dist/.
 #   harness/vm/vm-bootstrap.sh [--check] [--prefixes] [--installer PATH] [--rebuild]
 #     --check        change nothing: print "ok" or "would: ..." per step and exit 1 if any step is pending
@@ -11,7 +11,7 @@
 # rename. A second run on a finished VM only checks. An interrupted run resumes at the first unfinished step.
 # Steps: vm, darling, packages, seatd, media, builds, harness, inputs, prefixes. Mac side needs ipsw, xar, hdiutil, clang,
 # python3, Docker (OrbStack) for the compositor and dyld probe, and `DARLING_DSMOS_KEY` in .env. The VM login must have sudo
-# (the password goes through vm-askpass.sh). The flow is documented in harness/README.md ("Clean VM setup").
+# (the password is written to a generated askpass script on the VM). The flow is documented in harness/README.md ("Clean VM setup").
 # shellcheck disable=SC2016 # remote commands are single-quoted on purpose: the VM shell expands them
 set -Eeuo pipefail
 
@@ -22,6 +22,11 @@ fi
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+# shellcheck source=vm-env.sh
+. "$here/vm-env.sh"
+vm_select_env
+vm_require debian
+vm_load
 cd "$root"
 
 check_only=0 prefixes=0 rebuild=0 installer=
@@ -86,7 +91,7 @@ load_vm_hashes() {
 
 # ---------------------------------------------------------------- vm
 check_vm() {
-    vmx true || die 'cannot reach the VM with harness/vm/vm-ssh.sh (127.0.0.1:2222); is it running?'
+    vmx true || die "cannot reach the $VM_NAME VM with harness/vm/vm-ssh.sh (127.0.0.1:$VM_PORT); is it running (harness/vm/vm-up.sh)?"
     ok "VM reachable: $(vmx 'echo "$(id -un)@$(hostname) $(. /etc/os-release; echo "$PRETTY_NAME") $(uname -m)"')"
 }
 do_vm() { :; }
@@ -116,8 +121,7 @@ check_darling() {
 }
 ensure_askpass() {
     vmx 'mkdir -p ~/sugarplum-work/bootstrap/bin'
-    vmcp "$here/vm-askpass.sh" vm:sugarplum-work/bootstrap/vm-askpass.sh.new
-    vmx 'cd ~/sugarplum-work/bootstrap && chmod 700 vm-askpass.sh.new && mv -f vm-askpass.sh.new vm-askpass.sh'
+    vm_write_guest_askpass sugarplum-work/bootstrap/vm-askpass.sh
 }
 do_darling() {
     ensure_askpass
@@ -223,7 +227,9 @@ harness_files() { # prints "src|dest" for every file vm-stage.sh copies verbatim
     for f in "$root"/harness/tests/sugarplum-vm-*.sh "$root"/harness/tests/sugarplum-vm-*.gdb "$root"/harness/tests/sugarplum-vm-*.py; do
         [[ -f $f ]] && echo "$f|sugarplum-work/stage/${f##*/}"
     done
-    echo "$here/vm-askpass.sh|sugarplum-work/stage/vm-askpass.sh"
+    # vm-stage.sh generates this one from the VM password; compare against the same content.
+    [[ -f $scratch/vm-askpass.sh ]] || (umask 077; vm_guest_askpass_content > "$scratch/vm-askpass.sh")
+    echo "$scratch/vm-askpass.sh|sugarplum-work/stage/vm-askpass.sh"
     echo "$root/config/cache-allowlists/dock-images.txt|sugarplum-work/stage/dock-images.txt"
     echo "$root/harness/session/sugarplum-session.sh|sugarplum-work/stage/sugarplum-session.sh"
     echo "$root/harness/session/sddm/sugarplum.desktop|sugarplum-work/stage/sddm/sugarplum.desktop"

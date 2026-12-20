@@ -10,7 +10,7 @@
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
 #           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist
 #           and /Users/<user>/FinderTest
-# Inputs come from ~/sugarplum-work/stage/bootstrap/, staged by harness/vm/vm-bootstrap.sh (each tree has a .sig file).
+# Inputs come from ~/sugarplum-work/stage/bootstrap/, staged by harness/vm/vm-bootstrap.sh and, for the overlay trees, `just vm-stage` (each tree has a .sig file).
 # Two kinds of content:
 #  - Immutable inputs, in the stamp (<prefix>/.sugarplum-prefix): layer, AQUA_PREFIX_VERSION, the hash of this script,
 #    the Darling archive hash, the hashes of dyld-cache-probe, iokitd-patched and SystemVersion.plist, and the signature

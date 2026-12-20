@@ -60,22 +60,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# vmx never reads the caller's stdin (inside `while read` loops ssh would eat it); vmx_in forwards stdin.
-vmx() { "$here/vm-ssh.sh" "$@" 2>/dev/null </dev/null; }
-vmx_in() { "$here/vm-ssh.sh" "$@" 2>/dev/null; }
-vmx_loud() { "$here/vm-ssh.sh" "$@"; }
-vmcp() { "$here/vm-scp.sh" "$@"; }
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
-tree_sig() { python3 -I "$root/harness/tools/tree-sig.py" "$1"; }
-# Remote signature of a directory under the VM home, computed by the same script (sent over stdin).
-vm_tree_sig() { vmx_in "python3 -I - $(printf %q "$1")" < "$root/harness/tools/tree-sig.py" || true; }
+# shellcheck source=vm-trees.sh
+. "$here/vm-trees.sh"
 # True when any file under the given paths is newer than the output.
 newer_than() { local out=$1; shift; [[ -n $(find "$@" -type f -newer "$out" -print -quit 2>/dev/null) ]]; }
 
 # Temporary files live in dist/.vm-bootstrap.* and are removed on exit.
 mkdir -p "$root/dist"
 scratch=$(mktemp -d "$root/dist/.vm-bootstrap.XXXXXX")
-clone() { cp -cR "$@" 2>/dev/null || cp -R "$@"; }
 
 # VM file hashes, fetched once per check: VMHASH[path relative to the VM home] = sha256 or MISSING.
 declare -A VMHASH=()
@@ -301,18 +294,16 @@ EOF
 prepare_trees() {
     if [[ -d $scratch/trees ]]; then return 0; fi
     local core=media/$build/root/System/Library/CoreServices
-    mkdir -p "$scratch/trees/overlays" "$scratch/trees/core" "$scratch/trees/finder-overlay"
-    clone dist/overlays/System dist/overlays/usr "$scratch/trees/overlays/"
+    mkdir -p "$scratch/trees/core"
+    overlay_trees_prepare "$scratch/trees"
     clone "$core/Finder.app" "$core/Dock.app" "$scratch/trees/core/"
-    clone dist/overlays/finder/libsystem_eligibility.dylib "$scratch/trees/finder-overlay/"
 }
 tree_table() { # call prepare_trees first
     local w=sugarplum-work
+    echo "ui|$root/media/$build/ui-resources/${build}__MacOS|$w/stage/bootstrap/ui"
+    overlay_tree_table "$scratch/trees"
     cat <<EOF
-ui|$root/media/$build/ui-resources/${build}__MacOS|$w/stage/bootstrap/ui
-overlays|$scratch/trees/overlays|$w/stage/bootstrap/overlays
 core|$scratch/trees/core|$w/stage/bootstrap/core
-finder-overlay|$scratch/trees/finder-overlay|$w/stage/bootstrap/finder-overlay
 finder-icons|$root/media/$build/finder-icons/${build}__MacOS|$w/stage/bootstrap/finder-icons
 calculator|$root/media/$build/root/System/Applications/Calculator.app|$w/stage/media/$build/root/System/Applications/Calculator.app
 textedit|$root/media/$build/root/System/Applications/TextEdit.app|$w/stage/textedit/TextEdit.app
@@ -369,20 +360,6 @@ stage_file() { # src dest mode
     vmx "mkdir -p \$(dirname ~/$2)"
     vmcp "$1" "vm:$2.new"
     vmx "chmod $3 ~/$2.new && mv -f ~/$2.new ~/$2"
-}
-stage_tree() { # name tree dest
-    local name=$1 tree=$2 dest=$3 want have
-    want=$(tree_sig "$tree")
-    have=$(vm_tree_sig "$dest")
-    if [[ $have != "$want" ]]; then
-        log "staging tree $name to ~/$dest"
-        vmx "rm -rf ~/$dest.new && mkdir -p ~/$dest.new"
-        COPYFILE_DISABLE=1 tar -C "$tree" -cf - . | vmx_loud "tar -xpf - -C ~/$dest.new"
-        have=$(vm_tree_sig "$dest.new")
-        [[ $have == "$want" ]] || die "tree $name arrived with signature ${have:0:12}, expected ${want:0:12}"
-        vmx "rm -rf ~/$dest.old; if [ -e ~/$dest ]; then mv ~/$dest ~/$dest.old; fi; mv ~/$dest.new ~/$dest; rm -rf ~/$dest.old"
-    fi
-    printf '%s\n' "$want" | vmx_in "cat > ~/$dest.sig.new && mv -f ~/$dest.sig.new ~/$dest.sig"
 }
 do_inputs() {
     local src dest mode name tree line want

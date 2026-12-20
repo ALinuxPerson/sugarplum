@@ -5,6 +5,7 @@ use objc2_core_foundation::{
     CFArray, CFBoolean, CFBundle, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
     CFRetained, CFString, CFType, CFUUID, Type,
 };
+use objc2_core_graphics::CGColor;
 use std::marker::PhantomData;
 use std::ptr::{NonNull, null_mut};
 use std::sync::{Mutex, OnceLock};
@@ -93,6 +94,11 @@ pub unsafe fn copy_data(object: Raw) -> Option<Vec<u8>> {
     (!data.is_empty()).then(|| data.to_vec())
 }
 
+/// A new CFData holding `bytes`.
+pub fn data(bytes: &[u8]) -> Object {
+    Object(CFData::from_bytes(bytes).into())
+}
+
 /// A new 32-bit CFNumber.
 pub fn number(n: i32) -> Object {
     Object(CFNumber::new_i32(n).into())
@@ -159,6 +165,26 @@ pub unsafe fn read_i64(object: Raw) -> Option<i64> {
     object.downcast_ref::<CFNumber>()?.as_i64()
 }
 
+/// The value of a CFBoolean, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_bool(object: Raw) -> Option<bool> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    Some(object.downcast_ref::<CFBoolean>()?.as_bool())
+}
+
+/// The value of a CFNumber as a double, or `None` for null or another type.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_f64(object: Raw) -> Option<f64> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    object.downcast_ref::<CFNumber>()?.as_f64()
+}
+
 /// The element count of an array, or `None` for null or another type.
 ///
 /// # Safety
@@ -201,6 +227,30 @@ pub unsafe fn dictionary_value(object: Raw, key: &str) -> Raw {
     let key_ptr = CFRetained::as_ptr(&key).as_ptr().cast_const().cast();
     // SAFETY: the key is a live CFString for the call.
     unsafe { dictionary.value(key_ptr) }.cast_mut()
+}
+
+/// The components of a CGColor as RGBA: red, green, blue and alpha, or gray and alpha, or red, green and
+/// blue. `None` for null, another CF type or a color with other components.
+///
+/// # Safety
+/// `object` must be null or a live CF object.
+pub unsafe fn read_color(object: Raw) -> Option<[f64; 4]> {
+    // SAFETY: the caller's contract, for the duration of this call.
+    let object = unsafe { borrow(object) }?;
+    let color = object.downcast_ref::<CGColor>()?;
+    let count = CGColor::number_of_components(Some(color));
+    let components = CGColor::components(Some(color));
+    if components.is_null() {
+        return None;
+    }
+    // SAFETY: CoreGraphics returns `count` components that live as long as the color.
+    let values = unsafe { std::slice::from_raw_parts(components, count) };
+    match *values {
+        [red, green, blue, alpha] => Some([red, green, blue, alpha]),
+        [gray, alpha] => Some([gray, gray, gray, alpha]),
+        [red, green, blue] => Some([red, green, blue, 1.0]),
+        _ => None,
+    }
 }
 
 /// A new array of the given objects.
@@ -386,6 +436,23 @@ mod tests {
     fn integers(object: Raw) -> Option<Vec<i64>> {
         // SAFETY: every caller passes a live object or null.
         unsafe { read_i64_array(object) }
+    }
+
+    fn color(object: Raw) -> Option<[f64; 4]> {
+        // SAFETY: every caller passes a live object or null.
+        unsafe { read_color(object) }
+    }
+
+    #[test]
+    fn a_color_reads_back_as_rgba() {
+        let accent = CGColor::new_generic_rgb(0.0, 0.5, 0.75, 1.0);
+        let accent = Object::from_retained(AsRef::<CFType>::as_ref(&*accent).retain());
+        assert_eq!(color(accent.as_raw()), Some([0.0, 0.5, 0.75, 1.0]));
+        let gray = CGColor::new_generic_gray(0.25, 0.5);
+        let gray = Object::from_retained(AsRef::<CFType>::as_ref(&*gray).retain());
+        assert_eq!(color(gray.as_raw()), Some([0.25, 0.25, 0.25, 0.5]));
+        assert_eq!(color(string("red").as_raw()), None);
+        assert_eq!(color(null_mut()), None);
     }
 
     #[test]

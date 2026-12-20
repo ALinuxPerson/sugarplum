@@ -10,6 +10,7 @@
 mod background;
 mod backing;
 mod input;
+mod menu_bar;
 mod pointer;
 mod requests;
 mod screenshot;
@@ -19,23 +20,27 @@ mod stacking;
 mod window;
 
 use sugarplum_models::{
-    ConnectionId, DesktopOffset, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError,
-    Seq,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
 pub use input::{Hotkey, Input, is_modifier};
+pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use window::{Window, WindowKey};
 
 use background::Background;
 use input::Keyboard;
+use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
 use spaces::Spaces;
 use stacking::Stacking;
 use window::Windows;
+
+/// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
+pub const FADE_STEP: std::time::Duration = std::time::Duration::from_millis(34);
 
 /// What stays fixed for a session.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +108,7 @@ pub struct WindowServer<B> {
     keyboard: Keyboard,
     background: Background,
     sessions: Sessions,
+    menu_bars: MenuBars,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -119,6 +125,7 @@ impl<B: Backings> WindowServer<B> {
             keyboard,
             background: Background::default(),
             sessions: Sessions::default(),
+            menu_bars: MenuBars::default(),
         }
     }
 
@@ -177,9 +184,93 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// The windows on screen, bottom first.
+    /// The windows on screen, bottom first, not counting the menu bar the server draws itself.
     pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking.visible(&self.windows, self.sessions.active)
+        self.stacking
+            .visible(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
+    }
+
+    /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
+    /// The apps' menu bar image windows are not among them: the server draws the bar itself, from
+    /// [`WindowServer::menu_bar`], between [`WindowServer::drawn_below_menu_bar`] and
+    /// [`WindowServer::drawn_above_menu_bar`].
+    pub fn drawn_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.drawn_below_menu_bar()
+            .chain(self.drawn_above_menu_bar())
+    }
+
+    /// The windows to draw under the menu bar, bottom first: everything up to and including the Dock.
+    pub fn drawn_below_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.stacking
+            .drawn_below_menu_bar(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
+    }
+
+    /// The windows to draw over the menu bar, bottom first: those above the Dock's level, such as
+    /// status items and menus.
+    pub fn drawn_above_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.stacking
+            .drawn_above_menu_bar(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
+    }
+
+    /// Whether the window only holds menu bar pixels for the server to draw: one that its own
+    /// connection named in `SLSSetMenuBars`. It is on no screen and takes no events.
+    fn is_bar_image(&self, win: &Window) -> bool {
+        self.menu_bars.names_image(win.owner, win.wid())
+    }
+
+    /// The menu bar to draw: the bar owner's record, or until it has one the previous record, as long
+    /// as the window it names still exists.
+    pub fn menu_bar(&self) -> MenuBarView {
+        let desktop = self.config.desktop;
+        let mut view = MenuBarView {
+            rect: menu_bar::bar_rect(desktop.width, desktop.height),
+            image: None,
+            highlight: None,
+            tint: None,
+        };
+        let Some((client, record)) = self.menu_bars.shown() else {
+            return view;
+        };
+        let image = self
+            .sessions
+            .pid_of(client)
+            .map(|pid| (pid, record.image_window));
+        let image = image.filter(|&key| {
+            record.image_window != WindowId::NONE
+                && self.windows.get(key).is_some_and(|win| win.owner == client)
+        });
+        // A record that is only kept until the owner sends its own is dropped with its window.
+        if image.is_none() && self.menu_bars.owner() != Some(client) {
+            return view;
+        }
+        view.image = image;
+        view.highlight = record.highlight;
+        view.tint = record.tint;
+        view
+    }
+
+    /// Whether a window is fading out, so the screen changes with time and wants a frame every
+    /// [`FADE_STEP`] until it is over.
+    pub fn fading(&self) -> bool {
+        self.windows.iter().any(Window::is_fading)
+    }
+
+    /// Move the fades to `now_ns`, a monotonic time. The first call after a fade began is when it
+    /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
+    pub fn tick(&mut self, now_ns: u64) -> bool {
+        let mut changed = false;
+        for win in self.windows.iter_mut() {
+            if win.is_fading() {
+                changed = true;
+                if win.advance_fade(now_ns) {
+                    tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");
+                }
+            }
+        }
+        changed
     }
 
     /// The topmost window that can take the keyboard.
@@ -198,18 +289,11 @@ impl<B: Backings> WindowServer<B> {
             .map(Window::key)
     }
 
-    /// The window that receives a click at this point.
+    /// The window that receives a click at this point. The menu bar is not a window here.
     pub fn window_at(&self, point: DesktopPoint) -> Option<WindowKey> {
         self.visible_windows()
             .rev()
-            .find(|win| {
-                let rect = win.rect();
-                let dx = i64::from(point.x) - i64::from(rect.origin.x);
-                let dy = i64::from(point.y) - i64::from(rect.origin.y);
-                (0..i64::from(rect.size.width)).contains(&dx)
-                    && (0..i64::from(rect.size.height)).contains(&dy)
-                    && win.pixel_opaque(self.backings.pixels(win.key()), DesktopOffset::new(dx, dy))
-            })
+            .find(|win| self.hits(win, point))
             .map(Window::key)
     }
 
@@ -231,6 +315,10 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         };
         self.background.remove_client(client);
+        let bar_changed = self.menu_bars.disconnect(client);
+        if bar_changed {
+            fx.redraw = true;
+        }
         let released = self.windows.remove_owned_by(client);
         for &key in &released {
             self.spaces.forget_window(key.1);
@@ -238,8 +326,10 @@ impl<B: Backings> WindowServer<B> {
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);
-            self.layout_status(None, &mut fx);
             fx.redraw = true;
+        }
+        if !released.is_empty() || bar_changed {
+            self.layout_status(None, &mut fx);
         }
         if !self.sessions.is_connected(pid) {
             self.sessions.forget(pid);
@@ -298,6 +388,15 @@ impl<B: Backings> WindowServer<B> {
         }
         let previous = self.sessions.active.replace(pid);
         tracing::info!(pid = pid.0, ?previous, "app activated");
+        // The bar follows the front app unless it is a UI element, which never owns it.
+        if !self.sessions.is_ui_element(pid)
+            && let Some(client) = self.sessions.client_for(pid)
+            && self.menu_bars.set_owner(client)
+        {
+            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
+            // The owner's record decides how much of the bar the status items get.
+            self.layout_status(None, fx);
+        }
         if let Some(previous) = previous {
             self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
         }

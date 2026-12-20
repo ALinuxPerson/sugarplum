@@ -38,6 +38,35 @@ pub struct Window {
     pub(crate) dirty: bool,
     /// Set after the renderer's first successful texture import.
     pub(crate) presented: bool,
+    /// A status item the bar has no room for: it is neither drawn nor hit.
+    pub(crate) status_hidden: bool,
+    /// `FadeOnOrderOut`: ordering the window out fades it instead of removing it at once.
+    pub(crate) fade_on_order_out: bool,
+    /// `FadeDuration`, in milliseconds.
+    pub(crate) fade_duration_ms: u32,
+    /// A fade in progress. The window is logically ordered out (it is not [`mapped`](Self::mapped)),
+    /// but the renderer still draws it, with [`Window::alpha`].
+    pub(crate) fade: Option<Fade>,
+    alpha: f32,
+}
+
+/// A window fading out after it was ordered out.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Fade {
+    /// When the first frame of the fade was timed, which the first tick fills in.
+    pub started_ns: Option<u64>,
+    /// How long it lasts.
+    pub duration_ms: u32,
+}
+
+/// The opacity `elapsed_ms` into a fade of `duration_ms`: `(1 + cos(pi t)) / 2`, the curve of
+/// Big Sur's window fade. 1 at the start, 0 at the end.
+pub(crate) fn fade_alpha(elapsed_ms: f64, duration_ms: f64) -> f32 {
+    if duration_ms <= 0.0 {
+        return 0.0;
+    }
+    let t = (elapsed_ms / duration_ms).clamp(0.0, 1.0);
+    ((1.0 + (std::f64::consts::PI * t).cos()) / 2.0) as f32
 }
 
 impl Window {
@@ -60,7 +89,56 @@ impl Window {
             title: String::new(),
             dirty: false,
             presented: false,
+            status_hidden: false,
+            fade_on_order_out: false,
+            fade_duration_ms: 0,
+            fade: None,
+            alpha: 1.0,
         }
+    }
+
+    /// How opaque the renderer draws the window: 1, or less while it fades out.
+    pub const fn alpha(&self) -> f32 {
+        self.alpha
+    }
+
+    /// Whether the window is fading out after being ordered out.
+    pub const fn is_fading(&self) -> bool {
+        self.fade.is_some()
+    }
+
+    /// Start fading out, if it is told to and is on screen to fade. Returns whether it did.
+    pub(crate) const fn start_fade(&mut self) -> bool {
+        if !self.fade_on_order_out || self.fade_duration_ms == 0 || !self.mapped {
+            return false;
+        }
+        self.fade = Some(Fade {
+            started_ns: None,
+            duration_ms: self.fade_duration_ms,
+        });
+        self.alpha = 1.0;
+        true
+    }
+
+    /// End a fade at once, at full opacity. Returns whether there was one.
+    pub(crate) const fn end_fade(&mut self) -> bool {
+        self.alpha = 1.0;
+        self.fade.take().is_some()
+    }
+
+    /// Move a fade to `now_ns`. Returns whether it ended.
+    pub(crate) fn advance_fade(&mut self, now_ns: u64) -> bool {
+        let Some(fade) = &mut self.fade else {
+            return false;
+        };
+        let started = *fade.started_ns.get_or_insert(now_ns);
+        let elapsed_ms = now_ns.saturating_sub(started) as f64 / 1_000_000.0;
+        if elapsed_ms >= f64::from(fade.duration_ms) {
+            self.end_fade();
+            return true;
+        }
+        self.alpha = fade_alpha(elapsed_ms, f64::from(fade.duration_ms));
+        false
     }
 
     /// The window's process and number.
@@ -93,17 +171,15 @@ impl Window {
         self.stride
     }
 
-    /// Whether this is an app's menu bar.
-    pub fn is_menubar(&self) -> bool {
-        self.title == "Menubar"
-    }
-
     pub(crate) fn is_dock(&self) -> bool {
         self.level == WindowLevel::Dock
     }
 
+    /// Whether the window can be where the keyboard goes: an app window below the Dock's level.
+    /// The Dock, menu bar, status items, pop-up menus and overlays are all at or above it. A menu
+    /// still gets its clicks, but it never becomes the key target or moves activation.
     pub(crate) fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock() && self.level != WindowLevel::Status
+        i32::from(self.level) < i32::from(WindowLevel::Dock)
     }
 
     pub(crate) const fn geometry(&self) -> Geometry {
@@ -273,6 +349,10 @@ impl Windows {
         self.map.contains_key(&key)
     }
 
+    pub fn iter_mut(&mut self) -> impl Iterator<Item = &mut Window> {
+        self.map.values_mut()
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &Window> {
         self.map.values()
     }
@@ -315,5 +395,32 @@ impl Windows {
             self.map.remove(key);
         }
         keys
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_fade_curve_runs_from_one_to_zero_along_a_cosine() {
+        assert!((fade_alpha(0.0, 236.0) - 1.0).abs() < 1e-6);
+        assert!((fade_alpha(118.0, 236.0) - 0.5).abs() < 1e-6);
+        assert!(fade_alpha(236.0, 236.0).abs() < 1e-6);
+        assert!(
+            fade_alpha(1_000.0, 236.0).abs() < 1e-6,
+            "past the end stays at zero"
+        );
+        assert!(
+            (fade_alpha(-5.0, 236.0) - 1.0).abs() < 1e-6,
+            "before the start stays at one"
+        );
+        assert!(
+            fade_alpha(10.0, 0.0).abs() < f32::EPSILON,
+            "no duration is over at once"
+        );
+        // Slow at both ends, fast in the middle.
+        assert!(fade_alpha(23.6, 236.0) > 0.97);
+        assert!(fade_alpha(212.4, 236.0) < 0.03);
     }
 }

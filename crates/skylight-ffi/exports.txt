@@ -97,6 +97,7 @@ T _SLSAppearanceThemeForEnvironment
 T _SLSBindSurface
 T _SLSClearWindowTags
 T _SLSCoordinatedLocalNotificationCenter
+T _SLSCopyActiveMenuBarDisplayIdentifier
 T _SLSCopyBestManagedDisplayForRect
 T _SLSCopyCoordinatedDistributedNotificationFencePort
 T _SLSCopyDisplayColorSpace
@@ -157,6 +158,8 @@ T _SLSGetWindowTags
 T _SLSGetWindowType
 T _SLSHWCaptureWindowListInRectWithSeed
 T _SLSHideSpaces
+T _SLSInputButtonState
+T _SLSInputModifierKeyState
 T _SLSMainConnectionID
 T _SLSMainDisplayID
 T _SLSManagedDisplayGetCurrentSpace
@@ -181,6 +184,7 @@ T _SLSServerMightHaveAcceleration
 T _SLSServerPort
 T _SLSSetBackgroundEventMask
 T _SLSSetBackgroundEventMaskAndShape
+T _SLSSetMenuBars
 T _SLSSetSurfaceBounds
 T _SLSSetSurfaceOpacity
 T _SLSSetSurfaceProperty
@@ -188,6 +192,7 @@ T _SLSSetSurfaceResolution
 T _SLSSetWindowLayerContext
 T _SLSSetWindowLevel
 T _SLSSetWindowOpacity
+T _SLSSetWindowProperty
 T _SLSSetWindowResolution
 T _SLSSetWindowShape
 T _SLSSetWindowShapeInWindowCoordinates
@@ -209,7 +214,10 @@ T _SLSSpaceSetAbsoluteLevel
 T _SLSSpaceSetName
 T _SLSSpaceSetOwners
 T _SLSTileSpaceMoveSpacersForSizeFenced
+T _SLSTransactionCommit
 T _SLSTransactionCreate
+T _SLSTransactionOrderWindow
+T _SLSTransactionSetWindowLevel
 T _SLSTransactionSystemStatusBarRegisterReplicantWindow
 T _SLSTransactionSystemStatusBarRegisterSortedWindow
 T _SLSTransactionSystemStatusBarSetSelectedContentFrame

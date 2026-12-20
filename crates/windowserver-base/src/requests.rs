@@ -7,8 +7,8 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
-    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, Header, Hit, PointerState,
-    Reply, ServerMessage,
+    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, FadeProperty, Header, Hit,
+    PointerState, Reply, ServerMessage,
 };
 
 use crate::{
@@ -31,7 +31,8 @@ impl<B: Backings> WindowServer<B> {
     ) -> Effects {
         let mut fx = Effects::default();
         if self.identify(client, header.pid) {
-            fx.redraw = self.request(client, header, message, payload, &mut fx);
+            let changed = self.request(client, header, message, payload, &mut fx);
+            fx.redraw |= changed;
         }
         fx
     }
@@ -55,6 +56,7 @@ impl<B: Backings> WindowServer<B> {
             .get((pid, message.wid()))
             .is_some_and(|win| win.owner == client);
         let mut changed = false;
+        let connecting = matches!(message, C::Connect) && seq != Seq::default();
         let reply = match message {
             C::Spaces { .. } if seq != Seq::default() => {
                 let result = if registered {
@@ -128,6 +130,7 @@ impl<B: Backings> WindowServer<B> {
                 let state = PointerState {
                     position: self.pointer.position,
                     input: self.pointer.snapshot(None),
+                    modifiers: self.keyboard.reported_modifiers(),
                 };
                 ServerMessage::Reply(Reply::new(seq, &state))
             }
@@ -144,6 +147,22 @@ impl<B: Backings> WindowServer<B> {
             C::BackgroundMask { cid } if request => {
                 let mask = self.background_mask(client, cid);
                 ServerMessage::Reply(Reply::new(seq, &BackgroundMask { mask }))
+            }
+            C::MenuBars(record) => {
+                // Whoever sends it, the record is kept; only the owner's changes the screen.
+                let changed = self.menu_bars.set(client, record);
+                if changed {
+                    self.layout_status(None, fx);
+                }
+                tracing::debug!(
+                    pid = pid.0,
+                    cid = client.0,
+                    owner = self.menu_bars.owner() == Some(client),
+                    image = record.image_window.0,
+                    highlighted = record.highlight.is_some(),
+                    "menu bar record"
+                );
+                return changed;
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
             C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
@@ -164,6 +183,7 @@ impl<B: Backings> WindowServer<B> {
             | C::Release { .. }
             | C::Level { .. }
             | C::StatusItem { .. }
+            | C::WindowFade { .. }
             | C::WindowOpacity { .. }
             | C::WindowResolution { .. }
             | C::WindowTags { .. }
@@ -174,6 +194,15 @@ impl<B: Backings> WindowServer<B> {
             _ => return false,
         };
         fx.send(client, pid, reply);
+        if connecting {
+            // A client starts with the input state as it is, behind the reply it is waiting for.
+            let (buttons, modifiers) = self.input_state();
+            fx.send(
+                client,
+                pid,
+                ServerMessage::InputState { buttons, modifiers },
+            );
+        }
         changed
     }
 
@@ -229,6 +258,9 @@ impl<B: Backings> WindowServer<B> {
                     self.stacking.status.push(key);
                 } else if !register {
                     self.stacking.status.retain(|&k| k != key);
+                    if let Some(win) = self.windows.get_mut(key) {
+                        win.status_hidden = false;
+                    }
                 }
                 if register && let Some(win) = self.windows.get_mut(key) {
                     win.level = WindowLevel::Status;
@@ -313,16 +345,12 @@ impl<B: Backings> WindowServer<B> {
                 self.order_window(key, place, relative_to, fx);
                 true
             }
-            C::Title {
-                title,
-                status_popup,
-                ..
-            } => {
+            C::Title { title, .. } => {
                 let win = self.windows.entry(key);
                 win.title = title;
                 // Mark the extra before its first frame and before AppKit's
                 // later status-slot registration can identify it.
-                if status_popup || win.title.starts_with("com.apple.menuextra.") {
+                if win.title.starts_with("com.apple.menuextra.") {
                     win.level = WindowLevel::Status;
                 }
                 tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
@@ -380,7 +408,7 @@ impl<B: Backings> WindowServer<B> {
                 true
             }
             C::Release { .. } => {
-                let front = self.sessions.active == Some(pid) && self.front_window() == Some(key);
+                let front = self.is_active_front(key);
                 if self.windows.remove(key).is_some() {
                     self.spaces.forget_window(wid);
                     self.backings.unmap(key);
@@ -391,11 +419,7 @@ impl<B: Backings> WindowServer<B> {
                 }
                 self.stacking.remove(key);
                 tracing::info!(pid = pid.0, wid = wid.0, "window released");
-                // AppKit can close its last document without disconnecting.
-                // Activate the same window owner that will receive the next key.
-                if front && let Some((next, _)) = self.front_window() {
-                    self.activate(next, fx);
-                }
+                self.pass_focus_on(front, fx);
                 true
             }
             C::Level { level, .. } => {
@@ -411,6 +435,15 @@ impl<B: Backings> WindowServer<B> {
                 } else {
                     false
                 }
+            }
+            C::WindowFade { property, .. } => {
+                if let Some(win) = self.windows.get_mut(key) {
+                    match property {
+                        FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
+                        FadeProperty::DurationMs(ms) => win.fade_duration_ms = ms,
+                    }
+                }
+                false
             }
             C::WindowOpacity { opaque, .. } => {
                 if let Some(win) = self.windows.get_mut(key) {
@@ -492,6 +525,7 @@ impl<B: Backings> WindowServer<B> {
             | C::PointerState
             | C::BackgroundEvents { .. }
             | C::BackgroundMask { .. }
+            | C::MenuBars(_)
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false
@@ -503,18 +537,37 @@ impl<B: Backings> WindowServer<B> {
         changed
     }
 
-    /// Place the status items right to left from the top right corner, and tell
-    /// the apps whose item moved. `notify` is told even if its item did not.
+    /// Place the status items right to left from the top right corner, and tell the apps whose item
+    /// moved or came back. `notify` is told even if its item did not move.
+    ///
+    /// The items get the rightmost `min(available space, bar width)` points, where the available
+    /// space is the one in the record on screen (the whole bar without one). Every item from the
+    /// first that does not fit is hidden: neither drawn nor hit, and sent no frame. Items that stay
+    /// visible do not move. The owner of a hidden item is not told that it was hidden, as real macOS
+    /// does; its window only stops being on screen.
     pub(crate) fn layout_status(&mut self, notify: Option<WindowKey>, fx: &mut Effects) {
-        let mut right = self.config.desktop.width;
+        let width = self.config.desktop.width;
+        let room = self
+            .menu_bars
+            .shown()
+            .and_then(|(_, record)| record.available_space)
+            .map_or(width, |space| u32::try_from(space).unwrap_or(0).min(width));
+        let mut used = 0u32;
+        let mut fits = true;
         for index in 0..self.stacking.status.len() {
             let key @ (pid, wid) = self.stacking.status[index];
             let Some(win) = self.windows.get_mut(key) else {
                 continue;
             };
-            right = right.saturating_sub(win.rect.size.width);
-            let slot = DesktopPoint::new(right as i32, 0);
-            if win.rect.origin == slot && notify != Some(key) {
+            fits = fits && used.saturating_add(win.rect.size.width) <= room;
+            if !fits {
+                win.status_hidden = true;
+                continue;
+            }
+            used += win.rect.size.width;
+            let was_hidden = std::mem::take(&mut win.status_hidden);
+            let slot = DesktopPoint::new(width.saturating_sub(used) as i32, 0);
+            if win.rect.origin == slot && notify != Some(key) && !was_hidden {
                 continue;
             }
             win.rect.origin = slot;
@@ -537,11 +590,29 @@ impl<B: Backings> WindowServer<B> {
         relative_to: WindowId,
         fx: &mut Effects,
     ) {
+        let front = place == OrderPlace::Out && self.is_active_front(key);
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
+        // An order-out with the fade property set keeps the window drawn, fading, though it is
+        // ordered out in every other way; a second order-out or an order-in ends the fade at once.
+        let was_fading = win.is_fading();
+        let fades = place == OrderPlace::Out && !was_fading && win.start_fade();
+        if !fades {
+            win.end_fade();
+        }
         win.mapped = place != OrderPlace::Out;
         win.ordered = Some(win.mapped);
+        if fades {
+            tracing::debug!(
+                pid = key.0.0,
+                wid = key.1.0,
+                duration_ms = win.fade_duration_ms,
+                "fade started"
+            );
+        } else if was_fading {
+            tracing::debug!(pid = key.0.0, wid = key.1.0, "fade cut short");
+        }
         let activates = win.mapped && win.is_focusable();
         self.stacking.place(key, place, relative_to);
         let (pid, wid) = key;
@@ -553,6 +624,22 @@ impl<B: Backings> WindowServer<B> {
         );
         if activates {
             self.note_launch(pid, fx);
+        }
+        self.pass_focus_on(front, fx);
+    }
+
+    /// Whether `key` is the front window of the active app, the one that receives the next key.
+    fn is_active_front(&self, key: WindowKey) -> bool {
+        self.sessions.active == Some(key.0) && self.front_window() == Some(key)
+    }
+
+    /// After the active app's front window (see [`Self::is_active_front`]) left the screen, by being
+    /// ordered out or released: activate the owner of the window that now receives the next key.
+    /// AppKit can close its last document without disconnecting. Whichever of the order-out and the
+    /// release comes first does it, and the other finds the window no longer front.
+    fn pass_focus_on(&mut self, was_front: bool, fx: &mut Effects) {
+        if was_front && let Some((next, _)) = self.front_window() {
+            self.activate(next, fx);
         }
     }
 

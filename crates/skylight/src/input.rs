@@ -1,11 +1,65 @@
 //! Compositor input transformed into native SkyLight events.
 
 use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
-use sugarplum_models::{MouseButton, XkbKeycode};
+use std::sync::atomic::{AtomicU32, Ordering};
+use sugarplum_models::{ModifierKey, Modifiers, MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
 use sugarplum_sys::hitoolbox::Layout;
+
+/// The pointer's pressed buttons and the session's modifiers as WindowServer last pushed them, which
+/// `SLSInputButtonState`, `SLSInputModifierKeyState` and `SLEventSourceButtonState` answer from.
+/// HIToolbox polls them in its menu tracking loop, so a round trip per call is far too slow.
+/// WindowServer owns the state; this is only the latest copy, with no lock on the read path.
+/// Before the first message nothing is pressed.
+#[derive(Default)]
+pub struct InputStateCache {
+    buttons: AtomicU32,
+    modifiers: AtomicU32,
+}
+
+impl InputStateCache {
+    /// Replace the copy with what WindowServer sent.
+    pub fn set(&self, buttons: u32, modifiers: Modifiers) {
+        self.buttons.store(buttons, Ordering::Release);
+        self.modifiers.store(modifiers.bits(), Ordering::Release);
+    }
+
+    /// Whether `button` is held.
+    pub fn button_pressed(&self, button: MouseButton) -> bool {
+        self.buttons.load(Ordering::Acquire) & button.mask() != 0
+    }
+
+    /// Whether `key` is down (Caps Lock: on).
+    pub fn modifier_active(&self, key: ModifierKey) -> bool {
+        key.is_active(Modifiers::from_bits_retain(
+            self.modifiers.load(Ordering::Acquire),
+        ))
+    }
+}
+
+/// The `kind` argument of `SLSInputButtonState` that asks for the hardware buttons. Others return 0.
+const BUTTON_STATE_KIND: u32 = 1;
+/// The `kind` arguments of `SLSInputModifierKeyState` HIToolbox uses, which ask the same thing.
+const MODIFIER_STATE_KINDS: [u32; 2] = [0, 0x8000_0000];
+
+/// The button `SLSInputButtonState(kind, button)` asks about, or `None` when the answer is 0
+/// without asking WindowServer: another `kind`, or a button WindowServer does not track.
+pub fn button_query(kind: u32, button: u32) -> Option<MouseButton> {
+    (kind == BUTTON_STATE_KIND)
+        .then(|| MouseButton::try_from(button).ok())
+        .flatten()
+}
+
+/// The key `SLSInputModifierKeyState(kind, key)` asks about, or `None` when the answer is 0
+/// without asking WindowServer.
+pub fn modifier_query(kind: u32, key: i32) -> Option<ModifierKey> {
+    MODIFIER_STATE_KINDS
+        .contains(&kind)
+        .then(|| ModifierKey::try_from(key).ok())
+        .flatten()
+}
 
 /// The most UTF-16 units one key event carries.
 pub const UNICODE_MAX: usize = 32;
@@ -107,6 +161,7 @@ impl EventData {
         ] {
             self.set_integer(field, input.wid.0.into());
         }
+        self.set_integer(EventField::WindowOwner, input.owner.0.into());
         self.set_integer(EventField::TargetPid, std::process::id().into());
     }
 }
@@ -243,7 +298,9 @@ impl Default for Input {
 mod tests {
     use super::*;
     use evdev::KeyCode;
-    use sugarplum_models::{DesktopPoint, EvdevCode, InputSnapshot, Modifiers, WindowId};
+    use sugarplum_models::{
+        ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, WindowId,
+    };
 
     // XKB keycodes, which are evdev codes plus 8.
     const KEY_1: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_1).xkb();
@@ -255,7 +312,9 @@ mod tests {
     fn event(action: InputAction, modifiers: Modifiers, snapshot: InputSnapshot) -> InputEvent {
         InputEvent {
             wid: WindowId(100),
+            owner: ConnectionId(7),
             position: DesktopPoint::new(0, 20),
+            window_position: DesktopPoint::new(0, 20),
             modifiers,
             action,
             snapshot,
@@ -312,6 +371,97 @@ mod tests {
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
         assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    #[test]
+    fn the_cache_answers_with_the_last_state_pushed() {
+        let cache = InputStateCache::default();
+        assert!(!cache.button_pressed(MouseButton::Left));
+        assert!(!cache.modifier_active(ModifierKey::Command));
+        cache.set(
+            MouseButton::Left.mask() | MouseButton::Task.mask(),
+            Modifiers::RIGHT_COMMAND | Modifiers::CAPS_LOCK,
+        );
+        assert!(cache.button_pressed(MouseButton::Left));
+        assert!(cache.button_pressed(MouseButton::Task));
+        assert!(!cache.button_pressed(MouseButton::Right));
+        assert!(cache.modifier_active(ModifierKey::Command));
+        assert!(cache.modifier_active(ModifierKey::AlphaLock));
+        assert!(!cache.modifier_active(ModifierKey::Shift));
+        cache.set(0, Modifiers::empty());
+        assert!(!cache.button_pressed(MouseButton::Left));
+        assert!(!cache.modifier_active(ModifierKey::Command));
+    }
+
+    #[test]
+    fn state_queries_ask_only_for_known_buttons_and_modifier_keys() {
+        assert_eq!(button_query(1, 0), Some(MouseButton::Left));
+        assert_eq!(button_query(1, 7), Some(MouseButton::Task));
+        assert_eq!(button_query(1, 8), None);
+        assert_eq!(button_query(1, 31), None);
+        assert_eq!(button_query(0, 0), None);
+        assert_eq!(button_query(2, 0), None);
+        for kind in [0, 0x8000_0000] {
+            assert_eq!(modifier_query(kind, 4), Some(ModifierKey::Command));
+            assert_eq!(modifier_query(kind, 0), Some(ModifierKey::AlphaLock));
+            assert_eq!(modifier_query(kind, 5), None);
+            assert_eq!(modifier_query(kind, 8), None);
+            assert_eq!(modifier_query(kind, -1), None);
+        }
+        assert_eq!(modifier_query(1, 4), None);
+        assert_eq!(modifier_query(0x8000_0001, 4), None);
+    }
+
+    #[test]
+    fn events_carry_the_window_its_owner_and_the_location_in_it() {
+        let mut input = Input::new();
+        let relative = Point { x: 12.0, y: 34.0 };
+        let mut moved = event(
+            InputAction::Motion,
+            Modifiers::empty(),
+            InputSnapshot::default(),
+        );
+        moved.wid = WindowId(321);
+        moved.owner = ConnectionId(9);
+        let data = input.build(moved, relative).expect("motion");
+        assert_eq!(data.integer(EventField::Window), 321);
+        assert_eq!(data.integer(EventField::WindowOwner), 9);
+        assert_eq!(
+            data.integer(EventField::TargetPid),
+            i64::from(std::process::id())
+        );
+        assert_eq!(
+            (data.window_location.x, data.window_location.y),
+            (12.0, 34.0)
+        );
+        assert_eq!((data.location.x, data.location.y), (0.0, 20.0));
+    }
+
+    #[test]
+    fn a_press_on_the_menu_bar_is_for_window_3_with_the_screen_point_as_both_locations() {
+        let mut input = Input::new();
+        let mut press = event(
+            InputAction::Button {
+                button: LEFT_BUTTON,
+                down: true,
+            },
+            Modifiers::empty(),
+            InputSnapshot::default(),
+        );
+        press.wid = WindowId::MENU_BAR;
+        press.owner = ConnectionId(7);
+        press.position = DesktopPoint::new(500, 10);
+        press.window_position = press.position;
+        // The process owns no window 3, so the runtime locates the event by `window_position`.
+        let relative = Point { x: 500.0, y: 10.0 };
+        let data = input.build(press, relative).expect("press");
+        assert_eq!(data.integer(EventField::Window), 3);
+        assert_eq!(data.integer(EventField::WindowOwner), 7);
+        assert_eq!((data.location.x, data.location.y), (500.0, 10.0));
+        assert_eq!(
+            (data.window_location.x, data.window_location.y),
+            (500.0, 10.0)
+        );
     }
 
     #[test]

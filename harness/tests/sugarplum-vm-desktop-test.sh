@@ -13,6 +13,7 @@ source "$stage/sugarplum-vm-backend.sh"
 source "$stage/sugarplum-vm-dock-launch.sh"
 source "$stage/sugarplum-vm-menus.sh"
 trap 'echo "Desktop failed at line $LINENO"; aqua_snap "$sock" failure 8 || true' ERR
+trap pixel_report_exit EXIT
 sample_host() {
     local deadline=0
     startup_budget desktop 1
@@ -205,10 +206,10 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
         case $name in
             Eject) check_region "$open_snap" 260x106+1020+24 \
                 634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 \
-                f9bae5876a60311e4d38847f2cf54e9aeee150edbe2104000597edab35594e3d ;;
+                c310d55cce9b7a152e74e79e25d2e821c2304c27f8da1d725adb5d740f2c82f5 ;;
             TimeMachine) check_region "$open_snap" 260x106+1020+24 \
                 00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 \
-                00411ae44933af8a4765946316af4ac6d43128ba0d78108abebe8cc8a4b55ab8 ;;
+                69767572434bae8cea163506675c0867be707ee799c26b75013ce716f29072f5 ;;
         esac
         front finder "tracking-$name"
         mouse "$x,12"

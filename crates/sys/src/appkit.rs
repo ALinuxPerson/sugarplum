@@ -1,20 +1,17 @@
-//! The AppKit classes SkyLight messages, and its status menu hook.
+//! The AppKit classes SkyLight messages.
 //!
 //! AppKit is looked up at runtime, so this links without it. Every constructor
 //! of a class returns `None` when AppKit is not loaded.
 
-use std::ffi::CStr;
-use std::sync::OnceLock;
-
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
+use objc2::runtime::AnyClass;
 use objc2_app_kit::{
-    NSApplication, NSEvent, NSEventModifierFlags, NSEventSubtype, NSEventType, NSMenu, NSWindow,
+    NSApplication, NSEvent, NSEventModifierFlags, NSEventSubtype, NSEventType, NSWindow,
 };
 use objc2_foundation::{NSProcessInfo, NSString};
 
-use crate::darwin::{Point, Raw};
+use crate::darwin::Point;
 
 #[cfg(feature = "link-frameworks")]
 #[link(name = "AppKit", kind = "framework")]
@@ -25,9 +22,6 @@ pub struct Application(Retained<NSApplication>);
 
 /// A window owned by the application.
 pub struct Window(Retained<NSWindow>);
-
-/// A retained AppKit menu.
-pub struct MenuObject(Retained<NSMenu>);
 
 /// A retained AppKit event.
 #[derive(Clone)]
@@ -45,11 +39,6 @@ impl Application {
     /// The event being handled.
     pub fn current_event(&self) -> Option<Event> {
         self.0.currentEvent().map(Event)
-    }
-
-    /// The application's main menu.
-    pub fn main_menu(&self) -> Option<MenuObject> {
-        self.0.mainMenu().map(MenuObject)
     }
 
     /// Deliver an event to AppKit.
@@ -70,6 +59,11 @@ impl Application {
     /// The window receiving keyboard input.
     pub fn key_window(&self) -> Option<Window> {
         self.0.keyWindow().map(Window)
+    }
+
+    /// The window the application treats as its main one.
+    pub fn main_window(&self) -> Option<Window> {
+        self.0.mainWindow().map(Window)
     }
 
     /// Update all windows.
@@ -122,60 +116,6 @@ impl Window {
     }
 }
 
-impl MenuObject {
-    /// The menu's title.
-    pub fn title(&self) -> String {
-        self.0.title().to_string()
-    }
-
-    /// The submenus of this menu's items, in order.
-    pub fn submenus(&self) -> Vec<Self> {
-        (0..self.0.numberOfItems())
-            .filter_map(|index| self.0.itemAtIndex(index)?.submenu().map(Self))
-            .collect()
-    }
-
-    /// The global `[top, left, bottom, right]` of this menu's title in the menu
-    /// bar. Big Sur backs NSMenu with `NSCarbonMenuImpl`.
-    pub fn title_bounds(&self) -> Option<[i16; 4]> {
-        // SAFETY: `_menuImpl` returns the implementation object or nil.
-        let implementation: Option<Retained<NSObject>> = unsafe { msg_send![&self.0, _menuImpl] };
-        let implementation = implementation?;
-        // SAFETY: `_principalMenuRef` returns a borrowed MenuRef or null.
-        let handle: Raw = unsafe { msg_send![&implementation, _principalMenuRef] };
-        if handle.is_null() {
-            return None;
-        }
-        // SAFETY: the menu owns the ref and is live here.
-        unsafe { crate::hitoolbox::menu_title_bounds(handle) }
-    }
-
-    /// Track the menu with its first item at `at`, in bottom-left screen
-    /// coordinates, until the user chooses or dismisses it. Returns whether an
-    /// item was chosen. Does nothing off the main thread.
-    pub fn pop_up(&self, at: Point) -> bool {
-        if !crate::darwin::main_thread() {
-            return false;
-        }
-        self.0
-            .popUpMenuPositioningItem_atLocation_inView(None, at, None)
-    }
-}
-
-/// A retained menu that can be carried to a main run loop block.
-pub struct Menu(MenuObject);
-
-// SAFETY: retain and release are thread safe, and the only other operation,
-// `MenuObject::pop_up`, refuses to run off the main thread.
-unsafe impl Send for Menu {}
-
-impl Menu {
-    /// The retained menu.
-    pub const fn get(&self) -> &MenuObject {
-        &self.0
-    }
-}
-
 impl Event {
     /// The window number the event belongs to.
     pub fn window_number(&self) -> isize {
@@ -218,60 +158,6 @@ unsafe extern "C" {
 pub fn send_open_application_event() -> i32 {
     // SAFETY: the SDK adapter owns the Carbon AppleEvent records and frees the reply.
     unsafe { sugarplum_open_application_event() }
-}
-
-/// Replace a live class method with an implementation of the same ABI.
-///
-/// # Safety
-/// `implementation` must have the method's calling signature and stay valid for
-/// the rest of the process.
-unsafe fn replace_method(class: &CStr, method: &CStr, implementation: Imp) -> Option<Imp> {
-    let method = AnyClass::get(class)?.instance_method(Sel::register(method))?;
-    // SAFETY: the caller guarantees the signature and lifetime.
-    Some(unsafe { method.set_implementation(implementation) })
-}
-
-/// Decides what happens to a status item's menu. Returns `false` to let AppKit
-/// show it.
-pub type StatusMenuHandler = Box<dyn Fn(Menu) -> bool + Send + Sync>;
-
-static STATUS_HANDLER: OnceLock<StatusMenuHandler> = OnceLock::new();
-static STATUS_ORIGINAL: OnceLock<Imp> = OnceLock::new();
-
-type PopUp = unsafe extern "C-unwind" fn(*mut AnyObject, Sel, *mut NSMenu);
-
-unsafe extern "C-unwind" fn status_menu(item: *mut AnyObject, selector: Sel, menu: *mut NSMenu) {
-    // SAFETY: AppKit passes a live NSMenu or nil.
-    let retained = unsafe { Retained::retain(menu) };
-    let handled = match (retained, STATUS_HANDLER.get()) {
-        (Some(menu), Some(handler)) => handler(Menu(MenuObject(menu))),
-        _ => false,
-    };
-    if !handled && let Some(original) = STATUS_ORIGINAL.get() {
-        // SAFETY: this is the implementation replaced for this selector.
-        let original = unsafe { std::mem::transmute::<Imp, PopUp>(*original) };
-        // SAFETY: the arguments are the ones AppKit passed.
-        unsafe { original(item, selector, menu) };
-    }
-}
-
-/// Route `-[NSStatusItem popUpStatusItemMenu:]` through `handler`. Only the first
-/// successful call installs. Call on the main thread.
-///
-/// Big Sur's method takes one `NSMenu *` and returns void.
-pub fn hook_status_menu(handler: impl Fn(Menu) -> bool + Send + Sync + 'static) {
-    if STATUS_ORIGINAL.get().is_some() {
-        return;
-    }
-    let _ = STATUS_HANDLER.set(Box::new(handler));
-    // SAFETY: `Imp` erases the signature; AppKit calls it with this one.
-    let implementation = unsafe { std::mem::transmute::<PopUp, Imp>(status_menu) };
-    // SAFETY: `status_menu` has the method's x86_64 signature and is a static function.
-    let original =
-        unsafe { replace_method(c"NSStatusItem", c"popUpStatusItemMenu:", implementation) };
-    if let Some(original) = original {
-        let _ = STATUS_ORIGINAL.set(original);
-    }
 }
 
 #[cfg(test)]

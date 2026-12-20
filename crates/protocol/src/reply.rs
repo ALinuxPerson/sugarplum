@@ -2,7 +2,7 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, InputSnapshot, Seq, WindowId, WindowLevel, WindowTags,
+    DockReason, InputSnapshot, Modifiers, Seq, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::{F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -246,13 +246,16 @@ impl Decode for Metadata {
     }
 }
 
-/// The pointer's position and buttons.
+/// The pointer's position and buttons, and the session's modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PointerState {
     /// Where it is.
     pub position: DesktopPoint,
     /// Its buttons.
     pub input: InputSnapshot,
+    /// The session's modifiers, as input events carry them: held keys, with Caps Lock as a toggle.
+    /// They travel in the frame's `w`.
+    pub modifiers: Modifiers,
 }
 
 impl ReplyBody for PointerState {}
@@ -261,6 +264,7 @@ impl Encode for PointerState {
     fn encode_into(&self, frame: &mut Frame) {
         frame.x.set(self.position.x);
         frame.y.set(self.position.y);
+        frame.w.set(self.modifiers.bits());
         self.input.encode_into(frame);
     }
 }
@@ -270,6 +274,7 @@ impl Decode for PointerState {
         Ok(Self {
             position: DesktopPoint::new(frame.x.get(), frame.y.get()),
             input: InputSnapshot::decode(frame)?,
+            modifiers: Modifiers::from_bits_retain(frame.w.get()),
         })
     }
 }

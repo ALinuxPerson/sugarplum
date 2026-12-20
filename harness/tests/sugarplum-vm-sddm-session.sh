@@ -8,11 +8,11 @@
 #                                      menu extras. controlcenter tests both extras with ControlCenter
 #                                      and defaults to a 480 s deadline.
 #   sugarplum-vm-sddm-session.sh check      greeter round trip: SwitchToGreeter, log in as alp through uinput, Calculator
-#                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE on tty1. Needs install first.
+#                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE's VT (tty1, or tty2 with autologin). Needs install first.
 # check evidence goes to ~/sugarplum-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
 # a copy of the session logs). Steps a..h print PASS/FAIL/SKIP at the end; exit status is non-zero on any FAIL.
 # The EXIT trap (and a detached watchdog that survives SSH loss) stops the session windowserver, restores
-# /var/lib/sddm/state.conf and returns to KDE on tty1. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
+# /var/lib/sddm/state.conf and returns to KDE's VT. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
 # shellcheck disable=SC2034  # aqua_input_dir is read by aqua_input
 set -Eeuo pipefail
 umask 077
@@ -99,6 +99,9 @@ case ${1:-} in
     *) echo "Usage: $0 {install|uninstall|check|desktop|systemuiserver|controlcenter}" >&2; exit 2 ;;
 esac
 
+# The session launcher has no harness environment: pass SUGARPLUM_HARNESS_OS_LOG_DEBUG on as a file it looks for.
+mkdir -p "$session"
+if [[ ${SUGARPLUM_HARNESS_OS_LOG_DEBUG:-0} == 1 ]]; then : > "$session/os-log-debug"; else rm -f "$session/os-log-debug"; fi
 logs=$(mktemp -d "$work/logs/sddm-session-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "LOGS=$logs"
 exec > >(tee "$logs/harness.log") 2>&1
@@ -132,6 +135,7 @@ alive() { aqua_vt_alive "$1"; }
 
 # --- state ---
 kde_id=
+kde_vt=
 new_id=
 ws_logdir=
 state_modified=0
@@ -147,23 +151,15 @@ launcher_alive() { pgrep -f 'bin/sugarplum-session' >/dev/null 2>&1; }
 active_tty() { cat /sys/class/tty/tty0/active; }
 greeter_pids() { pgrep -f 'sddm-greeter' 2>/dev/null || true; }
 session_exists() { loginctl show-session "$1" -p Id >/dev/null 2>&1; }
+# Find KDE's session and VT (aqua_vt_home in sugarplum-vm-vt.sh) and keep them in kde_id and kde_vt.
+resolve_kde() {
+    local home
+    home=$(aqua_vt_home) || return 1
+    kde_id=${home% *}
+    kde_vt=${home#* }
+}
 kde_active() { [[ $(loginctl show-session "$kde_id" -p Active --value 2>/dev/null) == yes ]]; }
 dump_sessions() { loginctl list-sessions --no-legend 2>/dev/null || true; }
-
-find_kde_session() {
-    local id _
-    while read -r id _; do
-        [[ -n $id ]] || continue
-        if [[ $(loginctl show-session "$id" -p VTNr --value) == 1 \
-            && $(loginctl show-session "$id" -p Class --value) == user \
-            && $(loginctl show-session "$id" -p Name --value) == alp \
-            && $(loginctl show-session "$id" -p State --value) != closing ]]; then
-            echo "$id"
-            return 0
-        fi
-    done < <(loginctl list-sessions --no-legend)
-    return 1
-}
 
 # Print "display auth vt" for each Xorg process: ":1 /run/sddm/xauth_x 3".
 # xorg_list: one "DISPLAY AUTH VT" line per Xorg. SDDM starts Xorg with -displayfd and no :N argument, so the display
@@ -229,14 +225,14 @@ restore_state_conf() {
 }
 
 ensure_kde() {
-    [[ -n $kde_id ]] || kde_id=$(find_kde_session || true)
-    if [[ $(active_tty) != tty1 || -z $kde_id ]] || ! kde_active; then
-        timeout 5 sudo -A chvt 1 || true
+    [[ -n $kde_id ]] || resolve_kde || true
+    if [[ -z $kde_id ]] || [[ $(active_tty) != "tty$kde_vt" ]] || ! kde_active; then
+        [[ -z $kde_vt ]] || timeout 5 sudo -A chvt "$kde_vt" || true
         [[ -z $kde_id ]] || timeout 5 sudo -A loginctl activate "$kde_id" || true
     fi
     local _
     for _ in 1 2 3 4 5 6 7 8 9 10; do
-        [[ $(active_tty) == tty1 ]] && { [[ -z $kde_id ]] || kde_active; } && return 0
+        [[ -n $kde_id ]] && [[ $(active_tty) == "tty$kde_vt" ]] && kde_active && return 0
         sleep 0.5
     done
     return 1
@@ -325,11 +321,13 @@ run_step() {
 
 sudo -A -v
 
-# Detached watchdog: even if this runner dies, restore state.conf, stop the session and return to tty1.
+# Detached watchdog: even if this runner dies, restore state.conf, stop the session and return to KDE's VT (resolved now,
+# so a session that appears later cannot confuse the restore).
+resolve_kde || log 'no live KDE session; the watchdog will not switch VTs'
 # shellcheck disable=SC2016  # the watchdog body expands its own variables
 setsid bash -c '
     echo "$BASHPID" > "$1"
-    runner=$2 end=$((SECONDS + $3 + 30)) saved=$4 conf=$5 session=$6
+    runner=$2 end=$((SECONDS + $3 + 30)) saved=$4 conf=$5 session=$6 home=$8
     export SUDO_ASKPASS=$7
     while kill -0 "$runner" 2>/dev/null && ((SECONDS < end)); do sleep 1; done
     pid=$(cat "$session/windowserver.pid" 2>/dev/null || true)
@@ -341,8 +339,8 @@ setsid bash -c '
     if [[ -f $saved ]]; then
         sudo -A install -o "$(cut -d: -f1 "$saved.owner")" -g "$(cut -d: -f2 "$saved.owner")" -m "$(cat "$saved.mode")" "$saved" "$conf"
     fi
-    [[ $(cat /sys/class/tty/tty0/active) == tty1 ]] || timeout 5 sudo -A chvt 1
-' watchdog "$watchdog_file" "$$" "$deadline" "$logs/state.conf.saved" "$state_conf" "$session" "$SUDO_ASKPASS" \
+    [[ -z $home || $(cat /sys/class/tty/tty0/active) == "tty$home" ]] || timeout 5 sudo -A chvt "$home"
+' watchdog "$watchdog_file" "$$" "$deadline" "$logs/state.conf.saved" "$state_conf" "$session" "$SUDO_ASKPASS" "$kde_vt" \
     </dev/null >/dev/null 2>&1 &
 log "watchdog started deadline=${deadline}s+30"
 
@@ -357,12 +355,12 @@ step_a() {
         return 1
     fi
     sha256sum "$launcher_dst" "$desktop_dst" "$conf_dst"
-    kde_id=$(find_kde_session) || { log 'no KDE session on tty1'; return 1; }
+    resolve_kde || { log 'no live KDE session'; return 1; }
     [[ $(loginctl show-session "$kde_id" -p Active --value) == yes ]] || { log "KDE session $kde_id not Active"; return 1; }
-    [[ $(active_tty) == tty1 ]] || { log "tty1 not active ($(active_tty))"; return 1; }
+    [[ $(active_tty) == "tty$kde_vt" ]] || { log "tty$kde_vt (KDE) not active ($(active_tty))"; return 1; }
     if ws_alive || launcher_alive || [[ -S $sock ]]; then log 'a session windowserver or socket already exists'; return 1; fi
     [[ -x $work/bin/sugarplum-windowserver ]] || { log 'missing windowserver binary'; return 1; }
-    log "KDE session=$kde_id stock dyld mtime=$before_dyld"
+    log "KDE session=$kde_id vt=$kde_vt stock dyld mtime=$before_dyld"
     dump_sessions | tee "$logs/sessions-before.txt"
     log "active VT: $(active_tty)"
     x_sockets > "$logs/x11-before.txt"
@@ -400,12 +398,11 @@ greeter_new() {
     for p in $(greeter_pids); do [[ -n ${greeters_before[$p]:-} ]] || return 0; done
     return 1
 }
-vt_changed() { [[ $(active_tty) != tty1 ]]; }
-# greeter_on_active_vt: a greeter process (new or reused by SDDM) runs on the active VT, which is not tty1.
+# greeter_on_active_vt: a greeter process (new or reused by SDDM) runs on the active VT, which is not KDE's.
 greeter_on_active_vt() {
     local tty p vtnr
     tty=$(active_tty)
-    [[ $tty != tty1 ]] || return 1
+    [[ $tty != "tty$kde_vt" ]] || return 1
     for p in $(greeter_pids); do
         vtnr=$(sudo -A cat "/proc/$p/environ" 2>/dev/null | tr '\0' '\n' | sed -n 's/^XDG_VTNR=//p')
         [[ $vtnr == "${tty#tty}" ]] && return 0
@@ -498,9 +495,9 @@ step_f() {
     snap calculator-output --output --cursor
 }
 
-# After logout SDDM removes a display that SwitchToGreeter created and jumps back to VT 1 when another session (KDE)
+# After logout SDDM removes a display that SwitchToGreeter created and jumps back to KDE's VT when another session (KDE)
 # is logged in there; otherwise it shows a greeter. Accept either and record which.
-greeter_after_logout() { greeter_on_active_vt || { [[ $(active_tty) == tty1 ]] && kde_active; }; }
+greeter_after_logout() { greeter_on_active_vt || { [[ $(active_tty) == "tty$kde_vt" ]] && kde_active; }; }
 # logind keeps a logged-out session in State=closing while leftover processes run (KillUserProcesses=no).
 session_closed() {
     session_exists "$new_id" || return 0
@@ -528,7 +525,7 @@ step_g() {
         log 'after logout: SDDM shows a greeter'
         capture_x greeter-after-logout
     else
-        log "after logout: SDDM returned to the KDE session $kde_id on tty1"
+        log "after logout: SDDM returned to the KDE session $kde_id on tty$kde_vt"
     fi
 }
 
@@ -544,5 +541,5 @@ run_step d 'type password and Return' step_d
 run_step e 'sugarplum logind session and compositor up' step_e
 run_step f "$mode application checks" step_f
 run_step g 'Ctrl+Alt+Backspace logout, then greeter or KDE' step_g
-run_step h 'return to KDE on tty1' step_h
+run_step h 'return to KDE' step_h
 ((failed == 0))

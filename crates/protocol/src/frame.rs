@@ -163,6 +163,10 @@ pub enum Opcode {
     BackgroundEvents = 22,
     /// Query an app's background event mask.
     BackgroundMask = 23,
+    /// Set a window's fade on order-out.
+    WindowFade = 24,
+    /// Describe the app's menu bar.
+    MenuBars = 25,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -187,6 +191,8 @@ pub enum Opcode {
     PointerEntered = 110,
     /// The pointer left a background event shape.
     PointerExited = 111,
+    /// The pointer's pressed buttons and the session's modifiers changed.
+    InputState = 112,
 }
 
 /// Why a frame is not a message.

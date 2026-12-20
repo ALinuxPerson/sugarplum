@@ -1,7 +1,8 @@
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU8, Ordering};
 use sugarplum_models::{CgError, ConnectionId, MouseButton};
 use sugarplum_protocol::background;
-use sugarplum_skylight::input::{EventData, UNICODE_MAX};
+use sugarplum_skylight::input::{EventData, UNICODE_MAX, button_query, modifier_query};
 use sugarplum_sys::{
     cf,
     coregraphics::{self, CGEventFlags, EventField, EventKind},
@@ -9,6 +10,76 @@ use sugarplum_sys::{
 };
 
 use super::{logging::with_logging, skylight, write_out};
+
+/// Diagnostic only: the last answer each state call gave per button or key (0 not yet asked, 1 no,
+/// 2 yes), so `sugarplum_skylight::input_trace` shows what HIToolbox read and when it changed, without
+/// a line per poll. Slots 0..8 are `SLEventSourceButtonState`, 8..16 `SLSInputButtonState` and 16..21
+/// `SLSInputModifierKeyState`. Nothing reads these for any other purpose.
+static LAST_ANSWERS: [AtomicU8; 21] = [const { AtomicU8::new(0) }; 21];
+
+/// Log an answer of a state call at debug if it differs from the previous one for the same slot.
+fn trace_answer(function: &'static str, slot: usize, index: usize, answer: bool) {
+    let now = 1 + u8::from(answer);
+    if LAST_ANSWERS[slot].swap(now, Ordering::Relaxed) != now {
+        with_logging(|| {
+            tracing::debug!(
+                target: "sugarplum_skylight::input_trace",
+                function,
+                index,
+                answer,
+                "state call answer changed"
+            );
+        });
+    }
+}
+
+/// Diagnostic only: when the app dequeues a left button press or release, log whether it is active
+/// and the numbers of its key and main windows (0 for none) next to the event's window, under
+/// `sugarplum_skylight::input_trace`. The app reads events on its main thread, where AppKit may be
+/// asked; anywhere else nothing is logged. Plain getters only.
+fn trace_app_windows(event: &cf::Object) {
+    let Some((kind, window)) = skylight()
+        .events
+        .with_data(event, |data| (data.kind, data.integer(EventField::Window)))
+    else {
+        return;
+    };
+    if !matches!(kind, EventKind::LeftMouseDown | EventKind::LeftMouseUp) {
+        return;
+    }
+    if darwin::main_thread() {
+        log_app_windows(kind, window);
+    } else {
+        // AppKit is only asked on the main thread: do it there at the next chance.
+        sugarplum_skylight::runtime::on_main(
+            move || log_app_windows(kind, window),
+            darwin::RunLoopModes::Common,
+        );
+    }
+}
+
+/// Log the app's activation and key and main windows. Main thread only.
+fn log_app_windows(kind: EventKind, window: i64) {
+    with_logging(|| {
+        if !tracing::enabled!(target: "sugarplum_skylight::input_trace", tracing::Level::DEBUG) {
+            return;
+        }
+        let Some(app) = sugarplum_sys::appkit::Application::shared() else {
+            return;
+        };
+        let number =
+            |window: Option<sugarplum_sys::appkit::Window>| window.map_or(0, |w| w.number());
+        tracing::debug!(
+            target: "sugarplum_skylight::input_trace",
+            ?kind,
+            event_window = window,
+            active = app.is_active(),
+            key_window = number(app.key_window()),
+            main_window = number(app.main_window()),
+            "app windows at button event"
+        );
+    });
+}
 
 fn new_event(data: EventData) -> Raw {
     skylight()
@@ -165,7 +236,11 @@ abi! {
     fn SLEventGetEventRecord(_: Raw) -> Raw { null_mut() }
     fn SLEventPost(_: u32, _: Raw) {}
     fn SLEventCreateNextEvent(_: i32) -> Raw {
-        with_logging(|| skylight().events.dequeue()).map_or(null_mut(), cf::Object::into_raw)
+        let event = with_logging(|| skylight().events.dequeue());
+        if let Some(event) = &event {
+            trace_app_windows(event);
+        }
+        event.map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSGetEventPort(cid: i32, port: *mut u32) -> i32 {
         if port.is_null() { return CgError::Failure.code(); }
@@ -198,7 +273,79 @@ abi! {
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {
-        MouseButton::try_from(button)
-            .is_ok_and(|button| with_logging(|| skylight().button_pressed(button)))
+        MouseButton::try_from(button).is_ok_and(|button| {
+            let pressed = skylight().button_pressed(button);
+            trace_answer("SLEventSourceButtonState", button.index(), button.index(), pressed);
+            pressed
+        })
+    }
+    // Big Sur returns only `al` (`setne al`) for both. Each answers from the state WindowServer pushed.
+    fn SLSInputButtonState(kind: u32, button: u32) -> bool {
+        button_query(kind, button).is_some_and(|button| {
+            let pressed = skylight().button_pressed(button);
+            trace_answer("SLSInputButtonState", 8 + button.index(), button.index(), pressed);
+            pressed
+        })
+    }
+    fn SLSInputModifierKeyState(kind: u32, key: i32) -> bool {
+        modifier_query(kind, key).is_some_and(|key| {
+            let index = usize::try_from(i32::from(key)).unwrap_or_default();
+            let active = skylight().modifier_active(key);
+            trace_answer("SLSInputModifierKeyState", 16 + index, index, active);
+            active
+        })
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    unsafe_code,
+    clippy::multiple_unsafe_ops_per_block,
+    clippy::undocumented_unsafe_blocks
+)]
+mod tests {
+    use super::*;
+
+    // None of these ask WindowServer, so they need no server.
+    #[test]
+    fn state_calls_answer_zero_without_asking_for_what_they_do_not_track() {
+        unsafe {
+            for button in [0, 7, 8, 31, 32, u32::MAX] {
+                assert!(!SLSInputButtonState(0, button));
+                assert!(!SLSInputButtonState(2, button));
+            }
+            for button in [8, 31, 32, u32::MAX] {
+                assert!(!SLSInputButtonState(1, button));
+            }
+            for kind in [0, 0x8000_0000] {
+                for key in [5, 6, 7, 8, 9, 13, -1, i32::MAX, i32::MIN] {
+                    assert!(!SLSInputModifierKeyState(kind, key));
+                }
+            }
+            for key in 0..5 {
+                assert!(!SLSInputModifierKeyState(1, key));
+                assert!(!SLSInputModifierKeyState(0x8000_0001, key));
+            }
+        }
+    }
+
+    // The answers come from the state WindowServer pushed. Only the left button and Command are set here,
+    // which the zero-answer test above never asks about with a kind that counts.
+    #[test]
+    fn state_calls_answer_from_the_pushed_state() {
+        use sugarplum_models::Modifiers;
+        skylight()
+            .input_state
+            .set(MouseButton::Left.mask(), Modifiers::LEFT_COMMAND);
+        unsafe {
+            assert!(SLSInputButtonState(1, 0));
+            assert!(!SLSInputButtonState(1, 1));
+            assert!(!SLSInputButtonState(0, 0));
+            assert!(SLEventSourceButtonState(0, 0));
+            assert!(SLSInputModifierKeyState(0, 4));
+            assert!(SLSInputModifierKeyState(0x8000_0000, 4));
+            assert!(!SLSInputModifierKeyState(0, 1));
+            assert!(!SLSInputModifierKeyState(1, 4));
+        }
     }
 }

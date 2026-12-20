@@ -76,6 +76,14 @@ impl Sessions {
             .is_some_and(|client| client.registered)
     }
 
+    /// Every registered client with the process it named, in connection order.
+    pub fn registered(&self) -> impl Iterator<Item = (ConnectionId, Pid)> {
+        self.clients
+            .iter()
+            .filter(|(_, client)| client.registered)
+            .filter_map(|(&id, client)| Some((id, client.pid?)))
+    }
+
     /// The oldest connection of a process, which gets its events.
     pub fn client_for(&self, pid: Pid) -> Option<ConnectionId> {
         self.clients
@@ -99,6 +107,10 @@ impl Sessions {
         } else {
             self.ui_elements.remove(&pid);
         }
+    }
+
+    pub fn is_ui_element(&self, pid: Pid) -> bool {
+        self.ui_elements.contains(&pid)
     }
 
     /// Record an app's first window. `true` if it should activate the app.

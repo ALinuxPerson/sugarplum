@@ -13,7 +13,11 @@ macro_rules! abi {
             // Every export is an ordinary `fn`, whether or not its body is constant.
             #[allow(unsafe_code, clippy::missing_const_for_fn)]
             #[unsafe(no_mangle)]
-            unsafe extern "C" fn $name($($args)*) $(-> $ret)? $body
+            unsafe extern "C" fn $name($($args)*) $(-> $ret)? {
+                // One debug line per call under `sugarplum_skylight_ffi::calls`, free when it is off.
+                $crate::logging::trace_call(stringify!($name));
+                $body
+            }
         )*
     };
 }
@@ -28,6 +32,7 @@ fn skylight() -> &'static SkyLight {
 mod display;
 mod events;
 mod logging;
+mod menu_bar;
 mod process;
 mod spaces;
 mod surfaces;

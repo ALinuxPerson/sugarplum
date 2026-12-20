@@ -1,18 +1,20 @@
 #!/bin/bash
-# VM-side check that KDE on tty1 survives a VT round trip without our compositor (ROADMAP milestone 4, step 1).
+# VM-side check that KDE (on whichever VT it runs) survives a VT round trip without our compositor (ROADMAP milestone 4, step 1).
 # Usage: bash sugarplum-vm-vt-roundtrip.sh VT... (for example 2 8). Keeps one uinput absolute pointer alive across the
 # switches, then reads KWin's cursor through a KWin script, logs the DRM debugfs client list and takes a Spectacle
-# screenshot after each return. Restores tty1 on exit. Logs go to ~/sugarplum-work/logs/vt-roundtrip-<time>/.
+# screenshot after each return. Restores KDE's VT on exit. Logs go to ~/sugarplum-work/logs/vt-roundtrip-<time>/.
 set -u
 export SUDO_ASKPASS=$HOME/sugarplum-work/stage/vm-askpass.sh
 export DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
 out=${SUGARPLUM_HARNESS_VT_ROUNDTRIP_OUT:-$HOME/sugarplum-work/logs/vt-roundtrip-$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out"
 exec > >(tee "$out/roundtrip.log") 2>&1
-restore() { [ "$(cat /sys/class/tty/tty0/active)" = tty1 ] || { echo "trap: restoring tty1"; sudo -A chvt 1; }; }
+stage=${stage:-$HOME/sugarplum-work/stage}
+# shellcheck source=harness/tests/sugarplum-vm-vt.sh
+source "$stage/sugarplum-vm-vt.sh"
+read -r kde home < <(aqua_vt_home) || { echo 'no live KDE session on seat0'; exit 1; }
+restore() { [ "$(cat /sys/class/tty/tty0/active)" = "tty$home" ] || { echo "trap: restoring tty$home"; sudo -A chvt "$home"; }; }
 trap restore EXIT
-kde=$(loginctl list-sessions --no-legend | awk '$4=="seat0" && $7=="tty1" {print $1; exit}')
-[ -n "$kde" ] || { echo 'no seat0 session on tty1'; exit 1; }
 
 ts() { printf '[%s] ' "$(date +%H:%M:%S.%3N)"; }
 state() {
@@ -53,8 +55,8 @@ for vt in "$@"; do
   echo 0.25,0.25 >&"${PTR[1]}"; read -r -t 5 line <&"${PTR[0]}"; ts; echo "pointer $line"; sleep 0.5; cursor "before-vt$vt"
   ts; echo "chvt $vt"; sudo -A chvt "$vt"; sleep 3
   state "on vt$vt"
-  ts; echo "chvt 1"; sudo -A chvt 1; sleep 3
-  state "back on tty1"
+  ts; echo "chvt $home"; sudo -A chvt "$home"; sleep 3
+  state "back on tty$home"
   echo 0.75,0.75 >&"${PTR[1]}"; read -r -t 5 line <&"${PTR[0]}"; ts; echo "pointer $line"; sleep 0.5; cursor "after-vt$vt"
   QT_QPA_PLATFORM=wayland timeout 20 spectacle -b -n -o "$out/after-vt$vt.png" >/dev/null 2>&1; ts; echo "screenshot rc=$? $(stat -c %s "$out/after-vt$vt.png" 2>/dev/null) bytes"
   journalctl --user --since "-12s" --no-pager -o short-precise _COMM=kwin_wayland | grep -iE "drm|session|libinput|output|error" | tail -8 | sed 's/^/    kwin: /'

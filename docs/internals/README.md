@@ -9,6 +9,7 @@ In each note:
 - Name the macOS build it applies to (for example `20G1443`).
 - Say how you know each fact, with a tag:
   - **[run]** observed in a run. Ours are on Darling, so a fact may not hold on real macOS.
+  - **[mac]** observed on real macOS, the Big Sur reference VM (for example with DTrace or `CGWindowListCopyWindowInfo`).
   - **[binary]** read from Apple's binary.
   - **[inferred]** our conclusion, not yet checked.
 - Summarize in your own words. No Apple code, disassembly or decompiler listings, raw logs or credentials.

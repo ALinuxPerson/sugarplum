@@ -10,6 +10,8 @@ media=$stage/media/20G1443
 export DPREFIX=$work/prefix-calculator-vm
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "${stage:-$work/stage}/sugarplum-vm-prefix.sh"
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
 aqua_prefix_ensure base "$DPREFIX"
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
@@ -77,7 +79,7 @@ launch() {
     local name=$1 executable=$2 images=$3
     echo "START $name"
     timeout -k 3 150 darling shell /usr/bin/env \
-        STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 \
+        STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \

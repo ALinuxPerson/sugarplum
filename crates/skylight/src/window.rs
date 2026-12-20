@@ -5,13 +5,14 @@ use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use std::cell::Cell;
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, OrderPlace, PixelScale,
-    SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, MenuBarRecord, OrderPlace,
+    PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
+use sugarplum_protocol::{ClientMessage, FadeProperty, Geometry, Hit, Metadata};
 use sugarplum_sys::cf;
 use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
 use sugarplum_sys::quartzcore::CaContext;
@@ -33,9 +34,8 @@ thread_local! {
     static LARGE_PUBLISHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// A pop-up menu window opened from the menu bar starts above this screen y, which tells it from
-/// a submenu.
-const MENU_TOP_LIMIT: f64 = 60.0;
+/// When, in milliseconds after a menu closes, the windows are read again for what its command changed.
+const SETTLING_REPAINTS_MS: [u64; 4] = [250, 600, 1000, 1500];
 
 /// How often the large windows are published while a menu is open.
 const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
@@ -44,18 +44,116 @@ const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 #[derive(Default)]
 pub(crate) struct Registry {
     windows: BTreeMap<WindowId, Window>,
+    /// The window the app last named as its menu bar image in `SLSSetMenuBars`, and its inactive
+    /// one: the app's own information, kept to know which of its windows hold the bar.
+    menu_bar_windows: [WindowId; 2],
+}
+
+/// Which of a window's cached WindowServer replies a query reads.
+type Slot<T> = fn(&mut Window) -> &mut Option<T>;
+
+impl Registry {
+    /// Forget what WindowServer said about a window, for every message that can change what it
+    /// would answer. This is the one place that decides, so a new message must be listed here: no
+    /// variant is matched by a wildcard. The socket is ordered, so a request made after the message
+    /// sees its effect. A reply that was already in flight is dropped by the epoch, see
+    /// [`cached_reply`].
+    pub(crate) fn invalidate(&mut self, message: &ClientMessage) {
+        use ClientMessage as C;
+        let wid = match *message {
+            // Geometry: bounds, and for a status item whatever origin the server keeps.
+            C::Create { wid, .. } | C::Shape { wid, .. } | C::Move { wid, .. } => wid,
+            // Metadata: `ordered`, the level, tags, opacity, resolution. The title can make the
+            // server give a menu extra the status level. A status registration sets that level.
+            C::Order { wid, .. }
+            | C::Title { wid, .. }
+            | C::Level { wid, .. }
+            | C::StatusItem { wid, .. }
+            | C::WindowOpacity { wid, .. }
+            | C::WindowResolution { wid, .. }
+            | C::WindowTags { wid, .. } => wid,
+            // The window is gone, and with it its entry; nothing answers for it any more.
+            C::Release { wid } => wid,
+            // Neither a window's geometry nor its metadata carries a frame's pixels, the fade
+            // properties, or anything else these set.
+            C::Flush { .. }
+            | C::WindowFade { .. }
+            | C::WindowBounds { .. }
+            | C::WindowMetadata { .. }
+            | C::Connect
+            | C::AppPolicy(_)
+            | C::ActivatePid { .. }
+            | C::WindowAt { .. }
+            | C::Spaces { .. }
+            | C::PointerState
+            | C::DockBounds
+            | C::BackgroundEvents { .. }
+            | C::BackgroundMask { .. }
+            | C::MenuBars(_)
+            | C::Screenshot { .. } => return,
+        };
+        self.forget_replies(wid);
+    }
+
+    fn forget_replies(&mut self, wid: WindowId) {
+        if let Some(window) = self.windows.get_mut(&wid) {
+            window.geometry = None;
+            window.metadata = None;
+            window.cache_epoch = window.cache_epoch.wrapping_add(1);
+        }
+    }
+}
+
+/// The reply WindowServer gave to a query about one of this process's windows, from the cache if
+/// there is one, else from `fetch`, which makes the round trip. Windows the process does not own are
+/// never cached. A reply is kept only if nothing that could change it was sent while it was in
+/// flight, which the window's epoch tells.
+fn cached_reply<T: Copy>(
+    registry: &Mutex<Registry>,
+    id: WindowId,
+    slot: Slot<T>,
+    fetch: impl FnOnce() -> Option<T>,
+) -> Option<T> {
+    let epoch = {
+        let mut state = lock(registry);
+        let window = state.windows.get_mut(&id);
+        match window {
+            None => None,
+            Some(window) => {
+                if let Some(reply) = *slot(window) {
+                    return Some(reply);
+                }
+                Some(window.cache_epoch)
+            }
+        }
+    };
+    let reply = fetch()?;
+    if let Some(epoch) = epoch
+        && let Some(window) = lock(registry).windows.get_mut(&id)
+        && window.cache_epoch == epoch
+    {
+        *slot(window) = Some(reply);
+    }
+    Some(reply)
 }
 
 struct Window {
     bounds: Rect,
+    /// The last [`Geometry`] and [`Metadata`] WindowServer answered for this window, dropped when
+    /// a message that can change them is sent or WindowServer moves the window (see
+    /// [`Registry::invalidate`]).
+    geometry: Option<Geometry>,
+    metadata: Option<Metadata>,
+    /// Counts the times the cache was dropped.
+    cache_epoch: u64,
     scale: PixelScale,
     generation: u32,
-    menubar: bool,
     status_item: bool,
-    popup: bool,
     /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
     /// HIToolbox opens by itself when the pointer moves to another title.
     popup_level: bool,
+    /// Whether the app has ordered it in (SLSOrderWindow and the transaction order both set it).
+    ordered: bool,
     layer_context: Option<CaContext>,
     surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
@@ -220,12 +318,14 @@ impl SkyLight {
             id,
             Window {
                 bounds,
+                geometry: None,
+                metadata: None,
+                cache_epoch: 0,
                 scale,
                 generation: 0,
-                menubar: false,
                 status_item: false,
-                popup: false,
                 popup_level: false,
+                ordered: false,
                 layer_context: None,
                 surfaces: Surfaces::new(),
                 bitmap: None,
@@ -237,26 +337,94 @@ impl SkyLight {
         Some(id)
     }
 
-    /// Restack a window relative to another, or order it out.
+    /// Restack a window relative to another, or order it out. Every order the app makes comes here:
+    /// `SLSOrderWindow`, the window lists and `SLSTransactionOrderWindow`.
     pub fn order_window(&'static self, id: WindowId, place: OrderPlace, relative_to: WindowId) {
         self.send(ClientMessage::Order {
             wid: id,
             place,
             relative_to,
         });
+        let ended_menu = self.ends_menu(id, place);
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
+            window.ordered = place != OrderPlace::Out;
+        }
         if place != OrderPlace::Out {
-            // HIToolbox switches menus inside its own tracking loop, so a menu window ordered in
-            // tells which title is open.
-            if crate::appkit::menu_tracking()
-                && self.window_field(id, false, |window| window.popup || window.popup_level)
-            {
-                let bounds = self.cached_window_bounds(id);
-                if bounds.origin.y < MENU_TOP_LIMIT {
-                    crate::appkit::menu_window_shown(bounds.origin.x);
-                }
+            if self.window_field(id, false, |window| window.popup_level) {
+                // A menu opening, or switching to another, cancels the passes a close scheduled.
+                self.settle_epoch.fetch_add(1, Ordering::AcqRel);
             }
             self.schedule_ordered_surfaces(id);
+        } else if ended_menu && !self.menu_tracking() {
+            self.schedule_settling_repaints();
         }
+    }
+
+    /// Whether ordering `id` as `place` closes a menu: it is an ordered-in pop-up level window or a
+    /// status pop-up and `place` is out.
+    fn ends_menu(&self, id: WindowId, place: OrderPlace) -> bool {
+        place == OrderPlace::Out
+            && self.window_field(id, false, |window| window.ordered && (window.popup_level))
+    }
+
+    /// A menu just closed, and the command it chose runs a moment later with no input to follow.
+    /// Nothing else tells SkyLight that such a window changed (AppKit does not flush the layer-hosted
+    /// ones), so read the windows again a few times over the next second, publishing only what
+    /// changed. A change made right after a menu closes is therefore published at most 1.5 s later.
+    ///
+    /// Each close starts a new epoch, and a pass runs only in the epoch that scheduled it, so a burst
+    /// of menus opening and closing leaves one set of passes pending, not one per close. HIToolbox
+    /// switches menus with one order-out and one order-in: the out looks like a close, and the in
+    /// that follows (a new epoch) cancels its passes.
+    fn schedule_settling_repaints(&'static self) {
+        let epoch = self.settle_epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        for delay_ms in SETTLING_REPAINTS_MS {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            darwin::main_after(
+                move || {
+                    tracing::dispatcher::with_default(&dispatch, || {
+                        darwin::autorelease_pool(|| {
+                            if self.settling_current(epoch) && !self.menu_tracking() {
+                                self.repaint_changed_windows();
+                            }
+                        });
+                    })
+                },
+                delay_ms,
+            );
+        }
+    }
+
+    /// Whether no menu has opened or closed since `epoch` began.
+    fn settling_current(&self, epoch: u64) -> bool {
+        self.settle_epoch.load(Ordering::Acquire) == epoch
+    }
+
+    /// Flush every window that has something to render, publishing only the frames that changed.
+    pub fn repaint_changed_windows(&'static self) {
+        for id in self.windows_matching(|_, window| {
+            window.layer_context.is_some() || window.surfaces.has_visible()
+        }) {
+            self.flush_frame(id, Publish::IfChangedFull);
+        }
+    }
+
+    /// Order a window in front without a relative window, as `SLSOrderFrontConditionally` does.
+    /// AppKit uses it on a click to raise a window that is already visible, so the order is always
+    /// sent: WindowServer owns the stacking. It is the same order `SLSOrderWindow(cid, id, 1, 0)`
+    /// makes.
+    pub fn order_front_conditionally(&'static self, id: WindowId) {
+        self.order_window(id, OrderPlace::Above, WindowId::NONE);
+    }
+
+    /// Whether a menu is open in this process: it has an ordered-in window at the pop-up menu level,
+    /// an app's menu or a status item's. Menu tracking redraws on every pointer move, whether or not
+    /// a button is down.
+    pub(crate) fn menu_tracking(&self) -> bool {
+        lock(&self.windows)
+            .windows
+            .values()
+            .any(|window| window.ordered && (window.popup_level))
     }
 
     fn schedule_ordered_surfaces(&'static self, id: WindowId) {
@@ -270,21 +438,11 @@ impl SkyLight {
         lock(&self.windows).windows.get(&id).map_or(default, field)
     }
 
-    pub(crate) fn window_is_menubar(&self, id: WindowId) -> bool {
-        self.window_field(id, false, |window| window.menubar)
-    }
-
-    /// Name a window. The title also marks menu bar and popup menu windows.
+    /// Name a window.
     pub fn set_window_title(&'static self, id: WindowId, title: &str) {
-        let status_popup = crate::appkit::tracking_status();
-        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
-            window.menubar = title == "Menubar";
-            window.popup = status_popup || crate::appkit::tracking_title(title);
-        }
         self.send(ClientMessage::Title {
             wid: id,
             title: title.to_owned(),
-            status_popup,
         });
     }
 
@@ -296,6 +454,8 @@ impl SkyLight {
         };
         {
             let mut state = lock(&self.windows);
+            // WindowServer moved the window itself: what it answered before is out of date.
+            state.forget_replies(wid);
             let Some(window) = state.windows.get_mut(&wid) else {
                 return;
             };
@@ -335,9 +495,6 @@ impl SkyLight {
                 return;
             };
             window.status_item = registered;
-        }
-        if registered {
-            self.install_status_menu();
         }
         self.send(ClientMessage::StatusItem {
             wid: id,
@@ -412,12 +569,13 @@ impl SkyLight {
 
     /// A window's bounds as WindowServer has them.
     pub fn window_bounds(&'static self, id: WindowId) -> Option<Rect> {
-        self.request(ClientMessage::WindowBounds { wid: id })
-            .map(|geometry: Geometry| desktop_rect(geometry.rect))
-    }
-
-    pub(crate) fn cached_window_bounds(&self, id: WindowId) -> Rect {
-        self.window_field(id, DEFAULT_BOUNDS, |window| window.bounds)
+        cached_reply(
+            &self.windows,
+            id,
+            |window| &mut window.geometry,
+            || self.request(ClientMessage::WindowBounds { wid: id }),
+        )
+        .map(|geometry| desktop_rect(geometry.rect))
     }
 
     /// Whether a window is ordered in. `false` if it is unknown.
@@ -456,7 +614,12 @@ impl SkyLight {
     }
 
     fn window_metadata(&'static self, id: WindowId) -> Option<Metadata> {
-        self.request(ClientMessage::WindowMetadata { wid: id })
+        cached_reply(
+            &self.windows,
+            id,
+            |window| &mut window.metadata,
+            || self.request(ClientMessage::WindowMetadata { wid: id }),
+        )
     }
 
     /// Declare a window opaque or not.
@@ -470,6 +633,19 @@ impl SkyLight {
             window.popup_level = level == WindowLevel::PopUpMenu;
         }
         self.send(ClientMessage::Level { wid: id, level });
+    }
+
+    /// Tell WindowServer one of the properties that make a window fade out when it is ordered out
+    /// (`SLSSetWindowProperty`). The fade is WindowServer's: SkyLight keeps nothing.
+    pub fn set_window_fade(&'static self, id: WindowId, property: FadeProperty) {
+        self.send(ClientMessage::WindowFade { wid: id, property });
+    }
+
+    /// Tell WindowServer what the app's menu bar looks like (`SLSSetMenuBars`). WindowServer keeps
+    /// the record and draws it when the app owns the bar; SkyLight decides nothing from it.
+    pub fn set_menu_bars(&'static self, record: MenuBarRecord) {
+        lock(&self.windows).menu_bar_windows = [record.image_window, record.inactive_image_window];
+        self.send(ClientMessage::MenuBars(record));
     }
 
     /// Set a window's backing scale.
@@ -589,7 +765,7 @@ impl SkyLight {
             }
             Some((
                 layer,
-                window.popup || window.popup_level,
+                window.popup_level,
                 surfaces,
                 bitmap(window, id)?.clone(),
                 window.generation,
@@ -661,7 +837,7 @@ impl SkyLight {
 
     /// Flush every window that has something to render.
     pub fn repaint_windows(&'static self) {
-        for id in self.windows_matching(|window| {
+        for id in self.windows_matching(|_, window| {
             window.layer_context.is_some() || window.surfaces.has_visible()
         }) {
             self.flush_window(id);
@@ -670,19 +846,13 @@ impl SkyLight {
 
     /// Repaint only the windows a menu can change, publishing the ones that changed. Menu tracking
     /// redraws a highlight per pointer move, so the desktop and the app's large windows are
-    /// published only every quarter second instead. A menu window is told by its size, not by a
-    /// flag, because the ones HIToolbox opens when the pointer moves to another title carry none.
+    /// published only every quarter second instead. A menu window is one at the pop-up menu level, a
+    /// status pop-up or the menu bar.
     pub fn repaint_menu_windows(&'static self) {
-        let display = self.display_config();
-        let limit = f64::from(display.width) * f64::from(display.height) / 4.0;
-        let is_menu = |window: &Window| {
-            window.popup
-                || window.popup_level
-                || window.menubar
-                || window.bounds.size.width * window.bounds.size.height < limit
-        };
-        for id in self.windows_matching(|window| {
-            is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        let image = self.menu_bar_image();
+        let is_menu = |id: WindowId, window: &Window| window.popup_level || id == image;
+        for id in self.windows_matching(|id, window| {
+            is_menu(id, window) && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
             self.flush_frame(id, Publish::IfChangedFull);
         }
@@ -695,26 +865,37 @@ impl SkyLight {
             return;
         }
         LARGE_PUBLISHED.set(Some(now));
-        for id in self.windows_matching(|window| {
-            !is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        for id in self.windows_matching(|id, window| {
+            !is_menu(id, window)
+                && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
             self.flush_frame(id, Publish::IfChanged);
         }
     }
 
-    fn windows_matching(&self, select: impl Fn(&Window) -> bool) -> Vec<WindowId> {
+    fn windows_matching(&self, select: impl Fn(WindowId, &Window) -> bool) -> Vec<WindowId> {
         lock(&self.windows)
             .windows
             .iter()
-            .filter_map(|(&id, window)| select(window).then_some(id))
+            .filter_map(|(&id, window)| select(id, window).then_some(id))
             .collect()
+    }
+
+    /// Whether the window is one the app named as holding its menu bar, which is never on screen.
+    pub(crate) fn is_menu_bar_window(&self, id: WindowId) -> bool {
+        id != WindowId::NONE && lock(&self.windows).menu_bar_windows.contains(&id)
+    }
+
+    /// The window the app last named as its menu bar image, or [`WindowId::NONE`].
+    fn menu_bar_image(&self) -> WindowId {
+        lock(&self.windows).menu_bar_windows[0]
     }
 
     /// Repaint only windows that have ordered-in bound surfaces, publishing only
     /// frames that changed. Returns the windows rendered and the frames published.
     pub fn repaint_surfaces(&'static self) -> (usize, usize) {
         let (mut rendered, mut published) = (0, 0);
-        for id in self.windows_matching(|window| window.surfaces.has_visible()) {
+        for id in self.windows_matching(|_, window| window.surfaces.has_visible()) {
             match self.flush_frame(id, Publish::IfChanged) {
                 Flushed::Nothing => {}
                 Flushed::Unchanged => rendered += 1,
@@ -1004,5 +1185,362 @@ impl SkyLight {
                 drop(self.with_surfaces(id, |surfaces| surfaces.resolve(surface, target, context)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window() -> Window {
+        Window {
+            bounds: DEFAULT_BOUNDS,
+            geometry: None,
+            metadata: None,
+            cache_epoch: 0,
+            scale: PixelScale::default(),
+            generation: 0,
+            status_item: false,
+            popup_level: false,
+            ordered: false,
+            layer_context: None,
+            surfaces: Surfaces::new(),
+            bitmap: None,
+            flush_sequence: 0,
+            degraded: false,
+        }
+    }
+
+    fn skylight_with(ids: &[u32]) -> &'static SkyLight {
+        let skylight: &'static SkyLight = Box::leak(Box::new(SkyLight::new()));
+        for &id in ids {
+            lock(&skylight.windows)
+                .windows
+                .insert(WindowId(id), window());
+        }
+        skylight
+    }
+
+    // There is no WindowServer here: the messages the calls send are dropped.
+    #[test]
+    fn a_menu_is_open_while_a_pop_up_level_window_is_ordered_in() {
+        let skylight = skylight_with(&[1, 2]);
+        assert!(!skylight.menu_tracking());
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        assert!(
+            !skylight.menu_tracking(),
+            "a level alone is not an open menu"
+        );
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(
+            !skylight.menu_tracking(),
+            "an ordinary window is not a menu"
+        );
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        assert!(skylight.menu_tracking());
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!skylight.menu_tracking());
+        skylight.order_window(WindowId(1), OrderPlace::Front, WindowId::NONE);
+        assert!(skylight.menu_tracking());
+        skylight.release_window(WindowId(1));
+        assert!(!skylight.menu_tracking(), "a released window is gone");
+    }
+
+    #[test]
+    fn only_ordering_out_an_open_menu_ends_a_menu() {
+        let skylight = skylight_with(&[1, 2]);
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        assert!(
+            !skylight.ends_menu(WindowId(1), OrderPlace::Out),
+            "not ordered in yet"
+        );
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(!skylight.ends_menu(WindowId(1), OrderPlace::Above));
+        assert!(
+            !skylight.ends_menu(WindowId(2), OrderPlace::Out),
+            "an ordinary window"
+        );
+        assert!(skylight.ends_menu(WindowId(1), OrderPlace::Out));
+        // A window ordered out twice, as HIToolbox does, ends it only once.
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!skylight.ends_menu(WindowId(1), OrderPlace::Out));
+    }
+
+    #[test]
+    fn settling_repaints_belong_to_the_last_menu_event() {
+        let skylight = skylight_with(&[1, 2]);
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        skylight.set_window_level(WindowId(2), WindowLevel::PopUpMenu);
+        let epoch = || skylight.settle_epoch.load(Ordering::Acquire);
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        // HIToolbox switches menus with an order-out and an order-in: the out starts a set of passes
+        // (the schedule needs the main queue, so count the epoch only) and the in cancels it.
+        let first = epoch();
+        assert!(skylight.settling_current(first));
+        skylight.ends_menu(WindowId(1), OrderPlace::Out);
+        skylight.settle_epoch.fetch_add(1, Ordering::AcqRel);
+        let after_close = epoch();
+        assert!(!skylight.settling_current(first));
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(
+            !skylight.settling_current(after_close),
+            "opening a menu cancels the passes"
+        );
+        let reopened = epoch();
+        assert!(skylight.settling_current(reopened));
+        // An ordinary window changes nothing.
+        let skylight = skylight_with(&[3]);
+        let before = skylight.settle_epoch.load(Ordering::Acquire);
+        skylight.order_window(WindowId(3), OrderPlace::Above, WindowId::NONE);
+        assert_eq!(skylight.settle_epoch.load(Ordering::Acquire), before);
+    }
+
+    #[test]
+    fn ordering_front_conditionally_orders_a_window_that_is_already_in() {
+        let skylight = skylight_with(&[1]);
+        let ordered = || skylight.window_field(WindowId(1), false, |window| window.ordered);
+        skylight.order_front_conditionally(WindowId(1));
+        assert!(ordered());
+        skylight.order_front_conditionally(WindowId(1));
+        assert!(ordered());
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!ordered());
+        // An unknown window is ordered through the server and changes nothing here.
+        skylight.order_front_conditionally(WindowId(99));
+    }
+
+    fn geometry(wid: u32, x: i32) -> Geometry {
+        Geometry {
+            wid: WindowId(wid),
+            rect: DesktopRect::new(x, 0, 10, 10),
+        }
+    }
+
+    fn metadata(wid: u32) -> Metadata {
+        Metadata {
+            wid: WindowId(wid),
+            level: WindowLevel::default(),
+            backing_type: BackingType::Buffered,
+            ordered: false,
+            opaque: true,
+            owner: ConnectionId(1),
+            tags: WindowTags::default(),
+            resolution: 1.0,
+        }
+    }
+
+    /// A registry holding window 1 with both replies cached.
+    fn cached_registry() -> Mutex<Registry> {
+        let mut registry = Registry::default();
+        let mut cached = window();
+        cached.geometry = Some(geometry(1, 0));
+        cached.metadata = Some(metadata(1));
+        registry.windows.insert(WindowId(1), cached);
+        Mutex::new(registry)
+    }
+
+    fn cached(registry: &Mutex<Registry>) -> (bool, bool) {
+        let state = lock(registry);
+        let window = &state.windows[&WindowId(1)];
+        (window.geometry.is_some(), window.metadata.is_some())
+    }
+
+    #[test]
+    fn a_repeated_query_makes_one_request() {
+        let registry = Mutex::new(Registry::default());
+        lock(&registry).windows.insert(WindowId(1), window());
+        let mut requests = 0;
+        for _ in 0..3 {
+            let reply = cached_reply(
+                &registry,
+                WindowId(1),
+                |window| &mut window.geometry,
+                || {
+                    requests += 1;
+                    Some(geometry(1, 5))
+                },
+            );
+            assert_eq!(reply, Some(geometry(1, 5)));
+        }
+        assert_eq!(requests, 1);
+        // The two replies are cached apart, and a failed request keeps nothing.
+        let none = cached_reply(
+            &registry,
+            WindowId(1),
+            |window| &mut window.metadata,
+            || None,
+        );
+        assert_eq!((none, cached(&registry)), (None, (true, false)));
+    }
+
+    #[test]
+    fn a_window_the_process_does_not_own_is_never_cached() {
+        let registry = cached_registry();
+        let mut requests = 0;
+        for _ in 0..3 {
+            let reply = cached_reply(
+                &registry,
+                WindowId(77),
+                |window| &mut window.geometry,
+                || {
+                    requests += 1;
+                    Some(geometry(77, 0))
+                },
+            );
+            assert_eq!(reply, Some(geometry(77, 0)));
+        }
+        assert_eq!(requests, 3);
+        assert!(!lock(&registry).windows.contains_key(&WindowId(77)));
+    }
+
+    #[test]
+    fn every_message_that_can_change_an_answer_drops_both_replies() {
+        use ClientMessage as C;
+        let wid = WindowId(1);
+        let rect = DesktopRect::new(0, 0, 5, 5);
+        let messages = [
+            C::Shape {
+                wid,
+                rect,
+                keep_origin: false,
+            },
+            C::Move {
+                wid,
+                origin: DesktopPoint::new(1, 2),
+            },
+            C::Order {
+                wid,
+                place: OrderPlace::Above,
+                relative_to: WindowId::NONE,
+            },
+            C::Title {
+                wid,
+                title: "x".into(),
+            },
+            C::Level {
+                wid,
+                level: WindowLevel::PopUpMenu,
+            },
+            C::StatusItem {
+                wid,
+                registered: true,
+            },
+            C::WindowOpacity { wid, opaque: false },
+            C::WindowResolution {
+                wid,
+                resolution: 2.0,
+            },
+            C::WindowTags {
+                wid,
+                mask: WindowTags::default(),
+                clear: false,
+            },
+            C::Release { wid },
+        ];
+        for message in messages {
+            let registry = cached_registry();
+            assert_eq!(cached(&registry), (true, true));
+            lock(&registry).invalidate(&message);
+            assert_eq!(cached(&registry), (false, false), "{message:?}");
+        }
+        // These cannot change a window's geometry or metadata, and flushes are the most frequent.
+        let flush = C::Flush {
+            wid,
+            size: sugarplum_models::PixelSize::new(1, 1),
+            stride: 4,
+            generation: 1,
+            frame: 1,
+        };
+        let fade = C::WindowFade {
+            wid,
+            property: FadeProperty::OnOrderOut(true),
+        };
+        for message in [
+            flush,
+            fade,
+            C::WindowBounds { wid },
+            C::WindowMetadata { wid },
+        ] {
+            let registry = cached_registry();
+            lock(&registry).invalidate(&message);
+            assert_eq!(cached(&registry), (true, true), "{message:?}");
+        }
+        // Another window's message leaves this one alone.
+        let registry = cached_registry();
+        lock(&registry).invalidate(&C::Release { wid: WindowId(2) });
+        assert_eq!(cached(&registry), (true, true));
+    }
+
+    #[test]
+    fn the_calls_that_send_those_messages_invalidate() {
+        let skylight = skylight_with(&[1]);
+        let seed = || {
+            let mut state = lock(&skylight.windows);
+            let cached = state.windows.get_mut(&WindowId(1)).unwrap();
+            cached.geometry = Some(geometry(1, 0));
+            cached.metadata = Some(metadata(1));
+        };
+        let dropped = || {
+            let state = lock(&skylight.windows);
+            let cached = &state.windows[&WindowId(1)];
+            cached.geometry.is_none() && cached.metadata.is_none()
+        };
+        let calls: [(&str, &dyn Fn()); 6] = [
+            ("level", &|| {
+                skylight.set_window_level(WindowId(1), WindowLevel::Status);
+            }),
+            ("order", &|| {
+                skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+            }),
+            ("opacity", &|| {
+                skylight.set_window_opaque(WindowId(1), false)
+            }),
+            ("resolution", &|| {
+                skylight.set_window_resolution(WindowId(1), 2.0);
+            }),
+            ("title", &|| skylight.set_window_title(WindowId(1), "t")),
+            ("move", &|| {
+                skylight.move_window(WindowId(1), Some(Point { x: 3.0, y: 4.0 }));
+            }),
+        ];
+        for (name, call) in calls {
+            seed();
+            call();
+            assert!(dropped(), "{name}");
+        }
+    }
+
+    #[test]
+    fn a_status_frame_from_the_server_drops_the_replies() {
+        let skylight = skylight_with(&[1]);
+        {
+            let mut state = lock(&skylight.windows);
+            let cached = state.windows.get_mut(&WindowId(1)).unwrap();
+            cached.geometry = Some(geometry(1, 0));
+            cached.metadata = Some(metadata(1));
+        }
+        skylight.window_status_frame(geometry(1, 900));
+        let state = lock(&skylight.windows);
+        let cached = &state.windows[&WindowId(1)];
+        assert!(cached.geometry.is_none() && cached.metadata.is_none());
+    }
+
+    #[test]
+    fn a_reply_that_was_in_flight_during_a_mutation_is_not_kept() {
+        let registry = cached_registry();
+        lock(&registry).forget_replies(WindowId(1));
+        let reply = cached_reply(
+            &registry,
+            WindowId(1),
+            |window| &mut window.geometry,
+            || {
+                // The message goes out while the request waits.
+                lock(&registry).invalidate(&ClientMessage::Release { wid: WindowId(1) });
+                Some(geometry(1, 5))
+            },
+        );
+        assert_eq!(reply, Some(geometry(1, 5)));
+        assert_eq!(cached(&registry), (false, false));
     }
 }

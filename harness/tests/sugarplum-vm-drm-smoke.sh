@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# Bare-compositor smoke test of `sugarplum-windowserver --backend drm` on a spare VT (default vt8; KDE stays on tty1).
+# Bare-compositor smoke test of `sugarplum-windowserver --backend drm` on a spare VT (default vt8; KDE stays on its own VT, found at run time).
 # Runs on the VM from ~/sugarplum-work/stage. Needs seatd, the staged binary at
 # $SUGARPLUM_HARNESS_WINDOWSERVER_BIN (default ~/sugarplum-work/bin/sugarplum-windowserver) and sudo (askpass) for chvt, debugfs
 # and the uinput helper. Logs go to ~/sugarplum-work/logs/drm-smoke-<timestamp>.XXXXXX/ (harness.log,
 # windowserver.log, client.log, drm-state.log, and desktop.png, output.png, after-resume.png, after-vtkey.png).
 # Steps: enter the VT and start the compositor; save DRM debugfs state; start the test window; take desktop and
-# output screenshots; click and type through the uinput helper; chvt 1 / chvt 8 round trip; Ctrl+Alt+F1 through
-# the uinput keyboard; stop everything, restore tty1 and print "DRM smoke passed". The stock dyld mtime is
+# output screenshots; click and type through the uinput helper; chvt to KDE's VT and back round trip; Ctrl+Alt+F<KDE's VT> through
+# the uinput keyboard; stop everything, restore KDE's VT and print "DRM smoke passed". The stock dyld mtime is
 # compared before and after. VT safety (watchdog and restore on every exit) comes from sugarplum-vm-vt.sh.
+# shellcheck disable=SC2154  # aqua_vt_home_vt is set by aqua_vt_enter in sugarplum-vm-vt.sh
 set -Eeuo pipefail
 umask 077
 work=$HOME/sugarplum-work
@@ -121,7 +122,7 @@ log "input reached the client"
 
 log "step 5: VT round trip"
 lines=$(wc -l < "$ws_log")
-sudo -A chvt 1 || fail "chvt 1"
+sudo -A chvt "$aqua_vt_home_vt" || fail "chvt $aqua_vt_home_vt"
 wait_log 'session paused' "$ws_log" 10 "$lines" || fail "no 'session paused'"
 kde=
 for _ in 1 2 3 4 5; do
@@ -130,7 +131,7 @@ for _ in 1 2 3 4 5; do
     sleep 1
 done
 log "kde $kde active=$(aqua_vt_active)"
-[[ $kde == *Active=yes ]] || fail "KDE session is not active on tty1"
+[[ $kde == *Active=yes ]] || fail "KDE session is not active on tty$aqua_vt_home_vt"
 sleep 3
 lines=$(wc -l < "$ws_log")
 sudo -A chvt "$vt" || fail "chvt $vt"
@@ -138,16 +139,19 @@ wait_log 'session activated' "$ws_log" 10 "$lines" || fail "no 'session activate
 sleep 2
 shot after-resume.png --output --cursor
 
-log "step 6: Ctrl+Alt+F1"
+log "step 6: Ctrl+Alt+F$aqua_vt_home_vt"
 lines=$(wc -l < "$ws_log")
-aqua_input 20 keys 29 56 59 -59 -56 -29 || fail "keys helper (vt)"
-wait_log 'vt switch requested vt=1' "$ws_log" 10 "$lines" || fail "no 'vt switch requested vt=1'"
+# F1 to F10 are consecutive evdev codes (59 to 68).
+((aqua_vt_home_vt <= 10)) || fail "KDE is on VT $aqua_vt_home_vt, which has no F-key shortcut here"
+fkey=$((58 + aqua_vt_home_vt))
+aqua_input 20 keys 29 56 "$fkey" "-$fkey" -56 -29 || fail "keys helper (vt)"
+wait_log "vt switch requested vt=$aqua_vt_home_vt" "$ws_log" 10 "$lines" || fail "no 'vt switch requested vt=$aqua_vt_home_vt'"
 wait_log 'session paused' "$ws_log" 10 "$lines" || fail "no 'session paused' after Ctrl+Alt+F1"
 for _ in 1 2 3 4 5 6 7 8 9 10; do
-    [[ $(aqua_vt_active) == tty1 ]] && break
+    [[ $(aqua_vt_active) == "tty$aqua_vt_home_vt" ]] && break
     sleep 0.5
 done
-[[ $(aqua_vt_active) == tty1 ]] || fail "tty1 is not active after Ctrl+Alt+F1"
+[[ $(aqua_vt_active) == "tty$aqua_vt_home_vt" ]] || fail "tty$aqua_vt_home_vt is not active after Ctrl+Alt+F$aqua_vt_home_vt"
 sleep 2
 lines=$(wc -l < "$ws_log")
 sudo -A chvt "$vt" || fail "chvt $vt (2)"

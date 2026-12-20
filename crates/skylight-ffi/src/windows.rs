@@ -1,7 +1,9 @@
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
     BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
 };
+use sugarplum_protocol::FadeProperty;
 use sugarplum_skylight::window::{self, ShapeCoordinates, TagChange};
 use sugarplum_sys::{
     cf, coregraphics,
@@ -19,6 +21,47 @@ fn tag_bytes(bits: u32) -> usize {
     }
 }
 
+/// The fade property a `SLSSetWindowProperty` key and value set, if it is one. `flag` is the value as a
+/// CFBoolean (missing counts as false) and `seconds` as a CFNumber. HIToolbox sets `FadeDuration` to
+/// 0.236 and `FadeOnOrderOut` to true before it orders a menu out, and back to false after.
+fn fade_property(key: &str, flag: Option<bool>, seconds: Option<f64>) -> Option<FadeProperty> {
+    match key {
+        "FadeOnOrderOut" => Some(FadeProperty::OnOrderOut(flag.unwrap_or(false))),
+        "FadeDuration" => {
+            // Over a minute is not a fade; clamp so the conversion is exact.
+            let millis = (seconds? * 1000.0).round().clamp(0.0, 60_000.0);
+            Some(FadeProperty::DurationMs(millis as u32))
+        }
+        _ => None,
+    }
+}
+
+/// Diagnostic only: how many times each export that asks WindowServer for the pointer has been
+/// called, so a poll loop shows in `sugarplum_skylight::input_trace` without a line per call.
+static CURSOR_LOCATION_CALLS: AtomicU64 = AtomicU64::new(0);
+static POINTER_POSITION_CALLS: AtomicU64 = AtomicU64::new(0);
+
+/// Log the first call of an export that asks for the pointer, then every 50th, with the count.
+fn trace_pointer_request(function: &'static str, calls: &AtomicU64) {
+    let count = calls.fetch_add(1, Ordering::Relaxed) + 1;
+    if count == 1 || count.is_multiple_of(50) {
+        with_logging(|| {
+            tracing::debug!(
+                target: "sugarplum_skylight::input_trace",
+                function,
+                count,
+                "pointer position requested"
+            );
+        });
+    }
+}
+
+/// The order mode a transaction stores: Big Sur's `SLSTransactionOrderWindow` keeps only the low byte of its
+/// `mode` argument, so -1 (below) may arrive as 255 and still mean below.
+fn transaction_order_place(mode: i32) -> OrderPlace {
+    OrderPlace::from(i32::from(mode.to_le_bytes()[0].cast_signed()))
+}
+
 /// Read the prefix supplied by the caller, which may be unaligned.
 #[allow(unsafe_code)]
 unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
@@ -33,6 +76,55 @@ unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_fade_properties_are_forwarded() {
+        assert_eq!(
+            fade_property("FadeOnOrderOut", Some(true), None),
+            Some(FadeProperty::OnOrderOut(true))
+        );
+        assert_eq!(
+            fade_property("FadeOnOrderOut", None, None),
+            Some(FadeProperty::OnOrderOut(false))
+        );
+        assert_eq!(
+            fade_property("FadeDuration", None, Some(0.236)),
+            Some(FadeProperty::DurationMs(236))
+        );
+        assert_eq!(fade_property("FadeDuration", None, None), None);
+        assert_eq!(
+            fade_property("FadeDuration", None, Some(-1.0)),
+            Some(FadeProperty::DurationMs(0))
+        );
+        assert_eq!(
+            fade_property("kCGSActiveWindowLevel", Some(true), Some(1.0)),
+            None
+        );
+        assert_eq!(fade_property("FadeOnOrderIn", Some(true), None), None);
+    }
+
+    #[test]
+    fn transaction_order_modes_are_signed_bytes() {
+        assert_eq!(transaction_order_place(0), OrderPlace::Out);
+        assert_eq!(transaction_order_place(1), OrderPlace::Above);
+        assert_eq!(transaction_order_place(-1), OrderPlace::Below);
+        assert_eq!(transaction_order_place(0xff), OrderPlace::Below);
+        assert_eq!(transaction_order_place(0x100), OrderPlace::Out);
+    }
+
+    // The transaction object is never read, and nothing here has a server to answer.
+    #[test]
+    #[allow(unsafe_code, clippy::multiple_unsafe_ops_per_block)]
+    fn transaction_operations_accept_unknown_windows_and_commit_returns_success() {
+        let unknown = WindowId(0x7fff_fff0);
+        // SAFETY: the transaction argument is ignored.
+        unsafe {
+            SLSTransactionSetWindowLevel(null_mut(), unknown, 101);
+            SLSTransactionOrderWindow(null_mut(), unknown, 0, WindowId::NONE);
+            assert_eq!(SLSTransactionCommit(null_mut(), 0), 0);
+            assert_eq!(SLSTransactionCommit(null_mut(), 1), 0);
+        }
+    }
 
     #[test]
     #[allow(unsafe_code)]
@@ -56,6 +148,20 @@ abi! {
     // a distinct CF object with Create ownership.
     fn SLSTransactionCreate(_: ConnectionId) -> Raw {
         cf::dictionary(&[]).into_raw()
+    }
+    // The window level and order of a transaction are applied at once, as SLSSetWindowLevel and
+    // SLSOrderWindow do, because we have no transactions on the server; the commit has nothing left
+    // to send. Big Sur serializes each into the transaction (`mode` keeps only its low byte) and
+    // returns void. SLSTransactionOrderWindowGroup and SLSTransactionResetWindow stay stock stubs.
+    // Prototypes: docs/internals/events-and-menus.md.
+    fn SLSTransactionSetWindowLevel(_: Raw, id: WindowId, level: i32) {
+        skylight().set_window_level(id, WindowLevel::from(level));
+    }
+    fn SLSTransactionOrderWindow(_: Raw, id: WindowId, mode: i32, relative: WindowId) {
+        with_logging(|| skylight().order_window(id, transaction_order_place(mode), relative));
+    }
+    fn SLSTransactionCommit(_: Raw, _: u8) -> i32 {
+        0
     }
     fn SLSTransactionSystemStatusBarRegisterSortedWindow(
         _: Raw, id: WindowId, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
@@ -117,9 +223,9 @@ abi! {
         });
         0
     }
-    fn SLSOrderFrontConditionally(cid: ConnectionId, id: WindowId, _: u64) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { SLSOrderWindow(cid, id, 1, WindowId::NONE) }
+    fn SLSOrderFrontConditionally(_: ConnectionId, id: WindowId, _: u64) -> i32 {
+        with_logging(|| skylight().order_front_conditionally(id));
+        0
     }
     fn SLSSetWindowTitle(_: ConnectionId, id: WindowId, title: Raw) -> i32 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -149,6 +255,7 @@ abi! {
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
+        trace_pointer_request("SLSGetCurrentCursorLocation", &CURSOR_LOCATION_CALLS);
         let position = with_logging(|| skylight().pointer_position()).unwrap_or_default();
         with_logging(|| tracing::debug!(?position, "SLSGetCurrentCursorLocation"));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
@@ -174,6 +281,7 @@ abi! {
         0
     }
     fn SLSCurrentInputPointerPosition() -> Point {
+        trace_pointer_request("SLSCurrentInputPointerPosition", &POINTER_POSITION_CALLS);
         with_logging(|| skylight().pointer_position()).unwrap_or_default()
     }
     fn SLSReleaseWindow(_: ConnectionId, id: WindowId) -> i32 {
@@ -235,6 +343,24 @@ abi! {
     fn SLSGetWindowResolution(_: ConnectionId, id: WindowId, resolution: *mut f64) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(resolution, skylight().window_resolution(id)) };
+        0
+    }
+    // Big Sur 20G1443, 0x7fff24b4a916: (int cid, uint32 wid, CFStringRef key, CFTypeRef value) -> int,
+    // 0x3e8 for a bad connection or window. The value may be NULL. Only the fade properties HIToolbox
+    // sets around a menu's order-out are used; every other key does nothing and returns 0, as the
+    // stock stub does. `FadeOnOrderIn` is not used yet.
+    fn SLSSetWindowProperty(_: ConnectionId, id: WindowId, key: Raw, value: Raw) -> i32 {
+        // SAFETY: the caller passes null or live CoreFoundation objects.
+        let Some(key) = (unsafe { cf::read_string(key) }) else {
+            return 0;
+        };
+        // SAFETY: as above.
+        let flag = unsafe { cf::read_bool(value) };
+        // SAFETY: as above.
+        let seconds = unsafe { cf::read_f64(value) };
+        if let Some(property) = fade_property(&key, flag, seconds) {
+            with_logging(|| skylight().set_window_fade(id, property));
+        }
         0
     }
     fn SLSSetWindowResolution(_: ConnectionId, id: WindowId, resolution: f64) -> i32 {

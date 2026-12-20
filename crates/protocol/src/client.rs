@@ -1,8 +1,8 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, OrderPlace, Pid, PixelSize, ScreenshotFlags, WindowId,
-    WindowLevel, WindowTags,
+    BackingType, DesktopPoint, DesktopRect, MenuBarRecord, MenuBarRect, OrderPlace, Pid, PixelSize,
+    ScreenshotFlags, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -70,8 +70,6 @@ pub enum ClientMessage {
         wid: WindowId,
         /// At most 23 bytes are carried.
         title: String,
-        /// An AppKit status-item popup.
-        status_popup: bool,
     },
     /// Publish a frame for the current window size.
     Flush {
@@ -126,6 +124,14 @@ pub enum ClientMessage {
         /// The window.
         wid: WindowId,
     },
+    /// Set one of the properties that make a window fade out when it is ordered out. The server
+    /// keeps both, and the fade is its to run.
+    WindowFade {
+        /// The window.
+        wid: WindowId,
+        /// The property and its value.
+        property: FadeProperty,
+    },
     /// Set whether a window is opaque.
     WindowOpacity {
         /// The window.
@@ -178,6 +184,13 @@ pub enum ClientMessage {
         /// The connection ID the app set the mask for.
         cid: u32,
     },
+    /// What the app's menu bar looks like (`SLSSetMenuBars`), sent on every change. WindowServer
+    /// keeps one record per connection and draws the owner's; this message never changes the owner.
+    ///
+    /// Frame: `wid` the image window, `x` the inactive image window, `y` the available space,
+    /// `w` the flags, `arg0` the bits below (revealed 1, highlight 2, tint 4, reduce transparency 8, increased contrast 16, RTL 32, available space 64), `text` the highlight rectangle as four
+    /// little-endian `f32` (x, y, width, height) then the tint as RGBA bytes.
+    MenuBars(MenuBarRecord),
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -185,6 +198,26 @@ pub enum ClientMessage {
         /// What to include.
         flags: ScreenshotFlags,
     },
+}
+
+/// The bits of `arg0` in a [`ClientMessage::MenuBars`](crate::ClientMessage::MenuBars) frame.
+mod menu_bars {
+    pub const REVEALED: i32 = 1;
+    pub const HIGHLIGHT: i32 = 2;
+    pub const TINT: i32 = 4;
+    pub const REDUCE_TRANSPARENCY: i32 = 8;
+    pub const INCREASED_CONTRAST: i32 = 16;
+    pub const RTL: i32 = 32;
+    pub const AVAILABLE_SPACE: i32 = 64;
+}
+
+/// The text field of [`ClientMessage::MenuBars`].
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+struct MenuBarsText {
+    highlight: [zerocopy::little_endian::F32; 4],
+    tint: [u8; 4],
+    unused: [u8; 4],
 }
 
 /// The text field of [`ClientMessage::WindowResolution`].
@@ -203,6 +236,15 @@ struct TagsText {
     unused: [u8; 8],
 }
 
+/// A window property that decides how it leaves the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FadeProperty {
+    /// `FadeOnOrderOut`: whether ordering the window out fades it.
+    OnOrderOut(bool),
+    /// `FadeDuration`, in milliseconds.
+    DurationMs(u32),
+}
+
 impl ClientMessage {
     /// The window the message is about, or [`WindowId::NONE`].
     pub const fn wid(&self) -> WindowId {
@@ -218,6 +260,7 @@ impl ClientMessage {
             | Self::StatusItem { wid, .. }
             | Self::WindowBounds { wid }
             | Self::WindowMetadata { wid }
+            | Self::WindowFade { wid, .. }
             | Self::WindowOpacity { wid, .. }
             | Self::WindowResolution { wid, .. }
             | Self::WindowTags { wid, .. } => wid,
@@ -230,6 +273,7 @@ impl ClientMessage {
             | Self::DockBounds
             | Self::BackgroundEvents { .. }
             | Self::BackgroundMask { .. }
+            | Self::MenuBars(_)
             | Self::Screenshot { .. } => WindowId::NONE,
         }
     }
@@ -271,13 +315,8 @@ impl Encode for ClientMessage {
                 frame.w.set(relative_to.0);
                 Opcode::Order
             }
-            Self::Title {
-                ref title,
-                status_popup,
-                ..
-            } => {
+            Self::Title { ref title, .. } => {
                 frame.set_text(title);
-                frame.arg0.set(status_popup.into());
                 Opcode::Title
             }
             Self::Flush {
@@ -314,6 +353,16 @@ impl Encode for ClientMessage {
                 Opcode::WindowAt
             }
             Self::WindowMetadata { .. } => Opcode::WindowMetadata,
+            Self::WindowFade { property, .. } => {
+                let (kind, millis) = match property {
+                    FadeProperty::OnOrderOut(false) => (0, 0),
+                    FadeProperty::OnOrderOut(true) => (1, 0),
+                    FadeProperty::DurationMs(millis) => (2, millis),
+                };
+                frame.arg0.set(kind);
+                frame.w.set(millis);
+                Opcode::WindowFade
+            }
             Self::WindowOpacity { opaque, .. } => {
                 frame.arg0.set(opaque.into());
                 Opcode::WindowOpacity
@@ -354,6 +403,40 @@ impl Encode for ClientMessage {
             Self::BackgroundMask { cid } => {
                 frame.x.set(cid.cast_signed());
                 Opcode::BackgroundMask
+            }
+            Self::MenuBars(record) => {
+                use menu_bars as bit;
+                let mut bits = 0;
+                for (set, flag) in [
+                    (record.revealed, bit::REVEALED),
+                    (record.highlight.is_some(), bit::HIGHLIGHT),
+                    (record.tint.is_some(), bit::TINT),
+                    (record.reduce_transparency, bit::REDUCE_TRANSPARENCY),
+                    (record.increased_contrast, bit::INCREASED_CONTRAST),
+                    (record.rtl, bit::RTL),
+                    (record.available_space.is_some(), bit::AVAILABLE_SPACE),
+                ] {
+                    if set {
+                        bits |= flag;
+                    }
+                }
+                let highlight = record.highlight.unwrap_or_default();
+                frame.text = zerocopy::transmute!(MenuBarsText {
+                    highlight: [
+                        highlight.x.into(),
+                        highlight.y.into(),
+                        highlight.width.into(),
+                        highlight.height.into(),
+                    ],
+                    tint: record.tint.unwrap_or_default(),
+                    unused: [0; 4],
+                });
+                frame.wid.set(record.image_window.0);
+                frame.x.set(record.inactive_image_window.0.cast_signed());
+                frame.y.set(record.available_space.unwrap_or_default());
+                frame.w.set(record.flags);
+                frame.arg0.set(bits);
+                Opcode::MenuBars
             }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
@@ -398,7 +481,6 @@ impl Decode for ClientMessage {
             Opcode::Title => Self::Title {
                 wid,
                 title: frame.text_str(),
-                status_popup: flag,
             },
             Opcode::Flush => Self::Flush {
                 wid,
@@ -422,6 +504,20 @@ impl Decode for ClientMessage {
             Opcode::WindowBounds => Self::WindowBounds { wid },
             Opcode::WindowAt => Self::WindowAt { point },
             Opcode::WindowMetadata => Self::WindowMetadata { wid },
+            Opcode::WindowFade => Self::WindowFade {
+                wid,
+                property: match arg0 {
+                    0 => FadeProperty::OnOrderOut(false),
+                    1 => FadeProperty::OnOrderOut(true),
+                    2 => FadeProperty::DurationMs(frame.w.get()),
+                    value => {
+                        return Err(DecodeError::Value {
+                            field: "fade property",
+                            value: value.into(),
+                        });
+                    }
+                },
+            },
             Opcode::WindowOpacity => Self::WindowOpacity { wid, opaque: flag },
             Opcode::WindowResolution => {
                 let text: ResolutionText = zerocopy::transmute!(frame.text);
@@ -450,6 +546,29 @@ impl Decode for ClientMessage {
             Opcode::BackgroundMask => Self::BackgroundMask {
                 cid: frame.x.get().cast_unsigned(),
             },
+            Opcode::MenuBars => {
+                use menu_bars as bit;
+                let text: MenuBarsText = zerocopy::transmute!(frame.text);
+                let has = |flag: i32| arg0 & flag != 0;
+                let [x, y, width, height] = text.highlight.map(|value| value.get());
+                Self::MenuBars(MenuBarRecord {
+                    image_window: wid,
+                    inactive_image_window: WindowId(frame.x.get().cast_unsigned()),
+                    available_space: has(bit::AVAILABLE_SPACE).then(|| frame.y.get()),
+                    flags: frame.w.get(),
+                    revealed: has(bit::REVEALED),
+                    highlight: has(bit::HIGHLIGHT).then_some(MenuBarRect {
+                        x,
+                        y,
+                        width,
+                        height,
+                    }),
+                    tint: has(bit::TINT).then_some(text.tint),
+                    reduce_transparency: has(bit::REDUCE_TRANSPARENCY),
+                    increased_contrast: has(bit::INCREASED_CONTRAST),
+                    rtl: has(bit::RTL),
+                })
+            }
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
@@ -464,7 +583,8 @@ impl Decode for ClientMessage {
             | Opcode::ReplyFrame
             | Opcode::SpacesReply
             | Opcode::PointerEntered
-            | Opcode::PointerExited => return Err(DecodeError::Direction(op)),
+            | Opcode::PointerExited
+            | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }
 }

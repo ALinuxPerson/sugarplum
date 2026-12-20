@@ -1,0 +1,44 @@
+// SugarplumProbe: shared types. Commands register a handler with the server; the handler gets the
+// request dictionary and calls `reply` exactly once (from any thread) with a result dictionary
+// (the server adds "ok") or an SPError(...) dictionary.
+#import <Foundation/Foundation.h>
+
+typedef void (^SPReply)(NSDictionary *result);
+typedef void (^SPHandler)(NSDictionary *req, SPReply reply);
+
+typedef NS_ENUM(NSInteger, SPQueue) {
+    SPQueueMain,        // AppKit work
+    SPQueueBackground,  // anything that sleeps or blocks (input posting, captures)
+};
+
+@interface SPServer : NSObject
++ (instancetype)shared;
+- (void)registerCommand:(NSString *)name queue:(SPQueue)queue handler:(SPHandler)handler;
+- (BOOL)startOnPath:(NSString *)path error:(NSString **)error;
+@property(readonly) NSArray<NSString *> *commandNames;
+@end
+
+// Registration entry points, one per Commands*.m file.
+void SPRegisterCoreCommands(SPServer *server);
+void SPRegisterQueryCommands(SPServer *server);
+void SPRegisterInputCommands(SPServer *server);
+void SPRegisterScenarioCommands(SPServer *server);
+
+NSDictionary *SPError(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
+// Converts an NS/CF object graph into something NSJSONSerialization accepts (data -> hex string,
+// NaN -> null, unknown objects -> their description).
+id SPJSONSafe(id object);
+NSString *SPJSONLine(id object);   // compact single-line JSON (no trailing newline)
+
+static inline double SPNum(NSDictionary *d, NSString *key, double fallback) {
+    id v = d[key];
+    return [v isKindOfClass:[NSNumber class]] ? [v doubleValue] : fallback;
+}
+static inline NSString *SPStr(NSDictionary *d, NSString *key) {
+    id v = d[key];
+    return [v isKindOfClass:[NSString class]] ? v : nil;
+}
+static inline BOOL SPBool(NSDictionary *d, NSString *key, BOOL fallback) {
+    id v = d[key];
+    return [v isKindOfClass:[NSNumber class]] ? [v boolValue] : fallback;
+}

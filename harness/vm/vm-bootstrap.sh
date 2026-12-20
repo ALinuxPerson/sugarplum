@@ -9,7 +9,7 @@
 # Rerunning is safe at any point. Every step decides "done" from the real result (file hashes, tree signatures,
 # cache size and UUID, package and service state), never from a marker alone, and writes through a temporary name and a
 # rename. A second run on a finished VM only checks. An interrupted run resumes at the first unfinished step.
-# Steps: vm, darling, packages, seatd, media, builds, harness, inputs, prefixes. Mac side needs ipsw, xar, hdiutil, clang,
+# Steps: vm, darling, packages, seatd, autologin, media, builds, harness, inputs, prefixes. Mac side needs ipsw, xar, hdiutil, clang,
 # python3, Docker (OrbStack) for the compositor and dyld probe, and `DARLING_DSMOS_KEY` in .env. The VM login must have sudo
 # (the password is written to a generated askpass script on the VM). The flow is documented in harness/README.md ("Clean VM setup").
 # shellcheck disable=SC2016 # remote commands are single-quoted on purpose: the VM shell expands them
@@ -60,22 +60,15 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# vmx never reads the caller's stdin (inside `while read` loops ssh would eat it); vmx_in forwards stdin.
-vmx() { "$here/vm-ssh.sh" "$@" 2>/dev/null </dev/null; }
-vmx_in() { "$here/vm-ssh.sh" "$@" 2>/dev/null; }
-vmx_loud() { "$here/vm-ssh.sh" "$@"; }
-vmcp() { "$here/vm-scp.sh" "$@"; }
 sha() { shasum -a 256 "$1" | cut -d' ' -f1; }
-tree_sig() { python3 -I "$root/harness/tools/tree-sig.py" "$1"; }
-# Remote signature of a directory under the VM home, computed by the same script (sent over stdin).
-vm_tree_sig() { vmx_in "python3 -I - $(printf %q "$1")" < "$root/harness/tools/tree-sig.py" || true; }
+# shellcheck source=vm-trees.sh
+. "$here/vm-trees.sh"
 # True when any file under the given paths is newer than the output.
 newer_than() { local out=$1; shift; [[ -n $(find "$@" -type f -newer "$out" -print -quit 2>/dev/null) ]]; }
 
 # Temporary files live in dist/.vm-bootstrap.* and are removed on exit.
 mkdir -p "$root/dist"
 scratch=$(mktemp -d "$root/dist/.vm-bootstrap.XXXXXX")
-clone() { cp -cR "$@" 2>/dev/null || cp -R "$@"; }
 
 # VM file hashes, fetched once per check: VMHASH[path relative to the VM home] = sha256 or MISSING.
 declare -A VMHASH=()
@@ -240,6 +233,23 @@ db_artifacts=(lsd apple-db-query libapple-db-shim.dylib com.apple.lsd.plist)
 icon_artifacts=(libapple-icons-shim.dylib libapple-icons-cache.dylib system.sb com.apple.iconservicesagent.sb com.apple.iconservicesd.sb
     iconservicesagent iconservicesd com.apple.iconservices.iconservicesagent.plist com.apple.iconservices.iconservicesd.plist)
 
+# SDDM autologin into KDE Plasma for the VM user, so a rebooted VM is ready for the DRM runners. The file is rendered from
+# harness/session/sddm/sugarplum-autologin.conf; comment lines are not compared, so an equivalent hand-written file passes.
+autologin_dst=/etc/sddm.conf.d/autologin.conf
+autologin_conf() { sed "s/@VM_USER@/$VM_USER/" "$root/harness/session/sddm/sugarplum-autologin.conf"; }
+check_autologin() {
+    missing=0
+    local have
+    have=$(vmx "sed '/^#/d' $autologin_dst" || true)
+    if [[ $have == "$(autologin_conf | sed '/^#/d')" ]]; then ok "$autologin_dst logs $VM_USER into Plasma"; else need "install $autologin_dst (autologin of $VM_USER into Plasma; takes effect at the next boot)"; fi
+    return "$missing"
+}
+do_autologin() {
+    ensure_askpass
+    vmx 'mkdir -p ~/sugarplum-work/stage/sddm'
+    autologin_conf | vmx_in 'cat > ~/sugarplum-work/stage/sddm/autologin.conf'
+    vmx_loud "export SUDO_ASKPASS=\$HOME/sugarplum-work/bootstrap/vm-askpass.sh; sudo -A install -d -o root -g root -m 0755 /etc/sddm.conf.d && sudo -A install -o root -g root -m 0644 ~/sugarplum-work/stage/sddm/autologin.conf $autologin_dst"
+}
 check_harness() {
     missing=0
     local pair src dest paths=() a bad=0 stale=0
@@ -301,18 +311,16 @@ EOF
 prepare_trees() {
     if [[ -d $scratch/trees ]]; then return 0; fi
     local core=media/$build/root/System/Library/CoreServices
-    mkdir -p "$scratch/trees/overlays" "$scratch/trees/core" "$scratch/trees/finder-overlay"
-    clone dist/overlays/System dist/overlays/usr "$scratch/trees/overlays/"
+    mkdir -p "$scratch/trees/core"
+    overlay_trees_prepare "$scratch/trees"
     clone "$core/Finder.app" "$core/Dock.app" "$scratch/trees/core/"
-    clone dist/overlays/finder/libsystem_eligibility.dylib "$scratch/trees/finder-overlay/"
 }
 tree_table() { # call prepare_trees first
     local w=sugarplum-work
+    echo "ui|$root/media/$build/ui-resources/${build}__MacOS|$w/stage/bootstrap/ui"
+    overlay_tree_table "$scratch/trees"
     cat <<EOF
-ui|$root/media/$build/ui-resources/${build}__MacOS|$w/stage/bootstrap/ui
-overlays|$scratch/trees/overlays|$w/stage/bootstrap/overlays
 core|$scratch/trees/core|$w/stage/bootstrap/core
-finder-overlay|$scratch/trees/finder-overlay|$w/stage/bootstrap/finder-overlay
 finder-icons|$root/media/$build/finder-icons/${build}__MacOS|$w/stage/bootstrap/finder-icons
 calculator|$root/media/$build/root/System/Applications/Calculator.app|$w/stage/media/$build/root/System/Applications/Calculator.app
 textedit|$root/media/$build/root/System/Applications/TextEdit.app|$w/stage/textedit/TextEdit.app
@@ -370,20 +378,6 @@ stage_file() { # src dest mode
     vmcp "$1" "vm:$2.new"
     vmx "chmod $3 ~/$2.new && mv -f ~/$2.new ~/$2"
 }
-stage_tree() { # name tree dest
-    local name=$1 tree=$2 dest=$3 want have
-    want=$(tree_sig "$tree")
-    have=$(vm_tree_sig "$dest")
-    if [[ $have != "$want" ]]; then
-        log "staging tree $name to ~/$dest"
-        vmx "rm -rf ~/$dest.new && mkdir -p ~/$dest.new"
-        COPYFILE_DISABLE=1 tar -C "$tree" -cf - . | vmx_loud "tar -xpf - -C ~/$dest.new"
-        have=$(vm_tree_sig "$dest.new")
-        [[ $have == "$want" ]] || die "tree $name arrived with signature ${have:0:12}, expected ${want:0:12}"
-        vmx "rm -rf ~/$dest.old; if [ -e ~/$dest ]; then mv ~/$dest ~/$dest.old; fi; mv ~/$dest.new ~/$dest; rm -rf ~/$dest.old"
-    fi
-    printf '%s\n' "$want" | vmx_in "cat > ~/$dest.sig.new && mv -f ~/$dest.sig.new ~/$dest.sig"
-}
 do_inputs() {
     local src dest mode name tree line want
     extract_archive_members
@@ -426,7 +420,7 @@ check_prefixes() {
 do_prefixes() { vmx_loud "bash ~/sugarplum-work/stage/sugarplum-vm-prefix.sh ensure finder ~/$session_prefix"; }
 
 # ---------------------------------------------------------------- main
-steps=(vm darling packages seatd media builds harness inputs prefixes)
+steps=(vm darling packages seatd autologin media builds harness inputs prefixes)
 pending=()
 missing=0
 for step in "${steps[@]}"; do

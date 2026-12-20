@@ -5,14 +5,14 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, PixelSize,
-    ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
-    WindowId, WindowLevel, WindowTags, XkbKeycode,
+    DockOrientation, DockReason, EvdevCode, MenuBarRecord, MenuBarRect, Modifiers, MouseButton,
+    OrderPlace, Pid, PixelSize, ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel,
+    SpaceMask, SpaceOwner, SpaceType, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Connected, DockBounds, Geometry, Header, Hit, InputAction,
-    InputEvent, Metadata, PointerState, Reply, ServerMessage,
+    AppPolicy, ClientMessage, Connected, DockBounds, FadeProperty, Geometry, Header, Hit,
+    InputAction, InputEvent, Metadata, PointerState, Reply, ServerMessage,
 };
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, Hotkey, Input, Window, WindowKey, WindowServer,
@@ -202,7 +202,6 @@ fn add_window(
     let title = ClientMessage::Title {
         wid,
         title: title.to_string(),
-        status_popup: false,
     };
     for message in [
         title,
@@ -535,7 +534,8 @@ fn visible_windows_use_four_tiers() {
     );
     let square = rect(0, 0, 100, 100);
     let popup = add_window(&mut server, a, "Popup", popup, square);
-    let menubar = add_window(&mut server, a, "Menubar", menu, rect(0, 0, 1280, 24));
+    let image = add_window(&mut server, a, "Bar image", menu, rect(0, 0, 1280, 24));
+    let _ = send(&mut server, a, menu_bars(image, None));
     let screen = rect(0, 0, 1280, 800);
     let dock = add_window(&mut server, b, "Dock", WindowLevel::Dock, screen);
     let inner = rect(100, 100, 200, 200);
@@ -543,8 +543,11 @@ fn visible_windows_use_four_tiers() {
     assert_eq!(server.active_pid(), Some(a.pid));
 
     let ordered: Vec<WindowKey> = server.visible_windows().map(Window::key).collect();
-    assert_eq!(ordered, vec![normal, dock, menubar, popup]);
-    assert_eq!(server.front_window(), Some(popup));
+    // The bar's image window is not a window on screen: the server draws the bar between the Dock
+    // and the pop-up.
+    assert_eq!(ordered, vec![normal, dock, popup]);
+    // A pop-up menu is on top but never where the keyboard goes.
+    assert_eq!(server.front_window(), Some(normal));
 }
 
 #[test]
@@ -555,7 +558,8 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
     let (menu, normal) = (WindowLevel::MainMenu, WindowLevel::Normal);
     let inner = rect(100, 100, 200, 200);
     let normal = add_window(&mut server, a, "Normal", normal, inner);
-    add_window(&mut server, a, "Menubar", menu, rect(0, 0, 1280, 24));
+    let image = add_window(&mut server, a, "Bar image", menu, rect(0, 0, 1280, 24));
+    let _ = send(&mut server, a, menu_bars(image, None));
     let item = rect(1242, 0, 38, 24);
     add_window(&mut server, b, "Item", WindowLevel::Status, item);
     assert_eq!(server.active_pid(), Some(a.pid));
@@ -699,22 +703,22 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     let (a, _) = connect(&mut server, 10);
     let (b, _) = connect(&mut server, 20);
     let normal = WindowLevel::Normal;
-    add_window(&mut server, a, "A", normal, rect(0, 0, 100, 100));
-    add_window(&mut server, b, "B", normal, rect(200, 0, 100, 100));
+    add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
+    add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
     let left = |down| Input::Button {
         code: MouseButton::Left.evdev(),
         down,
     };
-    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 1);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), 1);
     let press = server.input(left(true), 2);
     assert!(press.redraw);
     assert_eq!(server.active_pid(), Some(a.pid));
     // Dragging onto the other window still reports to the first.
-    let drag = server.input(Input::Motion(DesktopPoint::new(210, 10)), 3);
+    let drag = server.input(Input::Motion(DesktopPoint::new(210, 110)), 3);
     assert_eq!(inputs(&drag)[0].0, a.id);
     let _ = server.input(left(false), 4);
 
-    // Keys follow the clicked window, wherever the pointer is.
+    // Keys go to the active app, the one clicked last, wherever the pointer is. They carry no window.
     let shift = Input::Key {
         code: XkbKeycode::from(EvdevCode(42)),
         down: true,
@@ -723,7 +727,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     let [(to, event)] = inputs(&typed)[..] else {
         panic!("expected one event");
     };
-    assert_eq!((to, event.wid), (a.id, WindowId(100)));
+    assert_eq!((to, event.wid), (a.id, WindowId::NONE));
 
     let released = server.input(Input::ReleaseAll, 6);
     let [(to, event)] = inputs(&released)[..] else {
@@ -988,6 +992,21 @@ fn set_background(
     server.handle(client.id, header, message, &payload)
 }
 
+/// Set an app's background mask without a shape, as HIToolbox does when menu tracking starts.
+fn set_background_mask(server: &mut Server, client: Client, mask: u32) -> Effects {
+    let message = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask,
+        keep_shape: true,
+        len: 0,
+    };
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &[])
+}
+
 fn move_pointer(server: &mut Server, x: i32, y: i32, time: u64) -> Effects {
     server.input(Input::Motion(DesktopPoint::new(x, y)), time)
 }
@@ -1097,16 +1116,16 @@ fn a_window_owner_gets_each_event_once() {
         app,
         "Dock",
         WindowLevel::Normal,
-        rect(200, 0, 100, 100),
+        rect(200, 100, 100, 100),
     );
     server.place_pointer(DesktopPoint::new(500, 500));
-    let _ = set_background(&mut server, app, 0x320, &[rect(200, 0, 100, 100)]);
-    let entered = move_pointer(&mut server, 210, 10, 1);
+    let _ = set_background(&mut server, app, 0x320, &[rect(200, 100, 100, 100)]);
+    let entered = move_pointer(&mut server, 210, 110, 1);
     assert_eq!(
         actions(&entered, app.id),
         [(InputAction::Entered, key.1), (InputAction::Motion, key.1)]
     );
-    let moved = move_pointer(&mut server, 220, 10, 2);
+    let moved = move_pointer(&mut server, 220, 110, 2);
     assert_eq!(actions(&moved, app.id), [(InputAction::Motion, key.1)]);
 }
 
@@ -1172,4 +1191,1444 @@ fn background_shapes_go_when_the_client_disconnects() {
     let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
     let _ = server.disconnect(app.id);
     assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+}
+
+/// The mask HIToolbox sets while it tracks a menu: mouse downs and ups, drags and moves.
+const TRACKING_MASK: u32 = 0x0240_00fe;
+
+fn events_to(fx: &Effects, to: ConnectionId) -> Vec<InputEvent> {
+    inputs(fx)
+        .into_iter()
+        .filter(|&(recipient, _)| recipient == to)
+        .map(|(_, event)| event)
+        .collect()
+}
+
+const fn left(down: bool) -> Input {
+    Input::Button {
+        code: MouseButton::Left.evdev(),
+        down,
+    }
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+
+    let _ = move_pointer(&mut server, 250, 150, 2);
+    let press = server.input(left(true), 3);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: true, .. }
+    ));
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(event.position, DesktopPoint::new(250, 150));
+    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+    // The window's owner still gets its own press, for the same window.
+    let [own] = events_to(&press, other.id)[..] else {
+        panic!("one event for the owner");
+    };
+    assert_eq!((own.wid, own.owner), (window.1, other.id));
+    assert_eq!(own.window_position, DesktopPoint::new(50, 50));
+
+    // The release follows, tagged with the same window, after the pointer moved elsewhere.
+    let _ = move_pointer(&mut server, 900, 700, 4);
+    let release = server.input(left(false), 5);
+    let [event] = events_to(&release, tracker.id)[..] else {
+        panic!("one release for the tracking app");
+    };
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: false, .. }
+    ));
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(events_to(&release, other.id).len(), 1);
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (finder, _) = connect(&mut server, 20);
+    let desktop = add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::Desktop,
+        rect(0, 0, 1280, 800),
+    );
+    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let press = server.input(left(true), 2);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert_eq!((event.wid, event.owner), (desktop.1, finder.id));
+    assert_eq!(event.window_position, DesktopPoint::new(600, 500));
+    assert_eq!(events_to(&press, finder.id).len(), 1);
+}
+
+#[test]
+fn a_press_no_window_receives_is_for_no_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let press = server.input(left(true), 2);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert_eq!(
+        (event.wid, event.owner),
+        (WindowId::NONE, ConnectionId::default())
+    );
+    assert_eq!(event.window_position, event.position);
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+
+    // Over another app's window and over the empty desktop, moves are for the menu window.
+    for (time, (x, y)) in [(2, (250, 150)), (3, (900, 700))] {
+        let moved = move_pointer(&mut server, x, y, time);
+        let [event] = events_to(&moved, tracker.id)[..] else {
+            panic!("one move for the tracking app at {x},{y}");
+        };
+        assert_eq!(event.action, InputAction::Motion);
+        assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
+        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 300));
+    }
+    // Over its own window it gets only the move that window receives.
+    let own = move_pointer(&mut server, 650, 350, 4);
+    assert_eq!(events_to(&own, tracker.id).len(), 1);
+
+    // A drag from another window's press is still sent for the menu window.
+    let _ = move_pointer(&mut server, 250, 150, 5);
+    let _ = server.input(left(true), 6);
+    let drag = move_pointer(&mut server, 900, 700, 7);
+    let [event] = events_to(&drag, tracker.id)[..] else {
+        panic!("one drag for the tracking app");
+    };
+    assert_eq!(event.wid, menu.1);
+    let _ = server.input(left(false), 8);
+
+    // Clearing the mask stops all of it.
+    let _ = set_background_mask(&mut server, tracker, 0);
+    assert!(events_to(&move_pointer(&mut server, 250, 150, 9), tracker.id).is_empty());
+    assert!(events_to(&server.input(left(true), 10), tracker.id).is_empty());
+    let _ = server.input(left(false), 11);
+    assert!(events_to(&move_pointer(&mut server, 900, 700, 12), tracker.id).is_empty());
+}
+
+#[test]
+fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let _ = set_background(&mut server, tracker, TRACKING_MASK, &[rect(0, 100, 50, 50)]);
+
+    // Outside the rectangle nothing is sent, and a mask alone keeps it.
+    assert!(events_to(&move_pointer(&mut server, 250, 150, 2), tracker.id).is_empty());
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    assert!(events_to(&server.input(left(true), 3), tracker.id).is_empty());
+    let _ = server.input(left(false), 4);
+    // Inside it moves are for the window under the pointer, not the menu window.
+    let _ = move_pointer(&mut server, 900, 700, 5);
+    let inside = move_pointer(&mut server, 10, 110, 6);
+    let [event] = events_to(&inside, tracker.id)[..] else {
+        panic!("one move for the tracking app");
+    };
+    assert_eq!(
+        (event.wid, event.owner),
+        (WindowId::NONE, ConnectionId::default())
+    );
+    assert_ne!(event.wid, menu.1);
+}
+
+#[test]
+fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
+    let mut server = server();
+    let (dock, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background(&mut server, dock, 1 << 5, &[rect(200, 100, 100, 100)]);
+    let moved = move_pointer(&mut server, 250, 150, 2);
+    let [event] = events_to(&moved, dock.id)[..] else {
+        panic!("one move for the Dock");
+    };
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+}
+
+#[test]
+fn every_client_reads_the_same_buttons_and_modifiers() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        a,
+        "A",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let pointer = |server: &mut Server, client| -> PointerState {
+        exchange(server, client, ClientMessage::PointerState)
+            .body()
+            .expect("pointer state")
+    };
+    let key = |evdev: u32, down| Input::Key {
+        code: XkbKeycode::from(EvdevCode(evdev)),
+        down,
+    };
+    let (shift, caps) = (42, 58);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 1);
+    assert_eq!(pointer(&mut server, b).modifiers, Modifiers::empty());
+    let _ = server.input(key(shift, true), 2);
+    let _ = server.input(key(caps, true), 3);
+    let _ = server.input(key(caps, false), 4);
+    let _ = server.input(left(true), 5);
+    for client in [a, b] {
+        let reply = pointer(&mut server, client);
+        assert_eq!(
+            reply.modifiers,
+            Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK
+        );
+        assert!(reply.input.is_pressed(MouseButton::Left));
+    }
+    // Releasing clears the held shift and button; Caps Lock stays on until toggled again.
+    let _ = server.input(left(false), 6);
+    let _ = server.input(key(shift, false), 7);
+    for client in [a, b] {
+        let reply = pointer(&mut server, client);
+        assert_eq!(reply.modifiers, Modifiers::CAPS_LOCK);
+        assert_eq!(reply.input.buttons, 0);
+    }
+    let _ = server.input(key(caps, true), 8);
+    let _ = server.input(key(caps, false), 9);
+    assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
+}
+
+/// Who was told it gained or lost activation in `fx`: `(connection, active)`.
+fn activations(fx: &Effects) -> Vec<(ConnectionId, bool)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::AppActivate { active } => Some((delivery.to, active)),
+            _ => None,
+        })
+        .collect()
+}
+
+const fn order(client: Client, window: WindowKey, place: OrderPlace) -> (Client, ClientMessage) {
+    let message = ClientMessage::Order {
+        wid: window.1,
+        place,
+        relative_to: WindowId::NONE,
+    };
+    (client, message)
+}
+
+const fn release(client: Client, window: WindowKey) -> (Client, ClientMessage) {
+    (client, ClientMessage::Release { wid: window.1 })
+}
+
+fn run(server: &mut Server, (client, message): (Client, ClientMessage)) -> Effects {
+    send(server, client, message)
+}
+
+#[test]
+fn closing_the_front_window_activates_the_next_app_once_whether_ordered_out_or_released() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    assert_eq!(server.active_pid(), Some(b.pid));
+
+    // AppKit orders the window out and then releases it.
+    let out = run(&mut server, order(b, b_window, OrderPlace::Out));
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert_eq!(activations(&out), [(b.id, false), (a.id, true)]);
+    let released = run(&mut server, release(b, b_window));
+    assert!(activations(&released).is_empty());
+    assert_eq!(server.active_pid(), Some(a.pid));
+}
+
+#[test]
+fn releasing_the_front_window_without_ordering_it_out_still_activates_the_next_app() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    let released = run(&mut server, release(b, b_window));
+    assert_eq!(activations(&released), [(b.id, false), (a.id, true)]);
+}
+
+#[test]
+fn a_menu_ordered_out_never_moves_activation_or_the_key_window() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    let menu = add_window(
+        &mut server,
+        b,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(120, 120, 80, 80),
+    );
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(b_window));
+    let out = run(&mut server, order(b, menu, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(b_window));
+    assert!(activations(&run(&mut server, release(b, menu))).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+}
+
+#[test]
+fn a_menu_of_an_app_with_only_a_desktop_window_does_not_activate_another_app() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (calculator, _) = connect(&mut server, 20);
+    // The desktop window is the lowest, so a click on it activates Finder with Calculator's window above.
+    let desktop = rect(0, 0, 1280, 800);
+    add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::DesktopIcon,
+        desktop,
+    );
+    let calculator_rect = rect(0, 0, 300, 300);
+    add_window(
+        &mut server,
+        calculator,
+        "Calculator",
+        WindowLevel::Normal,
+        calculator_rect,
+    );
+    let popup = WindowLevel::PopUpMenu;
+    let menu = add_window(&mut server, finder, "Menu", popup, rect(500, 400, 80, 80));
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = server.input(left(true), 2);
+    let _ = server.input(left(false), 3);
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let out = run(&mut server, order(finder, menu, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    assert_eq!(server.active_pid(), Some(finder.pid));
+}
+
+#[test]
+fn ordering_a_window_out_and_in_again_keeps_the_app_active_when_it_has_another() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    add_window(&mut server, b, "B1", normal, rect(100, 100, 300, 300));
+    let second = add_window(&mut server, b, "B2", normal, rect(150, 150, 300, 300));
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let out = run(&mut server, order(b, second, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    let back = run(&mut server, order(b, second, OrderPlace::Above));
+    assert!(activations(&back).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(second));
+}
+
+fn key_event(code: u32, down: bool) -> Input {
+    Input::Key {
+        code: XkbKeycode::from(EvdevCode(code)),
+        down,
+    }
+}
+
+#[test]
+fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(0, 0, 300, 300),
+    );
+    add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::DesktopIcon,
+        rect(0, 0, 1280, 800),
+    );
+    let image = add_window(
+        &mut server,
+        finder,
+        "Bar image",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let _ = send(&mut server, finder, menu_bars(image, None));
+    let menu = add_window(
+        &mut server,
+        finder,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(500, 400, 80, 80),
+    );
+    let _ = send(
+        &mut server,
+        finder,
+        ClientMessage::ActivatePid { target: finder.pid },
+    );
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let pressed = server.input(key_event(1, true), 1);
+    let [(to, event)] = inputs(&pressed)[..] else {
+        panic!("one key event");
+    };
+    assert_eq!((to, event.wid), (finder.id, WindowId::NONE));
+    // Nothing moves activation, and the release reaches the same app.
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let released = server.input(key_event(1, false), 2);
+    assert_eq!(
+        inputs(&released)
+            .iter()
+            .map(|&(to, _)| to)
+            .collect::<Vec<_>>(),
+        [finder.id]
+    );
+    // Even with the menu gone.
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    assert_eq!(inputs(&server.input(key_event(1, true), 3))[0].0, finder.id);
+}
+
+#[test]
+fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
+    add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let down = server.input(key_event(30, true), 1);
+    assert_eq!(
+        inputs(&down).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [b.id]
+    );
+    // The user clicks A before letting go: the release still reaches B.
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), 2);
+    let _ = server.input(left(true), 3);
+    let _ = server.input(left(false), 4);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    let up = server.input(key_event(30, false), 5);
+    assert_eq!(
+        inputs(&up).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [b.id]
+    );
+    assert_eq!(server.active_pid(), Some(a.pid));
+    let next = server.input(key_event(30, true), 6);
+    assert_eq!(
+        inputs(&next).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [a.id]
+    );
+}
+
+#[test]
+fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let banner = add_window(
+        &mut server,
+        tracker,
+        "Banner",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::Normal,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let order =
+        |server: &Server| -> Vec<WindowKey> { server.visible_windows().map(Window::key).collect() };
+    // At level 0 the menu is an ordinary window under the menu bar, and moves are not for it.
+    assert_eq!(order(&server).last(), Some(&banner));
+    let moved = move_pointer(&mut server, 250, 150, 2);
+    assert!(
+        events_to(&moved, tracker.id)
+            .iter()
+            .all(|event| event.wid != menu.1)
+    );
+
+    let level = ClientMessage::Level {
+        wid: menu.1,
+        level: WindowLevel::PopUpMenu,
+    };
+    let _ = send(&mut server, tracker, level);
+    assert_eq!(order(&server).last(), Some(&menu));
+    let moved = move_pointer(&mut server, 260, 160, 3);
+    let [event] = events_to(&moved, tracker.id)[..] else {
+        panic!("one move for the tracking app");
+    };
+    assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
+}
+
+#[test]
+fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let browser = add_window(
+        &mut server,
+        finder,
+        "Browser",
+        WindowLevel::Normal,
+        rect(300, 200, 400, 300),
+    );
+    let image = add_window(
+        &mut server,
+        finder,
+        "Bar image",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let _ = send(&mut server, finder, menu_bars(image, None));
+    let menu = add_window(
+        &mut server,
+        finder,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 30, 100, 100),
+    );
+    let _other_window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(900, 400, 200, 200),
+    );
+    let _ = move_pointer(&mut server, 1200, 700, 1);
+    let _ = set_background_mask(&mut server, finder, TRACKING_MASK);
+    let for_finder = |fx: &Effects| events_to(fx, finder.id);
+
+    // Over its own browser window and over its menu bar: once each, for the menu window.
+    for (time, (x, y)) in [(2, (350, 250)), (3, (200, 12))] {
+        let moved = move_pointer(&mut server, x, y, time);
+        let [event] = for_finder(&moved)[..] else {
+            panic!("one move at {x},{y}");
+        };
+        assert_eq!((event.wid, event.owner), (menu.1, finder.id), "at {x},{y}");
+        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 30));
+    }
+    // Over the menu itself nothing changes.
+    let moved = move_pointer(&mut server, 650, 60, 4);
+    let [event] = for_finder(&moved)[..] else {
+        panic!("one move over the menu");
+    };
+    assert_eq!(event.wid, menu.1);
+    // A move over another app's window is still the background move, for the menu.
+    let moved = move_pointer(&mut server, 950, 450, 5);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [menu.1]
+    );
+    // The other app is not affected: its own moves are for its own window.
+    assert_eq!(
+        events_to(&moved, other.id)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>()
+            .len(),
+        1
+    );
+
+    // A drag stays with the window that got the press.
+    let _ = move_pointer(&mut server, 350, 250, 6);
+    let _ = server.input(left(true), 7);
+    let dragged = move_pointer(&mut server, 400, 300, 8);
+    assert_eq!(
+        for_finder(&dragged)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+    let _ = server.input(left(false), 9);
+
+    // With the menu ordered out, or the mask cleared, moves go to the window under the pointer.
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    let moved = move_pointer(&mut server, 350, 260, 10);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Above));
+    let _ = set_background_mask(&mut server, finder, 0);
+    let moved = move_pointer(&mut server, 350, 270, 11);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+}
+
+/// The `InputState` messages in `fx`, with their recipients.
+fn input_states(fx: &Effects) -> Vec<(ConnectionId, u32, Modifiers)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::InputState { buttons, modifiers } => {
+                Some((delivery.to, buttons, modifiers))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        a,
+        "A",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 10, 10, 1);
+    let left_mask = MouseButton::Left.mask();
+
+    // A press: both clients hear first, and a's own press event follows its state.
+    let press = server.input(left(true), 2);
+    assert_eq!(
+        input_states(&press),
+        [
+            (a.id, left_mask, Modifiers::empty()),
+            (b.id, left_mask, Modifiers::empty())
+        ]
+    );
+    let first_event = press
+        .deliveries
+        .iter()
+        .position(|delivery| matches!(delivery.message, ServerMessage::Input(_)))
+        .expect("the press event");
+    assert!(
+        press.deliveries[..first_event]
+            .iter()
+            .all(|delivery| matches!(delivery.message, ServerMessage::InputState { .. })),
+        "the state comes ahead of every event"
+    );
+    assert_eq!(first_event, 2);
+
+    // Motion changes nothing, and a release clears the button.
+    assert!(input_states(&move_pointer(&mut server, 20, 20, 3)).is_empty());
+    let release = server.input(left(false), 4);
+    assert_eq!(input_states(&release)[0].1, 0);
+    assert_eq!(input_states(&release).len(), 2);
+
+    // Shift down and up, and Caps Lock on and off (which keeps its state after the key goes up).
+    let shift = server.input(key_event(42, true), 5);
+    assert_eq!(input_states(&shift)[0].2, Modifiers::LEFT_SHIFT);
+    let shift_up = server.input(key_event(42, false), 6);
+    assert_eq!(input_states(&shift_up)[0].2, Modifiers::empty());
+    let caps = server.input(key_event(58, true), 7);
+    assert_eq!(input_states(&caps)[0].2, Modifiers::CAPS_LOCK);
+    assert!(input_states(&server.input(key_event(58, false), 8)).is_empty());
+    let caps_off = server.input(key_event(58, true), 9);
+    assert_eq!(input_states(&caps_off)[0].2, Modifiers::empty());
+    let _ = server.input(key_event(58, false), 10);
+}
+
+#[test]
+fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_everyone() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let _ = server.input(key_event(42, true), 1);
+    let _ = server.input(left(true), 2);
+
+    let late = open(&mut server, 20);
+    let header = Header {
+        pid: late.pid,
+        seq: Seq(42),
+    };
+    let fx = server.handle(late.id, header, ClientMessage::Connect, &[]);
+    let messages: Vec<_> = fx
+        .deliveries
+        .iter()
+        .map(|delivery| &delivery.message)
+        .collect();
+    assert!(matches!(messages[0], ServerMessage::Reply(_)));
+    assert!(matches!(
+        messages[1],
+        ServerMessage::InputState { buttons, modifiers }
+            if *buttons == MouseButton::Left.mask() && *modifiers == Modifiers::LEFT_SHIFT
+    ));
+
+    let cleared = server.input(Input::ReleaseAll, 3);
+    let states = input_states(&cleared);
+    assert_eq!(
+        states.iter().map(|&(to, ..)| to).collect::<Vec<_>>(),
+        [a.id, late.id]
+    );
+    assert!(
+        states
+            .iter()
+            .all(|&(_, buttons, modifiers)| buttons == 0 && modifiers.is_empty())
+    );
+}
+
+const fn fade_property(wid: WindowId, property: FadeProperty) -> ClientMessage {
+    ClientMessage::WindowFade { wid, property }
+}
+
+/// An app with a normal window and a menu that has been told to fade out over 236 ms.
+fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let window = add_window(
+        &mut server,
+        app,
+        "Window",
+        WindowLevel::Normal,
+        rect(0, 0, 400, 400),
+    );
+    let menu = add_window(
+        &mut server,
+        app,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(100, 100, 100, 100),
+    );
+    for property in [
+        FadeProperty::DurationMs(236),
+        FadeProperty::OnOrderOut(on_order_out),
+    ] {
+        let _ = send(&mut server, app, fade_property(menu.1, property));
+    }
+    (server, app, window, menu)
+}
+
+const MS: u64 = 1_000_000;
+
+#[test]
+fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything_else() {
+    let (mut server, app, window, menu) = fading_menu(true);
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let fading = server.window(menu).unwrap();
+    assert!(fading.is_fading());
+    // Drawn, with full opacity until the first tick times the fade.
+    assert!(server.drawn_windows().any(|win| win.key() == menu));
+    assert!((fading.alpha() - 1.0).abs() < f32::EPSILON);
+    // Logically ordered out: no hit, no focus, not an open menu, not on screen.
+    assert!(!server.visible_windows().any(|win| win.key() == menu));
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(window));
+    assert_eq!(server.front_window(), Some(window));
+    assert!(server.fading());
+
+    // The curve (1 + cos(pi t)) / 2: full, half, then gone at the duration.
+    assert!(server.tick(1_000 * MS));
+    assert!((server.window(menu).unwrap().alpha() - 1.0).abs() < 1e-6);
+    assert!(server.tick(1_000 * MS + 118 * MS));
+    assert!((server.window(menu).unwrap().alpha() - 0.5).abs() < 1e-3);
+    let _ = server.tick(1_000 * MS + 236 * MS);
+    assert!(!server.fading());
+    assert!(!server.drawn_windows().any(|win| win.key() == menu));
+    assert!(
+        !server.tick(2_000 * MS),
+        "nothing is fading, so nothing changes"
+    );
+}
+
+#[test]
+fn a_second_order_out_an_order_in_or_a_false_property_end_the_fade_at_once() {
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = server.tick(1_000 * MS);
+    let _ = server.tick(1_000 * MS + 100 * MS);
+    assert!(server.window(menu).unwrap().alpha() < 1.0);
+    // The second order-out HIToolbox makes when its own timer ends.
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
+
+    // An order-in cancels the fade, shows the window at full opacity and hits it again.
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    let _ = server.tick(1_000 * MS);
+    let _ = server.tick(1_000 * MS + 100 * MS);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    let shown = server.window(menu).unwrap();
+    assert!(!shown.is_fading() && (shown.alpha() - 1.0).abs() < f32::EPSILON);
+    assert!(server.visible_windows().any(|win| win.key() == menu));
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
+
+    // Without the property, or with it set back to false, there is no fade.
+    let (mut server, app, _, menu) = fading_menu(false);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == menu));
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = send(
+        &mut server,
+        app,
+        fade_property(menu.1, FadeProperty::OnOrderOut(false)),
+    );
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(!server.fading());
+}
+
+#[test]
+fn a_fade_goes_with_its_client() {
+    let (mut server, app, _, menu) = fading_menu(true);
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(server.fading());
+    let _ = server.disconnect(app.id);
+    assert!(!server.fading());
+    assert!(server.window(menu).is_none());
+}
+
+/// An app's `SLSSetMenuBars` with its image window, and a highlight at `highlight` if it has a menu open.
+fn menu_bars(image: WindowKey, highlight: Option<f32>) -> ClientMessage {
+    ClientMessage::MenuBars(MenuBarRecord {
+        image_window: image.1,
+        available_space: Some(758),
+        highlight: highlight.map(|x| MenuBarRect {
+            x,
+            y: 0.0,
+            width: 50.0,
+            height: 24.0,
+        }),
+        tint: Some([0, 112, 245, 255]),
+        ..MenuBarRecord::default()
+    })
+}
+
+/// A regular app with a window and the bar image window it names.
+fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+    let (app, _) = connect(server, pid);
+    let bounds = rect(100, 100, 200, 200);
+    add_window(server, app, "Window", WindowLevel::Normal, bounds);
+    let image = add_window(
+        server,
+        app,
+        "Bar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    (app, image)
+}
+
+fn highlight_x(server: &Server) -> Option<f32> {
+    server.menu_bar().highlight.map(|rect| rect.x)
+}
+
+#[test]
+fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
+    let mut server = server();
+    assert_eq!(server.menu_bar().rect, rect(0, 0, 1280, 24));
+    assert_eq!(server.menu_bar().image, None);
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert!(send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    let view = server.menu_bar();
+    assert_eq!(
+        (view.image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+    assert_eq!(view.tint, Some([0, 112, 245, 255]));
+    // The same record again changes nothing on screen.
+    assert!(!send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    assert!(send(&mut server, a, menu_bars(a_image, None)).redraw);
+    assert_eq!(highlight_x(&server), None);
+
+    // Each connection has its own record; a background app's message changes nothing shown.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert!(send(&mut server, b, menu_bars(b_image, Some(216.0))).redraw);
+    assert_eq!(server.menu_bar().image, Some(b_image));
+    let fx = send(&mut server, a, menu_bars(a_image, Some(172.0)));
+    assert!(!fx.redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(b_image), Some(216.0))
+    );
+    // Its record was kept: the bar shows it as soon as the app is active.
+    let activate = ClientMessage::ActivatePid { target: a.pid };
+    assert!(send(&mut server, b, activate).redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(172.0))
+    );
+}
+
+#[test]
+fn ui_elements_never_own_the_bar() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let (agent, _) = connect(&mut server, 30);
+    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
+    let _ = send(&mut server, agent, policy);
+    let agent_image = add_window(
+        &mut server,
+        agent,
+        "Bar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let agent_window = add_window(
+        &mut server,
+        agent,
+        "Panel",
+        WindowLevel::Normal,
+        rect(300, 300, 100, 100),
+    );
+    // It becomes the active app when asked, and the bar stays with the last regular app.
+    let activate = ClientMessage::ActivatePid { target: agent.pid };
+    let _ = send(&mut server, a, activate);
+    assert_eq!(server.active_pid(), Some(agent.pid));
+    assert_eq!(
+        server.window(agent_window).map(Window::pid),
+        Some(agent.pid)
+    );
+    assert!(!send(&mut server, agent, menu_bars(agent_image, Some(5.0))).redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+}
+
+#[test]
+fn a_launching_owner_without_a_record_keeps_the_previous_bar() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    // B takes over at launch and has said nothing yet.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+    // The previous bar goes when the window it shows does.
+    let (_, wid) = a_image;
+    let _ = send(&mut server, a, ClientMessage::Release { wid });
+    assert_eq!(server.menu_bar().image, None);
+    assert_eq!(highlight_x(&server), None);
+    // And the owner's first record replaces it.
+    assert!(send(&mut server, b, menu_bars(b_image, None)).redraw);
+    assert_eq!(server.menu_bar().image, Some(b_image));
+}
+
+#[test]
+fn the_bar_goes_with_its_owner_and_the_next_activated_app_takes_over() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let _ = send(&mut server, b, menu_bars(b_image, Some(216.0)));
+    assert_eq!(server.menu_bar().image, Some(b_image));
+    let fx = server.disconnect(b.id);
+    assert!(fx.redraw);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+
+    // With nothing regular left to activate, the bar has nothing to show.
+    let fx = server.disconnect(a.id);
+    assert!(fx.redraw);
+    assert_eq!(server.menu_bar().image, None);
+    assert_eq!(highlight_x(&server), None);
+}
+
+#[test]
+fn bar_image_windows_are_not_drawn_as_windows() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let inactive = add_window(
+        &mut server,
+        a,
+        "Other",
+        WindowLevel::Normal,
+        rect(0, 0, 1280, 24),
+    );
+    let record = MenuBarRecord {
+        image_window: a_image.1,
+        inactive_image_window: inactive.1,
+        ..MenuBarRecord::default()
+    };
+    let before: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
+    assert!(before.contains(&a_image) && before.contains(&inactive));
+    let _ = send(&mut server, a, ClientMessage::MenuBars(record));
+    // A window that only has the title the old bar had is an ordinary window.
+    let titled = add_window(
+        &mut server,
+        a,
+        "Menubar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let popup = add_window(
+        &mut server,
+        a,
+        "Popup",
+        WindowLevel::PopUpMenu,
+        rect(10, 24, 100, 100),
+    );
+    let dock = add_window(
+        &mut server,
+        a,
+        "Dock",
+        WindowLevel::Dock,
+        rect(0, 700, 1280, 100),
+    );
+    let drawn: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
+    for hidden in [a_image, inactive] {
+        assert!(!drawn.contains(&hidden), "{hidden:?}");
+        assert!(server.window(hidden).is_some());
+    }
+    assert!(drawn.contains(&titled));
+    // The bar is drawn between the windows up to the Dock and those above its level.
+    let below: Vec<WindowKey> = server.drawn_below_menu_bar().map(Window::key).collect();
+    let above: Vec<WindowKey> = server.drawn_above_menu_bar().map(Window::key).collect();
+    assert_eq!(below.last(), Some(&dock));
+    assert_eq!(above, vec![titled, popup]);
+    assert_eq!(drawn, [below, above].concat());
+    // Only what a connection names in its own record is hidden: another app's window is not.
+    // (Window numbers may repeat between apps, so b's window can have a's image number.)
+    let (_, b_image) = app_with_bar(&mut server, 20);
+    assert!(server.drawn_windows().any(|win| win.key() == b_image));
+}
+
+/// A bar owner with its image window named in its record.
+fn bar_owner(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+    let (app, image) = app_with_bar(server, pid);
+    let _ = send(server, app, menu_bars(image, None));
+    (app, image)
+}
+
+fn bar_events(fx: &Effects) -> Vec<(ConnectionId, InputEvent)> {
+    inputs(fx)
+        .into_iter()
+        .filter(|(_, event)| event.wid == WindowId::MENU_BAR)
+        .collect()
+}
+
+#[test]
+fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
+    let mut server = server();
+    let (a, _) = bar_owner(&mut server, 10);
+    let (b, _) = bar_owner(&mut server, 20);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let _ = move_pointer(&mut server, 500, 10, 1);
+    let press = server.input(left(true), 2);
+    let [(to, event)] = inputs(&press)[..] else {
+        panic!("one event for the owner, got {:?}", inputs(&press));
+    };
+    assert_eq!(
+        (to, event.wid, event.owner),
+        (b.id, WindowId::MENU_BAR, b.id)
+    );
+    assert_eq!(event.position, DesktopPoint::new(500, 10));
+    assert_eq!(event.window_position, DesktopPoint::new(500, 10));
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: true, .. }
+    ));
+    // A bar press moves no activation, and nobody else hears of it.
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert!(events_to(&press, a.id).is_empty());
+
+    // The drag and the release stay with the bar, even off it and over another app's window.
+    let drag = move_pointer(&mut server, 150, 150, 3);
+    let [(to, event)] = inputs(&drag)[..] else {
+        panic!("one drag event");
+    };
+    assert_eq!(
+        (to, event.wid, event.owner),
+        (b.id, WindowId::MENU_BAR, b.id)
+    );
+    assert_eq!(event.window_position, DesktopPoint::new(150, 150));
+    let release = server.input(left(false), 4);
+    let [(to, event)] = inputs(&release)[..] else {
+        panic!("one release");
+    };
+    assert_eq!((to, event.wid), (b.id, WindowId::MENU_BAR));
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: false, .. }
+    ));
+}
+
+#[test]
+fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
+    let mut server = server();
+    let (a, _) = bar_owner(&mut server, 10);
+    let moved = move_pointer(&mut server, 300, 12, 1);
+    let [(to, event)] = inputs(&moved)[..] else {
+        panic!("one move");
+    };
+    assert_eq!(
+        (to, event.wid, event.owner),
+        (a.id, WindowId::MENU_BAR, a.id)
+    );
+    assert_eq!(event.window_position, DesktopPoint::new(300, 12));
+    assert_eq!(event.action, InputAction::Motion);
+    // Off the bar the move is for the window there.
+    let off = move_pointer(&mut server, 150, 150, 2);
+    assert_ne!(bar_events(&off), inputs(&off));
+
+    // With a menu open and the whole-screen mask the app tracks, it is for the menu window.
+    let menu = add_window(
+        &mut server,
+        a,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = set_background_mask(&mut server, a, TRACKING_MASK);
+    let tracked = move_pointer(&mut server, 310, 12, 3);
+    let [event] = events_to(&tracked, a.id)[..] else {
+        panic!("one move for the tracking app");
+    };
+    assert_eq!(event.wid, menu.1);
+}
+
+#[test]
+fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
+    let mut server = server();
+    let (a, _) = bar_owner(&mut server, 10);
+    let (c, _) = connect(&mut server, 30);
+    let item = add_window(
+        &mut server,
+        c,
+        "Item",
+        WindowLevel::Status,
+        rect(1242, 0, 38, 24),
+    );
+    let _ = send(&mut server, c, status_item(item.1.0, true));
+    let menu = add_window(
+        &mut server,
+        a,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(100, 5, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 1250, 10, 1);
+    let press = server.input(left(true), 2);
+    let [(to, event)] = inputs(&press)[..] else {
+        panic!("one press");
+    };
+    assert_eq!((to, event.wid), (c.id, item.1));
+    let _ = server.input(left(false), 3);
+    let _ = move_pointer(&mut server, 120, 10, 4);
+    let press = server.input(left(true), 5);
+    let [(to, event)] = inputs(&press)[..] else {
+        panic!("one press");
+    };
+    assert_eq!(
+        (to, event.wid, event.window_position),
+        (a.id, menu.1, DesktopPoint::new(20, 5))
+    );
+    let _ = server.input(left(false), 6);
+    // Windows at or below the Dock's level are under the bar.
+    let (d, _) = connect(&mut server, 40);
+    let dock = add_window(
+        &mut server,
+        d,
+        "Dock",
+        WindowLevel::Dock,
+        rect(0, 0, 1280, 100),
+    );
+    assert!(server.window(dock).is_some());
+    let _ = move_pointer(&mut server, 700, 10, 7);
+    let press = server.input(left(true), 8);
+    assert_eq!(bar_events(&press).len(), 1);
+    assert!(events_to(&press, d.id).is_empty());
+}
+
+#[test]
+fn a_bar_press_with_no_owner_is_dropped() {
+    let mut server = server();
+    let (agent, _) = connect(&mut server, 30);
+    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
+    let _ = send(&mut server, agent, policy);
+    add_window(
+        &mut server,
+        agent,
+        "Panel",
+        WindowLevel::Normal,
+        rect(0, 0, 400, 400),
+    );
+    let _ = move_pointer(&mut server, 10, 10, 1);
+    assert!(inputs(&server.input(left(true), 2)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 20, 10, 3)).is_empty());
+    assert!(inputs(&server.input(left(false), 4)).is_empty());
+}
+
+#[test]
+fn a_drag_on_the_bar_stays_with_the_connection_that_got_the_press() {
+    let mut server = server();
+    let (a, _) = bar_owner(&mut server, 10);
+    let (b, _) = bar_owner(&mut server, 20);
+    let _ = move_pointer(&mut server, 500, 10, 1);
+    assert_eq!(bar_events(&server.input(left(true), 2))[0].0, b.id);
+    // The bar changes owner under the pointer.
+    let activate = ClientMessage::ActivatePid { target: a.pid };
+    let _ = send(&mut server, a, activate);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    let drag = move_pointer(&mut server, 520, 10, 3);
+    assert_eq!(
+        inputs(&drag).iter().map(|e| e.0).collect::<Vec<_>>(),
+        [b.id]
+    );
+    let release = server.input(left(false), 4);
+    assert_eq!(bar_events(&release)[0].0, b.id);
+    assert!(events_to(&release, a.id).is_empty());
+    // The next press is the new owner's.
+    assert_eq!(bar_events(&server.input(left(true), 5))[0].0, a.id);
+    let _ = server.input(left(false), 6);
+
+    // If the connection is gone, the rest of the drag is dropped.
+    let _ = server.input(left(true), 7);
+    let _ = move_pointer(&mut server, 530, 10, 8);
+    let _ = server.disconnect(a.id);
+    assert!(inputs(&move_pointer(&mut server, 540, 10, 9)).is_empty());
+    assert!(inputs(&server.input(left(false), 10)).is_empty());
+}
+
+#[test]
+fn image_windows_take_no_events_and_are_not_visible() {
+    let mut server = server();
+    let (a, image) = app_with_bar(&mut server, 10);
+    // Before the app names it, it is an ordinary window and takes the press.
+    assert_eq!(server.window_at(DesktopPoint::new(500, 10)), Some(image));
+    let _ = send(&mut server, a, menu_bars(image, None));
+    assert_eq!(server.window_at(DesktopPoint::new(500, 10)), None);
+    assert!(server.visible_windows().all(|win| win.key() != image));
+    assert!(server.drawn_windows().all(|win| win.key() != image));
+    let _ = move_pointer(&mut server, 500, 10, 1);
+    let press = server.input(left(true), 2);
+    assert_eq!(bar_events(&press).len(), 1);
+    assert_eq!(inputs(&press).len(), 1);
+}
+
+fn status_frames(fx: &Effects) -> Vec<(ConnectionId, Geometry)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::StatusFrame(frame) => Some((delivery.to, frame)),
+            _ => None,
+        })
+        .collect()
+}
+
+fn bar_space(image: WindowKey, space: i32) -> ClientMessage {
+    ClientMessage::MenuBars(MenuBarRecord {
+        image_window: image.1,
+        available_space: Some(space),
+        ..MenuBarRecord::default()
+    })
+}
+
+#[test]
+fn status_items_that_do_not_fit_the_available_space_are_hidden_and_come_back() {
+    let mut server = server();
+    let (owner, image) = bar_owner(&mut server, 10);
+    // Five items of 60 points, the first registered the rightmost.
+    let items: Vec<(Client, WindowKey)> = (0..5)
+        .map(|n| {
+            let (client, _) = connect(&mut server, 100 + n);
+            let item = add_window(
+                &mut server,
+                client,
+                "Item",
+                WindowLevel::Status,
+                rect(0, 0, 60, 24),
+            );
+            let _ = send(&mut server, client, status_item(item.1.0, true));
+            (client, item)
+        })
+        .collect();
+    let shown = |server: &Server| -> Vec<bool> {
+        items
+            .iter()
+            .map(|&(_, item)| server.visible_windows().any(|win| win.key() == item))
+            .collect()
+    };
+    let x = |server: &Server| -> Vec<i32> {
+        items
+            .iter()
+            .map(|&(_, item)| x_of(server, item.0.0, item.1.0))
+            .collect()
+    };
+    assert_eq!(shown(&server), [true; 5]);
+    assert_eq!(x(&server), [1220, 1160, 1100, 1040, 980]);
+
+    // Plenty of room: all stay where they are, and nobody is told.
+    let fx = send(&mut server, owner, bar_space(image, 1000));
+    assert!(status_frames(&fx).is_empty());
+    assert_eq!(shown(&server), [true; 5]);
+
+    // 200 points hold three. The leftmost two are hidden: not drawn, not hit, no frame.
+    let fx = send(&mut server, owner, bar_space(image, 200));
+    assert!(status_frames(&fx).is_empty());
+    assert_eq!(shown(&server), [true, true, true, false, false]);
+    assert!(server.drawn_windows().all(|win| win.key() != items[4].1));
+    assert_eq!(server.window_at(DesktopPoint::new(1000, 10)), None);
+    assert_eq!(&x(&server)[..3], [1220, 1160, 1100]);
+
+    // Not even one fits.
+    let _ = send(&mut server, owner, bar_space(image, 59));
+    assert_eq!(shown(&server), [false; 5]);
+    assert!(
+        server
+            .drawn_windows()
+            .all(|win| items.iter().all(|&(_, item)| win.key() != item))
+    );
+
+    // Room again: every item is back and its owner is told its frame.
+    let fx = send(&mut server, owner, bar_space(image, 1000));
+    assert_eq!(shown(&server), [true; 5]);
+    let frames = status_frames(&fx);
+    assert_eq!(frames.len(), 5);
+    for ((client, item), (to, frame)) in items.iter().zip(&frames) {
+        assert_eq!((*to, frame.wid), (client.id, item.1));
+    }
+    assert_eq!(x(&server), [1220, 1160, 1100, 1040, 980]);
+
+    // A value above the bar width is the bar width; without a value the whole bar is free.
+    let _ = send(&mut server, owner, bar_space(image, 100_000));
+    assert_eq!(shown(&server), [true; 5]);
+    let _ = send(&mut server, owner, bar_space(image, 100));
+    assert_eq!(shown(&server), [true, false, false, false, false]);
+    let _ = send(&mut server, owner, menu_bars(image, None));
+    let _ = send(
+        &mut server,
+        owner,
+        ClientMessage::MenuBars(MenuBarRecord {
+            image_window: image.1,
+            ..MenuBarRecord::default()
+        }),
+    );
+    assert_eq!(shown(&server), [true; 5]);
+}
+
+#[test]
+fn status_layout_follows_the_owner_and_its_disconnect() {
+    let mut server = server();
+    let (a, a_image) = bar_owner(&mut server, 10);
+    let (c, _) = connect(&mut server, 30);
+    let item = add_window(
+        &mut server,
+        c,
+        "Item",
+        WindowLevel::Status,
+        rect(0, 0, 60, 24),
+    );
+    let _ = send(&mut server, c, status_item(item.1.0, true));
+    let _ = send(&mut server, a, bar_space(a_image, 0));
+    let hidden = |server: &Server| server.visible_windows().all(|win| win.key() != item);
+    assert!(hidden(&server));
+    // The next app has no room limit: when it becomes the owner without a record the old one is kept.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    assert!(hidden(&server));
+    let fx = send(&mut server, b, bar_space(b_image, 500));
+    assert!(!hidden(&server));
+    assert_eq!(status_frames(&fx).len(), 1);
+    // Back to a, which leaves none; and its record going away shows the item again.
+    let _ = send(&mut server, a, ClientMessage::ActivatePid { target: a.pid });
+    assert!(hidden(&server));
+    let fx = server.disconnect(a.id);
+    assert!(fx.redraw);
+    assert!(!hidden(&server));
 }

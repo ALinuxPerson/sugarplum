@@ -112,6 +112,13 @@ impl Compositor {
         effects
     }
 
+    /// Move the window fades to the present, and return whether any is running.
+    pub fn tick(&mut self) -> bool {
+        let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+        let now = time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64;
+        self.server.tick(now)
+    }
+
     /// Take the screenshot requests received so far.
     pub fn take_screenshots(&mut self) -> Vec<ScreenshotRequest> {
         std::mem::take(&mut self.screenshots)

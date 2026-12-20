@@ -65,6 +65,9 @@ newtype! {
 impl WindowId {
     /// No window.
     pub const NONE: Self = Self(0);
+    /// The menu bar window WindowServer owns, which is number 3 on macOS too. Presses on the bar are
+    /// events for it. Numbers handed out to apps start well above.
+    pub const MENU_BAR: Self = Self(3);
 }
 
 impl DisplayId {

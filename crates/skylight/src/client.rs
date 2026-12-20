@@ -353,7 +353,9 @@ fn read_input(mut reader: impl Read, pid: Pid, mut on_input: impl FnMut(ServerMe
 mod tests {
     use super::*;
     use std::time::Instant;
-    use sugarplum_models::{DesktopPoint, DesktopRect, InputSnapshot, Modifiers, WindowId};
+    use sugarplum_models::{
+        ConnectionId, DesktopPoint, DesktopRect, InputSnapshot, Modifiers, WindowId,
+    };
     use sugarplum_protocol::{Geometry, InputAction, InputEvent, Reply};
 
     #[derive(Clone, Copy)]
@@ -386,7 +388,9 @@ mod tests {
     fn motion(x: i32) -> ServerMessage {
         ServerMessage::Input(InputEvent {
             wid: WindowId(100),
+            owner: ConnectionId(1),
             position: DesktopPoint::new(x, 18),
+            window_position: DesktopPoint::new(x, 18),
             modifiers: Modifiers::empty(),
             action: InputAction::Motion,
             snapshot: InputSnapshot::default(),

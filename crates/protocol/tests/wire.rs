@@ -2,13 +2,14 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid, PixelSize, ScreenshotFlags,
-    Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
+    DockReason, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid,
+    PixelSize, ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
-    FRAME_LEN, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent, MAGIC,
-    Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage, spaces,
+    FRAME_LEN, FadeProperty, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent,
+    MAGIC, Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage,
+    spaces,
 };
 
 /// The fields after the magic number and pid, as the wire has always had them.
@@ -63,6 +64,56 @@ fn legacy_frame() {
     assert_eq!(bytes(frame), golden);
 }
 
+/// A menu bar with a menu open, as Calculator's File menu was on real macOS.
+const fn open_menu_bar() -> MenuBarRecord {
+    MenuBarRecord {
+        image_window: WindowId(120),
+        inactive_image_window: WindowId(121),
+        available_space: Some(758),
+        flags: 2,
+        revealed: true,
+        highlight: Some(MenuBarRect {
+            x: 130.0,
+            y: 0.0,
+            width: 50.5,
+            height: 24.0,
+        }),
+        tint: Some([0, 112, 245, 255]),
+        reduce_transparency: true,
+        increased_contrast: false,
+        rtl: false,
+    }
+}
+
+fn open_menu_bar_text() -> [u8; 24] {
+    let mut bytes = Vec::new();
+    for value in [130.0f32, 0.0, 50.5, 24.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&[0, 112, 245, 255]);
+    text(&bytes)
+}
+
+#[test]
+fn a_menu_bar_message_fits_a_frame_and_keeps_zero_apart_from_missing() {
+    let space = |available_space| MenuBarRecord {
+        available_space,
+        ..MenuBarRecord::default()
+    };
+    for record in [
+        space(None),
+        space(Some(0)),
+        space(Some(-5)),
+        open_menu_bar(),
+    ] {
+        let frame = ClientMessage::MenuBars(record).encode(HEADER);
+        assert_eq!(
+            ClientMessage::decode(&frame),
+            Ok(ClientMessage::MenuBars(record))
+        );
+    }
+}
+
 #[test]
 fn client_messages_keep_their_frames() {
     use ClientMessage as C;
@@ -79,7 +130,7 @@ fn client_messages_keep_their_frames() {
         (C::Shape { wid, rect: RECT, keep_origin: true }, (2, 5, -1, 2, 3, 4, 1, 9), text(b"")),
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
-        (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
+        (C::Title { wid, title: title.into() }, (5, 5, 0, 0, 0, 0, 0, 9), text(title.as_bytes())),
         (C::Flush { wid, size: PixelSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
@@ -88,6 +139,8 @@ fn client_messages_keep_their_frames() {
         (C::WindowBounds { wid }, (13, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::WindowAt { point: DesktopPoint::new(-1, 2) }, (14, 0, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::WindowMetadata { wid }, (15, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::WindowFade { wid, property: FadeProperty::OnOrderOut(true) }, (24, 5, 0, 0, 0, 0, 1, 9), text(b"")),
+        (C::WindowFade { wid, property: FadeProperty::DurationMs(236) }, (24, 5, 0, 0, 236, 0, 2, 9), text(b"")),
         (C::WindowOpacity { wid, opaque: true }, (16, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowResolution { wid, resolution: 1.5 }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
         (C::WindowTags { wid, mask: WindowTags(tags), clear: true }, (18, 5, 0, 0, 0, 0, 1, 9), text(&tags)),
@@ -97,6 +150,9 @@ fn client_messages_keep_their_frames() {
         (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
         (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
         (C::BackgroundMask { cid: 5 }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
+        (C::MenuBars(MenuBarRecord::default()), (25, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::MenuBars(open_menu_bar()), (25, 120, 121, 758, 2, 0, 1 | 2 | 4 | 8 | 64, 9), open_menu_bar_text()),
+        (C::MenuBars(MenuBarRecord { rtl: true, increased_contrast: true, ..MenuBarRecord::default() }), (25, 0, 0, 0, 0, 0, 16 | 32, 9), text(b"")),
         (C::Screenshot { name: "a.png".into(), flags: ScreenshotFlags::all() }, (105, 0, 0, 0, 0, 0, 3, 9), text(b"a.png")),
     ];
     for (message, expected, expected_text) in cases {
@@ -124,13 +180,18 @@ fn server_messages_keep_their_frames() {
     let input = |action| {
         S::Input(InputEvent {
             wid: WindowId(5),
+            owner: ConnectionId(0x10001),
             position: DesktopPoint::new(-1, 2),
+            window_position: DesktopPoint::new(-3, -70_000),
             modifiers: Modifiers::LEFT_CONTROL,
             action,
             snapshot,
         })
     };
-    let input_text = text(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4]);
+    // The snapshot, then the window's owner in the last four bytes.
+    let input_text = text(&[
+        1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 1, 0,
+    ]);
     let geometry = Geometry {
         wid: WindowId(5),
         rect: RECT,
@@ -150,11 +211,12 @@ fn server_messages_keep_their_frames() {
         (S::FrameReply(Reply::new(Seq(9), &geometry)), (108, 5, -1, 2, 3, 4, 0, 9), text(b"")),
         (S::SpacesReply { seq: Seq(9), status: Err(spaces::Error::UnknownDisplay), len: 80 }, (109, 0, 0, 0, 80, 0, 2, 9), text(b"")),
         (S::StatusFrame(geometry), (106, 5, -1, 2, 3, 4, 0, 0), text(b"")),
-        (input(InputAction::Motion), (100, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(InputAction::Entered), (110, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(InputAction::Exited), (111, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(button), (101, 5, -1, 2, 0x110, 8, 1, 0), input_text),
-        (input(key), (102, 5, -1, 2, 38, 8, 0, 0), input_text),
+        (input(InputAction::Motion), (100, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(InputAction::Entered), (110, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(InputAction::Exited), (111, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(button), (101, 5, -1, 2, 0xEE90_0110, 0xFFFE_8008, -3, 0), input_text),
+        (input(key), (102, 5, -1, 2, 0xEE90_0026, 0xFFFE_0008, -3, 0), input_text),
+        (S::InputState { buttons: 5, modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK }, (112, 0, 0, 0, 3, 5, 0, 0), text(b"")),
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),
@@ -235,6 +297,7 @@ fn reply_bodies_round_trip() {
             buttons: 1,
             ..InputSnapshot::default()
         },
+        modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK,
     });
     check(BackgroundMask { mask: 0x302 });
     check(DockBounds {

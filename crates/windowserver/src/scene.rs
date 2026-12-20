@@ -8,7 +8,9 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::display::BYTES_PER_PIXEL;
-use sugarplum_models::{DesktopPoint, DesktopSize, DesktopVector, PixelSize};
+use sugarplum_models::{
+    DesktopPoint, DesktopRect, DesktopSize, DesktopVector, MenuBarRect, PixelSize,
+};
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
@@ -22,12 +24,24 @@ pub fn backing_scale(output_scale: f64) -> u32 {
     }
 }
 
-/// Height of the menubar strip in logical pixels.
-pub const MENUBAR_HEIGHT: u32 = 24;
-
 const OUTPUT_BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const DESKTOP_BACKGROUND: [f32; 4] = [0.12, 0.14, 0.18, 1.0];
 const MENUBAR_COLOR: [f32; 4] = [0.88, 0.90, 0.94, 1.0];
+/// The pill behind the highlighted title is the bar colour times 192/218: Big Sur in software
+/// rendering drew it gray (192, 192, 192) on a (218, 218, 218) bar. The tint the app sends is not
+/// used yet.
+const PILL_RATIO: f32 = 192.0 / 218.0;
+const PILL_COLOR: [f32; 4] = [
+    MENUBAR_COLOR[0] * PILL_RATIO,
+    MENUBAR_COLOR[1] * PILL_RATIO,
+    MENUBAR_COLOR[2] * PILL_RATIO,
+    1.0,
+];
+/// The pill's rows in points from the top of the bar as `(first, end, inset)`: a rounded rectangle of
+/// about 3 points radius, measured from a Big Sur capture. Each row is cut `inset` points at both
+/// ends.
+const PILL_ROWS: [(u32, u32, i32); 5] =
+    [(0, 1, 3), (1, 3, 1), (3, 21, 0), (21, 23, 1), (23, 24, 3)];
 
 const fn color(rgba: [f32; 4]) -> Color32F {
     Color32F::new(rgba[0], rgba[1], rgba[2], rgba[3])
@@ -153,18 +167,28 @@ impl Layout {
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
-    fn menubar_rect(&self) -> Rectangle<i32, Physical> {
-        let height = MENUBAR_HEIGHT.min(self.desktop.height);
-        let (x, w) = self.span_to_output(0, self.desktop.width, self.offset.x);
-        let (y, h) = self.span_to_output(0, height, self.offset.y);
+    fn rect_to_output(&self, rect: DesktopRect) -> Rectangle<i32, Physical> {
+        let (x, w) = self.span_to_output(rect.origin.x, rect.size.width, self.offset.x);
+        let (y, h) = self.span_to_output(rect.origin.y, rect.size.height, self.offset.y);
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
     fn window_rect(&self, win: &Window) -> Rectangle<i32, Physical> {
-        let rect = win.rect();
-        let (x, w) = self.span_to_output(rect.origin.x, rect.size.width, self.offset.x);
-        let (y, h) = self.span_to_output(rect.origin.y, rect.size.height, self.offset.y);
-        Rectangle::new(Point::from((x, y)), Size::from((w, h)))
+        self.rect_to_output(win.rect())
+    }
+
+    /// The menu bar's image window and where it is drawn: on the bar, at the window's own size.
+    fn bar_image<'a, B: Backings>(
+        &self,
+        server: &'a WindowServer<B>,
+    ) -> Option<(&'a Window, Rectangle<i32, Physical>)> {
+        let view = server.menu_bar();
+        let win = server.window(view.image?)?;
+        let at_bar = DesktopRect {
+            origin: view.rect.origin,
+            size: win.rect().size,
+        };
+        Some((win, self.rect_to_output(at_bar)))
     }
 }
 
@@ -194,13 +218,17 @@ impl<T: Texture> Scene<T> {
     /// GLES selects one magnification filter per frame. Use nearest only
     /// when all magnified textures land on whole pixel multiples.
     pub fn filter<B: Backings>(&self, server: &WindowServer<B>, layout: &Layout) -> TextureFilter {
-        for win in server.visible_windows() {
+        let bar = layout.bar_image(server);
+        let drawn = server
+            .drawn_windows()
+            .map(|win| (win, layout.window_rect(win)))
+            .chain(bar);
+        for (win, dst) in drawn {
             let Some(tex) = self.textures.get(&win.key()) else {
                 continue;
             };
             let src = tex.size();
-            let dst = layout.window_rect(win).size;
-            if fractional_upscale(src.w, dst.w) || fractional_upscale(src.h, dst.h) {
+            if fractional_upscale(src.w, dst.size.w) || fractional_upscale(src.h, dst.size.h) {
                 return TextureFilter::Linear;
             }
         }
@@ -287,8 +315,91 @@ impl<T> Scene<T> {
     }
 }
 
-/// Draw the desktop: output black, desktop background, menubar strip, windows and optionally the
-/// cursor (a logical desktop point) last.
+/// The rectangles of the pill behind a highlighted title, in output pixels: the highlight's own
+/// span of the bar, with its corners cut. Empty if the span is not on the bar.
+fn pill_spans(
+    layout: &Layout,
+    bar: DesktopRect,
+    highlight: MenuBarRect,
+) -> Vec<Rectangle<i32, Physical>> {
+    let left_edge = i64::from(bar.origin.x);
+    let right_edge = left_edge + i64::from(bar.size.width);
+    let clamp = |x: f32| (x.round() as i64).clamp(left_edge, right_edge) as i32;
+    let (left, right) = (clamp(highlight.x), clamp(highlight.x + highlight.width));
+    PILL_ROWS
+        .iter()
+        .filter_map(|&(first, end, inset)| {
+            let (first, end) = (first.min(bar.size.height), end.min(bar.size.height));
+            let (left, right) = (left + inset, right - inset);
+            (first < end && left < right).then(|| {
+                let rows = DesktopRect::new(
+                    left,
+                    bar.origin.y + first as i32,
+                    (right - left) as u32,
+                    end - first,
+                );
+                layout.rect_to_output(rows)
+            })
+        })
+        .collect()
+}
+
+/// Draw the menu bar from what its owner said: the strip across the desktop, the pill behind the
+/// highlighted title and the app's image window of titles over both.
+fn draw_menu_bar<F: Frame, B: Backings>(
+    frame: &mut F,
+    scene: &Scene<F::TextureId>,
+    server: &WindowServer<B>,
+    layout: &Layout,
+) -> Result<(), F::Error> {
+    let view = server.menu_bar();
+    let strip = layout.rect_to_output(view.rect);
+    frame.draw_solid(
+        strip,
+        &[Rectangle::from_size(strip.size)],
+        color(MENUBAR_COLOR),
+    )?;
+    if let Some(highlight) = view.highlight {
+        for span in pill_spans(layout, view.rect, highlight) {
+            frame.draw_solid(span, &[Rectangle::from_size(span.size)], color(PILL_COLOR))?;
+        }
+    }
+    if let Some((win, dst)) = layout.bar_image(server)
+        && let Some(tex) = scene.textures.get(&win.key())
+    {
+        draw_texture(frame, tex, dst, win.alpha())?;
+    }
+    Ok(())
+}
+
+fn draw_texture<F: Frame>(
+    frame: &mut F,
+    tex: &F::TextureId,
+    dst: Rectangle<i32, Physical>,
+    alpha: f32,
+) -> Result<(), F::Error> {
+    let size = tex.size();
+    let src = Rectangle::from_size(Size::from((f64::from(size.w), f64::from(size.h))));
+    let dmg = [Rectangle::<i32, Physical>::from_size(dst.size)];
+    frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, alpha)
+}
+
+fn draw_windows<'a, F: Frame>(
+    frame: &mut F,
+    scene: &Scene<F::TextureId>,
+    layout: &Layout,
+    windows: impl Iterator<Item = &'a Window>,
+) -> Result<(), F::Error> {
+    for win in windows {
+        if let Some(tex) = scene.textures.get(&win.key()) {
+            draw_texture(frame, tex, layout.window_rect(win), win.alpha())?;
+        }
+    }
+    Ok(())
+}
+
+/// Draw the desktop: output black, desktop background, the windows up to the Dock, the menu bar,
+/// the windows above the Dock's level and optionally the cursor (a logical desktop point) last.
 pub fn draw<F: Frame, B: Backings>(
     frame: &mut F,
     scene: &Scene<F::TextureId>,
@@ -306,24 +417,9 @@ pub fn draw<F: Frame, B: Backings>(
         color(DESKTOP_BACKGROUND),
     )?;
 
-    for win in server.visible_windows() {
-        let Some(tex) = scene.textures.get(&win.key()) else {
-            continue;
-        };
-        if win.is_menubar() {
-            let strip = layout.menubar_rect();
-            frame.draw_solid(
-                strip,
-                &[Rectangle::from_size(strip.size)],
-                color(MENUBAR_COLOR),
-            )?;
-        }
-        let size = tex.size();
-        let src = Rectangle::from_size(Size::from((f64::from(size.w), f64::from(size.h))));
-        let dst = layout.window_rect(win);
-        let dmg = [Rectangle::<i32, Physical>::from_size(dst.size)];
-        frame.render_texture_from_to(tex, src, dst, &dmg, &[], Transform::Normal, 1.0)?;
-    }
+    draw_windows(frame, scene, layout, server.drawn_below_menu_bar())?;
+    draw_menu_bar(frame, scene, server, layout)?;
+    draw_windows(frame, scene, layout, server.drawn_above_menu_bar())?;
 
     if let (Some(point), Some(tex)) = (cursor_at, scene.cursor.as_ref()) {
         let size = layout.scaled(cursor::WIDTH as u32, cursor::HEIGHT as u32);
@@ -380,13 +476,75 @@ mod tests {
         assert_eq!(layout.scale, 1.0);
         assert_eq!(layout.offset, Point::from((0, 0)));
         assert_eq!(layout.desktop_rect().size, Size::from((640, 480)));
-        assert_eq!(layout.menubar_rect().size, Size::from((640, 24)));
+        let bar = DesktopRect::new(0, 0, 640, 24);
+        assert_eq!(layout.rect_to_output(bar).size, Size::from((640, 24)));
+    }
+
+    fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
+        Rectangle::new(Point::from((x, y)), Size::from((w, h)))
+    }
+
+    const BAR: DesktopRect = DesktopRect::new(0, 0, 1280, 24);
+
+    fn title(x: f32, width: f32) -> MenuBarRect {
+        MenuBarRect {
+            x,
+            y: 0.0,
+            width,
+            height: 24.0,
+        }
     }
 
     #[test]
-    fn menubar_clips_to_tiny_desktops() {
-        let layout = Layout::at_scale(Size::from((100, 10)), DesktopSize::new(100, 10), 1.0);
-        assert_eq!(layout.menubar_rect().size, Size::from((100, 10)));
+    fn the_pill_cuts_its_corners_like_macos() {
+        let layout = Layout::at_scale(Size::from((1280, 800)), DESKTOP, 1.0);
+        assert_eq!(
+            pill_spans(&layout, BAR, title(130.0, 50.0)),
+            vec![
+                rect(133, 0, 44, 1),
+                rect(131, 1, 48, 2),
+                rect(130, 3, 50, 18),
+                rect(131, 21, 48, 2),
+                rect(133, 23, 44, 1),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_pill_scales_with_the_output() {
+        let layout = Layout::at_scale(Size::from((2560, 1600)), DESKTOP, 2.0);
+        let spans = pill_spans(&layout, BAR, title(130.5, 50.0));
+        // The edges round to whole points first: 131 to 181.
+        assert_eq!(spans[0], rect(268, 0, 88, 2));
+        assert_eq!(spans[2], rect(262, 6, 100, 36));
+        assert_eq!(spans[4], rect(268, 46, 88, 2));
+        assert_eq!(spans.iter().map(|span| span.size.h).sum::<i32>(), 48);
+    }
+
+    #[test]
+    fn the_pill_stays_on_the_bar() {
+        let layout = Layout::at_scale(Size::from((1280, 800)), DESKTOP, 1.0);
+        assert!(pill_spans(&layout, BAR, title(-40.0, 10.0)).is_empty());
+        assert!(pill_spans(&layout, BAR, title(2000.0, 10.0)).is_empty());
+        assert!(pill_spans(&layout, BAR, title(100.0, 0.0)).is_empty());
+        // Too narrow for the top and bottom rows, which are cut 3 points each side.
+        assert_eq!(pill_spans(&layout, BAR, title(100.0, 6.0)).len(), 3);
+        let edge = pill_spans(&layout, BAR, title(1270.0, 50.0));
+        assert_eq!(edge[2], rect(1270, 3, 10, 18));
+        // A bar cut short by a short desktop only draws the rows it has.
+        let short = DesktopRect::new(0, 0, 1280, 10);
+        let rows = pill_spans(&layout, short, title(130.0, 50.0));
+        assert_eq!(rows.iter().map(|span| span.size.h).sum::<i32>(), 10);
+    }
+
+    #[test]
+    fn the_pill_is_the_bar_colour_in_gray() {
+        // Big Sur: (192, 192, 192) on (218, 218, 218).
+        for channel in 0..3 {
+            let ratio = PILL_COLOR[channel] / MENUBAR_COLOR[channel];
+            assert!((ratio - 192.0 / 218.0).abs() < 1e-6);
+        }
+        assert_eq!(PILL_COLOR[3], 1.0);
     }
 
     #[test]

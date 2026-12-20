@@ -7,6 +7,8 @@
 #   SUGARPLUM_HARNESS_WORK               work directory (default $HOME/sugarplum-work)
 #   SUGARPLUM_HARNESS_WINDOWSERVER_BIN   compositor binary (default $work/bin/sugarplum-windowserver)
 #   DPREFIX                        Darling prefix to shut down at the end (default $work/prefix-apple-desktop)
+# The session has no harness environment, so the runner leaves the file $work/session/os-log-debug for
+# SUGARPLUM_HARNESS_OS_LOG_DEBUG=1 (debug-level os_log in the Mac apps); the desktop clients then see the variable.
 # Layout: $work/logs/session-<stamp>.XXXXXX/{session.log,wayland.log,windowserver.log}, symlink $work/session/current
 # pointing at it, socket $work/session/windowserver.sock, pid $work/session/windowserver.pid.
 set -u
@@ -20,6 +22,7 @@ session=$work/session
 sock=$session/windowserver.sock
 pidfile=$session/windowserver.pid
 mkdir -p "$work/logs" "$session" || exit 1
+if [[ -e $session/os-log-debug ]]; then export SUGARPLUM_HARNESS_OS_LOG_DEBUG=1; else unset SUGARPLUM_HARNESS_OS_LOG_DEBUG; fi
 logdir=$(mktemp -d "$work/logs/session-$(date +%Y%m%d-%H%M%S).XXXXXX") || exit 1
 log=$logdir/session.log
 slog() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >> "$log"; }

@@ -85,7 +85,7 @@ fn array_of(items: Vec<cf::Object>) -> cf::Object {
 // The CF arguments below are checked for null and type by the `cf` readers. The caller
 // of each exported function guarantees that a non-null argument is a live CF object.
 
-fn display_identifier() -> String {
+pub(crate) fn display_identifier() -> String {
     DisplayUuid::of(DisplayId::MAIN).to_string()
 }
 

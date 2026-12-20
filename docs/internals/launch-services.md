@@ -27,6 +27,7 @@ Requests to `launchservicesd` are XPC dictionaries with a numeric `command`. **[
 ## Shared information page (command 110)
 
 The client, `LSSharedMemoryPage::CopyForSessionID`, wants `success` true and an `xpc_shmem` under `lsinfopage`. About 20 functions call it first. **[binary]**
+While Finder tracks menus it makes about 175 synchronous requests a second to launchservicesd: about 110 ask for the `lsinfopage` again, because Darling's `xpc_shmem_create` is a stub and the page never arrives (Finder logs "Didn't get lsinfopage back from server"), and the rest ask for what the page would have held (front application, application type, ASN, seed). Finder's main thread is about 20% busy during 30 rapid menu clicks and otherwise blocked, on HIToolbox's fade timer and on these round trips. Measured on December 20, 2026 with `perf trace`, `top -H` and the prefix's `var/log/libtrace_messages.log`; evidence in `logs/vm/debian13-vm/menu-cost-20261220/`. **[run]**
 
 | Offset | Content |
 | --- | --- |

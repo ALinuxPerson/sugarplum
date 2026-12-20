@@ -15,3 +15,19 @@ pub(crate) fn with_logging<T>(operation: impl FnOnce() -> T) -> T {
     // SkyLight runs inside another app's process and must leave its subscriber alone.
     tracing::dispatcher::with_default(dispatch, operation)
 }
+
+/// Log that an export was called, name only, under the `sugarplum_skylight_ffi::calls` target at debug.
+/// Whether that target is on is asked once, so a call costs one atomic load when it is off.
+pub(crate) fn trace_call(symbol: &'static str) {
+    static ENABLED: OnceLock<bool> = OnceLock::new();
+    let enabled = *ENABLED.get_or_init(|| {
+        with_logging(
+            || tracing::enabled!(target: "sugarplum_skylight_ffi::calls", tracing::Level::DEBUG),
+        )
+    });
+    if enabled {
+        with_logging(|| {
+            tracing::debug!(target: "sugarplum_skylight_ffi::calls", symbol, "call");
+        });
+    }
+}

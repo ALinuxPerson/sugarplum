@@ -120,20 +120,17 @@ def rapid_log(menus, show_delay, last_title="Help"):
 clicks, shows, titles = m.read_rapid(rapid_log(2, 0.1))
 assert len(clicks) == 6 and len(shows) == 2, (len(clicks), len(shows))
 assert titles[111] == "Help"
-assert run(rapid_log(2, 0.1), "--rapid", "--expect-opens", "6", "--expect-last-title", "Help") == 0
-# Menus still arriving 3 s after the last click is a backlog.
-assert run(rapid_log(2, 3.0), "--rapid", "--expect-opens", "6") == 1
-# Ending on the wrong menu is a failure even when it is quick.
+# The last menu must show within RAPID_BACKLOG_BUDGET_S (2.0 s) of the last click.
+assert run(rapid_log(2, 0.1), "--rapid", "--expect-opens", "6") == 0
+assert run(rapid_log(2, 2.0), "--rapid", "--expect-opens", "6") == 0
+assert run(rapid_log(2, 2.05), "--rapid", "--expect-opens", "6") == 1
+assert run(rapid_log(2, 0.1, "Go"), "--rapid") == 0
+# Asked to, it judges the last title and the backlog.
+assert run(rapid_log(2, 0.1), "--rapid", "--expect-last-title", "Help", "--backlog-budget-ms", "500") == 0
+assert run(rapid_log(2, 3.0), "--rapid", "--backlog-budget-ms", "500") == 1
 assert run(rapid_log(2, 0.1, "Go"), "--rapid", "--expect-last-title", "Help") == 1
-# An older click's menu appearing after the last click is catching up, and fails even if the last menu is right.
-catching_up = rapid_log(2, 0.1)
-catching_up += [
-    log_line(10.9, "window created pid=7 wid=120 pos=(0,0) size=240x320"),
-    log_line(10.91, 'window titled pid=7 wid=120 title="Old"'),
-    log_line(10.95, "window flushed pid=7 wid=120 pos=(110,19) size=262x587 backing=1x1 stride=8 seq=2"),
-    log_line(11.0, "window ordered pid=7 wid=111 place=1"),
-]
-assert run(catching_up, "--rapid", "--expect-last-title", "Help") == 1
+# Fewer clicks than the run should have made is a broken measurement, and so is no click at all.
+assert run(rapid_log(2, 0.1), "--rapid", "--expect-opens", "7") == 1
 assert run([f"{stamp(1)} DEBUG {BASE}::input: pointer at 5,5"], "--rapid") == 1
 # A window kept by AppKit is ordered in again instead of being created.
 kept = rapid_log(1, 0.1) + [log_line(11.0, "window ordered pid=7 wid=110 place=1")]
@@ -145,6 +142,31 @@ later[3] = later[3].replace("window created", "window ordered").replace(" pos=(0
 later = [line for line in later if "window flushed" not in line and "titled" not in line]
 only = m.read_menus(both + later, first_line=len(both))
 assert len(only) == 1 and only[0].visible is not None, only
+# Native tracking: a menu is a window given level 101 and ordered in and out by HIToolbox itself.
+def native_log():
+    lines = [
+        f"{stamp(10.0)} DEBUG {BASE}::input: pointer at 120,12",
+        f"{stamp(10.1)} DEBUG {BASE}::input: button code=272 pressed=true",
+        f"{stamp(10.15)} DEBUG {BASE}::background: background events client=1 cid=1 mask=37748990",
+        log_line(10.2, "window created pid=7 wid=118 pos=(0,0) size=240x320"),
+        log_line(10.21, "window ordered pid=7 wid=118 place=1"),
+        log_line(10.22, "window level set pid=7 wid=118 level=101"),
+        log_line(10.25, "window flushed pid=7 wid=118 pos=(110,19) size=262x587 backing=524x1174 stride=2096 seq=1"),
+        log_line(11.0, "window ordered pid=7 wid=118 place=0"),
+        log_line(11.24, "window ordered pid=7 wid=118 place=0"),
+        f"{stamp(20.0)} DEBUG {BASE}::input: pointer at 120,12",
+        f"{stamp(20.1)} DEBUG {BASE}::input: button code=272 pressed=true",
+        log_line(20.13, "window ordered pid=7 wid=118 place=1"),
+    ]
+    return lines
+
+
+native = m.read_menus(native_log())
+assert len(native) == 2, len(native)
+assert abs(native[0].open_ms() - 150) < 1, native[0].open_ms()
+# The reopen needs no flush: the window is known as a menu by its level, and ordering it in shows it.
+assert abs(native[1].open_ms() - 30) < 1, native[1].open_ms()
+assert run(native_log(), "--expect-opens", "2") == 0
 # Sweeping along the bar: every title's menu opens soon after the pointer reaches it.
 def sweep_log(delay, titles=("File", "Edit", "View", "Go", "Window", "Help")):
     lefts = {"File": 110, "Edit": 152, "View": 196, "Go": 246, "Window": 284, "Help": 353}

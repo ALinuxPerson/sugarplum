@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, anyhow};
 use calloop::signals::Signals;
 use calloop::timer::{TimeoutAction, Timer};
-use calloop::{EventLoop, LoopSignal, PostAction};
+use calloop::{EventLoop, LoopHandle, LoopSignal, PostAction};
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::allocator::dmabuf::Dmabuf;
 use smithay::backend::allocator::gbm::{GbmAllocator, GbmBufferFlags};
@@ -33,7 +33,7 @@ use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
 use sugarplum_windowserver_base::{
-    Config, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
+    Config, FADE_STEP, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
 };
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
@@ -66,6 +66,9 @@ struct State {
     last_redraw: Instant,
     exit: Option<String>,
     signal: LoopSignal,
+    handle: LoopHandle<'static, State>,
+    /// Whether the timer that steps window fades is armed. It is only while one runs.
+    fade_timer: bool,
 }
 
 struct Output {
@@ -280,6 +283,8 @@ pub fn run(
         last_redraw: Instant::now(),
         exit: None,
         signal: event_loop.get_signal(),
+        handle: handle.clone(),
+        fade_timer: false,
     };
 
     // The first frame, which no event asks for.
@@ -305,12 +310,43 @@ impl State {
         self.signal.stop();
     }
 
+    /// Step the fades one frame, and keep stepping while any runs.
+    fn fade_step(&mut self) -> TimeoutAction {
+        if self.compositor.tick() {
+            self.needs_redraw = true;
+        }
+        if self.compositor.server.fading() {
+            TimeoutAction::ToDuration(FADE_STEP)
+        } else {
+            self.fade_timer = false;
+            TimeoutAction::Drop
+        }
+    }
+
+    /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
+    /// event driven, so nothing ticks when no window fades.
+    fn arm_fade_timer(&mut self) {
+        if self.fade_timer || !self.compositor.server.fading() {
+            return;
+        }
+        self.fade_timer = true;
+        let timer = Timer::from_duration(FADE_STEP);
+        if self
+            .handle
+            .insert_source(timer, |_, _, state| state.fade_step())
+            .is_err()
+        {
+            self.fade_timer = false;
+        }
+    }
+
     /// Act on what the dispatched events left to do.
     fn after_dispatch(&mut self) {
         self.service_screenshots();
         if self.active && !self.flip_pending && self.needs_redraw {
             self.render();
         }
+        self.arm_fade_timer();
         self.compositor.flush();
     }
 
@@ -398,6 +434,7 @@ impl State {
     }
 
     fn render(&mut self) {
+        self.compositor.tick();
         self.last_redraw = Instant::now();
         self.needs_redraw = false;
         match self.compose() {

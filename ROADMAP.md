@@ -15,7 +15,7 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | 1. Apple apps on Wayland | Verified on the configured VM | [Calculator](docs/archive/checkpoints.md#big-sur-calculator-on-the-debian-13-vm) displays `5` after `2 + 3 =`. [TextEdit and Calculator](docs/archive/checkpoints.md#native-event-port-and-launchservices-notifications-on-the-debian-13-vm) share a compositor, accept input and switch menu bars with focus. |
 | 2. Reliable startup | Verified on the configured VM | Both controls pass repeatedly on the first launch. Every failed attempt leaves enough evidence to classify it. See the [acceptance test](#reliable-startup). |
 | 3. Finder | [Verified on the configured VM](docs/archive/checkpoints.md#finder-registration-and-first-desktop-frame) | Open a local folder, show its actual contents, select with the pointer, navigate with the keyboard, quit and repeat after relaunch. |
-| 4. Owned display stack | [Verified on the configured VM](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm). With KDE logged in, logout returns to KDE; return to the greeter with no other session is untested | `sugarplum-windowserver` drives the VM's virtio-gpu through DRM/KMS and reads input through libinput on its own VT under seatd, while KDE stays logged in on tty1. It draws its own cursor and saves screenshots from its own frame. All startup controls and `finder-browse` pass on this backend without KDE shortcut blocking, window maximizing or Spectacle. SDDM lists a Sugarplum session that starts the windowserver and returns to the greeter on logout. See the [plan](#owned-display-stack). |
+| 4. Owned display stack | [Verified on the configured VM](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm). With KDE logged in, logout returns to KDE; return to the greeter with no other session is untested | `sugarplum-windowserver` drives the VM's virtio-gpu through DRM/KMS and reads input through libinput on its own VT under seatd, while KDE stays logged in on its own VT. It draws its own cursor and saves screenshots from its own frame. All startup controls and `finder-browse` pass on this backend without KDE shortcut blocking, window maximizing or Spectacle. SDDM lists a Sugarplum session that starts the windowserver and returns to the greeter on logout. See the [plan](#owned-display-stack). |
 | 5. Menus across apps | [Verified on the configured VM](docs/archive/checkpoints.md#menu-commands-and-close-on-drm) | Switch among Finder, TextEdit and Calculator. Open a menu and invoke an observable action in each. Closing the focused window restores the correct owner and input target. |
 | 6. Dock | [Verified on the configured VM](docs/archive/checkpoints.md#dock-tiles-persistent-launch-and-reactivation-on-drm) | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
 | 7. Desktop session | Verified on the configured VM. [Login and relaunch](docs/archive/checkpoints.md#calculator-exit-notifications-same-login-relaunch-and-skylight-shared-backing-fix-on-drm) and [shared status items](docs/archive/checkpoints.md#shared-status-items-on-drm) passed. | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time, implement multi-item placement, and evaluate ControlCenter last. |
@@ -38,6 +38,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | Order | Goal | Start after | Cost and main risk |
 | --- | --- | --- | --- |
 | 25. | [WindowServer owns shared state](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) | 7 and the [spike](#apple-windowserver-spike) | Medium to large. Mostly our own code. SkyLight's synchronous queries need replies over a one-way protocol. |
+| 26. | [XPC shared memory in Darling](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling) | 7 | Medium. A Darling patch to libxpc on top of darlingserver's memory entries, offered upstream. The risk is in Darling's Mach VM, and every patch makes a rebase dearer. |
 | 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 25 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
@@ -57,7 +58,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–25, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–26, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 
@@ -93,7 +94,7 @@ Later alpha versions each add goals until the 1.0 scope is reached.
 
 ### Beta (`1.0.0-beta.1`)
 
-**1.0 scope:** goals 8–16, 18, 22, 23 and 25, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it), the macOS upgrades (20 and 21) and custom icons and appearance (24) come after 1.0.
+**1.0 scope:** goals 8–16, 18, 22, 23, 25 and 26, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it), the macOS upgrades (20 and 21) and custom icons and appearance (24) come after 1.0.
 
 To enter beta:
 
@@ -147,9 +148,9 @@ The [extracted bundles](HANDOFF.md#extracted-big-sur-media) include Finder and D
 
 ## Owned display stack
 
-The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mode follows the QEMU SDL window, 3420×2148 on December 12. KDE holds DRM master on tty1 through SDDM. SDDM's greeter Xorg occupies vt2. The windowserver takes the free vt8 instead, so the KDE session survives every run.
+The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mode follows the QEMU SDL window, 3420×2148 on December 12. KDE holds DRM master on its own VT through SDDM (tty2 with auto login, tty1 after a login at the greeter, which then has a VT of its own); the harness finds it at run time. The windowserver takes the free vt8 instead, so the KDE session survives every run.
 
-1. Install seatd on the VM. First check that a VT round trip without our compositor gives KDE its output and input back. [Checkpoint 63](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm) did this for vt2 and vt8. The runner must restore tty1 on every exit path, including timeouts.
+1. Install seatd on the VM. First check that a VT round trip without our compositor gives KDE its output and input back. [Checkpoint 63](docs/archive/checkpoints.md#owned-display-stack-on-the-debian-13-vm) did this for vt2 and vt8. The runner must restore KDE's VT on every exit path, including timeouts.
 2. Add `--backend drm` beside winit: a libseat session, udev device discovery, GBM and EGL with the existing GLES renderer on virgl, and Pixman on dumb buffers if EGL on GBM fails. Steps 2–4 are implemented, and checkpoint 64 found EGL on GBM working, so the Pixman fallback is not built. Use the connector's preferred mode and draw the 1280×800 desktop at the largest integer scale that fits, centered. Stop rendering while the session is paused.
 3. Read input through libinput: the existing keyboard layout selection, relative and absolute pointers clamped to the desktop, a software cursor and VT switch keys. The uinput helpers and the QEMU tablet reach the compositor directly.
 4. Write a PNG of the composed frame on request through the compositor's IPC, replacing Spectacle.
@@ -162,6 +163,6 @@ The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mo
 | --- | --- |
 | Rebuilding on a clean VM | Document or restore the missing staged input helpers and probe build steps. Verify the [startup metadata workaround](docs/archive/checkpoints.md#paired-startup-lock-cycle-on-the-debian-13-vm) and [patched iokitd](docs/archive/checkpoints.md#iosurfaceroot-service-wait-on-the-debian-13-vm) in a fresh prefix. Track removal of the probe separately. |
 | Loader hardening or another reservation failure | Report exhausted retries. Evaluate retaining the reservation from `mldr` through dyld takeover using the [loader notes](docs/archive/checkpoints.md#loader-follow-up). Repeat the 500-start stress test and all startup controls. |
-| Slow startup or incorrect app state | Time [command 110](docs/archive/checkpoints.md#launchservices-command-110-on-the-debian-13-vm) before implementing Darling XPC shared memory and a live session page. Trace commands 200, 320, 370, 450 and 520 when a client needs their real replies. |
+| Slow startup or incorrect app state | Time [command 110](docs/archive/checkpoints.md#launchservices-command-110-on-the-debian-13-vm) before implementing Darling XPC shared memory and a live session page ([goal 26](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling)). Trace commands 200, 320, 370, 450 and 520 when a client needs their real replies. |
 | A control stops in an input helper | [Checkpoint 62](docs/archive/checkpoints.md#input-helpers-in-the-repository) moved both helpers into the repository with an absolute pointer, bounded teardown and a slow-exit record. If `INPUT_HELPER_SLOW_EXIT` appears, classify the hang from the helper's timestamps. If a press lands wrong, compare the calibration line with the compositor log before changing an app. |
 | Missing interaction or stalled drawing | Add wheel events for scrolling, investigate activation when focus tests fail, and sample the process-wide render lock on a stall. Require evidence of a cross-process rendering need before expanding beyond software readback. |

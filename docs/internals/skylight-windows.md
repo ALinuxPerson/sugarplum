@@ -28,6 +28,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 - A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, but omits the menu material behind menu labels. **[run]**
 - `SLWindowServerCFMachPort` must return a port with a send right. **[run]**
 
+- Queries about a window of this process (`SLSGetWindowBounds`, `SLSGetWindowSize`, `SLSGetWindowLevel`, `SLSGetWindowResolution`, `SLSGetWindowTags`, `SLSWindowIsOrderedIn` and the other metadata getters) are answered from the last `Geometry` and `Metadata` replies WindowServer gave for that window; only the first query after a change is a round trip. Finder made 220 bounds queries in 30 rapid menu clicks, each waiting for the server's frame. **[run]** The cache is dropped for a window whenever SkyLight sends a message that can change the answer (create, shape, move, order, title, level, status item, opacity, resolution, tags, release), after the message is written so a reply already in flight is not kept, and when WindowServer pushes a `StatusFrame`. Flushes and fade properties do not drop it: neither is part of either reply, and the server changes a window's geometry or metadata only for those messages and for status item layout (its `StatusFrame`), as read in our server's code. Windows the process does not own are asked every time. Offline-tested only. **[inferred]**
+
 ## Layer contexts and surfaces
 
 - QuartzCore creates a `CAContext` by calling `SLSCreateLayerContext`, and drops the context on any non-zero result. **[binary]**
@@ -44,6 +46,15 @@ Software readback with `-[CALayer renderInContext:]` on `20G1443` under Darling.
 - The blur costs about kernel width times area and does not change between frames while the shadow's layer does not. Dock's floor layer is its only shadowed layer. Leaving shadows out of frames drawn while the window is changing, then drawing one full frame once it settles, brought a frame to 11 ms. **[run]**
 - Layer shadow opacity can be set to zero and restored around a render inside a `CATransaction` with actions disabled. The render has to run on the thread that owns the layers. **[inferred]**
 - Dock does not flush its windows after a CoreAnimation commit, so a run-loop observer repaints surface windows. A 100 ms minimum interval between passes capped Dock at 10 frames a second before render time counted. **[run]**
+
+## When window contents are read back and published
+
+SkyLight reads a window's layers with software readback and sends the frame to WindowServer only when something asks. A layer change by itself triggers nothing: there is no hook on a CoreAnimation commit. **[run]**
+
+- AppKit's `SLSFlushWindowContentRegion` and `SLSFlushWindow` publish the window named (always). AppKit calls them for the menu bar window but not for the browser windows of Finder, which host layers: the trace shows no flush call for those after a view change. **[run]**
+- `schedule_repaint` reads every window with a layer context or surface, on the main queue, at most one pass pending. It runs on input events that are not plain motion, on app activation, on `SLSReenableUpdateTokenWithSeed` and on surface changes. While a menu is open, only the pop-up level windows and the menu bar are read and published each time, and the others at most every 250 ms.
+- The run-loop observer (after CoreAnimation's commit observer) repaints only windows with surfaces, as the Dock needs. Its interval starts at 16 ms, doubles while passes find nothing new up to 1 s, and returns to 16 ms on a change or an input event.
+- A menu that closes by ordering out its pop-up level window starts four further passes, at 250, 600, 1000 and 1500 ms, which publish only changed frames, because the command it chose runs after the close with no input to follow. A change in any other window with no input and no flush call stays unpublished until one of the triggers above. **[inferred]**
 
 ## Display
 

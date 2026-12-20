@@ -28,6 +28,8 @@ mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_o
 
 stock_rel="usr/local/libexec/darling/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
 tmp_extract=$(mktemp -d /tmp/sugarplum-skylight-stock.XXXXXX)
+# Kept between runs (gitignored `target/`) so cargo builds incrementally.
+rust_target="$project_root/target/overlays"
 trap 'rm -rf "$tmp_extract"' EXIT
 tar --zstd -xf "$tarball" -C "$tmp_extract" "$stock_rel"
 cp -f "$tmp_extract/$stock_rel" "$sky_stock"
@@ -73,7 +75,7 @@ rust_build() {
     (
         cd "$project_root"
         export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT="$sdk_dir"
-        export CARGO_TARGET_DIR="$tmp_extract/rust"
+        export CARGO_TARGET_DIR="$rust_target"
         # A GNU ar earlier in PATH writes archives that Apple's linker rejects.
         export AR=/Library/Developer/CommandLineTools/usr/bin/ar
         export RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib
@@ -90,7 +92,7 @@ awk '{print $2}' "$sky_exports" > "$tmp_extract/skylight-export-names"
 rust_build -p sugarplum-skylight-ffi
 build_sky "$project_root/crates/skylight-ffi/src/constant_exports.c" -Wl,-dead_strip \
     -Wl,-exported_symbols_list,"$tmp_extract/skylight-export-names" \
-    -Wl,-force_load,"$tmp_extract/rust/x86_64-apple-darwin/release/libsugarplum_skylight_ffi.a" \
+    -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_skylight_ffi.a" \
     -o "$sky_out"
 /Library/Developer/CommandLineTools/usr/bin/nm -gU "$sky_out" | awk '{print $2, $3}' | LC_ALL=C sort |
     diff -u "$sky_exports" -

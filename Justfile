@@ -48,7 +48,7 @@ vm-down vm="debian" *args:
 vm-screenshot vm="debian" *args:
     harness/vm/vm-screenshot.sh --vm "$1" "${@:2}"
 
-# List or restore qcow2 snapshots of a stopped VM: `just vm-snapshot bigsur list`, `just vm-snapshot bigsur restore NAME`
+# List, create or restore qcow2 snapshots of a stopped VM: `just vm-snapshot bigsur list`, `just vm-snapshot bigsur create NAME [DESCRIPTION]`, `just vm-snapshot bigsur restore NAME`
 vm-snapshot vm="debian" *args:
     harness/vm/vm-snapshot.sh --vm "$1" "${@:2}"
 

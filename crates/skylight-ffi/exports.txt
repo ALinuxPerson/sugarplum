@@ -97,6 +97,7 @@ T _SLSAppearanceThemeForEnvironment
 T _SLSBindSurface
 T _SLSClearWindowTags
 T _SLSCoordinatedLocalNotificationCenter
+T _SLSCopyActiveMenuBarDisplayIdentifier
 T _SLSCopyBestManagedDisplayForRect
 T _SLSCopyCoordinatedDistributedNotificationFencePort
 T _SLSCopyDisplayColorSpace
@@ -183,6 +184,7 @@ T _SLSServerMightHaveAcceleration
 T _SLSServerPort
 T _SLSSetBackgroundEventMask
 T _SLSSetBackgroundEventMaskAndShape
+T _SLSSetMenuBars
 T _SLSSetSurfaceBounds
 T _SLSSetSurfaceOpacity
 T _SLSSetSurfaceProperty

@@ -31,7 +31,8 @@ impl<B: Backings> WindowServer<B> {
     ) -> Effects {
         let mut fx = Effects::default();
         if self.identify(client, header.pid) {
-            fx.redraw = self.request(client, header, message, payload, &mut fx);
+            let changed = self.request(client, header, message, payload, &mut fx);
+            fx.redraw |= changed;
         }
         fx
     }
@@ -146,6 +147,19 @@ impl<B: Backings> WindowServer<B> {
             C::BackgroundMask { cid } if request => {
                 let mask = self.background_mask(client, cid);
                 ServerMessage::Reply(Reply::new(seq, &BackgroundMask { mask }))
+            }
+            C::MenuBars(record) => {
+                // Whoever sends it, the record is kept; only the owner's changes the screen.
+                let changed = self.menu_bars.set(client, record);
+                tracing::debug!(
+                    pid = pid.0,
+                    cid = client.0,
+                    owner = self.menu_bars.owner() == Some(client),
+                    image = record.image_window.0,
+                    highlighted = record.highlight.is_some(),
+                    "menu bar record"
+                );
+                return changed;
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
             C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
@@ -505,6 +519,7 @@ impl<B: Backings> WindowServer<B> {
             | C::PointerState
             | C::BackgroundEvents { .. }
             | C::BackgroundMask { .. }
+            | C::MenuBars(_)
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false

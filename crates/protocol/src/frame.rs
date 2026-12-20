@@ -165,6 +165,8 @@ pub enum Opcode {
     BackgroundMask = 23,
     /// Set a window's fade on order-out.
     WindowFade = 24,
+    /// Describe the app's menu bar.
+    MenuBars = 25,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.

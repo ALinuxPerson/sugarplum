@@ -1,8 +1,8 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, OrderPlace, Pid, PixelSize, ScreenshotFlags, WindowId,
-    WindowLevel, WindowTags,
+    BackingType, DesktopPoint, DesktopRect, MenuBarRecord, MenuBarRect, OrderPlace, Pid, PixelSize,
+    ScreenshotFlags, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -184,6 +184,13 @@ pub enum ClientMessage {
         /// The connection ID the app set the mask for.
         cid: u32,
     },
+    /// What the app's menu bar looks like (`SLSSetMenuBars`), sent on every change. WindowServer
+    /// keeps one record per connection and draws the owner's; this message never changes the owner.
+    ///
+    /// Frame: `wid` the image window, `x` the inactive image window, `y` the available space,
+    /// `w` the flags, `arg0` the bits below (revealed 1, highlight 2, tint 4, reduce transparency 8, increased contrast 16, RTL 32, available space 64), `text` the highlight rectangle as four
+    /// little-endian `f32` (x, y, width, height) then the tint as RGBA bytes.
+    MenuBars(MenuBarRecord),
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -191,6 +198,26 @@ pub enum ClientMessage {
         /// What to include.
         flags: ScreenshotFlags,
     },
+}
+
+/// The bits of `arg0` in a [`ClientMessage::MenuBars`](crate::ClientMessage::MenuBars) frame.
+mod menu_bars {
+    pub const REVEALED: i32 = 1;
+    pub const HIGHLIGHT: i32 = 2;
+    pub const TINT: i32 = 4;
+    pub const REDUCE_TRANSPARENCY: i32 = 8;
+    pub const INCREASED_CONTRAST: i32 = 16;
+    pub const RTL: i32 = 32;
+    pub const AVAILABLE_SPACE: i32 = 64;
+}
+
+/// The text field of [`ClientMessage::MenuBars`].
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+struct MenuBarsText {
+    highlight: [zerocopy::little_endian::F32; 4],
+    tint: [u8; 4],
+    unused: [u8; 4],
 }
 
 /// The text field of [`ClientMessage::WindowResolution`].
@@ -246,6 +273,7 @@ impl ClientMessage {
             | Self::DockBounds
             | Self::BackgroundEvents { .. }
             | Self::BackgroundMask { .. }
+            | Self::MenuBars(_)
             | Self::Screenshot { .. } => WindowId::NONE,
         }
     }
@@ -376,6 +404,40 @@ impl Encode for ClientMessage {
                 frame.x.set(cid.cast_signed());
                 Opcode::BackgroundMask
             }
+            Self::MenuBars(record) => {
+                use menu_bars as bit;
+                let mut bits = 0;
+                for (set, flag) in [
+                    (record.revealed, bit::REVEALED),
+                    (record.highlight.is_some(), bit::HIGHLIGHT),
+                    (record.tint.is_some(), bit::TINT),
+                    (record.reduce_transparency, bit::REDUCE_TRANSPARENCY),
+                    (record.increased_contrast, bit::INCREASED_CONTRAST),
+                    (record.rtl, bit::RTL),
+                    (record.available_space.is_some(), bit::AVAILABLE_SPACE),
+                ] {
+                    if set {
+                        bits |= flag;
+                    }
+                }
+                let highlight = record.highlight.unwrap_or_default();
+                frame.text = zerocopy::transmute!(MenuBarsText {
+                    highlight: [
+                        highlight.x.into(),
+                        highlight.y.into(),
+                        highlight.width.into(),
+                        highlight.height.into(),
+                    ],
+                    tint: record.tint.unwrap_or_default(),
+                    unused: [0; 4],
+                });
+                frame.wid.set(record.image_window.0);
+                frame.x.set(record.inactive_image_window.0.cast_signed());
+                frame.y.set(record.available_space.unwrap_or_default());
+                frame.w.set(record.flags);
+                frame.arg0.set(bits);
+                Opcode::MenuBars
+            }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
                 frame.arg0.set(flags.bits() as i32);
@@ -484,6 +546,29 @@ impl Decode for ClientMessage {
             Opcode::BackgroundMask => Self::BackgroundMask {
                 cid: frame.x.get().cast_unsigned(),
             },
+            Opcode::MenuBars => {
+                use menu_bars as bit;
+                let text: MenuBarsText = zerocopy::transmute!(frame.text);
+                let has = |flag: i32| arg0 & flag != 0;
+                let [x, y, width, height] = text.highlight.map(|value| value.get());
+                Self::MenuBars(MenuBarRecord {
+                    image_window: wid,
+                    inactive_image_window: WindowId(frame.x.get().cast_unsigned()),
+                    available_space: has(bit::AVAILABLE_SPACE).then(|| frame.y.get()),
+                    flags: frame.w.get(),
+                    revealed: has(bit::REVEALED),
+                    highlight: has(bit::HIGHLIGHT).then_some(MenuBarRect {
+                        x,
+                        y,
+                        width,
+                        height,
+                    }),
+                    tint: has(bit::TINT).then_some(text.tint),
+                    reduce_transparency: has(bit::REDUCE_TRANSPARENCY),
+                    increased_contrast: has(bit::INCREASED_CONTRAST),
+                    rtl: has(bit::RTL),
+                })
+            }
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),

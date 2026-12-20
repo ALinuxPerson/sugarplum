@@ -67,33 +67,12 @@ impl Stacking {
         windows: &'a Windows,
         active: Option<Pid>,
     ) -> impl DoubleEndedIterator<Item = &'a Window> {
-        self.tiers(windows, active, false)
-    }
-
-    /// The windows to draw: the visible ones and those fading out, which are no longer on screen
-    /// for any other purpose.
-    pub fn drawn<'a>(
-        &'a self,
-        windows: &'a Windows,
-        active: Option<Pid>,
-    ) -> impl DoubleEndedIterator<Item = &'a Window> {
-        self.tiers(windows, active, true)
-    }
-
-    fn tiers<'a>(
-        &'a self,
-        windows: &'a Windows,
-        active: Option<Pid>,
-        fading: bool,
-    ) -> impl DoubleEndedIterator<Item = &'a Window> {
         let visible = self
             .order
             .iter()
             .filter_map(|&key| windows.get(key))
             .filter(move |win| {
-                (win.mapped || (fading && win.is_fading()))
-                    && win.presented
-                    && (!win.is_menubar() || Some(win.pid()) == active)
+                win.mapped && win.presented && (!win.is_menubar() || Some(win.pid()) == active)
             });
         visible
             .clone()
@@ -105,5 +84,38 @@ impl Stacking {
             )
             .chain(visible.clone().filter(|win| win.is_menubar()))
             .chain(visible.filter(|win| !win.is_menubar() && win.level > WindowLevel::Dock))
+    }
+
+    /// The windows to draw, and the ones fading out after an order-out, in two parts. The server's
+    /// menu bar goes between them. `Menubar` windows are in neither.
+    fn drawn<'a>(
+        &'a self,
+        windows: &'a Windows,
+    ) -> impl DoubleEndedIterator<Item = &'a Window> + Clone {
+        self.order
+            .iter()
+            .filter_map(|&key| windows.get(key))
+            .filter(|win| (win.mapped || win.is_fading()) && win.presented && !win.is_menubar())
+    }
+
+    /// The windows to draw below the menu bar, bottom first: those below the Dock's level, then the Dock.
+    pub fn drawn_below_menu_bar<'a>(
+        &'a self,
+        windows: &'a Windows,
+    ) -> impl DoubleEndedIterator<Item = &'a Window> {
+        let drawn = self.drawn(windows);
+        drawn
+            .clone()
+            .filter(|win| win.level < WindowLevel::Dock)
+            .chain(drawn.filter(|win| win.level == WindowLevel::Dock))
+    }
+
+    /// The windows to draw above the menu bar, bottom first: those above the Dock's level.
+    pub fn drawn_above_menu_bar<'a>(
+        &'a self,
+        windows: &'a Windows,
+    ) -> impl DoubleEndedIterator<Item = &'a Window> {
+        self.drawn(windows)
+            .filter(|win| win.level > WindowLevel::Dock)
     }
 }

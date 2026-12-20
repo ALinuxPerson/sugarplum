@@ -109,6 +109,10 @@ impl Sessions {
         }
     }
 
+    pub fn is_ui_element(&self, pid: Pid) -> bool {
+        self.ui_elements.contains(&pid)
+    }
+
     /// Record an app's first window. `true` if it should activate the app.
     pub fn launched(&mut self, pid: Pid) -> bool {
         self.launched.insert(pid) && !self.ui_elements.contains(&pid)

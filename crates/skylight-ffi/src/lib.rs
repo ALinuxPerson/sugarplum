@@ -32,6 +32,7 @@ fn skylight() -> &'static SkyLight {
 mod display;
 mod events;
 mod logging;
+mod menu_bar;
 mod process;
 mod spaces;
 mod surfaces;

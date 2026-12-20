@@ -2,8 +2,8 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, InputSnapshot, Modifiers, MouseButton, OrderPlace, Pid, PixelSize, ScreenshotFlags,
-    Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
+    DockReason, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid,
+    PixelSize, ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -64,6 +64,56 @@ fn legacy_frame() {
     assert_eq!(bytes(frame), golden);
 }
 
+/// A menu bar with a menu open, as Calculator's File menu was on real macOS.
+const fn open_menu_bar() -> MenuBarRecord {
+    MenuBarRecord {
+        image_window: WindowId(120),
+        inactive_image_window: WindowId(121),
+        available_space: Some(758),
+        flags: 2,
+        revealed: true,
+        highlight: Some(MenuBarRect {
+            x: 130.0,
+            y: 0.0,
+            width: 50.5,
+            height: 24.0,
+        }),
+        tint: Some([0, 112, 245, 255]),
+        reduce_transparency: true,
+        increased_contrast: false,
+        rtl: false,
+    }
+}
+
+fn open_menu_bar_text() -> [u8; 24] {
+    let mut bytes = Vec::new();
+    for value in [130.0f32, 0.0, 50.5, 24.0] {
+        bytes.extend_from_slice(&value.to_le_bytes());
+    }
+    bytes.extend_from_slice(&[0, 112, 245, 255]);
+    text(&bytes)
+}
+
+#[test]
+fn a_menu_bar_message_fits_a_frame_and_keeps_zero_apart_from_missing() {
+    let space = |available_space| MenuBarRecord {
+        available_space,
+        ..MenuBarRecord::default()
+    };
+    for record in [
+        space(None),
+        space(Some(0)),
+        space(Some(-5)),
+        open_menu_bar(),
+    ] {
+        let frame = ClientMessage::MenuBars(record).encode(HEADER);
+        assert_eq!(
+            ClientMessage::decode(&frame),
+            Ok(ClientMessage::MenuBars(record))
+        );
+    }
+}
+
 #[test]
 fn client_messages_keep_their_frames() {
     use ClientMessage as C;
@@ -100,6 +150,9 @@ fn client_messages_keep_their_frames() {
         (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
         (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
         (C::BackgroundMask { cid: 5 }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
+        (C::MenuBars(MenuBarRecord::default()), (25, 0, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::MenuBars(open_menu_bar()), (25, 120, 121, 758, 2, 0, 1 | 2 | 4 | 8 | 64, 9), open_menu_bar_text()),
+        (C::MenuBars(MenuBarRecord { rtl: true, increased_contrast: true, ..MenuBarRecord::default() }), (25, 0, 0, 0, 0, 0, 16 | 32, 9), text(b"")),
         (C::Screenshot { name: "a.png".into(), flags: ScreenshotFlags::all() }, (105, 0, 0, 0, 0, 0, 3, 9), text(b"a.png")),
     ];
     for (message, expected, expected_text) in cases {

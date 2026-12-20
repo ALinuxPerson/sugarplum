@@ -9,8 +9,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, OrderPlace, PixelScale,
-    SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, MenuBarRecord, OrderPlace,
+    PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty, Geometry, Hit, Metadata};
 use sugarplum_sys::cf;
@@ -531,6 +531,12 @@ impl SkyLight {
     /// (`SLSSetWindowProperty`). The fade is WindowServer's: SkyLight keeps nothing.
     pub fn set_window_fade(&'static self, id: WindowId, property: FadeProperty) {
         self.send(ClientMessage::WindowFade { wid: id, property });
+    }
+
+    /// Tell WindowServer what the app's menu bar looks like (`SLSSetMenuBars`). WindowServer keeps
+    /// the record and draws it when the app owns the bar; SkyLight decides nothing from it.
+    pub fn set_menu_bars(&'static self, record: MenuBarRecord) {
+        self.send(ClientMessage::MenuBars(record));
     }
 
     /// Set a window's backing scale.

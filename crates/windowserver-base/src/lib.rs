@@ -10,6 +10,7 @@
 mod background;
 mod backing;
 mod input;
+mod menu_bar;
 mod pointer;
 mod requests;
 mod screenshot;
@@ -20,17 +21,19 @@ mod window;
 
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError,
-    Seq,
+    Seq, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
 pub use input::{Hotkey, Input, is_modifier};
+pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use window::{Window, WindowKey};
 
 use background::Background;
 use input::Keyboard;
+use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
 use spaces::Spaces;
@@ -106,6 +109,7 @@ pub struct WindowServer<B> {
     keyboard: Keyboard,
     background: Background,
     sessions: Sessions,
+    menu_bars: MenuBars,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -122,6 +126,7 @@ impl<B: Backings> WindowServer<B> {
             keyboard,
             background: Background::default(),
             sessions: Sessions::default(),
+            menu_bars: MenuBars::default(),
         }
     }
 
@@ -186,8 +191,64 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
+    /// The apps' menu bar image windows are not among them: the server draws the bar itself, from
+    /// [`WindowServer::menu_bar`], between [`WindowServer::drawn_below_menu_bar`] and
+    /// [`WindowServer::drawn_above_menu_bar`].
     pub fn drawn_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking.drawn(&self.windows, self.sessions.active)
+        self.drawn_below_menu_bar()
+            .chain(self.drawn_above_menu_bar())
+    }
+
+    /// The windows to draw under the menu bar, bottom first: everything up to and including the Dock.
+    pub fn drawn_below_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.stacking
+            .drawn_below_menu_bar(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
+    }
+
+    /// The windows to draw over the menu bar, bottom first: those above the Dock's level, such as
+    /// status items and menus.
+    pub fn drawn_above_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
+        self.stacking
+            .drawn_above_menu_bar(&self.windows)
+            .filter(|win| !self.is_bar_image(win))
+    }
+
+    /// Whether the window only holds menu bar pixels for the server to draw: a window titled
+    /// `Menubar`, or one that its own connection named in `SLSSetMenuBars`.
+    fn is_bar_image(&self, win: &Window) -> bool {
+        win.is_menubar() || self.menu_bars.names_image(win.owner, win.wid())
+    }
+
+    /// The menu bar to draw: the bar owner's record, or until it has one the previous record, as long
+    /// as the window it names still exists.
+    pub fn menu_bar(&self) -> MenuBarView {
+        let desktop = self.config.desktop;
+        let mut view = MenuBarView {
+            rect: menu_bar::bar_rect(desktop.width, desktop.height),
+            image: None,
+            highlight: None,
+            tint: None,
+        };
+        let Some((client, record)) = self.menu_bars.shown() else {
+            return view;
+        };
+        let image = self
+            .sessions
+            .pid_of(client)
+            .map(|pid| (pid, record.image_window));
+        let image = image.filter(|&key| {
+            record.image_window != WindowId::NONE
+                && self.windows.get(key).is_some_and(|win| win.owner == client)
+        });
+        // A record that is only kept until the owner sends its own is dropped with its window.
+        if image.is_none() && self.menu_bars.owner() != Some(client) {
+            return view;
+        }
+        view.image = image;
+        view.highlight = record.highlight;
+        view.tint = record.tint;
+        view
     }
 
     /// Whether a window is fading out, so the screen changes with time and wants a frame every
@@ -260,6 +321,9 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         };
         self.background.remove_client(client);
+        if self.menu_bars.disconnect(client) {
+            fx.redraw = true;
+        }
         let released = self.windows.remove_owned_by(client);
         for &key in &released {
             self.spaces.forget_window(key.1);
@@ -327,6 +391,13 @@ impl<B: Backings> WindowServer<B> {
         }
         let previous = self.sessions.active.replace(pid);
         tracing::info!(pid = pid.0, ?previous, "app activated");
+        // The bar follows the front app unless it is a UI element, which never owns it.
+        if !self.sessions.is_ui_element(pid)
+            && let Some(client) = self.sessions.client_for(pid)
+            && self.menu_bars.set_owner(client)
+        {
+            tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");
+        }
         if let Some(previous) = previous {
             self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
         }

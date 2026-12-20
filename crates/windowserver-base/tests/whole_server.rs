@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, Modifiers, MouseButton, OrderPlace, Pid, PixelSize,
-    ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
-    WindowId, WindowLevel, WindowTags, XkbKeycode,
+    DockOrientation, DockReason, EvdevCode, MenuBarRecord, MenuBarRect, Modifiers, MouseButton,
+    OrderPlace, Pid, PixelSize, ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel,
+    SpaceMask, SpaceOwner, SpaceType, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::{
@@ -2066,4 +2066,218 @@ fn a_fade_goes_with_its_client() {
     let _ = server.disconnect(app.id);
     assert!(!server.fading());
     assert!(server.window(menu).is_none());
+}
+
+/// An app's `SLSSetMenuBars` with its image window, and a highlight at `highlight` if it has a menu open.
+fn menu_bars(image: WindowKey, highlight: Option<f32>) -> ClientMessage {
+    ClientMessage::MenuBars(MenuBarRecord {
+        image_window: image.1,
+        available_space: Some(758),
+        highlight: highlight.map(|x| MenuBarRect {
+            x,
+            y: 0.0,
+            width: 50.0,
+            height: 24.0,
+        }),
+        tint: Some([0, 112, 245, 255]),
+        ..MenuBarRecord::default()
+    })
+}
+
+/// A regular app with a window and the bar image window it names.
+fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+    let (app, _) = connect(server, pid);
+    let bounds = rect(100, 100, 200, 200);
+    add_window(server, app, "Window", WindowLevel::Normal, bounds);
+    let image = add_window(
+        server,
+        app,
+        "Bar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    (app, image)
+}
+
+fn highlight_x(server: &Server) -> Option<f32> {
+    server.menu_bar().highlight.map(|rect| rect.x)
+}
+
+#[test]
+fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
+    let mut server = server();
+    assert_eq!(server.menu_bar().rect, rect(0, 0, 1280, 24));
+    assert_eq!(server.menu_bar().image, None);
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert!(send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    let view = server.menu_bar();
+    assert_eq!(
+        (view.image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+    assert_eq!(view.tint, Some([0, 112, 245, 255]));
+    // The same record again changes nothing on screen.
+    assert!(!send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
+    assert!(send(&mut server, a, menu_bars(a_image, None)).redraw);
+    assert_eq!(highlight_x(&server), None);
+
+    // Each connection has its own record; a background app's message changes nothing shown.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert!(send(&mut server, b, menu_bars(b_image, Some(216.0))).redraw);
+    assert_eq!(server.menu_bar().image, Some(b_image));
+    let fx = send(&mut server, a, menu_bars(a_image, Some(172.0)));
+    assert!(!fx.redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(b_image), Some(216.0))
+    );
+    // Its record was kept: the bar shows it as soon as the app is active.
+    let activate = ClientMessage::ActivatePid { target: a.pid };
+    assert!(send(&mut server, b, activate).redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(172.0))
+    );
+}
+
+#[test]
+fn ui_elements_never_own_the_bar() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let (agent, _) = connect(&mut server, 30);
+    let policy = ClientMessage::AppPolicy(AppPolicy::UiElement);
+    let _ = send(&mut server, agent, policy);
+    let agent_image = add_window(
+        &mut server,
+        agent,
+        "Bar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let agent_window = add_window(
+        &mut server,
+        agent,
+        "Panel",
+        WindowLevel::Normal,
+        rect(300, 300, 100, 100),
+    );
+    // It becomes the active app when asked, and the bar stays with the last regular app.
+    let activate = ClientMessage::ActivatePid { target: agent.pid };
+    let _ = send(&mut server, a, activate);
+    assert_eq!(server.active_pid(), Some(agent.pid));
+    assert_eq!(
+        server.window(agent_window).map(Window::pid),
+        Some(agent.pid)
+    );
+    assert!(!send(&mut server, agent, menu_bars(agent_image, Some(5.0))).redraw);
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+}
+
+#[test]
+fn a_launching_owner_without_a_record_keeps_the_previous_bar() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    // B takes over at launch and has said nothing yet.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+    // The previous bar goes when the window it shows does.
+    let (_, wid) = a_image;
+    let _ = send(&mut server, a, ClientMessage::Release { wid });
+    assert_eq!(server.menu_bar().image, None);
+    assert_eq!(highlight_x(&server), None);
+    // And the owner's first record replaces it.
+    assert!(send(&mut server, b, menu_bars(b_image, None)).redraw);
+    assert_eq!(server.menu_bar().image, Some(b_image));
+}
+
+#[test]
+fn the_bar_goes_with_its_owner_and_the_next_activated_app_takes_over() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    let _ = send(&mut server, a, menu_bars(a_image, Some(130.0)));
+    let _ = send(&mut server, b, menu_bars(b_image, Some(216.0)));
+    assert_eq!(server.menu_bar().image, Some(b_image));
+    let fx = server.disconnect(b.id);
+    assert!(fx.redraw);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert_eq!(
+        (server.menu_bar().image, highlight_x(&server)),
+        (Some(a_image), Some(130.0))
+    );
+
+    // With nothing regular left to activate, the bar has nothing to show.
+    let fx = server.disconnect(a.id);
+    assert!(fx.redraw);
+    assert_eq!(server.menu_bar().image, None);
+    assert_eq!(highlight_x(&server), None);
+}
+
+#[test]
+fn bar_image_windows_are_not_drawn_as_windows() {
+    let mut server = server();
+    let (a, a_image) = app_with_bar(&mut server, 10);
+    let inactive = add_window(
+        &mut server,
+        a,
+        "Other",
+        WindowLevel::Normal,
+        rect(0, 0, 1280, 24),
+    );
+    let record = MenuBarRecord {
+        image_window: a_image.1,
+        inactive_image_window: inactive.1,
+        ..MenuBarRecord::default()
+    };
+    let before: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
+    assert!(before.contains(&a_image) && before.contains(&inactive));
+    let _ = send(&mut server, a, ClientMessage::MenuBars(record));
+    // An old-style bar window is excluded by its title as well.
+    let titled = add_window(
+        &mut server,
+        a,
+        "Menubar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let popup = add_window(
+        &mut server,
+        a,
+        "Popup",
+        WindowLevel::PopUpMenu,
+        rect(10, 24, 100, 100),
+    );
+    let dock = add_window(
+        &mut server,
+        a,
+        "Dock",
+        WindowLevel::Dock,
+        rect(0, 700, 1280, 100),
+    );
+    let drawn: Vec<WindowKey> = server.drawn_windows().map(Window::key).collect();
+    for hidden in [a_image, inactive, titled] {
+        assert!(!drawn.contains(&hidden), "{hidden:?}");
+        assert!(server.window(hidden).is_some());
+    }
+    // The bar is drawn between the windows up to the Dock and those above its level.
+    let below: Vec<WindowKey> = server.drawn_below_menu_bar().map(Window::key).collect();
+    let above: Vec<WindowKey> = server.drawn_above_menu_bar().map(Window::key).collect();
+    assert_eq!(below.last(), Some(&dock));
+    assert_eq!(above, vec![popup]);
+    assert_eq!(drawn, [below, above].concat());
+    // Only what a connection names in its own record is hidden: another app's window is not.
+    let (b, b_image) = app_with_bar(&mut server, 20);
+    let _ = send(&mut server, b, ClientMessage::MenuBars(record));
+    assert!(server.drawn_windows().any(|win| win.key() == b_image));
 }

@@ -8,6 +8,7 @@ pub mod env;
 pub mod geometry;
 pub mod id;
 pub mod input;
+pub mod menu_bar;
 pub mod paths;
 pub mod space;
 pub mod status;
@@ -23,6 +24,7 @@ pub use id::{
     SurfaceId, WindowId,
 };
 pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, XkbKeycode};
+pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use window::{BackingType, OrderPlace, SurfacePlace, WindowLevel, WindowTags};

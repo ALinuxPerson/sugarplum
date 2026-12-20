@@ -115,6 +115,10 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
+| `SUGARPLUM_HARNESS_INSTALLER` | Big Sur 20G1443 installer for [`ota-source.sh`](../harness/tools/ota-source.sh): `InstallAssistant.pkg`, a createinstallmedia `.iso`/`.dmg`, a `SharedSupport.dmg`, an `Install macOS*.app` folder or the OTA zip. Default `InstallAssistant.pkg` in the repository root. Read by [`extract-finder-icons.sh`](../harness/tools/extract-finder-icons.sh), [`extract-bootstrap-media.sh`](../harness/tools/extract-bootstrap-media.sh) and `vm-bootstrap.sh` (`--installer` overrides it). |
+| `SUGARPLUM_HARNESS_OTA_ZIP` | An already open OTA zip. `ota-source.sh` uses it without mounting anything; `extract-bootstrap-media.sh` sets it so its children share one mount. |
+| `SUGARPLUM_HARNESS_TMPDIR` | Directory (default `media/`) where `ota-source.sh` unpacks `SharedSupport.dmg` from a pkg. Needs about 13 GB free. |
+| `SUGARPLUM_HARNESS_DARLING_ROOT` | Stock Darling root read by [`sugarplum-vm-prefix.sh`](../harness/tests/sugarplum-vm-prefix.sh). Default `/usr/local/libexec/darling`. Only [`test-prefix.sh`](../harness/tests/test-prefix.sh) changes it. |
 
 [`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 

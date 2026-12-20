@@ -39,3 +39,11 @@ vm-stage:
 # Run the paired TextEdit and Calculator native Wayland test on the configured VM
 vm-test mode="paired":
     harness/vm/vm-test.sh "$1"
+
+# Set up a clean Debian VM from the Big Sur installer and the Darling archive (--check only reports; see harness/README.md)
+vm-bootstrap *args:
+    harness/vm/vm-bootstrap.sh "$@"
+
+# Build dist/dyld-cache-probe from the Darling volumes (does not rebuild Darling)
+build-dyld-probe *args:
+    bash scripts/build-dyld-probe.sh "$@"

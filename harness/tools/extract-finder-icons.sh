@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Extract additional Big Sur resources or the process manager for older media trees on macOS.
+# The installer comes from harness/tools/ota-source.sh (SUGARPLUM_HARNESS_INSTALLER, default InstallAssistant.pkg).
 set -euo pipefail
 glyphs=0
 menu_extra=
@@ -16,25 +17,21 @@ case $#:${1:-} in
     *) echo "Usage: $0 [--glyphs|--launchservicesd|--eject|--menu-extra Eject|TimeMachine|VPN]" >&2; exit 2 ;;
 esac
 cd "$(dirname "$0")/../.."
+# shellcheck source=harness/tools/ota-source.sh
+source harness/tools/ota-source.sh
 out=$PWD/media/20G1443/finder-icons
+mkdir -p media
 work=$(mktemp -d "$PWD/media/finder-icons.XXXXXX")
-mount=$(mktemp -d /private/tmp/sugarplum-icons.XXXXXX)
-mounted=0
 cleanup() {
-    if ((mounted)); then hdiutil detach "$mount" || return; fi
-    rmdir "$mount"
-    rm -f "$work/SharedSupport.dmg"
+    ota_source_close
     rmdir "$work"
 }
 trap cleanup EXIT
-xar -xf InstallAssistant.pkg -C "$work" SharedSupport.dmg
-hdiutil attach -readonly -nobrowse -noverify -mountpoint "$mount" "$work/SharedSupport.dmg"
-mounted=1
+# The installer is SUGARPLUM_HARNESS_INSTALLER (default InstallAssistant.pkg), or an open zip in SUGARPLUM_HARNESS_OTA_ZIP.
+ota_source_open
 # ipsw renames extracted files, so temporary data must be on the output volume.
 export TMPDIR="$work"
-archives=("$mount"/com_apple_MobileAsset_MacSoftwareUpdate/*.zip)
-info=$(ipsw ota info "${archives[0]}" 2>&1)
-[[ $info == *20G1443* ]] || { echo 'Expected Big Sur 20G1443' >&2; exit 1; }
+archives=("$OTA_ZIP")
 if [[ -n $menu_extra ]]; then
     out=$PWD/media/20G1443/menu-extras
     pattern="^System/Library/CoreServices/Menu Extras/${menu_extra}\.menu/"

@@ -7,34 +7,22 @@ umask 022
 work=$HOME/sugarplum-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
-base=$work/prefix-calculator-vm
+# Each mode assembles its own prefix from scratch with the layer it needs (sugarplum-vm-prefix.sh).
 prefix=$work/prefix-apple-session
+layer=base
 case ${1:-native-events} in
     native-events) runner=native-events ;;
     paired|calculator|layout-de) runner=native-events; export SUGARPLUM_HARNESS_MODE=$1 ;;
     session) runner=session ;;
     db|icons|dock-launch|desktop)
-        base=$work/prefix-finder-diag
-        prefix=$work/prefix-apple-db
-        if [[ $1 == icons ]]; then
-            base=$prefix
-            prefix=$work/prefix-apple-icons
-            test -d "$base"
-        elif [[ $1 == dock-launch ]]; then
-            base=$work/prefix-apple-icons
-            prefix=$work/prefix-apple-dock-launch
-            test -d "$base"
-        elif [[ $1 == desktop ]]; then
-            base=$work/prefix-apple-dock-launch
-            prefix=$work/prefix-apple-desktop
-            set -- dock-launch
-            test -d "$base"
-        fi
+        layer=finder
+        prefix=$work/prefix-apple-$1
+        if [[ $1 == desktop ]]; then set -- dock-launch; fi
         runner=dock
         echo "7edf911d454f62118915abd889929affb2b4d4516b26022fadfdaf5ecaac97c9  $stage/apple-lsd/lsd" | sha256sum -c -
         test -s "$stage/apple-lsd/com.apple.lsd.plist" ;;
     finder|finder-folder|finder-browse|menus|menu-perf|dock|lifecycle|bundles)
-        base=$work/prefix-finder-diag
+        layer=finder
         prefix=$work/prefix-apple-lsd-finder
         runner=finder
         if [[ $1 == dock || $1 == lifecycle || $1 == bundles ]]; then runner=dock; fi ;;
@@ -46,48 +34,10 @@ for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
     test -s "$stage/apple-lsd/$file" || { echo "Missing $file. Run just vm-stage." >&2; exit 1; }
 done
 [[ ! -L $prefix ]]
-if [[ ! -d $prefix ]]; then
-    echo "Preparing $prefix from $base" >&2
-    test -d "$base"
-    copy=$(mktemp -d "$prefix.XXXXXX")
-    if [[ $runner == native-events || $runner == session ]]; then
-        # Darling requires an empty directory on its first boot.
-        (
-            export DPREFIX=$copy
-            stock=/usr/local/libexec/darling/usr/lib/dyld
-            before=$(stat -c %y "$stock")
-            trap 'timeout -k 2 10 darling shutdown </dev/null || true' EXIT
-            timeout -k 3 30 darling shell uname -a </dev/null
-            # Host certificate import continues after the first shell returns.
-            # An early shutdown can strand certsIndex.data.<pid> on the next boot.
-            anchors=$copy/System/Library/Security/Certificates.bundle/Contents/Resources
-            for ((i=0; i<100; i++)); do
-                if [[ -s $anchors/certsIndex.data && -s $anchors/certsTable.data && -s $copy/Library/Keychains/System.keychain ]]; then break; fi
-                sleep .2
-            done
-            test -s "$anchors/certsIndex.data" && test -s "$anchors/certsTable.data" || {
-                echo 'Darling host certificate import did not finish' >&2
-                exit 1
-            }
-            timeout -k 2 10 darling shutdown </dev/null
-            trap - EXIT
-            after=$(stat -c %y "$stock")
-            echo "Initialized $copy stock dyld before=$before after=$after"
-            [[ $before == "$after" ]]
-        ) >&2
-        # Only immutable Big Sur resources and compatibility binaries. Darling
-        # creates accounts, preferences, caches and launchd state on first boot.
-        (cd "$base" && cp -a --parents System/Library/{ColorSync,Fonts,Frameworks,"Keyboard Layouts",PrivateFrameworks,CoreServices/SystemAppearance.bundle} \
-            usr/share/icu usr/lib/{libdarling_crash_trace.dylib,system/libsystem_eligibility.dylib} "$copy/")
-        install -D -m 0755 "$probe/dyld-cache-probe" "$copy/usr/lib/dyld"
-        install -D -m 0755 "$stage/iokitd-patched" "$copy/usr/sbin/iokitd"
-        install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$copy/usr/lib/"
-    else
-        DPREFIX=$base timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
-        tar -C "$base" --exclude='./var/log/*' -cf - . | tar -C "$copy" -xpf -
-    fi
-    mv -T "$copy" "$prefix"
-fi
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$stage/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure "$layer" "$prefix"
+# shellcheck disable=SC2031 # the assembler runs DPREFIX changes in its own process
 export DPREFIX=$prefix
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
 rb=$prefix/System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A
@@ -132,6 +82,7 @@ if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
     if [[ $1 == db || $1 == icons || $1 == dock-launch ]]; then
         # Use Big Sur's system job and the same cache selection as the process manager.
+        mkdir -p "$prefix/usr/libexec"
         install -m 0755 "$stage/apple-lsd/lsd" "$prefix/usr/libexec/lsd"
         install -m 0755 "$stage/apple-lsd/libapple-db-shim.dylib" "$prefix/usr/local/libexec/"
         dbwrapper=/usr/local/libexec/apple-db.sh

@@ -1,0 +1,87 @@
+#!/usr/bin/env bash
+# Offline checks (any host with GNU coreutils) of sugarplum-vm-prefix.sh with a fake darling: the base layer is
+# assembled from fake inputs, a second ensure leaves it untouched, a changed input or assembler version rebuilds and
+# swaps it (old one removed, no temporary leftovers), a running session or a missing stamp refuses the swap, framework
+# links appear, and the stock dyld mtime check holds. The finder layer needs Apple's Finder bytes and is not covered.
+set -Eeuo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+export HOME=$tmp/home work=$tmp/home/sugarplum-work stage=$tmp/home/sugarplum-work/stage
+export SUGARPLUM_HARNESS_DARLING_ROOT=$tmp/darling
+mkdir -p "$tmp/bin" "$tmp/darling/usr/lib" "$work" "$stage/dist/experiments/big-sur-cache" "$stage/bootstrap" "$work/bootstrap"
+echo stock > "$tmp/darling/usr/lib/dyld"
+cat > "$tmp/bin/darling" <<'SH'
+#!/bin/sh
+case $1 in
+    shell)
+        a=$DPREFIX/System/Library/Security/Certificates.bundle/Contents/Resources
+        mkdir -p "$a" "$DPREFIX/Library/Keychains"
+        echo x > "$a/certsIndex.data"; echo x > "$a/certsTable.data"; echo x > "$DPREFIX/Library/Keychains/System.keychain" ;;
+esac
+exit 0
+SH
+chmod +x "$tmp/bin/darling"
+export PATH=$tmp/bin:$PATH
+echo probe > "$stage/dist/experiments/big-sur-cache/dyld-cache-probe"
+echo iokitd > "$stage/iokitd-patched"
+echo archive-hash  x > "$work/bootstrap/a.tar.zst.sha256"
+b=$stage/bootstrap
+sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
+mkdir -p "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources" "$b/ui/usr/share/icu" \
+    "$b/overlays/$sky" "$b/overlays/System/Library/CoreServices" "$b/overlays/usr/lib/system"
+echo p > "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources/Info.plist"
+echo icu > "$b/ui/usr/share/icu/icudt66l.dat"
+for f in "$sky/SkyLight" "$sky/SkyLightStock" System/Library/CoreServices/SystemVersion.plist usr/lib/libdarling_crash_trace.dylib \
+    usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do echo "$f" > "$b/overlays/$f"; done
+echo ui1 > "$b/ui.sig"; echo ov1 > "$b/overlays.sig"
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$here/sugarplum-vm-prefix.sh"
+fail() { echo "FAIL: $*" >&2; exit 1; }
+prefix=$work/prefix-test
+
+[[ $(aqua_prefix_status base "$prefix" || true) == missing ]] || fail 'status of a missing prefix'
+aqua_prefix_ensure base "$prefix" 2>/dev/null
+[[ $(aqua_prefix_status base "$prefix") == ok ]] || fail 'status after assembly'
+fw=$prefix/System/Library/Frameworks/AppKit.framework
+[[ -L $fw/Versions/Current && $(readlink "$fw/Versions/Current") == C && $(readlink "$fw/Resources") == Versions/Current/Resources ]] || fail 'framework links'
+[[ -x $prefix/usr/lib/dyld && -x $prefix/usr/sbin/iokitd && -s $prefix/$sky/SkyLightStock && -s $prefix/usr/share/icu/icudt66l.dat ]] || fail 'base layer files'
+[[ $(cat "$prefix/usr/lib/dyld") == probe ]] || fail 'dyld probe installed as usr/lib/dyld'
+echo runtime-state > "$prefix/var-log-marker"
+inode=$(stat -c %i "$prefix/.sugarplum-prefix")
+aqua_prefix_ensure base "$prefix" 2>/dev/null
+[[ $(stat -c %i "$prefix/.sugarplum-prefix") == "$inode" && -f $prefix/var-log-marker ]] || fail 'a current prefix was touched'
+
+# An overlay change refreshes that file without rebuilding the prefix; a stamped input change rebuilds it.
+dirino=$(stat -c %i "$prefix")
+echo new-skylight > "$b/overlays/$sky/SkyLight"
+aqua_prefix_ensure base "$prefix" 2>/dev/null
+[[ $(cat "$prefix/$sky/SkyLight") == new-skylight && -f $prefix/var-log-marker && $(stat -c %i "$prefix") == "$dirino" \
+    && $(stat -c %i "$prefix/.sugarplum-prefix") == "$inode" && $(aqua_prefix_status base "$prefix") == ok ]] || fail 'overlay change rebuilt the prefix or was not refreshed'
+for f in "$prefix/$sky"/*.new.*; do [[ ! -e $f ]] || fail 'temporary overlay file left'; done
+mkdir -p "$work/session"; sleep 30 & spid=$!; echo "$spid" > "$work/session/windowserver.pid"
+echo busy-skylight > "$b/overlays/$sky/SkyLight"
+if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'refreshed an overlay while a session runs'; fi
+[[ $(cat "$prefix/$sky/SkyLight") == new-skylight ]] || fail 'refused refresh changed the file'
+kill "$spid"; rm -f "$work/session/windowserver.pid"
+aqua_prefix_ensure base "$prefix" 2>/dev/null
+[[ $(cat "$prefix/$sky/SkyLight") == busy-skylight ]] || fail 'overlay refresh after the session'
+echo ui2 > "$b/ui.sig"
+mkdir -p "$work/session"; sleep 30 & spid=$!; echo "$spid" > "$work/session/windowserver.pid"
+if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'rebuilt while a session runs'; fi
+[[ -f $prefix/var-log-marker ]] || fail 'refused rebuild changed the prefix'
+kill "$spid"; rm -f "$work/session/windowserver.pid"
+aqua_prefix_ensure base "$prefix" 2>/dev/null
+[[ ! -e $prefix/var-log-marker && $(aqua_prefix_status base "$prefix") == ok ]] || fail 'stale prefix was not swapped'
+[[ -z $(ls -d "$work"/prefix-test.* 2>/dev/null) ]] || fail 'temporary directories left behind'
+
+echo ui3 > "$b/ui.sig"; rm "$prefix/.sugarplum-prefix"
+if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'touched an unstamped prefix'; fi
+[[ $(aqua_prefix_status base "$prefix" || true) == unstamped ]] || fail 'unstamped status'
+rm -rf "$prefix"
+echo wrong > "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
+chmod 000 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
+if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'a failed assembly was accepted'; fi
+chmod 644 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
+[[ ! -e $prefix && -z $(ls -d "$work"/prefix-test.* 2>/dev/null) ]] || fail 'failed assembly left files'
+echo 'prefix assembler tests passed'

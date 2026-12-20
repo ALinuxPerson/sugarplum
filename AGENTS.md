@@ -32,7 +32,7 @@ Guidance for coding agents working on Sugarplum.
 - [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay` (pinned `master` commit in [`Cargo.toml`](Cargo.toml)) nested Wayland compositor (`sugarplum-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
 - [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `sugarplum-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/sugarplum-windowserver`).
 - [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `sugarplum/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
-- [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`.
+- [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling on Debian 13 and runs a CLI smoke test.
 - [`config/cache-allowlists/`](config/cache-allowlists/) — Verified Big Sur shared-cache image allowlists ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt), `dock-images.txt`, `finder-images.txt`, `systemuiserver-images.txt`, `controlcenter-images.txt`).
 - [`patches/dyld/`](patches/dyld/) — [`build-probe.sh`](patches/dyld/build-probe.sh) & [`cache-probe-verified.patch`](patches/dyld/cache-probe-verified.patch) build `dist/dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
@@ -78,7 +78,7 @@ Guidance for coding agents working on Sugarplum.
    - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries for the VM); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
-   - Rebuilt via `patches/dyld/build-probe.sh`.
+   - Rebuilt via `just build-dyld-probe` ([`scripts/build-dyld-probe.sh`](scripts/build-dyld-probe.sh), which runs `patches/dyld/build-probe.sh` against the Darling volumes).
    - Deploy **only** into the isolated experiment prefix (`$DPREFIX/usr/lib/dyld`), never into `/usr/local/libexec/darling/usr/lib/dyld`.
 
 ## Wayland & IPC / SHM Contract

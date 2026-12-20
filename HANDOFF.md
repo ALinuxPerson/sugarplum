@@ -7,6 +7,7 @@
 Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 
 **Current state.**
+- **Clean-VM bootstrap (#33, December 20)** — The VM was reinstalled and the Mac lost `media/` and `InstallAssistant.pkg`. `just vm-bootstrap` now sets up a fresh Debian 13 VM idempotently from the user's own installer (pkg, createinstallmedia ISO, `SharedSupport.dmg` or OTA zip): Darling from the archive, packages, seatd, media, builds, staging. Prefixes are no longer copied from earlier tests' prefixes: [sugarplum-vm-prefix.sh](harness/tests/sugarplum-vm-prefix.sh) assembles each runner's prefix from a fresh Darling init plus the `base` or `finder` layer, stamps its inputs, rebuilds a stale prefix beside the old one, and syncs rebuilt overlays (SkyLight, crash trace, eligibility) on every run. On the fresh VM, `vm-bootstrap --prefixes` then `--check` reported nothing left to do; `paired` (winit) and `dock-launch` (DRM; fresh LaunchServices database, 0 errors) passed, and `just deploy` installed this branch. After one SDDM restart (a new VM's SDDM must reread `ReuseSession=false`), `desktop-session` passed both logins, steps a–h, including the Dock relaunch of Calculator. Nominal thermals, stock dyld mtime unchanged. Logs `logs/vm/debian13-vm/bootstrap-20261220/`.
 - **Menu responsiveness (#60)** — The server opens a title's menu itself on a press, a press on another title closes the open menu, and moving the pointer along the bar switches menus (see [events and menus](docs/internals/events-and-menus.md#clicking-and-sweeping-the-bar-while-a-menu-is-open)). Eight review findings were fixed on December 16, among them release routing, a stale record of the open title, the hover-switch race, a stuck dismiss, and background mouse-ups. DRM `menus`, `menu-perf` (open p90 78 ms, bar sweep p90 402 ms, rapid backlog 143 ms), `paired` and `finder-browse` passed (`fair`/`nominal`, stock dyld unchanged; logs `logs/vm/menufix-*-20261216*.log`). The first two `menus` attempts after a VM boot failed before SkyLight loaded, when darlingserver exited and `mldr` processes died with SIGILL; this has not been explained yet (#61). No test yet covers press, drag and release on a menu item (#62).
 - **Retina scaling stage 2 (#6)** — [Checkpoint 115](docs/archive/checkpoints.md#retina-scaling-stage-2) covers 1280×800 points at 1× or 2× (2560×1600 pixels). Use `--scale <1|2>` or `SUGARPLUM_WINDOWSERVER_SCALE` to override automatic selection. SkyLight now sets the [bitmap device scale](docs/internals/events-and-menus.md#menu-bar) so HIToolbox can reset its drawing transform without shrinking the menu bar. Calculator’s logo and labels span 979×32 pixels at 2× versus 490×17 at 1×. See [checkpoint 116](docs/archive/checkpoints.md#retina-backing-and-input-review) for the backing, input and screenshot fixes. Stage SkyLight and WindowServer together after the flush format change.
 - **Dependency update (December 15)** — Crates are at their latest stable releases; Smithay is pinned to `master` commit `66ded2f` (pulls in winit `0.31.0-beta.5`). Linux tests and `paired` on winit and DRM passed (`fair` thermals, stock dyld unchanged; logs `logs/vm/debian13-vm/deps-20261215/`). Idle winit wakeups matched the previous build.
@@ -41,11 +42,11 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 ## Active runtime workflow
 
 - The development workspace is `~/sugarplum-work`. Staging migrates the previous workspace and leaves a symlink for absolute paths stored in existing prefixes. Deploy matching SkyLight and WindowServer builds when switching from the old `A4D_*` variables to `SUGARPLUM_*`.
-- The SDDM desktop uses `~/sugarplum-work/prefix-apple-desktop`, seeded from the idle Dock launch control. Native controls use `~/sugarplum-work/bin/sugarplum-windowserver` and isolated prefix `~/sugarplum-work/prefix-calculator-vm`.
-- `just vm-stage` does not copy the compositor, and the default runner takes only SkyLight from `stage/apple-lsd`. Copy a rebuilt `sugarplum-windowserver` to `~/sugarplum-work/bin/` before a VM run.
+- On a new VM run `just vm-bootstrap` first (`--check` to see what is pending). Every runner assembles its own prefix on first use (see [Prefix layers](harness/README.md)); the SDDM desktop uses `~/sugarplum-work/prefix-apple-desktop` with the `finder` layer. Native controls use `~/sugarplum-work/bin/sugarplum-windowserver`.
+- `just vm-stage` does not copy the compositor, and the default runner takes only SkyLight from `stage/apple-lsd`. Copy a rebuilt `sugarplum-windowserver` to `~/sugarplum-work/bin/` before a VM run, or rerun `just vm-bootstrap`.
 - Runtime logs and screenshots are kept locally in gitignored `logs/vm/` (and build logs in `logs/build/`).
 - Keep the [verified cache selection](config/cache-allowlists/calculator-boundary-selection.txt), [patched dyld](patches/dyld/cache-probe-verified.patch), [overlays](overlays/build-compat-overlays.sh), and Apple UI and ICU/ATS resources together in the isolated runtime setup.
-- Install `iokitd` built with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) as `usr/sbin/iokitd` in the isolated prefix; keep stock `/usr/local/libexec/darling` unchanged.
+- The `base` layer installs `iokitd` with the [IOSurfaceRoot patch](patches/darling/src/external/iokitd/0001-iosurfaceroot-keep-service-send-right.patch) (taken from the Darling archive) as `usr/sbin/iokitd` in each prefix; keep stock `/usr/local/libexec/darling` unchanged.
 
 ## Common commands
 
@@ -57,15 +58,16 @@ Run `just` from the repository root for the [recipe list](Justfile):
 - `just build-overlays` — builds Mach-O overlays into `dist/overlays/` via `overlays/build-compat-overlays.sh`.
 - `just extract-media --media InstallAssistant.pkg` — extracts Big Sur `20G1443` media into `media/20G1443/`.
 - `just deploy` — builds release binaries and installs them into the VM’s SDDM session (`bin/` and `prefix-apple-desktop`).
+- `just vm-bootstrap [--check] [--prefixes]` — idempotent clean-VM setup from the Big Sur installer (`SUGARPLUM_HARNESS_INSTALLER`).
 - `just vm-stage` — stages harness scripts and `apple-lsd` artifacts onto the Debian VM.
 - `just vm-test [mode]` — runs VM verification (`paired`, `calculator`, `layout-de`, `finder-browse`, `menus`, `dock`, `icons`, `dock-launch`, `desktop-session`, `sddm-session`, `systemuiserver`, `controlcenter`, `suite`, etc.).
 
 ## Build and packaging
 
-- Darling cross-build archive (`dist/darling-24865bfc2675-x86_64-debian13.tar.zst`, ~135 MB, 41,992 entries rooted at `usr/local`, sha256 `f054f42bc6ee233a653647f116339563aeac42d6ad58991ab78bc913f609a13c`) uses `scripts/cross-build-darling.sh`, `scripts/container/`, and `patches/darling/series`.
+- Darling cross-build archive (`dist/darling-24865bfc2675-x86_64-debian13.tar.zst`, ~135 MB, 41,992 entries rooted at `usr/local`, rebuilt December 19 with sha256 `882f624e8651f8282a2440a900cd83d003d3cebfaf26d7247b1105a62a12402d`; builds are not byte-reproducible) uses `scripts/cross-build-darling.sh`, `scripts/container/`, and `patches/darling/series`.
 - OrbStack reuses the existing source, build, and ccache volumes `aqua4darling-src`, `aqua4darling-build`, and `aqua4darling-ccache`.
 
 ## Extracted Big Sur media
 
-- `InstallAssistant.pkg` is the Apple-signed Big Sur 11.7.11 (`20G1443`) installer.
-- `media/20G1443/` holds the 2.45 GB Intel dyld shared cache and complete bundles for Calculator, TextEdit, Finder, Dock, SystemUIServer, ControlCenter, and WindowServer. Keep all Apple files local and gitignored.
+- Any Big Sur 11.7.11 (`20G1443`) installer works: `InstallAssistant.pkg`, a createinstallmedia ISO, `SharedSupport.dmg` or the OTA zip ([ota-source.sh](harness/tools/ota-source.sh)). [extract-bootstrap-media.sh](harness/tools/extract-bootstrap-media.sh) extracts everything the prefixes need with one mount.
+- `media/20G1443/` holds the 2.45 GB Intel dyld shared cache, complete bundles for Calculator, TextEdit, Finder, Dock, SystemUIServer, ControlCenter, and WindowServer, and the UI, ICU and icon resources; `media/lsd-probe` and `media/icons` hold `lsd` and IconServices. Keep all Apple files local and gitignored.

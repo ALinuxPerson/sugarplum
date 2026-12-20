@@ -38,6 +38,8 @@ if [[ ! $dock_timeout =~ ^[0-9]+$ ]] || ((dock_timeout < 10 || dock_timeout > 60
 fi
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$stage/sugarplum-vm-prefix.sh"
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
 aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
 echo "daefa8a250c97dbf4e08e0d36a66b67a82669f811a639ad65608b3159f3cc3bd  $DPREFIX$exe" | sha256sum -c -
@@ -196,7 +198,7 @@ fi
 skylight_log=info,sugarplum_skylight_ffi::stubs=debug
 if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then skylight_log+=,sugarplum_skylight::window=debug,sugarplum_skylight::input_trace=debug,sugarplum_skylight_ffi::events=debug,sugarplum_skylight_ffi::display=debug,sugarplum_skylight_ffi::windows=debug; fi
 timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=$skylight_log" \
-    DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+    DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \

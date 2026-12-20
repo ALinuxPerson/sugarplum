@@ -2,6 +2,8 @@
 # Shared TextEdit and Calculator image lists and launch for the native and Finder menus runners.
 # The caller supplies probe, work, sock, attempt_dir and the app_pids array.
 # shellcheck disable=SC2154,SC2034
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 selection=$core:/usr/lib/libFosl_dynamic.dylib:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 calc=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection
@@ -12,7 +14,7 @@ launch() {
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
         STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
-        DYLD_PRINT_LIBRARIES=1 \
+        DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
@@ -38,7 +40,7 @@ start_desktop_client() {
         fi
     fi
     mkdir "$logs/$name"
-    darling shell /usr/bin/env "${diagnostics[@]}" \
+    darling shell /usr/bin/env "${diagnostics[@]}" "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

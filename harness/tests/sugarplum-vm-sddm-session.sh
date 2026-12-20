@@ -99,6 +99,9 @@ case ${1:-} in
     *) echo "Usage: $0 {install|uninstall|check|desktop|systemuiserver|controlcenter}" >&2; exit 2 ;;
 esac
 
+# The session launcher has no harness environment: pass SUGARPLUM_HARNESS_OS_LOG_DEBUG on as a file it looks for.
+mkdir -p "$session"
+if [[ ${SUGARPLUM_HARNESS_OS_LOG_DEBUG:-0} == 1 ]]; then : > "$session/os-log-debug"; else rm -f "$session/os-log-debug"; fi
 logs=$(mktemp -d "$work/logs/sddm-session-$(date +%Y%m%d-%H%M%S).XXXXXX")
 echo "LOGS=$logs"
 exec > >(tee "$logs/harness.log") 2>&1

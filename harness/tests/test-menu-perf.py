@@ -120,10 +120,10 @@ def rapid_log(menus, show_delay, last_title="Help"):
 clicks, shows, titles = m.read_rapid(rapid_log(2, 0.1))
 assert len(clicks) == 6 and len(shows) == 2, (len(clicks), len(shows))
 assert titles[111] == "Help"
-# The last menu must show within RAPID_BACKLOG_BUDGET_S (3.0 s) of the last click.
+# The last menu must show within RAPID_BACKLOG_BUDGET_S (2.0 s) of the last click.
 assert run(rapid_log(2, 0.1), "--rapid", "--expect-opens", "6") == 0
-assert run(rapid_log(2, 2.5), "--rapid", "--expect-opens", "6") == 0
-assert run(rapid_log(2, 3.5), "--rapid", "--expect-opens", "6") == 1
+assert run(rapid_log(2, 2.0), "--rapid", "--expect-opens", "6") == 0
+assert run(rapid_log(2, 2.05), "--rapid", "--expect-opens", "6") == 1
 assert run(rapid_log(2, 0.1, "Go"), "--rapid") == 0
 # Asked to, it judges the last title and the backlog.
 assert run(rapid_log(2, 0.1), "--rapid", "--expect-last-title", "Help", "--backlog-budget-ms", "500") == 0

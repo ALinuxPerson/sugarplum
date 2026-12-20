@@ -9,6 +9,7 @@
 # Exits 1 when no session windowserver is live or the window never appears. Overlays are not reinstalled.
 # The launch environment is duplicated from sugarplum-vm-apps.sh launch().
 # Run from ~/sugarplum-work/stage on the VM.
+# shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
 set -Eeuo pipefail
 umask 077
 work=$HOME/sugarplum-work
@@ -17,6 +18,8 @@ probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 session=$work/session
 sock=$session/windowserver.sock
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
 app=${1:-}
 
 die() { echo "sugarplum-vm-session-app: $*" >&2; exit 1; }
@@ -54,7 +57,7 @@ attempt_dir=$logdir/$app
 mkdir -p "$attempt_dir"
 first_line=$(( $(wc -l < "$ws") + 1 ))
 setsid timeout -k 3 300 darling shell /usr/bin/env \
-    STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 \
+    STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" \
     "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
     DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

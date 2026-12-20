@@ -2,6 +2,7 @@
 # Configure Apple's process manager for native events, SDDM, Finder and Dock.
 # build-apple-lsd.sh stages the daemon, RunningBoard, SkyLight and the shim.
 # The session case prepares its prefix without starting a second compositor.
+# shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
 set -Eeuo pipefail
 umask 022
 work=$HOME/sugarplum-work
@@ -36,6 +37,8 @@ done
 [[ ! -L $prefix ]]
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$stage/sugarplum-vm-prefix.sh"
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
 aqua_prefix_ensure "$layer" "$prefix"
 # shellcheck disable=SC2031 # the assembler runs DPREFIX changes in its own process
 export DPREFIX=$prefix
@@ -62,6 +65,7 @@ printf '%s\n' \
     "export DARLING_DYLD_CACHE_PROBE_IMAGE=$images" \
     'export OBJC_DISABLE_PREOPTIMIZATION=YES' \
     'export DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/local/libexec/libapple-lsd-shim.dylib' \
+    "${os_log_env[@]/#/export }" \
     'exec /System/Library/CoreServices/launchservicesd' > "$prefix$wrapper"
 python3 -I - "/usr/local/libexec/darling/$job" "$prefix/$job" "$wrapper" "$errlog" <<'PY'
 import plistlib, sys

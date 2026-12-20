@@ -47,6 +47,7 @@ cat > "$tmp/work/stage/sugarplum-vm-desktop.sh" <<'STUB'
 [[ -d $1 && $2 == "$SUGARPLUM_HARNESS_WORK/session/windowserver.sock" ]] || exit 1
 kill -0 "$3" || exit 1
 echo "$3" > "$FAKE_OUT/desktop"
+echo "${SUGARPLUM_HARNESS_OS_LOG_DEBUG-unset}" > "$FAKE_OUT/oslog"
 trap 'echo stopped > "$FAKE_OUT/stopped"; exit 0' TERM
 while :; do sleep .1; done
 STUB
@@ -113,10 +114,11 @@ echo 'exit status, environment, arguments, log, symlink and cleanup ok'
 # 2. SIGTERM is forwarded and the fake's status is returned. A stale socket is removed first.
 rm -f "$tmp/out/darling" "$tmp/out/term" "$tmp/out/up" "$tmp/out/desktop" "$tmp/out/stopped"
 : > "$work/session/windowserver.sock"
-env FAKE_MODE=wait bash "$launcher" &
+env -u SUGARPLUM_HARNESS_OS_LOG_DEBUG FAKE_MODE=wait bash "$launcher" &
 pid=$!
-for _ in $(seq 1 100); do [[ -f $tmp/out/up && -s $tmp/out/desktop ]] && break; sleep 0.1; done
+for _ in $(seq 1 100); do [[ -f $tmp/out/up && -s $tmp/out/desktop && -s $tmp/out/oslog ]] && break; sleep 0.1; done
 [[ -f $tmp/out/up ]] || fail 'fake windowserver did not start'
+[[ $(cat "$tmp/out/oslog") == unset ]] || fail "debug os_log switch set without the flag file: $(cat "$tmp/out/oslog")"
 cmp "$tmp/out/desktop" "$work/session/windowserver.pid" || fail 'wrong desktop compositor'
 kill -TERM "$pid"
 status=0
@@ -129,6 +131,24 @@ pid=
 grep -qF 'received SIGTERM' "$work/session/current/session.log" || fail 'forwarding not logged'
 [[ -f $tmp/out/stopped ]] || fail 'desktop supervisor did not stop'
 echo 'desktop lifecycle and SIGTERM forwarding ok'
+
+# 2b. The os-log-debug file turns the debug os_log switch on for the desktop clients, and its absence turns it off.
+for flag in on off; do
+    rm -f "$tmp/out/term" "$tmp/out/up" "$tmp/out/desktop" "$tmp/out/stopped" "$tmp/out/oslog"
+    if [[ $flag == on ]]; then : > "$work/session/os-log-debug"; else rm -f "$work/session/os-log-debug"; fi
+    # A value inherited from outside never counts: only the file does.
+    outside=1
+    if [[ $flag == on ]]; then outside=0; fi
+    env SUGARPLUM_HARNESS_OS_LOG_DEBUG="$outside" FAKE_MODE=wait bash "$launcher" &
+    pid=$!
+    for _ in $(seq 1 100); do [[ -f $tmp/out/up && -s $tmp/out/oslog ]] && break; sleep 0.1; done
+    [[ $(cat "$tmp/out/oslog") == $([[ $flag == on ]] && echo 1 || echo unset) ]] || fail "os log switch $flag: got $(cat "$tmp/out/oslog")"
+    kill -TERM "$pid"
+    wait "$pid" || true
+    pid=
+done
+rm -f "$work/session/os-log-debug"
+echo 'debug os_log switch reaches the desktop clients through the flag file ok'
 
 # 3. A live windowserver owning the pid file makes the launcher refuse.
 sleep 30 &

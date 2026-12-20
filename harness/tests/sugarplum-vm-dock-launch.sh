@@ -242,7 +242,7 @@ run_dock_launch() {
     mkdir -p "$finder_dir"
     finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
     finder_first_line=$(($(wc -l < "$logs/wayland.log") + 1))
-    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug \
+    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug "${os_log_env[@]}" \
         "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$finder_dir/skylight.log" DYLD_SHARED_REGION=private \
         "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

@@ -47,4 +47,7 @@ DARLING_DYLD_CACHE_PROBE_IMAGE=$rbs_images
 OBJC_DISABLE_PREOPTIMIZATION=YES
 DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
 EOF
+# shellcheck source=sugarplum-vm-os-log.sh
+source "$stage/sugarplum-vm-os-log.sh"
+if ((${#os_log_env[@]})); then printf '%s\n' "${os_log_env[@]}" >> "$DPREFIX/var/db/sugarplum-runningboard.env"; fi
 chmod 644 "$DPREFIX/var/db/sugarplum-runningboard.env"

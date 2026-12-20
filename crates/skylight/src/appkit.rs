@@ -1,19 +1,15 @@
-//! AppKit scheduling, activation and menus.
+//! AppKit scheduling and activation.
 
 use crate::{SkyLight, runtime};
-use std::cell::RefCell;
 use std::sync::atomic::Ordering;
-use sugarplum_models::{WindowId, WindowLevel};
-use sugarplum_sys::appkit::{self, Application, Event, Menu, MenuObject};
+use sugarplum_models::WindowId;
+use sugarplum_sys::appkit::{self, Application, Event};
 use sugarplum_sys::darwin::{self, Point, RunLoopModes};
 use sugarplum_sys::launchservices::Asn;
 use sugarplum_sys::quartzcore;
 
-// Status item menus are tracked on the AppKit main thread.
 thread_local! {
     static REPAINTING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static STATUS_TRACKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    static MENU_TITLE: RefCell<Option<String>> = const { RefCell::new(None) };
 }
 
 pub fn open_application() {
@@ -24,14 +20,6 @@ pub fn open_application() {
         },
         RunLoopModes::Default,
     );
-}
-
-pub(crate) fn tracking_title(title: &str) -> bool {
-    MENU_TITLE.with_borrow(|current| current.as_deref() == Some(title))
-}
-
-pub(crate) fn tracking_status() -> bool {
-    STATUS_TRACKING.get()
 }
 
 pub(crate) fn place_status(id: WindowId, origin: Point) {
@@ -49,44 +37,6 @@ pub(crate) fn place_status(id: WindowId, origin: Point) {
 }
 
 impl SkyLight {
-    pub(crate) fn install_status_menu(&'static self) {
-        // Install only after a sorted item registers.
-        appkit::hook_status_menu(move |menu| self.status_menu(menu));
-    }
-
-    fn status_menu(&'static self, menu: Menu) -> bool {
-        // AppKit invokes this on the main thread during mouseDown:. Its native
-        // placement uses status-bar metrics that our display doesn't provide.
-        let event = Application::shared().and_then(|app| app.current_event());
-        let id = event.map_or(0, |event| event.window_number());
-        if id <= 0 || self.window_level(WindowId(id as u32)) != WindowLevel::Status {
-            return false;
-        }
-        let rect = self.cached_window_bounds(WindowId(id as u32));
-        let at = Point {
-            x: rect.origin.x,
-            y: f64::from(self.display_config().height) - rect.origin.y - rect.size.height,
-        };
-        runtime::on_main(
-            move || {
-                let previous = STATUS_TRACKING.replace(true);
-                self.popup(menu.get(), at);
-                STATUS_TRACKING.set(previous);
-            },
-            RunLoopModes::Default,
-        );
-        true
-    }
-
-    /// Track a menu on the main run loop.
-    fn popup(&'static self, menu: &MenuObject, at: Point) {
-        let previous = MENU_TITLE.replace(Some(menu.title()));
-        let choice = menu.pop_up(at);
-        MENU_TITLE.set(previous);
-        tracing::debug!(choice, "menu selection");
-        self.schedule_repaint();
-    }
-
     /// Repaint on the main queue shortly. Requests made meanwhile are merged.
     pub fn schedule_repaint(&'static self) {
         // A request made by the repaint itself is already being served.

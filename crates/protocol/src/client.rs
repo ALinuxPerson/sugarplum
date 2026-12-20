@@ -70,8 +70,6 @@ pub enum ClientMessage {
         wid: WindowId,
         /// At most 23 bytes are carried.
         title: String,
-        /// An AppKit status-item popup.
-        status_popup: bool,
     },
     /// Publish a frame for the current window size.
     Flush {
@@ -289,13 +287,8 @@ impl Encode for ClientMessage {
                 frame.w.set(relative_to.0);
                 Opcode::Order
             }
-            Self::Title {
-                ref title,
-                status_popup,
-                ..
-            } => {
+            Self::Title { ref title, .. } => {
                 frame.set_text(title);
-                frame.arg0.set(status_popup.into());
                 Opcode::Title
             }
             Self::Flush {
@@ -426,7 +419,6 @@ impl Decode for ClientMessage {
             Opcode::Title => Self::Title {
                 wid,
                 title: frame.text_str(),
-                status_popup: flag,
             },
             Opcode::Flush => Self::Flush {
                 wid,

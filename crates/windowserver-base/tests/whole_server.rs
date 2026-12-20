@@ -202,7 +202,6 @@ fn add_window(
     let title = ClientMessage::Title {
         wid,
         title: title.to_string(),
-        status_popup: false,
     };
     for message in [
         title,

@@ -325,16 +325,12 @@ impl<B: Backings> WindowServer<B> {
                 self.order_window(key, place, relative_to, fx);
                 true
             }
-            C::Title {
-                title,
-                status_popup,
-                ..
-            } => {
+            C::Title { title, .. } => {
                 let win = self.windows.entry(key);
                 win.title = title;
                 // Mark the extra before its first frame and before AppKit's
                 // later status-slot registration can identify it.
-                if status_popup || win.title.starts_with("com.apple.menuextra.") {
+                if win.title.starts_with("com.apple.menuextra.") {
                     win.level = WindowLevel::Status;
                 }
                 tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");

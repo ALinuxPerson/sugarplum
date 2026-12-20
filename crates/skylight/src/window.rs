@@ -52,7 +52,6 @@ struct Window {
     generation: u32,
     menubar: bool,
     status_item: bool,
-    popup: bool,
     /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
     /// HIToolbox opens by itself when the pointer moves to another title.
     popup_level: bool,
@@ -226,7 +225,6 @@ impl SkyLight {
                 generation: 0,
                 menubar: false,
                 status_item: false,
-                popup: false,
                 popup_level: false,
                 ordered: false,
                 layer_context: None,
@@ -253,7 +251,7 @@ impl SkyLight {
             window.ordered = place != OrderPlace::Out;
         }
         if place != OrderPlace::Out {
-            if self.window_field(id, false, |window| window.popup_level || window.popup) {
+            if self.window_field(id, false, |window| window.popup_level) {
                 // A menu opening, or switching to another, cancels the passes a close scheduled.
                 self.settle_epoch.fetch_add(1, Ordering::AcqRel);
             }
@@ -267,9 +265,7 @@ impl SkyLight {
     /// status pop-up and `place` is out.
     fn ends_menu(&self, id: WindowId, place: OrderPlace) -> bool {
         place == OrderPlace::Out
-            && self.window_field(id, false, |window| {
-                window.ordered && (window.popup_level || window.popup)
-            })
+            && self.window_field(id, false, |window| window.ordered && (window.popup_level))
     }
 
     /// A menu just closed, and the command it chose runs a moment later with no input to follow.
@@ -323,13 +319,13 @@ impl SkyLight {
     }
 
     /// Whether a menu is open in this process: it has an ordered-in window at the pop-up menu level,
-    /// or one marked as a status item menu. Menu tracking redraws on every pointer move, whether or
-    /// not a button is down.
+    /// an app's menu or a status item's. Menu tracking redraws on every pointer move, whether or not
+    /// a button is down.
     pub(crate) fn menu_tracking(&self) -> bool {
         lock(&self.windows)
             .windows
             .values()
-            .any(|window| window.ordered && (window.popup_level || window.popup))
+            .any(|window| window.ordered && (window.popup_level))
     }
 
     fn schedule_ordered_surfaces(&'static self, id: WindowId) {
@@ -343,17 +339,14 @@ impl SkyLight {
         lock(&self.windows).windows.get(&id).map_or(default, field)
     }
 
-    /// Name a window. The title also marks menu bar and popup menu windows.
+    /// Name a window. The title also marks the menu bar window.
     pub fn set_window_title(&'static self, id: WindowId, title: &str) {
-        let status_popup = crate::appkit::tracking_status();
         if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
             window.menubar = title == "Menubar";
-            window.popup = status_popup || crate::appkit::tracking_title(title);
         }
         self.send(ClientMessage::Title {
             wid: id,
             title: title.to_owned(),
-            status_popup,
         });
     }
 
@@ -404,9 +397,6 @@ impl SkyLight {
                 return;
             };
             window.status_item = registered;
-        }
-        if registered {
-            self.install_status_menu();
         }
         self.send(ClientMessage::StatusItem {
             wid: id,
@@ -483,10 +473,6 @@ impl SkyLight {
     pub fn window_bounds(&'static self, id: WindowId) -> Option<Rect> {
         self.request(ClientMessage::WindowBounds { wid: id })
             .map(|geometry: Geometry| desktop_rect(geometry.rect))
-    }
-
-    pub(crate) fn cached_window_bounds(&self, id: WindowId) -> Rect {
-        self.window_field(id, DEFAULT_BOUNDS, |window| window.bounds)
     }
 
     /// Whether a window is ordered in. `false` if it is unknown.
@@ -664,7 +650,7 @@ impl SkyLight {
             }
             Some((
                 layer,
-                window.popup || window.popup_level,
+                window.popup_level,
                 surfaces,
                 bitmap(window, id)?.clone(),
                 window.generation,
@@ -748,7 +734,7 @@ impl SkyLight {
     /// published only every quarter second instead. A menu window is one at the pop-up menu level, a
     /// status pop-up or the menu bar.
     pub fn repaint_menu_windows(&'static self) {
-        let is_menu = |window: &Window| window.popup || window.popup_level || window.menubar;
+        let is_menu = |window: &Window| window.popup_level || window.menubar;
         for id in self.windows_matching(|window| {
             is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
@@ -1086,7 +1072,6 @@ mod tests {
             generation: 0,
             menubar: false,
             status_item: false,
-            popup: false,
             popup_level: false,
             ordered: false,
             layer_context: None,

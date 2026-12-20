@@ -28,9 +28,9 @@ start_desktop_client() {
     shift 3
     local diagnostics=()
     if [[ $name == SystemUIServer ]]; then
-        diagnostics=(SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1)
+        diagnostics=("SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" DYLD_PRINT_LIBRARIES=1)
     elif [[ $name == ControlCenter ]]; then
-        diagnostics=(SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
+        diagnostics=("SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
         local zone
         zone=$(realpath /etc/localtime 2>/dev/null || true)
         if [[ $zone == /usr/share/zoneinfo/* ]]; then

@@ -80,7 +80,7 @@ fn client_messages_keep_their_frames() {
         (C::Shape { wid, rect: RECT, keep_origin: true }, (2, 5, -1, 2, 3, 4, 1, 9), text(b"")),
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
-        (C::Title { wid, title: title.into(), status_popup: true }, (5, 5, 0, 0, 0, 0, 1, 9), text(title.as_bytes())),
+        (C::Title { wid, title: title.into() }, (5, 5, 0, 0, 0, 0, 0, 9), text(title.as_bytes())),
         (C::Flush { wid, size: PixelSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),

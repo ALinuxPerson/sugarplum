@@ -1,6 +1,6 @@
 # Plan: let HIToolbox track the menu bar
 
-Status: approved December 16, 2026. Steps 1 to 4 done on December 20 (see the step 4 status); steps 5 to 7 not started. Revised December 20 after tracing real macOS; the changes to steps 1, 5 and 6 await the owner's review. Tracks #60 (and #62). Delete this file when the last step lands; lasting facts go to [events and menus](internals/events-and-menus.md).
+Status: approved December 16, 2026. Steps 1 to 4, 6 and 7 done on December 20 (see each step's status); step 5 not started. Revised December 20 after tracing real macOS; the changes to steps 1, 5 and 6 await the owner's review. Tracks #60 (and #62). Delete this file when the last step lands; lasting facts go to [events and menus](internals/events-and-menus.md).
 
 ## Goal
 
@@ -145,6 +145,10 @@ Evidence in `logs/vm/debian13-vm/native-menus-step6-20261220/` (DRM, nominal the
 ## Step 7: status items (separate issue)
 
 Retry AppKit's own `popUpStatusItemMenu:` with native tracking in place. It "entered HIToolbox without displaying a menu" before, and `SLSCopySystemStatusBarMetrics` is still a stub. If it works, remove the swizzle and the `popup` and `STATUS_TRACKING` flags. Open an issue for this when step 4 lands; it does not block #60.
+
+### Step 7 status (December 20)
+
+Done (#66). AppKit's own `popUpStatusItemMenu:` opens status item menus through HIToolbox's tracking; the swizzle, SkyLight's `popup` path and the status pop-up flag in the protocol are removed. DRM `systemuiserver` (Eject and Time Machine: the menus now open directly under the bar with the item highlighted, so two expected images changed), `menus` and `paired` passed; evidence in `logs/vm/debian13-vm/native-menus-step7-20261220/`. `SLSCopySystemStatusBarMetrics` was not needed and stays a stub. Open: keys go to the active app, so Escape does not close a status menu; real macOS gives the tracking process key focus (`SLPSStealKeyFocusReturningID`).
 
 ## Wrap-up
 

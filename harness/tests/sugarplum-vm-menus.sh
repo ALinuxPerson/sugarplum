@@ -59,8 +59,23 @@ check_region() {
     actual=$(timeout 5 convert "$logs/$image.png" -crop "$region" -depth 8 rgba:- | sha256sum)
     echo "$image $region $actual"
     if [[ ${actual%% *} != "$expected" ]]; then
-        echo "Unexpected pixels in $image $region, expected $expected" >&2
+        echo "Unexpected pixels in $image $region, expected $expected, got ${actual%% *}" >&2
+        # SUGARPLUM_HARNESS_PIXEL_REPORT=1: keep going and count it, so one run reports every mismatch. The
+        # runner that sets up pixel_report_exit fails at its end.
+        if [[ ${SUGARPLUM_HARNESS_PIXEL_REPORT:-} == 1 ]]; then
+            pixel_mismatches=$((pixel_mismatches + 1))
+            return 0
+        fi
         return 1
+    fi
+}
+pixel_mismatches=0
+# For a runner's EXIT trap: with SUGARPLUM_HARNESS_PIXEL_REPORT=1 a run that otherwise passed fails here if any pixel check did not match.
+pixel_report_exit() {
+    local status=$?
+    if ((status == 0 && pixel_mismatches > 0)); then
+        echo "$pixel_mismatches pixel checks did not match (SUGARPLUM_HARNESS_PIXEL_REPORT=1)" >&2
+        exit 1
     fi
 }
 

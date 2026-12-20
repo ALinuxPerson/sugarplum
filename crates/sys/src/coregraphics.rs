@@ -387,7 +387,7 @@ pub enum EventKind {
     Other(u32),
 }
 
-/// The `CGEventField` numbers SkyLight fills in. The last four are private.
+/// The `CGEventField` numbers SkyLight fills in. The last five are private.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, IntoPrimitive)]
 #[repr(u32)]
 pub enum EventField {
@@ -409,6 +409,9 @@ pub enum EventField {
     TargetPid = 40,
     /// The window the event belongs to.
     Window = 51,
+    /// The connection that owns the window in [`EventField::Window`], as observed on macOS Big
+    /// Sur. For the menu bar window it is the receiving app's own connection.
+    WindowOwner = 52,
     /// The first character of a key event if it is ASCII, or 0.
     AsciiCharacter = 77,
     /// `kCGMouseEventWindowUnderMousePointer`.

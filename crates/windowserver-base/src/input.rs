@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use evdev::KeyCode;
 use sugarplum_models::{
-    DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton, WindowId, XkbKeycode,
+    ConnectionId, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton, WindowId,
+    XkbKeycode,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -308,7 +309,9 @@ impl<B: Backings> WindowServer<B> {
         };
         InputEvent {
             wid: WindowId::NONE,
+            owner: ConnectionId::default(),
             position: self.pointer.position,
+            window_position: self.pointer.position,
             modifiers: self.keyboard.reported_modifiers(),
             action,
             snapshot: self.pointer.snapshot(button),
@@ -332,11 +335,23 @@ impl<B: Backings> WindowServer<B> {
 
     /// Deliver an event to the connection that created the window.
     fn send_input(&self, target: WindowKey, mut event: InputEvent, fx: &mut Effects) {
-        event.wid = target.1;
         if let Some(win) = self.windows.get(target)
             && self.sessions.contains(win.owner)
         {
+            self.tag_input(&mut event, target, win.owner);
             fx.send(win.owner, target.0, ServerMessage::Input(event));
+        }
+    }
+
+    /// Make `event` one for `target`, owned by `owner`, with the pointer relative to it.
+    pub(crate) fn tag_input(&self, event: &mut InputEvent, target: WindowKey, owner: ConnectionId) {
+        event.wid = target.1;
+        event.owner = owner;
+        if let Some(win) = self.windows.get(target) {
+            event.window_position = DesktopPoint::new(
+                event.position.x.saturating_sub(win.rect.origin.x),
+                event.position.y.saturating_sub(win.rect.origin.y),
+            );
         }
     }
 }

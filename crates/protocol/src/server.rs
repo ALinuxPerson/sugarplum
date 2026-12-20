@@ -1,8 +1,8 @@
 //! Messages from WindowServer to apps.
 
 use sugarplum_models::{
-    DesktopPoint, EvdevCode, InputSnapshot, Modifiers, MouseButton, ScreenshotError, Seq, WindowId,
-    XkbKeycode,
+    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, MouseButton, ScreenshotError,
+    Seq, WindowId, XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -11,10 +11,15 @@ use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply
 /// A keyboard or pointer event for a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct InputEvent {
-    /// The window receiving it.
+    /// The window the event is for. [`WindowId::NONE`] for an event no window is under.
     pub wid: WindowId,
-    /// Pointer position.
+    /// The connection that owns `wid`; the default for [`WindowId::NONE`].
+    pub owner: ConnectionId,
+    /// Pointer position on the desktop.
     pub position: DesktopPoint,
+    /// Pointer position relative to the origin of `wid`; equal to `position` for
+    /// [`WindowId::NONE`].
+    pub window_position: DesktopPoint,
     /// The session's modifiers after this event.
     pub modifiers: Modifiers,
     /// What happened.
@@ -94,6 +99,73 @@ pub enum ServerMessage {
     },
 }
 
+/// The input-specific use of a frame's `w`, `h`, `arg0` and the last four bytes of `text`
+/// (which [`InputSnapshot`] leaves unused), 96 bits for six values:
+///
+/// - `w`: the key or button code in the low 16 bits, the low 16 bits of the window-relative y in
+///   the high 16.
+/// - `h`: the modifiers in the low 15 bits, the key or button going down in bit 15, the high 16
+///   bits of the window-relative y in the high 16.
+/// - `arg0`: the window-relative x.
+/// - `text[20..24]`: the owner connection, little-endian.
+struct InputWords {
+    code: u32,
+    down: bool,
+    modifiers: Modifiers,
+    owner: ConnectionId,
+    window_position: DesktopPoint,
+}
+
+const DOWN_BIT: u32 = 1 << 15;
+const MODIFIER_MASK: u32 = DOWN_BIT - 1;
+const OWNER_AT: usize = 20;
+
+impl InputWords {
+    const fn new(event: InputEvent, code: u32, down: bool) -> Self {
+        Self {
+            code,
+            down,
+            modifiers: event.modifiers,
+            owner: event.owner,
+            window_position: event.window_position,
+        }
+    }
+
+    fn store(&self, frame: &mut Frame) {
+        // Evdev and XKB codes are below 0x300.
+        let code = u32::from(u16::try_from(self.code).unwrap_or(u16::MAX));
+        let y = self.window_position.y.cast_unsigned();
+        frame.w.set(code | (y & 0xffff) << 16);
+        frame.h.set(
+            (self.modifiers.bits() & MODIFIER_MASK)
+                | if self.down { DOWN_BIT } else { 0 }
+                | (y >> 16) << 16,
+        );
+        frame.arg0.set(self.window_position.x);
+        frame.text[OWNER_AT..].copy_from_slice(&self.owner.0.to_le_bytes());
+    }
+
+    const fn load(frame: &Frame) -> Self {
+        let (w, h) = (frame.w.get(), frame.h.get());
+        let owner = [
+            frame.text[OWNER_AT],
+            frame.text[OWNER_AT + 1],
+            frame.text[OWNER_AT + 2],
+            frame.text[OWNER_AT + 3],
+        ];
+        Self {
+            code: w & 0xffff,
+            down: h & DOWN_BIT != 0,
+            modifiers: Modifiers::from_bits_retain(h & MODIFIER_MASK),
+            owner: ConnectionId(u32::from_le_bytes(owner)),
+            window_position: DesktopPoint::new(
+                frame.arg0.get(),
+                ((w >> 16) | (h >> 16) << 16).cast_signed(),
+            ),
+        }
+    }
+}
+
 impl ServerMessage {
     /// The sequence number of the request this answers, if it is a reply.
     /// Screenshot replies go to a tool, which reads them itself.
@@ -135,7 +207,6 @@ impl Encode for ServerMessage {
                 frame.wid.set(event.wid.0);
                 frame.x.set(event.position.x);
                 frame.y.set(event.position.y);
-                frame.h.set(event.modifiers.bits());
                 event.snapshot.encode_into(frame);
                 let (op, code, down) = match event.action {
                     InputAction::Key { code, down } => (Opcode::KeyboardKey, code.into(), down),
@@ -146,8 +217,7 @@ impl Encode for ServerMessage {
                     InputAction::Entered => (Opcode::PointerEntered, 0, false),
                     InputAction::Exited => (Opcode::PointerExited, 0, false),
                 };
-                frame.w.set(code);
-                frame.arg0.set(down.into());
+                InputWords::new(event, code, down).store(frame);
                 op
             }
             Self::AppActivate { active } => {
@@ -182,10 +252,13 @@ impl Decode for ServerMessage {
         let down = arg0 != 0;
         let seq = Seq(frame.seq.get());
         let input = |action| {
+            let words = InputWords::load(frame);
             Ok::<_, DecodeError>(Self::Input(InputEvent {
                 wid: WindowId(frame.wid.get()),
+                owner: words.owner,
                 position: DesktopPoint::new(frame.x.get(), frame.y.get()),
-                modifiers: Modifiers::from_bits_retain(frame.h.get()),
+                window_position: words.window_position,
+                modifiers: words.modifiers,
                 action,
                 snapshot: InputSnapshot::decode(frame)?,
             }))
@@ -203,12 +276,16 @@ impl Decode for ServerMessage {
                 len: frame.w.get(),
             },
             Opcode::StatusFrame => Self::StatusFrame(Geometry::decode(frame)?),
-            Opcode::KeyboardKey => input(InputAction::Key {
-                code: XkbKeycode(frame.w.get()),
-                down,
-            })?,
+            Opcode::KeyboardKey => {
+                let words = InputWords::load(frame);
+                input(InputAction::Key {
+                    code: XkbKeycode(words.code),
+                    down: words.down,
+                })?
+            }
             Opcode::PointerButton => {
-                let code = frame.w.get();
+                let words = InputWords::load(frame);
+                let (code, down) = (words.code, words.down);
                 let button =
                     MouseButton::from_evdev(EvdevCode(code)).ok_or(DecodeError::Value {
                         field: "button",

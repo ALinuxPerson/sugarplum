@@ -124,13 +124,18 @@ fn server_messages_keep_their_frames() {
     let input = |action| {
         S::Input(InputEvent {
             wid: WindowId(5),
+            owner: ConnectionId(0x10001),
             position: DesktopPoint::new(-1, 2),
+            window_position: DesktopPoint::new(-3, -70_000),
             modifiers: Modifiers::LEFT_CONTROL,
             action,
             snapshot,
         })
     };
-    let input_text = text(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4]);
+    // The snapshot, then the window's owner in the last four bytes.
+    let input_text = text(&[
+        1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 1, 0, 1, 0,
+    ]);
     let geometry = Geometry {
         wid: WindowId(5),
         rect: RECT,
@@ -150,11 +155,11 @@ fn server_messages_keep_their_frames() {
         (S::FrameReply(Reply::new(Seq(9), &geometry)), (108, 5, -1, 2, 3, 4, 0, 9), text(b"")),
         (S::SpacesReply { seq: Seq(9), status: Err(spaces::Error::UnknownDisplay), len: 80 }, (109, 0, 0, 0, 80, 0, 2, 9), text(b"")),
         (S::StatusFrame(geometry), (106, 5, -1, 2, 3, 4, 0, 0), text(b"")),
-        (input(InputAction::Motion), (100, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(InputAction::Entered), (110, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(InputAction::Exited), (111, 5, -1, 2, 0, 8, 0, 0), input_text),
-        (input(button), (101, 5, -1, 2, 0x110, 8, 1, 0), input_text),
-        (input(key), (102, 5, -1, 2, 38, 8, 0, 0), input_text),
+        (input(InputAction::Motion), (100, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(InputAction::Entered), (110, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(InputAction::Exited), (111, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
+        (input(button), (101, 5, -1, 2, 0xEE90_0110, 0xFFFE_8008, -3, 0), input_text),
+        (input(key), (102, 5, -1, 2, 0xEE90_0026, 0xFFFE_0008, -3, 0), input_text),
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),

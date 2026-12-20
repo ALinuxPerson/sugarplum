@@ -988,6 +988,21 @@ fn set_background(
     server.handle(client.id, header, message, &payload)
 }
 
+/// Set an app's background mask without a shape, as HIToolbox does when menu tracking starts.
+fn set_background_mask(server: &mut Server, client: Client, mask: u32) -> Effects {
+    let message = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask,
+        keep_shape: true,
+        len: 0,
+    };
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &[])
+}
+
 fn move_pointer(server: &mut Server, x: i32, y: i32, time: u64) -> Effects {
     server.input(Input::Motion(DesktopPoint::new(x, y)), time)
 }
@@ -1172,4 +1187,227 @@ fn background_shapes_go_when_the_client_disconnects() {
     let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
     let _ = server.disconnect(app.id);
     assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+}
+
+/// The mask HIToolbox sets while it tracks a menu: mouse downs and ups, drags and moves.
+const TRACKING_MASK: u32 = 0x0240_00fe;
+
+fn events_to(fx: &Effects, to: ConnectionId) -> Vec<InputEvent> {
+    inputs(fx)
+        .into_iter()
+        .filter(|&(recipient, _)| recipient == to)
+        .map(|(_, event)| event)
+        .collect()
+}
+
+const fn left(down: bool) -> Input {
+    Input::Button {
+        code: MouseButton::Left.evdev(),
+        down,
+    }
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+
+    let _ = move_pointer(&mut server, 250, 150, 2);
+    let press = server.input(left(true), 3);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: true, .. }
+    ));
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(event.position, DesktopPoint::new(250, 150));
+    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+    // The window's owner still gets its own press, for the same window.
+    let [own] = events_to(&press, other.id)[..] else {
+        panic!("one event for the owner");
+    };
+    assert_eq!((own.wid, own.owner), (window.1, other.id));
+    assert_eq!(own.window_position, DesktopPoint::new(50, 50));
+
+    // The release follows, tagged with the same window, after the pointer moved elsewhere.
+    let _ = move_pointer(&mut server, 900, 700, 4);
+    let release = server.input(left(false), 5);
+    let [event] = events_to(&release, tracker.id)[..] else {
+        panic!("one release for the tracking app");
+    };
+    assert!(matches!(
+        event.action,
+        InputAction::Button { down: false, .. }
+    ));
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(events_to(&release, other.id).len(), 1);
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (finder, _) = connect(&mut server, 20);
+    let desktop = add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::Desktop,
+        rect(0, 0, 1280, 800),
+    );
+    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let press = server.input(left(true), 2);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert_eq!((event.wid, event.owner), (desktop.1, finder.id));
+    assert_eq!(event.window_position, DesktopPoint::new(600, 500));
+    assert_eq!(events_to(&press, finder.id).len(), 1);
+}
+
+#[test]
+fn a_press_no_window_receives_is_for_no_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let press = server.input(left(true), 2);
+    let [event] = events_to(&press, tracker.id)[..] else {
+        panic!("one event for the tracking app");
+    };
+    assert_eq!(
+        (event.wid, event.owner),
+        (WindowId::NONE, ConnectionId::default())
+    );
+    assert_eq!(event.window_position, event.position);
+}
+
+#[test]
+fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+
+    // Over another app's window and over the empty desktop, moves are for the menu window.
+    for (time, (x, y)) in [(2, (250, 150)), (3, (900, 700))] {
+        let moved = move_pointer(&mut server, x, y, time);
+        let [event] = events_to(&moved, tracker.id)[..] else {
+            panic!("one move for the tracking app at {x},{y}");
+        };
+        assert_eq!(event.action, InputAction::Motion);
+        assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
+        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 300));
+    }
+    // Over its own window it gets only the move that window receives.
+    let own = move_pointer(&mut server, 650, 350, 4);
+    assert_eq!(events_to(&own, tracker.id).len(), 1);
+
+    // A drag from another window's press is still sent for the menu window.
+    let _ = move_pointer(&mut server, 250, 150, 5);
+    let _ = server.input(left(true), 6);
+    let drag = move_pointer(&mut server, 900, 700, 7);
+    let [event] = events_to(&drag, tracker.id)[..] else {
+        panic!("one drag for the tracking app");
+    };
+    assert_eq!(event.wid, menu.1);
+    let _ = server.input(left(false), 8);
+
+    // Clearing the mask stops all of it.
+    let _ = set_background_mask(&mut server, tracker, 0);
+    assert!(events_to(&move_pointer(&mut server, 250, 150, 9), tracker.id).is_empty());
+    assert!(events_to(&server.input(left(true), 10), tracker.id).is_empty());
+    let _ = server.input(left(false), 11);
+    assert!(events_to(&move_pointer(&mut server, 900, 700, 12), tracker.id).is_empty());
+}
+
+#[test]
+fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let _ = set_background(&mut server, tracker, TRACKING_MASK, &[rect(0, 0, 50, 50)]);
+
+    // Outside the rectangle nothing is sent, and a mask alone keeps it.
+    assert!(events_to(&move_pointer(&mut server, 250, 150, 2), tracker.id).is_empty());
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    assert!(events_to(&server.input(left(true), 3), tracker.id).is_empty());
+    let _ = server.input(left(false), 4);
+    // Inside it moves are for the window under the pointer, not the menu window.
+    let _ = move_pointer(&mut server, 900, 700, 5);
+    let inside = move_pointer(&mut server, 10, 10, 6);
+    let [event] = events_to(&inside, tracker.id)[..] else {
+        panic!("one move for the tracking app");
+    };
+    assert_eq!(
+        (event.wid, event.owner),
+        (WindowId::NONE, ConnectionId::default())
+    );
+    assert_ne!(event.wid, menu.1);
+}
+
+#[test]
+fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
+    let mut server = server();
+    let (dock, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background(&mut server, dock, 1 << 5, &[rect(200, 100, 100, 100)]);
+    let moved = move_pointer(&mut server, 250, 150, 2);
+    let [event] = events_to(&moved, dock.id)[..] else {
+        panic!("one move for the Dock");
+    };
+    assert_eq!((event.wid, event.owner), (window.1, other.id));
+    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
 }

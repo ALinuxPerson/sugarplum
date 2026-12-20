@@ -107,6 +107,7 @@ impl EventData {
         ] {
             self.set_integer(field, input.wid.0.into());
         }
+        self.set_integer(EventField::WindowOwner, input.owner.0.into());
         self.set_integer(EventField::TargetPid, std::process::id().into());
     }
 }
@@ -243,7 +244,9 @@ impl Default for Input {
 mod tests {
     use super::*;
     use evdev::KeyCode;
-    use sugarplum_models::{DesktopPoint, EvdevCode, InputSnapshot, Modifiers, WindowId};
+    use sugarplum_models::{
+        ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, WindowId,
+    };
 
     // XKB keycodes, which are evdev codes plus 8.
     const KEY_1: XkbKeycode = EvdevCode::from_key(KeyCode::KEY_1).xkb();
@@ -255,7 +258,9 @@ mod tests {
     fn event(action: InputAction, modifiers: Modifiers, snapshot: InputSnapshot) -> InputEvent {
         InputEvent {
             wid: WindowId(100),
+            owner: ConnectionId(7),
             position: DesktopPoint::new(0, 20),
+            window_position: DesktopPoint::new(0, 20),
             modifiers,
             action,
             snapshot,
@@ -312,6 +317,31 @@ mod tests {
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
         assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    #[test]
+    fn events_carry_the_window_its_owner_and_the_location_in_it() {
+        let mut input = Input::new();
+        let relative = Point { x: 12.0, y: 34.0 };
+        let mut moved = event(
+            InputAction::Motion,
+            Modifiers::empty(),
+            InputSnapshot::default(),
+        );
+        moved.wid = WindowId(321);
+        moved.owner = ConnectionId(9);
+        let data = input.build(moved, relative).expect("motion");
+        assert_eq!(data.integer(EventField::Window), 321);
+        assert_eq!(data.integer(EventField::WindowOwner), 9);
+        assert_eq!(
+            data.integer(EventField::TargetPid),
+            i64::from(std::process::id())
+        );
+        assert_eq!(
+            (data.window_location.x, data.window_location.y),
+            (12.0, 34.0)
+        );
+        assert_eq!((data.location.x, data.location.y), (0.0, 20.0));
     }
 
     #[test]

@@ -103,29 +103,22 @@ impl SkyLight {
             x: event.position.x.into(),
             y: event.position.y.into(),
         };
-        // Background events belong to no window, so their location is the screen's.
-        let bounds = if event.wid == WindowId::NONE {
-            Some(Rect::default())
-        } else {
-            self.input_bounds(event.wid)
-        };
-        let Some(bounds) = bounds else {
-            tracing::debug!(
-                target: "sugarplum_skylight::input_trace",
-                wid = event.wid.0,
-                action = ?event.action,
-                x = point.x,
-                y = point.y,
-                buttons = event.snapshot.buttons,
-                outcome = "dropped: no input bounds",
-                "input"
-            );
-            return;
-        };
-        let relative = Point {
-            x: point.x - bounds.origin.x,
-            y: point.y - bounds.origin.y,
-        };
+        // A window of this process is located by its own bounds. Any other window, which a
+        // background event can be for, is located by where WindowServer put the pointer in it.
+        let local = self
+            .input_bounds(event.wid)
+            .filter(|_| event.wid != WindowId::NONE);
+        let bounds = local.unwrap_or_default();
+        let relative = local.map_or(
+            Point {
+                x: event.window_position.x.into(),
+                y: event.window_position.y.into(),
+            },
+            |bounds| Point {
+                x: point.x - bounds.origin.x,
+                y: point.y - bounds.origin.y,
+            },
+        );
         let data = lock(&self.input).build(event, relative);
         // The app may change its layers in response, so look again soon.
         self.reset_observer_backoff();
@@ -420,7 +413,9 @@ mod tests {
     fn synthetic_clicks_are_single_left_clicks() {
         let motion = InputEvent {
             wid: WindowId(5),
+            owner: ConnectionId(1),
             position: DesktopPoint::new(1, 2),
+            window_position: DesktopPoint::new(1, 2),
             modifiers: Modifiers::empty(),
             action: InputAction::Motion,
             snapshot: InputSnapshot::default(),

@@ -18,6 +18,7 @@ dist/*.tar.zst
 
 # Built mldr ELF copied out of the build volume
 dist/mldr/
+dist/macos-probe/
 
 # Local notes that stay off GitHub
 /private/

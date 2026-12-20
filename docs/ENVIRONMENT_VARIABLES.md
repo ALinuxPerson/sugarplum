@@ -122,11 +122,25 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | `SUGARPLUM_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`sugarplum-vm-vt-roundtrip.sh`](../harness/tests/sugarplum-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/sugarplum-work/logs/`. |
 | `SUGARPLUM_HARNESS_THERMAL_STREAM` | `1` reads host thermal states from file descriptor 3. Set by `vm-test`; don't set it by hand. |
 
+### macOS reference probe
+
+Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Big Sur VM (the tracer reads the first three from the traced app's environment).
+
+| Variable | Values and default |
+| --- | --- |
+| `SUGARPLUM_HARNESS_TRACE_DIR` | Directory of the tracer's `<procname>-<pid>.jsonl` files. Default `/tmp/sugarplum-trace`. `launch.sh --trace` points a sandboxed app at `~/Library/Containers/<bundle id>/Data/sugarplum-trace`, the only place it may write. |
+| `SUGARPLUM_HARNESS_TRACE_BACKTRACE` | Frames of backtrace recorded with every traced call, symbolized with `dladdr`. Integer 0 to 32, default `0` (none). |
+| `SUGARPLUM_HARNESS_TRACE_FILTER` | Comma-separated SkyLight function names the tracer logs. Default: all wrapped functions. |
+| `SUGARPLUM_HARNESS_PROBE_SOCKET` | Unix socket of `SugarplumProbe.app` and `probectl.py`. Default `/tmp/sugarplum-probe.sock` (mode 0600). |
+| `SUGARPLUM_HARNESS_PROBE_HOME` | Guest directory `launch.sh` looks in for `libsugarplum-trace.dylib` and writes app logs to. Default `~/sugarplum-probe`. |
+| `SUGARPLUM_HARNESS_SUDO_PASSWORD` | Read by the guest scripts `launch.sh` and `tcc.sh` for `sudo -S`; without it `sudo` prompts. Set it only on the command line of one run, never in a file. |
+
 ## Builds
 
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
+| `SUGARPLUM_BUILD_PROBE_DIR` | Output directory of [`harness/macos-probe/build.sh`](../harness/macos-probe/build.sh), also read by `deploy.sh`. Default `dist/macos-probe/`. |
 | `SUGARPLUM_HARNESS_INSTALLER` | Big Sur 20G1443 installer for [`ota-source.sh`](../harness/tools/ota-source.sh): `InstallAssistant.pkg`, a createinstallmedia `.iso`/`.dmg`, a `SharedSupport.dmg`, an `Install macOS*.app` folder or the OTA zip. Default `InstallAssistant.pkg` in the repository root. Read by [`extract-finder-icons.sh`](../harness/tools/extract-finder-icons.sh), [`extract-bootstrap-media.sh`](../harness/tools/extract-bootstrap-media.sh) and `vm-bootstrap.sh` (`--installer` overrides it). |
 | `SUGARPLUM_HARNESS_OTA_ZIP` | An already open OTA zip. `ota-source.sh` uses it without mounting anything; `extract-bootstrap-media.sh` sets it so its children share one mount. |
 | `SUGARPLUM_HARNESS_TMPDIR` | Directory (default `media/`) where `ota-source.sh` unpacks `SharedSupport.dmg` from a pkg. Needs about 13 GB free. |

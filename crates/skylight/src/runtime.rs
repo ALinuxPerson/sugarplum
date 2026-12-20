@@ -2,7 +2,9 @@
 
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, keyboard, lock, space};
-use sugarplum_models::{ConnectionId, DesktopRect, DisplayConfig, MouseButton, Pid, WindowId};
+use sugarplum_models::{
+    ConnectionId, DesktopRect, DisplayConfig, ModifierKey, MouseButton, Pid, WindowId,
+};
 use sugarplum_protocol::background;
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, InputAction, InputEvent, PointerState, ReplyBody,
@@ -270,6 +272,12 @@ impl SkyLight {
     pub fn button_pressed(&'static self, button: MouseButton) -> bool {
         self.request::<PointerState>(ClientMessage::PointerState)
             .is_some_and(|state| state.input.is_pressed(button))
+    }
+
+    /// Whether WindowServer's session has `key` down (Caps Lock: on).
+    pub fn modifier_active(&'static self, key: ModifierKey) -> bool {
+        self.request::<PointerState>(ClientMessage::PointerState)
+            .is_some_and(|state| key.is_active(state.modifiers))
     }
 
     /// Activate or deactivate the app on its main run loop.

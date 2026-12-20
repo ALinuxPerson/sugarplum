@@ -161,7 +161,7 @@ impl Keyboard {
     }
 
     /// The modifiers apps see: the held keys, with Caps Lock as a toggle.
-    fn reported_modifiers(&self) -> Modifiers {
+    pub(crate) fn reported_modifiers(&self) -> Modifiers {
         let mut modifiers = self.modifiers;
         modifiers.set(Modifiers::CAPS_LOCK, self.caps_lock);
         modifiers

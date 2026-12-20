@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, PixelSize,
+    DockOrientation, DockReason, EvdevCode, Modifiers, MouseButton, OrderPlace, Pid, PixelSize,
     ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
     WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
@@ -1410,4 +1410,53 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
     };
     assert_eq!((event.wid, event.owner), (window.1, other.id));
     assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+}
+
+#[test]
+fn every_client_reads_the_same_buttons_and_modifiers() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        a,
+        "A",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let pointer = |server: &mut Server, client| -> PointerState {
+        exchange(server, client, ClientMessage::PointerState)
+            .body()
+            .expect("pointer state")
+    };
+    let key = |evdev: u32, down| Input::Key {
+        code: XkbKeycode::from(EvdevCode(evdev)),
+        down,
+    };
+    let (shift, caps) = (42, 58);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 1);
+    assert_eq!(pointer(&mut server, b).modifiers, Modifiers::empty());
+    let _ = server.input(key(shift, true), 2);
+    let _ = server.input(key(caps, true), 3);
+    let _ = server.input(key(caps, false), 4);
+    let _ = server.input(left(true), 5);
+    for client in [a, b] {
+        let reply = pointer(&mut server, client);
+        assert_eq!(
+            reply.modifiers,
+            Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK
+        );
+        assert!(reply.input.is_pressed(MouseButton::Left));
+    }
+    // Releasing clears the held shift and button; Caps Lock stays on until toggled again.
+    let _ = server.input(left(false), 6);
+    let _ = server.input(key(shift, false), 7);
+    for client in [a, b] {
+        let reply = pointer(&mut server, client);
+        assert_eq!(reply.modifiers, Modifiers::CAPS_LOCK);
+        assert_eq!(reply.input.buttons, 0);
+    }
+    let _ = server.input(key(caps, true), 8);
+    let _ = server.input(key(caps, false), 9);
+    assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
 }

@@ -1,11 +1,33 @@
 //! Compositor input transformed into native SkyLight events.
 
 use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
-use sugarplum_models::{MouseButton, XkbKeycode};
+use sugarplum_models::{ModifierKey, MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
 use sugarplum_sys::hitoolbox::Layout;
+
+/// The `kind` argument of `SLSInputButtonState` that asks for the hardware buttons. Others return 0.
+const BUTTON_STATE_KIND: u32 = 1;
+/// The `kind` arguments of `SLSInputModifierKeyState` HIToolbox uses, which ask the same thing.
+const MODIFIER_STATE_KINDS: [u32; 2] = [0, 0x8000_0000];
+
+/// The button `SLSInputButtonState(kind, button)` asks about, or `None` when the answer is 0
+/// without asking WindowServer: another `kind`, or a button WindowServer does not track.
+pub fn button_query(kind: u32, button: u32) -> Option<MouseButton> {
+    (kind == BUTTON_STATE_KIND)
+        .then(|| MouseButton::try_from(button).ok())
+        .flatten()
+}
+
+/// The key `SLSInputModifierKeyState(kind, key)` asks about, or `None` when the answer is 0
+/// without asking WindowServer.
+pub fn modifier_query(kind: u32, key: i32) -> Option<ModifierKey> {
+    MODIFIER_STATE_KINDS
+        .contains(&kind)
+        .then(|| ModifierKey::try_from(key).ok())
+        .flatten()
+}
 
 /// The most UTF-16 units one key event carries.
 pub const UNICODE_MAX: usize = 32;
@@ -317,6 +339,25 @@ mod tests {
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
         assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    #[test]
+    fn state_queries_ask_only_for_known_buttons_and_modifier_keys() {
+        assert_eq!(button_query(1, 0), Some(MouseButton::Left));
+        assert_eq!(button_query(1, 7), Some(MouseButton::Task));
+        assert_eq!(button_query(1, 8), None);
+        assert_eq!(button_query(1, 31), None);
+        assert_eq!(button_query(0, 0), None);
+        assert_eq!(button_query(2, 0), None);
+        for kind in [0, 0x8000_0000] {
+            assert_eq!(modifier_query(kind, 4), Some(ModifierKey::Command));
+            assert_eq!(modifier_query(kind, 0), Some(ModifierKey::AlphaLock));
+            assert_eq!(modifier_query(kind, 5), None);
+            assert_eq!(modifier_query(kind, 8), None);
+            assert_eq!(modifier_query(kind, -1), None);
+        }
+        assert_eq!(modifier_query(1, 4), None);
+        assert_eq!(modifier_query(0x8000_0001, 4), None);
     }
 
     #[test]

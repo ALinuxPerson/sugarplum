@@ -13,6 +13,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - A control's mouse-down runs a nested event loop inside `nextEventMatchingMask:`, so drag and release must arrive through the same run loop. **[run]**
 - `SLSGetCurrentCursorLocation` writes a pair of doubles through its second argument and returns zero. `SLSCurrentInputPointerPosition` returns the same pair by value. Both read the same shared cursor location and fall back to the default point when it is unavailable. **[binary]**
 - `SLEventSourceButtonState` takes a source and a button index, checks the shared state for indexes 0 through 31, and returns a Boolean. **[binary]**
+- `SLSInputModifierKeyState`'s key argument uses IOKit's `NX_MODIFIERKEY_*` indexes (`ev_keymap.h`: 0 alpha lock, 1 shift, 2 control, 3 alternate, 4 command, 5 numeric pad, 6 help, 7 secondary fn, 8 num lock). Only 4 is confirmed by a run on Big Sur; the rest are read from the header. Sugarplum answers 0 to 4 from WindowServer's modifiers and 0 for the others. **[inferred]**
 - In the pinned Darling VM, a `mach_absolute_time` sample converted to nanoseconds fell between Linux `CLOCK_MONOTONIC` samples taken just before and after it. Linux `CLOCK_MONOTONIC_RAW` was about 558 ms ahead. WindowServer uses `CLOCK_MONOTONIC` for event timestamps so they can be compared with events created in SkyLight. **[run]**
 
 ### Background event mask and shape
@@ -62,7 +63,7 @@ Big Sur `20G1443` Finder and Calculator, with a SkyLight build that passed every
 
 - A press delivered to the `Menubar` window reaches HIToolbox's menu bar tracking, which opens the title's menu, switches menus as the pointer moves along the bar, and closes on a second press. Calculator's View → Scientific and View → Basic worked by separate title and item clicks.
 - When tracking starts HIToolbox calls `SLSSetBackgroundEventMask(cid, 0x24000fe)` with no shape (buttons, moves, drags, scroll wheel and other-button down), and sets the mask back to 0 when it ends. It expects these events from the whole screen. Our server keeps an empty shape for a mask set without one, so it sends none.
-- During tracking the app also calls `SLSInputButtonState`, `SLSInputModifierKeyState`, `SLSCopyActiveMenuBarDisplayIdentifier`, `SLSSetWindowAlpha` and `SLSSetMenuBars`, all of which fall through to stock stubs. A menu is ordered out twice about 240 ms apart when it closes.
+- During tracking the app also calls `SLSCopyActiveMenuBarDisplayIdentifier`, `SLSSetWindowAlpha` and `SLSSetMenuBars`, all of which fall through to stock stubs. A menu is ordered out twice about 240 ms apart when it closes.
 - A bar sweep opened each title 183–393 ms after the pointer reached it, and single opens took 96–281 ms. Thirty clicks 100 ms apart were each carried out in turn, the last menu showing 4.6 s after the last click.
 
 ### Menu bar tracking on real macOS

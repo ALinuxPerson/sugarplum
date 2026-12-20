@@ -240,6 +240,7 @@ fn reply_bodies_round_trip() {
             buttons: 1,
             ..InputSnapshot::default()
         },
+        modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK,
     });
     check(BackgroundMask { mask: 0x302 });
     check(DockBounds {

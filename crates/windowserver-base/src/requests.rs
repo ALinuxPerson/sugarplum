@@ -128,6 +128,7 @@ impl<B: Backings> WindowServer<B> {
                 let state = PointerState {
                     position: self.pointer.position,
                     input: self.pointer.snapshot(None),
+                    modifiers: self.keyboard.reported_modifiers(),
                 };
                 ServerMessage::Reply(Reply::new(seq, &state))
             }

@@ -5,7 +5,9 @@ umask 077
 work=$HOME/sugarplum-work
 stage=$work/stage
 export DPREFIX=$work/prefix-finder-diag
-test -d "$DPREFIX"
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$stage/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure finder "$DPREFIX"
 test -x "$stage/finder-services-probe"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")

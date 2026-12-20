@@ -5,9 +5,9 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, ScreenshotError,
-    ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, WindowId,
-    WindowLevel, WindowTags, XkbKeycode,
+    DockOrientation, DockReason, EvdevCode, MouseButton, OrderPlace, Pid, PixelSize,
+    ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
+    WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::{
@@ -44,13 +44,18 @@ impl Backings for Memory {
 
 type Server = WindowServer<Memory>;
 
-fn server_with_size(width: u32, height: u32) -> Server {
+fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
     let config = Config {
         desktop: DesktopSize::new(width, height),
+        scale,
         keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     WindowServer::new(config, Memory::default())
+}
+
+fn server_with_size(width: u32, height: u32) -> Server {
+    server_with_scale(width, height, 1)
 }
 
 fn server() -> Server {
@@ -155,8 +160,9 @@ const fn create(wid: u32, width: u32, height: u32) -> ClientMessage {
 const fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
     ClientMessage::Flush {
         wid: WindowId(wid),
-        size: DesktopSize::new(width, height),
+        size: PixelSize::new(width, height),
         stride: 0,
+        generation: 1,
         frame: 1,
     }
 }
@@ -201,7 +207,11 @@ fn add_window(
     for message in [
         title,
         ClientMessage::Level { wid, level },
-        flush(wid.0, width, height),
+        flush(
+            wid.0,
+            width * server.display().scale_factor(),
+            height * server.display().scale_factor(),
+        ),
     ] {
         let _ = send(server, client, message);
     }
@@ -582,6 +592,7 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
         width: 1440,
         height: 900,
         refresh_hz: 60,
+        scale: 1,
     };
     assert_eq!(app_connected.display, display);
     assert_eq!(dock_connected.display, display);
@@ -608,8 +619,9 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
     server.backings().staged.borrow_mut().insert(window, pixels);
     let padded = ClientMessage::Flush {
         wid: window.1,
-        size: bounds.size,
+        size: PixelSize::new(bounds.size.width, bounds.size.height),
         stride: 48,
+        generation: 1,
         frame: 2,
     };
     let _ = send(&mut server, dock, padded);
@@ -727,6 +739,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
 fn hotkeys_are_reported_and_never_forwarded() {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
+        scale: 1,
         keyboard_layout: "us".to_string(),
         hotkeys: true,
     };
@@ -777,4 +790,386 @@ fn a_bad_screenshot_name_is_answered_at_once() {
             ..
         }
     ));
+}
+
+#[test]
+fn retina_session_announces_scale_and_tracks_backing_pixels() {
+    let mut server = server_with_scale(1280, 800, 2);
+    let (app, connected) = connect(&mut server, 10);
+    assert_eq!(
+        connected.display,
+        DisplayConfig {
+            width: 1280,
+            height: 800,
+            refresh_hz: 60,
+            scale: 2,
+        }
+    );
+
+    let wid = geometry(&mut server, app, create(0, 100, 50)).unwrap().wid;
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 2.0,
+        },
+    );
+    // Pre-resolution 1x flush is rejected because both window resolution and display scale are 2.
+    assert!(!send(&mut server, app, flush(wid.0, 100, 50)).redraw);
+    assert!(
+        server
+            .window((app.pid, wid))
+            .unwrap()
+            .backing_size()
+            .is_empty()
+    );
+
+    // Valid 2x flush maps pixels and sets backing_size.
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert((app.pid, wid), vec![0xaa; 200 * 100 * 4]);
+    assert!(send(&mut server, app, flush(wid.0, 200, 100)).redraw);
+    let win = server.window((app.pid, wid)).unwrap();
+    assert_eq!(win.rect().size, DesktopSize::new(100, 50));
+    assert_eq!(win.backing_size(), PixelSize::new(200, 100));
+    assert_eq!(win.stride(), 800);
+    assert!(server.backings().pixels((app.pid, wid)).is_some());
+
+    // The display still requires 2x, so the same backing remains valid.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 1.0,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_some());
+    // Same-sized replacement must unmap even when the next file is missing.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::Flush {
+            wid,
+            size: PixelSize::new(200, 100),
+            stride: 800,
+            generation: 2,
+            frame: 2,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_none());
+    // A different destination size invalidates the backing.
+    let _ = send(
+        &mut server,
+        app,
+        ClientMessage::WindowResolution {
+            wid,
+            resolution: 3.0,
+        },
+    );
+    assert!(server.backings().pixels((app.pid, wid)).is_none());
+    assert!(
+        server
+            .window((app.pid, wid))
+            .unwrap()
+            .backing_size()
+            .is_empty()
+    );
+}
+
+#[test]
+fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
+    let mut server = server_with_scale(1440, 900, 2);
+    let (app, _) = connect(&mut server, 10);
+    let (dock, _) = connect(&mut server, 20);
+    let below = add_window(
+        &mut server,
+        app,
+        "App",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+
+    // At 2x, point (50, 90) maps to backing pixels (100..102, 180..182); mark subpixel (101, 181).
+    let full_dock = add_window(
+        &mut server,
+        dock,
+        "DockFull",
+        WindowLevel::Dock,
+        rect(0, 0, 100, 100),
+    );
+    let mut full_pixels = vec![0; 200 * 200 * 4];
+    full_pixels[(181 * 200 + 101) * 4 + 3] = 255;
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert(full_dock, full_pixels);
+    let _ = send(&mut server, dock, flush(full_dock.1.0, 200, 200));
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::WindowResolution {
+            wid: full_dock.1,
+            resolution: 2.0,
+        },
+    );
+    assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
+    assert_eq!(server.window_at(DesktopPoint::new(50, 90)), Some(full_dock));
+
+    // Replace with a 2x Dock window at the bottom edge with stride=96 (16 bytes row padding):
+    // - Backing (1, 0) corresponds to desktop point (30, 896).
+    // - Backing (10, 7) corresponds to desktop point (35, 899).
+    // - Row padding (px 21) and below-desktop row (py 8 -> point 900) must be ignored.
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::Release { wid: full_dock.1 },
+    );
+    let bounds = rect(30, 896, 10, 6);
+    let bounded = add_window(&mut server, dock, "DockBounded", WindowLevel::Dock, bounds);
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::WindowResolution {
+            wid: bounded.1,
+            resolution: 2.0,
+        },
+    );
+    let stride = 96;
+    let mut padded = vec![0; stride * 12];
+    padded[7] = 255;
+    padded[7 * stride + 10 * 4 + 3] = 255;
+    padded[7 * stride + 21 * 4 + 3] = 255;
+    padded[8 * stride + 18 * 4 + 3] = 255;
+    server
+        .backings()
+        .staged
+        .borrow_mut()
+        .insert(bounded, padded);
+    let _ = send(
+        &mut server,
+        dock,
+        ClientMessage::Flush {
+            wid: bounded.1,
+            size: PixelSize::new(20, 12),
+            stride: stride as u32,
+            generation: 1,
+            frame: 2,
+        },
+    );
+    let dock_bounds: DockBounds = exchange(&mut server, app, ClientMessage::DockBounds)
+        .body()
+        .expect("dock bounds");
+    assert_eq!(dock_bounds.rect, rect(30, 896, 6, 4));
+}
+
+/// Set an app's background events, as SkyLight does.
+fn set_background(
+    server: &mut Server,
+    client: Client,
+    mask: u32,
+    rects: &[DesktopRect],
+) -> Effects {
+    let payload = sugarplum_protocol::background::encode(rects);
+    let message = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask,
+        keep_shape: false,
+        len: payload.len() as u32,
+    };
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &payload)
+}
+
+fn move_pointer(server: &mut Server, x: i32, y: i32, time: u64) -> Effects {
+    server.input(Input::Motion(DesktopPoint::new(x, y)), time)
+}
+
+fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
+    inputs(fx)
+        .into_iter()
+        .filter(|&(recipient, _)| recipient == to)
+        .map(|(_, event)| (event.action, event.wid))
+        .collect()
+}
+
+#[test]
+fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    let _ = set_background(&mut server, app, 0x300, &[hot]);
+
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [(InputAction::Entered, WindowId::NONE)]
+    );
+    // Moving inside is not asked for by this mask.
+    assert!(inputs(&move_pointer(&mut server, 220, 10, 2)).is_empty());
+    let exited = move_pointer(&mut server, 500, 500, 3);
+    assert_eq!(
+        actions(&exited, app.id),
+        [(InputAction::Exited, WindowId::NONE)]
+    );
+    assert!(inputs(&move_pointer(&mut server, 501, 500, 4)).is_empty());
+}
+
+#[test]
+fn background_masks_choose_the_events_delivered() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    // Only moves and left button presses.
+    let _ = set_background(&mut server, app, (1 << 5) | (1 << 1), &[hot]);
+    assert!(!inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+    let moved = move_pointer(&mut server, 211, 10, 2);
+    assert_eq!(
+        actions(&moved, app.id),
+        [(InputAction::Motion, WindowId::NONE)]
+    );
+    let press = |button, down| Input::Button { code: button, down };
+    let down = server.input(press(MouseButton::Left.evdev(), true), 3);
+    assert!(matches!(
+        actions(&down, app.id)[..],
+        [(
+            InputAction::Button {
+                button: MouseButton::Left,
+                down: true
+            },
+            _
+        )]
+    ));
+    // The release and a right press are not in the mask.
+    assert!(inputs(&server.input(press(MouseButton::Left.evdev(), false), 4)).is_empty());
+    assert!(inputs(&server.input(press(MouseButton::Right.evdev(), true), 5)).is_empty());
+    let _ = server.input(press(MouseButton::Right.evdev(), false), 6);
+    // Outside the shape nothing is sent.
+    assert!(inputs(&move_pointer(&mut server, 500, 500, 7)).is_empty());
+}
+
+#[test]
+fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_left() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let hot = rect(200, 0, 50, 50);
+    // Left presses and releases.
+    let _ = set_background(&mut server, app, (1 << 1) | (1 << 2), &[hot]);
+    let _ = move_pointer(&mut server, 210, 10, 1);
+    let press = |down| Input::Button {
+        code: MouseButton::Left.evdev(),
+        down,
+    };
+    let down = server.input(press(true), 2);
+    assert_eq!(actions(&down, app.id).len(), 1);
+    let _ = move_pointer(&mut server, 500, 500, 3);
+    let up = server.input(press(false), 4);
+    assert!(matches!(
+        actions(&up, app.id)[..],
+        [(
+            InputAction::Button {
+                button: MouseButton::Left,
+                down: false
+            },
+            _
+        )]
+    ));
+    // A later release with no press sent is not delivered.
+    assert!(inputs(&server.input(press(false), 5)).is_empty());
+}
+
+#[test]
+fn a_window_owner_gets_each_event_once() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let key = add_window(
+        &mut server,
+        app,
+        "Dock",
+        WindowLevel::Normal,
+        rect(200, 0, 100, 100),
+    );
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let _ = set_background(&mut server, app, 0x320, &[rect(200, 0, 100, 100)]);
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [(InputAction::Entered, key.1), (InputAction::Motion, key.1)]
+    );
+    let moved = move_pointer(&mut server, 220, 10, 2);
+    assert_eq!(actions(&moved, app.id), [(InputAction::Motion, key.1)]);
+}
+
+#[test]
+fn a_mask_alone_keeps_the_shape_and_is_read_back() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let mask = |server: &mut Server| {
+        exchange(server, app, ClientMessage::BackgroundMask { cid: 7 })
+            .body::<sugarplum_protocol::BackgroundMask>()
+            .expect("mask")
+            .mask
+    };
+    assert_eq!(mask(&mut server), 0);
+    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
+    assert_eq!(mask(&mut server), 0x300);
+    let header = Header {
+        pid: app.pid,
+        seq: Seq::default(),
+    };
+    let keep = ClientMessage::BackgroundEvents {
+        cid: 7,
+        mask: 0x320,
+        keep_shape: true,
+        len: 0,
+    };
+    let _ = server.handle(app.id, header, keep, &[]);
+    assert_eq!(mask(&mut server), 0x320);
+    let entered = move_pointer(&mut server, 210, 10, 1);
+    assert_eq!(
+        actions(&entered, app.id),
+        [
+            (InputAction::Entered, WindowId::NONE),
+            (InputAction::Motion, WindowId::NONE)
+        ]
+    );
+}
+
+#[test]
+fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(210, 10));
+    let hot = rect(200, 0, 50, 50);
+    let set = set_background(&mut server, app, 0x300, &[hot]);
+    assert_eq!(
+        actions(&set, app.id),
+        [(InputAction::Entered, WindowId::NONE)]
+    );
+    // Setting the same shape again is not a new crossing.
+    assert!(inputs(&set_background(&mut server, app, 0x300, &[hot])).is_empty());
+    assert!(inputs(&set_background(&mut server, app, 0, &[])).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 500, 500, 1)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 210, 10, 2)).is_empty());
+}
+
+#[test]
+fn background_shapes_go_when_the_client_disconnects() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    server.place_pointer(DesktopPoint::new(500, 500));
+    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
+    let _ = server.disconnect(app.id);
+    assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
 }

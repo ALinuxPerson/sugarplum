@@ -4,7 +4,7 @@
 
 **But** on our Linux development VM, you can log in to Finder and the Dock, launch Calculator and switch between apps.
 
-_Last updated: December 14, 2026._
+_Last updated: December 15, 2026._
 
 ## What is this?
 
@@ -30,6 +30,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Finder** opens a folder, shows what's in it, and lets you select and move around.
 - **Dock** shows up, launches Calculator, and brings it back after you switch to Finder.
 - **Menu bar** follows the app you're using, and menu commands work in Finder, TextEdit and Calculator.
+- **High-resolution screens** can show the desktop at 2×. Windows and the menu bar keep their size while text looks sharper.
 - **Eject and Time Machine** appear together in a test session. You can open and close either menu while Finder stays active. The VM shows “No Drives” and “Time Machine Not Configured”. Ejecting a disk and using Time Machine are untested.
 - **Control Center** and **Wi-Fi** open below their icons alongside the clock, Eject and Time Machine in the test session. Click the same icon again to close the panel. Finder keeps its menus and the clock shows the VM’s local time. Changing Linux settings from these panels is untested.
 
@@ -38,7 +39,7 @@ All of this has been checked on one virtual machine running Debian 13.
 - **Desktop polish.** Finder shows an iCloud warning at login.
 - **Installing it.** Setting it up takes developer work.
 - **Real computers.** The desktop hasn't been tested outside the virtual machine.
-- **Sharp text on high-resolution screens.** Retina-style scaling isn't done.
+- **Display settings.** You can't yet choose a fractional scale such as 1.5× in the Displays pane.
 - **Finder icons.** Finder shows placeholder icons for text files and lists iCloud Drive twice.
 - **Most other apps and system features.** If it isn't listed under "What works today", assume it doesn't.
 

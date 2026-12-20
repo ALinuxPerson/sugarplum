@@ -1,9 +1,10 @@
 use std::ptr::null_mut;
 use sugarplum_models::{CgError, ConnectionId, MouseButton};
+use sugarplum_protocol::background;
 use sugarplum_skylight::input::{EventData, UNICODE_MAX};
 use sugarplum_sys::{
     cf,
-    coregraphics::{CGEventFlags, EventField, EventKind},
+    coregraphics::{self, CGEventFlags, EventField, EventKind},
     darwin::{self, Point, Raw},
 };
 
@@ -27,12 +28,39 @@ unsafe fn with_event<T>(object: Raw, access: impl FnOnce(&mut EventData) -> T) -
     skylight().events.with_data(&object, access)
 }
 
+/// The rectangles of a background event shape: none for a null region.
+///
+/// # Safety
+/// `shape` must be null or a live CGSRegion.
+#[allow(unsafe_code)]
+unsafe fn shape_rects(shape: Raw) -> Vec<darwin::Rect> {
+    static WARNED: std::sync::Once = std::sync::Once::new();
+
+    // SAFETY: the caller's contract.
+    if let Some(rects) = unsafe { coregraphics::RegionRects::new(shape) } {
+        return rects.take(background::MAX_RECTS).collect();
+    }
+
+    if !shape.is_null() {
+        WARNED.call_once(|| {
+            tracing::warn!("CGSRegionEnumerator is unavailable; using region bounds")
+        });
+    }
+
+    // SAFETY: the caller's contract.
+    unsafe { coregraphics::region_bounds(shape) }
+        .into_iter()
+        .collect()
+}
+
 macro_rules! accessor {
     ($get:ident, $set:ident, $field:ident, $ty:ty) => {
         abi! {
             fn $get(object: Raw) -> $ty {
                 // SAFETY: the caller passes null or a live CoreFoundation object.
-                unsafe { with_event(object, |value| value.$field) }.unwrap_or_default()
+                let value = unsafe { with_event(object, |value| value.$field) };
+                with_logging(|| tracing::debug!(getter = stringify!($get), ?value, "event getter"));
+                value.unwrap_or_default()
             }
             fn $set(object: Raw, new_value: $ty) {
                 // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -97,7 +125,9 @@ abi! {
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
-        unsafe { with_event(object, |event| event.integer(field)) }.unwrap_or(0)
+        let value = unsafe { with_event(object, |event| event.integer(field)) };
+        with_logging(|| tracing::debug!(field, ?value, "SLEventGetIntegerValueField"));
+        value.unwrap_or(0)
     }
     fn SLEventSetIntegerValueField(object: Raw, field: u32, value: i64) {
         // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -105,7 +135,9 @@ abi! {
     }
     fn SLEventGetDoubleValueField(object: Raw, field: u32) -> f64 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
-        unsafe { with_event(object, |event| event.double(field)) }.unwrap_or(0.0)
+        let value = unsafe { with_event(object, |event| event.double(field)) };
+        with_logging(|| tracing::debug!(field, ?value, "SLEventGetDoubleValueField"));
+        value.unwrap_or(0.0)
     }
     fn SLEventSetDoubleValueField(object: Raw, field: u32, value: f64) {
         // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -133,13 +165,36 @@ abi! {
     fn SLEventGetEventRecord(_: Raw) -> Raw { null_mut() }
     fn SLEventPost(_: u32, _: Raw) {}
     fn SLEventCreateNextEvent(_: i32) -> Raw {
-        skylight().events.dequeue().map_or(null_mut(), cf::Object::into_raw)
+        with_logging(|| skylight().events.dequeue()).map_or(null_mut(), cf::Object::into_raw)
     }
     fn SLSGetEventPort(cid: i32, port: *mut u32) -> i32 {
         if port.is_null() { return CgError::Failure.code(); }
         let Some(number) = with_logging(|| skylight().events.port(ConnectionId(cid.cast_unsigned()))) else { return CgError::Failure.code(); };
         // SAFETY: checked non-null above; the caller owns this storage.
         unsafe { port.write(number) };
+        0
+    }
+    fn SLSSetBackgroundEventMaskAndShape(cid: i32, mask: u32, shape: Raw) -> i32 {
+        with_logging(|| {
+            // Without Apple's enumerator, a region's bounds stand in for its rectangles.
+            // SAFETY: the caller passes null or a live CGSRegion.
+            let rects = unsafe { shape_rects(shape) };
+            tracing::debug!(cid, mask = format_args!("{mask:#x}"), ?rects, "SLSSetBackgroundEventMaskAndShape");
+            skylight().set_background_events(cid.cast_unsigned(), mask, Some(rects));
+        });
+        0
+    }
+    fn SLSSetBackgroundEventMask(cid: i32, mask: u32) -> i32 {
+        with_logging(|| {
+            tracing::debug!(cid, mask = format_args!("{mask:#x}"), "SLSSetBackgroundEventMask");
+            skylight().set_background_events(cid.cast_unsigned(), mask, None);
+        });
+        0
+    }
+    fn SLSGetBackgroundEventMask(cid: i32, mask: *mut u32) -> i32 {
+        let value = with_logging(|| skylight().background_event_mask(cid.cast_unsigned()));
+        // SAFETY: the out-pointer is null or the caller's storage for this value.
+        unsafe { write_out(mask, value) };
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {

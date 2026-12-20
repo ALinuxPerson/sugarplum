@@ -35,6 +35,16 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are nex
 - A surface is added to a window, given window-relative top-left bounds (a `CGRect` passed on the stack), bound to a context ID (kind 4; kind 1 names a window) and ordered. **[binary]**
 - `SLSOrderSurface` place: 1 above, -1 below, 0 out. **[binary]**
 
+## Rendering cost of layer trees
+
+Software readback with `-[CALayer renderInContext:]` on `20G1443` under Darling. Times are from the Debian VM at 2560x1600 pixels.
+
+- A layer with a shadow or filter is drawn inside a CoreGraphics transparency layer. The shadow is a Gaussian blur that runs on the CPU in vImage convolution, spread over dispatch worker threads. **[run]**
+- The transparency layer is as large as the context's clip, not the layer. Dock's tree covers about 280x150 points, but its window is the whole screen, so one `shadowRadius` of 20 blurred the full window: 264 ms per frame, 58% of all samples in convolution. Clipping the context to the union of the visible layers' frames, grown by about three shadow radii, cut a frame to 33 ms with the same pixels. **[run]**
+- The blur costs about kernel width times area and does not change between frames while the shadow's layer does not. Dock's floor layer is its only shadowed layer. Leaving shadows out of frames drawn while the window is changing, then drawing one full frame once it settles, brought a frame to 11 ms. **[run]**
+- Layer shadow opacity can be set to zero and restored around a render inside a `CATransaction` with actions disabled. The render has to run on the thread that owns the layers. **[inferred]**
+- Dock does not flush its windows after a CoreAnimation commit, so a run-loop observer repaints surface windows. A 100 ms minimum interval between passes capped Dock at 10 frames a second before render time counted. **[run]**
+
 ## Display
 
 - `SLSGetDockRectWithOrientation` asks WindowServer for the Dock rectangle. In Big Sur `20G1443`, the reply carries four single-precision coordinates, which SkyLight widens to the caller's `CGRect`. The orientation and reason outputs are each four bytes. **[binary]**

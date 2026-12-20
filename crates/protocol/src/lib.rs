@@ -6,6 +6,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod background;
 mod client;
 mod frame;
 mod reply;
@@ -15,6 +16,8 @@ mod stream;
 
 pub use client::{AppPolicy, ClientMessage};
 pub use frame::{Decode, DecodeError, Encode, FRAME_LEN, Frame, Header, MAGIC, Opcode};
-pub use reply::{Connected, DockBounds, Geometry, Hit, Metadata, PointerState, Reply, ReplyBody};
+pub use reply::{
+    BackgroundMask, Connected, DockBounds, Geometry, Hit, Metadata, PointerState, Reply, ReplyBody,
+};
 pub use server::{InputAction, InputEvent, ServerMessage};
 pub use stream::{FrameDecoder, Message, Packet, PayloadTooLarge};

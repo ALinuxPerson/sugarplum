@@ -150,6 +150,7 @@ abi! {
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
         let position = with_logging(|| skylight().pointer_position()).unwrap_or_default();
+        with_logging(|| tracing::debug!(?position, "SLSGetCurrentCursorLocation"));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(point, position) };
         0

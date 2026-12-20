@@ -1,15 +1,14 @@
 //! Local rendering resources and IPC updates for WindowServer windows.
 
-use crate::bitmap::Bitmap;
+use crate::bitmap::{Bitmap, Detail};
 use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use std::cell::Cell;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, DesktopSize, OrderPlace,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, OrderPlace, PixelScale,
     SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Geometry, Hit, Metadata};
@@ -30,7 +29,16 @@ pub const DEFAULT_BOUNDS: Rect = Rect {
 
 thread_local! {
     static RENDERING: Cell<bool> = const { Cell::new(false) };
+    /// When the large windows were last published during menu tracking.
+    static LARGE_PUBLISHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
+
+/// A pop-up menu window opened from the menu bar starts above this screen y, which tells it from
+/// a submenu.
+const MENU_TOP_LIMIT: f64 = 60.0;
+
+/// How often the large windows are published while a menu is open.
+const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
 
 /// What SkyLight knows about its app's windows.
 #[derive(Default)]
@@ -40,15 +48,20 @@ pub(crate) struct Registry {
 
 struct Window {
     bounds: Rect,
+    scale: PixelScale,
+    generation: u32,
     menubar: bool,
     status_item: bool,
     popup: bool,
+    /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
+    /// HIToolbox opens by itself when the pointer moves to another title.
+    popup_level: bool,
     layer_context: Option<CaContext>,
     surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
     flush_sequence: u32,
-    /// Hash of the last published frame, kept for windows with surfaces.
-    last_digest: Option<u64>,
+    /// Whether the published frame was drawn without shadows.
+    degraded: bool,
 }
 
 const fn wire_rect(rect: Rect) -> DesktopRect {
@@ -74,12 +87,14 @@ fn desktop_rect(rect: DesktopRect) -> Rect {
 }
 
 fn bitmap(window: &mut Window, id: WindowId) -> Option<&Bitmap> {
+    let scale = window.scale;
     if !window
         .bitmap
         .as_ref()
-        .is_some_and(|bitmap| bitmap.matches(window.bounds.size))
+        .is_some_and(|bitmap| bitmap.matches(window.bounds.size, scale))
     {
-        window.bitmap = Some(Bitmap::new(window.bounds.size, Some(id))?);
+        window.bitmap = Some(Bitmap::new(window.bounds.size, scale, Some(id))?);
+        window.generation = window.generation.wrapping_add(1);
     }
     window.bitmap.as_ref()
 }
@@ -107,8 +122,10 @@ pub enum TagChange {
 enum Publish {
     /// Every frame.
     Always,
-    /// Only a frame whose hash differs from the last published one.
+    /// Only a frame that differs from the published one, drawn without shadows.
     IfChanged,
+    /// Only a frame that differs from the published one, drawn in full.
+    IfChangedFull,
 }
 
 /// What a `SLSBindSurface` call asks for.
@@ -141,26 +158,33 @@ enum Flushed {
 // the main loop is about to wait. Order 2_100_000 is after CoreAnimation's own
 // commit observer (2_000_000), so the commit has happened.
 //
+// Passes are paced from the start of the previous one. Input resets the
+// backoff, and the next tick then replaces a pass already scheduled further out.
+//
 // Rendering can itself wake the loop inside Dock (layout, implicit
 // transactions), so a pass can never assume it was caused by a real change.
 // Two things bound the cost instead of a skip-our-own-pass flag, which would
 // drop a real commit that lands in the same iteration: a pass publishes only
 // frames whose hash differs from the last published one, and the interval
-// between passes backs off from 100 ms to 1 s while passes find nothing new.
+// between passes backs off from 16 ms to 1 s while passes find nothing new.
 // A throttled tick is deferred to the end of the interval, not dropped.
 const OBSERVER_ORDER: isize = 2_100_000;
+/// The least time the main queue gets between passes, however long they take.
+const PASS_GAP: Duration = Duration::from_millis(4);
 
 /// The run-loop observer that repaints surface windows.
 #[derive(Default)]
 pub(crate) struct Observer {
     installed: OnceLock<()>,
-    pass_pending: AtomicBool,
     state: Mutex<ObserverState>,
 }
 
 #[derive(Default)]
 struct ObserverState {
+    /// When the last pass started.
     last_pass: Option<Instant>,
+    /// When the scheduled pass is due.
+    pending: Option<Instant>,
     /// The first pass, which the summaries count from.
     epoch: Option<Instant>,
     backoff: Backoff,
@@ -190,19 +214,23 @@ impl SkyLight {
             backing_type,
         })?;
         let id = geometry.wid;
+        let scale = self.display_config().window_scale(1.0);
         let bounds = desktop_rect(geometry.rect);
         lock(&self.windows).windows.insert(
             id,
             Window {
                 bounds,
+                scale,
+                generation: 0,
                 menubar: false,
                 status_item: false,
                 popup: false,
+                popup_level: false,
                 layer_context: None,
                 surfaces: Surfaces::new(),
                 bitmap: None,
                 flush_sequence: 0,
-                last_digest: None,
+                degraded: false,
             },
         );
         tracing::info!(wid = id.0, ?bounds, "created window");
@@ -217,6 +245,16 @@ impl SkyLight {
             relative_to,
         });
         if place != OrderPlace::Out {
+            // HIToolbox switches menus inside its own tracking loop, so a menu window ordered in
+            // tells which title is open.
+            if crate::appkit::menu_tracking()
+                && self.window_field(id, false, |window| window.popup || window.popup_level)
+            {
+                let bounds = self.cached_window_bounds(id);
+                if bounds.origin.y < MENU_TOP_LIMIT {
+                    crate::appkit::menu_window_shown(bounds.origin.x);
+                }
+            }
             self.schedule_ordered_surfaces(id);
         }
     }
@@ -428,11 +466,23 @@ impl SkyLight {
 
     /// Move a window to another level.
     pub fn set_window_level(&'static self, id: WindowId, level: WindowLevel) {
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
+            window.popup_level = level == WindowLevel::PopUpMenu;
+        }
         self.send(ClientMessage::Level { wid: id, level });
     }
 
     /// Set a window's backing scale.
     pub fn set_window_resolution(&'static self, id: WindowId, resolution: f64) {
+        if !resolution.is_finite() || resolution <= 0.0 {
+            return;
+        }
+        let scale = self.display_config().window_scale(resolution);
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id)
+            && window.scale != scale
+        {
+            window.scale = scale;
+        }
         self.send(ClientMessage::WindowResolution {
             wid: id,
             resolution,
@@ -469,14 +519,19 @@ impl SkyLight {
         self.send(ClientMessage::Release { wid: id });
     }
 
-    /// The window's bitmap context. An unknown window gets a private one of the
-    /// default size.
+    /// A fresh bitmap context backed by the window's pixels. An unknown window
+    /// gets a private one of the default size.
     pub fn window_bitmap_context(&self, id: WindowId) -> Option<cf::Object> {
-        let mut state = lock(&self.windows);
-        if let Some(window) = state.windows.get_mut(&id) {
-            return bitmap(window, id).map(|bitmap| bitmap.context().clone());
-        }
-        Bitmap::new(DEFAULT_SIZE, None).map(|bitmap| bitmap.context().clone())
+        let bitmap = {
+            let mut state = lock(&self.windows);
+            if let Some(window) = state.windows.get_mut(&id) {
+                Some(bitmap(window, id)?.clone())
+            } else {
+                None
+            }
+        };
+        let bitmap = bitmap.or_else(|| Bitmap::new(DEFAULT_SIZE, PixelScale::new(1.0), None))?;
+        bitmap.drawing_context()
     }
 
     /// Render a window and send the frame to WindowServer.
@@ -484,43 +539,75 @@ impl SkyLight {
         self.flush_frame(id, Publish::Always);
     }
 
-    /// Render and publish a window. With [`Publish::IfChanged`], a frame whose
-    /// hash equals the last published one is not published, so an idle surface
-    /// window sends nothing. Any published frame of a surface window records its
-    /// hash.
+    /// Render and publish a window. With [`Publish::IfChanged`], a frame equal
+    /// to the published one is not published, so an idle surface window sends
+    /// nothing.
+    ///
+    /// Passes that look for change draw without shadows, since a changing
+    /// window needs frames more than it needs a shadow. Once a pass finds
+    /// nothing new it draws the settled frame in full.
     fn flush_frame(&'static self, id: WindowId, publish: Publish) -> Flushed {
-        if RENDERING.with(|active| active.replace(true)) {
+        if RENDERING.replace(true) {
             return Flushed::Nothing;
         }
         struct Reset;
         impl Drop for Reset {
             fn drop(&mut self) {
-                RENDERING.with(|active| active.set(false));
+                RENDERING.set(false);
             }
         }
         let _reset = Reset;
         let _render = lock(&self.render);
-        self.resolve_surfaces(id);
-        let render = {
-            let mut state = lock(&self.windows);
-            state.windows.get_mut(&id).and_then(|window| {
-                let layer = window.layer_context.clone();
-                let surfaces: Vec<(Rect, CaContext)> = window
-                    .surfaces
-                    .visible()
-                    .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
-                    .collect();
-                if layer.is_none() && surfaces.is_empty() {
-                    return None;
-                }
-                (window.bounds.size.width >= 1.0 && window.bounds.size.height >= 1.0)
-                    .then_some(())?;
-                Some((layer, surfaces, bitmap(window, id)?.clone(), window.popup))
-            })
+        let detail = match publish {
+            Publish::Always | Publish::IfChangedFull => Detail::Full,
+            Publish::IfChanged => Detail::Fast,
         };
-        if let Some((layer, surfaces, bitmap, popup)) = render {
-            tracing::debug!(wid = id.0, surfaces = surfaces.len(), "rendering window");
-            bitmap.render(layer.as_ref(), popup, &surfaces);
+        let flushed = self.render_frame(id, publish, detail);
+        if flushed == Flushed::Unchanged
+            && detail == Detail::Fast
+            && self.window_field(id, false, |window| window.degraded)
+        {
+            return self.render_frame(id, publish, Detail::Full);
+        }
+        flushed
+    }
+
+    fn render_frame(&'static self, id: WindowId, publish: Publish, detail: Detail) -> Flushed {
+        self.resolve_surfaces(id);
+        let snapshot = lock(&self.windows).windows.get_mut(&id).and_then(|window| {
+            let layer = window.layer_context.clone();
+            let surfaces: Vec<_> = window
+                .surfaces
+                .visible()
+                .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
+                .collect();
+            if (layer.is_none() && surfaces.is_empty())
+                || window.bounds.size.width < 1.0
+                || window.bounds.size.height < 1.0
+            {
+                return None;
+            }
+            Some((
+                layer,
+                window.popup || window.popup_level,
+                surfaces,
+                bitmap(window, id)?.clone(),
+                window.generation,
+            ))
+        });
+        let mut rendered = None;
+        let mut render_us = 0;
+        if let Some((layer, popup, surfaces, bitmap, generation)) = snapshot {
+            tracing::debug!(
+                wid = id.0,
+                scale = bitmap.scale.get(),
+                surfaces = surfaces.len(),
+                "rendering window"
+            );
+            let started = Instant::now();
+            bitmap.render(layer.as_ref(), popup, &surfaces, detail);
+            render_us = started.elapsed().as_micros() as u64;
+            rendered = Some(generation);
         }
         let message = {
             let mut state = lock(&self.windows);
@@ -530,21 +617,41 @@ impl SkyLight {
             let Some(bitmap) = &window.bitmap else {
                 return Flushed::Nothing;
             };
-            let digest = (!window.surfaces.is_empty()).then(|| bitmap.digest());
-            if publish == Publish::IfChanged && digest.is_some() && digest == window.last_digest {
+            if rendered.is_some_and(|generation| generation != window.generation)
+                || !bitmap.matches(window.bounds.size, window.scale)
+            {
+                return Flushed::Nothing;
+            }
+            let started = Instant::now();
+            let unchanged = publish != Publish::Always && !bitmap.changed();
+            let compare_us = started.elapsed().as_micros() as u64;
+            if unchanged {
+                if detail == Detail::Full {
+                    window.degraded = false;
+                }
                 return Flushed::Unchanged;
             }
+            let started = Instant::now();
             if !bitmap.publish(id) {
                 return Flushed::Nothing;
             }
-            if digest.is_some() {
-                window.last_digest = digest;
-            }
+            tracing::debug!(
+                wid = id.0,
+                width = bitmap.size.width,
+                height = bitmap.size.height,
+                ?detail,
+                render_us,
+                compare_us,
+                publish_us = started.elapsed().as_micros() as u64,
+                "frame timing"
+            );
             window.flush_sequence = window.flush_sequence.wrapping_add(1);
+            window.degraded = detail == Detail::Fast;
             ClientMessage::Flush {
                 wid: id,
-                size: DesktopSize::new(bitmap.width as u32, bitmap.height as u32),
+                size: bitmap.size,
                 stride: bitmap.stride() as u32,
+                generation: window.generation,
                 frame: window.flush_sequence,
             }
         };
@@ -558,6 +665,40 @@ impl SkyLight {
             window.layer_context.is_some() || window.surfaces.has_visible()
         }) {
             self.flush_window(id);
+        }
+    }
+
+    /// Repaint only the windows a menu can change, publishing the ones that changed. Menu tracking
+    /// redraws a highlight per pointer move, so the desktop and the app's large windows are
+    /// published only every quarter second instead. A menu window is told by its size, not by a
+    /// flag, because the ones HIToolbox opens when the pointer moves to another title carry none.
+    pub fn repaint_menu_windows(&'static self) {
+        let display = self.display_config();
+        let limit = f64::from(display.width) * f64::from(display.height) / 4.0;
+        let is_menu = |window: &Window| {
+            window.popup
+                || window.popup_level
+                || window.menubar
+                || window.bounds.size.width * window.bounds.size.height < limit
+        };
+        for id in self.windows_matching(|window| {
+            is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        }) {
+            self.flush_frame(id, Publish::IfChangedFull);
+        }
+        // The app's large windows still change while a menu is open, but not per pointer move.
+        let now = Instant::now();
+        if LARGE_PUBLISHED
+            .get()
+            .is_some_and(|at| at.elapsed() < LARGE_PUBLISH_INTERVAL)
+        {
+            return;
+        }
+        LARGE_PUBLISHED.set(Some(now));
+        for id in self.windows_matching(|window| {
+            !is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
+        }) {
+            self.flush_frame(id, Publish::IfChanged);
         }
     }
 
@@ -595,7 +736,7 @@ impl SkyLight {
     }
 
     /// Observe at the fast interval again after a surface or window change.
-    fn reset_observer_backoff(&self) {
+    pub(crate) fn reset_observer_backoff(&self) {
         lock(&self.observer.state).backoff.reset();
     }
 
@@ -610,22 +751,36 @@ impl SkyLight {
     }
 
     fn observer_tick(&'static self) {
-        if !self.has_surface_windows() || self.observer.pass_pending.swap(true, Ordering::AcqRel) {
+        if !self.has_surface_windows() {
             return;
         }
-        let delay = {
-            let state = lock(&self.observer.state);
+        let (due, delay) = {
+            let mut state = lock(&self.observer.state);
             let interval = Duration::from_millis(state.backoff.interval_ms());
-            state.last_pass.map_or(Duration::ZERO, |last| {
-                interval.saturating_sub(last.elapsed())
-            })
+            let now = Instant::now();
+            let due = state
+                .last_pass
+                .map_or(now, |last| (last + interval).max(now + PASS_GAP));
+            if state.pending.is_some_and(|pending| pending <= due) {
+                return;
+            }
+            state.pending = Some(due);
+            (due, due - now)
         };
         let dispatch = tracing::dispatcher::get_default(Clone::clone);
         darwin::main_after(
             move || {
                 tracing::dispatcher::with_default(&dispatch, || {
+                    {
+                        let mut state = lock(&self.observer.state);
+                        // An earlier pass has replaced this one.
+                        if state.pending != Some(due) {
+                            return;
+                        }
+                        state.pending = None;
+                        state.last_pass = Some(Instant::now());
+                    }
                     darwin::autorelease_pool(|| self.observer_pass());
-                    self.observer.pass_pending.store(false, Ordering::Release);
                 })
             },
             delay.as_millis() as u64,
@@ -636,7 +791,6 @@ impl SkyLight {
         let (rendered, published) = self.repaint_surfaces();
         let mut state = lock(&self.observer.state);
         let next = state.backoff.record(published > 0);
-        state.last_pass = Some(Instant::now());
         tracing::debug!(
             rendered,
             published,

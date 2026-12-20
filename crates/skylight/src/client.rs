@@ -158,9 +158,19 @@ impl Client {
 
     /// Send a message that has no reply.
     pub(crate) fn send(&mut self, host: impl Host, message: ClientMessage) {
+        self.send_with_payload(host, message, &[]);
+    }
+
+    /// Send a message that has no reply, followed by `payload`.
+    pub(crate) fn send_with_payload(
+        &mut self,
+        host: impl Host,
+        message: ClientMessage,
+        payload: &[u8],
+    ) {
         self.connect_if_needed(host);
         // A failed write is logged and disconnects; nothing waits for this message.
-        let _ = self.write(message.encode(Pid::current().into()), &[]);
+        let _ = self.write(message.encode(Pid::current().into()), payload);
     }
 
     /// The socket's connection ID. The handshake waits under the caller's lock,
@@ -184,6 +194,7 @@ impl Client {
                 tracing::info!(
                     width = mode.width,
                     height = mode.height,
+                    scale = mode.scale_factor(),
                     "received virtual display mode"
                 );
                 self.display = Some(mode);

@@ -3,7 +3,7 @@
 # shellcheck disable=SC2154
 prefs=$DPREFIX/Users/alp/Library/Preferences
 mkdir -p "$prefs"
-python3 -I - "$prefs/com.apple.dock.plist" <<'PY'
+python3 -I - "$prefs/com.apple.dock.plist" "${SUGARPLUM_HARNESS_DOCK_SWEEP:-}" <<'PY'
 import plistlib, sys
 plist = {
     "persistent-apps": [
@@ -24,6 +24,8 @@ plist = {
     "mod-count": 1,
     "version": 1,
 }
+if sys.argv[2]:
+    plist |= {"magnification": True, "tilesize": 48, "largesize": 96}
 with open(sys.argv[1], "wb") as f:
     plistlib.dump(plist, f)
 PY

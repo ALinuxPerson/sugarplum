@@ -103,6 +103,11 @@ pub fn number_i64(n: i64) -> Object {
     Object(CFNumber::new_i64(n).into())
 }
 
+/// A new 64-bit floating-point CFNumber.
+pub fn number_f64(n: f64) -> Object {
+    Object(CFNumber::new_f64(n).into())
+}
+
 /// The CFBoolean for `value`.
 pub fn boolean(value: bool) -> Object {
     Object(CFBoolean::new(value).retain().into())

@@ -91,6 +91,10 @@ pub mod windowserver {
     /// function here.
     pub const KEYBOARD_LAYOUT: &str = "SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT";
 
+    /// The backing pixel scale (1 or 2) WindowServer exposes. Clap reads it, so
+    /// it has no function here.
+    pub const SCALE: &str = "SUGARPLUM_WINDOWSERVER_SCALE";
+
     variables! {
         /// WindowServer's log file.
         LOG_FILE = "SUGARPLUM_WINDOWSERVER_LOG_FILE" => fn log_file -> Option<PathBuf> = path;

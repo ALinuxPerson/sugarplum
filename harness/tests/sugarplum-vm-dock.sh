@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Bounded Dock startup diagnostic (DRM backend only) in the shared prefix-finder-diag prefix. Modelled on
+# Bounded Dock startup diagnostic (DRM backend only) in prefix-finder-diag (assembled on demand with the finder layer). Modelled on
 # sugarplum-vm-finder.sh: checks the Dock hash, requires the staged DSMOS key, starts the compositor, launches Dock
 # with the Calculator, Finder and Dock image lists, screenshots the first flush (dock-first) and a stack sample
 # at 20 s, then waits for Dock or the timeout (SUGARPLUM_HARNESS_DOCK_TIMEOUT, default 45 s, 10..600; 124 = Dock was
@@ -36,6 +36,9 @@ if [[ ! $dock_timeout =~ ^[0-9]+$ ]] || ((dock_timeout < 10 || dock_timeout > 60
     echo "SUGARPLUM_HARNESS_DOCK_TIMEOUT must be an integer from 10 to 600 (got '$dock_timeout')" >&2
     exit 2
 fi
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$stage/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
 echo "daefa8a250c97dbf4e08e0d36a66b67a82669f811a639ad65608b3159f3cc3bd  $DPREFIX$exe" | sha256sum -c -
 keyfile=$work/secrets/dsmos-key
@@ -190,7 +193,9 @@ fi
 if [[ -n ${database_mode:-} ]]; then
     db_library=:/usr/local/libexec/libapple-db-shim.dylib
 fi
-timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug \
+skylight_log=info,sugarplum_skylight_ffi::stubs=debug
+if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then skylight_log+=,sugarplum_skylight::window=debug,sugarplum_skylight::input_trace=debug,sugarplum_skylight_ffi::events=debug,sugarplum_skylight_ffi::display=debug,sugarplum_skylight_ffi::windows=debug; fi
+timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=$skylight_log" \
     DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

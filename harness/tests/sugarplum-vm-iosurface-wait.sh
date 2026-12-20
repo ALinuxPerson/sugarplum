@@ -9,6 +9,9 @@ stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 export DPREFIX=$work/prefix-calculator-vm
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "${stage:-$work/stage}/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure base "$DPREFIX"
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY

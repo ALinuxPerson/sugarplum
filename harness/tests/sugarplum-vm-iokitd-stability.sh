@@ -4,6 +4,9 @@
 work=~/sugarplum-work; probe=$work/stage/dist/experiments/big-sur-cache
 sel=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:$(paste -sd: $probe/calculator-boundary-selection.txt)
 export DPREFIX=$work/prefix-calculator-vm
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "${stage:-$work/stage}/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure base "$DPREFIX"
 iok() { ps -eo pid=,comm=,lstart=,args= | awk '$2 == "mldr" && index($0, "/iokitd") {print $1, $3, $4, $5, $6}'; }
 timeout -k 3 25 darling shell true; sleep 2; echo "before: $(iok)"
 for i in 1 2 3; do

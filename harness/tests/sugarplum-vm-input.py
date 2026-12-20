@@ -6,6 +6,11 @@
 #                                        With a pointer log, a POINT may appear between key events.
 #   mouse [--deadline S] [--hover] LOG POINT...    POINT is X,Y (move, click) or X,Y,X2,Y2 (press, drag, release) in
 #                                        compositor coordinates. LOG is the compositor log with "pointer at X,Y" lines.
+#   sweep [--deadline S] [--seconds S] [--period S] [--rate HZ] LOG X,Y X,Y
+#                                        move between two compositor points without pressing (frame rate runs)
+#   rapid [--deadline S] [--repeats N] [--gap S] LOG X,Y...
+#                                        click each point in turn, N times over, with GAP seconds between clicks and no
+#                                        position check after the move (menu bar rapid-fire runs)
 #   park [--deadline S] FX,FY            move the absolute pointer to screen fractions 0..1 and exit
 #
 # The pointer is an absolute device (0..65535 per axis) that KWin maps to the screen. Each mouse run calibrates
@@ -349,6 +354,73 @@ def run_mouse(device, args):
     status("mouse", f"delivered {len(args.points)} pointer actions")
 
 
+def run_sweep(device, args):
+    """Move back and forth between two points at a fixed rate, without pressing."""
+    tail = LogTail(args.log)
+    device.ioctl(UI_SET_EVBIT, EV_KEY)
+    device.ioctl(UI_SET_EVBIT, EV_ABS)
+    for button in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+        device.ioctl(UI_SET_KEYBIT, button)
+    for axis in (ABS_X, ABS_Y):
+        device.ioctl(UI_SET_ABSBIT, axis)
+        device.ioctl(UI_ABS_SETUP, struct.pack("H2xiiiiii", axis, 0, 0, ABS_MAX, 0, 0, 0))
+    device.setup(b"Aqua Wayland test pointer", 2)
+    device.create()
+    status("sweep", "device created")
+    time.sleep(SETTLE_S)
+    pointer = Pointer(device, tail)
+    pointer.calibrate()
+    (start, _), (end, _) = args.points
+    pointer.settle(*start)
+    status("sweep", f"begin {time.monotonic():.3f}")
+    began = time.monotonic()
+    while (elapsed := time.monotonic() - began) < args.seconds:
+        # A triangle wave: one crossing every `period` seconds.
+        phase = (elapsed / args.period) % 2.0
+        t = phase if phase <= 1.0 else 2.0 - phase
+        x = start[0] + (end[0] - start[0]) * t
+        y = start[1] + (end[1] - start[1]) * t
+        pointer.move_abs(*abs_for(pointer.cal, x, y))
+        time.sleep(1 / args.rate)
+        device.check_deadline()
+    status("sweep", f"delivered sweep end {time.monotonic():.3f}")
+
+
+def run_rapid(device, args):
+    """Click each point in turn, repeatedly, as fast as a hand could: move, press, release, short gap."""
+    tail = LogTail(args.log)
+    device.ioctl(UI_SET_EVBIT, EV_KEY)
+    device.ioctl(UI_SET_EVBIT, EV_ABS)
+    for button in (BTN_LEFT, BTN_RIGHT, BTN_MIDDLE):
+        device.ioctl(UI_SET_KEYBIT, button)
+    for axis in (ABS_X, ABS_Y):
+        device.ioctl(UI_SET_ABSBIT, axis)
+        device.ioctl(UI_ABS_SETUP, struct.pack("H2xiiiiii", axis, 0, 0, ABS_MAX, 0, 0, 0))
+    device.setup(b"Aqua Wayland test pointer", 2)
+    device.create()
+    status("rapid", "device created")
+    time.sleep(SETTLE_S)
+    pointer = Pointer(device, tail)
+    pointer.calibrate()
+    clicks = 0
+    status("rapid", f"begin {time.monotonic():.3f}")
+    for _ in range(args.repeats):
+        for (x, y), _end in args.points:
+            device.check_deadline()
+            pointer.move_abs(*abs_for(pointer.cal, x, y))
+            time.sleep(0.02)
+            device.emit(EV_KEY, BTN_LEFT, 1)
+            device.pressed_keys.add(BTN_LEFT)
+            device.sync()
+            time.sleep(0.03)
+            device.emit(EV_KEY, BTN_LEFT, 0)
+            device.pressed_keys.discard(BTN_LEFT)
+            device.sync()
+            clicks += 1
+            time.sleep(args.gap)
+    status("rapid", f"delivered {clicks} pointer actions end {time.monotonic():.3f}")
+
+
 def run_park(device, args):
     device.ioctl(UI_SET_EVBIT, EV_KEY)
     device.ioctl(UI_SET_EVBIT, EV_ABS)
@@ -384,6 +456,19 @@ def build_parser():
     mouse.add_argument("--hover", action="store_true", help="pause over each target before pressing")
     mouse.add_argument("log", metavar="LOG")
     mouse.add_argument("points", nargs="+", metavar="POINT")
+    sweep = sub.add_parser("sweep")
+    sweep.add_argument("--deadline", type=float, default=30.0)
+    sweep.add_argument("--seconds", type=float, default=10.0)
+    sweep.add_argument("--period", type=float, default=2.0, help="seconds per crossing")
+    sweep.add_argument("--rate", type=float, default=60.0, help="motion events per second")
+    sweep.add_argument("log", metavar="LOG")
+    sweep.add_argument("points", nargs=2, metavar="X,Y")
+    rapid = sub.add_parser("rapid")
+    rapid.add_argument("--deadline", type=float, default=60.0)
+    rapid.add_argument("--repeats", type=int, default=1)
+    rapid.add_argument("--gap", type=float, default=0.05, help="seconds between clicks")
+    rapid.add_argument("log", metavar="LOG")
+    rapid.add_argument("points", nargs="+", metavar="X,Y")
     park = sub.add_parser("park")
     park.add_argument("--deadline", type=float, default=5.0)
     park.add_argument("fractions", metavar="FX,FY")
@@ -406,7 +491,7 @@ def parse_args(argv):
                 args.codes = actions
             else:
                 args.codes = parse_key_codes(args.codes)
-        elif args.command == "mouse":
+        elif args.command in ("mouse", "sweep", "rapid"):
             args.points = [parse_point(text) for text in args.points]
         else:
             args.fractions = parse_fractions(args.fractions)
@@ -419,7 +504,7 @@ def parse_args(argv):
 
 def main(argv=None):
     args = parse_args(sys.argv[1:] if argv is None else argv)
-    runner = {"keys": run_keys, "mouse": run_mouse, "park": run_park}[args.command]
+    runner = {"keys": run_keys, "mouse": run_mouse, "sweep": run_sweep, "rapid": run_rapid, "park": run_park}[args.command]
     device = Device(args.command, args.deadline)
     delivered, result = False, 0
     try:

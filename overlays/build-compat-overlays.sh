@@ -19,6 +19,7 @@ export TMPDIR=/tmp
 sys_out="$overlay_dir/usr/lib/system/libsystem_eligibility.dylib"
 crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
+metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
 sky_dir="$overlay_dir/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A"
 sky_stock="$sky_dir/SkyLightStock"
 sky_out="$sky_dir/SkyLight"
@@ -107,10 +108,24 @@ if [[ -f "$src_dir/crash_trace.c" ]]; then
         "$src_dir/crash_trace.c"
 fi
 
+# Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (docs/archive/checkpoints.md, checkpoint 36).
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -framework CoreFoundation \
+    -install_name /usr/lib/libaqua-app-metadata-test.dylib \
+    -o "$metadata_out" \
+    "$src_dir/app_startup_metadata_probe.c"
+
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$sky_out")
+check_bins=("$sys_out" "$sky_out" "$metadata_out")
 if [[ -f "$crash_out" ]]; then
     check_bins+=("$crash_out")
 fi

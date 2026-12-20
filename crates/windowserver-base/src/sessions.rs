@@ -84,6 +84,11 @@ impl Sessions {
             .map(|(&id, _)| id)
     }
 
+    /// The process a connection named.
+    pub fn pid_of(&self, id: ConnectionId) -> Option<Pid> {
+        self.clients.get(&id)?.pid
+    }
+
     pub fn is_connected(&self, pid: Pid) -> bool {
         self.client_for(pid).is_some()
     }

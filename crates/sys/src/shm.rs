@@ -118,20 +118,17 @@ impl Pixels {
         (0..self.bytes / 4).all(|i| self.word(i) == 0)
     }
 
-    /// FNV-1a over the pixels as 64-bit words. A trailing 32-bit word is folded
-    /// in separately.
-    pub fn digest(&self) -> u64 {
-        const PRIME: u64 = 0x0000_0100_0000_01b3;
-        let fold = |hash: u64, word: u64| (hash ^ word).wrapping_mul(PRIME);
-        let words = self.bytes / 4;
-        let mut hash = (0..words / 2).fold(0xcbf2_9ce4_8422_2325, |hash, i| {
-            let word = u64::from(self.word(2 * i)) | u64::from(self.word(2 * i + 1)) << 32;
-            fold(hash, word)
-        });
-        if !words.is_multiple_of(2) {
-            hash = fold(hash, u64::from(self.word(words - 1)));
-        }
-        hash
+    /// Whether the drawing buffer differs from the shared mapping, which holds
+    /// the last published pixels. Without a mapping it always does.
+    pub fn differs_from_published(&self) -> bool {
+        let Some(mapping) = &self.shared else {
+            return true;
+        };
+        // SAFETY: only `publish` writes the mapping, and the caller's render
+        // lock keeps it from running during this read.
+        let map = unsafe { &*mapping.get() };
+        let length = self.bytes.min(map.len());
+        self.drawn()[..length] != map[..length]
     }
 
     const fn drawn(&self) -> &[u8] {
@@ -220,13 +217,19 @@ mod tests {
     }
 
     #[test]
-    fn the_digest_covers_a_trailing_word() {
-        let pixels = Pixels::private(12);
-        let blank = pixels.digest();
+    fn a_frame_differs_until_it_is_published() {
+        assert!(Pixels::private(12).differs_from_published());
+
+        let path = scratch("differs");
+        let pixels = Pixels::shared(&path, 12).expect("shared backing");
+        assert!(!pixels.differs_from_published());
         // SAFETY: byte 8 is inside the 12-byte buffer.
         let last = unsafe { pixels.address().add(8) };
         // SAFETY: the pointer is valid and unshared.
         unsafe { last.write(1) };
-        assert_ne!(pixels.digest(), blank);
+        assert!(pixels.differs_from_published());
+        pixels.publish().expect("publish");
+        assert!(!pixels.differs_from_published());
+        std::fs::remove_file(&path).expect("remove test backing");
     }
 }

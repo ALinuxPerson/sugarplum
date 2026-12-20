@@ -94,6 +94,7 @@ abi! {
         let Some((dock, dock_orientation, dock_reason)) = with_logging(|| skylight().dock_bounds()) else {
             return CgError::IllegalArgument.code();
         };
+        with_logging(|| tracing::debug!(?dock, orientation = ?dock_orientation, reason = ?dock_reason, "SLSGetDockRectWithOrientation"));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(rect, dock) };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
@@ -149,8 +150,8 @@ abi! {
         cf::array(&[&cf::number(0)]).into_raw()
     }
     fn SLDisplayModeGetIOFlags(_: Raw) -> u32 { (1 << 25) | 7 }
-    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { display_config().width as usize }
-    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { display_config().height as usize }
+    fn SLDisplayModeGetPixelsWide(_: Raw) -> usize { display_config().pixel_size().width as usize }
+    fn SLDisplayModeGetPixelsHigh(_: Raw) -> usize { display_config().pixel_size().height as usize }
     fn SLSDisplayGetCurrentHeadroom(_: DisplayId) -> f32 { 1.0 }
     fn SLSDisplayGetPotentialHeadroom(_: DisplayId) -> f32 { 1.0 }
     fn SLSDisplayGetReferenceHeadroom(_: DisplayId) -> f32 { 1.0 }

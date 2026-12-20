@@ -5,13 +5,13 @@ use std::path::{Path, PathBuf};
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
-use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer};
+use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, TextureFilter};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
 use sugarplum_windowserver_base::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
-use crate::scene::{self, Layout, Scene};
+use crate::scene::{self, Layout, Scene, physical_size};
 use sugarplum_windowserver_base::WindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
@@ -144,41 +144,39 @@ pub fn read_framebuffer(
     })
 }
 
-/// Render the desktop at scale 1 into an offscreen texture and read it back.
+/// Render the desktop at its backing scale into an offscreen texture and read it back.
 pub fn render_desktop(
     renderer: &mut GlesRenderer,
     scene: &mut Scene<GlesTexture>,
     server: &mut WindowServer<Mappings>,
-    size: Size<i32, Physical>,
     cursor_at: Option<DesktopPoint>,
 ) -> Result<Shot, Failure> {
     let fail = |what: &str, e: &dyn std::fmt::Debug| {
         Failure::new(ScreenshotError::Render, format!("{what}: {e:?}"))
     };
+    let display = server.display();
+    let pixel_size = physical_size(display.pixel_size());
+    let layout = Layout::at_scale(pixel_size, server.desktop(), display.scale().get());
+    renderer
+        .upscale_filter(TextureFilter::Nearest)
+        .map_err(|e| fail("upscale filter", &e))?;
     scene.import_dirty(renderer, server);
     if cursor_at.is_some() {
         scene.ensure_cursor(renderer);
     }
     let mut texture: GlesTexture = renderer
-        .create_buffer(Fourcc::Abgr8888, Size::from((size.w, size.h)))
+        .create_buffer(Fourcc::Abgr8888, Size::from((pixel_size.w, pixel_size.h)))
         .map_err(|e| fail("create buffer", &e))?;
     let mut target = renderer.bind(&mut texture).map_err(|e| fail("bind", &e))?;
     {
         let mut frame = renderer
-            .render(&mut target, size, Transform::Normal)
+            .render(&mut target, pixel_size, Transform::Normal)
             .map_err(|e| fail("render", &e))?;
-        scene::draw(
-            &mut frame,
-            scene,
-            server,
-            &Layout::identity(size),
-            cursor_at,
-        )
-        .map_err(|e| fail("draw", &e))?;
+        scene::draw(&mut frame, scene, server, &layout, cursor_at).map_err(|e| fail("draw", &e))?;
         let sync = frame.finish().map_err(|e| fail("finish", &e))?;
         let _ = sync.wait();
     }
-    read_framebuffer(renderer, &target, size)
+    read_framebuffer(renderer, &target, pixel_size)
 }
 
 #[cfg(test)]

@@ -159,6 +159,10 @@ pub enum Opcode {
     PointerState = 20,
     /// Query the Dock's bounds.
     DockBounds = 21,
+    /// Set an app's background event mask and shape.
+    BackgroundEvents = 22,
+    /// Query an app's background event mask.
+    BackgroundMask = 23,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -179,6 +183,10 @@ pub enum Opcode {
     ReplyFrame = 108,
     /// The answer to a Spaces request.
     SpacesReply = 109,
+    /// The pointer entered a background event shape.
+    PointerEntered = 110,
+    /// The pointer left a background event shape.
+    PointerExited = 111,
 }
 
 /// Why a frame is not a message.

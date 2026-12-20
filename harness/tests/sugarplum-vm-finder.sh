@@ -13,6 +13,9 @@ XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$stage/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 echo "5d7d0db44dbe733892220377c67e7417ba4b918abde4d347433a0f24badd1e82  $DPREFIX$exe" | sha256sum -c -
 keyfile=$work/secrets/dsmos-key
@@ -110,90 +113,12 @@ sample_host() {
         done
     fi
 }
-stage_data_volume() {
-    local data=$DPREFIX/System/Volumes/Data directory name target link
-    local entries=()
-    for directory in "$DPREFIX" "$DPREFIX/System" "$DPREFIX/System/Volumes" "$data"; do
-        if [[ -L $directory || ( -e $directory && ! -d $directory ) ]]; then
-            echo "Unexpected Finder prefix path: $directory" >&2
-            return 1
-        fi
-    done
-    for name in Applications Developer Library Network System Users Volumes bin cores dev etc home opt private proc sbin tmp usr var; do
-        if [[ ! -e $DPREFIX/$name && ! -L $DPREFIX/$name && ! -e $stock_root/$name && ! -L $stock_root/$name ]]; then
-            continue
-        fi
-        target=../../../$name
-        link=$data/$name
-        if [[ -L $link && $(readlink -- "$link") == "$target" ]]; then
-            continue
-        fi
-        if [[ -e $link || -L $link ]]; then
-            echo "Unexpected existing Finder Data entry: $link" >&2
-            return 1
-        fi
-        entries+=("$name")
-    done
-    # The upper directory masks Darling's lower Data symlink. Resolve each
-    # forwarder from inside the mounted Darling root to include both layers.
-    (umask 022; mkdir -p -- "$data")
-    for name in "${entries[@]}"; do
-        ln -sT -- "../../../$name" "$data/$name"
-    done
-}
-stage_progress_configuration() {
-    /usr/bin/python3 - "$stock_root" "$DPREFIX" <<'PY'
-import os
-from pathlib import Path
-import plistlib
-import sys
-import tempfile
-
-stock_root, prefix = map(Path, sys.argv[1:])
-path = Path("System/Library/LaunchDaemons/com.apple.FileCoordination.plist")
-destination = prefix / path
-service = "com.apple.ProgressReporting"
-
-def load_plist(file):
-    with file.open("rb") as stream:
-        return plistlib.load(stream)
-
-for parent in (prefix, prefix / "System", prefix / "System/Library", destination.parent):
-    if parent.is_symlink() or (parent.exists() and not parent.is_dir()):
-        sys.exit(f"Unexpected Finder prefix path: {parent}")
-
-expected = load_plist(stock_root / path)
-services = expected.get("MachServices")
-if not isinstance(services, dict) or services.get(service) is not True:
-    sys.exit(f"Expected enabled {service} in the stock file coordination plist")
-del services[service]
-expected_bytes = plistlib.dumps(expected)
-
-if not os.path.lexists(destination):
-    os.umask(0o022)
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=destination.parent) as staged:
-        staged.write(expected_bytes)
-        staged.flush()
-        os.fchmod(staged.fileno(), 0o644)
-        try:
-            os.link(staged.name, destination)
-        except FileExistsError:
-            pass  # A concurrent install must pass the same verification.
-
-if destination.is_symlink() or not destination.is_file():
-    sys.exit(f"Unexpected Finder file coordination path: {destination}")
-if plistlib.dumps(load_plist(destination)) != expected_bytes:
-    sys.exit(f"Conflicting Finder file coordination plist: {destination}")
-print(f"Finder file coordination plist verified: omitted only MachServices.{service}")
-PY
-}
 sample_host
 folder=/Users/$(id -un)/FinderTest
 SUGARPLUM_HARNESS_GOTO_PATH=${SUGARPLUM_HARNESS_GOTO_PATH:-$folder}
 browse=${SUGARPLUM_HARNESS_FINDER_BROWSE:-0}
 menus=0
-if [[ ${SUGARPLUM_HARNESS_MODE:-} == menus ]]; then
+if [[ ${SUGARPLUM_HARNESS_MODE:-} == menus || ${SUGARPLUM_HARNESS_MODE:-} == menu-perf ]]; then
     [[ $(aqua_backend) == drm ]] || exit 2
     menus=1
     browse=1
@@ -228,9 +153,9 @@ echo "goto_path=$SUGARPLUM_HARNESS_GOTO_PATH"
 mkdir -p "$DPREFIX$folder/Subfolder"
 touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
 if [[ ${SUGARPLUM_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
-    stage_data_volume
+    aqua_prefix_data_volume "$DPREFIX"
 fi
-stage_progress_configuration >> "$logs/setup.log" 2>&1
+aqua_prefix_progress_plist "$DPREFIX" >> "$logs/setup.log" 2>&1
 timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
 if [[ ${SUGARPLUM_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
     # shellcheck disable=SC2016 # Expanded inside Darling's bash.
@@ -485,6 +410,10 @@ for ((i=0; i<80; i++)); do
                 fi
                 # shellcheck source=harness/sugarplum-vm-menus.sh
                 source "$stage/sugarplum-vm-menus.sh"
+                if [[ ${SUGARPLUM_HARNESS_MODE:-} == menu-perf ]]; then
+                    run_menu_perf
+                    exit
+                fi
                 run_menus
                 exit 0
             elif [[ $browse == 1 && -n ${first_folder_line:-} ]]; then

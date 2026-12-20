@@ -17,11 +17,10 @@ use std::path::{Path, PathBuf};
 use anyhow::Context;
 use calloop::signals::{Signal, Signals};
 use clap::{Parser, ValueEnum};
-use compositor::{Compositor, Mappings};
 use directories::ProjectDirs;
 use ipc::IpcServer;
 use sugarplum_models::{DesktopSize, env, paths};
-use sugarplum_windowserver_base::{Config, WindowServer};
+use sugarplum_windowserver_base::Config;
 
 /// The longest layout name the wire format carries.
 const MAX_LAYOUT_LEN: usize = 23;
@@ -47,6 +46,9 @@ struct Args {
     /// Desktop height in points.
     #[arg(long, default_value_t = 800, value_parser = clap::value_parser!(u32).range(1..=i64::from(i32::MAX)))]
     height: u32,
+    /// Backing pixels per desktop point (1 or 2). Defaults to 2 on HiDPI outputs, else 1.
+    #[arg(long, env = env::windowserver::SCALE, value_parser = clap::value_parser!(u32).range(1..=2))]
+    scale: Option<u32>,
     /// Where the desktop is shown.
     #[arg(long, value_enum, default_value_t = Backend::Winit)]
     backend: Backend,
@@ -117,16 +119,15 @@ fn main() -> anyhow::Result<()> {
     tracing::info!("keyboard layout {}", layout);
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
+        scale: 1,
         keyboard_layout: layout,
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
     };
-    let server = WindowServer::new(config, Mappings::default());
-    let compositor = Compositor::new(server, ipc);
 
     match signals {
-        Some(signals) => drm::run(compositor, &screenshot_dir, signals),
-        None => winit::run(compositor, &screenshot_dir),
+        Some(signals) => drm::run(config, args.scale, ipc, &screenshot_dir, signals),
+        None => winit::run(config, args.scale, ipc, &screenshot_dir),
     }
 }
 
@@ -143,6 +144,7 @@ mod tests {
         let args = parse(&[]).unwrap();
         assert_eq!(args.backend, Backend::Winit);
         assert_eq!((args.width, args.height), (1280, 800));
+        assert_eq!(args.scale, None);
         assert!(args.screenshot_dir.is_none());
     }
 
@@ -155,6 +157,8 @@ mod tests {
             "/tmp/x.sock",
             "--width",
             "640",
+            "--scale",
+            "2",
             "--screenshot-dir",
             "/tmp/shots",
         ])
@@ -162,7 +166,9 @@ mod tests {
         assert_eq!(args.backend, Backend::Drm);
         assert_eq!(args.socket, PathBuf::from("/tmp/x.sock"));
         assert_eq!(args.width, 640);
+        assert_eq!(args.scale, Some(2));
         assert_eq!(args.screenshot_dir, Some(PathBuf::from("/tmp/shots")));
+        assert_eq!(parse(&["--scale", "1"]).unwrap().scale, Some(1));
     }
 
     #[test]
@@ -175,6 +181,9 @@ mod tests {
             &["--width", "wide"],
             &["--width", "0"],
             &["--height", "4294967295"],
+            &["--scale", "0"],
+            &["--scale", "3"],
+            &["--scale", "two"],
             &["--socket"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");

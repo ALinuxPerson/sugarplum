@@ -109,13 +109,26 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     done
     sleep 1
     snapshot systemuiserver
-    region=260x130+1020+0
-    case $menu_extra in
-        both) closed=73495a77ed9138f8ffcd0124f70865097fb5d1841f3dd75b6e19daf1f6e89b0d ;;
-        eject) region=100x55+1180+0; closed=178f36508aa36c0abee0dc789b052d1d1e973f9f615d121157fc1414aa0a0cfc ;;
-        timemachine) closed=16d4b8a30ec208eef6c67ffdb8cb44872bf01f57696977379bfda5756eb030b3 ;;
-    esac
-    check_region systemuiserver "$region" "$closed"
+    # Test the fixed-width status slots separately from the popup. This
+    # works with one or both extras and avoids the ticking clock.
+    check_extras() {
+        local image=$1 extra left=1242
+        for extra in "${extras[@]}"; do
+            case $extra in
+                Eject) check_region "$image" "38x24+$left+0" \
+                    1b0e2e70ed681b6ebeaffa56bb25f9e7bf69af979713827eee4202e8c551e766 \
+                    019eff9a9d3a5bc9e772ff3fca382e5467893760434dd7d5c22c8a0913276c5b ;;
+                TimeMachine) check_region "$image" "38x24+$left+0" \
+                    b3861bf2e81d82ef070c371ea01b133963295f655f95d12f28ddafe67251fa0b \
+                    a430c7362e3ab56b4a973361b349a2b5e3e97b5749f5cf6973d9897a944027dc ;;
+            esac
+            left=$((left - 38))
+        done
+        check_region "$image" 260x106+1020+24 \
+            6d47d1a8ab7d7c4df5a8e4f10078ed8b245c65a2e2bb095169bd1133c4f9f532 \
+            44b847d64afb61130a317157f3746afa063bb26d46a17a494a40e67865d64346
+    }
+    check_extras systemuiserver
 fi
 if [[ ${2:-} == controlcenter ]]; then
     mouse 640,398
@@ -179,34 +192,29 @@ if [[ ${2:-} == controlcenter ]]; then
         echo "CONTROLCENTER_CRASH=$cc_crash"
     } | tee "$logs/controlcenter-summary.txt"
     [[ $cc_alive == yes && -n $cc_pid ]]
-    # Omit the ticking clock from the menu pixel comparisons.
-    region=260x106+1020+24
-    closed=6d47d1a8ab7d7c4df5a8e4f10078ed8b245c65a2e2bb095169bd1133c4f9f532
-    menu_extra=combined
 fi
 if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     x=1260
     for name in "${extras[@]}"; do
-        case $menu_extra:$name in
-            combined:Eject) open_hash=634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 ;;
-            combined:TimeMachine) open_hash=00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 ;;
-            both:Eject) open_hash=8bb59892bd3ab33c9f1bead473f1e7d7a3c731d7f1947d71e5994b1e48788504 ;;
-            both:TimeMachine) open_hash=539e8c2d13ef8712239b5eab2a4a5aa3bca3de0cc6f654566e79d4c2c5afce14 ;;
-            eject:Eject) open_hash=ee6e35d03596ca3e029e3e4486276b5d5befcb8a4af76fd9750527c063244e63 ;;
-            timemachine:TimeMachine) open_hash=52bd0d2627d0e35436ed390c43e3f17bd86b6be00ec6747e58ea92554f2ab0df ;;
-        esac
         open_snap=${name,,}-menu
         first=$(( $(wc -l < "$log") + 1 ))
         mouse "$x,12"
         wait_for_event "window ordered pid=$owner .*place=1$" "$first"
         sleep 1
         snapshot "$open_snap"
-        check_region "$open_snap" "$region" "$open_hash"
+        case $name in
+            Eject) check_region "$open_snap" 260x106+1020+24 \
+                634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 \
+                f9bae5876a60311e4d38847f2cf54e9aeee150edbe2104000597edab35594e3d ;;
+            TimeMachine) check_region "$open_snap" 260x106+1020+24 \
+                00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 \
+                00411ae44933af8a4765946316af4ac6d43128ba0d78108abebe8cc8a4b55ab8 ;;
+        esac
         front finder "tracking-$name"
         mouse "$x,12"
         sleep 1
         snapshot "dismissed-$name"
-        check_region "dismissed-$name" "$region" "$closed"
+        check_extras "dismissed-$name"
         kill -0 "$ui"
         menu_apps_alive
         front finder "after-$name"
@@ -241,7 +249,9 @@ if [[ ${2:-} == controlcenter ]]; then
         read -r left width < <(sed -nE "s/.*window flushed .*wid=$panel pos=\(([0-9]+),24\) size=([0-9]+)x[0-9]+ .*/\1 \2/p" "$probe_ops" | tail -1)
         (( left <= center && center < left + width ))
         # Both panels have transparent margins around their visible controls.
-        variation=$(timeout 5 convert "$logs/cc-$lower-open.png" -crop 230x75+1020+40 -format '%[fx:standard_deviation]' info:)
+        panel_scale=$(desktop_scale "$logs/cc-$lower-open.png")
+        panel_crop=$(desktop_crop "$panel_scale" 230x75+1020+40)
+        variation=$(timeout 5 convert "$logs/cc-$lower-open.png" -crop "$panel_crop" -format '%[fx:standard_deviation]' info:)
         echo "CC_${title^^}_PANEL=$panel x=$left width=$width variation=$variation" | tee -a "$logs/controlcenter-summary.txt"
         awk -v v="$variation" 'BEGIN { exit !(v > 0.04) }'
         front finder "tracking-$lower"

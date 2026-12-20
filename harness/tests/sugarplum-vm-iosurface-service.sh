@@ -4,6 +4,9 @@
 set -uo pipefail
 work=$HOME/sugarplum-work; stage=$work/stage; probe=$stage/dist/experiments/big-sur-cache
 export DPREFIX=$work/prefix-calculator-vm
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "${stage:-$work/stage}/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure base "$DPREFIX"
 out=$work/logs/iosurface-service-$(date +%Y%m%d-%H%M%S).log
 selection=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 stock=/usr/local/libexec/darling/usr/lib/dyld; prior=$(stat -c '%y' "$stock")

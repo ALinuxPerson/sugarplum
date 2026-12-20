@@ -255,8 +255,8 @@ pub struct Backoff {
 }
 
 impl Backoff {
-    /// The shortest interval.
-    pub const MIN_MS: u64 = 100;
+    /// The shortest interval, one frame at 60 Hz.
+    pub const MIN_MS: u64 = 16;
     /// The longest interval.
     pub const MAX_MS: u64 = 1000;
 
@@ -517,13 +517,13 @@ mod tests {
     #[test]
     fn backoff_doubles_to_the_cap_and_resets_on_change() {
         let mut backoff = Backoff::new();
-        assert_eq!(backoff.interval_ms(), 100);
-        let steps: Vec<u64> = (0..6).map(|_| backoff.record(false)).collect();
-        assert_eq!(steps, [200, 400, 800, 1000, 1000, 1000]);
-        assert_eq!(backoff.record(true), 100);
+        assert_eq!(backoff.interval_ms(), 16);
+        let steps: Vec<u64> = (0..8).map(|_| backoff.record(false)).collect();
+        assert_eq!(steps, [32, 64, 128, 256, 512, 1000, 1000, 1000]);
+        assert_eq!(backoff.record(true), 16);
         backoff.record(false);
         backoff.reset();
-        assert_eq!(backoff.interval_ms(), 100);
+        assert_eq!(backoff.interval_ms(), 16);
     }
 
     #[test]

@@ -1,14 +1,14 @@
 //! Client messages.
 
-use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, OrderPlace, Pid, ScreenshotError, Seq, WindowId, WindowLevel,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason, OrderPlace,
+    Pid, PixelSize, ScreenshotError, Seq, WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
-    AppPolicy, ClientMessage, Connected, DockBounds, Header, Hit, PointerState, Reply,
-    ServerMessage,
+    AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, Header, Hit, PointerState,
+    Reply, ServerMessage,
 };
 
 use crate::{
@@ -80,14 +80,9 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Connect if seq != Seq::default() => {
                 self.sessions.register(client);
-                let desktop = self.config.desktop;
                 let connected = Connected {
                     connection: client,
-                    display: DisplayConfig {
-                        width: desktop.width,
-                        height: desktop.height,
-                        refresh_hz: 60,
-                    },
+                    display: self.display(),
                 };
                 ServerMessage::Reply(Reply::new(seq, &connected))
             }
@@ -135,6 +130,20 @@ impl<B: Backings> WindowServer<B> {
                     input: self.pointer.snapshot(None),
                 };
                 ServerMessage::Reply(Reply::new(seq, &state))
+            }
+            C::BackgroundEvents {
+                cid,
+                mask,
+                keep_shape,
+                ..
+            } => {
+                let rects = (!keep_shape).then(|| sugarplum_protocol::background::decode(payload));
+                self.set_background(client, cid, mask, rects, fx);
+                return false;
+            }
+            C::BackgroundMask { cid } if request => {
+                let mask = self.background_mask(client, cid);
+                ServerMessage::Reply(Reply::new(seq, &BackgroundMask { mask }))
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
             C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
@@ -275,6 +284,7 @@ impl<B: Backings> WindowServer<B> {
             C::Shape { rect, .. } => {
                 let win = self.windows.entry(key);
                 if win.rect.size != rect.size {
+                    win.backing_size = PixelSize::default();
                     self.backings.unmap(key);
                 }
                 win.rect = rect;
@@ -321,25 +331,37 @@ impl<B: Backings> WindowServer<B> {
             C::Flush {
                 size,
                 stride,
+                generation,
                 frame,
                 ..
             } => {
+                let display = self.display();
                 let Some(win) = self.windows.get_mut(key) else {
                     return false;
                 };
                 // Geometry comes from create, move and shape requests. A
-                // frame produced before a resize cannot resize the window back.
-                if win.rect.size != size {
+                // frame produced before a resize or resolution switch cannot
+                // replace the backing with the wrong dimensions.
+                if win.rect.size.is_empty() || size.is_empty() {
                     return false;
                 }
+                if size != backing_size(win.rect.size, display.window_scale(win.resolution)) {
+                    return false;
+                }
+                let min_stride = size.width.saturating_mul(BYTES_PER_PIXEL);
+                let effective_stride = if stride > 0 { stride } else { min_stride };
+                if effective_stride < min_stride {
+                    return false;
+                }
+                if win.backing_size != size || win.generation != generation {
+                    self.backings.unmap(key);
+                }
+                win.generation = generation;
+                win.backing_size = size;
+                win.stride = effective_stride;
                 self.backings.map(key);
-                win.stride = if stride > 0 {
-                    stride
-                } else {
-                    size.width * BYTES_PER_PIXEL
-                };
                 win.dirty = true;
-                if !win.rect.size.is_empty() && win.ordered != Some(false) {
+                if win.ordered != Some(false) {
                     win.mapped = true;
                 }
                 tracing::info!(
@@ -347,6 +369,7 @@ impl<B: Backings> WindowServer<B> {
                     wid = wid.0,
                     pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
                     size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
+                    backing = %format_args!("{}x{}", size.width, size.height),
                     stride = win.stride,
                     seq = frame,
                     "window flushed"
@@ -396,10 +419,21 @@ impl<B: Backings> WindowServer<B> {
                 false
             }
             C::WindowResolution { resolution, .. } => {
-                if resolution > 0.0
+                let display = self.display();
+                if resolution.is_finite()
+                    && resolution > 0.0
                     && let Some(win) = self.windows.get_mut(key)
+                    && (win.resolution - resolution).abs() > f64::EPSILON
                 {
                     win.resolution = resolution;
+                    // A late resolution notification can describe the already
+                    // presented Dock. Its observer skips identical frames.
+                    if win.backing_size
+                        != backing_size(win.rect.size, display.window_scale(resolution))
+                    {
+                        win.backing_size = PixelSize::default();
+                        self.backings.unmap(key);
+                    }
                 }
                 false
             }
@@ -456,6 +490,8 @@ impl<B: Backings> WindowServer<B> {
             | C::WindowMetadata { .. }
             | C::Spaces { .. }
             | C::PointerState
+            | C::BackgroundEvents { .. }
+            | C::BackgroundMask { .. }
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false
@@ -535,15 +571,13 @@ impl<B: Backings> WindowServer<B> {
             .visible_windows()
             .filter(|win| win.is_dock())
             .filter_map(|win: &Window| win.pixel_bounds(self.backings.pixels(win.key())?, desktop))
-            .reduce(|[l, t, r, b], [left, top, right, bottom]| {
-                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
-            });
-        let rect = if let Some([left, top, right, bottom]) = bounds {
+            .reduce(|visible, other| visible.union(&other));
+        let rect = if let Some(visible) = bounds {
             DesktopRect::new(
-                left as i32,
-                top as i32,
-                (right - left) as u32,
-                (bottom - top) as u32,
+                visible.min.x as i32,
+                visible.min.y as i32,
+                visible.width() as u32,
+                visible.height() as u32,
             )
         } else {
             DesktopRect::new(0, desktop.height as i32, desktop.width, 0)

@@ -32,10 +32,13 @@ use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
-use sugarplum_windowserver_base::{Hotkey, Input, ScreenshotRequest, is_modifier};
+use sugarplum_windowserver_base::{
+    Config, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
+};
 
-use crate::compositor::{Compositor, IDLE_REDRAW, insert_error};
+use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
+use crate::ipc::IpcServer;
 use crate::scene::{self, Layout, Scene};
 use crate::screenshot::{self, Failure};
 
@@ -73,7 +76,9 @@ struct Output {
 }
 
 pub fn run(
-    mut compositor: Compositor,
+    mut config: Config,
+    scale: Option<u32>,
+    ipc: IpcServer,
     screenshot_dir: &Path,
     signals: Signals,
 ) -> anyhow::Result<()> {
@@ -128,7 +133,7 @@ pub fn run(
             .context("no GPU found on this seat")
     }
 
-    let desktop = compositor.server.desktop();
+    let desktop = config.desktop;
     let mut event_loop: EventLoop<'static, State> = EventLoop::try_new()?;
     let handle = event_loop.handle();
 
@@ -189,15 +194,16 @@ pub fn run(
     // SAFETY: the context was just created and this single-threaded process never makes it
     // current anywhere else.
     let mut renderer = unsafe { GlesRenderer::new(context)? };
-    renderer.upscale_filter(TextureFilter::Nearest)?;
+    renderer.downscale_filter(TextureFilter::Linear)?;
     tracing::info!("renderer gles (GL vendor, version and renderer strings are logged by smithay)");
 
     let output = pick_output(&drm)?;
     let (mode_w, mode_h) = output.mode.size();
     let output_size = Size::from((i32::from(mode_w), i32::from(mode_h)));
     let layout = Layout::fit(output_size, desktop);
+    config.scale = scale.unwrap_or_else(|| scene::backing_scale(layout.scale));
     tracing::info!(
-        "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} offset={},{}",
+        "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} backing_scale={} offset={},{}",
         gpu.display(),
         output.name,
         mode_w,
@@ -205,9 +211,15 @@ pub fn run(
         output.mode.vrefresh(),
         u32::from(output.crtc),
         layout.scale,
+        config.scale,
         layout.offset.x,
         layout.offset.y
     );
+
+    let mut server = WindowServer::new(config, Mappings::default());
+    let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
+    server.place_pointer(center);
+    let compositor = Compositor::new(server, ipc);
 
     let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
     let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);
@@ -250,8 +262,6 @@ pub fn run(
         })
         .map_err(insert_error)?;
 
-    let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
-    compositor.server.place_pointer(center);
     let mut state = State {
         compositor,
         renderer,
@@ -326,14 +336,8 @@ impl State {
             } else {
                 let server = &mut self.compositor.server;
                 let cursor = request.wants_cursor().then(|| server.pointer_position());
-                let desktop = server.desktop().to_i32();
-                let result = screenshot::render_desktop(
-                    &mut self.renderer,
-                    &mut self.scene,
-                    server,
-                    Size::from((desktop.width, desktop.height)),
-                    cursor,
-                );
+                let result =
+                    screenshot::render_desktop(&mut self.renderer, &mut self.scene, server, cursor);
                 self.complete_screenshot(&request, "desktop", result);
             }
         }
@@ -355,8 +359,11 @@ impl State {
     }
 
     fn compose(&mut self) -> anyhow::Result<SyncPoint> {
+        let started = Instant::now();
         self.scene
             .import_dirty(&mut self.renderer, &mut self.compositor.server);
+        self.renderer
+            .upscale_filter(self.scene.filter(&self.compositor.server, &self.layout))?;
         self.scene.ensure_cursor(&mut self.renderer);
         let size: Size<i32, Physical> = self.layout.output;
         let (mut dmabuf, _age) = self.surface.next_buffer()?;
@@ -383,6 +390,10 @@ impl State {
                 result,
             );
         }
+        tracing::debug!(
+            compose_us = started.elapsed().as_micros() as u64,
+            "composed frame"
+        );
         Ok(sync)
     }
 

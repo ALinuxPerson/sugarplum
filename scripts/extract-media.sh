@@ -165,7 +165,8 @@ sha256_of() {
   else sha256sum "$1" | awk '{print $1}'; fi
 }
 size_of() {
-  if [[ "$OS" == Darwin ]]; then stat -f %z "$1"; else stat -c %s "$1"; fi
+  # A GNU stat (nix coreutils) can come first in PATH on macOS; use Apple's.
+  if [[ "$OS" == Darwin ]]; then /usr/bin/stat -f %z "$1"; else stat -c %s "$1"; fi
 }
 free_kb() { df -Pk "$1" | awk 'NR==2 {print $4}'; }
 
@@ -465,6 +466,8 @@ assemble() {
     rm -rf "$FINAL"
   fi
   mv "$asm" "$FINAL"
+  # ipsw writes every file 0644; restore the executable bit of the Mach-O binaries.
+  python3 -I "$REPO_DIR/harness/tools/normalize-media-modes.py" "$FINAL/root"
 }
 
 # ---------------------------------------------------------------- verify

@@ -82,7 +82,8 @@ struct DisplayText {
     width: U32,
     height: U32,
     refresh_hz: U32,
-    unused: [u8; 12],
+    scale: U32,
+    unused: [u8; 8],
 }
 
 impl ReplyBody for Connected {}
@@ -94,7 +95,8 @@ impl Encode for Connected {
             width: self.display.width.into(),
             height: self.display.height.into(),
             refresh_hz: self.display.refresh_hz.into(),
-            unused: [0; 12],
+            scale: self.display.scale_factor().into(),
+            unused: [0; 8],
         });
     }
 }
@@ -108,6 +110,7 @@ impl Decode for Connected {
                 width: text.width.get(),
                 height: text.height.get(),
                 refresh_hz: text.refresh_hz.get(),
+                scale: text.scale.get().max(1),
             },
         })
     }
@@ -267,6 +270,29 @@ impl Decode for PointerState {
         Ok(Self {
             position: DesktopPoint::new(frame.x.get(), frame.y.get()),
             input: InputSnapshot::decode(frame)?,
+        })
+    }
+}
+
+/// The background event mask an app last set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackgroundMask {
+    /// One bit per `CGEventType` number; 0 if none is set.
+    pub mask: u32,
+}
+
+impl ReplyBody for BackgroundMask {}
+
+impl Encode for BackgroundMask {
+    fn encode_into(&self, frame: &mut Frame) {
+        frame.w.set(self.mask);
+    }
+}
+
+impl Decode for BackgroundMask {
+    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
+        Ok(Self {
+            mask: frame.w.get(),
         })
     }
 }

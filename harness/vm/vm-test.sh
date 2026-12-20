@@ -16,6 +16,9 @@ case ${1:-paired} in
     menus)
         export SUGARPLUM_HARNESS_BACKEND=drm
         command="SUGARPLUM_HARNESS_MODE=menus SUGARPLUM_HARNESS_FINDER_INPUT=1 SUGARPLUM_HARNESS_CHECK_FREADLINK=1 $finder" ;;
+    menu-perf)
+        export SUGARPLUM_HARNESS_BACKEND=drm
+        command="SUGARPLUM_HARNESS_MODE=menu-perf SUGARPLUM_HARNESS_FINDER_INPUT=1 SUGARPLUM_HARNESS_CHECK_FREADLINK=1 $finder" ;;
     finder-folder|finder-browse)
         goto=
         if [[ -n ${SUGARPLUM_HARNESS_GOTO_PATH:-} ]]; then goto="SUGARPLUM_HARNESS_GOTO_PATH=$(printf %q "$SUGARPLUM_HARNESS_GOTO_PATH") "; fi
@@ -74,10 +77,10 @@ case ${1:-paired} in
         command="bash $stage/sugarplum-vm-apple-lsd.sh $1" ;;
     suite) command=$suite ;;
     paired|calculator|layout-de) command="SUGARPLUM_HARNESS_MODE=${1:-paired} $native" ;;
-    *) echo "Usage: $0 [paired|calculator|layout-de|finder|finder-folder|finder-browse|menus|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|systemuiserver|controlcenter|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
+    *) echo "Usage: $0 [paired|calculator|layout-de|finder|finder-folder|finder-browse|menus|menu-perf|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|sddm-session|desktop-session|systemuiserver|controlcenter|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
-# Forward the compositor backend selection (SUGARPLUM_HARNESS_BACKEND=drm just vm-test calculator).
-for name in SUGARPLUM_HARNESS_BACKEND SUGARPLUM_HARNESS_VT SUGARPLUM_HARNESS_DOCK_TIMEOUT SUGARPLUM_HARNESS_MENU_EXTRA; do
+# Forward the compositor backend and scale selection (SUGARPLUM_HARNESS_BACKEND=drm just vm-test calculator).
+for name in SUGARPLUM_HARNESS_BACKEND SUGARPLUM_HARNESS_VT SUGARPLUM_HARNESS_DOCK_TIMEOUT SUGARPLUM_HARNESS_DOCK_SWEEP SUGARPLUM_HARNESS_MENU_EXTRA SUGARPLUM_HARNESS_MENU_PERF_ROUNDS SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS SUGARPLUM_WINDOWSERVER_SCALE; do
     if [[ -n ${!name:-} ]]; then command="$name=$(printf %q "${!name}") $command"; fi
 done
 if [[ $(uname -s) != Darwin ]]; then

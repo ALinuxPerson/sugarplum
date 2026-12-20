@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_code)]
 
+mod background;
 mod backing;
 mod input;
 mod pointer;
@@ -17,7 +18,10 @@ mod spaces;
 mod stacking;
 mod window;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopSize, Pid, ScreenshotError, Seq};
+use sugarplum_models::{
+    ConnectionId, DesktopOffset, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError,
+    Seq,
+};
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
@@ -25,6 +29,7 @@ pub use input::{Hotkey, Input, is_modifier};
 pub use screenshot::ScreenshotRequest;
 pub use window::{Window, WindowKey};
 
+use background::Background;
 use input::Keyboard;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -37,6 +42,8 @@ use window::Windows;
 pub struct Config {
     /// The logical desktop size.
     pub desktop: DesktopSize,
+    /// Backing pixels per desktop point (1 or 2).
+    pub scale: u32,
     /// The XKB layout announced to apps.
     pub keyboard_layout: String,
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
@@ -94,6 +101,7 @@ pub struct WindowServer<B> {
     spaces: Spaces,
     pointer: Pointer,
     keyboard: Keyboard,
+    background: Background,
     sessions: Sessions,
 }
 
@@ -109,6 +117,7 @@ impl<B: Backings> WindowServer<B> {
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
+            background: Background::default(),
             sessions: Sessions::default(),
         }
     }
@@ -116,6 +125,20 @@ impl<B: Backings> WindowServer<B> {
     /// The logical desktop size.
     pub const fn desktop(&self) -> DesktopSize {
         self.config.desktop
+    }
+
+    /// The virtual display mode announced to connecting clients.
+    pub const fn display(&self) -> DisplayConfig {
+        DisplayConfig {
+            width: self.config.desktop.width,
+            height: self.config.desktop.height,
+            refresh_hz: 60,
+            scale: if self.config.scale == 0 {
+                1
+            } else {
+                self.config.scale
+            },
+        }
     }
 
     /// The window pixels.
@@ -140,9 +163,9 @@ impl<B: Backings> WindowServer<B> {
 
     /// Windows whose latest frame has not been presented.
     pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
-        self.windows
-            .iter()
-            .filter(|win| win.dirty && !win.rect().size.is_empty())
+        self.windows.iter().filter(|win| {
+            win.dirty && !win.rect().size.is_empty() && !win.backing_size().is_empty()
+        })
     }
 
     /// Record that a window's latest frame reached the renderer. A window is
@@ -185,7 +208,7 @@ impl<B: Backings> WindowServer<B> {
                 let dy = i64::from(point.y) - i64::from(rect.origin.y);
                 (0..i64::from(rect.size.width)).contains(&dx)
                     && (0..i64::from(rect.size.height)).contains(&dy)
-                    && win.pixel_opaque(self.backings.pixels(win.key()), dx, dy)
+                    && win.pixel_opaque(self.backings.pixels(win.key()), DesktopOffset::new(dx, dy))
             })
             .map(Window::key)
     }
@@ -207,6 +230,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
+        self.background.remove_client(client);
         let released = self.windows.remove_owned_by(client);
         for &key in &released {
             self.spaces.forget_window(key.1);

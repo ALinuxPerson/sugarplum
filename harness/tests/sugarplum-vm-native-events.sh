@@ -13,6 +13,9 @@ stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
+# shellcheck source=harness/tests/sugarplum-vm-prefix.sh
+source "$stage/sugarplum-vm-prefix.sh"
+aqua_prefix_ensure base "$DPREFIX"
 artifacts=${SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
 windowserver=${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}
 XDG_RUNTIME_DIR=/run/user/$(id -u)

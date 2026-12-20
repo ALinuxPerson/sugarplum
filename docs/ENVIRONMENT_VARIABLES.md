@@ -29,6 +29,7 @@ Set a variable in the environment of the process that reads it:
 | --- | --- |
 | `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` | XKB layout, optionally with a variant as `layout:variant`. The `--keyboard-layout` argument overrides it. Falls back to `XKB_DEFAULT_LAYOUT` and `XKB_DEFAULT_VARIANT`, then `us`. A layout name over 23 bytes is an error. |
 | `SUGARPLUM_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
+| `SUGARPLUM_WINDOWSERVER_SCALE` | Backing pixels per desktop point (`1` or `2`). Defaults to `2` on HiDPI outputs (`> 1.0`), else `1`. `--scale` overrides it. |
 
 ## SkyLight
 
@@ -45,7 +46,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
 
-`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT` and `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -69,6 +70,13 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$SUGARPLUM_HARNESS_WORK/bin/sugarplum-windowserver`). |
 | `SUGARPLUM_HARNESS_SDDM_DEADLINE` | Seconds the [`sugarplum-vm-sddm-session.sh check`](../harness/tests/sugarplum-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
 | `SUGARPLUM_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS` | Times `just vm-test menu-perf` clicks through File, Edit, View, Go, Window and Help with no wait between clicks (default 5). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP` | Seconds between the rapid-fire clicks of `menu-perf` (default 0.1, about ten clicks a second). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS` | Rounds of single File, Edit and View opens in `menu-perf` (default 2). The first two rounds also sweep the pointer over View's items. Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS` | Length of each pointer sweep over View's items in `menu-perf` (default 3). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS` | `menu-perf` fails if the 90th-percentile time from a menu bar click to a menu showing (rapid-fire and single opens) is over this (default 500). Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS` | `menu-perf` fails if a menu opens later than this after the pointer, moving along the menu bar with a menu open, reaches its title (default 750). Closing the open menu takes about 300 ms of that. Forwarded by `vm-test`. |
+| `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS` | `menu-perf` fails if the 90th-percentile gap between frames of an open menu during a pointer sweep is over this (default 400). Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_GC_KEEP_RUNS` | Run logs of each kind that [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh) keeps regardless of age. Default `5`. |
 | `SUGARPLUM_HARNESS_GC_AGE_HOURS` | Hours without a change before the garbage collector deletes anything other than system logs, run-log prefix copies and `/tmp` files. Default `24`. |
 | `SUGARPLUM_HARNESS_GC_TMP` | Directory it cleans window and run files from. Default `/tmp`. For the offline test only. |
@@ -86,6 +94,7 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
 | `SUGARPLUM_HARNESS_FINDER_BINDINGS` | `1` makes [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) add images for missing framework symbols. |
 | `SUGARPLUM_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
+| `SUGARPLUM_HARNESS_DOCK_SWEEP` | Set to 1 to make `dock-launch` measure frame rate with a pointer sweep over the magnified Dock instead of running its launch checks. Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_DOCK_TIMEOUT` | Seconds [`sugarplum-vm-dock.sh`](../harness/tests/sugarplum-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
 | `SUGARPLUM_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) probes and whose image list it extends. |
 | `SUGARPLUM_HARNESS_CHECK_FREADLINK` | `1` runs the descriptor readlink test. `vm-test` sets it for every Finder mode. |
@@ -106,6 +115,10 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
+| `SUGARPLUM_HARNESS_INSTALLER` | Big Sur 20G1443 installer for [`ota-source.sh`](../harness/tools/ota-source.sh): `InstallAssistant.pkg`, a createinstallmedia `.iso`/`.dmg`, a `SharedSupport.dmg`, an `Install macOS*.app` folder or the OTA zip. Default `InstallAssistant.pkg` in the repository root. Read by [`extract-finder-icons.sh`](../harness/tools/extract-finder-icons.sh), [`extract-bootstrap-media.sh`](../harness/tools/extract-bootstrap-media.sh) and `vm-bootstrap.sh` (`--installer` overrides it). |
+| `SUGARPLUM_HARNESS_OTA_ZIP` | An already open OTA zip. `ota-source.sh` uses it without mounting anything; `extract-bootstrap-media.sh` sets it so its children share one mount. |
+| `SUGARPLUM_HARNESS_TMPDIR` | Directory (default `media/`) where `ota-source.sh` unpacks `SharedSupport.dmg` from a pkg. Needs about 13 GB free. |
+| `SUGARPLUM_HARNESS_DARLING_ROOT` | Stock Darling root read by [`sugarplum-vm-prefix.sh`](../harness/tests/sugarplum-vm-prefix.sh). Default `/usr/local/libexec/darling`. Only [`test-prefix.sh`](../harness/tests/test-prefix.sh) changes it. |
 
 [`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 

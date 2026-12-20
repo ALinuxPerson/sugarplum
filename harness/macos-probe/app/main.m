@@ -8,8 +8,15 @@
 @interface SPAppDelegate : NSObject <NSApplicationDelegate>
 @end
 
+// Held for the app's lifetime: without it App Nap stretches the usleep() calls of the post commands
+// to ~10 s whenever the probe is not the frontmost app.
+static id gActivity;
+
 @implementation SPAppDelegate
 - (void)applicationDidFinishLaunching:(NSNotification *)note {
+    gActivity = [[NSProcessInfo processInfo]
+        beginActivityWithOptions:(NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical)
+                          reason:@"sugarplum probe"];
     SPServer *server = SPServer.shared;
     SPRegisterCoreCommands(server);
     SPRegisterQueryCommands(server);

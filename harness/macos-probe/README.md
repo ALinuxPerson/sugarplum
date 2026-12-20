@@ -96,4 +96,4 @@ One JSON object per line over `/tmp/sugarplum-probe.sock` (`SUGARPLUM_HARNESS_PR
 | `trace` | `path` | `dlopen`s the tracer (does not interpose; see above) |
 | `quit` | | exits |
 
-Notes: AppKit modal and menu tracking loops do not service the main queue, so `modal` and `popup_menu` reply from a background queue and end themselves with a common-modes timer. A sheet or modal needs the probe to be the active app (the scenarios activate it).
+Notes: the probe holds an `NSProcessInfo` activity for its whole life (and sets `NSAppSleepDisabled`), because App Nap otherwise stretches its `usleep` calls to ~10 s while it is not the frontmost app. AppKit modal and menu tracking loops do not service the main queue, so `modal` and `popup_menu` reply from a background queue and end themselves with a common-modes timer. A sheet or modal needs the probe to be the active app (the scenarios activate it).

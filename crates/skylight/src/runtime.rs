@@ -112,7 +112,8 @@ impl SkyLight {
             ServerMessage::Input(event) => event,
             ServerMessage::Reply(_)
             | ServerMessage::SpacesReply { .. }
-            | ServerMessage::Screenshot { .. } => return,
+            | ServerMessage::Screenshot { .. }
+            | ServerMessage::WindowList { .. } => return,
         };
         let point = Point {
             x: event.position.x.into(),

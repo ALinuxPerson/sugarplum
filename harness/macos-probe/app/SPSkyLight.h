@@ -12,6 +12,11 @@ extern int SLSMainConnectionID(void);
 extern CFArrayRef SLSHWCaptureWindowList(int cid, const uint32_t *wids, uint32_t count, uint32_t options);
 // edi=cid; returns +1 CFArray of per-display dictionaries (Spaces).
 extern CFArrayRef SLSCopyManagedDisplaySpaces(int cid);
+// Window getters, prototypes from skylight-ffi's abi! blocks (not disassembled here): cid, window number, out pointer;
+// each returns a 32-bit CGError. `bits` is 64 for one uint64_t of tags.
+extern int SLSGetWindowLevel(int cid, uint32_t wid, int32_t *level);
+extern int SLSGetWindowTags(int cid, uint32_t wid, uint64_t *tags, uint32_t bits);
+extern int SLSWindowIsOrderedIn(int cid, uint32_t wid, uint8_t *ordered);
 // edi=cid, rsi=int32_t * (movl store); returns a 32-bit CGError.
 extern int SLSGetMenuBarDrawingStyle(int cid, int32_t *style);
 extern int SLSGetActiveMenuBarDrawingStyle(int cid, int32_t *style);

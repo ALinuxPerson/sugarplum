@@ -222,7 +222,7 @@ pub fn run(
     let mut server = WindowServer::new(config, Mappings::default());
     let center = DesktopPoint::new(desktop.width as i32 / 2, desktop.height as i32 / 2);
     server.place_pointer(center);
-    let compositor = Compositor::new(server, ipc);
+    let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     let drm_surface = drm.create_surface(output.crtc, output.mode, &[output.connector])?;
     let allocator = GbmAllocator::new(gbm, GbmBufferFlags::RENDERING | GbmBufferFlags::SCANOUT);

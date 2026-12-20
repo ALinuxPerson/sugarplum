@@ -193,6 +193,8 @@ pub enum Opcode {
     PointerExited = 111,
     /// The pointer's pressed buttons and the session's modifiers changed.
     InputState = 112,
+    /// A debug request for the window list, and its answer.
+    WindowList = 113,
 }
 
 /// Why a frame is not a message.

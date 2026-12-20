@@ -154,6 +154,7 @@ fn client_messages_keep_their_frames() {
         (C::MenuBars(open_menu_bar()), (25, 120, 121, 758, 2, 0, 1 | 2 | 4 | 8 | 64, 9), open_menu_bar_text()),
         (C::MenuBars(MenuBarRecord { rtl: true, increased_contrast: true, ..MenuBarRecord::default() }), (25, 0, 0, 0, 0, 0, 16 | 32, 9), text(b"")),
         (C::Screenshot { name: "a.png".into(), flags: ScreenshotFlags::all() }, (105, 0, 0, 0, 0, 0, 3, 9), text(b"a.png")),
+        (C::WindowList { name: "w.json".into() }, (113, 0, 0, 0, 0, 0, 0, 9), text(b"w.json")),
     ];
     for (message, expected, expected_text) in cases {
         let frame = message.encode(HEADER);
@@ -220,6 +221,7 @@ fn server_messages_keep_their_frames() {
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),
+        (S::WindowList { seq: Seq(9), result: Ok(()), count: 7 }, (113, 0, 0, 0, 7, 0, 0, 9), text(b"")),
     ];
     for (message, expected, expected_text) in cases {
         let frame = message.encode(Pid(258).into());

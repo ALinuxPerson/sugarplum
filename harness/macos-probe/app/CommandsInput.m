@@ -50,7 +50,7 @@ static void postMouse(CGEventType type, CGPoint p, CGMouseButton b, int clickSta
     CGEventRef e = CGEventCreateMouseEvent(NULL, type, p, b);
     if (!e) return;
     if (clickState) CGEventSetIntegerValueField(e, kCGMouseEventClickState, clickState);
-    if (flags) CGEventSetFlags(e, flags);
+    CGEventSetFlags(e, flags);
     CGEventPost(kCGHIDEventTap, e);
     CFRelease(e);
 }
@@ -99,14 +99,14 @@ static NSDictionary *doPost(NSDictionary *req) {
         BOOL downOnly = SPBool(req, @"down_only", NO), upOnly = SPBool(req, @"up_only", NO);
         if (!upOnly) {
             CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, true);
-            if (flags) CGEventSetFlags(e, flags);
+            CGEventSetFlags(e, flags);
             CGEventPost(kCGHIDEventTap, e);
             CFRelease(e);
             sleepSeconds(SPNum(req, @"hold", 0.03));
         }
         if (!downOnly) {
             CGEventRef e = CGEventCreateKeyboardEvent(NULL, code, false);
-            if (flags) CGEventSetFlags(e, flags);
+            CGEventSetFlags(e, flags);
             CGEventPost(kCGHIDEventTap, e);
             CFRelease(e);
         }
@@ -114,7 +114,7 @@ static NSDictionary *doPost(NSDictionary *req) {
         CGScrollEventUnit unit = [SPStr(req, @"units") isEqual:@"line"] ? kCGScrollEventUnitLine : kCGScrollEventUnitPixel;
         if (req[@"x"]) postMouse(kCGEventMouseMoved, pointFrom(req, @"x", @"y"), kCGMouseButtonLeft, 0, flags);
         CGEventRef e = CGEventCreateScrollWheelEvent(NULL, unit, 2, (int32_t)SPNum(req, @"dy", 0), (int32_t)SPNum(req, @"dx", 0));
-        if (flags) CGEventSetFlags(e, flags);
+        CGEventSetFlags(e, flags);
         CGEventPost(kCGHIDEventTap, e);
         CFRelease(e);
     } else {

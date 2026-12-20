@@ -1,0 +1,450 @@
+#!/bin/bash
+# Runs in the Big Sur guest (bash 3.2, python3 from the Command Line Tools). Scenario runner for the
+# probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
+# Calculator) and records the audit T-4 event-tap scenarios.
+#
+#   ./scenario.sh [--trace] [--out DIR] SCENARIO...
+#
+# Scenarios: paired click double-click drag keys-modifiers dead-key scroll menu-open sheet modal
+# (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
+# (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
+# Output: DIR (default ~/sugarplum-probe/scenarios/<time>/) with, per scenario, <s>-tap.jsonl,
+# <s>-windows-before.json (windows --all), <s>-windows-after.json, <s>-*.png, and trace/ with the
+# tracer's <procname>-<pid>.jsonl of the apps this run launched. One line per step; the first failed
+# probectl call stops the run with a non-zero status.
+set -Eeuo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+probectl="$here/probectl.py"
+trace=0
+out=""
+scenarios=()
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+    --trace) trace=1 ;;
+    --out) out=$2; shift ;;
+    -*) echo "scenario.sh: unknown option $1" >&2; exit 2 ;;
+    *) scenarios+=("$1") ;;
+    esac
+    shift
+done
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--out DIR] SCENARIO..." >&2; exit 2; }
+out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
+mkdir -p "$out/trace"
+[[ -n ${SUGARPLUM_HARNESS_SUDO_PASSWORD:-} ]] || {
+    echo "scenario.sh: set SUGARPLUM_HARNESS_SUDO_PASSWORD (launch.sh uses sudo for launchctl asuser, with or without --trace)" >&2
+    exit 2
+}
+echo "scenario.sh: output in $out"
+
+reply=""
+traced=()   # "pid:tracedir" for every app this run launched with the tracer
+
+pc() {
+    if ! reply=$("$probectl" "$@" 2>&1); then
+        echo "FAIL: probectl $*" >&2
+        printf '%s\n' "$reply" >&2
+        exit 1
+    fi
+    echo "  ok: probectl $*"
+}
+step() { echo "STEP $*"; }
+nap() { sleep "${1:-0.6}"; }
+
+# ---- Do Not Disturb ----
+# A notification banner in the top-right corner can cover Calculator and swallow the events meant for it, so a run
+# turns Do Not Disturb on and restores the previous state on exit. The keys are written in the GUI session's
+# domain (launchctl asuser, as launch.sh does) so the running NotificationCenter sees them; restarting
+# NotificationCenter makes it reread them and also dismisses any banner that is showing.
+as_root() { printf '%s\n' "$SUGARPLUM_HARNESS_SUDO_PASSWORD" | sudo -S -p '' "$@"; }
+gui_user=$(id -un)
+gui_uid=$(id -u)
+dnd_defaults() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" /usr/bin/defaults -currentHost "$@" </dev/null; }
+dnd_domain=com.apple.notificationcenterui
+dnd_saved=0
+dnd_old_flag="" dnd_old_date=""
+dnd_restart() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" /usr/bin/killall NotificationCenter </dev/null 2>/dev/null || true; }
+dnd_on() {
+    step "Do Not Disturb on"
+    dnd_old_flag=$(dnd_defaults read "$dnd_domain" doNotDisturb 2>/dev/null) || dnd_old_flag=""
+    dnd_old_date=$(dnd_defaults read "$dnd_domain" doNotDisturbDate 2>/dev/null) || dnd_old_date=""
+    dnd_saved=1
+    dnd_defaults write "$dnd_domain" doNotDisturb -boolean true
+    dnd_defaults write "$dnd_domain" doNotDisturbDate -date "$(date -u +"%Y-%m-%d %H:%M:%S +0000")"
+    dnd_restart
+    sleep 1
+}
+dnd_restore() {
+    [[ $dnd_saved -eq 1 ]] || return 0
+    dnd_saved=0
+    step "Do Not Disturb restored"
+    if [[ -n $dnd_old_flag ]]; then
+        dnd_defaults write "$dnd_domain" doNotDisturb -boolean "$([[ $dnd_old_flag == 1 ]] && echo true || echo false)" ||
+            echo "scenario.sh: warning: could not restore doNotDisturb" >&2
+    else
+        dnd_defaults delete "$dnd_domain" doNotDisturb || echo "scenario.sh: warning: could not delete doNotDisturb" >&2
+    fi
+    if [[ -n $dnd_old_date ]]; then
+        dnd_defaults write "$dnd_domain" doNotDisturbDate -date "$dnd_old_date" ||
+            echo "scenario.sh: warning: could not restore doNotDisturbDate" >&2
+    else
+        dnd_defaults delete "$dnd_domain" doNotDisturbDate || echo "scenario.sh: warning: could not delete doNotDisturbDate" >&2
+    fi
+    dnd_restart
+}
+trap dnd_restore EXIT
+
+# ---- virtual key codes (macOS) ----
+kc() {
+    case "$1" in
+    a) echo 0 ;; s) echo 1 ;; d) echo 2 ;; f) echo 3 ;; h) echo 4 ;; g) echo 5 ;; z) echo 6 ;; x) echo 7 ;;
+    c) echo 8 ;; v) echo 9 ;; b) echo 11 ;; q) echo 12 ;; w) echo 13 ;; e) echo 14 ;; r) echo 15 ;;
+    y) echo 16 ;; t) echo 17 ;; 1) echo 18 ;; 2) echo 19 ;; 3) echo 20 ;; 4) echo 21 ;; 6) echo 22 ;;
+    5) echo 23 ;; =) echo 24 ;; 9) echo 25 ;; 7) echo 26 ;; 8) echo 28 ;; 0) echo 29 ;; o) echo 31 ;;
+    u) echo 32 ;; i) echo 34 ;; p) echo 35 ;; l) echo 37 ;; j) echo 38 ;; k) echo 40 ;; n) echo 45 ;;
+    m) echo 46 ;; ' ') echo 49 ;;
+    *) echo "scenario.sh: no key code for '$1'" >&2; exit 2 ;;
+    esac
+}
+KEY_RETURN=36 KEY_DELETE=51 KEY_ESCAPE=53 KEY_F2=120 KEY_RIGHT=124 KEY_DOWN=125
+KEY_CAPS=57 KEY_RSHIFT=60
+
+key() { pc post key "$1" ${2:+--flags "$2"}; }                   # key CODE [flags]
+mod_down() { pc post key "$1" --down-only --flags "$2"; }         # mod_down CODE flag
+mod_up() { pc post key "$1" --up-only; }
+type_text() {
+    local text=$1 flags=${2:-} i
+    for ((i = 0; i < ${#text}; i++)); do key "$(kc "${text:i:1}")" "$flags"; done
+}
+click() { pc post click "$1" "$2" ${3:+--flags "$3"} ${4:+--count "$4"}; }   # click X Y [flags] [count]
+drag() { pc post drag "$@"; }                                                                  # drag X1 Y1 X2 Y2 [options]
+
+# ---- app switching by click ----
+# A posted click into an inactive app does not always activate it on Big Sur. switch_click APP X Y [flags] clicks, polls
+# `probectl.py apps` (the `active` flag of the app with APP's pid) for ~1 s, and when the app is not frontmost
+# falls back to `probectl.py activate-app --pid PID` (reply field `frontmost_pid` must then be PID, else the run
+# fails). Every call appends "time app pid x y click|fallback" to <out>/<scenario>-activation.log.
+cur_scenario=run
+app_is_active() {   # app_is_active PID: 0 when `apps` reports it active
+    local reply_apps
+    reply_apps=$("$probectl" apps) || { echo "FAIL: probectl apps" >&2; exit 1; }
+    printf '%s' "$reply_apps" | python3 -c '
+import json, sys
+pid = int(sys.argv[1])
+sys.exit(0 if any(a.get("pid") == pid and a.get("active") for a in json.load(sys.stdin).get("apps", [])) else 1)
+' "$1"
+}
+switch_click() {
+    local app=$1 x=$2 y=$3 flags=${4:-} pid how=click i
+    pid=$(pgrep -n -x "$app") || { echo "FAIL: $app is not running" >&2; exit 1; }
+    click "$x" "$y" "$flags"
+    for i in 1 2 3 4 5; do
+        if app_is_active "$pid"; then break; fi
+        if [[ $i -eq 5 ]]; then
+            step "activation fallback: $app pid $pid not frontmost after click, using activate-app"
+            pc activate-app --pid "$pid"
+            printf '%s' "$reply" | python3 -c '
+import json, sys
+sys.exit(0 if json.load(sys.stdin).get("frontmost_pid") == int(sys.argv[1]) else 1)
+' "$pid" || { echo "FAIL: $app pid $pid is still not frontmost after activate-app" >&2; exit 1; }
+            how=fallback
+        fi
+        sleep 0.2
+    done
+    echo "$(date +%H:%M:%S) $app $pid $x $y $how" >>"$out/$cur_scenario-activation.log"
+}
+
+# ---- windows ----
+# winfind OWNER: sets W_ID W_X W_Y W_W W_H to the largest on-screen layer-0 window of OWNER.
+# Waits up to 10 s; returns 1 if there is none.
+winfind() {
+    local owner=$1 i line
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+        pc windows >/dev/null
+        line=$(printf '%s' "$reply" | python3 -c '
+import json, sys
+owner = sys.argv[1]
+best = None
+for w in json.load(sys.stdin).get("windows", []):
+    b = w.get("bounds") or {}
+    if w.get("owner_name") != owner or w.get("layer") != 0 or not w.get("onscreen"):
+        continue
+    area = b.get("Width", 0) * b.get("Height", 0)
+    if area > 0 and (best is None or area > best[0]):
+        best = (area, w["number"], b["X"], b["Y"], b["Width"], b["Height"])
+if best:
+    print("%d %d %d %d %d" % best[1:])
+' "$owner")
+        if [[ -n $line ]]; then
+            read -r W_ID W_X W_Y W_W W_H <<<"$line"
+            echo "  window $owner: wid=$W_ID origin=($W_X,$W_Y) size=${W_W}x${W_H}"
+            return 0
+        fi
+        sleep 0.5
+    done
+    return 1
+}
+# count_windows OWNER: prints the number of on-screen layer-0 windows of OWNER and any window name "Open".
+count_windows() {
+    pc windows >/dev/null
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+owner = sys.argv[1]
+ws = [w for w in json.load(sys.stdin).get("windows", []) if w.get("owner_name") == owner and w.get("layer") == 0 and w.get("onscreen")]
+print(len(ws), 1 if any(w.get("name") == "Open" for w in ws) else 0)
+' "$1"
+}
+
+# ---- launching ----
+launch_app() {   # launch_app NAME APP_PATH -> sets APP_PID
+    local name=$1 app=$2 log="$out/launch-$1.log" dir
+    local args=(--relaunch)
+    [[ $trace -eq 0 ]] || args+=(--trace)
+    step "launch $name (trace=$trace)"
+    APP_PID=$("$here/launch.sh" "${args[@]}" "$app" 2>"$log") || { echo "FAIL: launch.sh $app" >&2; cat "$log" >&2; exit 1; }
+    APP_PID=$(printf '%s\n' "$APP_PID" | tail -n 1)
+    echo "  $name pid=$APP_PID"
+    if [[ $trace -eq 1 ]]; then
+        dir=$(sed -n 's/.*trace dir is //p' "$log" | tail -n 1)
+        traced+=("$APP_PID:${dir:-/tmp/sugarplum-trace}")
+    fi
+    nap 1.5
+}
+ensure_probe() {
+    local i
+    if "$probectl" ping >/dev/null 2>&1; then return 0; fi
+    step "start SugarplumProbe"
+    "$here/launch.sh" --relaunch "$here/SugarplumProbe.app" >/dev/null
+    for i in 1 2 3 4 5 6 7 8 9 10; do
+        if "$probectl" ping >/dev/null 2>&1; then return 0; fi
+        sleep 1
+    done
+    pc ping
+}
+# ensure_textedit: TextEdit running with one plain untitled document window (Cmd+N when only the open panel,
+# or nothing, is showing).
+ensure_textedit() {
+    local n panel
+    pgrep -x TextEdit >/dev/null || launch_app TextEdit /System/Applications/TextEdit.app
+    pc activate-app --bundle-id com.apple.TextEdit
+    nap
+    read -r n panel <<<"$(count_windows TextEdit)"
+    if [[ $n -eq 0 || $panel -eq 1 ]]; then
+        step "TextEdit has no document window: Cmd+N"
+        key "$(kc n)" cmd
+        nap 1
+    fi
+    winfind TextEdit || { echo "FAIL: no TextEdit window" >&2; exit 1; }
+}
+# text_point: click point inside TextEdit's text area (same proportions as the Debian 586x476 window: 382,131).
+text_point() { TX=$((W_X + W_W * 65 / 100)); TY=$((W_Y + W_H * 275 / 1000)); }
+
+# ---- scenario wrapper ----
+cap_owner=TextEdit
+run_scenario() {
+    local s=$1 fn
+    cur_scenario=$s
+    fn=sc_${s//-/_}
+    declare -F "$fn" >/dev/null || { echo "scenario.sh: unknown scenario $s" >&2; exit 2; }
+    echo "=== scenario $s"
+    ensure_probe
+    cap_owner=TextEdit
+    if declare -F "prep_${s//-/_}" >/dev/null; then "prep_${s//-/_}"; fi
+    pc windows --all --detail; printf '%s\n' "$reply" >"$out/$s-windows-before.json"
+    pc tap-start "$out/$s-tap.jsonl"
+    "$fn"
+    nap 0.8
+    pc tap-stop
+    pc windows --all --detail; printf '%s\n' "$reply" >"$out/$s-windows-after.json"
+    if winfind "$cap_owner"; then pc capture "$W_ID" "$out/$s-final.png"; else echo "  no $cap_owner window to capture"; fi
+}
+
+# ---- paired ----
+calc_display() { winfind Calculator; CX=$((W_X + 179)); CY=$((W_Y + 45)); }
+capture_of() { if winfind "$1"; then pc capture "$W_ID" "$out/paired-$2.png"; fi; }
+
+# Park Calculator top-right of the desktop, clear of TextEdit (which grows by +82,+68 in the resize step) and above
+# the Dock: drag its title bar so its origin is about (840,60), then fail unless it moved there. Do Not Disturb keeps
+# banners out of that corner.
+CALC_PARK_X=840 CALC_PARK_Y=60
+separate_windows() {
+    local tx ty tw th
+    winfind TextEdit; tx=$W_X; ty=$W_Y; tw=$W_W; th=$W_H
+    winfind Calculator
+    step "park Calculator at ($CALC_PARK_X,$CALC_PARK_Y)"
+    drag $((W_X + W_W / 2)) $((W_Y + 8)) $((CALC_PARK_X + W_W / 2)) $((CALC_PARK_Y + 8))
+    nap
+    winfind Calculator
+    if ((W_X < CALC_PARK_X - 20 || W_X > CALC_PARK_X + 20 || W_Y < CALC_PARK_Y - 20 || W_Y > CALC_PARK_Y + 20)); then
+        echo "FAIL: Calculator did not move to ($CALC_PARK_X,$CALC_PARK_Y): it is at ($W_X,$W_Y)" >&2
+        exit 1
+    fi
+    # TextEdit's right and bottom edges after the +82,+68 resize, with a margin
+    if ((tx + tw + 82 + 10 > W_X && ty + th + 68 + 10 > W_Y)); then
+        echo "FAIL: Calculator at ($W_X,$W_Y) would overlap TextEdit ($tx,$ty ${tw}x$th) after its resize" >&2
+        exit 1
+    fi
+}
+
+sc_paired() {
+    local nx ny
+    cap_owner=Calculator
+    # prep_paired launched and arranged both apps before the tap started.
+    step "type 1 + 1 = in Calculator"
+    calc_display; switch_click Calculator "$CX" "$CY"
+    key "$(kc 1)"; mod_down 56 shift; key "$(kc '=')" shift; mod_up 56; key "$(kc 1)"; key "$(kc '=')"
+    step "hold right shift, click TextEdit, type a q u a, release"
+    mod_down "$KEY_RSHIFT" shift
+    winfind TextEdit; text_point; switch_click TextEdit "$TX" "$TY" shift
+    type_text aqua shift
+    mod_up "$KEY_RSHIFT"
+    nap; capture_of TextEdit held-shift
+    step "delete x4, click Calculator"
+    for nx in 1 2 3 4; do key "$KEY_DELETE"; done
+    calc_display; switch_click Calculator "$CX" "$CY"
+    step "Caps Lock on in Calculator, type in TextEdit"
+    key "$KEY_CAPS"
+    winfind TextEdit; text_point; switch_click TextEdit "$TX" "$TY"
+    type_text aqua
+    nap; capture_of TextEdit caps-lock
+    key "$KEY_CAPS"
+    for nx in 1 2 3 4; do key "$KEY_DELETE"; done
+    step "click TextEdit, type 'aqua text'"
+    winfind TextEdit; text_point; switch_click TextEdit "$TX" "$TY"
+    type_text "aqua text"
+    nap; capture_of TextEdit typed
+    step "drag TextEdit's bottom-right corner by (+82,+68)"
+    winfind TextEdit; nx=$((W_X + W_W - 2)); ny=$((W_Y + W_H - 2))
+    drag "$nx" "$ny" $((nx + 82)) $((ny + 68))
+    nap; capture_of TextEdit resized
+    step "Cmd+Z, click TextEdit's close button"
+    key "$(kc z)" cmd
+    winfind TextEdit; click $((W_X + 14)) $((W_Y + 14))
+    nap 1
+    if [[ $(count_windows TextEdit | cut -d' ' -f1) -gt 0 ]]; then
+        step "save sheet showing: Cmd+Delete (Delete)"
+        key "$KEY_DELETE" cmd
+        wait_textedit_document_gone
+    fi
+    step "click Calculator, type 2 + 3 ="
+    calc_display; switch_click Calculator "$CX" "$CY"
+    key "$(kc 2)"; mod_down 56 shift; key "$(kc '=')" shift; mod_up 56; key "$(kc 3)"; key "$(kc '=')"
+    nap; capture_of Calculator calculator-return
+}
+# wait_textedit_document_gone: polls up to ~3 s until TextEdit has no document window (an Open panel does not count).
+wait_textedit_document_gone() {
+    local i n panel
+    for i in 1 2 3 4 5 6; do
+        read -r n panel <<<"$(count_windows TextEdit)"
+        if [[ $n -eq 0 || ($n -eq 1 && $panel -eq 1) ]]; then return 0; fi
+        sleep 0.5
+    done
+    echo "FAIL: TextEdit still has $n window(s) after Cmd+Delete on the save sheet" >&2
+    exit 1
+}
+prep_paired() {
+    cap_owner=Calculator
+    pkill -x TextEdit 2>/dev/null || true
+    launch_app TextEdit /System/Applications/TextEdit.app
+    ensure_textedit
+    launch_app Calculator /System/Applications/Calculator.app
+    separate_windows
+}
+
+# ---- T-4 scenarios (TextEdit untitled document) ----
+sample_text() { winfind TextEdit; text_point; click "$TX" "$TY"; type_text "hello world sugar plum"; nap; }
+prep_click() { ensure_textedit; }
+sc_click() { text_point; click "$TX" "$TY"; }
+prep_double_click() { ensure_textedit; sample_text; }
+sc_double_click() { winfind TextEdit; text_point; click "$TX" "$TY" "" 2; nap 0.4; click "$TX" "$TY" "" 3; }
+prep_drag() { ensure_textedit; sample_text; }
+sc_drag() { winfind TextEdit; text_point; drag "$((W_X + 20))" "$TY" "$((W_X + 250))" "$TY" --steps 12; }
+prep_keys_modifiers() { ensure_textedit; text_point; click "$TX" "$TY"; }
+sc_keys_modifiers() {
+    local spec code flag
+    # left and right where the keyboard has both: shift 56/60, control 59/62, option 58/61, command 55/54
+    for spec in 56:shift 60:shift 59:ctrl 62:ctrl 58:alt 61:alt 55:cmd 54:cmd; do
+        code=${spec%%:*}; flag=${spec##*:}
+        step "key a with $flag held via key code $code"
+        mod_down "$code" "$flag"
+        key "$(kc a)" "$flag"
+        mod_up "$code"
+        nap 0.3
+    done
+}
+prep_dead_key() { ensure_textedit; text_point; click "$TX" "$TY"; }
+sc_dead_key() { key "$(kc e)" alt; nap 0.3; key "$(kc e)"; }
+prep_scroll() {
+    local i
+    ensure_textedit; text_point; click "$TX" "$TY"
+    for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29 30 31 32 33 34 35 36 37 38 39 40; do
+        type_text "line"; key "$KEY_RETURN"
+    done
+}
+sc_scroll() {
+    winfind TextEdit; text_point
+    # line units (wheel) then pixel units (trackpad-like; post scroll has no phase or momentum fields)
+    pc post scroll -3 --units line --x "$TX" --y "$TY"; nap 0.3
+    pc post scroll 3 --units line --x "$TX" --y "$TY"; nap 0.3
+    pc post scroll -60 --units pixel --x "$TX" --y "$TY"; nap 0.3
+    pc post scroll 60 --units pixel --x "$TX" --y "$TY"
+}
+prep_menu_open() { ensure_textedit; }
+# The menu title position is not hard-coded: Ctrl+F2 focuses the menu bar (Apple menu), four Right keys reach
+# Format (Apple, TextEdit, File, Edit, Format), Down opens it. SCENARIO_FORMAT_X (menu bar x of the "Format" title)
+# switches to a click at (x, 10) instead.
+sc_menu_open() {
+    local i
+    if [[ -n ${SCENARIO_FORMAT_X:-} ]]; then
+        click "$SCENARIO_FORMAT_X" 10
+    else
+        key "$KEY_F2" ctrl
+        nap 0.3
+        for i in 1 2 3 4; do key "$KEY_RIGHT"; done
+        key "$KEY_DOWN"
+    fi
+    nap 1
+    pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-open-windows-open.json"
+    key "$KEY_ESCAPE"; nap 0.3; key "$KEY_ESCAPE"
+}
+prep_sheet() { cap_owner=SugarplumProbe; }
+sc_sheet() {
+    pc test close
+    pc test window; nap
+    pc test sheet; nap 1
+    winfind SugarplumProbe && pc capture "$W_ID" "$out/sheet-open.png"
+    pc test close
+}
+prep_modal() { cap_owner=SugarplumProbe; }
+sc_modal() {
+    pc test window; nap
+    pc test modal --modal-seconds 6 &   # replies while tracking; runs in the background so the next steps can follow
+    local bg=$!
+    nap 1.5
+    winfind SugarplumProbe && pc capture "$W_ID" "$out/modal-open.png"
+    key "$KEY_RETURN"
+    wait "$bg" || true
+    nap
+    pc test close
+}
+
+dnd_on
+for s in "${scenarios[@]}"; do run_scenario "$s"; done
+
+# ---- traces ----
+if [[ ${#traced[@]} -gt 0 ]]; then
+    nap 1
+    for entry in "${traced[@]}"; do
+        pid=${entry%%:*}; dir=${entry#*:}
+        step "copy traces of pid $pid from $dir"
+        found=0
+        for f in "$dir"/*-"$pid".jsonl; do
+            [[ -f $f ]] || continue
+            cp "$f" "$out/trace/"
+            echo "  $f"
+            found=1
+        done
+        [[ $found -eq 1 ]] || echo "  no trace file for pid $pid in $dir" >&2
+    done
+fi
+echo "scenario.sh: done; $out"

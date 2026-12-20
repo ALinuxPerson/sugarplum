@@ -5,7 +5,7 @@ Every sub-command maps to one request and prints the JSON reply (exit status 1 w
 
   probectl.py ping
   probectl.py apps [--all] | activate-app (--pid N | --bundle-id ID)
-  probectl.py windows [--all]
+  probectl.py windows [--all] [--detail]
   probectl.py capture WID PATH [--options N]
   probectl.py post move X Y | down X Y | up X Y | click X Y [--count N] [--button right]
                     | drag X1 Y1 X2 Y2 [--steps N] [--duration S] | key KEYCODE [--flags cmd,shift]
@@ -65,6 +65,7 @@ def build_parser():
     aa.add_argument("--bundle-id")
     w = sub.add_parser("windows")
     w.add_argument("--all", action="store_true", help="include off-screen windows")
+    w.add_argument("--detail", action="store_true", help="add SkyLight level, tags and ordered_in per window")
     c = sub.add_parser("capture")
     c.add_argument("wid", type=int)
     c.add_argument("path")
@@ -122,7 +123,7 @@ def build_request(a):
             r["bundle_id"] = a.bundle_id
         return r
     if a.cmd == "windows":
-        return {"cmd": "windows", "all": a.all}
+        return {"cmd": "windows", "all": a.all, "detail": a.detail}
     if a.cmd == "capture":
         r = {"cmd": "capture", "wid": a.wid, "path": os.path.abspath(a.path)}
         if a.options is not None:

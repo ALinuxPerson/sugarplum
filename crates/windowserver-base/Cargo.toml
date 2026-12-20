@@ -13,6 +13,8 @@ evdev.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
+serde_json.workspace = true
+
 tracing.workspace = true
 
 [dev-dependencies]

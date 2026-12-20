@@ -6,13 +6,32 @@
 #import <ImageIO/ImageIO.h>
 #import <CoreServices/CoreServices.h>
 
-static NSArray *windowList(BOOL all) {
+// detail adds, from SkyLight on the main connection (null plus *_error when a call fails): level, tags
+// ("0x..." of the first 64 tag bits) and ordered_in. `index` is the position in the CGWindowList order, front to back.
+static void addDetail(NSMutableDictionary *e, uint32_t wid) {
+    int cid = SLSMainConnectionID();
+    int32_t level = 0;
+    int err = SLSGetWindowLevel(cid, wid, &level);
+    e[@"level"] = err ? [NSNull null] : @(level);
+    if (err) e[@"level_error"] = @(err);
+    uint64_t tags = 0;
+    err = SLSGetWindowTags(cid, wid, &tags, 64);
+    e[@"tags"] = err ? [NSNull null] : [NSString stringWithFormat:@"0x%llx", (unsigned long long)tags];
+    if (err) e[@"tags_error"] = @(err);
+    uint8_t ordered = 0;
+    err = SLSWindowIsOrderedIn(cid, wid, &ordered);
+    e[@"ordered_in"] = err ? [NSNull null] : @(ordered != 0);
+    if (err) e[@"ordered_in_error"] = @(err);
+}
+
+static NSArray *windowList(BOOL all, BOOL detail) {
     CGWindowListOption opt = all ? kCGWindowListOptionAll : kCGWindowListOptionOnScreenOnly;
     CFArrayRef raw = CGWindowListCopyWindowInfo(opt, kCGNullWindowID);
     NSArray *src = CFBridgingRelease(raw);
     NSMutableArray *out = [NSMutableArray array];
     for (NSDictionary *w in src) {
         NSMutableDictionary *e = [NSMutableDictionary dictionary];
+        e[@"index"] = @(out.count);
         e[@"number"] = w[(id)kCGWindowNumber] ?: [NSNull null];
         e[@"owner_pid"] = w[(id)kCGWindowOwnerPID] ?: [NSNull null];
         e[@"owner_name"] = w[(id)kCGWindowOwnerName] ?: [NSNull null];
@@ -24,6 +43,7 @@ static NSArray *windowList(BOOL all) {
         e[@"sharing_state"] = w[(id)kCGWindowSharingState] ?: [NSNull null];
         e[@"name"] = w[(id)kCGWindowName] ?: [NSNull null];
         e[@"memory"] = w[(id)kCGWindowMemoryUsage] ?: [NSNull null];
+        if (detail && w[(id)kCGWindowNumber]) addDetail(e, [w[(id)kCGWindowNumber] unsignedIntValue]);
         [out addObject:e];
     }
     return out;
@@ -130,7 +150,7 @@ static NSDictionary *menubarState(void) {
 
 void SPRegisterQueryCommands(SPServer *server) {
     [server registerCommand:@"windows" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
-        NSArray *w = windowList(SPBool(req, @"all", NO));
+        NSArray *w = windowList(SPBool(req, @"all", NO), SPBool(req, @"detail", NO));
         reply(@{@"count": @(w.count), @"windows": w});
     }];
     [server registerCommand:@"capture" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {

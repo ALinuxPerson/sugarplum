@@ -2,9 +2,10 @@
 //! mappings and the screenshot requests waiting for a renderer.
 
 use std::collections::HashMap;
-use std::fs::File;
+use std::fs::{self, File};
 use std::io;
 use std::os::fd::OwnedFd;
+use std::path::PathBuf;
 use std::time::Duration;
 
 use calloop::generic::Generic;
@@ -13,7 +14,7 @@ use memmap2::Mmap;
 use sugarplum_models::ScreenshotError;
 use sugarplum_models::paths;
 use sugarplum_windowserver_base::{
-    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowServer,
+    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
 };
 
 use crate::ipc::IpcServer;
@@ -63,14 +64,17 @@ pub struct Compositor {
     pub server: WindowServer<Mappings>,
     ipc: IpcServer,
     screenshots: Vec<ScreenshotRequest>,
+    /// Where `OP_WINDOW_LIST` files go: the screenshot directory.
+    debug_dir: PathBuf,
 }
 
 impl Compositor {
-    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer) -> Self {
+    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer, debug_dir: PathBuf) -> Self {
         Self {
             server,
             ipc,
             screenshots: Vec::new(),
+            debug_dir,
         }
     }
 
@@ -96,7 +100,34 @@ impl Compositor {
     pub fn poll(&mut self) -> bool {
         let effects = self.ipc.poll(&mut self.server);
         self.screenshots.extend(effects.screenshots);
+        for request in &effects.window_lists {
+            self.write_window_list(request);
+        }
         effects.redraw
+    }
+
+    /// Write a window list (atomically, like a screenshot) and answer the requester.
+    fn write_window_list(&mut self, request: &WindowListRequest) {
+        let path = self.debug_dir.join(&request.name);
+        let temp = self
+            .debug_dir
+            .join(format!(".{}.{}.tmp", request.name, std::process::id()));
+        let written = fs::create_dir_all(&self.debug_dir)
+            .and_then(|()| fs::write(&temp, &request.json))
+            .and_then(|()| fs::rename(&temp, &path));
+        let result = match written {
+            Ok(()) => {
+                tracing::info!(path = %path.display(), windows = request.count, "window list saved");
+                Ok(())
+            }
+            Err(error) => {
+                let _ = fs::remove_file(&temp);
+                tracing::warn!(name = %request.name, %error, "window list failed");
+                Err(ScreenshotError::Write)
+            }
+        };
+        let mut effects = self.server.complete_window_list(request, result);
+        self.deliver(&mut effects);
     }
 
     /// Route input. The returned effects have no deliveries left in them.

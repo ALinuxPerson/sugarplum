@@ -106,6 +106,36 @@ impl Stacking {
             .filter(|win| win.level > WindowLevel::Dock)
     }
 
+    /// Every window, front to back, with its tier: what [`Stacking::visible`] draws (above the Dock's
+    /// level, the Dock, below it), reversed, then the windows that are not on screen from the top of the
+    /// stack down, then those never stacked.
+    pub fn listing<'a>(&'a self, windows: &'a Windows) -> Vec<(&'a Window, &'static str)> {
+        let tier = |win: &Window| match win.level.cmp(&WindowLevel::Dock) {
+            std::cmp::Ordering::Less => "below_dock",
+            std::cmp::Ordering::Equal => "dock",
+            std::cmp::Ordering::Greater => "above_dock",
+        };
+        let mut seen: Vec<WindowKey> = Vec::new();
+        let mut list = Vec::new();
+        for win in self.visible(windows).rev() {
+            seen.push(win.key());
+            list.push((win, tier(win)));
+        }
+        for win in self
+            .order
+            .iter()
+            .rev()
+            .filter_map(|&key| windows.get(key))
+            .chain(windows.iter())
+        {
+            if !seen.contains(&win.key()) {
+                seen.push(win.key());
+                list.push((win, "off_screen"));
+            }
+        }
+        list
+    }
+
     /// The windows to draw below the menu bar, bottom first, with those fading out: those below the
     /// Dock's level, then the Dock.
     pub fn drawn_below_menu_bar<'a>(

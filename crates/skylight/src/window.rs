@@ -90,7 +90,8 @@ impl Registry {
             | C::BackgroundEvents { .. }
             | C::BackgroundMask { .. }
             | C::MenuBars(_)
-            | C::Screenshot { .. } => return,
+            | C::Screenshot { .. }
+            | C::WindowList { .. } => return,
         };
         self.forget_replies(wid);
     }

@@ -105,6 +105,15 @@ pub enum ServerMessage {
         /// The image's height.
         height: u32,
     },
+    /// Answers [`ClientMessage::WindowList`](crate::ClientMessage::WindowList).
+    WindowList {
+        /// The request.
+        seq: Seq,
+        /// Whether the file was written.
+        result: Result<(), ScreenshotError>,
+        /// How many windows it lists.
+        count: u32,
+    },
 }
 
 /// The input-specific use of a frame's `w`, `h`, `arg0` and the last four bytes of `text`
@@ -253,6 +262,12 @@ impl Encode for ServerMessage {
                 frame.h.set(height);
                 Opcode::Screenshot
             }
+            Self::WindowList { seq, result, count } => {
+                frame.seq.set(seq.0);
+                frame.arg0.set(result.map_or_else(i32::from, |()| 0));
+                frame.w.set(count);
+                Opcode::WindowList
+            }
         };
         frame.op.set(op.into());
     }
@@ -331,6 +346,20 @@ impl Decode for ServerMessage {
                 },
                 width: frame.w.get(),
                 height: frame.h.get(),
+            },
+            Opcode::WindowList => Self::WindowList {
+                seq,
+                result: if arg0 == 0 {
+                    Ok(())
+                } else {
+                    Err(
+                        ScreenshotError::try_from(arg0).map_err(|_| DecodeError::Value {
+                            field: "window list code",
+                            value: arg0.into(),
+                        })?,
+                    )
+                },
+                count: frame.w.get(),
             },
             Opcode::Create
             | Opcode::Shape

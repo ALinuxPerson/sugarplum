@@ -797,6 +797,38 @@ fn a_bad_screenshot_name_is_answered_at_once() {
 }
 
 #[test]
+fn the_window_list_is_built_in_stacking_order_and_a_bad_name_is_answered_at_once() {
+    let mut server = server();
+    let (tool, _) = connect(&mut server, 10);
+    let request = |name: &str| ClientMessage::WindowList {
+        name: name.to_string(),
+    };
+    let refused = send(&mut server, tool, request("../x.json"));
+    assert!(refused.window_lists.is_empty());
+    assert!(refused.deliveries.iter().any(|delivery| matches!(
+        delivery.message,
+        ServerMessage::WindowList {
+            result: Err(ScreenshotError::Name),
+            ..
+        }
+    )));
+    let accepted = send(&mut server, tool, request("x.json"));
+    let list = &accepted.window_lists[0];
+    assert_eq!(list.name, "x.json");
+    let parsed: serde_json::Value = serde_json::from_str(&list.json).unwrap();
+    assert_eq!(parsed["count"], list.count);
+    assert_eq!(
+        parsed["windows"].as_array().unwrap().len(),
+        list.count as usize
+    );
+    let done = server.complete_window_list(list, Ok(()));
+    assert!(matches!(
+        done.deliveries[0].message,
+        ServerMessage::WindowList { result: Ok(()), .. }
+    ));
+}
+
+#[test]
 fn retina_session_announces_scale_and_tracks_backing_pixels() {
     let mut server = server_with_scale(1280, 800, 2);
     let (app, connected) = connect(&mut server, 10);

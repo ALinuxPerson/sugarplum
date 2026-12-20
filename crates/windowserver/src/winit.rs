@@ -63,7 +63,7 @@ pub fn run(
     let backing_scale = config.scale;
     let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
     let server = WindowServer::new(config, Mappings::default());
-    let compositor = Compositor::new(server, ipc);
+    let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     handle
         .insert_source(events, |event, _, state| state.on_winit(event))

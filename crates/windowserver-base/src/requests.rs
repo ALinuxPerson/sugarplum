@@ -12,8 +12,8 @@ use sugarplum_protocol::{
 };
 
 use crate::{
-    Backings, Delivery, Effects, ScreenshotRequest, Window, WindowKey, WindowServer, screenshot,
-    spaces,
+    Backings, Delivery, Effects, ScreenshotRequest, Window, WindowKey, WindowListRequest,
+    WindowServer, screenshot, spaces, window_list,
 };
 
 /// Where a new window goes on an axis if the app asks for a spot off screen.
@@ -165,7 +165,10 @@ impl<B: Backings> WindowServer<B> {
                 return changed;
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
-            C::AppPolicy(_) | C::ActivatePid { .. } | C::Screenshot { .. } => {
+            C::AppPolicy(_)
+            | C::ActivatePid { .. }
+            | C::Screenshot { .. }
+            | C::WindowList { .. } => {
                 return self.apply(pid, seq, message, fx);
             }
             C::Shape { wid, .. } | C::Move { wid, .. } if request => {
@@ -514,6 +517,27 @@ impl<B: Backings> WindowServer<B> {
                 } else {
                     tracing::warn!("screenshot failed name={name:?} error=invalid name");
                     self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0), fx);
+                }
+                false
+            }
+            C::WindowList { name } => {
+                if window_list::valid_name(&name) {
+                    let (list, count) = self.window_list();
+                    fx.window_lists.push(WindowListRequest {
+                        pid,
+                        seq,
+                        name,
+                        json: list.to_string(),
+                        count,
+                    });
+                } else {
+                    tracing::warn!("window list failed name={name:?} error=invalid name");
+                    let reply = ServerMessage::WindowList {
+                        seq,
+                        result: Err(ScreenshotError::Name),
+                        count: 0,
+                    };
+                    self.notify(pid, reply, fx);
                 }
                 false
             }

@@ -18,6 +18,7 @@ mod sessions;
 mod spaces;
 mod stacking;
 mod window;
+mod window_list;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq, WindowId,
@@ -29,6 +30,7 @@ pub use input::{Hotkey, Input, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use window::{Window, WindowKey};
+pub use window_list::WindowListRequest;
 
 use background::Background;
 use input::Keyboard;
@@ -78,6 +80,8 @@ pub struct Effects {
     /// Screenshots to take, then answer with
     /// [`WindowServer::complete_screenshot`].
     pub screenshots: Vec<ScreenshotRequest>,
+    /// Window lists to write to files, then answer with [`WindowServer::complete_window_list`].
+    pub window_lists: Vec<WindowListRequest>,
     /// What is on screen changed.
     pub redraw: bool,
     /// The pointer moved, which only matters to a caller that draws the cursor.
@@ -372,6 +376,22 @@ impl<B: Backings> WindowServer<B> {
             height: size.1,
         };
         self.notify(pid, reply, fx);
+    }
+
+    /// Answer a window list request.
+    pub fn complete_window_list(
+        &mut self,
+        request: &WindowListRequest,
+        result: Result<(), ScreenshotError>,
+    ) -> Effects {
+        let mut fx = Effects::default();
+        let reply = ServerMessage::WindowList {
+            seq: request.seq,
+            result,
+            count: request.count,
+        };
+        self.notify(request.pid, reply, &mut fx);
+        fx
     }
 
     /// Send an app a message it did not ask for.

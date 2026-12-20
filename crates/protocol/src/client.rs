@@ -198,6 +198,13 @@ pub enum ClientMessage {
         /// What to include.
         flags: ScreenshotFlags,
     },
+    /// Save the window list (stacking order, front to back) to a JSON file next to the screenshots.
+    ///
+    /// Frame: `text` the file name, at most 23 bytes, ending in `.json`.
+    WindowList {
+        /// The file name.
+        name: String,
+    },
 }
 
 /// The bits of `arg0` in a [`ClientMessage::MenuBars`](crate::ClientMessage::MenuBars) frame.
@@ -274,7 +281,8 @@ impl ClientMessage {
             | Self::BackgroundEvents { .. }
             | Self::BackgroundMask { .. }
             | Self::MenuBars(_)
-            | Self::Screenshot { .. } => WindowId::NONE,
+            | Self::Screenshot { .. }
+            | Self::WindowList { .. } => WindowId::NONE,
         }
     }
 }
@@ -443,6 +451,10 @@ impl Encode for ClientMessage {
                 frame.arg0.set(flags.bits() as i32);
                 Opcode::Screenshot
             }
+            Self::WindowList { ref name } => {
+                frame.set_text(name);
+                Opcode::WindowList
+            }
         };
         frame.op.set(op.into());
     }
@@ -572,6 +584,9 @@ impl Decode for ClientMessage {
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
+            },
+            Opcode::WindowList => Self::WindowList {
+                name: frame.text_str(),
             },
             Opcode::PointerMotion
             | Opcode::PointerButton

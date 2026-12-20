@@ -143,6 +143,7 @@ impl<T: Transport> Clients<T> {
                 | ServerMessage::FrameReply(_)
                 | ServerMessage::SpacesReply { .. }
                 | ServerMessage::Screenshot { .. }
+                | ServerMessage::WindowList { .. }
         );
         client.queue(delivery);
         if reply {
@@ -234,6 +235,7 @@ impl<T: Transport> Clients<T> {
             self.deliver(delivery);
         }
         result.screenshots.extend(effects.screenshots);
+        result.window_lists.extend(effects.window_lists);
         result.redraw |= effects.redraw;
     }
 }

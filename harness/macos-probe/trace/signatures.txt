@@ -1,0 +1,29 @@
+# Hand-maintained signatures for gen-trace-table.py: `NAME sig` per line, `#` starts a comment.
+# A line here overrides the signature derived from crates/skylight-ffi and adds one for a function
+# that has none. Only put a prototype here that was verified (disassembly on the Big Sur VM, see
+# README.md "Verified prototypes"); everything else is traced raw. Grammar and kinds: README.md.
+# A name must be in skylight-functions-20G1443.txt and must not have a hand-written wrapper.
+
+# ---- verified on the Big Sur VM, run by the probe (README "Verified prototypes", "(probe)") ----
+SLSHWCaptureWindowList cf:cid=i,wids=p,count=u,options=x
+SLSCopyManagedDisplaySpaces cf:cid=i
+SLSMainConnectionID i:
+SLSGetMenuBarDrawingStyle i:cid=i,out=o4
+SLSGetActiveMenuBarDrawingStyle i:cid=i,out=o4
+SLSGetMenuBarAutohideEnabled i:cid=i,out=o1
+SLSMenuBarExists b:cid=i
+SLSGetProcessMenuBarWindowList i:cid=i,unused=i,capacity=u,list=p,count=o4u
+# Used (not wrapped) by trace_skylight.c: CGPoint returned in xmm0/xmm1.
+SLEventGetWindowLocation pt:event=p
+
+# ---- out pointers that are really arrays or buffers (the Rust body indexes or copies into them) ----
+# The ABI derived from Rust maps `*mut T` to an out kind, which would read one element after the
+# call; these arguments are logged as plain pointers instead.
+SLEventKeyboardGetUnicodeString v:object=p,maximum=q,actual=op,buffer=p
+SLGetActiveDisplayList i:max=u,displays=p,count=o4u
+SLGetOnlineDisplayList i:max=u,displays=p,count=o4u
+SLGetDisplaysWithPoint i:point=pt,max=u,displays=p,count=o4u
+SLGetDisplaysWithRect i:arg0=rect,max=u,displays=p,count=o4u
+SLSGetActiveDisplayList i:max=u,displays=p,count=o4u
+SLSGetOnlineDisplayList i:max=u,displays=p,count=o4u
+SLSGetWindowTags i:arg0=u,id=u,tags=p,bits=u

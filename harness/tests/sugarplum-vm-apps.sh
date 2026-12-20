@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Shared TextEdit and Calculator image lists and launch for the native and Finder menus runners.
 # The caller supplies probe, work, sock, attempt_dir and the app_pids array.
+# SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 inserts the Big Sur probe's tracer (libsugarplum-trace.dylib, staged by
+# vm-stage.sh from dist/macos-probe/) into the app; its JSONL lands in $attempt_dir/trace. The command line is
+# unchanged without it.
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=sugarplum-vm-os-log.sh
 source "$stage/sugarplum-vm-os-log.sh"
@@ -11,6 +14,21 @@ launch() {
     local name=$1 executable=$2 images=$3
     if [[ $executable != /System/Applications/* && $executable != /Volumes/SystemRoot/* ]]; then executable=/Volumes/SystemRoot$executable; fi
     shift 3
+    local inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib trace_env=() var
+    if [[ ${SUGARPLUM_HARNESS_SKYLIGHT_TRACE:-} == 1 ]]; then
+        [[ -f $stage/libsugarplum-trace.dylib ]] || {
+            echo "SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 but $stage/libsugarplum-trace.dylib is missing: build it with harness/macos-probe/build.sh, then run just vm-stage" >&2
+            return 1
+        }
+        install -m 0755 "$stage/libsugarplum-trace.dylib" "$DPREFIX/usr/lib/libsugarplum-trace.dylib"
+        inserts+=:/usr/lib/libsugarplum-trace.dylib
+        mkdir -p "$attempt_dir/trace"
+        trace_env=("SUGARPLUM_HARNESS_TRACE_DIR=/Volumes/SystemRoot$attempt_dir/trace")
+        for var in BACKTRACE FILTER SKIP MAX_CALLS; do
+            var=SUGARPLUM_HARNESS_TRACE_$var
+            [[ -z ${!var:-} ]] || trace_env+=("$var=${!var}")
+        done
+    fi
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
         STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
@@ -19,7 +37,7 @@ launch() {
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-        DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
+        "DYLD_INSERT_LIBRARIES=$inserts" ${trace_env[@]+"${trace_env[@]}"} \
         "$executable" -NSWindowHostsLayersInWindowServer NO "$@" </dev/null > "$attempt_dir/app.log" 2>&1 &
     app_pids+=("$!")
 }

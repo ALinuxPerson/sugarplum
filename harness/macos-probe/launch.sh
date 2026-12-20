@@ -5,13 +5,21 @@
 # connection, so the app is started with `launchctl asuser <uid> sudo -u <user>`; that needs root,
 # so sudo reads the password from SUGARPLUM_HARNESS_SUDO_PASSWORD when set (else it prompts).
 #
-#   launch.sh [--trace] [--relaunch] [--direct] [--backtrace N] [--filter fn,fn] [--trace-dir DIR]
-#             [--env NAME=VALUE]... APP [-- app args...]
+#   launch.sh [--trace] [--relaunch] [--direct] [--backtrace N] [--filter fn,fn] [--skip fn,fn]
+#             [--max-calls N] [--trace-dir DIR] [--env NAME=VALUE]... APP [-- app args...]
+#   launch.sh --launchd LABEL [--settle SECONDS] [--backtrace N] [--filter ..] [--skip ..]
+#             [--max-calls N] [--trace-dir DIR]
 #
 # Without --trace/--env a .app is started through LaunchServices (`open`), so the app is its own
 # TCC "responsible process" (a process exec'd from an SSH session is attributed to
 # sshd-keygen-wrapper, and its TCC grants are not honoured). --trace/--env/--direct exec the
 # binary instead, which is what lets the environment reach the app.
+#
+# --launchd LABEL traces a launchd-managed agent (Dock, Finder, ...), which cannot be exec'd by hand:
+# as root it sets the tracer variables in the user's launchd domain (`launchctl asuser <uid>
+# launchctl setenv`), runs `launchctl kickstart -k gui/<uid>/LABEL`, waits --settle seconds (default
+# 15), unsets every variable it set (also on error) and prints the job's new pid. Every other agent
+# that launchd starts during that window is traced too. Example: --launchd com.apple.Dock.agent.
 #
 # Output: the pid on stdout (last line); the app's stdout/stderr go to
 # ~/sugarplum-probe/logs/<name>.log.
@@ -23,7 +31,11 @@ relaunch=0
 direct=0
 bt=${SUGARPLUM_HARNESS_TRACE_BACKTRACE:-0}
 filter=${SUGARPLUM_HARNESS_TRACE_FILTER:-}
+skip=${SUGARPLUM_HARNESS_TRACE_SKIP:-}
+max_calls=${SUGARPLUM_HARNESS_TRACE_MAX_CALLS:-}
 trace_dir=${SUGARPLUM_HARNESS_TRACE_DIR:-}
+launchd=""
+settle=15
 extra_env=()
 app=""
 app_args=()
@@ -35,7 +47,11 @@ while [[ $# -gt 0 ]]; do
     --direct) direct=1 ;;
     --backtrace) bt=$2; shift ;;
     --filter) filter=$2; shift ;;
+    --skip) skip=$2; shift ;;
+    --max-calls) max_calls=$2; shift ;;
     --trace-dir) trace_dir=$2; shift ;;
+    --launchd) launchd=$2; shift ;;
+    --settle) settle=$2; shift ;;
     --env) extra_env+=("$2"); shift ;;
     --) shift; app_args=("$@"); break ;;
     -*) echo "launch.sh: unknown option $1" >&2; exit 2 ;;
@@ -43,6 +59,52 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+as_root() {
+    if [[ -n "${SUGARPLUM_HARNESS_SUDO_PASSWORD:-}" ]]; then
+        printf '%s\n' "$SUGARPLUM_HARNESS_SUDO_PASSWORD" | sudo -S -p '' "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+if [[ -n "$launchd" ]]; then
+    [[ -z "$app" ]] || { echo "launch.sh: --launchd takes no APP" >&2; exit 2; }
+    dylib="$probe_home/libsugarplum-trace.dylib"
+    [[ -f "$dylib" ]] || { echo "launch.sh: $dylib missing (run deploy.sh)" >&2; exit 1; }
+    uid=$(id -u)
+    trace_dir=${trace_dir:-/tmp/sugarplum-trace}
+    mkdir -p "$trace_dir"
+    chmod 0777 "$trace_dir" 2>/dev/null || true
+    set_vars=()
+    cleanup_launchd() {
+        local v
+        for v in ${set_vars[@]+"${set_vars[@]}"}; do
+            as_root launchctl asuser "$uid" launchctl unsetenv "$v" </dev/null || true
+        done
+        set_vars=()
+    }
+    trap cleanup_launchd EXIT
+    set_env() {
+        as_root launchctl asuser "$uid" launchctl setenv "$1" "$2" </dev/null
+        set_vars+=("$1")
+    }
+    set_env DYLD_INSERT_LIBRARIES "$dylib"
+    set_env SUGARPLUM_HARNESS_TRACE_DIR "$trace_dir"
+    [[ "$bt" == 0 ]] || set_env SUGARPLUM_HARNESS_TRACE_BACKTRACE "$bt"
+    [[ -z "$filter" ]] || set_env SUGARPLUM_HARNESS_TRACE_FILTER "$filter"
+    [[ -z "$skip" ]] || set_env SUGARPLUM_HARNESS_TRACE_SKIP "$skip"
+    [[ -z "$max_calls" ]] || set_env SUGARPLUM_HARNESS_TRACE_MAX_CALLS "$max_calls"
+    as_root launchctl kickstart -k "gui/$uid/$launchd" </dev/null >&2
+    echo "launch.sh: $launchd restarted with the tracer; trace dir $trace_dir; settling $settle s" >&2
+    sleep "$settle"
+    cleanup_launchd
+    trap - EXIT
+    pid=$(as_root launchctl print "gui/$uid/$launchd" </dev/null | awk '/^[[:space:]]*pid =/{print $3; exit}')
+    [[ -n "$pid" ]] || { echo "launch.sh: $launchd has no pid after the restart" >&2; exit 1; }
+    echo "$pid"
+    exit 0
+fi
+
 [[ -n "$app" ]] || { echo "usage: launch.sh [options] APP [-- args]" >&2; exit 2; }
 
 if [[ -d "$app" && "$app" == *.app ]]; then
@@ -78,14 +140,6 @@ mkdir -p "$probe_home/logs"
 log="$probe_home/logs/$name.log"
 pidfile="$probe_home/logs/$name.pid"
 
-as_root() {
-    if [[ -n "${SUGARPLUM_HARNESS_SUDO_PASSWORD:-}" ]]; then
-        printf '%s\n' "$SUGARPLUM_HARNESS_SUDO_PASSWORD" | sudo -S -p '' "$@"
-    else
-        sudo "$@"
-    fi
-}
-
 if [[ $relaunch -eq 1 ]]; then
     pkill -x "$name" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$name" >/dev/null || break; sleep 0.3; done
@@ -100,6 +154,8 @@ if [[ $trace -eq 1 ]]; then
         "SUGARPLUM_HARNESS_TRACE_DIR=$trace_dir"
         "SUGARPLUM_HARNESS_TRACE_BACKTRACE=$bt")
     [[ -z "$filter" ]] || env_args+=("SUGARPLUM_HARNESS_TRACE_FILTER=$filter")
+    [[ -z "$skip" ]] || env_args+=("SUGARPLUM_HARNESS_TRACE_SKIP=$skip")
+    [[ -z "$max_calls" ]] || env_args+=("SUGARPLUM_HARNESS_TRACE_MAX_CALLS=$max_calls")
 fi
 [[ ${#extra_env[@]} -eq 0 ]] || env_args+=("${extra_env[@]}")
 

@@ -2,7 +2,7 @@
 
 A debug probe for the **Big Sur 11.7.11 (`20G1443`, Intel) reference VM** (`bigsur`, SIP and AMFI off). It shows how Apple's own apps and WindowServer behave (menu bar, events, windows) with far more control than DTrace or lldb. Two parts:
 
-- `libsugarplum-trace.dylib` (C, CoreFoundation/CoreGraphics only): inserted into any app with `DYLD_INSERT_LIBRARIES`. It interposes SkyLight calls (`__DATA,__interpose`) and writes one JSON object per call to `<dir>/<procname>-<pid>.jsonl`.
+- `libsugarplum-trace.dylib` (C, CoreFoundation/CoreGraphics only): inserted into any app with `DYLD_INSERT_LIBRARIES`. It interposes every function Big Sur's SkyLight exports (`__DATA,__interpose`) and writes one JSON object per call to `<dir>/<procname>-<pid>.jsonl`.
 - `SugarplumProbe.app` (Objective-C AppKit, bundle `org.sugarplum.probe`, not `LSUIElement`): serves JSON requests on a Unix socket and does the AppKit work on the main thread. `probectl.py` is its thin command-line client.
 
 Both build with `-Wl,-no_fixup_chains` (so the tracer stays loadable under Darling's dyld later) and are ad-hoc signed. Nothing here touches the Debian VM.
@@ -24,11 +24,18 @@ CALC=$(./launch.sh --trace --relaunch --backtrace 8 /System/Applications/Calcula
 
 | Script | Purpose |
 | --- | --- |
-| [`build.sh`](build.sh) | Builds both parts into `dist/macos-probe/` (override with `SUGARPLUM_BUILD_PROBE_DIR`) and fails unless `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` absent. |
+| [`build.sh`](build.sh) | Builds both parts into `dist/macos-probe/` (override with `SUGARPLUM_BUILD_PROBE_DIR`), runs `gen-trace-table.py` first, and fails unless `LC_DYLD_INFO_ONLY` is present, `LC_DYLD_CHAINED_FIXUPS` absent and the interpose section has one tuple per wrapper. |
+| [`gen-trace-table.py`](gen-trace-table.py) | Writes the tracer's X-macro table (`dist/macos-probe/gen/trace-table.def`), see [Tracer](#tracer). |
+| [`test.sh`](test.sh) | Offline test of the tracer on the Mac (x86_64 under Rosetta), see [Tracer](#tracer). |
+| [`trace-diff.py`](trace-diff.py) | Compares two traces (Big Sur against Darling), see [Comparing two traces](#comparing-two-traces). |
 | [`deploy.sh`](deploy.sh) | `scp`s the build to the Big Sur VM and re-signs it there. Exits 2 for any other VM. |
-| [`launch.sh`](launch.sh) | Guest-side. `launch.sh [--trace] [--relaunch] [--direct] [--backtrace N] [--filter a,b] [--trace-dir D] [--env K=V] APP [-- args]`. `APP` is a `.app`, a Mach-O path or a bundle id. |
+| [`launch.sh`](launch.sh) | Guest-side. `launch.sh [--trace] [--relaunch] [--direct] [--backtrace N] [--filter a,b] [--skip a,b] [--max-calls N] [--trace-dir D] [--env K=V] APP [-- args]`. `APP` is a `.app`, a Mach-O path or a bundle id. `launch.sh --launchd LABEL [--settle S]` traces a launchd agent, see below. |
 | [`tcc.sh`](tcc.sh) | Guest-side, sudo. Writes the four TCC grants for the bundle id with an `identifier "..."` code requirement (so rebuilt ad-hoc binaries keep working) and restarts `tccd`. |
 | [`probectl.py`](probectl.py) | Guest-side client, `python3` from the Command Line Tools. Prints the JSON reply; exit 1 when `ok` is false. |
+
+### Tracing a launchd agent (Dock, Finder)
+
+Agents that launchd starts cannot be exec'd by hand. `./launch.sh --launchd com.apple.Dock.agent [--settle 15] [--backtrace N] [--filter ..] [--skip ..] [--max-calls N] [--trace-dir D]` (as root, `SUGARPLUM_HARNESS_SUDO_PASSWORD`) sets `DYLD_INSERT_LIBRARIES` and the tracer variables in the user's launchd domain with `launchctl asuser <uid> launchctl setenv`, runs `launchctl kickstart -k gui/<uid>/LABEL`, waits `--settle` seconds, unsets every variable it set (also on error) and prints the job's new pid. The trace directory defaults to `/tmp/sugarplum-trace` (created mode 0777). **Every other agent that launchd starts during that window is traced too**, so expect extra `<procname>-<pid>.jsonl` files. Verified by hand for `com.apple.Dock.agent` and `com.apple.Finder`.
 
 ### Launching facts (verified on 11.7.11)
 
@@ -39,11 +46,68 @@ CALC=$(./launch.sh --trace --relaunch --backtrace 8 /System/Applications/Calcula
 
 ## Tracer
 
-Environment (read once at load): `SUGARPLUM_HARNESS_TRACE_DIR` (default `/tmp/sugarplum-trace`), `SUGARPLUM_HARNESS_TRACE_BACKTRACE` (frames, default 0), `SUGARPLUM_HARNESS_TRACE_FILTER` (comma list of function names). See [`ENVIRONMENT_VARIABLES.md`](../../docs/ENVIRONMENT_VARIABLES.md).
+Environment (read once at load): `SUGARPLUM_HARNESS_TRACE_DIR` (default `/tmp/sugarplum-trace`), `SUGARPLUM_HARNESS_TRACE_BACKTRACE` (frames, default 0), `SUGARPLUM_HARNESS_TRACE_FILTER` (comma list of function names to log), `SUGARPLUM_HARNESS_TRACE_SKIP` (comma list never logged, also for hand-written wrappers) and `SUGARPLUM_HARNESS_TRACE_MAX_CALLS` (per-function cap on logged calls of generic wrappers, default 10000, 0 = unlimited). See [`ENVIRONMENT_VARIABLES.md`](../../docs/ENVIRONMENT_VARIABLES.md). The `_trace_loaded` line records `backtrace`, `filter`, `skip` and `max_calls`.
 
-Each line: `ns` (monotonic), `ms` (wall), `pid`, `tid`, `fn`, `args`, `ret`, optional `bt` (array of `Image`symbol+offset` strings). `_trace_loaded` is the first line. `SLSNewWindowWithOpaqueShapeAndContext` adds `wid`; `SLEventCreateNextEvent` puts the decoded event in `args.event` (type, location, window-relative `window_loc`, flags, timestamp, non-zero integer fields 0-12, 36-60, 91, 92) and is **not** logged when it returns NULL (AppKit polls constantly). `SLSSetMenuBars` logs `bars` and `attrs` as structural JSON plus `bars_desc`/`attrs_desc` (`CFCopyDescription`); `menuBarMenuTitlesArray` entries come out as `{"rect": {x,y,w,h}}` and `menuBarTitleMaterialTintColor` as `{"cgcolor": {space, components, alpha}}`.
+Each line: `ns` (monotonic), `ms` (wall), `pid`, `tid`, `fn`, `args`, `ret`, optional `bt` (array of `Image`symbol+offset` strings). `_trace_loaded` is the first line. Generated records add `dur` (ns from entry to exit), `out` (values of out pointers, read after the call) and, for unverified functions, `"raw":true`. `_trace_capped` (`args.fn`, `args.max`) is written once when a function reaches its cap, and `_trace_counts` (`args.counts`: calls per generic function, capped or filtered ones included) at process exit and, because Apple apps usually end by sudden termination or `_exit` and skip `atexit`, also from the call path whenever a generic function is called and at least 2 s have passed since the last such record (one compare-exchange picks the writing thread; no timer thread). Every record is cumulative: read the last one.
 
-Layout: `trace/trace.c` (writer, filter, backtrace, thread-local guard; the guard is held only while our own code runs, never around the original call, so nested wrapped calls still log), `trace/trace_json.c` (JSON buffer and CF encoder), `trace/trace_skylight.c` (one wrapper per function plus `SP_INTERPOSE`). To add a function: disassemble it (below), write the prototype as a comment, add the wrapper and the `SP_INTERPOSE` line.
+### What is wrapped
+
+Every function in [`trace/skylight-functions-20G1443.txt`](trace/skylight-functions-20G1443.txt) (1485 names, the `__text` exports of Big Sur's SkyLight) is interposed exactly once, in one of three ways:
+
+- **Hand-written** (16, [`trace/trace_skylight.c`](trace/trace_skylight.c)): a typed C wrapper per function with a verified prototype (table below), plus decoding that needs code: `SLSSetMenuBars` logs `bars` and `attrs` as structural JSON plus `bars_desc`/`attrs_desc` (`CFCopyDescription`), `menuBarMenuTitlesArray` entries come out as `{"rect": {x,y,w,h}}` and `menuBarTitleMaterialTintColor` as `{"cgcolor": {space, components, alpha}}`. `SLSNewWindowWithOpaqueShapeAndContext` adds `wid`; `SLEventCreateNextEvent` puts the decoded event in `args.event` (type, location, window-relative `window_loc`, flags, timestamp, non-zero integer fields 0-12, 36-60, 91, 92) and is **not** logged when it returns NULL (AppKit polls constantly). `SLSOrderWindowList` logs the arrays before the call.
+- **Generated, typed**: the signature is known, so the record has named arguments, the typed return and the `out` values. Signatures come from our own SkyLight C ABI (`abi! { fn ... }` blocks in [`crates/skylight-ffi/src/`](../../crates/skylight-ffi/src/lib.rs), checked against the Big Sur binary) and from [`trace/signatures.txt`](trace/signatures.txt).
+- **Generated, unverified**: no signature. The record has `"args":{"a0":"0x..",...,"a5":"0x.."}` (the six integer argument registers), `"ret":"0x<rax>"` and `"raw":true`. Nothing is read through those values.
+
+The generated wrappers use one trampoline ([`trace/trace_generic.S`](trace/trace_generic.S), x86_64 SysV, with [`trace_generic.c`](trace/trace_generic.c) and the shared offsets in [`trace_generic.h`](trace/trace_generic.h)) that never depends on the prototype. It saves the argument registers (`rdi rsi rdx rcx r8 r9`, `rax`, `r10`, `xmm0`-`xmm7`) and asks the C side whether to log. If not (tracer off, re-entrant, filtered, skipped, capped) it restores them and jumps to the original, so the call is untouched. If so, it copies 48 stack words of the caller, calls the original with the same registers, saves `rax rdx xmm0 xmm1`, writes the record and returns the original's values. It has CFI, so exceptions and frame-pointer backtraces pass through it, and the thread-local guard is not held while the original runs, so nested traced calls log. Every name is referenced weakly: one missing at run time binds to 0 instead of aborting the load (the tracer links with `-Wl,-undefined,dynamic_lookup` because a few Big Sur names are not in the SDK's `SkyLight.tbd`).
+
+**Rule**: hand-written wrappers and signatures are only for verified prototypes. Everything else is traced raw, which is safe because the trampoline does not use the prototype.
+
+**To add a signature** (after disassembling the function, see below): add a `NAME sig` line to [`trace/signatures.txt`](trace/signatures.txt) (or write the function in the `abi!` block with the checked ABI). **To hand-write a wrapper**: add the wrapper and an `SP_INTERPOSE` line to `trace_skylight.c`; the generator then leaves that name out. **To regenerate the names list**: the command is in the header of `skylight-functions-20G1443.txt` (it needs `media/20G1443/dyld/dyld_shared_cache_x86_64`). `build.sh` reruns `gen-trace-table.py`, which fails on a name in `signatures.txt` that is not in the list or has a hand-written wrapper, a malformed signature or a duplicate, and prints one summary line (total, typed, unverified, hand-written excluded). A function whose Rust parameter or return type is not in its type map stays unverified, with a warning.
+
+Two caveats: the arguments are read from the registers, so a typed signature that is wrong gives wrong values (never a crash, except `cf` and the pointers read by `psn`, `ipt` and the out kinds, which are dereferenced); and `calls` in `_trace_counts` counts every call that reaches the tracer while it is enabled, logged or not.
+
+### Signature kinds
+
+`RET:name=kind,name=kind,...` (no arguments: `RET:`). Arguments take the next integer register (`rdi rsi rdx rcx r8 r9`, then the next caller stack word) or SSE register (`xmm0`-`xmm7`, then stack) as the kind says.
+
+| Kind | Meaning |
+| --- | --- |
+| `i` `u` `l` | int32, uint32, int64 as a JSON number |
+| `x` `q` | uint32, uint64 as a `"0x.."` string |
+| `b` `h` | uint8, uint16 as a number |
+| `p` | pointer as a hex string, never dereferenced |
+| `cf` | CoreFoundation object, logged like the hand-written wrappers (structure plus `<name>_desc`) |
+| `psn` `ipt` | pointer to a `ProcessSerialNumber` / `CGPoint`, read at entry when non-NULL (`{"hi","lo"}`, `{"x","y"}`) |
+| `o1` `o2` `o4` `o8` `o4u` | out pointer to a signed integer of that many bytes / uint32, read after the call into `out` |
+| `of4` `of8` `op` `orect` `opt` `opsn` | out pointer to float, double, pointer-sized value (hex string), `CGRect`, `CGPoint`, `ProcessSerialNumber` |
+| `f` `d` | float, double (SSE) |
+| `pt` `sz` | `CGPoint`, `CGSize` by value: two SSE registers, or two stack words when fewer than two are left |
+| `rect` | `CGRect` by value: four stack words |
+
+Return kinds: `v` (null), `i u x l q b p cf f d pt sz`, and `rect` (returned through a hidden pointer that takes the first integer register; read after the call). An out pointer that is really an array or buffer must be `p`: the ABI derivation maps `*mut T` to an out kind, so such functions have an override in `signatures.txt`.
+
+### Under Darling
+
+The same dylib runs inside Apple apps under Darling (x86_64 Mach-O, built by `build.sh`). On the Mac: `harness/macos-probe/build.sh`, then `just vm-stage` (it copies `dist/macos-probe/libsugarplum-trace.dylib` to `~/sugarplum-work/stage/` when it exists). Run a runner that sources `sugarplum-vm-apps.sh` (for example the Calculator and TextEdit runs of `just vm-test`) with `SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1`, optionally with `SUGARPLUM_HARNESS_TRACE_BACKTRACE`, `_FILTER`, `_SKIP` and `_MAX_CALLS`. `launch()` installs the dylib to `$DPREFIX/usr/lib/`, appends it to the app's `DYLD_INSERT_LIBRARIES` and points `SUGARPLUM_HARNESS_TRACE_DIR` at `<run logs>/<name>-<attempt>/trace/` (host path `~/sugarplum-work/logs/<runner>-<time>/<name>-<attempt>/trace/<procname>-<pid>.jsonl` on the VM), so the trace of the attempt that passed stays with the run's logs. Without the variable the launch command is unchanged. Compare with a Big Sur trace of the same app:
+
+```sh
+harness/macos-probe/trace-diff.py logs/vm/bigsur-trace-dir logs/vm/<run>/calculator-1/trace --proc Calculator
+```
+
+If `proc_pidpath` fails under Darling the file is named after `getprogname()` instead of `unknown`.
+
+### Offline test
+
+`harness/macos-probe/test.sh` builds a fake library, the shipped tracer sources against a test table and an executable on this Mac (x86_64 under Rosetta), runs the executable plain and with the tracer inserted, and checks the JSONL, including a run that ends with `_exit` and must still have a periodic `_trace_counts`: typed arguments, returns and `out` values for six ints, ten integer arguments, mixed int/float/double, a 16-word struct by value, `CGPoint` + `CGRect`, a `CGRect` result, out pointers, a variadic function and CoreFoundation values, nesting through a callback, a function missing from the library, raw records, the cap, `_trace_counts`, the filter and skip lists, backtrace frames, callee-saved registers and threads. It also runs `gen-trace-table.py` on the real inputs and `trace-diff.py --self-test`, and removes its scratch directory under `dist/`.
+
+### Comparing two traces
+
+```sh
+harness/macos-probe/trace-diff.py bigsur-dir darling-dir --proc Calculator --label-a bigsur --label-b darling
+harness/macos-probe/trace-diff.py a.jsonl b.jsonl --json --only SLSOrderWindow,SLSSetWindowLevel
+```
+
+Each side is a `.jsonl` file or a directory (`--proc NAME` selects `NAME-<pid>.jsonl`, otherwise the largest file is taken and named). It reports functions only one side calls, differing call counts (`--count-ratio`, default 2; totals come from the last `_trace_counts`), differing return values, arguments and `out` values (`--max-values`), the first unmatched calls of each function's aligned call sequences (`--max-mismatches`, with their `ns` offset from the trace start) and the order of first calls. Addresses become `ptr` and connection, window, space, context, process and transaction numbers become ordinals of first appearance (`--volatile NAME` adds more), so two systems that number differently still align. Raw records compare their return only (low 32 bits), flagged `(raw)`. `--only`, `--ignore`, `--raw-args`, `--json`; exit status 0 with or without differences, 2 for unreadable input. `--self-test` runs built-in fixtures.
 
 Interposition **does** catch calls made from HIToolbox and AppKit inside the dyld shared cache (verified: `SLSSetMenuBars` from `HIToolbox MenuBarInstance::SetServerBounds`, `SLEventCreateNextEvent` from `HIToolbox PullEventsFromWindowServerOnConnection`). A `dlopen`ed copy does not interpose (dyld applies `__interpose` only for inserted libraries); the probe's `trace` command just loads it and says so.
 
@@ -78,7 +142,7 @@ Checked against Big Sur 11.7.11 `SkyLight` with `lldb -p <pid> --batch -s cmds` 
 | `SLSMenuBarExists` (probe) | `uint8_t (int cid)` |
 | `SLSGetProcessMenuBarWindowList` (probe) | `int (int cid, int /*unused in this build*/, uint32_t capacity, uint32_t *list, uint32_t *count)` |
 
-Left **unverified and not wrapped**: `SLSGetMenuBar` (five arguments: rect, double and byte outputs plus a fifth pointer whose type was not identified) and `SLSGetRevealedMenuBarBounds` (returns a `CGRect` through a hidden pointer; the second argument is an 8-byte value of unknown meaning).
+Left **unverified (traced raw)**: `SLSGetMenuBar` (five arguments: rect, double and byte outputs plus a fifth pointer whose type was not identified) and `SLSGetRevealedMenuBarBounds` (returns a `CGRect` through a hidden pointer; the second argument is an 8-byte value of unknown meaning).
 `SLSNewWindowWithOpaqueShapeAndContext`, `SLSOrderWindow` and `SLSSetBackgroundEventMaskAndShape` are verified from the disassembly but were not hit by any scenario in the 2026-12-20 runs, so their wrappers are untested at run time.
 
 ## Probe protocol

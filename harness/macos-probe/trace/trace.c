@@ -3,6 +3,9 @@
 //   SUGARPLUM_HARNESS_TRACE_DIR        output directory (default /tmp/sugarplum-trace)
 //   SUGARPLUM_HARNESS_TRACE_BACKTRACE  frames to record per call (default 0, max 32)
 //   SUGARPLUM_HARNESS_TRACE_FILTER     comma-separated function names to log (default all)
+//   SUGARPLUM_HARNESS_TRACE_SKIP       comma-separated function names never logged (default none)
+//   SUGARPLUM_HARNESS_TRACE_MAX_CALLS  per-function cap on logged calls of generic wrappers
+//                                      (default 10000, 0 = unlimited)
 #define _DARWIN_C_SOURCE
 #include "trace.h"
 
@@ -23,18 +26,40 @@ static int g_fd = -1;
 static bool g_enabled = false;
 static int g_bt_frames = 0;
 static char *g_filter = NULL;     // ",name1,name2," or NULL
+static char *g_skip = NULL;       // ",name1,name2," or NULL
+static uint64_t g_max_calls = 10000;
 static __thread int tl_guard = 0;
 
 void trace_guard_enter(void) { tl_guard++; }
 void trace_guard_leave(void) { tl_guard--; }
 
 static bool filter_allows(const char *fn) {
-    if (!g_filter) {
+    if (!g_filter && !g_skip) {
         return true;
     }
     char needle[160];
     snprintf(needle, sizeof(needle), ",%s,", fn);
-    return strstr(g_filter, needle) != NULL;
+    if (g_skip && strstr(g_skip, needle)) {
+        return false;
+    }
+    return !g_filter || strstr(g_filter, needle) != NULL;
+}
+
+bool trace_active(void) { return g_enabled && !tl_guard; }
+bool trace_fn_allowed(const char *fn) { return filter_allows(fn); }
+uint64_t trace_max_calls(void) { return g_max_calls; }
+
+// "a,b" -> ",a,b," (NULL for an unset or empty variable).
+static char *list_from_env(const char *value) {
+    if (!value || !*value) {
+        return NULL;
+    }
+    size_t n = strlen(value);
+    char *list = (char *)malloc(n + 3);
+    if (list) {
+        snprintf(list, n + 3, ",%s,", value);
+    }
+    return list;
 }
 
 static void open_file(void) {
@@ -51,6 +76,8 @@ static void open_file(void) {
     if (proc_pidpath(getpid(), exe, sizeof(exe)) > 0) {
         const char *slash = strrchr(exe, '/');
         name = slash ? slash + 1 : exe;
+    } else if (getprogname() && *getprogname()) {
+        name = getprogname();  // proc_pidpath can fail (under Darling, for one)
     }
     char path[1024];
     snprintf(path, sizeof(path), "%s/%s-%d.jsonl", dir, name, (int)getpid());
@@ -105,26 +132,40 @@ __attribute__((constructor)) static void trace_init(void) {
         }
     }
     const char *flt = getenv("SUGARPLUM_HARNESS_TRACE_FILTER");
-    if (flt && *flt) {
-        size_t n = strlen(flt);
-        g_filter = (char *)malloc(n + 3);
-        if (g_filter) {
-            snprintf(g_filter, n + 3, ",%s,", flt);
-        }
+    g_filter = list_from_env(flt);
+    const char *skip = getenv("SUGARPLUM_HARNESS_TRACE_SKIP");
+    g_skip = list_from_env(skip);
+    const char *max = getenv("SUGARPLUM_HARNESS_TRACE_MAX_CALLS");
+    if (max && *max) {
+        g_max_calls = strtoull(max, NULL, 10);
     }
     open_file();
     g_enabled = g_fd >= 0;
     pthread_atfork(NULL, NULL, atfork_child);
     if (g_enabled) {
+        sp_generic_init();
         jbuf b;
         jb_init(&b);
         record_header(&b, "_trace_loaded", now_ns());
         jb_printf(&b, ",\"args\":{\"backtrace\":%d,\"filter\":", g_bt_frames);
         jb_str(&b, flt && *flt ? flt : NULL);
-        jb_raw(&b, "}}");
+        jb_raw(&b, ",\"skip\":");
+        jb_str(&b, skip && *skip ? skip : NULL);
+        jb_printf(&b, ",\"max_calls\":%llu}}", (unsigned long long)g_max_calls);
         emit_line(&b);
         jb_free(&b);
     }
+    tl_guard--;
+}
+
+void trace_begin_pre(trace_call *c, const char *fn) {
+    tl_guard++;
+    c->nargs = 0;
+    c->on = true;
+    c->ns = now_ns();
+    jb_init(&c->b);
+    record_header(&c->b, fn, c->ns);
+    jb_raw(&c->b, ",\"args\":{");
     tl_guard--;
 }
 
@@ -134,14 +175,24 @@ bool trace_begin(trace_call *c, const char *fn) {
     if (!g_enabled || tl_guard || !filter_allows(fn)) {
         return false;
     }
-    tl_guard++;
-    c->on = true;
-    c->ns = now_ns();
-    jb_init(&c->b);
-    record_header(&c->b, fn, c->ns);
-    jb_raw(&c->b, ",\"args\":{");
-    tl_guard--;
+    trace_begin_pre(c, fn);
     return true;
+}
+
+void trace_emit_record(const char *fn, const char *args_json) {
+    if (!g_enabled) {
+        return;
+    }
+    tl_guard++;
+    jbuf b;
+    jb_init(&b);
+    record_header(&b, fn, now_ns());
+    jb_raw(&b, ",\"args\":");
+    jb_raw(&b, args_json);
+    jb_raw(&b, "}");
+    emit_line(&b);
+    jb_free(&b);
+    tl_guard--;
 }
 
 #define BEGIN_ARG(c, name) \
@@ -248,16 +299,12 @@ void trace_extra_raw(trace_call *c, const char *key, const char *json) {
     tl_guard--;
 }
 
-void trace_end(trace_call *c) {
-    if (!c->on) return;
-    tl_guard++;
-    if (g_bt_frames > 0) {
-        void *frames[40];
-        int n = backtrace(frames, g_bt_frames + 2);
+// Appends the backtrace (frames[skip..n)) and the closing brace, writes the line.
+static void finish_record(trace_call *c, void **frames, int n, int skip) {
+    if (n > 0) {
         jb_raw(&c->b, ",\"bt\":[");
-        // Skip trace_end and the wrapper itself.
         int first = 1;
-        for (int i = 2; i < n; ++i) {
+        for (int i = skip; i < n; ++i) {
             Dl_info info;
             char line[640];
             if (dladdr(frames[i], &info) && info.dli_fname) {
@@ -285,5 +332,31 @@ void trace_end(trace_call *c) {
     emit_line(&c->b);
     jb_free(&c->b);
     c->on = false;
+}
+
+// backtrace() reports the function that calls it as frame 0, so each entry point below calls
+// it itself: `skip` counts frames from that function (trace_end: itself and the wrapper).
+void trace_end_skip(trace_call *c, int skip) {
+    if (!c->on) return;
+    tl_guard++;
+    void *frames[48];
+    int n = 0;
+    if (g_bt_frames > 0) {
+        int want = g_bt_frames + skip;
+        n = backtrace(frames, want > 48 ? 48 : want);
+    }
+    finish_record(c, frames, n, skip);
+    tl_guard--;
+}
+
+void trace_end(trace_call *c) {
+    if (!c->on) return;
+    tl_guard++;
+    void *frames[48];
+    int n = 0;
+    if (g_bt_frames > 0) {
+        n = backtrace(frames, g_bt_frames + 2);
+    }
+    finish_record(c, frames, n, 2);
     tl_guard--;
 }

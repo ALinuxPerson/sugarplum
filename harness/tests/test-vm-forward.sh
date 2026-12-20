@@ -26,4 +26,10 @@ out=$(env -i PATH="$PATH" bash -c "$(vm_forward_env 'true && printenv SUGARPLUM_
 [[ " ${vm_forward_names[*]} " == *' SUGARPLUM_HARNESS_OS_LOG_DEBUG '* ]] || fail 'the os_log debug switch is not forwarded'
 out=$(env -i PATH="$PATH" SUGARPLUM_HARNESS_OS_LOG_DEBUG=1 bash -c "$(SUGARPLUM_HARNESS_OS_LOG_DEBUG=1 vm_forward_env 'printenv SUGARPLUM_HARNESS_OS_LOG_DEBUG')")
 [[ $out == 1 ]] || fail 'the os_log debug switch did not arrive'
+# The Darling-side tracer switch and its four settings are forwarded.
+for name in SKYLIGHT_TRACE TRACE_BACKTRACE TRACE_FILTER TRACE_SKIP TRACE_MAX_CALLS; do
+    [[ " ${vm_forward_names[*]} " == *" SUGARPLUM_HARNESS_$name "* ]] || fail "SUGARPLUM_HARNESS_$name is not forwarded"
+done
+out=$(env -i PATH="$PATH" bash -c "$(SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 SUGARPLUM_HARNESS_TRACE_FILTER='a,b' vm_forward_env 'printenv SUGARPLUM_HARNESS_SKYLIGHT_TRACE SUGARPLUM_HARNESS_TRACE_FILTER')")
+[[ $out == $'1\na,b' ]] || fail "tracer variables did not arrive: $out"
 echo 'vm-forward: ok'

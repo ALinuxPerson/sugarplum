@@ -2,7 +2,8 @@
 # Copies the VM-side harness scripts, the SDDM session launcher and desktop file and SDDM conf (stage/sddm/) and a generated askpass helper (from the VM password)
 # to ~/sugarplum-work/stage on the VM. Also brings the overlay trees every prefix is refreshed from (stage/bootstrap/overlays
 # and finder-overlay, see vm-trees.sh) up to date with the local dist/overlays, so a rebuilt SkyLight reaches every runner
-# without `just vm-bootstrap`. It copies a tree only when its signature differs and builds nothing: run
+# without `just vm-bootstrap`. When dist/macos-probe/libsugarplum-trace.dylib exists (harness/macos-probe/build.sh) it is
+# copied to stage/ too, for SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 runs (see macos-probe/README.md, "Under Darling"). It copies a tree only when its signature differs and builds nothing: run
 # `bash overlays/build-compat-overlays.sh` (and build-finder-compat.sh for the Finder eligibility dylib) first.
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
@@ -22,6 +23,9 @@ die() { printf '[%s] ERROR: %s\n' "$(date +%H:%M:%S)" "$*" >&2; exit 1; }
 "$harness_dir/shims/build-apple-lsd.sh"
 "$here/vm-scp.sh" "$harness_dir"/tests/sugarplum-vm-*.sh "$harness_dir"/tests/sugarplum-vm-*.gdb "$harness_dir"/tests/sugarplum-vm-*.py vm:sugarplum-work/stage/
 vm_write_guest_askpass sugarplum-work/stage/vm-askpass.sh
+if [[ -f "$root/dist/macos-probe/libsugarplum-trace.dylib" ]]; then
+    "$here/vm-scp.sh" "$root/dist/macos-probe/libsugarplum-trace.dylib" vm:sugarplum-work/stage/
+fi
 "$here/vm-scp.sh" "$root/config/cache-allowlists/dock-images.txt" vm:sugarplum-work/stage/
 "$here/vm-ssh.sh" 'mkdir -p ~/sugarplum-work/stage/sddm'
 "$here/vm-scp.sh" "$harness_dir/session/sugarplum-session.sh" vm:sugarplum-work/stage/

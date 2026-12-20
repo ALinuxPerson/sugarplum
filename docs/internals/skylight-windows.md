@@ -73,3 +73,14 @@ SkyLight reads a window's layers with software readback and sends the frame to W
 - Management mode 1 is "displays have separate Spaces", the Big Sur default. Space types: 0 user, 2 system, 4 full screen. **[binary]**
 - The reconstructed `CGSSpaceMask` uses bits 0, 1, and 2 for current, other, and user Spaces, plus bit 16 for visibility. Hammerspoon passes the combined low three bits to `SLSCopySpacesForWindows`. Big Sur's individual filter semantics still need confirming. **[inferred]** [CGSSpace.h](https://github.com/NUIKit/CGSInternal/blob/master/CGSSpace.h) · [Hammerspoon Spaces implementation](https://github.com/Hammerspoon/hammerspoon/blob/master/extensions/spaces/libspaces.m)
 - `SLSCopyManagedDisplaySpaces` returns, per display, `Display Identifier` (the display UUID string), `Current Space` and `Spaces`. Each Space has `ManagedSpaceID`, `id64`, `type`, `uuid` and `wsid`. **[binary]** **[run]**
+
+## Which SkyLight functions apps call at launch
+
+Big Sur `20G1443`, software rendering (`GPU=off`), from the [SkyLight tracer](../../harness/macos-probe/README.md) on December 20, 2026.
+
+- SkyLight exports 1502 functions; no two share an address, so interposing one name never catches another **[binary]**. The `CGS*` names apps such as Dock import are not SkyLight's: CoreGraphics exports them and calls the `SLS*` function **[binary]**.
+- `DYLD_INSERT_LIBRARIES` interposing reaches calls made from AppKit, HIToolbox and CoreGraphics inside the shared cache, and from launchd agents when the variable is set with `launchctl setenv` in the GUI domain before the job restarts **[mac]**.
+- A launch plus a few idle seconds of Calculator, TextEdit, Finder and Dock calls 236 distinct SkyLight functions (Calculator 177, TextEdit 136, Finder 185, Dock 79, tracer records included) **[mac]**. Our SkyLight exports 109 of them; the other 127 reach Darling's stock stubs.
+- The most frequent of those 127: `SLPixelAccessRelease` (all four apps), the `SLSDevice*` family (`GetResolution`, `GetGeometry`, `GetProfile`, `Lock`, `Unlock`; Calculator and Finder), tracking and structural regions (`SLSAddTrackingRegion`, `SLSStructuralRegionSetEventMask`, `SLSTrackingRegionSetIsEnabled`, `SLSRemoveStructuralRegion`), `SLSRegisterConnectionNotifyProc` (all four) and the gesture submask pair **[mac]**.
+- Apple's apps leave through sudden termination, so an `atexit` handler in an inserted library does not run when they quit **[mac]**.
+- Darling's dyld, like Big Sur's, ignores an interpose entry whose target is a weak symbol that is missing, so one tracer build loads on both **[binary]** for Darling's source, **[run]** for Calculator.

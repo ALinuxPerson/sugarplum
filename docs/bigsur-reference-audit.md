@@ -37,12 +37,10 @@ Line numbers drift, so items name files and functions. All paths are relative to
 
 ## Tooling the audit needs first
 
-Most items below can be answered by four probe upgrades. Doing these first turns most checks into one command.
+Two of the four probe upgrades are done. The tracer now wraps every function Big Sur's SkyLight exports (1485) and runs under Darling too, and [`trace-diff.py`](../harness/macos-probe/trace-diff.py) compares two traces: see [macos-probe](../harness/macos-probe/README.md). Traces of a launch of Calculator, TextEdit, Finder and Dock on the VM are in `logs/vm/bigsur/trace-2026-12-20/`, and a Calculator trace under Darling with its diff in `logs/vm/trace-darling-2026-12-20/`. In those four launches Apple's apps called 236 SkyLight functions, 127 of which we do not export. The Big Sur traces are a launch and a few idle seconds; the Darling one also has the runner's click and keys, so scenario checks still need matching scenarios on both sides. Checks below that name T-1 or T-2 mean this tracer and this diff.
 
 | ID | Work | Why |
 | --- | --- | --- |
-| T-1 | **Trace every export.** Generate wrapper stubs in [`trace_skylight.c`](../harness/macos-probe/trace/trace_skylight.c) for every symbol in [`exports.txt`](../crates/skylight-ffi/exports.txt) and for each stock-stub symbol in [the stub list](#12-notification-procs-and-other-stock-stubs), logging arguments as raw integers and pointers where the prototype is unverified. The tracer wraps 16 functions today ([its table](../harness/macos-probe/README.md)); we export 188 functions (and 49 data symbols). | One traced launch of Calculator, TextEdit, Finder and Dock answers "which calls, in what order, with what values" for every subsystem. |
-| T-2 | **Run the tracer under Darling too.** It is already built with `-no_fixup_chains` for that. Insert it into the same app on the Debian VM and write a diff tool (`harness/macos-probe/trace-diff.py`) that aligns two JSONL traces by function and reports calls only one side makes, different argument values and different return values. | Turns every subsystem check into a differential test, and catches calls we never knew about. |
 | T-3 | **Dump WindowServer's view.** The probe's `windows` command already reports number, owner, layer, bounds, alpha, `onscreen` and `store_type`. Add `SLSGetWindowLevel`, tags and `SLSWindowIsOrderedIn`, in stacking order, and the same snapshot from our server through a new debug IPC op. | Stacking, level and visibility questions become a diff of two lists. |
 | T-4 | **Event tap per scenario.** The `tap_start` command already logs all fields. Record a fixed set of scenarios (click, double click, drag, key with modifiers, dead key, scroll, menu open, sheet, modal) and keep the JSON as golden files under `logs/vm/bigsur/`. | Event field and routing checks (E-*) compare against fixed references. |
 
@@ -235,7 +233,7 @@ So nobody repeats them: the menu bar picture, owner rules and status item layout
 
 ## Suggested order
 
-1. T-1 and T-2 (tracer everywhere, differential traces), then one traced run each of Calculator, TextEdit, Finder and Dock on both VMs. This settles most of O-*, N-*, R-*, D-4 and the stock-stub list in one pass.
+1. Read the traces already taken (above) for O-*, N-*, R-*, D-4 and the stock-stub list, and take the same four under Darling with `SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1` (only Calculator is done).
 2. T-3 and T-4, then the P0 checks in sections 1, 3 and 4: ordering, activation and event fields are what the open menu issues (#62, #67, #68) and every later app depend on.
 3. S-1, because it decides how to read every surface and flush trace.
 4. P1 checks by subsystem, each closing with an internals note update and an issue for any mismatch worth fixing.

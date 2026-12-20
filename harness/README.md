@@ -4,7 +4,7 @@ Scripts that agents wrote while working and kept because they automate part of t
 
 ## Host-side helpers (run on the Mac)
 
-They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from [`AGENTS.md`](../AGENTS.md). Password login goes through `SSH_ASKPASS`, so no TTY or SSH key is needed.
+There are two QEMU development VMs on the Mac, both reached over SSH on `127.0.0.1`: `debian` (Debian 13, the Darling test VM, port 2222 by default) and `bigsur` (x86_64 macOS 11.7.11, a reference and debugging VM, port 2223). The helpers address the one named by `SUGARPLUM_HARNESS_VM` (default `debian`), or by a leading `--vm debian|bigsur` argument, which wins. Folder, login and password of each VM come from `SUGARPLUM_HARNESS_<DEBIAN|BIGSUR>_VM_*` in the environment or the gitignored repo-root `.env` (see [`ENVIRONMENT_VARIABLES.md`](../docs/ENVIRONMENT_VARIABLES.md#harness)). Password login goes through `SSH_ASKPASS`, so no TTY or SSH key is needed. The Darling workflow (`vm-test`, `vm-stage`, `vm-deploy`, `vm-bootstrap`, `vm-stage-dsmos-key`) refuses to run against `bigsur`.
 
 | Script | Purpose |
 | --- | --- |
@@ -31,16 +31,20 @@ They reach the Debian 13 development VM at `127.0.0.1:2222` with the login from 
 | [`test-dsmos.sh`](tests/test-dsmos.sh) | Offline checks of the mldr DSMOS decryption (patch `0002`): builds the patch's `dsmos.c` and Blowfish sources with [`test-dsmos.c`](tests/test-dsmos.c), checks that a missing, 63-byte and case-flipped key are rejected and the `.env` `DARLING_DSMOS_KEY` passes the key check, then decrypts two pages of the local Finder. The key is never printed. |
 | [`vm-stage-dsmos-key.sh`](vm/vm-stage-dsmos-key.sh) | Writes `DARLING_DSMOS_KEY` from `.env` to `~/sugarplum-work/secrets/dsmos-key` on the VM (mode 0600, over stdin). Only `sugarplum-vm-finder.sh` reads it. |
 | [`vm-deploy.sh`](vm/vm-deploy.sh) | `just deploy`: builds the release compositor, SkyLight and overlays, runs `vm-stage.sh`, then installs them into `~/sugarplum-work/bin/` and `prefix-apple-desktop` with the SDDM session files. Refuses while a session is running. Does not rebuild Darling, `iokitd`, `dyld-cache-probe` or the database and icon shims. |
-| [`vm-ssh.sh`](vm/vm-ssh.sh) | Runs a command on the VM: `harness/vm/vm-ssh.sh 'uname -a'`. |
+| [`vm-env.sh`](vm/vm-env.sh) | Sourced by the VM helpers. Picks the VM, resolves its directory, port (`SSH_PORT` in its `vm.conf`), login and password from the environment and `.env` (parsed, never sourced), and offers `vm_is_running`, `vm_qmp`, `vm_require debian` and the generated guest askpass writer. |
+| [`vm-up.sh`](vm/vm-up.sh) | `just vm-up [debian\|bigsur] [--timeout N] [-- START_ARGS]`: runs the VM's `start.sh` detached (log in `start.log` in the VM folder) and waits until SSH answers (default 900 s). |
+| [`vm-down.sh`](vm/vm-down.sh) | `just vm-down [vm] [--timeout N] [--force]`: `shutdown -h now` over SSH, then QMP `system_powerdown`, then QMP `quit`. `--force` quits at once. |
+| [`vm-snapshot.sh`](vm/vm-snapshot.sh) | `just vm-snapshot [vm] list \| restore NAME`: lists or restores qcow2 snapshots of a stopped VM with `SUGARPLUM_HARNESS_QEMU_IMG`, and restores the firmware files saved in `Snapshots/NAME/`. |
+| [`vm-ssh.sh`](vm/vm-ssh.sh) | Runs a command on the VM: `harness/vm/vm-ssh.sh [--vm NAME] 'uname -a'`. |
 | [`vm-scp.sh`](vm/vm-scp.sh) | Copies to or from the VM. Prefix remote paths with `vm:`, for example `harness/vm/vm-scp.sh -r 'vm:sugarplum-work/logs/<run>/*' /tmp/run/`. |
-| [`vm-stage.sh`](vm/vm-stage.sh) | Builds and stages Apple `launchservicesd` artifacts via [`build-apple-lsd.sh`](shims/build-apple-lsd.sh), and copies the VM-side scripts and gdb command files below, the SDDM session launcher and desktop file (into `stage/sddm/`) and `vm-askpass.sh` to `~/sugarplum-work/stage/`. |
+| [`vm-stage.sh`](vm/vm-stage.sh) | Builds and stages Apple `launchservicesd` artifacts via [`build-apple-lsd.sh`](shims/build-apple-lsd.sh), and copies the VM-side scripts and gdb command files below, the SDDM session launcher and desktop file (into `stage/sddm/`) and a generated `vm-askpass.sh` to `~/sugarplum-work/stage/`. |
 | [`vm-migrate-workspace.sh`](vm/vm-migrate-workspace.sh) | Runs on the Debian VM before staging. Moves the idle workspace to `~/sugarplum-work` and leaves an alias for paths stored in existing prefixes. |
-| [`vm-askpass.sh`](vm/vm-askpass.sh) | Prints the VM password. The host helpers use it for `ssh`. On the VM the scripts use it as `SUDO_ASKPASS`, because `sudo -n` has no cached ticket in a non-interactive session. |
+| [`vm-askpass.sh`](vm/vm-askpass.sh) | Host `SSH_ASKPASS` helper: prints `SUGARPLUM_HARNESS_ASKPASS_PASSWORD`, which `vm-ssh.sh` and `vm-scp.sh` export for their ssh child only. The Debian VM's own `~/sugarplum-work/stage/vm-askpass.sh` (the scripts' `SUDO_ASKPASS`, because `sudo -n` has no cached ticket in a non-interactive session) is not this file: `vm-stage.sh` and `vm-bootstrap.sh` generate it from the VM password and write it with mode 700. |
 | [`check-md-links.py`](../scripts/check-md-links.py) | Reports broken local links and heading anchors in the repository's Markdown files: `python3 harness/check-md-links.py`. Run it before committing. |
 
 ## Clean VM setup
 
-Needs the Big Sur 11.7.11 (`20G1443`) installer you own (`InstallAssistant.pkg` in the repo root, or any form [`ota-source.sh`](tools/ota-source.sh) accepts, passed as `--installer` or `SUGARPLUM_HARNESS_INSTALLER`), `DARLING_DSMOS_KEY` in `.env`, the Darling archive in `dist/` (`just build-darling`), Docker for the compositor and cache probe, and a Debian 13 VM at `127.0.0.1:2222` whose user can sudo.
+Needs the Big Sur 11.7.11 (`20G1443`) installer you own (`InstallAssistant.pkg` in the repo root, or any form [`ota-source.sh`](tools/ota-source.sh) accepts, passed as `--installer` or `SUGARPLUM_HARNESS_INSTALLER`), `DARLING_DSMOS_KEY` in `.env`, the Darling archive in `dist/` (`just build-darling`), Docker for the compositor and cache probe, and the Debian 13 VM running (`just vm-up`) whose user can sudo.
 
 ```sh
 just vm-bootstrap --check   # what is done, what would run (changes nothing)

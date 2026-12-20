@@ -3,6 +3,10 @@
 # Stream macOS Foundation thermal states to the VM over this test's SSH connection.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
+# shellcheck source=vm-env.sh
+. "$here/vm-env.sh"
+vm_select_env
+vm_require debian
 case ${1:-paired} in
     apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-suite|apple-lifecycle|apple-bundles|apple-db|apple-icons)
         set -- "${1#apple-}" ;;

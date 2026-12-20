@@ -36,6 +36,18 @@ deploy:
 vm-stage:
     harness/vm/vm-stage.sh
 
+# Start a development VM (vm="debian" or "bigsur") and wait for SSH; extra args: --timeout N, -- START_ARGS
+vm-up vm="debian" *args:
+    harness/vm/vm-up.sh --vm "$1" "${@:2}"
+
+# Shut a development VM down (--timeout N, --force)
+vm-down vm="debian" *args:
+    harness/vm/vm-down.sh --vm "$1" "${@:2}"
+
+# List or restore qcow2 snapshots of a stopped VM: `just vm-snapshot bigsur list`, `just vm-snapshot bigsur restore NAME`
+vm-snapshot vm="debian" *args:
+    harness/vm/vm-snapshot.sh --vm "$1" "${@:2}"
+
 # Run the paired TextEdit and Calculator native Wayland test on the configured VM
 vm-test mode="paired":
     harness/vm/vm-test.sh "$1"

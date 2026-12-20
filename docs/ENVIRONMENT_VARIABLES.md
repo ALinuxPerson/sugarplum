@@ -42,6 +42,18 @@ SkyLight delivers input through the native event port and activates apps with Ap
 
 ## Harness
 
+The `SUGARPLUM_HARNESS_*_VM_*` variables below are read by the Mac-side helpers from the environment first, then from the gitignored repo-root `.env` (parsed with `sed`, never sourced).
+
+| Variable | Values and default |
+| --- | --- |
+| `SUGARPLUM_HARNESS_VM` | Which development VM the host helpers in `harness/vm/` address: `debian` (default, the Darling test VM) or `bigsur` (reference VM). A leading `--vm NAME` overrides it. The Darling workflow scripts refuse `bigsur`. |
+| `SUGARPLUM_HARNESS_DEBIAN_VM_DIR`, `SUGARPLUM_HARNESS_BIGSUR_VM_DIR` | The QEMU VM folder (`start.sh`, `vm.conf`, `qemu.pid`, `qmp.sock`, disks). Needed by `vm-up`, `vm-down` and `vm-snapshot`; also supplies the SSH port. Spaces are fine, do not quote them in `.env`. |
+| `SUGARPLUM_HARNESS_DEBIAN_VM_USER`, `SUGARPLUM_HARNESS_BIGSUR_VM_USER` | SSH login of the guest. Required. |
+| `SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD`, `SUGARPLUM_HARNESS_BIGSUR_VM_PASSWORD` | Guest password for SSH and `sudo`. Required. Never printed or logged; keep it in the gitignored `.env`. `vm-stage.sh` and `vm-bootstrap.sh` write it into a mode 700 askpass script on the Debian VM. |
+| `SUGARPLUM_HARNESS_DEBIAN_VM_PORT`, `SUGARPLUM_HARNESS_BIGSUR_VM_PORT` | Optional host SSH port. Default: `SSH_PORT=` in the VM folder's `vm.conf`, else `2222` (Debian) or `2223` (Big Sur). |
+| `SUGARPLUM_HARNESS_QEMU_IMG` | `qemu-img` binary for `vm-snapshot.sh`. Default: `qemu-img` on `PATH`. |
+| `SUGARPLUM_HARNESS_ASKPASS_PASSWORD` | Internal: `vm-ssh.sh` and `vm-scp.sh` set it for the ssh child only so [`vm-askpass.sh`](../harness/vm/vm-askpass.sh) can print it. Do not set it yourself. |
+
 The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.

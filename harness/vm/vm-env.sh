@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # Sourced (POSIX sh) by the host-side VM helpers; never run directly. The caller sets `here` to harness/vm first.
 # Selects which development VM the helpers address and resolves its settings:
 #   SUGARPLUM_HARNESS_VM = debian (default, the Darling test VM) | bigsur (x86_64 macOS reference VM); a leading `--vm NAME` wins.
@@ -85,7 +86,8 @@ vm_is_running() {
   kill -0 "$vm__pid" 2>/dev/null
 }
 
-# vm_qmp COMMAND: sends one QMP command (for example system_powerdown or quit) to $VM_DIR/qmp.sock.
+# vm_qmp COMMAND [ARGUMENTS_JSON]: sends one QMP command (for example system_powerdown, quit or
+# screendump '{"filename": "/abs/x.ppm"}') to $VM_DIR/qmp.sock. Exits non-zero and prints the QMP error on failure.
 vm_qmp() {
   python3 -I -c '
 import json, socket, sys
@@ -93,8 +95,11 @@ s = socket.socket(socket.AF_UNIX)
 s.settimeout(10)
 s.connect(sys.argv[1] + "/qmp.sock")
 f = s.makefile("rw")
-def send(cmd):
-    f.write(json.dumps({"execute": cmd}) + "\n")
+def send(cmd, args=None):
+    req = {"execute": cmd}
+    if args:
+        req["arguments"] = args
+    f.write(json.dumps(req) + "\n")
     f.flush()
     while True:
         line = f.readline()
@@ -105,10 +110,10 @@ def send(cmd):
             return msg
 f.readline()
 send("qmp_capabilities")
-r = send(sys.argv[2])
+r = send(sys.argv[2], json.loads(sys.argv[3]) if len(sys.argv) > 3 else None)
 if r is not None and "error" in r:
     sys.exit("qmp: " + str(r["error"]))
-' "$VM_DIR" "$1"
+' "$VM_DIR" "$@"
 }
 
 # vm_guest_askpass_content: a /bin/sh script that prints the VM password (used as SUDO_ASKPASS on the Debian guest).

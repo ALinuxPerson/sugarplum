@@ -44,6 +44,10 @@ vm-up vm="debian" *args:
 vm-down vm="debian" *args:
     harness/vm/vm-down.sh --vm "$1" "${@:2}"
 
+# Capture a running VM's screen as PNG: `just vm-screenshot bigsur [OUT.png]`
+vm-screenshot vm="debian" *args:
+    harness/vm/vm-screenshot.sh --vm "$1" "${@:2}"
+
 # List or restore qcow2 snapshots of a stopped VM: `just vm-snapshot bigsur list`, `just vm-snapshot bigsur restore NAME`
 vm-snapshot vm="debian" *args:
     harness/vm/vm-snapshot.sh --vm "$1" "${@:2}"

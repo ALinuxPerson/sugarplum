@@ -35,6 +35,7 @@ There are two QEMU development VMs on the Mac, both reached over SSH on `127.0.0
 | [`vm-up.sh`](vm/vm-up.sh) | `just vm-up [debian\|bigsur] [--timeout N] [-- START_ARGS]`: runs the VM's `start.sh` detached (log in `start.log` in the VM folder) and waits until SSH answers (default 900 s). |
 | [`vm-down.sh`](vm/vm-down.sh) | `just vm-down [vm] [--timeout N] [--force]`: `shutdown -h now` over SSH, then QMP `system_powerdown`, then QMP `quit`. `--force` quits at once. |
 | [`vm-snapshot.sh`](vm/vm-snapshot.sh) | `just vm-snapshot [vm] list \| restore NAME`: lists or restores qcow2 snapshots of a stopped VM with `SUGARPLUM_HARNESS_QEMU_IMG`, and restores the firmware files saved in `Snapshots/NAME/`. |
+| [`vm-screenshot.sh`](vm/vm-screenshot.sh) | `just vm-screenshot [vm] [OUT.png]`: QMP `screendump` of the running VM's default console (works before login), converted to PNG with `sips`. Default output `logs/vm/<vm>/screenshot-<time>.png`. |
 | [`vm-ssh.sh`](vm/vm-ssh.sh) | Runs a command on the VM: `harness/vm/vm-ssh.sh [--vm NAME] 'uname -a'`. |
 | [`vm-scp.sh`](vm/vm-scp.sh) | Copies to or from the VM. Prefix remote paths with `vm:`, for example `harness/vm/vm-scp.sh -r 'vm:sugarplum-work/logs/<run>/*' /tmp/run/`. |
 | [`vm-stage.sh`](vm/vm-stage.sh) | Builds and stages Apple `launchservicesd` artifacts via [`build-apple-lsd.sh`](shims/build-apple-lsd.sh), and copies the VM-side scripts and gdb command files below, the SDDM session launcher and desktop file (into `stage/sddm/`) and a generated `vm-askpass.sh` to `~/sugarplum-work/stage/`. |

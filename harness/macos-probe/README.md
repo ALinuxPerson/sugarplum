@@ -41,7 +41,7 @@ CALC=$(./launch.sh --trace --relaunch --backtrace 8 /System/Applications/Calcula
 
 Environment (read once at load): `SUGARPLUM_HARNESS_TRACE_DIR` (default `/tmp/sugarplum-trace`), `SUGARPLUM_HARNESS_TRACE_BACKTRACE` (frames, default 0), `SUGARPLUM_HARNESS_TRACE_FILTER` (comma list of function names). See [`ENVIRONMENT_VARIABLES.md`](../../docs/ENVIRONMENT_VARIABLES.md).
 
-Each line: `ns` (monotonic), `ms` (wall), `pid`, `tid`, `fn`, `args`, `ret`, optional `bt` (array of `Image`symbol+offset` strings). `_trace_loaded` is the first line. `SLSNewWindowWithOpaqueShapeAndContext` adds `wid`; `SLEventCreateNextEvent` puts the decoded event in `args.event` (type, location, flags, timestamp, non-zero integer fields 0-12, 36-60, 91, 92) and is **not** logged when it returns NULL (AppKit polls constantly). `SLSSetMenuBars` logs `bars` and `attrs` as structural JSON plus `bars_desc`/`attrs_desc` (`CFCopyDescription`); `menuBarMenuTitlesArray` entries come out as `{"rect": {x,y,w,h}}` and `menuBarTitleMaterialTintColor` as `{"cgcolor": {space, components, alpha}}`.
+Each line: `ns` (monotonic), `ms` (wall), `pid`, `tid`, `fn`, `args`, `ret`, optional `bt` (array of `Image`symbol+offset` strings). `_trace_loaded` is the first line. `SLSNewWindowWithOpaqueShapeAndContext` adds `wid`; `SLEventCreateNextEvent` puts the decoded event in `args.event` (type, location, window-relative `window_loc`, flags, timestamp, non-zero integer fields 0-12, 36-60, 91, 92) and is **not** logged when it returns NULL (AppKit polls constantly). `SLSSetMenuBars` logs `bars` and `attrs` as structural JSON plus `bars_desc`/`attrs_desc` (`CFCopyDescription`); `menuBarMenuTitlesArray` entries come out as `{"rect": {x,y,w,h}}` and `menuBarTitleMaterialTintColor` as `{"cgcolor": {space, components, alpha}}`.
 
 Layout: `trace/trace.c` (writer, filter, backtrace, thread-local guard; the guard is held only while our own code runs, never around the original call, so nested wrapped calls still log), `trace/trace_json.c` (JSON buffer and CF encoder), `trace/trace_skylight.c` (one wrapper per function plus `SP_INTERPOSE`). To add a function: disassemble it (below), write the prototype as a comment, add the wrapper and the `SP_INTERPOSE` line.
 
@@ -67,6 +67,9 @@ Checked against Big Sur 11.7.11 `SkyLight` with `lldb -p <pid> --batch -s cmds` 
 | `SLSNewWindowWithOpaqueShapeAndContext` | `int (int cid, int type, CFTypeRef region, CFTypeRef opaque, int options, uint64_t *tags, float x, float y, int tag_bits /*32 or 64, stack*/, int *out_wid /*stack*/, void *context /*stack*/)` |
 | `SLSReleaseWindow` | `int (int cid, int wid)` |
 | `SLEventCreateNextEvent` | `CGEventRef (void)` |
+| `SLEventGetWindowLocation` (used, not wrapped) | `CGPoint (CGEventRef)` |
+| `SLSSetWindowProperty` | `int (int cid, int wid, CFStringRef key, CFTypeRef value)`; `value` may be NULL; `0x3e8` for a bad connection or window |
+| `SLSOrderWindowList` | `int (int cid, uint32_t *wids, int *ops, uint32_t *rels, int count)`; `count` up to `0x400`, 1 tail-calls `_CGSOrderWindow`; rewrites op 2 to 1 in the caller's arrays, so the wrapper logs the list before the call |
 | `SLSHWCaptureWindowList` (probe) | `CFArrayRef (int cid, const uint32_t *wids, uint32_t count, uint32_t options)`, array of `CGImage`; `cid` 0 means the main connection |
 | `SLSCopyManagedDisplaySpaces` (probe) | `CFArrayRef (int cid)`, +1 |
 | `SLSMainConnectionID` (probe) | `int (void)` |

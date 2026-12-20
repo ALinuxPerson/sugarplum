@@ -26,6 +26,9 @@ extern int SLSNewWindowWithOpaqueShapeAndContext(int cid, int type, CFTypeRef re
                                                  int tag_bits, int *out_wid, void *context);
 extern int SLSReleaseWindow(int cid, int wid);
 extern CGEventRef SLEventCreateNextEvent(void);
+extern CGPoint SLEventGetWindowLocation(CGEventRef event);
+extern int SLSSetWindowProperty(int cid, int wid, CFStringRef key, CFTypeRef value);
+extern int SLSOrderWindowList(int cid, uint32_t *wids, int *ops, uint32_t *rels, int count);
 
 // SLSSetMenuBars: edi=cid, rsi=CFArray bars (NULL -> error 0x3e9), rdx=CFDictionary attrs; returns
 // 32-bit CGError (r12d). Called by HIToolbox with menu bar image windows and title rects.
@@ -250,6 +253,14 @@ static CGEventRef my_SLEventCreateNextEvent(void) {
         jb_double(&f, loc.x);
         jb_raw(&f, ",\"y\":");
         jb_double(&f, loc.y);
+        jb_raw(&f, "}");
+        // SLEventGetWindowLocation: rdi=event; returns a CGPoint (two doubles in xmm0/xmm1) read from
+        // the event record at +0x20/+0x28, CGPointZero for an invalid event.
+        CGPoint wloc = SLEventGetWindowLocation(ev);
+        jb_raw(&f, ",\"window_loc\":{\"x\":");
+        jb_double(&f, wloc.x);
+        jb_raw(&f, ",\"y\":");
+        jb_double(&f, wloc.y);
         jb_printf(&f, "},\"flags\":\"0x%llx\",\"timestamp\":%llu,\"fields\":{", (unsigned long long)CGEventGetFlags(ev),
                   (unsigned long long)CGEventGetTimestamp(ev));
         int n = 0;
@@ -273,3 +284,49 @@ static CGEventRef my_SLEventCreateNextEvent(void) {
     return ev;
 }
 SP_INTERPOSE(my_SLEventCreateNextEvent, SLEventCreateNextEvent)
+
+// SLSSetWindowProperty: edi=cid, esi=wid, rdx=CFString key, rcx=property-list value (may be NULL;
+// checked with CFPropertyListIsValid); returns 32-bit CGError (ebx: 0, or 0x3e8 for a bad
+// connection or window). HIToolbox sets "FadeOnOrderOut" and "FadeDuration" with it before the
+// order-out that fades a closing menu.
+static int my_SLSSetWindowProperty(int cid, int wid, CFStringRef key, CFTypeRef value) {
+    trace_call c;
+    trace_begin(&c, "SLSSetWindowProperty");
+    trace_arg_int(&c, "cid", cid);
+    trace_arg_int(&c, "wid", wid);
+    trace_arg_cf(&c, "key", key);
+    trace_arg_cf(&c, "value", value);
+    int r = SLSSetWindowProperty(cid, wid, key, value);
+    trace_ret_int(&c, r);
+    trace_end(&c);
+    return r;
+}
+SP_INTERPOSE(my_SLSSetWindowProperty, SLSSetWindowProperty)
+
+// SLSOrderWindowList: edi=cid, rsi=uint32_t *wids, rdx=int *ops, rcx=uint32_t *rels, r8d=count
+// (<= 0x400); returns 32-bit CGError (0x3e8 for a NULL array or zero count). It rewrites op 2 to
+// op 1 with relative window 0 in the caller's arrays, and a count of 1 tail-calls _CGSOrderWindow.
+// The arrays are logged before the call.
+static int my_SLSOrderWindowList(int cid, uint32_t *wids, int *ops, uint32_t *rels, int count) {
+    trace_call c;
+    if (trace_begin(&c, "SLSOrderWindowList")) {
+        trace_arg_int(&c, "cid", cid);
+        trace_arg_int(&c, "count", count);
+        trace_guard_enter();
+        jbuf f;
+        jb_init(&f);
+        jb_raw(&f, "[");
+        for (int i = 0; wids && ops && rels && i < count && i < 64; ++i) {
+            jb_printf(&f, "%s{\"wid\":%u,\"op\":%d,\"rel\":%u}", i ? "," : "", wids[i], ops[i], rels[i]);
+        }
+        jb_raw(&f, "]");
+        trace_guard_leave();
+        trace_arg_raw(&c, "list", f.buf);
+        jb_free(&f);
+    }
+    int r = SLSOrderWindowList(cid, wids, ops, rels, count);
+    trace_ret_int(&c, r);
+    trace_end(&c);
+    return r;
+}
+SP_INTERPOSE(my_SLSOrderWindowList, SLSOrderWindowList)

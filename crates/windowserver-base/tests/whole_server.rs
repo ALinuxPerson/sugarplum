@@ -544,7 +544,8 @@ fn visible_windows_use_four_tiers() {
 
     let ordered: Vec<WindowKey> = server.visible_windows().map(Window::key).collect();
     assert_eq!(ordered, vec![normal, dock, menubar, popup]);
-    assert_eq!(server.front_window(), Some(popup));
+    // A pop-up menu is on top but never where the keyboard goes.
+    assert_eq!(server.front_window(), Some(normal));
 }
 
 #[test]
@@ -714,7 +715,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     assert_eq!(inputs(&drag)[0].0, a.id);
     let _ = server.input(left(false), 4);
 
-    // Keys follow the clicked window, wherever the pointer is.
+    // Keys go to the active app, the one clicked last, wherever the pointer is. They carry no window.
     let shift = Input::Key {
         code: XkbKeycode::from(EvdevCode(42)),
         down: true,
@@ -723,7 +724,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
     let [(to, event)] = inputs(&typed)[..] else {
         panic!("expected one event");
     };
-    assert_eq!((to, event.wid), (a.id, WindowId(100)));
+    assert_eq!((to, event.wid), (a.id, WindowId::NONE));
 
     let released = server.input(Input::ReleaseAll, 6);
     let [(to, event)] = inputs(&released)[..] else {
@@ -1461,6 +1462,239 @@ fn every_client_reads_the_same_buttons_and_modifiers() {
     assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
 }
 
+/// Who was told it gained or lost activation in `fx`: `(connection, active)`.
+fn activations(fx: &Effects) -> Vec<(ConnectionId, bool)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::AppActivate { active } => Some((delivery.to, active)),
+            _ => None,
+        })
+        .collect()
+}
+
+const fn order(client: Client, window: WindowKey, place: OrderPlace) -> (Client, ClientMessage) {
+    let message = ClientMessage::Order {
+        wid: window.1,
+        place,
+        relative_to: WindowId::NONE,
+    };
+    (client, message)
+}
+
+const fn release(client: Client, window: WindowKey) -> (Client, ClientMessage) {
+    (client, ClientMessage::Release { wid: window.1 })
+}
+
+fn run(server: &mut Server, (client, message): (Client, ClientMessage)) -> Effects {
+    send(server, client, message)
+}
+
+#[test]
+fn closing_the_front_window_activates_the_next_app_once_whether_ordered_out_or_released() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    assert_eq!(server.active_pid(), Some(b.pid));
+
+    // AppKit orders the window out and then releases it.
+    let out = run(&mut server, order(b, b_window, OrderPlace::Out));
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert_eq!(activations(&out), [(b.id, false), (a.id, true)]);
+    let released = run(&mut server, release(b, b_window));
+    assert!(activations(&released).is_empty());
+    assert_eq!(server.active_pid(), Some(a.pid));
+}
+
+#[test]
+fn releasing_the_front_window_without_ordering_it_out_still_activates_the_next_app() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    let released = run(&mut server, release(b, b_window));
+    assert_eq!(activations(&released), [(b.id, false), (a.id, true)]);
+}
+
+#[test]
+fn a_menu_ordered_out_never_moves_activation_or_the_key_window() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 300, 300));
+    let menu = add_window(
+        &mut server,
+        b,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(120, 120, 80, 80),
+    );
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(b_window));
+    let out = run(&mut server, order(b, menu, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(b_window));
+    assert!(activations(&run(&mut server, release(b, menu))).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+}
+
+#[test]
+fn a_menu_of_an_app_with_only_a_desktop_window_does_not_activate_another_app() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (calculator, _) = connect(&mut server, 20);
+    // The desktop window is the lowest, so a click on it activates Finder with Calculator's window above.
+    let desktop = rect(0, 0, 1280, 800);
+    add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::DesktopIcon,
+        desktop,
+    );
+    let calculator_rect = rect(0, 0, 300, 300);
+    add_window(
+        &mut server,
+        calculator,
+        "Calculator",
+        WindowLevel::Normal,
+        calculator_rect,
+    );
+    let popup = WindowLevel::PopUpMenu;
+    let menu = add_window(&mut server, finder, "Menu", popup, rect(500, 400, 80, 80));
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = server.input(left(true), 2);
+    let _ = server.input(left(false), 3);
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let out = run(&mut server, order(finder, menu, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    assert_eq!(server.active_pid(), Some(finder.pid));
+}
+
+#[test]
+fn ordering_a_window_out_and_in_again_keeps_the_app_active_when_it_has_another() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 300, 300));
+    add_window(&mut server, b, "B1", normal, rect(100, 100, 300, 300));
+    let second = add_window(&mut server, b, "B2", normal, rect(150, 150, 300, 300));
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let out = run(&mut server, order(b, second, OrderPlace::Out));
+    assert!(activations(&out).is_empty());
+    let back = run(&mut server, order(b, second, OrderPlace::Above));
+    assert!(activations(&back).is_empty());
+    assert_eq!(server.active_pid(), Some(b.pid));
+    assert_eq!(server.front_window(), Some(second));
+}
+
+fn key_event(code: u32, down: bool) -> Input {
+    Input::Key {
+        code: XkbKeycode::from(EvdevCode(code)),
+        down,
+    }
+}
+
+#[test]
+fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(0, 0, 300, 300),
+    );
+    add_window(
+        &mut server,
+        finder,
+        "Desktop",
+        WindowLevel::DesktopIcon,
+        rect(0, 0, 1280, 800),
+    );
+    add_window(
+        &mut server,
+        finder,
+        "Menubar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let menu = add_window(
+        &mut server,
+        finder,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(500, 400, 80, 80),
+    );
+    let _ = send(
+        &mut server,
+        finder,
+        ClientMessage::ActivatePid { target: finder.pid },
+    );
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let pressed = server.input(key_event(1, true), 1);
+    let [(to, event)] = inputs(&pressed)[..] else {
+        panic!("one key event");
+    };
+    assert_eq!((to, event.wid), (finder.id, WindowId::NONE));
+    // Nothing moves activation, and the release reaches the same app.
+    assert_eq!(server.active_pid(), Some(finder.pid));
+    let released = server.input(key_event(1, false), 2);
+    assert_eq!(
+        inputs(&released)
+            .iter()
+            .map(|&(to, _)| to)
+            .collect::<Vec<_>>(),
+        [finder.id]
+    );
+    // Even with the menu gone.
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    assert_eq!(inputs(&server.input(key_event(1, true), 3))[0].0, finder.id);
+}
+
+#[test]
+fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    add_window(&mut server, a, "A", normal, rect(0, 0, 100, 100));
+    add_window(&mut server, b, "B", normal, rect(200, 0, 100, 100));
+    assert_eq!(server.active_pid(), Some(b.pid));
+    let down = server.input(key_event(30, true), 1);
+    assert_eq!(
+        inputs(&down).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [b.id]
+    );
+    // The user clicks A before letting go: the release still reaches B.
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 2);
+    let _ = server.input(left(true), 3);
+    let _ = server.input(left(false), 4);
+    assert_eq!(server.active_pid(), Some(a.pid));
+    let up = server.input(key_event(30, false), 5);
+    assert_eq!(
+        inputs(&up).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [b.id]
+    );
+    assert_eq!(server.active_pid(), Some(a.pid));
+    let next = server.input(key_event(30, true), 6);
+    assert_eq!(
+        inputs(&next).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
+        [a.id]
+    );
+}
+
 #[test]
 fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
     let mut server = server();
@@ -1511,4 +1745,217 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
         panic!("one move for the tracking app");
     };
     assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
+}
+
+#[test]
+fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
+    let mut server = server();
+    let (finder, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let browser = add_window(
+        &mut server,
+        finder,
+        "Browser",
+        WindowLevel::Normal,
+        rect(300, 200, 400, 300),
+    );
+    let _ = add_window(
+        &mut server,
+        finder,
+        "Menubar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let menu = add_window(
+        &mut server,
+        finder,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(600, 30, 100, 100),
+    );
+    let _other_window = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(900, 400, 200, 200),
+    );
+    let _ = move_pointer(&mut server, 1200, 700, 1);
+    let _ = set_background_mask(&mut server, finder, TRACKING_MASK);
+    let for_finder = |fx: &Effects| events_to(fx, finder.id);
+
+    // Over its own browser window and over its menu bar: once each, for the menu window.
+    for (time, (x, y)) in [(2, (350, 250)), (3, (200, 12))] {
+        let moved = move_pointer(&mut server, x, y, time);
+        let [event] = for_finder(&moved)[..] else {
+            panic!("one move at {x},{y}");
+        };
+        assert_eq!((event.wid, event.owner), (menu.1, finder.id), "at {x},{y}");
+        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 30));
+    }
+    // Over the menu itself nothing changes.
+    let moved = move_pointer(&mut server, 650, 60, 4);
+    let [event] = for_finder(&moved)[..] else {
+        panic!("one move over the menu");
+    };
+    assert_eq!(event.wid, menu.1);
+    // A move over another app's window is still the background move, for the menu.
+    let moved = move_pointer(&mut server, 950, 450, 5);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [menu.1]
+    );
+    // The other app is not affected: its own moves are for its own window.
+    assert_eq!(
+        events_to(&moved, other.id)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>()
+            .len(),
+        1
+    );
+
+    // A drag stays with the window that got the press.
+    let _ = move_pointer(&mut server, 350, 250, 6);
+    let _ = server.input(left(true), 7);
+    let dragged = move_pointer(&mut server, 400, 300, 8);
+    assert_eq!(
+        for_finder(&dragged)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+    let _ = server.input(left(false), 9);
+
+    // With the menu ordered out, or the mask cleared, moves go to the window under the pointer.
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
+    let moved = move_pointer(&mut server, 350, 260, 10);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+    let _ = run(&mut server, order(finder, menu, OrderPlace::Above));
+    let _ = set_background_mask(&mut server, finder, 0);
+    let moved = move_pointer(&mut server, 350, 270, 11);
+    assert_eq!(
+        for_finder(&moved)
+            .iter()
+            .map(|event| event.wid)
+            .collect::<Vec<_>>(),
+        [browser.1]
+    );
+}
+
+/// The `InputState` messages in `fx`, with their recipients.
+fn input_states(fx: &Effects) -> Vec<(ConnectionId, u32, Modifiers)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|delivery| match delivery.message {
+            ServerMessage::InputState { buttons, modifiers } => {
+                Some((delivery.to, buttons, modifiers))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    add_window(
+        &mut server,
+        a,
+        "A",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 10, 10, 1);
+    let left_mask = MouseButton::Left.mask();
+
+    // A press: both clients hear first, and a's own press event follows its state.
+    let press = server.input(left(true), 2);
+    assert_eq!(
+        input_states(&press),
+        [
+            (a.id, left_mask, Modifiers::empty()),
+            (b.id, left_mask, Modifiers::empty())
+        ]
+    );
+    let first_event = press
+        .deliveries
+        .iter()
+        .position(|delivery| matches!(delivery.message, ServerMessage::Input(_)))
+        .expect("the press event");
+    assert!(
+        press.deliveries[..first_event]
+            .iter()
+            .all(|delivery| matches!(delivery.message, ServerMessage::InputState { .. })),
+        "the state comes ahead of every event"
+    );
+    assert_eq!(first_event, 2);
+
+    // Motion changes nothing, and a release clears the button.
+    assert!(input_states(&move_pointer(&mut server, 20, 20, 3)).is_empty());
+    let release = server.input(left(false), 4);
+    assert_eq!(input_states(&release)[0].1, 0);
+    assert_eq!(input_states(&release).len(), 2);
+
+    // Shift down and up, and Caps Lock on and off (which keeps its state after the key goes up).
+    let shift = server.input(key_event(42, true), 5);
+    assert_eq!(input_states(&shift)[0].2, Modifiers::LEFT_SHIFT);
+    let shift_up = server.input(key_event(42, false), 6);
+    assert_eq!(input_states(&shift_up)[0].2, Modifiers::empty());
+    let caps = server.input(key_event(58, true), 7);
+    assert_eq!(input_states(&caps)[0].2, Modifiers::CAPS_LOCK);
+    assert!(input_states(&server.input(key_event(58, false), 8)).is_empty());
+    let caps_off = server.input(key_event(58, true), 9);
+    assert_eq!(input_states(&caps_off)[0].2, Modifiers::empty());
+    let _ = server.input(key_event(58, false), 10);
+}
+
+#[test]
+fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_everyone() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let _ = server.input(key_event(42, true), 1);
+    let _ = server.input(left(true), 2);
+
+    let late = open(&mut server, 20);
+    let header = Header {
+        pid: late.pid,
+        seq: Seq(42),
+    };
+    let fx = server.handle(late.id, header, ClientMessage::Connect, &[]);
+    let messages: Vec<_> = fx
+        .deliveries
+        .iter()
+        .map(|delivery| &delivery.message)
+        .collect();
+    assert!(matches!(messages[0], ServerMessage::Reply(_)));
+    assert!(matches!(
+        messages[1],
+        ServerMessage::InputState { buttons, modifiers }
+            if *buttons == MouseButton::Left.mask() && *modifiers == Modifiers::LEFT_SHIFT
+    ));
+
+    let cleared = server.input(Input::ReleaseAll, 3);
+    let states = input_states(&cleared);
+    assert_eq!(
+        states.iter().map(|&(to, ..)| to).collect::<Vec<_>>(),
+        [a.id, late.id]
+    );
+    assert!(
+        states
+            .iter()
+            .all(|&(_, buttons, modifiers)| buttons == 0 && modifiers.is_empty())
+    );
 }

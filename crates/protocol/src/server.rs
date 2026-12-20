@@ -76,6 +76,14 @@ pub enum ServerMessage {
     StatusFrame(Geometry),
     /// Keyboard or pointer input.
     Input(InputEvent),
+    /// The pointer's pressed buttons and the session's modifiers, sent to every client when either
+    /// changes and once after it connects, ahead of the input event that changed them.
+    InputState {
+        /// The pressed buttons, one [`MouseButton::mask`] bit each.
+        buttons: u32,
+        /// The session's modifiers as input events carry them.
+        modifiers: Modifiers,
+    },
     /// The app gained or lost activation.
     AppActivate {
         /// Gained rather than lost.
@@ -220,6 +228,11 @@ impl Encode for ServerMessage {
                 InputWords::new(event, code, down).store(frame);
                 op
             }
+            Self::InputState { buttons, modifiers } => {
+                frame.w.set(modifiers.bits());
+                frame.h.set(buttons);
+                Opcode::InputState
+            }
             Self::AppActivate { active } => {
                 frame.arg0.set(active.into());
                 Opcode::AppActivate
@@ -296,6 +309,10 @@ impl Decode for ServerMessage {
             Opcode::PointerMotion => input(InputAction::Motion)?,
             Opcode::PointerEntered => input(InputAction::Entered)?,
             Opcode::PointerExited => input(InputAction::Exited)?,
+            Opcode::InputState => Self::InputState {
+                buttons: frame.h.get(),
+                modifiers: Modifiers::from_bits_retain(frame.w.get()),
+            },
             Opcode::AppActivate => Self::AppActivate { active: down },
             Opcode::KeyboardLayout => Self::KeyboardLayout {
                 name: frame.text_str(),

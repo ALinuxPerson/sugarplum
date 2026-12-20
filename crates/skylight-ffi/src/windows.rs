@@ -1,4 +1,5 @@
 use std::ptr::null_mut;
+use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
     BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
 };
@@ -19,6 +20,32 @@ fn tag_bytes(bits: u32) -> usize {
     }
 }
 
+/// Diagnostic only: how many times each export that asks WindowServer for the pointer has been
+/// called, so a poll loop shows in `sugarplum_skylight::input_trace` without a line per call.
+static CURSOR_LOCATION_CALLS: AtomicU64 = AtomicU64::new(0);
+static POINTER_POSITION_CALLS: AtomicU64 = AtomicU64::new(0);
+
+/// Log the first call of an export that asks for the pointer, then every 50th, with the count.
+fn trace_pointer_request(function: &'static str, calls: &AtomicU64) {
+    let count = calls.fetch_add(1, Ordering::Relaxed) + 1;
+    if count == 1 || count.is_multiple_of(50) {
+        with_logging(|| {
+            tracing::debug!(
+                target: "sugarplum_skylight::input_trace",
+                function,
+                count,
+                "pointer position requested"
+            );
+        });
+    }
+}
+
+/// The order mode a transaction stores: Big Sur's `SLSTransactionOrderWindow` keeps only the low byte of its
+/// `mode` argument, so -1 (below) may arrive as 255 and still mean below.
+fn transaction_order_place(mode: i32) -> OrderPlace {
+    OrderPlace::from(i32::from(mode.to_le_bytes()[0].cast_signed()))
+}
+
 /// Read the prefix supplied by the caller, which may be unaligned.
 #[allow(unsafe_code)]
 unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
@@ -34,13 +61,24 @@ unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn transaction_order_modes_are_signed_bytes() {
+        assert_eq!(transaction_order_place(0), OrderPlace::Out);
+        assert_eq!(transaction_order_place(1), OrderPlace::Above);
+        assert_eq!(transaction_order_place(-1), OrderPlace::Below);
+        assert_eq!(transaction_order_place(0xff), OrderPlace::Below);
+        assert_eq!(transaction_order_place(0x100), OrderPlace::Out);
+    }
+
     // The transaction object is never read, and nothing here has a server to answer.
     #[test]
     #[allow(unsafe_code, clippy::multiple_unsafe_ops_per_block)]
-    fn transaction_level_accepts_unknown_windows_and_commit_returns_success() {
+    fn transaction_operations_accept_unknown_windows_and_commit_returns_success() {
+        let unknown = WindowId(0x7fff_fff0);
         // SAFETY: the transaction argument is ignored.
         unsafe {
-            SLSTransactionSetWindowLevel(null_mut(), WindowId(0x7fff_fff0), 101);
+            SLSTransactionSetWindowLevel(null_mut(), unknown, 101);
+            SLSTransactionOrderWindow(null_mut(), unknown, 0, WindowId::NONE);
             assert_eq!(SLSTransactionCommit(null_mut(), 0), 0);
             assert_eq!(SLSTransactionCommit(null_mut(), 1), 0);
         }
@@ -69,13 +107,16 @@ abi! {
     fn SLSTransactionCreate(_: ConnectionId) -> Raw {
         cf::dictionary(&[]).into_raw()
     }
-    // Only the window level of a transaction is applied, at once as SLSSetWindowLevel does it, so
-    // WindowServer knows which windows are menus. SLSTransactionOrderWindow and the other operations
-    // stay stock stubs until step 4 of docs/menu-bar-native-tracking-plan.md. Big Sur serializes the
-    // level into the transaction and returns void; the commit has nothing left to send.
+    // The window level and order of a transaction are applied at once, as SLSSetWindowLevel and
+    // SLSOrderWindow do, because we have no transactions on the server; the commit has nothing left
+    // to send. Big Sur serializes each into the transaction (`mode` keeps only its low byte) and
+    // returns void. SLSTransactionOrderWindowGroup and SLSTransactionResetWindow stay stock stubs.
     // Prototypes: docs/internals/events-and-menus.md.
     fn SLSTransactionSetWindowLevel(_: Raw, id: WindowId, level: i32) {
-        skylight().set_window_level_in_transaction(id, WindowLevel::from(level));
+        skylight().set_window_level(id, WindowLevel::from(level));
+    }
+    fn SLSTransactionOrderWindow(_: Raw, id: WindowId, mode: i32, relative: WindowId) {
+        with_logging(|| skylight().order_window(id, transaction_order_place(mode), relative));
     }
     fn SLSTransactionCommit(_: Raw, _: u8) -> i32 {
         0
@@ -140,9 +181,9 @@ abi! {
         });
         0
     }
-    fn SLSOrderFrontConditionally(cid: ConnectionId, id: WindowId, _: u64) -> i32 {
-        // SAFETY: this export's pointer contract is the callee's, which checks for null.
-        unsafe { SLSOrderWindow(cid, id, 1, WindowId::NONE) }
+    fn SLSOrderFrontConditionally(_: ConnectionId, id: WindowId, _: u64) -> i32 {
+        with_logging(|| skylight().order_front_conditionally(id));
+        0
     }
     fn SLSSetWindowTitle(_: ConnectionId, id: WindowId, title: Raw) -> i32 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -172,6 +213,7 @@ abi! {
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
+        trace_pointer_request("SLSGetCurrentCursorLocation", &CURSOR_LOCATION_CALLS);
         let position = with_logging(|| skylight().pointer_position()).unwrap_or_default();
         with_logging(|| tracing::debug!(?position, "SLSGetCurrentCursorLocation"));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
@@ -197,6 +239,7 @@ abi! {
         0
     }
     fn SLSCurrentInputPointerPosition() -> Point {
+        trace_pointer_request("SLSCurrentInputPointerPosition", &POINTER_POSITION_CALLS);
         with_logging(|| skylight().pointer_position()).unwrap_or_default()
     }
     fn SLSReleaseWindow(_: ConnectionId, id: WindowId) -> i32 {

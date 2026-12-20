@@ -55,6 +55,7 @@ impl<B: Backings> WindowServer<B> {
             .get((pid, message.wid()))
             .is_some_and(|win| win.owner == client);
         let mut changed = false;
+        let connecting = matches!(message, C::Connect) && seq != Seq::default();
         let reply = match message {
             C::Spaces { .. } if seq != Seq::default() => {
                 let result = if registered {
@@ -175,6 +176,15 @@ impl<B: Backings> WindowServer<B> {
             _ => return false,
         };
         fx.send(client, pid, reply);
+        if connecting {
+            // A client starts with the input state as it is, behind the reply it is waiting for.
+            let (buttons, modifiers) = self.input_state();
+            fx.send(
+                client,
+                pid,
+                ServerMessage::InputState { buttons, modifiers },
+            );
+        }
         changed
     }
 
@@ -381,7 +391,7 @@ impl<B: Backings> WindowServer<B> {
                 true
             }
             C::Release { .. } => {
-                let front = self.sessions.active == Some(pid) && self.front_window() == Some(key);
+                let front = self.is_active_front(key);
                 if self.windows.remove(key).is_some() {
                     self.spaces.forget_window(wid);
                     self.backings.unmap(key);
@@ -392,11 +402,7 @@ impl<B: Backings> WindowServer<B> {
                 }
                 self.stacking.remove(key);
                 tracing::info!(pid = pid.0, wid = wid.0, "window released");
-                // AppKit can close its last document without disconnecting.
-                // Activate the same window owner that will receive the next key.
-                if front && let Some((next, _)) = self.front_window() {
-                    self.activate(next, fx);
-                }
+                self.pass_focus_on(front, fx);
                 true
             }
             C::Level { level, .. } => {
@@ -538,6 +544,7 @@ impl<B: Backings> WindowServer<B> {
         relative_to: WindowId,
         fx: &mut Effects,
     ) {
+        let front = place == OrderPlace::Out && self.is_active_front(key);
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
@@ -554,6 +561,22 @@ impl<B: Backings> WindowServer<B> {
         );
         if activates {
             self.note_launch(pid, fx);
+        }
+        self.pass_focus_on(front, fx);
+    }
+
+    /// Whether `key` is the front window of the active app, the one that receives the next key.
+    fn is_active_front(&self, key: WindowKey) -> bool {
+        self.sessions.active == Some(key.0) && self.front_window() == Some(key)
+    }
+
+    /// After the active app's front window (see [`Self::is_active_front`]) left the screen, by being
+    /// ordered out or released: activate the owner of the window that now receives the next key.
+    /// AppKit can close its last document without disconnecting. Whichever of the order-out and the
+    /// release comes first does it, and the other finds the window no longer front.
+    fn pass_focus_on(&mut self, was_front: bool, fx: &mut Effects) {
+        if was_front && let Some((next, _)) = self.front_window() {
+            self.activate(next, fx);
         }
     }
 

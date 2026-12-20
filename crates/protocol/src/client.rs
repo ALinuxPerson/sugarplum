@@ -464,7 +464,8 @@ impl Decode for ClientMessage {
             | Opcode::ReplyFrame
             | Opcode::SpacesReply
             | Opcode::PointerEntered
-            | Opcode::PointerExited => return Err(DecodeError::Direction(op)),
+            | Opcode::PointerExited
+            | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }
 }

@@ -8,13 +8,13 @@ use std::sync::OnceLock;
 
 use objc2::msg_send;
 use objc2::rc::Retained;
-use objc2::runtime::{AnyClass, AnyObject, Imp, NSObject, Sel};
+use objc2::runtime::{AnyClass, AnyObject, Imp, Sel};
 use objc2_app_kit::{
     NSApplication, NSEvent, NSEventModifierFlags, NSEventSubtype, NSEventType, NSMenu, NSWindow,
 };
 use objc2_foundation::{NSProcessInfo, NSString};
 
-use crate::darwin::{Point, Raw};
+use crate::darwin::Point;
 
 #[cfg(feature = "link-frameworks")]
 #[link(name = "AppKit", kind = "framework")]
@@ -47,11 +47,6 @@ impl Application {
         self.0.currentEvent().map(Event)
     }
 
-    /// The application's main menu.
-    pub fn main_menu(&self) -> Option<MenuObject> {
-        self.0.mainMenu().map(MenuObject)
-    }
-
     /// Deliver an event to AppKit.
     pub fn send_event(&self, event: &Event) {
         self.0.sendEvent(&event.0);
@@ -70,6 +65,11 @@ impl Application {
     /// The window receiving keyboard input.
     pub fn key_window(&self) -> Option<Window> {
         self.0.keyWindow().map(Window)
+    }
+
+    /// The window the application treats as its main one.
+    pub fn main_window(&self) -> Option<Window> {
+        self.0.mainWindow().map(Window)
     }
 
     /// Update all windows.
@@ -126,28 +126,6 @@ impl MenuObject {
     /// The menu's title.
     pub fn title(&self) -> String {
         self.0.title().to_string()
-    }
-
-    /// The submenus of this menu's items, in order.
-    pub fn submenus(&self) -> Vec<Self> {
-        (0..self.0.numberOfItems())
-            .filter_map(|index| self.0.itemAtIndex(index)?.submenu().map(Self))
-            .collect()
-    }
-
-    /// The global `[top, left, bottom, right]` of this menu's title in the menu
-    /// bar. Big Sur backs NSMenu with `NSCarbonMenuImpl`.
-    pub fn title_bounds(&self) -> Option<[i16; 4]> {
-        // SAFETY: `_menuImpl` returns the implementation object or nil.
-        let implementation: Option<Retained<NSObject>> = unsafe { msg_send![&self.0, _menuImpl] };
-        let implementation = implementation?;
-        // SAFETY: `_principalMenuRef` returns a borrowed MenuRef or null.
-        let handle: Raw = unsafe { msg_send![&implementation, _principalMenuRef] };
-        if handle.is_null() {
-            return None;
-        }
-        // SAFETY: the menu owns the ref and is live here.
-        unsafe { crate::hitoolbox::menu_title_bounds(handle) }
     }
 
     /// Track the menu with its first item at `at`, in bottom-left screen

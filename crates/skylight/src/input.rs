@@ -1,11 +1,43 @@
 //! Compositor input transformed into native SkyLight events.
 
 use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
-use sugarplum_models::{ModifierKey, MouseButton, XkbKeycode};
+use std::sync::atomic::{AtomicU32, Ordering};
+use sugarplum_models::{ModifierKey, Modifiers, MouseButton, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
 use sugarplum_sys::hitoolbox::Layout;
+
+/// The pointer's pressed buttons and the session's modifiers as WindowServer last pushed them, which
+/// `SLSInputButtonState`, `SLSInputModifierKeyState` and `SLEventSourceButtonState` answer from.
+/// HIToolbox polls them in its menu tracking loop, so a round trip per call is far too slow.
+/// WindowServer owns the state; this is only the latest copy, with no lock on the read path.
+/// Before the first message nothing is pressed.
+#[derive(Default)]
+pub struct InputStateCache {
+    buttons: AtomicU32,
+    modifiers: AtomicU32,
+}
+
+impl InputStateCache {
+    /// Replace the copy with what WindowServer sent.
+    pub fn set(&self, buttons: u32, modifiers: Modifiers) {
+        self.buttons.store(buttons, Ordering::Release);
+        self.modifiers.store(modifiers.bits(), Ordering::Release);
+    }
+
+    /// Whether `button` is held.
+    pub fn button_pressed(&self, button: MouseButton) -> bool {
+        self.buttons.load(Ordering::Acquire) & button.mask() != 0
+    }
+
+    /// Whether `key` is down (Caps Lock: on).
+    pub fn modifier_active(&self, key: ModifierKey) -> bool {
+        key.is_active(Modifiers::from_bits_retain(
+            self.modifiers.load(Ordering::Acquire),
+        ))
+    }
+}
 
 /// The `kind` argument of `SLSInputButtonState` that asks for the hardware buttons. Others return 0.
 const BUTTON_STATE_KIND: u32 = 1;
@@ -339,6 +371,26 @@ mod tests {
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
         assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    #[test]
+    fn the_cache_answers_with_the_last_state_pushed() {
+        let cache = InputStateCache::default();
+        assert!(!cache.button_pressed(MouseButton::Left));
+        assert!(!cache.modifier_active(ModifierKey::Command));
+        cache.set(
+            MouseButton::Left.mask() | MouseButton::Task.mask(),
+            Modifiers::RIGHT_COMMAND | Modifiers::CAPS_LOCK,
+        );
+        assert!(cache.button_pressed(MouseButton::Left));
+        assert!(cache.button_pressed(MouseButton::Task));
+        assert!(!cache.button_pressed(MouseButton::Right));
+        assert!(cache.modifier_active(ModifierKey::Command));
+        assert!(cache.modifier_active(ModifierKey::AlphaLock));
+        assert!(!cache.modifier_active(ModifierKey::Shift));
+        cache.set(0, Modifiers::empty());
+        assert!(!cache.button_pressed(MouseButton::Left));
+        assert!(!cache.modifier_active(ModifierKey::Command));
     }
 
     #[test]

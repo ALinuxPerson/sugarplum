@@ -9,7 +9,7 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
-use crate::{Backings, Effects, WindowKey, WindowServer};
+use crate::{Backings, Delivery, Effects, WindowKey, WindowServer};
 
 const KEY_BACKSPACE: EvdevCode = EvdevCode::from_key(KeyCode::KEY_BACKSPACE);
 const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
@@ -115,10 +115,9 @@ impl Press {
 
 /// Keyboard state, and the presses forwarded to apps.
 pub(crate) struct Keyboard {
-    /// Forwarded and not yet released, with the window that got each.
+    /// Forwarded and not yet released, with the window that got each button. A key has no window: it
+    /// is held by the app that got it, as `(pid, WindowId::NONE)`.
     held: BTreeMap<Press, WindowKey>,
-    /// The last window clicked.
-    focus: Option<WindowKey>,
     modifiers: Modifiers,
     caps_lock: bool,
     /// Keys kept from apps as hotkeys, whose release is kept too.
@@ -130,7 +129,6 @@ impl Keyboard {
     pub fn new(hotkeys: bool) -> Self {
         Self {
             held: BTreeMap::new(),
-            focus: None,
             modifiers: Modifiers::empty(),
             caps_lock: false,
             swallowed: HashSet::new(),
@@ -183,6 +181,7 @@ impl<B: Backings> WindowServer<B> {
     /// Route input that happened at `timestamp_ns`, in the host's monotonic time.
     pub fn input(&mut self, input: Input, timestamp_ns: u64) -> Effects {
         let mut fx = Effects::default();
+        let before = self.input_state();
         match input {
             Input::Motion(position) => {
                 self.pointer.place(position);
@@ -196,7 +195,38 @@ impl<B: Backings> WindowServer<B> {
             Input::Key { code, down } => self.key(code, down, timestamp_ns, &mut fx),
             Input::ReleaseAll => self.release_all(timestamp_ns, &mut fx),
         }
+        // Clients read the buttons and modifiers while they handle the event that changed them, so
+        // they hear of the change first: the broadcast goes ahead of everything this input sent.
+        let (buttons, modifiers) = self.input_state();
+        if (buttons, modifiers) != before {
+            let state = self
+                .sessions
+                .registered()
+                .map(|(to, pid)| Delivery {
+                    to,
+                    pid,
+                    message: ServerMessage::InputState { buttons, modifiers },
+                    payload: Vec::new(),
+                })
+                .collect::<Vec<_>>();
+            tracing::debug!(
+                buttons,
+                modifiers = modifiers.bits(),
+                recipients = state.len(),
+                "input state"
+            );
+            fx.deliveries.splice(0..0, state);
+        }
         fx
+    }
+
+    /// The pressed buttons and the modifiers input events carry, which WindowServer sends every
+    /// client whenever either changes.
+    pub(crate) fn input_state(&self) -> (u32, Modifiers) {
+        (
+            self.pointer.snapshot(None).buttons,
+            self.keyboard.reported_modifiers(),
+        )
     }
 
     fn motion_to(&mut self, position: DesktopPoint, timestamp_ns: u64, fx: &mut Effects) {
@@ -215,6 +245,14 @@ impl<B: Backings> WindowServer<B> {
         fx.moved = true;
         // Crossings come first, so an app sees entered before the move.
         self.background_motion(position, target, fx);
+        // While a button is held the move stays with the window that got the press. Otherwise an app
+        // tracking a menu gets every move for its open menu window.
+        let held = self.pointer.snapshot(None).first_pressed().is_some();
+        let target = if held {
+            target
+        } else {
+            self.open_menu_motion_target(target).or(target)
+        };
         self.send(InputAction::Motion, target, fx);
     }
 
@@ -234,7 +272,6 @@ impl<B: Backings> WindowServer<B> {
                 && pressed
                 && self.windows.get(key).is_some_and(|win| win.is_focusable())
         }) {
-            self.keyboard.focus = Some(key);
             fx.redraw |= self.activate(key.0, fx);
         }
         self.send(Press::Button(button).action(pressed), target, fx);
@@ -260,19 +297,38 @@ impl<B: Backings> WindowServer<B> {
                 return;
             }
         }
-        let active = self.sessions.active;
-        let target = self
+        self.send_key(code, pressed, fx);
+    }
+
+    /// Deliver a key to the active app, whatever windows it has: keys carry no window (as on macOS,
+    /// where the app decides which of its windows is key), so a menu being tracked, a desktop window
+    /// or no window at all still gets them. With no active app the owner of the front window gets
+    /// them. A release goes to the app that got the press.
+    fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Effects) {
+        let held = self
             .keyboard
-            .focus
-            .filter(|&key| {
-                self.windows
-                    .get(key)
-                    .is_some_and(|win| win.mapped && win.is_focusable())
-                    && active.is_none_or(|active| active == key.0)
-            })
-            .or_else(|| active.and_then(|active| self.front_window_for(active)))
-            .or_else(|| self.front_window());
-        self.send(Press::Key(code).action(pressed), target, fx);
+            .held
+            .get(&Press::Key(code))
+            .map(|&(pid, _)| pid);
+        let pid = match held.filter(|_| !pressed) {
+            Some(pid) => pid,
+            None => match self
+                .sessions
+                .active
+                .or_else(|| self.front_window().map(|key| key.0))
+            {
+                Some(pid) => pid,
+                None => return,
+            },
+        };
+        tracing::debug!(code = code.0, pressed, pid = pid.0, "key");
+        if pressed {
+            fx.redraw |= self.activate(pid, fx);
+        }
+        self.keyboard
+            .record(Press::Key(code), pressed, (pid, WindowId::NONE));
+        let event = self.input_event(Press::Key(code).action(pressed));
+        self.notify(pid, ServerMessage::Input(event), fx);
     }
 
     fn release_all(&mut self, timestamp_ns: u64, fx: &mut Effects) {
@@ -286,15 +342,17 @@ impl<B: Backings> WindowServer<B> {
                 }
                 Press::Button(button) => self.pointer.button(button, false, timestamp_ns),
             }
-            if !self.windows.contains(target) {
-                continue;
-            }
             tracing::debug!(
                 "synthetic release {press:?} pid={} wid={}",
                 target.0,
                 target.1
             );
-            self.send_input(target, self.input_event(press.action(false)), fx);
+            if matches!(press, Press::Key(_)) {
+                let event = self.input_event(press.action(false));
+                self.notify(target.0, ServerMessage::Input(event), fx);
+            } else if self.windows.contains(target) {
+                self.send_input(target, self.input_event(press.action(false)), fx);
+            }
         }
         self.pointer.reset();
         self.keyboard.reset();
@@ -321,14 +379,13 @@ impl<B: Backings> WindowServer<B> {
     fn send(&mut self, action: InputAction, target: Option<WindowKey>, fx: &mut Effects) {
         let Some(target) = target else { return };
         match action {
-            InputAction::Key { code, down } => {
-                fx.redraw |= self.activate(target.0, fx);
-                self.keyboard.record(Press::Key(code), down, target);
-            }
             InputAction::Button { button, down } => {
                 self.keyboard.record(Press::Button(button), down, target);
             }
-            InputAction::Motion | InputAction::Entered | InputAction::Exited => {}
+            InputAction::Key { .. }
+            | InputAction::Motion
+            | InputAction::Entered
+            | InputAction::Exited => {}
         }
         self.send_input(target, self.input_event(action), fx);
     }

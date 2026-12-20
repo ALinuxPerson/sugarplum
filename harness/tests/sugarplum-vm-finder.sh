@@ -213,7 +213,7 @@ if [[ ${SUGARPLUM_HARNESS_CHECK_FINDER_PAGE:-0} == 1 ]]; then
     test -f "$stage/libfinder-page-trace.dylib"
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
-timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug \
+timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
     DYLD_PRINT_LIBRARIES=1 "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \

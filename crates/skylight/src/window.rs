@@ -33,9 +33,8 @@ thread_local! {
     static LARGE_PUBLISHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// A pop-up menu window opened from the menu bar starts above this screen y, which tells it from
-/// a submenu.
-const MENU_TOP_LIMIT: f64 = 60.0;
+/// When, in milliseconds after a menu closes, the windows are read again for what its command changed.
+const SETTLING_REPAINTS_MS: [u64; 4] = [250, 600, 1000, 1500];
 
 /// How often the large windows are published while a menu is open.
 const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
@@ -56,6 +55,8 @@ struct Window {
     /// At the pop-up menu level, which AppKit sets on every menu window, including the ones
     /// HIToolbox opens by itself when the pointer moves to another title.
     popup_level: bool,
+    /// Whether the app has ordered it in (SLSOrderWindow and the transaction order both set it).
+    ordered: bool,
     layer_context: Option<CaContext>,
     surfaces: Surfaces<CaContext>,
     bitmap: Option<Bitmap>,
@@ -226,6 +227,7 @@ impl SkyLight {
                 status_item: false,
                 popup: false,
                 popup_level: false,
+                ordered: false,
                 layer_context: None,
                 surfaces: Surfaces::new(),
                 bitmap: None,
@@ -237,26 +239,81 @@ impl SkyLight {
         Some(id)
     }
 
-    /// Restack a window relative to another, or order it out.
+    /// Restack a window relative to another, or order it out. Every order the app makes comes here:
+    /// `SLSOrderWindow`, the window lists and `SLSTransactionOrderWindow`.
     pub fn order_window(&'static self, id: WindowId, place: OrderPlace, relative_to: WindowId) {
         self.send(ClientMessage::Order {
             wid: id,
             place,
             relative_to,
         });
-        if place != OrderPlace::Out {
-            // HIToolbox switches menus inside its own tracking loop, so a menu window ordered in
-            // tells which title is open.
-            if crate::appkit::menu_tracking()
-                && self.window_field(id, false, |window| window.popup || window.popup_level)
-            {
-                let bounds = self.cached_window_bounds(id);
-                if bounds.origin.y < MENU_TOP_LIMIT {
-                    crate::appkit::menu_window_shown(bounds.origin.x);
-                }
-            }
-            self.schedule_ordered_surfaces(id);
+        let ended_menu = self.ends_menu(id, place);
+        if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
+            window.ordered = place != OrderPlace::Out;
         }
+        if place != OrderPlace::Out {
+            self.schedule_ordered_surfaces(id);
+        } else if ended_menu && !self.menu_tracking() {
+            self.schedule_settling_repaints();
+        }
+    }
+
+    /// Whether ordering `id` as `place` closes a menu: it is an ordered-in pop-up level window or a
+    /// status pop-up and `place` is out.
+    fn ends_menu(&self, id: WindowId, place: OrderPlace) -> bool {
+        place == OrderPlace::Out
+            && self.window_field(id, false, |window| {
+                window.ordered && (window.popup_level || window.popup)
+            })
+    }
+
+    /// A menu just closed, and the command it chose runs a moment later with no input to follow.
+    /// Nothing else tells SkyLight that such a window changed (AppKit does not flush the layer-hosted
+    /// ones), so read the windows again a few times over the next second, publishing only what
+    /// changed. A change made right after a menu closes is therefore published at most 1.5 s later.
+    fn schedule_settling_repaints(&'static self) {
+        for delay_ms in SETTLING_REPAINTS_MS {
+            let dispatch = tracing::dispatcher::get_default(Clone::clone);
+            darwin::main_after(
+                move || {
+                    tracing::dispatcher::with_default(&dispatch, || {
+                        darwin::autorelease_pool(|| {
+                            if !self.menu_tracking() {
+                                self.repaint_changed_windows();
+                            }
+                        });
+                    })
+                },
+                delay_ms,
+            );
+        }
+    }
+
+    /// Flush every window that has something to render, publishing only the frames that changed.
+    pub fn repaint_changed_windows(&'static self) {
+        for id in self.windows_matching(|window| {
+            window.layer_context.is_some() || window.surfaces.has_visible()
+        }) {
+            self.flush_frame(id, Publish::IfChangedFull);
+        }
+    }
+
+    /// Order a window in front without a relative window, as `SLSOrderFrontConditionally` does.
+    /// AppKit uses it on a click to raise a window that is already visible, so the order is always
+    /// sent: WindowServer owns the stacking. It is the same order `SLSOrderWindow(cid, id, 1, 0)`
+    /// makes.
+    pub fn order_front_conditionally(&'static self, id: WindowId) {
+        self.order_window(id, OrderPlace::Above, WindowId::NONE);
+    }
+
+    /// Whether a menu is open in this process: it has an ordered-in window at the pop-up menu level,
+    /// or one marked as a status item menu. Menu tracking redraws on every pointer move, whether or
+    /// not a button is down.
+    pub(crate) fn menu_tracking(&self) -> bool {
+        lock(&self.windows)
+            .windows
+            .values()
+            .any(|window| window.ordered && (window.popup_level || window.popup))
     }
 
     fn schedule_ordered_surfaces(&'static self, id: WindowId) {
@@ -268,10 +325,6 @@ impl SkyLight {
 
     fn window_field<T>(&self, id: WindowId, default: T, field: impl FnOnce(&Window) -> T) -> T {
         lock(&self.windows).windows.get(&id).map_or(default, field)
-    }
-
-    pub(crate) fn window_is_menubar(&self, id: WindowId) -> bool {
-        self.window_field(id, false, |window| window.menubar)
     }
 
     /// Name a window. The title also marks menu bar and popup menu windows.
@@ -469,14 +522,6 @@ impl SkyLight {
         if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
             window.popup_level = level == WindowLevel::PopUpMenu;
         }
-        self.send(ClientMessage::Level { wid: id, level });
-    }
-
-    /// Set a window's level through a transaction (`SLSTransactionSetWindowLevel`). WindowServer
-    /// learns it, but the registry's `popup_level` stays as it was, because the old menu bar
-    /// interception reads it. Step 3 of `docs/menu-bar-native-tracking-plan.md` replaces that and
-    /// removes this distinction.
-    pub fn set_window_level_in_transaction(&'static self, id: WindowId, level: WindowLevel) {
         self.send(ClientMessage::Level { wid: id, level });
     }
 
@@ -678,17 +723,10 @@ impl SkyLight {
 
     /// Repaint only the windows a menu can change, publishing the ones that changed. Menu tracking
     /// redraws a highlight per pointer move, so the desktop and the app's large windows are
-    /// published only every quarter second instead. A menu window is told by its size, not by a
-    /// flag, because the ones HIToolbox opens when the pointer moves to another title carry none.
+    /// published only every quarter second instead. A menu window is one at the pop-up menu level, a
+    /// status pop-up or the menu bar.
     pub fn repaint_menu_windows(&'static self) {
-        let display = self.display_config();
-        let limit = f64::from(display.width) * f64::from(display.height) / 4.0;
-        let is_menu = |window: &Window| {
-            window.popup
-                || window.popup_level
-                || window.menubar
-                || window.bounds.size.width * window.bounds.size.height < limit
-        };
+        let is_menu = |window: &Window| window.popup || window.popup_level || window.menubar;
         for id in self.windows_matching(|window| {
             is_menu(window) && (window.layer_context.is_some() || window.surfaces.has_visible())
         }) {
@@ -1012,5 +1050,98 @@ impl SkyLight {
                 drop(self.with_surfaces(id, |surfaces| surfaces.resolve(surface, target, context)));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn window() -> Window {
+        Window {
+            bounds: DEFAULT_BOUNDS,
+            scale: PixelScale::default(),
+            generation: 0,
+            menubar: false,
+            status_item: false,
+            popup: false,
+            popup_level: false,
+            ordered: false,
+            layer_context: None,
+            surfaces: Surfaces::new(),
+            bitmap: None,
+            flush_sequence: 0,
+            degraded: false,
+        }
+    }
+
+    fn skylight_with(ids: &[u32]) -> &'static SkyLight {
+        let skylight: &'static SkyLight = Box::leak(Box::new(SkyLight::new()));
+        for &id in ids {
+            lock(&skylight.windows)
+                .windows
+                .insert(WindowId(id), window());
+        }
+        skylight
+    }
+
+    // There is no WindowServer here: the messages the calls send are dropped.
+    #[test]
+    fn a_menu_is_open_while_a_pop_up_level_window_is_ordered_in() {
+        let skylight = skylight_with(&[1, 2]);
+        assert!(!skylight.menu_tracking());
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        assert!(
+            !skylight.menu_tracking(),
+            "a level alone is not an open menu"
+        );
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(
+            !skylight.menu_tracking(),
+            "an ordinary window is not a menu"
+        );
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        assert!(skylight.menu_tracking());
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!skylight.menu_tracking());
+        skylight.order_window(WindowId(1), OrderPlace::Front, WindowId::NONE);
+        assert!(skylight.menu_tracking());
+        skylight.release_window(WindowId(1));
+        assert!(!skylight.menu_tracking(), "a released window is gone");
+    }
+
+    #[test]
+    fn only_ordering_out_an_open_menu_ends_a_menu() {
+        let skylight = skylight_with(&[1, 2]);
+        skylight.set_window_level(WindowId(1), WindowLevel::PopUpMenu);
+        assert!(
+            !skylight.ends_menu(WindowId(1), OrderPlace::Out),
+            "not ordered in yet"
+        );
+        skylight.order_window(WindowId(1), OrderPlace::Above, WindowId::NONE);
+        skylight.order_window(WindowId(2), OrderPlace::Above, WindowId::NONE);
+        assert!(!skylight.ends_menu(WindowId(1), OrderPlace::Above));
+        assert!(
+            !skylight.ends_menu(WindowId(2), OrderPlace::Out),
+            "an ordinary window"
+        );
+        assert!(skylight.ends_menu(WindowId(1), OrderPlace::Out));
+        // A window ordered out twice, as HIToolbox does, ends it only once.
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!skylight.ends_menu(WindowId(1), OrderPlace::Out));
+    }
+
+    #[test]
+    fn ordering_front_conditionally_orders_a_window_that_is_already_in() {
+        let skylight = skylight_with(&[1]);
+        let ordered = || skylight.window_field(WindowId(1), false, |window| window.ordered);
+        skylight.order_front_conditionally(WindowId(1));
+        assert!(ordered());
+        skylight.order_front_conditionally(WindowId(1));
+        assert!(ordered());
+        skylight.order_window(WindowId(1), OrderPlace::Out, WindowId::NONE);
+        assert!(!ordered());
+        // An unknown window is ordered through the server and changes nothing here.
+        skylight.order_front_conditionally(WindowId(99));
     }
 }

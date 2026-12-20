@@ -160,6 +160,7 @@ fn server_messages_keep_their_frames() {
         (input(InputAction::Exited), (111, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
         (input(button), (101, 5, -1, 2, 0xEE90_0110, 0xFFFE_8008, -3, 0), input_text),
         (input(key), (102, 5, -1, 2, 0xEE90_0026, 0xFFFE_0008, -3, 0), input_text),
+        (S::InputState { buttons: 5, modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK }, (112, 0, 0, 0, 3, 5, 0, 0), text(b"")),
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),

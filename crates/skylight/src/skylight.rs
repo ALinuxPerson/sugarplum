@@ -36,6 +36,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 pub struct SkyLight {
     pub(crate) client: Mutex<Client>,
     pub(crate) input: Mutex<Input>,
+    /// The buttons and modifiers WindowServer last pushed, read without a lock.
+    pub input_state: crate::input::InputStateCache,
     pub(crate) windows: Mutex<Registry>,
     pub(crate) render: Mutex<()>,
     pub(crate) observer: Observer,

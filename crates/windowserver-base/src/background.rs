@@ -3,9 +3,11 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, WindowLevel};
+use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, Pid, WindowLevel};
 use sugarplum_protocol::{InputAction, ServerMessage};
 
+use crate::stacking::Stacking;
+use crate::window::Windows;
 use crate::{Backings, Effects, Window, WindowKey, WindowServer};
 
 /// `CGEventType` numbers a mask has a bit for.
@@ -69,6 +71,20 @@ impl Background {
         self.shapes.retain(|&(owner, _), _| owner != client);
         self.pressed.retain(|&(_, owner, _)| owner != client);
     }
+}
+
+/// The topmost window of `client` at the pop-up menu level that is on screen: its open menu.
+fn open_menu_window(
+    stacking: &Stacking,
+    windows: &Windows,
+    active: Option<Pid>,
+    client: ConnectionId,
+) -> Option<WindowKey> {
+    stacking
+        .visible(windows, active)
+        .rev()
+        .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
+        .map(Window::key)
 }
 
 /// The `CGEventType` an action is, if background events can carry it.
@@ -189,12 +205,12 @@ impl<B: Backings> WindowServer<B> {
                     .any(|&(other, action, _)| other == client && action == InputAction::Motion)
             {
                 let menu = match shape.region {
-                    Region::Screen => self
-                        .stacking
-                        .visible(&self.windows, self.sessions.active)
-                        .rev()
-                        .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
-                        .map(Window::key),
+                    Region::Screen => open_menu_window(
+                        &self.stacking,
+                        &self.windows,
+                        self.sessions.active,
+                        client,
+                    ),
                     Region::Rects(_) => None,
                 };
                 events.push((client, InputAction::Motion, menu.or(target)));
@@ -203,6 +219,19 @@ impl<B: Backings> WindowServer<B> {
         for (client, action, tag) in events {
             self.send_background(client, action, tag, fx);
         }
+    }
+
+    /// Where a pointer move with no button down goes instead of `target`: while the app that owns
+    /// `target` has a whole-screen region that wants moves and an open menu window, every move is an
+    /// event for that menu window, wherever the pointer is, as on macOS. `None` when the move goes to
+    /// `target` as usual: no such region or menu, or the menu is the target.
+    pub(crate) fn open_menu_motion_target(&self, target: Option<WindowKey>) -> Option<WindowKey> {
+        let client = self.owner_of(target)?;
+        let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
+            owner == client && matches!(shape.region, Region::Screen) && shape.wants(MOUSE_MOVED)
+        });
+        let menu = open_menu_window(&self.stacking, &self.windows, self.sessions.active, client)?;
+        (wants && Some(menu) != target).then_some(menu)
     }
 
     /// A button changed. On a press, apps whose region is under the pointer and want it get the

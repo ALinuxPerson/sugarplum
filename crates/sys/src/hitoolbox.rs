@@ -15,8 +15,6 @@ late_bound! {
     source_property = c"TISGetInputSourceProperty": unsafe extern "C" fn(Raw, Raw) -> Raw;
     enable_source = c"TISEnableInputSource": unsafe extern "C" fn(Raw) -> i32;
     select_source = c"TISSelectInputSource": unsafe extern "C" fn(Raw) -> i32;
-    menu_title_bounds_get = c"_GetMenuTitleBounds":
-        unsafe extern "C" fn(Raw, Raw, *mut [i16; 4]) -> i32;
 }
 
 late_constant! {
@@ -169,19 +167,4 @@ impl InputSource {
             Layout(bytes.chunks(4).map(word).collect())
         }))
     }
-}
-
-/// The global `[top, left, bottom, right]` of a menu's title in the current bar.
-///
-/// Big Sur HIToolbox `_GetMenuTitleBounds` (0x7fff28a2e127) takes the current
-/// bar (NULL), a borrowed `MenuRef` and a QuickDraw `Rect`.
-///
-/// # Safety
-/// `menu` must be a live `MenuRef`.
-pub(crate) unsafe fn menu_title_bounds(menu: Raw) -> Option<[i16; 4]> {
-    let bounds = menu_title_bounds_get().ok()?;
-    let mut rect = [0i16; 4];
-    // SAFETY: the caller guarantees the menu, and `rect` is a valid out pointer.
-    let status = unsafe { bounds(std::ptr::null_mut(), menu, &mut rect) };
-    (status == 0).then_some(rect)
 }

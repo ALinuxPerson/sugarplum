@@ -45,6 +45,15 @@ Software readback with `-[CALayer renderInContext:]` on `20G1443` under Darling.
 - Layer shadow opacity can be set to zero and restored around a render inside a `CATransaction` with actions disabled. The render has to run on the thread that owns the layers. **[inferred]**
 - Dock does not flush its windows after a CoreAnimation commit, so a run-loop observer repaints surface windows. A 100 ms minimum interval between passes capped Dock at 10 frames a second before render time counted. **[run]**
 
+## When window contents are read back and published
+
+SkyLight reads a window's layers with software readback and sends the frame to WindowServer only when something asks. A layer change by itself triggers nothing: there is no hook on a CoreAnimation commit. **[run]**
+
+- AppKit's `SLSFlushWindowContentRegion` and `SLSFlushWindow` publish the window named (always). AppKit calls them for the menu bar window but not for the browser windows of Finder, which host layers: the trace shows no flush call for those after a view change. **[run]**
+- `schedule_repaint` reads every window with a layer context or surface, on the main queue, at most one pass pending. It runs on input events that are not plain motion, on app activation, after a status menu closes, on `SLSReenableUpdateTokenWithSeed` and on surface changes. While a menu is open, only the pop-up, status pop-up and menu bar windows are read and published each time, and the others at most every 250 ms.
+- The run-loop observer (after CoreAnimation's commit observer) repaints only windows with surfaces, as the Dock needs. Its interval starts at 16 ms, doubles while passes find nothing new up to 1 s, and returns to 16 ms on a change or an input event.
+- A menu that closes by ordering out its pop-up level window starts four further passes, at 250, 600, 1000 and 1500 ms, which publish only changed frames, because the command it chose runs after the close with no input to follow. A change in any other window with no input and no flush call stays unpublished until one of the triggers above. **[inferred]**
+
 ## Display
 
 - `SLSGetDockRectWithOrientation` asks WindowServer for the Dock rectangle. In Big Sur `20G1443`, the reply carries four single-precision coordinates, which SkyLight widens to the caller's `CGRect`. The orientation and reason outputs are each four bytes. **[binary]**

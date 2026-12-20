@@ -1,6 +1,6 @@
 # Plan: let HIToolbox track the menu bar
 
-Status: approved December 16, 2026, not started. Revised December 20 after tracing real macOS; the changes to steps 1, 5 and 6 await the owner's review. Tracks #60 (and #62). Delete this file when the last step lands; lasting facts go to [events and menus](internals/events-and-menus.md).
+Status: approved December 16, 2026. Steps 1 to 4 done on December 20 (see the step 4 status); steps 5 to 7 not started. Revised December 20 after tracing real macOS; the changes to steps 1, 5 and 6 await the owner's review. Tracks #60 (and #62). Delete this file when the last step lands; lasting facts go to [events and menus](internals/events-and-menus.md).
 
 ## Goal
 
@@ -64,6 +64,8 @@ Added December 20 while preparing step 3. In a DRM `menus` run no window was eve
 
 ## Step 3: know a menu is open from window levels
 
+Do this in the same change as step 4 (decided December 20, see step 2b): it changes what the interception reads, and the interception's own tests are not a reliable guard.
+
 Today "a menu is open" means "SkyLight called `pop_up`". Native tracking never sets that, which is why highlights went unpainted for 3 s and backdrops were missing. On real macOS an open menu is the app's window at level 101; status items are at 25, the Dock at 20 and Notification Center at 23, and nothing else was at 101.
 
 - [`window.rs`](../crates/skylight/src/window.rs): record in the registry whether each window is ordered in. `menu_tracking()` becomes "this process has an ordered-in window at `WindowLevel::PopUpMenu`". Remove `MENUS_TRACKING` and the `Tracking` guard.
@@ -87,6 +89,19 @@ Today "a menu is open" means "SkyLight called `pop_up`". Native tracking never s
   - `paired` and `finder-browse` pass.
   - Rapid clicks are measured and reported, and judged in step 6.
 - Rewrite "Clicking and sweeping the bar while a menu is open" in the internals note to describe what is true afterwards.
+
+### Step 4 status (December 20)
+
+Done together with step 3 and the rest of step 2b. Evidence in `logs/vm/debian13-vm/native-menus-step4-20261220/` (DRM, nominal to fair thermals, stock dyld mtime unchanged).
+
+- Accepted on one build: `menus` six runs in a row (Calculator and Finder View items, press, drag and release on an item for #62, TextEdit Undo, the three-app focus sequence), `paired`, `finder-browse`, and `menu-perf` twice (bar sweep p90 385 and 427 ms, single opens p90 248 and 68 ms, hover gaps p90 244 and 192 ms).
+- Found on the way, all recorded in the internals notes:
+  - The state calls must not make a round trip: HIToolbox polls them and a first open took 10 s. WindowServer pushes button and modifier state and SkyLight answers from its copy.
+  - `SLSOrderFrontConditionally` must always send its order, because AppKit raises a clicked window with it.
+  - Moves over the tracking app's own windows are for the open menu window too.
+  - Nothing republished a layer-hosted window after a menu closed, so Finder's View items looked as if they did nothing in about two runs of three. SkyLight now reads the windows again four times in the 1.5 s after a menu closes. A window an app changes with no input at any other time is still not republished until the next input, flush or activation: that gap is older than this plan and needs its own issue.
+- Left for step 6: 30 clicks 100 ms apart showed 32 menus, the last 4.0 s after the last click.
+- Not done: event field 39 (the receiving app's process serial number), whose encoding is not verified on macOS.
 
 ## Step 5: WindowServer owns the menu bar
 

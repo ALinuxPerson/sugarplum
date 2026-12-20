@@ -187,6 +187,8 @@ pub enum Opcode {
     PointerEntered = 110,
     /// The pointer left a background event shape.
     PointerExited = 111,
+    /// The pointer's pressed buttons and the session's modifiers changed.
+    InputState = 112,
 }
 
 /// Why a frame is not a message.

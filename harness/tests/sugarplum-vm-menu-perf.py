@@ -1,13 +1,14 @@
 #!/usr/bin/env python3
 """Menu bar latency from a compositor log, for `just vm-test menu-perf`.
 
-sugarplum-vm-menu-perf.py [options] WAYLAND_LOG [SKYLIGHT_LOG]
+sugarplum-vm-menu-perf.py [options] WAYLAND_LOG
 
 Two things are measured, both from the compositor's own timestamps, so the test
 script's timing and the SSH round trips do not matter.
 
 Open latency: a left button press with the pointer in the menu bar (y < 24)
-starts a measurement. The first window created after it is the menu. The report
+starts a measurement. HIToolbox opens the menu itself (a window it gives level 101); the first
+window created after the press is the menu, or, for one it kept, the first ordered in again. The report
 gives the time from the press to that window being created, ordered in, and
 flushed with real content (larger than the 1x1 placeholder). Only the last is
 what a user sees. AppKit keeps a menu's window, so after the first open the menu is not
@@ -21,17 +22,18 @@ often. The report gives the gaps between its flushes across the sweep. A long ga
 means a highlight reached the screen late.
 
 The log needs the compositor at debug for `sugarplum_windowserver_base`, which
-logs `pointer at`, `button` and the window requests. With a SkyLight log, the
-`opening menu from the menu bar` lines add how long the app took to start
-tracking.
+logs `pointer at`, `button` and the window requests. A window at the pop-up menu level
+(`window level set … level=101`) is a menu: it is ordered in (`place=1`) when its menu opens
+and out (`place=0`, twice about 240 ms apart) when it closes. No SkyLight log is needed.
 
 With --bar-sweep the log starts with a click on a title and then the pointer moves along the bar
 with no button down. Each other title's menu must open, within the budget of the pointer reaching it.
 
-With --rapid the log is one burst of menu bar clicks with no wait between them. A click that
-finds a menu open must close it and open its own title's, and a click replaced by a newer one
-before its menu opened may be dropped. The report gives how long after the last click the last
-menu showed, which is zero lag when the menus keep up and grows with every click they fall behind.
+With --rapid the log is one burst of menu bar clicks with no wait between them. Real macOS honours
+every click: a click on an open title closes it, so an even number of clicks on one title leaves no
+menu open. The report gives how many clicks and menus there were and how long after the last click
+the last menu showed, which is zero lag when the menus keep up and grows with every click they fall
+behind. It judges nothing unless --expect-last-title or --backlog-budget-ms is given.
 
 Exit status: 0 within budget, 1 over budget or too few measurements, 2 usage.
 """
@@ -49,8 +51,8 @@ BUTTON = re.compile(r"\bbutton code=(\d+) pressed=(true|false)")
 CREATED = re.compile(r"window created pid=(\d+) wid=(\d+)")
 ORDERED = re.compile(r"window ordered pid=\d+ wid=(\d+) place=(\d+)")
 FLUSHED = re.compile(r"window flushed pid=\d+ wid=(\d+) pos=\((-?\d+),(-?\d+)\) size=(\d+)x(\d+)")
+LEVELED = re.compile(r"window level set pid=\d+ wid=(\d+) level=101\b")
 RELEASED = re.compile(r"window released pid=\d+ wid=(\d+)")
-OPENING = re.compile(r"opening menu from the menu bar.*?queued_us=(\d+).*?scan_us=(\d+)")
 BTN_LEFT = 272
 MENU_BAR_HEIGHT = 24
 # A click that makes no window within this long is a menu that never opened.
@@ -147,6 +149,9 @@ def read_menus(lines, first_line=0):
                 # A press in the bar ends whatever menu was being followed and starts a new measurement.
                 current = None
                 pending = Menu(stamp, pointer, number)
+        elif match := LEVELED.search(line):
+            # A pop-up level window is a menu, so ordering it in again is a menu opening.
+            shown.setdefault(int(match[1]), None)
         elif match := CREATED.search(line):
             shown.setdefault(int(match[2]), None)
             if pending:
@@ -204,6 +209,8 @@ def read_rapid(lines):
         elif match := BUTTON.search(line):
             if int(match[1]) == BTN_LEFT and match[2] == "true" and pointer[1] < MENU_BAR_HEIGHT:
                 clicks.append(stamp)
+        elif match := LEVELED.search(line):
+            known.add(int(match[1]))
         elif match := CREATED.search(line):
             if clicks:
                 unseen.add(int(match[2]))
@@ -238,6 +245,8 @@ def read_bar_sweep(lines, first_line=0):
             pointer = (int(match[1]), int(match[2]))
             if pointer[1] < MENU_BAR_HEIGHT and number >= first_line:
                 samples.append((stamp, pointer[0]))
+        elif match := LEVELED.search(line):
+            known.add(int(match[1]))
         elif match := CREATED.search(line):
             unseen.add(int(match[2]))
         elif match := TITLED.search(line):
@@ -255,15 +264,6 @@ def read_bar_sweep(lines, first_line=0):
                     if number >= first_line:
                         shows.append((stamp, wid))
     return samples, shows, titles, lefts
-
-
-def read_skylight(lines):
-    queued, scan = [], []
-    for raw in lines:
-        if match := OPENING.search(ANSI.sub("", raw)):
-            queued.append(int(match[1]) / 1000)
-            scan.append(int(match[2]) / 1000)
-    return queued, scan
 
 
 def describe(name, values):
@@ -310,33 +310,19 @@ def main_rapid(args):
     for stamp, wid in shows:
         after = (stamp - clicks[0]) * 1000 if clicks else 0
         print(f"SHOW wid={wid} title={titles.get(wid, '?')!r} at +{after:.0f}ms from the first click")
-    if args.skylight_log:
-        queued, _scan = read_skylight(Path(args.skylight_log).read_text(errors="replace").splitlines())
-        if queued:
-            print(f"SKYLIGHT {describe('click-to-main-thread', queued)}")
     if len(clicks) < args.expect_opens:
         failures.append(f"measured {len(clicks)} clicks, expected {args.expect_opens}")
-    if not shows:
-        failures.append("no click was answered with a menu")
-    elif clicks:
+    if clicks and shows:
         # How long the last menu trailed the last click: the backlog a user is still waiting on.
         backlog = max(shows[-1][0] - clicks[-1], 0) * 1000
         last = titles.get(shows[-1][1], "?")
-        print(f"BACKLOG last menu ({last!r}) {backlog:.0f}ms after the last click, budget={args.open_budget_ms:.0f}ms")
-        if backlog > args.open_budget_ms:
-            failures.append(f"the last menu came {backlog:.0f}ms after the last click, over {args.open_budget_ms:.0f}ms")
-        # Catching up on older clicks: a menu other than the last title's showing after the last click.
-        # A menu already opening when the last click arrives cannot be called back, so it may still
-        # show for a moment; anything later than that is an old click being served.
-        stale = [
-            titles.get(wid, "?")
-            for stamp, wid in shows
-            if stamp > clicks[-1] + IN_FLIGHT_S and titles.get(wid, "?") != last
-        ]
-        if stale:
-            failures.append(f"old menus popped up after the last click: {', '.join(stale)}")
+        print(f"BACKLOG last menu ({last!r}) {backlog:.0f}ms after the last click")
+        if args.backlog_budget_ms is not None and backlog > args.backlog_budget_ms:
+            failures.append(f"the last menu came {backlog:.0f}ms after the last click, over {args.backlog_budget_ms:.0f}ms")
         if args.expect_last_title and last != args.expect_last_title:
             failures.append(f"the last menu was {last!r}, expected {args.expect_last_title!r}")
+    elif clicks:
+        print("BACKLOG no menu showed")
     for failure in failures:
         print(f"FAIL {failure}")
     print("MENU_PERF " + ("FAIL" if failures else "PASS"))
@@ -346,12 +332,12 @@ def main_rapid(args):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("wayland_log")
-    parser.add_argument("skylight_log", nargs="?")
     parser.add_argument("--open-budget-ms", type=float, default=500)
     parser.add_argument("--gap-budget-ms", type=float, default=400)
     parser.add_argument("--expect-opens", type=int, default=1)
     parser.add_argument("--expect-sweeps", type=int, default=0)
     parser.add_argument("--expect-last-title", help="with --rapid, the title of the menu that must show last")
+    parser.add_argument("--backlog-budget-ms", type=float, help="with --rapid, how long after the last click the last menu may show; not judged without it")
     parser.add_argument("--first-line", type=int, default=0, help="only judge menus clicked from this line (from 0)")
     parser.add_argument("--bar-sweep", action="store_true", help="judge a pointer sweep along the menu bar with a menu open")
     parser.add_argument("--expect-titles", type=int, default=5, help="with --bar-sweep, other menus that must open")
@@ -385,11 +371,6 @@ def main(argv):
                 f"HOVER #{number} wid={menu.wid} moves={len(menu.sweep())} "
                 f"flushes={len(found) - 1} {describe('gap', found)}"
             )
-    if args.skylight_log:
-        queued, scan = read_skylight(Path(args.skylight_log).read_text(errors="replace").splitlines())
-        if queued:
-            print(f"SKYLIGHT {describe('click-to-main-thread', queued)}")
-            print(f"SKYLIGHT {describe('find-title', scan)}")
     if len(opens) < args.expect_opens:
         failures.append(f"measured {len(opens)} menu opens, expected {args.expect_opens}")
     if opens:

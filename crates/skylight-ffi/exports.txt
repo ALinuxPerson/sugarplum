@@ -157,6 +157,8 @@ T _SLSGetWindowTags
 T _SLSGetWindowType
 T _SLSHWCaptureWindowListInRectWithSeed
 T _SLSHideSpaces
+T _SLSInputButtonState
+T _SLSInputModifierKeyState
 T _SLSMainConnectionID
 T _SLSMainDisplayID
 T _SLSManagedDisplayGetCurrentSpace
@@ -211,6 +213,7 @@ T _SLSSpaceSetOwners
 T _SLSTileSpaceMoveSpacersForSizeFenced
 T _SLSTransactionCommit
 T _SLSTransactionCreate
+T _SLSTransactionOrderWindow
 T _SLSTransactionSetWindowLevel
 T _SLSTransactionSystemStatusBarRegisterReplicantWindow
 T _SLSTransactionSystemStatusBarRegisterSortedWindow

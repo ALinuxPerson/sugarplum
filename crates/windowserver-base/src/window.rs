@@ -102,8 +102,11 @@ impl Window {
         self.level == WindowLevel::Dock
     }
 
+    /// Whether the window can be where the keyboard goes: an app window below the Dock's level.
+    /// The Dock, menu bar, status items, pop-up menus and overlays are all at or above it. A menu
+    /// still gets its clicks, but it never becomes the key target or moves activation.
     pub(crate) fn is_focusable(&self) -> bool {
-        !self.is_menubar() && !self.is_dock() && self.level != WindowLevel::Status
+        !self.is_menubar() && i32::from(self.level) < i32::from(WindowLevel::Dock)
     }
 
     pub(crate) const fn geometry(&self) -> Geometry {

@@ -42,7 +42,7 @@ def collect(summary):
                 f"SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT={layout} SUGARPLUM_HARNESS_BACKEND=drm" in run,
                 f"unexpected control settings for {label}")
         require(re.search(r"(?m)^Stock dyld mtime before=(.+) after=\1$", run)
-                and "tty1 active" in run, f"cleanup failure for {label}")
+                and re.search(r"vt: tty\d+ active session=", run), f"cleanup failure for {label}")
         apps = {"calculator": ["calculator"], "layout-de": ["textedit"]}.get(
             mode, ["textedit", "calculator"])
         ready = re.findall(r"(?m)^READY (\w+) attempt=(\d+)", run)

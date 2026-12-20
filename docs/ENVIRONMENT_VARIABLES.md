@@ -117,8 +117,8 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_HARNESS_BACKEND` | `winit` (default) runs the compositor nested in KDE. `drm` runs it on a spare VT under seatd in the native and Finder runners, through [`sugarplum-vm-backend.sh`](../harness/tests/sugarplum-vm-backend.sh). |
-| `SUGARPLUM_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. VT 1 (KDE) and 2 (SDDM's greeter) are refused. |
-| `SUGARPLUM_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to tty1. Default `600`. |
+| `SUGARPLUM_HARNESS_VT` | Virtual terminal for the DRM smoke and the `drm` backend. Default `8`. KDE's VT (tty1, or tty2 with SDDM autologin), any VT a logind session is on (SDDM's greeter, a Sugarplum session) and any VT with a process on it are refused. |
+| `SUGARPLUM_HARNESS_VT_DEADLINE` | Seconds before the watchdog returns to KDE's VT. Default `600`. |
 | `SUGARPLUM_HARNESS_VT_ROUNDTRIP_OUT` | Log directory for [`sugarplum-vm-vt-roundtrip.sh`](../harness/tests/sugarplum-vm-vt-roundtrip.sh). Default is a timestamped directory under `~/sugarplum-work/logs/`. |
 | `SUGARPLUM_HARNESS_THERMAL_STREAM` | `1` reads host thermal states from file descriptor 3. Set by `vm-test`; don't set it by hand. |
 

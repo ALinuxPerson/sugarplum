@@ -9,7 +9,7 @@
 # Rerunning is safe at any point. Every step decides "done" from the real result (file hashes, tree signatures,
 # cache size and UUID, package and service state), never from a marker alone, and writes through a temporary name and a
 # rename. A second run on a finished VM only checks. An interrupted run resumes at the first unfinished step.
-# Steps: vm, darling, packages, seatd, media, builds, harness, inputs, prefixes. Mac side needs ipsw, xar, hdiutil, clang,
+# Steps: vm, darling, packages, seatd, autologin, media, builds, harness, inputs, prefixes. Mac side needs ipsw, xar, hdiutil, clang,
 # python3, Docker (OrbStack) for the compositor and dyld probe, and `DARLING_DSMOS_KEY` in .env. The VM login must have sudo
 # (the password is written to a generated askpass script on the VM). The flow is documented in harness/README.md ("Clean VM setup").
 # shellcheck disable=SC2016 # remote commands are single-quoted on purpose: the VM shell expands them
@@ -233,6 +233,23 @@ db_artifacts=(lsd apple-db-query libapple-db-shim.dylib com.apple.lsd.plist)
 icon_artifacts=(libapple-icons-shim.dylib libapple-icons-cache.dylib system.sb com.apple.iconservicesagent.sb com.apple.iconservicesd.sb
     iconservicesagent iconservicesd com.apple.iconservices.iconservicesagent.plist com.apple.iconservices.iconservicesd.plist)
 
+# SDDM autologin into KDE Plasma for the VM user, so a rebooted VM is ready for the DRM runners. The file is rendered from
+# harness/session/sddm/sugarplum-autologin.conf; comment lines are not compared, so an equivalent hand-written file passes.
+autologin_dst=/etc/sddm.conf.d/autologin.conf
+autologin_conf() { sed "s/@VM_USER@/$VM_USER/" "$root/harness/session/sddm/sugarplum-autologin.conf"; }
+check_autologin() {
+    missing=0
+    local have
+    have=$(vmx "sed '/^#/d' $autologin_dst" || true)
+    if [[ $have == "$(autologin_conf | sed '/^#/d')" ]]; then ok "$autologin_dst logs $VM_USER into Plasma"; else need "install $autologin_dst (autologin of $VM_USER into Plasma; takes effect at the next boot)"; fi
+    return "$missing"
+}
+do_autologin() {
+    ensure_askpass
+    vmx 'mkdir -p ~/sugarplum-work/stage/sddm'
+    autologin_conf | vmx_in 'cat > ~/sugarplum-work/stage/sddm/autologin.conf'
+    vmx_loud "export SUDO_ASKPASS=\$HOME/sugarplum-work/bootstrap/vm-askpass.sh; sudo -A install -d -o root -g root -m 0755 /etc/sddm.conf.d && sudo -A install -o root -g root -m 0644 ~/sugarplum-work/stage/sddm/autologin.conf $autologin_dst"
+}
 check_harness() {
     missing=0
     local pair src dest paths=() a bad=0 stale=0
@@ -403,7 +420,7 @@ check_prefixes() {
 do_prefixes() { vmx_loud "bash ~/sugarplum-work/stage/sugarplum-vm-prefix.sh ensure finder ~/$session_prefix"; }
 
 # ---------------------------------------------------------------- main
-steps=(vm darling packages seatd media builds harness inputs prefixes)
+steps=(vm darling packages seatd autologin media builds harness inputs prefixes)
 pending=()
 missing=0
 for step in "${steps[@]}"; do

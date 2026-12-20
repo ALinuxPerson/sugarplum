@@ -34,6 +34,11 @@ conf=$here/../session/sddm/sugarplum-sddm.conf
 grep -qxF '[Users]' "$conf" || fail 'conf lacks [Users]'
 grep -qxF 'ReuseSession=false' "$conf" || fail 'conf lacks ReuseSession=false'
 grep -q '^#' "$conf" || fail 'conf lacks an explanatory comment'
+auto=$here/../session/sddm/sugarplum-autologin.conf
+for want in '[Autologin]' 'User=@VM_USER@' 'Session=plasma' 'Relogin=false'; do
+    grep -qxF -- "$want" "$auto" || fail "autologin conf lacks '$want'"
+done
+[[ $(sed 's/@VM_USER@/someone/' "$auto" | sed -n 's/^User=//p') == someone ]] || fail 'autologin user is not substituted'
 echo 'desktop file and conf ok'
 
 mkdir "$tmp/bin" "$tmp/work" "$tmp/out" "$tmp/work/stage"

@@ -95,7 +95,7 @@ Guidance for coding agents working on Sugarplum.
 
 ## VM Test Constraints
 
-- **Native Wayland only**: Launch `sugarplum-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `SUGARPLUM_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on tty1; vt2 is SDDM's greeter), take screenshots through its `OP_SCREENSHOT` IPC, and must restore tty1 on every exit path through [`sugarplum-vm-vt.sh`](harness/tests/sugarplum-vm-vt.sh).
+- **Native Wayland only**: Launch `sugarplum-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `SUGARPLUM_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on its own VT, which the harness finds at run time: tty2 under SDDM auto login, otherwise tty1), take screenshots through its `OP_SCREENSHOT` IPC, and must restore KDE's VT on every exit path through [`sugarplum-vm-vt.sh`](harness/tests/sugarplum-vm-vt.sh).
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.

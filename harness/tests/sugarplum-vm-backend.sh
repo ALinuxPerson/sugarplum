@@ -8,7 +8,7 @@
 #   aqua_backend_enter PIDFILE        drm: switch to the spare VT (starts the watchdog); winit: nothing
 #   aqua_backend_exec BIN ARGS...     run the compositor; use as `ENV=... aqua_backend_exec ... > log 2>&1 &`,
 #                                     the function execs inside the background subshell so $! is the compositor PID
-#   aqua_backend_restore              drm: aqua_vt_restore (stop the compositor, back to tty1); winit: nothing
+#   aqua_backend_restore              drm: aqua_vt_restore (stop the compositor, back to KDE's VT); winit: nothing
 #   aqua_backend_maximize             winit: KDE Window Maximize; drm: skipped
 #   aqua_snap SOCKET RELPATH [LIMIT]  write $logs/RELPATH.png (winit: Spectacle, default limit 10 s; drm: desktop
 #                                     screenshot through sugarplum-vm-screenshot.py, moved from a flat temporary name)

@@ -472,6 +472,14 @@ impl SkyLight {
         self.send(ClientMessage::Level { wid: id, level });
     }
 
+    /// Set a window's level through a transaction (`SLSTransactionSetWindowLevel`). WindowServer
+    /// learns it, but the registry's `popup_level` stays as it was, because the old menu bar
+    /// interception reads it. Step 3 of `docs/menu-bar-native-tracking-plan.md` replaces that and
+    /// removes this distinction.
+    pub fn set_window_level_in_transaction(&'static self, id: WindowId, level: WindowLevel) {
+        self.send(ClientMessage::Level { wid: id, level });
+    }
+
     /// Set a window's backing scale.
     pub fn set_window_resolution(&'static self, id: WindowId, resolution: f64) {
         if !resolution.is_finite() || resolution <= 0.0 {

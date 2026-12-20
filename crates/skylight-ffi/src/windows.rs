@@ -34,6 +34,18 @@ unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
 mod tests {
     use super::*;
 
+    // The transaction object is never read, and nothing here has a server to answer.
+    #[test]
+    #[allow(unsafe_code, clippy::multiple_unsafe_ops_per_block)]
+    fn transaction_level_accepts_unknown_windows_and_commit_returns_success() {
+        // SAFETY: the transaction argument is ignored.
+        unsafe {
+            SLSTransactionSetWindowLevel(null_mut(), WindowId(0x7fff_fff0), 101);
+            assert_eq!(SLSTransactionCommit(null_mut(), 0), 0);
+            assert_eq!(SLSTransactionCommit(null_mut(), 1), 0);
+        }
+    }
+
     #[test]
     #[allow(unsafe_code)]
     fn tag_decoder_accepts_unaligned_prefixes_and_null() {
@@ -56,6 +68,17 @@ abi! {
     // a distinct CF object with Create ownership.
     fn SLSTransactionCreate(_: ConnectionId) -> Raw {
         cf::dictionary(&[]).into_raw()
+    }
+    // Only the window level of a transaction is applied, at once as SLSSetWindowLevel does it, so
+    // WindowServer knows which windows are menus. SLSTransactionOrderWindow and the other operations
+    // stay stock stubs until step 4 of docs/menu-bar-native-tracking-plan.md. Big Sur serializes the
+    // level into the transaction and returns void; the commit has nothing left to send.
+    // Prototypes: docs/internals/events-and-menus.md.
+    fn SLSTransactionSetWindowLevel(_: Raw, id: WindowId, level: i32) {
+        skylight().set_window_level_in_transaction(id, WindowLevel::from(level));
+    }
+    fn SLSTransactionCommit(_: Raw, _: u8) -> i32 {
+        0
     }
     fn SLSTransactionSystemStatusBarRegisterSortedWindow(
         _: Raw, id: WindowId, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32

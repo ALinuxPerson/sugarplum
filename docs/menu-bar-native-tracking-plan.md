@@ -50,6 +50,18 @@ HIToolbox sets `SLSSetBackgroundEventMask(cid, 0x24000fe)` with no shape about 1
 - Tests: a two-client WindowServer test that both clients read the same buttons and modifiers; an FFI test under Rosetta for the return widths.
 - VM: `paired` once (shared runtime).
 
+## Step 2b: window levels and ordering set in transactions
+
+Added December 20 while preparing step 3. In a DRM `menus` run no window was ever given level 101: AppKit and HIToolbox set a menu window's level with `SLSTransactionSetWindowLevel`, which falls through to a stock stub, as do `SLSTransactionOrderWindow`, `SLSTransactionOrderWindowGroup`, `SLSTransactionResetWindow`, `SLSTransactionCommit` and `SLSSetWindowLevelsForActivation` (Finder, Calculator and TextEdit all call them; `logs/vm/debian13-vm/native-menus-step2-20261220/`). Step 1's menu window and step 3's signal both need the server to know the level.
+
+- Done now: `SLSTransactionSetWindowLevel` forwards the level (the registry's `popup_level` stays untouched until step 3) and `SLSTransactionCommit` returns 0. DRM `paired` and `menus` pass and menu windows reach the server at level 101.
+- Moved to step 4, because the interception cannot live with them (DRM `menu-perf`: Escape stops closing a menu):
+  - `SLSTransactionOrderWindow`, with the server applying the release focus rule on order-out, pop-up level windows no longer taking the keyboard, and key events going to the active app with no window. Written and unit-tested on `wip/native-menu-orders-focus-keys`; `paired`, `menus` and `layout-de` passed with it.
+  - Step 2's `SLSInputButtonState` and `SLSInputModifierKeyState` exports (restore them from `c6d0183`). With the real button state HIToolbox waits for the release the interception drops.
+- So steps 1–3 can only add server-side plumbing. Whatever makes HIToolbox see true state lands with the switch in step 4.
+- `menu-perf`'s bar sweep is unreliable on the interception itself: the build before step 1 passed 1 of 3 runs on December 20 (one title over 1.1 s, or 4 of 5 opened). Do not read a sweep failure before step 4 as a regression without a baseline run.
+- `SLSSetWindowLevelsForActivation` (AppKit passes 101 and 101 for menus), `SLSTransactionOrderWindowGroup` and `SLSTransactionResetWindow` stay stock stubs; see the internals note.
+
 ## Step 3: know a menu is open from window levels
 
 Today "a menu is open" means "SkyLight called `pop_up`". Native tracking never sets that, which is why highlights went unpainted for 3 s and backdrops were missing. On real macOS an open menu is the app's window at level 101; status items are at 25, the Dock at 20 and Notification Center at 23, and nothing else was at 101.

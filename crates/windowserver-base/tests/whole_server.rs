@@ -1460,3 +1460,55 @@ fn every_client_reads_the_same_buttons_and_modifiers() {
     let _ = server.input(key(caps, false), 9);
     assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
 }
+
+#[test]
+fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
+    let mut server = server();
+    let (tracker, _) = connect(&mut server, 10);
+    let (other, _) = connect(&mut server, 20);
+    let _ = add_window(
+        &mut server,
+        other,
+        "Other",
+        WindowLevel::Normal,
+        rect(200, 100, 300, 300),
+    );
+    let menubar = add_window(
+        &mut server,
+        tracker,
+        "Menubar",
+        WindowLevel::MainMenu,
+        rect(0, 0, 1280, 24),
+    );
+    let menu = add_window(
+        &mut server,
+        tracker,
+        "Menu",
+        WindowLevel::Normal,
+        rect(600, 300, 100, 100),
+    );
+    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
+    let order =
+        |server: &Server| -> Vec<WindowKey> { server.visible_windows().map(Window::key).collect() };
+    // At level 0 the menu is an ordinary window under the menu bar, and moves are not for it.
+    assert_eq!(order(&server).last(), Some(&menubar));
+    let moved = move_pointer(&mut server, 250, 150, 2);
+    assert!(
+        events_to(&moved, tracker.id)
+            .iter()
+            .all(|event| event.wid != menu.1)
+    );
+
+    let level = ClientMessage::Level {
+        wid: menu.1,
+        level: WindowLevel::PopUpMenu,
+    };
+    let _ = send(&mut server, tracker, level);
+    assert_eq!(order(&server).last(), Some(&menu));
+    let moved = move_pointer(&mut server, 260, 160, 3);
+    let [event] = events_to(&moved, tracker.id)[..] else {
+        panic!("one move for the tracking app");
+    };
+    assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
+}

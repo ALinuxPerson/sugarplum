@@ -1,7 +1,7 @@
 use std::ptr::null_mut;
 use sugarplum_models::{CgError, ConnectionId, MouseButton};
 use sugarplum_protocol::background;
-use sugarplum_skylight::input::{EventData, UNICODE_MAX, button_query, modifier_query};
+use sugarplum_skylight::input::{EventData, UNICODE_MAX};
 use sugarplum_sys::{
     cf,
     coregraphics::{self, CGEventFlags, EventField, EventKind},
@@ -200,46 +200,5 @@ abi! {
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {
         MouseButton::try_from(button)
             .is_ok_and(|button| with_logging(|| skylight().button_pressed(button)))
-    }
-    // Big Sur returns only `al` (`setne al`) for both. Each call asks WindowServer.
-    fn SLSInputButtonState(kind: u32, button: u32) -> bool {
-        button_query(kind, button)
-            .is_some_and(|button| with_logging(|| skylight().button_pressed(button)))
-    }
-    fn SLSInputModifierKeyState(kind: u32, key: i32) -> bool {
-        modifier_query(kind, key).is_some_and(|key| with_logging(|| skylight().modifier_active(key)))
-    }
-}
-
-#[cfg(test)]
-#[allow(
-    unsafe_code,
-    clippy::multiple_unsafe_ops_per_block,
-    clippy::undocumented_unsafe_blocks
-)]
-mod tests {
-    use super::*;
-
-    // None of these ask WindowServer, so they need no server.
-    #[test]
-    fn state_calls_answer_zero_without_asking_for_what_they_do_not_track() {
-        unsafe {
-            for button in [0, 7, 8, 31, 32, u32::MAX] {
-                assert!(!SLSInputButtonState(0, button));
-                assert!(!SLSInputButtonState(2, button));
-            }
-            for button in [8, 31, 32, u32::MAX] {
-                assert!(!SLSInputButtonState(1, button));
-            }
-            for kind in [0, 0x8000_0000] {
-                for key in [5, 6, 7, 8, 9, 13, -1, i32::MAX, i32::MIN] {
-                    assert!(!SLSInputModifierKeyState(kind, key));
-                }
-            }
-            for key in 0..5 {
-                assert!(!SLSInputModifierKeyState(1, key));
-                assert!(!SLSInputModifierKeyState(0x8000_0001, key));
-            }
-        }
     }
 }

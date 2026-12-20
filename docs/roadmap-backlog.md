@@ -46,6 +46,21 @@ Rendering each app's Core Animation layers stays in the app. The server is a Lin
 
 **Done:** Two apps get distinct window IDs, and each can find the other's window with its real owner. Caps Lock turned on in one app applies in the other. Status items from two processes don't overlap. A Space created by one process is listed in another. The offline tests pass, and so do the startup controls and `finder-browse`.
 
+### 26. XPC shared memory in Darling
+
+**Status:** not started.
+
+Darling's libxpc leaves `xpc_shmem_create` and `xpc_shmem_map` as stubs, so one process cannot hand another a shared page over XPC. Apple's `launchservicesd` shares its session information page that way ([command 110](internals/launch-services.md#shared-information-page-command-110)); without it every client asks again and then makes a separate synchronous request for each fact the page would have held. While Finder tracks menus that is about 175 requests a second, and it is most of what keeps rapid menu clicks about 2 s behind where real macOS is about 1.2 s ([#60](https://github.com/ALinuxPerson/sugarplum/issues/60)). Other clients of shared XPC memory will hit the same stub.
+
+This is a Darling subsystem, so the [rules for Darling changes](../AGENTS.md#darling-changes) apply: use upstream's work if it exists, otherwise add the smallest patch that upstream could accept and offer it.
+
+1. **Check upstream.** See whether a newer Darling implements the two calls, and whether a pin bump is cheaper than a patch.
+2. **Implement the two calls.** The pinned darlingserver already has `mach_make_memory_entry_64`, so `xpc_shmem_create` can wrap a memory entry for the caller's region, the object can travel as a send right in an XPC message, and `xpc_shmem_map` can map it in the receiver. `xpc_shmem_create_readonly` and `_xpc_shmem_get_mach_port` follow from the same object. Verify first with a two-process test that a write in one process shows in the other.
+3. **Give `launchservicesd` what it needs.** Time command 110 and check that the daemon's page reaches Finder and stays current when the front application changes.
+4. **Measure.** Count Finder's requests to `launchservicesd` during `menu-perf` before and after, and record the rapid-click backlog.
+
+**Done when** a two-process test shares a page through `xpc_shmem_create` and `xpc_shmem_map`, Finder no longer logs "Didn't get lsinfopage back from server", its `lsinfopage` requests during the `menu-perf` rapid phase drop from about 110 a second to a handful per process, and `menu-perf`, `menus`, `paired` and `finder-browse` pass.
+
 ### 23. Idiomatic Rust
 
 The Rust crates grew around Apple's C ABI, and its integer conventions spread into code that does not need them. Clean this up after [goal 25](#25-windowserver-owns-shared-state), before later goals add more IPC messages and SkyLight calls. The list below is not exhaustive: more cleanups and refactors may turn up along the way.

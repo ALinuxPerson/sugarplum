@@ -38,6 +38,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | Order | Goal | Start after | Cost and main risk |
 | --- | --- | --- | --- |
 | 25. | [WindowServer owns shared state](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) | 7 and the [spike](#apple-windowserver-spike) | Medium to large. Mostly our own code. SkyLight's synchronous queries need replies over a one-way protocol. |
+| 26. | [XPC shared memory in Darling](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling) | 7 | Medium. A Darling patch to libxpc on top of darlingserver's memory entries, offered upstream. The risk is in Darling's Mach VM, and every patch makes a rebase dearer. |
 | 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 25 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
@@ -57,7 +58,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–25, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–26, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 
@@ -93,7 +94,7 @@ Later alpha versions each add goals until the 1.0 scope is reached.
 
 ### Beta (`1.0.0-beta.1`)
 
-**1.0 scope:** goals 8–16, 18, 22, 23 and 25, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it), the macOS upgrades (20 and 21) and custom icons and appearance (24) come after 1.0.
+**1.0 scope:** goals 8–16, 18, 22, 23, 25 and 26, everything that makes it a daily desktop, including the login screen. The boot screen (17), GPU acceleration (19, unless speed demands it), the macOS upgrades (20 and 21) and custom icons and appearance (24) come after 1.0.
 
 To enter beta:
 
@@ -162,6 +163,6 @@ The VM has one virtio-gpu card (`card0`, `renderD128`, virgl) whose preferred mo
 | --- | --- |
 | Rebuilding on a clean VM | Document or restore the missing staged input helpers and probe build steps. Verify the [startup metadata workaround](docs/archive/checkpoints.md#paired-startup-lock-cycle-on-the-debian-13-vm) and [patched iokitd](docs/archive/checkpoints.md#iosurfaceroot-service-wait-on-the-debian-13-vm) in a fresh prefix. Track removal of the probe separately. |
 | Loader hardening or another reservation failure | Report exhausted retries. Evaluate retaining the reservation from `mldr` through dyld takeover using the [loader notes](docs/archive/checkpoints.md#loader-follow-up). Repeat the 500-start stress test and all startup controls. |
-| Slow startup or incorrect app state | Time [command 110](docs/archive/checkpoints.md#launchservices-command-110-on-the-debian-13-vm) before implementing Darling XPC shared memory and a live session page. Trace commands 200, 320, 370, 450 and 520 when a client needs their real replies. |
+| Slow startup or incorrect app state | Time [command 110](docs/archive/checkpoints.md#launchservices-command-110-on-the-debian-13-vm) before implementing Darling XPC shared memory and a live session page ([goal 26](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling)). Trace commands 200, 320, 370, 450 and 520 when a client needs their real replies. |
 | A control stops in an input helper | [Checkpoint 62](docs/archive/checkpoints.md#input-helpers-in-the-repository) moved both helpers into the repository with an absolute pointer, bounded teardown and a slow-exit record. If `INPUT_HELPER_SLOW_EXIT` appears, classify the hang from the helper's timestamps. If a press lands wrong, compare the calibration line with the compositor log before changing an app. |
 | Missing interaction or stalled drawing | Add wheel events for scrolling, investigate activation when focus tests fail, and sample the process-wide render lock on a stall. Require evidence of a cross-process rendering need before expanding beyond software readback. |

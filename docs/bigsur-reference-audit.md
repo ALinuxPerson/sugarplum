@@ -1,6 +1,8 @@
 # Audit: what to recheck against real Big Sur
 
-Status: written December 20, 2026, from the code at `1481541`, and brought up to date the same day with the native menu tracking merge (`958032a`, #60). That merge closed the menu bar rows and changed the code behind several others; finished rows were deleted and the rest describe main. No check has been run on the reference VM yet. It is a work list: delete each item once it is checked, and move the facts it produces to [`docs/internals/`](internals/README.md) with a **[mac]** tag. Delete this file when the list is empty or has moved into issues.
+Status: written December 20, 2026, from the code at `1481541`, and brought up to date the same day with the native menu tracking merge (`958032a`, #60). That merge closed the menu bar rows and changed the code behind several others; finished rows were deleted and the rest describe main. No check has been run on the reference VM yet. It is a work list: delete each item once it is checked, and move the facts it produces to [`docs/internals/`](internals/README.md) with a **[mac]** tag. Delete this file when the list is empty.
+
+Tracked in [#71](https://github.com/ALinuxPerson/sugarplum/issues/71): its sub-issues are the four probe upgrades (#72 to #75) and one issue per section below (#76 to #90, in section order). Tick a check off in its issue when you delete its row here.
 
 ## Why
 

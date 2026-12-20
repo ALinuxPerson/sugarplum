@@ -1,0 +1,107 @@
+# Plan: let HIToolbox track the menu bar
+
+Status: approved December 16, 2026, not started. Revised December 20 after tracing real macOS; the changes to steps 1, 5 and 6 await the owner's review. Tracks #60 (and #62). Delete this file when the last step lands; lasting facts go to [events and menus](internals/events-and-menus.md).
+
+## Goal
+
+Menu bar events reach the app unchanged and HIToolbox's own tracking opens, switches and closes menus. SkyLight stops deciding menu behaviour. WindowServer supplies the state HIToolbox asks for and owns the menu bar on screen, as Apple's does. The evidence is in [HIToolbox's own menu bar tracking](internals/events-and-menus.md#hitoolboxs-own-menu-bar-tracking) (Darling, `logs/vm/native-menus-20261216/`) and [Menu bar tracking on real macOS](internals/events-and-menus.md#menu-bar-tracking-on-real-macos) (the Big Sur reference VM, `logs/vm/bigsur/menu-native-20261220/`).
+
+## What real macOS showed
+
+Traced on the Big Sur reference VM with DTrace and lldb on December 20. Details and sources are in the internals note.
+
+- The bar on screen is WindowServer's own window (number 3, level 24, full width). The app draws its titles into an off-screen image window and names it in `SLSSetMenuBars`, together with the highlighted title's rectangle and a tint color. WindowServer draws the image and, we infer, the highlight. Our server instead shows HIToolbox's `Menubar` window as an ordinary window found by its title.
+- `SLSSetMenuBars` is sent on every highlight change, not once.
+- During tracking, moves anywhere go to the app as events for its open menu window; presses over another app's window go to the tracking app as events for that window, tagged with the owner's connection, and to the owner as usual. Presses, drags and the release on the bar go to the bar window.
+- Menus open on the press, 20–70 ms later. A chosen item is ordered out about 110 ms after the release and again about 240 ms later; only then does tracking end. Neither close calls `SLSSetWindowAlpha`.
+- `SLSInputButtonState(1, button)` returns an 8-bit bool; HIToolbox reads buttons 0–31 on each press.
+- The app draws the highlighted title in white into the image window itself; WindowServer only adds the pill behind it. The app's four other bar windows are light- and dark-text copies, sent only for a translucent bar, which software rendering never has.
+
+## Rules for every step
+
+- Roles as in [AGENTS.md](../AGENTS.md): the orchestrator specs and runs the VM, one reused Sonnet coder writes the code.
+- Each step is one commit on its own, `Refs #60`, and leaves `menus`, `menu-perf` and `paired` no worse than before it. Steps 1–3 add what native tracking needs while the interception still runs. Step 4 switches over and deletes the old path in the same change.
+- Before implementing any SkyLight symbol, read its Big Sur `20G1443` disassembly for argument and return widths. Signatures marked *verify* are not yet checked.
+- When a question is about what macOS does, answer it on the Big Sur reference VM first: the probe and SkyLight call tracer being built in `harness/macos-probe/` can trace the same app on real macOS and on Darling for comparison.
+- After Rust changes: `just check`, and `just build-windowserver --check` when a compositor crate changed. After an overlay rebuild: the `otool` and `nm` checks, and every new symbol in [`exports.txt`](../crates/skylight-ffi/exports.txt).
+- Deploy matching SkyLight and WindowServer builds together. Record thermals and the stock dyld mtime with each VM result.
+
+## Step 1: a background mask without a shape covers the screen
+
+HIToolbox sets `SLSSetBackgroundEventMask(cid, 0x24000fe)` with no shape about 15 ms after the press that starts tracking, and sets it to 0 when tracking ends. On real macOS the app then gets events from the whole screen.
+
+- [`background.rs`](../crates/windowserver-base/src/background.rs): give `Shape` a region that is either the whole screen or a list of rectangles. A mask set with `keep_shape` for a `cid` that never had a shape gets the whole screen. A later `SLSSetBackgroundEventMaskAndShape` replaces it with rectangles as today. A zero mask still removes the entry.
+- Route as real macOS does while the mask is on:
+  - A press, release or other button event over another app's window goes to the tracking app as an event for that window, tagged with that window's owner connection, and to the owner as usual. If the event message cannot carry the owner connection, add it to the protocol.
+  - Mouse moves anywhere go to the tracking app as events for its open menu window, with coordinates relative to that window. Before tracking, moves go to the active app's main window, as today.
+  - A release goes to the window that got the press.
+  - An app still never gets one event twice: nothing extra is sent when the window under the pointer is its own.
+- Replace the old "window 0" rule. Real macOS tagged a desktop press with Finder's desktop window; window 0 remains only for points no window covers.
+- Tests in `windowserver-base`: with a shapeless mask, a press over the desktop and over another app's window reaches the tracking client tagged with that window and owner and still reaches the owner; moves reach the client for its menu window; over its own window nothing extra is sent; clearing the mask stops them; the Dock's shape tests are unchanged.
+- VM: `paired` and `dock` once each (the Dock is the other user of background events).
+
+## Step 2: button and modifier state from WindowServer
+
+`SLSInputButtonState` and `SLSInputModifierKeyState` return 0 from stock stubs during tracking. HIToolbox's `GetCurrentButtonState` calls `SLSInputButtonState(1, n)` for buttons 0–31 on every press, and the app calls `SLSInputModifierKeyState(0, n)` for keys 0–5 and 7.
+
+- Both return an 8-bit bool (verified in the binary); the button state is 1 for a pressed button and 0 unless the first argument is 1. Implement them in [`events.rs`](../crates/skylight-ffi/src/events.rs) next to `SLEventSourceButtonState`, answered from the `PointerState` request. If its reply has no modifiers, add them to the reply in [`sugarplum-protocol`](../crates/protocol/src/reply.rs); do not cache them in SkyLight.
+- Tests: a two-client WindowServer test that both clients read the same buttons and modifiers; an FFI test under Rosetta for the return widths.
+- VM: `paired` once (shared runtime).
+
+## Step 3: know a menu is open from window levels
+
+Today "a menu is open" means "SkyLight called `pop_up`". Native tracking never sets that, which is why highlights went unpainted for 3 s and backdrops were missing. On real macOS an open menu is the app's window at level 101; status items are at 25, the Dock at 20 and Notification Center at 23, and nothing else was at 101.
+
+- [`window.rs`](../crates/skylight/src/window.rs): record in the registry whether each window is ordered in. `menu_tracking()` becomes "this process has an ordered-in window at `WindowLevel::PopUpMenu`". Remove `MENUS_TRACKING` and the `Tracking` guard.
+- Backdrop ([`bitmap.rs`](../crates/skylight/src/bitmap.rs) caller): draw it for `popup_level` windows as well as status pop-ups.
+- `repaint_menu_windows`: a menu window is one at pop-up level, the menu bar or a status pop-up. Remove the "under a quarter of the screen" test.
+- Check on the Darling VM that nothing else sits at level 101 for long (tooltips, the Dock's labels). If something does, say so and stop: the signal then needs to come from the server.
+- VM: `menus` and `menu-perf` (still on the old path, must still pass), `controlcenter` once for status pop-ups.
+
+## Step 4: switch to native tracking and delete the interception
+
+- [`runtime.rs`](../crates/skylight/src/runtime.rs): remove the three menu bar blocks in `handle_message`, `open_menu_at`, `open_menu`, `outside_click`, `outside_click_event`, `release_dropped`, `INPUT_SERIAL`, `HOVER_SWITCH_DELAY` and their tests.
+- [`appkit.rs`](../crates/skylight/src/appkit.rs): remove `Titles`, `TITLES`, `PressAction`, `MENU_CLICKS`, `MENU_PRESSED`, `Dismissal`, `DISMISSING`, `track_menu`, `menu_window_shown` and their tests. Keep `popup` and `status_menu` for status items.
+- [`window.rs`](../crates/skylight/src/window.rs): remove `MENU_TOP_LIMIT` and the call in `order_window`.
+- `sugarplum-sys`: remove `MenuObject::title_bounds`, `submenus`, `Application::main_menu` and `hitoolbox::menu_title_bounds` if nothing else uses them.
+- Highlight: on real macOS the app's bar image does not appear to carry the title highlight; WindowServer draws it from `SLSSetMenuBars`. Check on Darling whether HIToolbox still paints the highlight into its `Menubar` window once interception is gone. If it does not, move step 5's highlight drawing before this step.
+- Harness: [`sugarplum-vm-menu-perf.py`](../harness/tests/sugarplum-vm-menu-perf.py) reads `opening menu from the menu bar` lines that will no longer exist; make it work from the compositor log alone. Add the #62 case to `menus`: press on a title, drag to an item, release, check the result.
+- Acceptance on DRM, all in one build:
+  - `menus` passes, including Finder View → as List, which failed in the experiment. If it still fails after steps 1–2, find out why before going on; do not put interception back.
+  - `menu-perf`: bar sweep, single opens and hover gap within their current budgets. For reference, real macOS opened a menu 20–70 ms after the press, with the GPU.
+  - Closing takes about 350 ms from release to the end of tracking on real macOS too (two order-outs 240 ms apart), so do not count that gap as a Darling cost.
+  - `paired` and `finder-browse` pass.
+  - Rapid clicks are measured and reported, and judged in step 6.
+- Rewrite "Clicking and sweeping the bar while a menu is open" in the internals note to describe what is true afterwards.
+
+## Step 5: WindowServer owns the menu bar
+
+Replaces "register the menu bar instead of matching its title". On real macOS the app never shows its bar window; it describes the bar to WindowServer, which draws it in a window of its own.
+
+- SkyLight: implement `SLSSetMenuBars(cid, CFArrayRef bars, CFDictionaryRef attributes)` (*verify* the return width) and `SLSCopyActiveMenuBarDisplayIdentifier(cid)` (*verify*: returns the display's UUID string; HIToolbox calls it three times before each `SLSSetMenuBars`). Forward, per display: `menuBarImageWindow`, `menuBarInactiveImageWindow`, `menuBarDisplayID`, `menuBarFlags`, `menuBarStatusBarAvailableSpace`, `kSLMenuBarIsRevealedKey` and the `menuBarMenuTitlesArray` rectangles (CFData of four doubles, menu bar points, empty when no menu is open); and from `attributes`: `menuBarTitleMaterialTintColor`, `kSLSMenuBarReduceTransparency`, `kSLSMenuBarIncreasedContrast` and `menuBarRTL`.
+- Protocol: a `MenuBars` client message with those fields. WindowServer stores them per connection; nothing in SkyLight decides from them.
+- WindowServer: own the bar as a server window at the menu bar level, full width, 24 points. Draw a pill in the tint color at the highlight rectangle, then the active app's `menuBarImageWindow` over it; the image already carries the highlighted title in white. Real macOS in software rendering sends Reduce Transparency and draws an opaque bar, so an opaque bar matches. Status items stay their own processes' windows at level 25 above it.
+- The image windows are never on screen: the server must not composite them as ordinary windows. Check on Darling whether HIToolbox orders them in at all once `SLSSetMenuBars` exists.
+- Input: a press on the bar goes to the owning app as an event for the server's bar window, tagged with the app's connection, in screen coordinates; drags and the release follow the press. The server's menu bar owner is the app whose `MenuBars` it is showing.
+- Remove the three `"Menubar"` string comparisons and the compositor's 24-point strip, which the server-owned bar replaces. Update the server tests that create a menu bar by title.
+- Leave out for now and note in the issue: `menuBarInactiveImageWindow` (probably for displays without the active menu bar; we have one display) and the `kSLMenuBarImageWindowLight`/`Dark` and inactive light/dark keys, which HIToolbox sends only for a translucent bar. WindowServer falls back to the image window when they are absent, and so should ours.
+- This step may need splitting into forwarding plus drawing, then input plus removing the title matching. Decide when it starts.
+- VM: `menus`, `paired` and `controlcenter`.
+
+## Step 6: rapid clicks
+
+Native tracking carried out 30 clicks 100 ms apart one by one and finished 4.6 s late. The old code met the 500 ms budget by discarding clicks.
+
+1. Measure rapid clicks on real macOS first, on the Big Sur reference VM with the probe posting the same 30 clicks, so the budget is based on what a Mac does.
+2. Measure one open and one close in the app on Darling with the perf setup from `logs/vm/debian13-vm/perf-20261215/`. The roughly 240 ms between the two order-outs is normal macOS behaviour and not a cost to remove. Real macOS does not call `SLSSetWindowAlpha` on close, yet a closed menu window was left at alpha 0.04, so the fade goes through some other call: find it with the tracer before implementing anything. The other candidate is software readback of the menu on open.
+3. Re-measure. Then the owner decides between keeping the 500 ms budget and one that matches what the Mac did in item 1.
+4. Only if the budget stays and cannot be met by making menus cheaper: one rule in WindowServer that drops a menu bar press when a newer one is already waiting for the same app. Record it in the issue as a shortcut.
+
+## Step 7: status items (separate issue)
+
+Retry AppKit's own `popUpStatusItemMenu:` with native tracking in place. It "entered HIToolbox without displaying a menu" before, and `SLSCopySystemStatusBarMetrics` is still a stub. If it works, remove the swizzle and the `popup` and `STATUS_TRACKING` flags. Open an issue for this when step 4 lands; it does not block #60.
+
+## Wrap-up
+
+- Update [HANDOFF.md](../HANDOFF.md), the #60 description and its **Done** test, and close #62 only on the owner's word.
+- Delete this file.

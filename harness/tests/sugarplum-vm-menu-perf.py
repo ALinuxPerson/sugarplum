@@ -33,7 +33,8 @@ With --rapid the log is one burst of menu bar clicks with no wait between them. 
 every click: a click on an open title closes it, so an even number of clicks on one title leaves no
 menu open. The report gives how many clicks and menus there were and how long after the last click
 the last menu showed, which is zero lag when the menus keep up and grows with every click they fall
-behind. It judges nothing unless --expect-last-title or --backlog-budget-ms is given.
+behind. The last menu must show within RAPID_BACKLOG_BUDGET_S of the last click (--backlog-budget-ms
+overrides it), and --expect-last-title also judges which menu showed last.
 
 Exit status: 0 within budget, 1 over budget or too few measurements, 2 usage.
 """
@@ -60,6 +61,9 @@ GIVE_UP_S = 10.0
 # A menu whose open began before the last click may still be ordered in this long after it.
 IN_FLIGHT_S = 0.15
 BURST_GAP_S = 0.15
+# How long after the last click of the rapid phase the last menu may show. Real macOS is about 1.2 s
+# behind at 100 ms per click; the target is 1.5 s once the open and close costs are optimized.
+RAPID_BACKLOG_BUDGET_S = 3.0
 MIN_BURST = 20
 
 
@@ -317,7 +321,7 @@ def main_rapid(args):
         backlog = max(shows[-1][0] - clicks[-1], 0) * 1000
         last = titles.get(shows[-1][1], "?")
         print(f"BACKLOG last menu ({last!r}) {backlog:.0f}ms after the last click")
-        if args.backlog_budget_ms is not None and backlog > args.backlog_budget_ms:
+        if backlog > args.backlog_budget_ms:
             failures.append(f"the last menu came {backlog:.0f}ms after the last click, over {args.backlog_budget_ms:.0f}ms")
         if args.expect_last_title and last != args.expect_last_title:
             failures.append(f"the last menu was {last!r}, expected {args.expect_last_title!r}")
@@ -337,7 +341,7 @@ def main(argv):
     parser.add_argument("--expect-opens", type=int, default=1)
     parser.add_argument("--expect-sweeps", type=int, default=0)
     parser.add_argument("--expect-last-title", help="with --rapid, the title of the menu that must show last")
-    parser.add_argument("--backlog-budget-ms", type=float, help="with --rapid, how long after the last click the last menu may show; not judged without it")
+    parser.add_argument("--backlog-budget-ms", type=float, default=RAPID_BACKLOG_BUDGET_S * 1000, help="with --rapid, how long after the last click the last menu may show")
     parser.add_argument("--first-line", type=int, default=0, help="only judge menus clicked from this line (from 0)")
     parser.add_argument("--bar-sweep", action="store_true", help="judge a pointer sweep along the menu bar with a menu open")
     parser.add_argument("--expect-titles", type=int, default=5, help="with --bar-sweep, other menus that must open")

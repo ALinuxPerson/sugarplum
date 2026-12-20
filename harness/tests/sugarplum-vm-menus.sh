@@ -265,7 +265,7 @@ run_menu_perf() {
     sleep 4 # Anything the app still has queued shows up in this window.
     snapshot menu-perf-rapid-after
     tail -n "+$rapid_first" "$log" > "$logs/menu-perf-rapid-wayland.log"
-    # Reported, not judged: the budget for rapid clicks is step 6 of docs/menu-bar-native-tracking-plan.md.
+    # Judged against RAPID_BACKLOG_BUDGET_S in the analyzer (3.0 s now, 1.5 s is the target).
     python3 -I "$stage/sugarplum-vm-menu-perf.py" --rapid --expect-opens "$((rapid_repeats * 6))" \
         "$logs/menu-perf-rapid-wayland.log" || status=$?
     keys 1 -1 # Close whatever menu is left open.

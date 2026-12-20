@@ -139,7 +139,7 @@ Evidence in `logs/vm/debian13-vm/native-menus-step6-20261220/` (DRM, nominal the
 - Measured from the compositor log: a switch on hover shows the next menu 33 to 70 ms after the move; a close takes about 300 ms, 240 of them HIToolbox's own fade timer; our share is under 10 ms per transition (two flushes of the bar, no readback of the menu). A first open creates the window and takes about 100 ms (440 ms for Finder's View).
 - The backlog was ours in one place: the repaints after a menu closes were scheduled for every switch and ran back to back when the burst ended. Only the last close's passes run now. 30 clicks about 150 ms apart: the last menu came 2.3 and 2.6 s after the last click, down from 3.7 to 4.0 s; every click is honoured and none dropped.
 - The close fade is in WindowServer (`FadeOnOrderOut`, `FadeDuration` through `SLSSetWindowProperty`). The log shows fades of 236 ms starting and ending; no screenshot of a half-faded menu was taken.
-- `menu-perf` reports the rapid phase without judging it. Budget still to decide: the plan proposed 1.5 s at 100 ms per click; what is left is mostly the six first opens in the burst and the fade timer real macOS also pays.
+- `menu-perf` fails the rapid phase when the last menu shows more than 3.0 s after the last click (`RAPID_BACKLOG_BUDGET_S`). The target is 1.5 s once the open and close costs are optimized (real macOS is about 1.2 s); what is left is mostly the six first opens in the burst and the fade timer real macOS also pays.
 - Not done: applying the two entries of `SLSOrderWindowList` in one server step.
 
 ## Step 7: status items (separate issue)

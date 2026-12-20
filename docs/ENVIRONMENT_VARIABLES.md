@@ -160,3 +160,4 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 | `LS_DATABASE_DIR` | Big Sur LaunchServices user container override. The isolated `apple-db` job sets it to `/var/db/aqua-lsd` for `lsd` to bypass a failed `_dirhelper` lookup. |
 | `DYLD_SHARED_REGION`, `DYLD_SHARED_CACHE_DIR`, `DYLD_INSERT_LIBRARIES`, `OBJC_DISABLE_PREOPTIMIZATION` | [Required for Big Sur AppKit](../AGENTS.md#vm-test-constraints). |
 | `AR` | Set to Apple's `ar` for Mac tests if GNU binutils comes first in `PATH`. |
+| `OS_ACTIVITY_MODE` | The variable macOS uses for os_log's debug level. [`crash_trace.c`](../overlays/src/crash_trace.c), inserted into the apps and `launchservicesd`, reads it once: debug-level os_log messages are dropped unless it is `debug`. See [Darling gaps](internals/darling-gaps.md#debug-level-os_log). |

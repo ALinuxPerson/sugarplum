@@ -1,5 +1,15 @@
+// Inserted into apps and launchservicesd (DYLD_INSERT_LIBRARIES): backtraces from SA_ONSTACK signal
+// handlers (SIGTERM too), and the os_log interposers below.
+//
+// os_log: each _os_log_*_impl call runs with a per-thread re-entrancy guard, which drops a message
+// logged while logging. Debug-level messages are dropped before they reach Darling's libsystem_trace,
+// which would send every one to syslogd over ASL: os_log_type_enabled() and os_log_is_debug_enabled()
+// answer false for debug, and _os_log_impl()/_os_log_debug_impl() return at once for it, as on macOS
+// by default. OS_ACTIVITY_MODE=debug in the environment (read once) turns debug logging back on. Info,
+// default, error and fault are never dropped.
 #define _DARWIN_C_SOURCE
 #include <dlfcn.h>
+#include <stdbool.h>
 #include <os/log.h>
 #include <pthread.h>
 #include <signal.h>
@@ -192,6 +202,25 @@ static void ensure_thread_altstack(void) {
 
 static __thread int tl_in_os_log = 0;
 
+// Debug-level os_log is off unless OS_ACTIVITY_MODE=debug, as on macOS. Darling's libsystem_trace
+// says every level is enabled and sends every message to syslogd over ASL. Read once; a race on the
+// first call only computes the same answer twice.
+static int os_log_debug_wanted(void) {
+    static int wanted = -1;
+    int value = __atomic_load_n(&wanted, __ATOMIC_RELAXED);
+    if (value < 0) {
+        const char *mode = getenv("OS_ACTIVITY_MODE");
+        value = mode != NULL && strcmp(mode, "debug") == 0;
+        __atomic_store_n(&wanted, value, __ATOMIC_RELAXED);
+    }
+    return value;
+}
+
+// Whether a message of this type is dropped before it reaches libsystem_trace.
+static int os_log_dropped(os_log_type_t type) {
+    return type == OS_LOG_TYPE_DEBUG && !os_log_debug_wanted();
+}
+
 static void os_log_guard_enter_notice(void) {
     static int hooked_once = 0;
     ensure_thread_altstack();
@@ -203,6 +232,9 @@ static void os_log_guard_enter_notice(void) {
 #define DEFINE_OS_LOG_GUARD(name)                                              \
     static void my_##name(void *dso, os_log_t log, os_log_type_t type,         \
                           const char *format, uint8_t *buf, uint32_t size) {   \
+        if (os_log_dropped(type)) {                                            \
+            return;                                                            \
+        }                                                                      \
         os_log_guard_enter_notice();                                           \
         if (tl_in_os_log) {                                                    \
             return;                                                            \
@@ -212,6 +244,24 @@ static void os_log_guard_enter_notice(void) {
         tl_in_os_log = 0;                                                      \
     }                                                                          \
     DYLD_INTERPOSE(my_##name, name)
+
+// os_log_type_enabled() is how Apple's code decides whether to build a message at all, so a false
+// answer for debug saves the formatting too. os_log_is_debug_enabled() is Darling's legacy form.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+static bool my_os_log_type_enabled(os_log_t log, os_log_type_t type) {
+    if (os_log_dropped(type)) {
+        return false;
+    }
+    return os_log_type_enabled(log, type);
+}
+DYLD_INTERPOSE(my_os_log_type_enabled, os_log_type_enabled)
+
+static bool my_os_log_is_debug_enabled(os_log_t log) {
+    return os_log_debug_wanted() && os_log_is_debug_enabled(log);
+}
+DYLD_INTERPOSE(my_os_log_is_debug_enabled, os_log_is_debug_enabled)
+#pragma clang diagnostic pop
 
 DEFINE_OS_LOG_GUARD(_os_log_debug_impl)
 DEFINE_OS_LOG_GUARD(_os_log_impl)

@@ -91,6 +91,19 @@ Big Sur `20G1443` Calculator on the Big Sur reference VM, traced with DTrace and
 - Through the public `CGEvent` getters, events from `SLEventCreateNextEvent` carry the target process serial number in field 39, the target pid in 40, the window number in 51 and a connection that looks like the window owner's in 52; 55 is the `NSEvent` type and 58 repeats the timestamp. **[mac]** (from one Calculator run, not yet rechecked)
 - `__interpose` entries in a library inserted with `DYLD_INSERT_LIBRARIES` also catch calls between images inside the dyld shared cache, such as HIToolbox calling SkyLight; a library loaded later with `dlopen` does not. Calculator accepts the insertion with SIP and AMFI off, but it is sandboxed and can only write inside its container. **[mac]**
 
+### Menu bar owner and status item layout on real macOS
+
+Big Sur `20G1443` on the Big Sur reference VM (one display, software rendering), traced with DTrace on WindowServer and the clients and with the probe. Evidence in `logs/vm/bigsur/menu-owner-20261220/`.
+
+- WindowServer draws the bar of the front connection of the current space. `rebuild_one_menu_bar` takes the space's front connection, then that connection's stored bar record. **[binary]**
+- `SLSSetMenuBars` only stores the caller's record (in its connection property `menuBarAppBarInfos`) and rebuilds the spaces the caller already owns. A background app's call changed nothing on screen; the stored record was drawn as soon as that app came to the front. **[binary]** **[mac]**
+- The owner changes when the front process changes to a regular app: `_XSetFrontProcess` or a desktop click → `CPXSetFrontProcess` → `SetFrontProcessRec` → `pkgForegroundSwitchNotifyProc` → `PKGAcquireMenuBarsAfterAppActivation` → `PKGManagedSpaceSetFrontConnection`, then a rebuild with the new owner's stored record. The app's own `SLSSetMenuBars` follows 4–20 ms later, or comes just before when its activation starts in the app (desktop click). Hiding the front app or killing it moves the owner to the next regular app the same way. **[mac]**
+- UI-element and background processes (SystemUIServer, ControlCenter, Spotlight, TextInputMenuAgent) never call `SLSSetMenuBars` and have no `Menubar` window. Making one of them the front process skipped the acquire step, and the bar kept the last regular app's titles. **[mac]** A flag bit (`0x40`) in `pkgForegroundSwitchNotifyProc` gates the acquire. **[binary]** It probably marks a regular app. **[inferred]**
+- When a launching app becomes the owner before its first `SLSSetMenuBars` (100–140 ms later), the server has no record for it and the previous owner's bar stays on screen until the first record arrives. The bar is never blank. **[mac]**
+- `menuBarStatusBarAvailableSpace` is the bar width minus the app's titles, as an `int32` (HIToolbox `HIMenuBarView::GetAvailableSpace`); it came out as the right edge of the last title plus 10 points. **[binary]** **[mac]** The server gives status items the rightmost `min(available, bar width)` points, places them from the right, and orders out every item from the first one that does not fit, notifying its owner. Visible items do not move. It recomputes on every owner change, `SLSSetMenuBars` from the owner, and status window registration or removal. **[binary]** **[mac]** With five items of 300 points, 340 available showed all, 244 hid the input and Wi-Fi items, and 150 hid all. **[mac]**
+- The app handles its own overflow: HIToolbox condenses its title spacing, then truncates the widest title in a loop, measured against the whole bar width and never against status items. **[binary]** **[mac]**
+- `SLSCopySystemStatusBarMetrics` returns display identifiers and appearances but no widths; AppKit calls it, HIToolbox does not. **[binary]** **[mac]**
+
 ## Status items and menu extras
 
 - SystemUIServer loads the extras named in its `menuExtras` argument. **[run]**

@@ -16,11 +16,11 @@ pub mod space;
 pub mod status;
 pub mod window;
 
-pub use display::{DisplayConfig, DockOrientation, DockReason};
+pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
-    Desktop, DesktopBox, DesktopBox32, DesktopOffset, DesktopPoint, DesktopRect, DesktopSize,
-    DesktopVector, Pixel, PixelMap, PixelOffset, PixelScale, PixelSize, WindowBox, WindowLocal,
-    WindowPoint, WindowSize, window_to_desktop,
+    Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,
+    DesktopSize, DesktopVector, LayerLocal, LayerRect, Pixel, PixelMap, PixelOffset, PixelScale,
+    PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
     ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId, Pid,
@@ -28,7 +28,7 @@ pub use id::{
     StructuralRegionId, SurfaceId, WindowId,
 };
 pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, XkbKeycode};
-pub use mach::PortKind;
+pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use process::ProcessSerialNumber;
 pub use space::{SpaceLevel, SpaceMask, SpaceType};

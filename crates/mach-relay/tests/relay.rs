@@ -1,11 +1,17 @@
-//! The relay against a fake compositor and a real Mach client, offline and without Darling.
+//! The relay against a fake compositor and real Mach clients, offline and without Darling.
 //!
-//! This test has its own `main`: run normally it plays the relay and the compositor, registers a made-up
+//! This test has its own `main`: run normally it plays the relay and the compositor in one process, registers a made-up
 //! bootstrap name, and starts itself again with `--client NAME`, which plays an app. The client sends
 //! (a) a request with a reply, (b) a `NewConnectionPort`-shaped complex request that carries a port, and
 //! uses the connection port it gets back for (c) a request with and one without a reply port, (d) a
 //! request with an out-of-line region, and (e) a request whose reply carries one, then (f) drops its send
 //! right. The compositor checks what arrives and that the connection's socket closes.
+//!
+//! Then the failure scenarios run in the same process as the relay, with a leak meter: the task's port names and
+//! mapped regions are counted before and after many repetitions of each scenario (the relay's ports and the clients'
+//! are all in this one task), and they must come back to where they were.
+
+#![forbid(unsafe_code)]
 
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
@@ -20,22 +26,28 @@ mod imp {
     use std::io::{Read, Write};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::process::{Command, ExitCode, Stdio};
-    use std::sync::mpsc::{Sender, channel};
+    use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
+    use std::sync::mpsc::{Receiver, Sender, channel};
+    use std::sync::{Arc, Mutex};
     use std::thread;
     use std::time::{Duration, Instant};
 
     use sugarplum_mach_relay::relay::{Config, Relay};
     use sugarplum_mig::handshake::{GetSessionPort, NewConnectionPort};
     use sugarplum_mig::message::{
-        self, Bits, Descriptor, Disposition, Message, MessageBuilder, MessageError, MigError,
+        self, Descriptor as WireDescriptor, Disposition, Message, MessageBuilder, MigError,
     };
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::paths::DarlingPath;
-    use sugarplum_models::{MessageId, PortHandle, PortKind, Seq};
+    use sugarplum_models::{MemoryAccess, MessageId, PortHandle, PortKind, Seq};
+    use sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
     use sugarplum_protocol::{
         ClientMessage, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
     };
-    use sugarplum_sys::mach::{self as kernel, Mapping, PortName};
+    use sugarplum_sys::mach::{
+        self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,
+        ReceivedMessage, SendRight, mapped_bytes, port_name_count,
+    };
 
     const PING: MessageId = MessageId(29300);
     const SEND_REGION: MessageId = MessageId(29301);
@@ -46,6 +58,23 @@ mod imp {
     const CHECK_MEMORY: MessageId = MessageId(29305);
     /// A request with a zero-length out-of-line region, answered with a reply that carries one too.
     const EMPTY_REGION: MessageId = MessageId(29306);
+    /// Never answered.
+    const HANG: MessageId = MessageId(29310);
+    /// Answered after a moment, from another thread.
+    const DELAYED: MessageId = MessageId(29311);
+    /// Carries a send right; answered with a status that does not name it.
+    const KEEP_RIGHT: MessageId = MessageId(29312);
+    /// Carries a send right; answered with a reply that names it twice.
+    const NAME_TWICE: MessageId = MessageId(29313);
+    /// Answered with bytes that are no message.
+    const GARBAGE: MessageId = MessageId(29314);
+    /// Answered with a reply that names a handle that was never made.
+    const NAME_UNKNOWN: MessageId = MessageId(29315);
+    /// The compositor makes a read-only (or read-write) memory object on the control socket and names it.
+    const GIVE_MEMORY_RO: MessageId = MessageId(29316);
+    const GIVE_MEMORY_RW: MessageId = MessageId(29317);
+    /// Answered with a reply that names the right of the last `DELAYED` request that carried one.
+    const NAME_OTHER: MessageId = MessageId(29318);
     const MEMORY_A: &[u8] = b"memory pattern A";
     const MEMORY_B: &[u8] = b"client wrote B";
     const B_AT: usize = 16;
@@ -53,9 +82,11 @@ mod imp {
     /// The NDR record of a little-endian MIG message, which the replies of this test's own routines start with.
     const NDR: [u8; 8] = [0, 0, 0, 0, 1, 0, 0, 0];
     const REGION_LEN: usize = 200_000;
-    /// `MACH_MSG_TYPE_MAKE_SEND_ONCE`, the disposition of a reply port a client makes for one request.
-    const MAKE_SEND_ONCE: u32 = 21;
     const WAIT: Duration = Duration::from_secs(10);
+    /// How long a client waits for a reply that must come at once.
+    const PROMPT: Duration = Duration::from_secs(3);
+    /// What a scenario may leave in untagged memory: nothing like the regions it moves around.
+    const MEMORY_SLACK: u64 = 256 * 1024;
 
     /// Bytes both sides can compute, so a region that arrives damaged is noticed.
     fn pattern(seed: u8) -> Vec<u8> {
@@ -91,12 +122,52 @@ mod imp {
         Closed(usize),
     }
 
-    fn serve(connection: usize, mut stream: UnixStream, events: Sender<Event>) {
+    /// What the compositor counts for the scenarios.
+    #[derive(Default)]
+    struct Shared {
+        accepts: AtomicUsize,
+        closes: AtomicUsize,
+        /// Every accepted stream, to cut them all at once.
+        streams: Mutex<Vec<UnixStream>>,
+        /// The next memory handle for the objects made on request.
+        next_memory: AtomicU32,
+        /// Delay the reply to `NewConnectionPort` by a moment.
+        delay_new_connection: AtomicBool,
+        /// The handle of the right the last `DELAYED` request carried.
+        delayed_right: AtomicU32,
+    }
+
+    impl Shared {
+        /// Cut every connection the relay has to the compositor.
+        fn cut_all(&self) {
+            for stream in lock(&self.streams).drain(..) {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+    }
+
+    fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+        mutex
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// How the compositor answers one request.
+    enum Answer {
+        Nothing,
+        Now(Vec<u8>),
+        Later(Vec<u8>, u64),
+    }
+
+    fn serve(connection: usize, stream: UnixStream, events: Sender<Event>, shared: Arc<Shared>) {
+        let writer = Arc::new(Mutex::new(stream.try_clone().unwrap()));
+        let mut stream = stream;
         let mut decoder = FrameDecoder::default();
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let n = match stream.read(&mut buffer) {
                 Ok(0) | Err(_) => {
+                    shared.closes.fetch_add(1, Ordering::SeqCst);
                     let _ = events.send(Event::Closed(connection));
                     return;
                 }
@@ -115,51 +186,69 @@ mod imp {
                     pid: header.pid.0,
                     token: header.seq.0,
                 });
-                let memory_ok = match msgh_id {
+                let mut memory_ok = true;
+                match msgh_id {
                     GIVE_MEMORY => {
-                        let handle = memory_handle();
-                        send(
-                            &mut stream,
-                            &ServerMessage::MachMemoryCreate { handle, size: 100 },
-                            &[],
-                        );
+                        let handle = PortHandle::memory(0).unwrap();
+                        let mut out = lock(&writer);
+                        send(&mut out, &create(handle, MemoryAccess::ReadWrite), &[]);
                         let write = ServerMessage::MachMemoryWrite {
                             handle,
                             offset: 0,
                             len: MEMORY_A.len() as u32,
                         };
-                        send(&mut stream, &write, MEMORY_A);
-                        true
+                        send(&mut out, &write, MEMORY_A);
                     }
-                    CHECK_MEMORY => memory_checks(&mut stream, &mut decoder),
-                    _ => true,
-                };
-                let reply = respond(connection, msgh_id, &packet.payload, memory_ok);
+                    CHECK_MEMORY => memory_ok = memory_checks(&mut stream, &writer, &mut decoder),
+                    _ => {}
+                }
+                let answer = respond(
+                    connection,
+                    msgh_id,
+                    &packet.payload,
+                    memory_ok,
+                    &shared,
+                    &writer,
+                );
                 if header.seq.0 == 0 {
                     continue;
                 }
-                let frame: [u8; FRAME_LEN] = ServerMessage::MachReply {
-                    token: header.seq,
-                    len: reply.len() as u32,
-                }
-                .encode(Header {
-                    pid: header.pid,
-                    seq: header.seq,
-                })
-                .into();
-                if stream
-                    .write_all(&frame)
-                    .and_then(|()| stream.write_all(&reply))
-                    .is_err()
-                {
-                    return;
+                let deliver = {
+                    let writer = writer.clone();
+                    move |reply: Vec<u8>| {
+                        let frame: [u8; FRAME_LEN] = ServerMessage::MachReply {
+                            token: header.seq,
+                            len: reply.len() as u32,
+                        }
+                        .encode(Header {
+                            pid: header.pid,
+                            seq: header.seq,
+                        })
+                        .into();
+                        let mut out = lock(&writer);
+                        let _ = out.write_all(&frame).and_then(|()| out.write_all(&reply));
+                    }
+                };
+                match answer {
+                    Answer::Nothing => {}
+                    Answer::Now(reply) => deliver(reply),
+                    Answer::Later(reply, millis) => {
+                        thread::spawn(move || {
+                            thread::sleep(Duration::from_millis(millis));
+                            deliver(reply);
+                        });
+                    }
                 }
             }
         }
     }
 
-    const fn memory_handle() -> PortHandle {
-        PortHandle::memory(0).unwrap()
+    const fn create(handle: PortHandle, access: MemoryAccess) -> ServerMessage {
+        ServerMessage::MachMemoryCreate {
+            handle,
+            size: 100,
+            access,
+        }
     }
 
     /// Write a frame and its payload to the relay.
@@ -172,6 +261,7 @@ mod imp {
     /// Read `len` bytes at `offset` of the object through the relay: `None` if the relay refused.
     fn read_back(
         stream: &mut UnixStream,
+        writer: &Mutex<UnixStream>,
         decoder: &mut FrameDecoder,
         handle: PortHandle,
         offset: u32,
@@ -179,7 +269,7 @@ mod imp {
     ) -> Option<Vec<u8>> {
         let token = Seq(77);
         send(
-            stream,
+            &mut lock(writer),
             &ServerMessage::MachMemoryRead {
                 handle,
                 offset,
@@ -204,21 +294,39 @@ mod imp {
     }
 
     /// What the compositor expects of the relay's memory objects after the client wrote into its mapping.
-    fn memory_checks(stream: &mut UnixStream, decoder: &mut FrameDecoder) -> bool {
-        let handle = memory_handle();
-        let wrote = read_back(stream, decoder, handle, B_AT as u32, MEMORY_B.len() as u32);
-        let kept_a = read_back(stream, decoder, handle, 0, MEMORY_A.len() as u32);
+    fn memory_checks(
+        stream: &mut UnixStream,
+        writer: &Mutex<UnixStream>,
+        decoder: &mut FrameDecoder,
+    ) -> bool {
+        let handle = PortHandle::memory(0).unwrap();
+        let wrote = read_back(
+            stream,
+            writer,
+            decoder,
+            handle,
+            B_AT as u32,
+            MEMORY_B.len() as u32,
+        );
+        let kept_a = read_back(stream, writer, decoder, handle, 0, MEMORY_A.len() as u32);
         // Past the end, and an object nobody made: refused, with no bytes.
-        let past_end = read_back(stream, decoder, handle, 1 << 20, 4);
-        let unknown = read_back(stream, decoder, PortHandle::memory(9).unwrap(), 0, 4);
+        let past_end = read_back(stream, writer, decoder, handle, 1 << 20, 4);
+        let unknown = read_back(
+            stream,
+            writer,
+            decoder,
+            PortHandle::memory(9).unwrap(),
+            0,
+            4,
+        );
         // A write past the end changes nothing.
         let write = ServerMessage::MachMemoryWrite {
             handle,
             offset: 1 << 20,
             len: 4,
         };
-        send(stream, &write, b"nope");
-        let still_a = read_back(stream, decoder, handle, 0, MEMORY_A.len() as u32);
+        send(&mut lock(writer), &write, b"nope");
+        let still_a = read_back(stream, writer, decoder, handle, 0, MEMORY_A.len() as u32);
         wrote.as_deref() == Some(MEMORY_B)
             && kept_a.as_deref() == Some(MEMORY_A)
             && past_end.is_none()
@@ -226,24 +334,39 @@ mod imp {
             && still_a.as_deref() == Some(MEMORY_A)
     }
 
-    fn respond(connection: usize, id: MessageId, payload: &[u8], memory_ok: bool) -> Vec<u8> {
+    fn respond(
+        connection: usize,
+        id: MessageId,
+        payload: &[u8],
+        memory_ok: bool,
+        shared: &Shared,
+        writer: &Mutex<UnixStream>,
+    ) -> Answer {
         let message = Message::parse(payload).expect("a whole message");
         let retcode = |code: u32, more: &[u8]| {
             let mut fields = code.to_le_bytes().to_vec();
             fields.extend_from_slice(more);
             MessageBuilder::reply_to(id).body(&ndr(&fields)).build()
         };
-        match id {
+        let right_handle = || match message.descriptors[..] {
+            [WireDescriptor::Port { handle, .. }] => handle,
+            _ => PortHandle::NULL,
+        };
+        Answer::Now(match id {
             id if id == GetSessionPort::ID => MessageBuilder::reply_to(id)
                 .port(PortHandle::SESSION, Disposition::MakeSend)
                 .build(),
             id if id == NewConnectionPort::ID => {
-                let ok = matches!(message.descriptors[..], [Descriptor::Port { handle, .. }] if handle != PortHandle::NULL);
+                let ok = matches!(message.descriptors[..], [WireDescriptor::Port { handle, .. }] if handle != PortHandle::NULL);
                 assert!(ok, "the event port must arrive as a handle");
-                MessageBuilder::reply_to(id)
+                let reply = MessageBuilder::reply_to(id)
                     .port(PortHandle::CONNECTION, Disposition::MakeSend)
                     .body(&ndr(&(connection as u32 + 100).to_le_bytes()))
-                    .build()
+                    .build();
+                if shared.delay_new_connection.load(Ordering::SeqCst) {
+                    return Answer::Later(reply, 60);
+                }
+                reply
             }
             PING => retcode(0, &message.body[8..12]),
             SEND_REGION => {
@@ -255,19 +378,99 @@ mod imp {
                 .body(&ndr(&0u32.to_le_bytes()))
                 .build(),
             GIVE_MEMORY => MessageBuilder::reply_to(id)
-                .port(memory_handle(), Disposition::MoveSend)
+                .port(PortHandle::memory(0).unwrap(), Disposition::MoveSend)
                 .body(&ndr(&0u32.to_le_bytes()))
                 .build(),
+            GIVE_MEMORY_RO | GIVE_MEMORY_RW => {
+                let handle =
+                    PortHandle::memory(shared.next_memory.fetch_add(1, Ordering::SeqCst)).unwrap();
+                let access = if id == GIVE_MEMORY_RO {
+                    MemoryAccess::ReadOnly
+                } else {
+                    MemoryAccess::ReadWrite
+                };
+                send(&mut lock(writer), &create(handle, access), &[]);
+                MessageBuilder::reply_to(id)
+                    .port(handle, Disposition::MoveSend)
+                    .body(&ndr(&0u32.to_le_bytes()))
+                    .build()
+            }
             EMPTY_REGION => {
-                let empty = matches!(message.descriptors[..], [Descriptor::Ool { size: 0, .. }]);
+                let empty = matches!(
+                    message.descriptors[..],
+                    [WireDescriptor::Ool { size: 0, .. }]
+                );
                 MessageBuilder::reply_to(id)
                     .region(&[])
                     .body(&ndr(&u32::from(!empty).to_le_bytes()))
                     .build()
             }
             CHECK_MEMORY => retcode(u32::from(!memory_ok), &[]),
+            HANG => return Answer::Nothing,
+            DELAYED => {
+                let handle = right_handle();
+                if handle != PortHandle::NULL {
+                    shared.delayed_right.store(handle.0, Ordering::SeqCst);
+                }
+                return Answer::Later(retcode(0, &[]), 25);
+            }
+            KEEP_RIGHT => retcode(0, &[]),
+            NAME_TWICE => {
+                let handle = right_handle();
+                MessageBuilder::reply_to(id)
+                    .port(handle, Disposition::MoveSend)
+                    .port(handle, Disposition::MoveSend)
+                    .body(&ndr(&0u32.to_le_bytes()))
+                    .build()
+            }
+            NAME_UNKNOWN => MessageBuilder::reply_to(id)
+                .port(PortHandle(0x3fff_fff0), Disposition::MoveSend)
+                .body(&ndr(&0u32.to_le_bytes()))
+                .build(),
+            NAME_OTHER => MessageBuilder::reply_to(id)
+                .port(
+                    PortHandle(shared.delayed_right.load(Ordering::SeqCst)),
+                    Disposition::MoveSend,
+                )
+                .body(&ndr(&0u32.to_le_bytes()))
+                .build(),
+            GARBAGE => vec![1, 2, 3],
             _ => message::error_reply(id, MigError::BadId),
-        }
+        })
+    }
+
+    /// A compositor listening on `socket`.
+    struct Compositor {
+        shared: Arc<Shared>,
+        events: Receiver<Event>,
+    }
+
+    fn start_compositor(socket: &std::path::Path) -> Result<Compositor, String> {
+        let _ = std::fs::remove_file(socket);
+        let listener = UnixListener::bind(socket).map_err(|e| e.to_string())?;
+        let (events_out, events) = channel();
+        let shared = Arc::new(Shared::default());
+        let accepting = shared.clone();
+        thread::spawn(move || {
+            for (connection, stream) in listener.incoming().enumerate() {
+                let Ok(stream) = stream else { return };
+                accepting.accepts.fetch_add(1, Ordering::SeqCst);
+                lock(&accepting.streams).push(stream.try_clone().unwrap());
+                let events_out = events_out.clone();
+                let shared = accepting.clone();
+                thread::spawn(move || serve(connection, stream, events_out, shared));
+            }
+        });
+        Ok(Compositor { shared, events })
+    }
+
+    /// The NDR record followed by `fields`.
+    fn ndr(fields: &[u8]) -> Vec<u8> {
+        [&NDR[..], fields].concat()
+    }
+
+    const fn request(id: MessageId) -> MessageBuilder {
+        MessageBuilder::request(id)
     }
 
     fn compositor() -> Result<(), String> {
@@ -277,33 +480,34 @@ mod imp {
         let name = format!("org.sugarplum.relay-test.{}", std::process::id());
         let socket =
             std::env::temp_dir().join(format!("sugarplum-relay-test-{}.sock", std::process::id()));
-        let _ = std::fs::remove_file(&socket);
-        let listener = UnixListener::bind(&socket).map_err(|e| e.to_string())?;
-        let (events_out, events) = channel();
-        thread::spawn(move || {
-            for (connection, stream) in listener.incoming().enumerate() {
-                let Ok(stream) = stream else { return };
-                let events_out = events_out.clone();
-                thread::spawn(move || serve(connection, stream, events_out));
-            }
-        });
+        let compositor = start_compositor(&socket)?;
 
-        let service = kernel::allocate_receive().map_err(|e| e.to_string())?;
-        kernel::insert_send_right(service).map_err(|e| e.to_string())?;
-        kernel::bootstrap_register_service(&name, service).map_err(|e| e.to_string())?;
-        let relay = Relay::new(
-            Config {
-                socket: DarlingPath::new(socket.clone()),
-            },
-            &[service],
-        )
-        .map_err(|e| e.to_string())?;
-        let relay = std::sync::Arc::new(relay);
+        let service = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let service_send = service.make_send().map_err(|e| e.to_string())?;
+        kernel::bootstrap_register_service(&name, &service_send).map_err(|e| e.to_string())?;
+        let mut config = Config::new(DarlingPath::new(socket.clone()));
+        config.reconnect_delay = Duration::from_millis(20);
+        let relay = Relay::new(config, vec![service]).map_err(|e| e.to_string())?;
+        let relay = Arc::new(relay);
         let running = relay.clone();
         let relay_thread = thread::spawn(move || running.run());
 
+        let result = steps_of_an_app(&name, &compositor)
+            .and_then(|()| scenarios(&name, &compositor, &relay_thread));
+        relay.stop();
+        let ran = relay_thread
+            .join()
+            .map_err(|_| "the relay panicked".to_owned())?
+            .map_err(|e| e.to_string());
+        let _ = std::fs::remove_file(&socket);
+        result?;
+        ran
+    }
+
+    /// The child process plays an app against the relay; the compositor checks what it saw.
+    fn steps_of_an_app(name: &str, compositor: &Compositor) -> Result<(), String> {
         let mut child = Command::new(std::env::current_exe().map_err(|e| e.to_string())?)
-            .args(["--client", &name])
+            .args(["--client", name])
             .stdout(Stdio::piped())
             .spawn()
             .map_err(|e| e.to_string())?;
@@ -326,19 +530,12 @@ mod imp {
         let deadline = Instant::now() + WAIT;
         let mut closed = None;
         while closed.is_none() && Instant::now() < deadline {
-            match events.recv_timeout(Duration::from_millis(100)) {
+            match compositor.events.recv_timeout(Duration::from_millis(100)) {
                 Ok(Event::Closed(connection)) => closed = Some(connection),
                 Ok(event) => seen.push(event),
                 Err(_) => {}
             }
         }
-        relay.stop();
-        relay_thread
-            .join()
-            .map_err(|_| "the relay panicked".to_owned())?
-            .map_err(|e| e.to_string())?;
-        let _ = std::fs::remove_file(&socket);
-
         let requests: Vec<(usize, PortKind, MessageId, u32, u32)> = seen
             .iter()
             .filter_map(|event| match *event {
@@ -349,7 +546,7 @@ mod imp {
                     pid,
                     token,
                 } => Some((connection, kind, id, pid, token)),
-                _ => None,
+                Event::Closed(_) => None,
             })
             .collect();
         let find = |id: MessageId| requests.iter().filter(|r| r.2 == id).collect::<Vec<_>>();
@@ -398,53 +595,56 @@ mod imp {
         Ok(())
     }
 
-    // ---------------------------------------------------------------- the client process
+    // ---------------------------------------------------------------- clients
 
-    /// A raw message to `dest` with the reply port `reply`, with descriptors named by real ports and regions.
-    fn raw(payload: &[u8], dest: PortName, reply: Option<PortName>) -> Vec<u8> {
-        let mut message = message::decode_reply(
-            payload,
-            |handle, _| Ok(PortName(handle.0)),
-            |bytes| kernel::make_region(bytes).map_err(|_| MessageError::Memory),
-        )
-        .expect("a buildable message");
-        let complex = u32::from_le_bytes(message[..4].try_into().unwrap()) & Bits::COMPLEX.bits();
-        let local = if reply.is_some() {
-            MAKE_SEND_ONCE << 8
-        } else {
-            0
-        };
-        let bits = complex | u32::from(u8::from(Disposition::CopySend)) | local;
-        message[..4].copy_from_slice(&bits.to_le_bytes());
-        message[8..12].copy_from_slice(&dest.0.to_le_bytes());
-        message[12..16].copy_from_slice(&reply.map_or(0, |port| port.0).to_le_bytes());
-        message
-    }
-
+    /// A client of the relay in this process: the service it looked up and a port for replies.
     struct Client {
-        reply: PortName,
+        service: SendRight,
+        reply: ReceiveRight,
     }
 
-    impl Client {
-        /// Send a request and wait for its reply, parsed.
-        fn call(&self, dest: PortName, payload: &[u8]) -> Result<Vec<u8>, String> {
-            kernel::send(&raw(payload, dest, Some(self.reply)), WAIT).map_err(|e| e.to_string())?;
-            let received = kernel::receive(self.reply, Some(WAIT)).map_err(|e| e.to_string())?;
-            Ok(received.bytes)
+    /// A request message built from mig bytes, addressed and with a reply port made from `reply` if there is one.
+    fn outgoing(
+        bytes: &[u8],
+        dest: &SendRight,
+        reply: Option<(&ReceiveRight, bool)>,
+    ) -> OutgoingMessage {
+        // A mig payload is the message and then the blob of its regions: the message is what is sent.
+        let size = u32::from_le_bytes(bytes[4..8].try_into().unwrap()) as usize;
+        let message = OutgoingMessage::from_bytes(&bytes[..size])
+            .expect("a buildable message")
+            .to(Destination::Send(dest));
+        match reply {
+            Some((port, once)) => message.reply_to(port, once),
+            None => message,
         }
     }
 
-    /// The NDR record followed by `fields`.
-    fn ndr(fields: &[u8]) -> Vec<u8> {
-        [&NDR[..], fields].concat()
+    impl Client {
+        fn new(name: &str) -> Result<Self, String> {
+            Ok(Self {
+                service: kernel::bootstrap_look_up_service(name).map_err(|e| e.to_string())?,
+                reply: ReceiveRight::allocate().map_err(|e| e.to_string())?,
+            })
+        }
+
+        /// Send a request to `dest` and wait for its reply.
+        fn call(
+            &self,
+            dest: &SendRight,
+            payload: &[u8],
+            timeout: Duration,
+        ) -> Result<ReceivedMessage, String> {
+            outgoing(payload, dest, Some((&self.reply, true)))
+                .send(WAIT)
+                .map_err(|e| e.to_string())?;
+            kernel::receive(&self.reply, Some(timeout)).map_err(|e| e.to_string())
+        }
     }
 
-    const fn request(id: MessageId) -> MessageBuilder {
-        MessageBuilder::request(id)
-    }
-
-    fn retcode(reply: &[u8], id: MessageId) -> Result<u32, String> {
-        let message = Message::parse(reply).map_err(|e| e.to_string())?;
+    /// The status of a reply, or what was wrong with it.
+    fn retcode(reply: &ReceivedMessage, id: MessageId) -> Result<i32, String> {
+        let message = Message::parse(reply.bytes()).map_err(|e| e.to_string())?;
         if message.header.id != id.reply() {
             return Err(format!("reply id {} for request {id}", message.header.id));
         }
@@ -452,32 +652,22 @@ mod imp {
             .body
             .get(8..12)
             .and_then(|b| b.try_into().ok())
-            .map(u32::from_le_bytes)
+            .map(i32::from_le_bytes)
             .ok_or_else(|| "short reply".into())
     }
 
-    fn client(name: &str) -> Result<(), String> {
-        let service = kernel::bootstrap_look_up_service(name).map_err(|e| e.to_string())?;
-        let reply = kernel::allocate_receive().map_err(|e| e.to_string())?;
-        let client = Client { reply };
+    /// The session send right, from `GetSessionPort`.
+    fn session_right(client: &Client) -> Result<SendRight, String> {
+        let mut answer =
+            client.call(&client.service, &request(GetSessionPort::ID).build(), WAIT)?;
+        match answer.take_descriptor(0) {
+            Ok(Descriptor::Send(right)) => Ok(right),
+            other => Err(format!("GetSessionPort reply: {other:?}")),
+        }
+    }
 
-        // (a) a simple request with a reply: the session port comes back as a port descriptor.
-        let answer = client.call(service, &request(GetSessionPort::ID).build())?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        let [
-            Descriptor::Port {
-                handle: PortHandle(session),
-                ..
-            },
-        ] = message.descriptors[..]
-        else {
-            return Err(format!("GetSessionPort reply: {message:?}"));
-        };
-        println!("a: session port {session:#x}");
-
-        // (b) a complex request that carries a port, answered with a connection port.
-        let event = kernel::allocate_receive().map_err(|e| e.to_string())?;
-        kernel::insert_send_right(event).map_err(|e| e.to_string())?;
+    /// A `NewConnectionPort` request body that carries `event` as its port descriptor.
+    fn new_connection_request() -> Vec<u8> {
         let bundle = b"org.sugarplum.relay-test\0";
         let mut fields = Vec::new();
         fields.extend_from_slice(&0u32.to_le_bytes());
@@ -485,33 +675,53 @@ mod imp {
         fields.extend_from_slice(bundle);
         fields.resize(8 + bundle.len().next_multiple_of(4), 0);
         fields.extend_from_slice(&[0; 12]);
-        let new = request(NewConnectionPort::ID)
-            .port(PortHandle(event.0), Disposition::CopySend)
+        request(NewConnectionPort::ID)
+            .port(PortHandle(1), Disposition::CopySend)
             .body(&ndr(&fields))
-            .build();
-        let answer = client.call(PortName(session), &new)?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        let [
-            Descriptor::Port {
-                handle: PortHandle(connection),
-                ..
-            },
-        ] = message.descriptors[..]
-        else {
-            return Err(format!("NewConnectionPort reply: {message:?}"));
+            .build()
+    }
+
+    fn client(name: &str) -> Result<(), String> {
+        let client = Client::new(name)?;
+
+        // (a) a simple request with a reply: the session port comes back as a port descriptor.
+        let session = session_right(&client)?;
+        println!("a: session port {}", session.name());
+
+        // (b) a complex request that carries a port, answered with a connection port.
+        let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let event_send = event.make_send().map_err(|e| e.to_string())?;
+        let mut new = outgoing(
+            &new_connection_request(),
+            &session,
+            Some((&client.reply, true)),
+        );
+        new.copy_right(0, &event_send).map_err(|e| e.to_string())?;
+        new.send(WAIT).map_err(|e| e.to_string())?;
+        let mut answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
+        let connection = match answer.take_descriptor(0) {
+            Ok(Descriptor::Send(right)) => right,
+            other => return Err(format!("NewConnectionPort reply: {other:?}")),
         };
-        let cid = u32::from_le_bytes(message.body[8..12].try_into().unwrap());
-        println!("b: connection port {connection:#x}, cid {cid}");
-        let connection = PortName(connection);
+        let cid = u32::from_le_bytes(
+            Message::parse(answer.bytes())
+                .map_err(|e| e.to_string())?
+                .body[8..12]
+                .try_into()
+                .unwrap(),
+        );
+        println!("b: connection port {}, cid {cid}", connection.name());
 
         // (c) a request on the connection port, with and without a reply port.
         let ping = request(PING).body(&ndr(&0xfeed_u32.to_le_bytes())).build();
-        let answer = client.call(connection, &ping)?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        if retcode(&answer, PING)? != 0 || message.body[12..16] != 0xfeed_u32.to_le_bytes() {
+        let answer = client.call(&connection, &ping, WAIT)?;
+        let parsed = Message::parse(answer.bytes()).map_err(|e| e.to_string())?;
+        if retcode(&answer, PING)? != 0 || parsed.body[12..16] != 0xfeed_u32.to_le_bytes() {
             return Err("the ping was not echoed".into());
         }
-        kernel::send(&raw(&ping, connection, None), WAIT).map_err(|e| e.to_string())?;
+        outgoing(&ping, &connection, None)
+            .send(WAIT)
+            .map_err(|e| e.to_string())?;
         println!("c: ping answered, and one sent without a reply port");
 
         // (d) a request with an out-of-line region.
@@ -519,70 +729,503 @@ mod imp {
             .region(&pattern(1))
             .body(&ndr(&[]))
             .build();
-        let answer = client.call(connection, &big)?;
+        let mut message = outgoing(&big, &connection, Some((&client.reply, true)));
+        message.region(0, &pattern(1)).map_err(|e| e.to_string())?;
+        message.send(WAIT).map_err(|e| e.to_string())?;
+        let answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
         if retcode(&answer, SEND_REGION)? != 0 {
             return Err("the compositor saw different bytes".into());
         }
         println!("d: {REGION_LEN} bytes arrived intact");
 
         // (e) a reply with an out-of-line region.
-        let answer = client.call(connection, &request(GIVE_REGION).build())?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        let [
-            Descriptor::Ool {
-                offset: address,
-                size,
-                ..
-            },
-        ] = message.descriptors[..]
-        else {
-            return Err(format!("GiveRegion reply: {message:?}"));
+        let mut answer = client.call(&connection, &request(GIVE_REGION).build(), WAIT)?;
+        let Ok(Descriptor::Region(region)) = answer.take_descriptor(0) else {
+            return Err("the GiveRegion reply has no region".into());
         };
-        let bytes = kernel::take_region(address, size as usize).map_err(|e| e.to_string())?;
-        if bytes != pattern(2) {
+        if region.to_vec() != pattern(2) {
             return Err("the reply's region is damaged".into());
         }
-        println!("e: {size} bytes came back intact");
+        println!("e: {} bytes came back intact", region.len());
 
         // (h) zero-length out-of-line regions, both ways: no allocation, address 0 (`mach_vm_allocate` of 0 fails).
         let empty = request(EMPTY_REGION).region(&[]).body(&ndr(&[])).build();
-        let answer = client.call(connection, &empty)?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        let [
-            Descriptor::Ool {
-                offset: 0, size: 0, ..
-            },
-        ] = message.descriptors[..]
-        else {
-            return Err(format!("EmptyRegion reply: {message:?}"));
-        };
+        let mut message = outgoing(&empty, &connection, Some((&client.reply, true)));
+        message.region(0, &[]).map_err(|e| e.to_string())?;
+        message.send(WAIT).map_err(|e| e.to_string())?;
+        let mut answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
+        if !matches!(answer.take_descriptor(0), Ok(Descriptor::NoPort)) {
+            return Err("the EmptyRegion reply carries a region".into());
+        }
         if retcode(&answer, EMPTY_REGION)? != 0 {
             return Err("the compositor did not see an empty region".into());
         }
         println!("h: an empty out-of-line region went both ways");
 
-        // (g) memory the relay owns: the compositor made it and wrote A; the client maps it, sees A, writes B,
-        // and the compositor reads B back through the relay. Refused accesses are checked there too.
-        let answer = client.call(connection, &request(GIVE_MEMORY).build())?;
-        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
-        let [Descriptor::Port { handle: entry, .. }] = message.descriptors[..] else {
-            return Err(format!("GiveMemory reply: {message:?}"));
+        // (g) memory the relay owns: the compositor made it and wrote A; the client maps it, sees A, writes B, and the
+        // compositor reads B back through the relay. Refused accesses are checked there too.
+        let mut answer = client.call(&connection, &request(GIVE_MEMORY).build(), WAIT)?;
+        let Ok(Descriptor::Send(entry)) = answer.take_descriptor(0) else {
+            return Err("the GiveMemory reply has no entry".into());
         };
-        let mapping = Mapping::map(PortName(entry.0), 4096, true).map_err(|e| e.to_string())?;
+        let mut mapping = Mapping::map(&entry, 4096, true).map_err(|e| e.to_string())?;
         if mapping.read(0, MEMORY_A.len()).map_err(|e| e.to_string())? != MEMORY_A {
             return Err("the client does not see the compositor's pattern".into());
         }
         mapping.write(B_AT, MEMORY_B).map_err(|e| e.to_string())?;
-        let answer = client.call(connection, &request(CHECK_MEMORY).build())?;
+        let answer = client.call(&connection, &request(CHECK_MEMORY).build(), WAIT)?;
         if retcode(&answer, CHECK_MEMORY)? != 0 {
             return Err("the compositor did not read the client's write back".into());
         }
         println!("g: shared memory both ways, and out-of-range accesses refused");
 
         // (f) drop the send right: the relay must close the connection's socket.
-        kernel::deallocate(connection).map_err(|e| e.to_string())?;
+        drop(connection);
         println!("f: dropped the connection port");
         println!("CLIENT PASS");
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- the failure scenarios
+
+    /// How many port names and untagged bytes the task has once the relay's threads have stopped changing them.
+    fn settled() -> (usize, u64) {
+        let mut last = (port_name_count().unwrap(), mapped_bytes());
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            thread::sleep(Duration::from_millis(60));
+            let now = (port_name_count().unwrap(), mapped_bytes());
+            if now == last || Instant::now() > deadline {
+                return now;
+            }
+            last = now;
+        }
+    }
+
+    /// Run `scenario` `reps` times and require that the port names and mapped memory are what they were before. One
+    /// run first, for whatever the process keeps for good (threads, the first connection).
+    fn leak_meter(
+        label: &str,
+        reps: usize,
+        compositor: &Compositor,
+        mut scenario: impl FnMut() -> Result<(), String>,
+    ) -> Result<(), String> {
+        scenario().map_err(|e| format!("{label}: warm-up: {e}"))?;
+        while compositor.events.try_recv().is_ok() {}
+        let (names, memory) = settled();
+        let started = Instant::now();
+        for rep in 0..reps {
+            scenario().map_err(|e| format!("{label}: repetition {rep}: {e}"))?;
+            while compositor.events.try_recv().is_ok() {}
+        }
+        let (after_names, after_memory) = settled();
+        println!(
+            "LEAK {label}: {reps} repetitions in {:.1} s; port names {names} -> {after_names}, mapped bytes {memory} -> {after_memory}",
+            started.elapsed().as_secs_f64()
+        );
+        // A name or two can go away on their own (a thread of the process ending after the warm-up; under Rosetta the
+        // runtime's); a leak adds at least one for every repetition.
+        if after_names > names {
+            return Err(format!(
+                "{label}: {names} port names before and {after_names} after"
+            ));
+        }
+        if after_memory > memory + MEMORY_SLACK {
+            return Err(format!(
+                "{label}: {memory} bytes mapped before and {after_memory} after"
+            ));
+        }
+        Ok(())
+    }
+
+    /// Wait until `done` holds, at most `PROMPT`.
+    fn eventually(what: &str, mut done: impl FnMut() -> bool) -> Result<(), String> {
+        let deadline = Instant::now() + PROMPT;
+        while !done() {
+            if Instant::now() > deadline {
+                return Err(format!("{what} did not happen in time"));
+            }
+            thread::sleep(Duration::from_millis(5));
+        }
+        Ok(())
+    }
+
+    /// A reply that is an error answering `id`.
+    fn is_error_reply(reply: &ReceivedMessage, id: MessageId) -> Result<i32, String> {
+        let code = retcode(reply, id)?;
+        if code == 0 {
+            return Err("an error was expected".into());
+        }
+        Ok(code)
+    }
+
+    fn scenarios(
+        name: &str,
+        compositor: &Compositor,
+        relay: &thread::JoinHandle<Result<(), sugarplum_mach_relay::relay::Error>>,
+    ) -> Result<(), String> {
+        let shared = &compositor.shared;
+        let client = Client::new(name)?;
+        let session = session_right(&client)?;
+        let reps = 200;
+        let alive = || {
+            if relay.is_finished() {
+                Err("the relay stopped".to_owned())
+            } else {
+                Ok(())
+            }
+        };
+
+        // 1. A client dies with a request in flight: its reply port is gone when the compositor answers.
+        let slow = 100;
+        for (label, once) in [
+            ("a client dies with a send-once reply right", true),
+            ("a client dies with a send reply right", false),
+        ] {
+            leak_meter(label, slow, compositor, || {
+                let port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                outgoing(
+                    &request(DELAYED).build(),
+                    &client.service,
+                    Some((&port, once)),
+                )
+                .send(WAIT)
+                .map_err(|e| e.to_string())?;
+                drop(port);
+                // The relay answers 25 ms later, to a port that is gone.
+                thread::sleep(Duration::from_millis(40));
+                alive()
+            })?;
+        }
+
+        // 2. The compositor closes its sockets with requests pending: every call returns an error at once, and the next
+        // call after the compositor is back succeeds.
+        leak_meter(
+            "the compositor closes its sockets with requests pending",
+            slow,
+            compositor,
+            || {
+                let calls: Vec<_> = (0..3)
+                    .map(|_| {
+                        let port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                        outgoing(&request(HANG).build(), &client.service, Some((&port, true)))
+                            .send(WAIT)
+                            .map_err(|e| e.to_string())?;
+                        Ok::<_, String>(port)
+                    })
+                    .collect::<Result<_, _>>()?;
+                thread::sleep(Duration::from_millis(15));
+                shared.cut_all();
+                let started = Instant::now();
+                for port in &calls {
+                    let reply = kernel::receive(port, Some(PROMPT))
+                        .map_err(|e| format!("a call hung: {e}"))?;
+                    let code = is_error_reply(&reply, HANG)?;
+                    if code != i32::from(MigError::ServerDied) {
+                        return Err(format!("expected MIG_SERVER_DIED, got {code}"));
+                    }
+                }
+                if started.elapsed() > PROMPT {
+                    return Err("the calls took too long to fail".into());
+                }
+                // The compositor is back (it accepts again) once the reconnect delay has passed.
+                let mut last = Err("no call was made".to_owned());
+                for _ in 0..40 {
+                    thread::sleep(Duration::from_millis(10));
+                    last = client
+                        .call(
+                            &client.service,
+                            &request(GetSessionPort::ID).build(),
+                            PROMPT,
+                        )
+                        .and_then(|reply| retcode_or_zero(&reply));
+                    if last.is_ok() {
+                        break;
+                    }
+                }
+                last
+            },
+        )?;
+
+        // 3. An oversized out-of-line region: the client gets an error and the control socket stays up.
+        leak_meter("an oversized out-of-line region", 40, compositor, || {
+            let big = request(SEND_REGION).region(&[]).body(&ndr(&[])).build();
+            let mut message = outgoing(&big, &client.service, Some((&client.reply, true)));
+            message
+                .region(0, &vec![9; MAX_PAYLOAD_LEN + 1])
+                .map_err(|e| e.to_string())?;
+            message.send(WAIT).map_err(|e| e.to_string())?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            let code = is_error_reply(&reply, SEND_REGION)?;
+            if code != i32::from(MigError::BadArguments) {
+                return Err(format!("expected MIG_BAD_ARGUMENTS, got {code}"));
+            }
+            // Another client's call still works.
+            let other = Client::new(name)?;
+            retcode_or_zero(&other.call(
+                &other.service,
+                &request(GetSessionPort::ID).build(),
+                PROMPT,
+            )?)
+            .map(|_| ())
+        })?;
+
+        // 4. `NewConnectionPort` with no reply port opens no socket.
+        let accepts = shared.accepts.load(Ordering::SeqCst);
+        leak_meter(
+            "NewConnectionPort without a reply port",
+            reps,
+            compositor,
+            || {
+                let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let mut message = outgoing(&new_connection_request(), &session, None);
+                message
+                    .move_right(0, event.make_send().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                message.send(WAIT).map_err(|e| e.to_string())?;
+                // A call after it is answered, so the relay has handled the one before.
+                client
+                    .call(
+                        &client.service,
+                        &request(GetSessionPort::ID).build(),
+                        PROMPT,
+                    )
+                    .map(|_| ())
+            },
+        )?;
+        if shared.accepts.load(Ordering::SeqCst) != accepts {
+            return Err("NewConnectionPort without a reply port opened a socket".into());
+        }
+
+        // 5. Descriptors the relay does not carry: out-of-line ports and a receive right.
+        leak_meter("an out-of-line ports descriptor", reps, compositor, || {
+            let other = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            let send = other.make_send().map_err(|e| e.to_string())?;
+            let bytes = unsupported_request(2);
+            let mut message = outgoing(&bytes, &client.service, Some((&client.reply, true)));
+            message.ool_ports(0, &[&send]).map_err(|e| e.to_string())?;
+            message.send(WAIT).map_err(|e| e.to_string())?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            is_error_reply(&reply, KEEP_RIGHT).map(|_| ())
+        })?;
+        leak_meter("a receive right", reps, compositor, || {
+            let other = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            let bytes = unsupported_request(0);
+            let mut message = outgoing(&bytes, &client.service, Some((&client.reply, true)));
+            message.move_receive(0, other).map_err(|e| e.to_string())?;
+            message.send(WAIT).map_err(|e| e.to_string())?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            is_error_reply(&reply, KEEP_RIGHT).map(|_| ())
+        })?;
+
+        // 6. The server's reply names a handle twice, names one that was never made, or does not decode.
+        for (label, id) in [
+            ("a reply that names a handle twice", NAME_TWICE),
+            (
+                "a reply that names a handle that does not exist",
+                NAME_UNKNOWN,
+            ),
+            ("a reply that does not decode", GARBAGE),
+        ] {
+            leak_meter(label, reps, compositor, || {
+                let other = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let bytes = request(id)
+                    .port(PortHandle(1), Disposition::MoveSend)
+                    .body(&ndr(&[]))
+                    .build();
+                let mut message = outgoing(&bytes, &session, Some((&client.reply, true)));
+                message
+                    .move_right(0, other.make_send().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                message.send(WAIT).map_err(|e| e.to_string())?;
+                let reply =
+                    kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+                let code = is_error_reply(&reply, id)?;
+                if code != i32::from(MigError::ServerDied) {
+                    return Err(format!("expected MIG_SERVER_DIED, got {code}"));
+                }
+                alive()
+            })?;
+        }
+
+        // 6b. A reply that names the handle of another request, still waiting for its own reply, is refused, and that
+        // request keeps its right until it is answered. Handle slots are reused, so ownership is what keeps them apart.
+        leak_meter(
+            "a reply that names another request's handle",
+            reps,
+            compositor,
+            || {
+                let held = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let waiting = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let bytes = request(DELAYED)
+                    .port(PortHandle(1), Disposition::MoveSend)
+                    .body(&ndr(&[]))
+                    .build();
+                let mut message = outgoing(&bytes, &session, Some((&waiting, true)));
+                message
+                    .move_right(0, held.make_send().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                message.send(WAIT).map_err(|e| e.to_string())?;
+                // Let the relay forward it before the request that names its handle.
+                thread::sleep(Duration::from_millis(5));
+                let reply = client.call(
+                    &client.service,
+                    &request(NAME_OTHER).body(&ndr(&[])).build(),
+                    PROMPT,
+                )?;
+                let code = is_error_reply(&reply, NAME_OTHER)?;
+                if code != i32::from(MigError::ServerDied) {
+                    return Err(format!("expected MIG_SERVER_DIED, got {code}"));
+                }
+                let reply = kernel::receive(&waiting, Some(PROMPT)).map_err(|e| e.to_string())?;
+                if retcode(&reply, DELAYED)? != 0 {
+                    return Err("the request whose handle was named failed".into());
+                }
+                alive()
+            },
+        )?;
+
+        // 7. A client whose reply port queue is full does not delay another client's reply.
+        leak_meter("a client with a full reply queue", 30, compositor, || {
+            let stuck = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            let ping = request(PING).body(&ndr(&1u32.to_le_bytes())).build();
+            for _ in 0..8 {
+                outgoing(&ping, &client.service, Some((&stuck, false)))
+                    .send(WAIT)
+                    .map_err(|e| e.to_string())?;
+            }
+            // The first replies fill the queue (five messages); the rest cannot be queued.
+            thread::sleep(Duration::from_millis(100));
+            let other = Client::new(name)?;
+            let started = Instant::now();
+            other.call(&other.service, &ping, PROMPT)?;
+            let took = started.elapsed();
+            if took > Duration::from_millis(100) {
+                return Err(format!("another client waited {took:?}"));
+            }
+            Ok(())
+        })?;
+
+        // 8. A right sent on the session port is released when the reply is sent.
+        leak_meter("a right sent on the session port", reps, compositor, || {
+            let other = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+            let bytes = request(KEEP_RIGHT)
+                .port(PortHandle(1), Disposition::MoveSend)
+                .body(&ndr(&[]))
+                .build();
+            let mut message = outgoing(&bytes, &session, Some((&client.reply, true)));
+            message
+                .move_right(0, other.make_send().map_err(|e| e.to_string())?)
+                .map_err(|e| e.to_string())?;
+            message.send(WAIT).map_err(|e| e.to_string())?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            if retcode(&reply, KEEP_RIGHT)? != 0 {
+                return Err("the compositor refused".into());
+            }
+            Ok(())
+        })?;
+
+        // 9. The reply that creates a connection cannot be delivered: the connection is gone afterwards.
+        shared.delay_new_connection.store(true, Ordering::SeqCst);
+        for (label, once) in [
+            ("an undeliverable connection reply, send-once", true),
+            ("an undeliverable connection reply, send", false),
+        ] {
+            let (accepts, closes) = (
+                shared.accepts.load(Ordering::SeqCst),
+                shared.closes.load(Ordering::SeqCst),
+            );
+            let mut reps_run = 0usize;
+            leak_meter(label, 40, compositor, || {
+                reps_run += 1;
+                let (accepted, closed) = (
+                    shared.accepts.load(Ordering::SeqCst),
+                    shared.closes.load(Ordering::SeqCst),
+                );
+                let port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+                let mut message =
+                    outgoing(&new_connection_request(), &session, Some((&port, once)));
+                message
+                    .move_right(0, event.make_send().map_err(|e| e.to_string())?)
+                    .map_err(|e| e.to_string())?;
+                message.send(WAIT).map_err(|e| e.to_string())?;
+                // The client goes away once the relay has opened the connection and before the compositor answers.
+                eventually("the compositor accepting the connection", || {
+                    shared.accepts.load(Ordering::SeqCst) > accepted
+                })?;
+                drop(port);
+                eventually("the connection's socket closing", || {
+                    shared.closes.load(Ordering::SeqCst) > closed
+                })
+            })?;
+            if shared.accepts.load(Ordering::SeqCst) - accepts != reps_run
+                || shared.closes.load(Ordering::SeqCst) - closes != reps_run
+            {
+                return Err(format!(
+                    "{label}: every connection that was opened must have been closed"
+                ));
+            }
+        }
+        shared.delay_new_connection.store(false, Ordering::SeqCst);
+
+        // 10. A read-only memory object cannot be mapped writable by the client; a read-write one can.
+        for _ in 0..5 {
+            let mut answer =
+                client.call(&client.service, &request(GIVE_MEMORY_RO).build(), PROMPT)?;
+            let Ok(Descriptor::Send(read_only)) = answer.take_descriptor(0) else {
+                return Err("no entry for the read-only object".into());
+            };
+            if Mapping::map(&read_only, 4096, true).is_ok() {
+                return Err("a read-only object was mapped writable".into());
+            }
+            Mapping::map(&read_only, 4096, false)
+                .map_err(|e| format!("a read-only object cannot be mapped read-only: {e}"))?;
+            let mut answer =
+                client.call(&client.service, &request(GIVE_MEMORY_RW).build(), PROMPT)?;
+            let Ok(Descriptor::Send(read_write)) = answer.take_descriptor(0) else {
+                return Err("no entry for the read-write object".into());
+            };
+            Mapping::map(&read_write, 4096, true)
+                .map_err(|e| format!("a read-write object cannot be mapped writable: {e}"))?;
+        }
+        println!("SCENARIOS PASS");
+        Ok(())
+    }
+
+    /// A request with one descriptor of the given kind (0 port, 2 out-of-line ports), for the relay to refuse.
+    fn unsupported_request(kind: u8) -> Vec<u8> {
+        let mut bytes = request(KEEP_RIGHT)
+            .port(PortHandle(1), Disposition::MoveSend)
+            .body(&ndr(&[]))
+            .build();
+        // The port descriptor is 12 bytes; the out-of-line ports descriptor is 16: rebuild with the right layout.
+        if kind == 2 {
+            let mut body = ndr(&[]);
+            let mut descriptor = [0u8; 16];
+            descriptor[11] = 2;
+            let mut message = vec![0u8; 24];
+            message[..4].copy_from_slice(&0x8000_0000u32.to_le_bytes());
+            message[20..24].copy_from_slice(&KEEP_RIGHT.0.to_le_bytes());
+            message.extend_from_slice(&1u32.to_le_bytes());
+            message.extend_from_slice(&descriptor);
+            message.append(&mut body);
+            let size = message.len() as u32;
+            message[4..8].copy_from_slice(&size.to_le_bytes());
+            bytes = message;
+        }
+        bytes
+    }
+
+    fn retcode_or_zero(reply: &ReceivedMessage) -> Result<(), String> {
+        let message = Message::parse(reply.bytes()).map_err(|e| e.to_string())?;
+        // A reply that returns values has no status word; a 36-byte one is a status.
+        if message.header.size == 36 {
+            let code = i32::from_le_bytes(message.body[8..12].try_into().unwrap());
+            if code != 0 {
+                return Err(format!("status {code}"));
+            }
+        }
         Ok(())
     }
 }

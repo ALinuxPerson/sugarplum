@@ -82,8 +82,9 @@ impl Layer {
     }
 
     /// The layer's bounds in its own coordinates, in points: CoreGraphics' doubles turned into a typed rectangle here, at the
-    /// FFI boundary.
-    pub fn bounds(&self) -> euclid::Rect<f64, sugarplum_models::Desktop> {
+    /// FFI boundary. The unit is [`sugarplum_models::LayerLocal`]; for a window's root layer it is the window's own space
+    /// (a caller that means the window's size in desktop points says so with `cast_unit`).
+    pub fn bounds(&self) -> sugarplum_models::LayerRect {
         // SAFETY: `bounds` is a documented `CALayer` property returning a `CGRect`.
         let bounds: Rect = unsafe { msg_send![&*self.0, bounds] };
         euclid::Rect::new(
@@ -334,7 +335,7 @@ mod tests {
 
             let scaled = Arc::new(Pixels::private(8 * 8 * 4));
             let ctx2 = coregraphics::Context::bitmap(&scaled, 8, 8).expect("scaled");
-            ctx2.scale(2.0);
+            ctx2.scale(sugarplum_models::PixelScale::new(2.0));
             layer.render_in(&ctx2, true);
             ctx2.flush();
             bytes.clear();

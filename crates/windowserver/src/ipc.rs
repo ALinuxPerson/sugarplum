@@ -456,7 +456,7 @@ mod tests {
         fn new() -> Self {
             let config = Config {
                 desktop: DesktopSize::new(1280, 800),
-                scale: 1,
+                scale: sugarplum_models::DisplayScale::default(),
                 keyboard_layout: "us".to_string(),
                 hotkeys: false,
                 session_user: sugarplum_mig::connection::SessionUser::default(),
@@ -508,7 +508,7 @@ mod tests {
             let flush = ClientMessage::Flush {
                 wid,
                 size: PixelSize::new(100, 100),
-                stride: 0,
+                stride: sugarplum_models::Stride(0),
                 generation: 1,
                 frame: 1,
             };
@@ -801,7 +801,7 @@ mod tests {
             &ClientMessage::Flush {
                 wid: WindowId(100),
                 size: PixelSize::new(10, 10),
-                stride: 40,
+                stride: sugarplum_models::Stride(40),
                 generation: 1,
                 frame: 1,
             },

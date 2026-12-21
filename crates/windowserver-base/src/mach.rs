@@ -504,7 +504,7 @@ mod tests {
     use sugarplum_mig::message::{Descriptor, Disposition, Message, MessageBuilder};
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_mig::session::{GetSpaceManagementModeReply, SetNotifications};
-    use sugarplum_models::{DesktopSize, PortHandle};
+    use sugarplum_models::{DesktopSize, MemoryAccess, PortHandle};
     use sugarplum_protocol::ClientMessage;
 
     use super::*;
@@ -523,7 +523,7 @@ mod tests {
     fn server() -> WindowServer<NoPixels> {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
-            scale: 1,
+            scale: sugarplum_models::DisplayScale::default(),
             keyboard_layout: "us".to_string(),
             hotkeys: false,
             session_user: sugarplum_mig::connection::SessionUser::default(),
@@ -965,10 +965,10 @@ mod tests {
             PortHandle::memory(1).unwrap(),
         );
         assert!(
-            matches!(create_a.message, ServerMessage::MachMemoryCreate { handle, size: 0x400 } if handle == a)
+            matches!(create_a.message, ServerMessage::MachMemoryCreate { handle, size: 0x400, access } if handle == a && access == Page::EventScoreboard.access())
         );
         assert!(
-            matches!(create_b.message, ServerMessage::MachMemoryCreate { handle, size: 0x3c8 } if handle == b)
+            matches!(create_b.message, ServerMessage::MachMemoryCreate { handle, size: 0x3c8, access } if handle == b && access == Page::EventSource.access())
         );
         let message = Message::parse(&reply.payload).unwrap();
         assert_eq!((message.port(0), message.port(1)), (Some(a), Some(b)));
@@ -1012,6 +1012,25 @@ mod tests {
             &RequestMessage::encode(&sugarplum_mig::shmem::GetDisplayShmem),
         );
         assert_eq!(display.deliveries.len(), 4);
+        // The display state is mapped read-write by the client (which asserts that the map succeeds), the other two
+        // display pages read-only.
+        let accesses: Vec<MemoryAccess> = display
+            .deliveries
+            .iter()
+            .filter_map(|d| match d.message {
+                ServerMessage::MachMemoryCreate { access, .. } => Some(access),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            accesses,
+            [
+                MemoryAccess::ReadWrite,
+                MemoryAccess::ReadOnly,
+                MemoryAccess::ReadOnly
+            ]
+        );
+        assert_eq!(Page::DisplayState.access(), MemoryAccess::ReadWrite);
         let info = effects(
             &mut server,
             control,
@@ -1023,7 +1042,7 @@ mod tests {
             .deliveries
             .iter()
             .filter_map(|d| match d.message {
-                ServerMessage::MachMemoryCreate { handle, size } => Some((handle, size)),
+                ServerMessage::MachMemoryCreate { handle, size, .. } => Some((handle, size)),
                 _ => None,
             })
             .collect();

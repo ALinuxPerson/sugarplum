@@ -344,7 +344,12 @@ mod tests {
 
     /// The payload the relay forwards for a recorded request: ports and handles in place of names.
     fn forwarded(raw: &[u8], handle: u32) -> Vec<u8> {
-        encode_request(raw, |_, _| PortHandle(handle), |_, _| unreachable!()).unwrap()
+        encode_request::<()>(
+            raw,
+            |_, _, _| Ok(PortHandle(handle)),
+            |_, _, _| unreachable!(),
+        )
+        .unwrap()
     }
 
     /// A reply with the fields the relay owns (bits, reply port) set as in `recorded`.

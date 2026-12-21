@@ -23,7 +23,7 @@ launch() {
     local readback_env=()
     if [[ ${launch_readback:-} == 1 ]]; then
         inserts+=:/usr/lib/libsugarplum-layer-readback.dylib
-        readback_env=("SUGARPLUM_LAYER_READBACK_SOCK=/Volumes/SystemRoot$sock" "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$attempt_dir/layer-readback.log")
+        readback_env=("SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock" "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$attempt_dir/layer-readback.log")
     fi
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \

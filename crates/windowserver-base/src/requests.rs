@@ -1,10 +1,10 @@
 //! Client messages.
 
-use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
+use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
-    FrontOptions, GroupOrdering, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, WindowId,
-    WindowLevel,
+    FrontOptions, GroupOrdering, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, Stride,
+    WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::transaction::{self, Operation};
@@ -350,6 +350,20 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
     ) -> Effects {
         let mut fx = Effects::default();
+        // A flush for a window this server does not have is answered, not ignored: the presenter cannot see a window go,
+        // and without the answer it would send the same frame for ever.
+        if let ClientMessage::Flush { wid, .. } = message
+            && header.pid == presenting
+            && self.windows.get((presenting, wid)).is_none()
+        {
+            tracing::debug!(
+                pid = presenting.0,
+                wid = wid.0,
+                "presenter flushed an unknown window"
+            );
+            fx.send(client, presenting, ServerMessage::WindowGone { wid });
+            return fx;
+        }
         if let ClientMessage::Flush { wid, .. } = message
             && header.pid == presenting
             && self.windows.get((presenting, wid)).is_some_and(|win| {
@@ -371,7 +385,7 @@ impl<B: Backings> WindowServer<B> {
                     wid = message.wid().0,
                     width = size.width,
                     height = size.height,
-                    stride,
+                    stride = %stride,
                     generation,
                     frame,
                     buffer = %sugarplum_models::paths::backing(presenting, message.wid()).into_path_buf().display(),
@@ -414,6 +428,21 @@ impl<B: Backings> WindowServer<B> {
             );
         }
         fx
+    }
+
+    /// The connection that presents for process `pid`, if any.
+    pub(crate) fn presenter_of(&self, pid: Pid) -> Option<ConnectionId> {
+        self.presenters
+            .iter()
+            .find_map(|(&client, &presenting)| (presenting == pid).then_some(client))
+    }
+
+    /// Tell the presenter of `pid` that its window `wid` no longer exists. Only a window of a Mach connection has a
+    /// presenter (a socket-path app's pixels never go through one), so callers check that first.
+    pub(crate) fn tell_presenter_gone(&self, pid: Pid, wid: WindowId, fx: &mut Effects) {
+        if let Some(presenter) = self.presenter_of(pid) {
+            fx.send(presenter, pid, ServerMessage::WindowGone { wid });
+        }
     }
 
     /// Whether `client` owns the window `wid` of process `pid`.
@@ -601,9 +630,9 @@ impl<B: Backings> WindowServer<B> {
                 if size != expected {
                     return false;
                 }
-                let min_stride = size.width.saturating_mul(BYTES_PER_PIXEL);
+                let min_stride = Stride::packed(size.width);
                 let max_stride = sugarplum_models::display::max_stride(size.width);
-                let effective_stride = if stride > 0 { stride } else { min_stride };
+                let effective_stride = if stride.0 > 0 { stride } else { min_stride };
                 if effective_stride > max_stride {
                     return false;
                 }
@@ -627,7 +656,7 @@ impl<B: Backings> WindowServer<B> {
                     pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
                     size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
                     backing = %format_args!("{}x{}", size.width, size.height),
-                    stride = win.stride,
+                    stride = %win.stride,
                     seq = frame,
                     "window flushed"
                 );
@@ -635,9 +664,18 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Release { .. } => {
                 let front = self.is_active_front(key);
+                let mach = self
+                    .windows
+                    .get(key)
+                    .is_some_and(|win| self.sessions.is_mach(win.owner));
                 if self.windows.remove(key).is_some() {
                     self.spaces.forget_window(wid);
-                    self.backings.unmap(key);
+                    if mach {
+                        self.backings.discard(key);
+                        self.tell_presenter_gone(pid, wid, fx);
+                    } else {
+                        self.backings.unmap(key);
+                    }
                     // The window's structural regions go with it.
                     self.structural.retain(|_, region| region.wid != wid);
                 }
@@ -683,10 +721,10 @@ impl<B: Backings> WindowServer<B> {
             }
             C::WindowResolution { resolution, .. } => {
                 let display = self.display();
-                if resolution.is_finite()
-                    && resolution > 0.0
+                if resolution.get().is_finite()
+                    && resolution.get() > 0.0
                     && let Some(win) = self.windows.get_mut(key)
-                    && (win.resolution - resolution).abs() > f64::EPSILON
+                    && (win.resolution.get() - resolution.get()).abs() > f64::EPSILON
                 {
                     win.resolution = resolution;
                     // A late resolution notification can describe the already
@@ -879,7 +917,9 @@ impl<B: Backings> WindowServer<B> {
             .menu_bars
             .shown()
             .and_then(|(_, record)| record.available_space)
-            .map_or(width, |space| u32::try_from(space).unwrap_or(0).min(width));
+            .map_or(width, |space| {
+                u32::try_from(space.get()).unwrap_or(0).min(width)
+            });
         let mut used = 0u32;
         let mut fits = true;
         for index in 0..self.stacking.status.len() {

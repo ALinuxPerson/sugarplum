@@ -8,7 +8,7 @@
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. What the pages contain is not
 //! decoded for any of them: they are handed out zeroed, which is a documented gap and not a layout.
 
-use sugarplum_models::{MessageId, PortHandle};
+use sugarplum_models::{MemoryAccess, MessageId, PortHandle};
 
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -45,6 +45,31 @@ impl Page {
             Self::DisplayCallbacks => 0x1_781c,
             Self::RealtimeDisplayInfo => 0x1408,
             Self::RealtimeDisplayData => 0x1000,
+        }
+    }
+
+    /// How the client may map the page: read-only only where the client is known to map it read-only, read-write
+    /// otherwise (a read-only entry cannot be mapped writable, and the client asserts when its map fails). Each
+    /// `mach_vm_map` below is in 20G1443's SkyLight; its current and maximum protection are immediates (1 is
+    /// `VM_PROT_READ`, 3 is read-write).
+    ///
+    /// - [`Page::EventScoreboard`]: read-only, `CGSScoreboard` (size 0x400, protection 1).
+    /// - [`Page::EventSource`]: read-only, `CGSEventSourceShmemCreateFromMemoryEntry` (0x3c8, 1).
+    /// - [`Page::DisplayState`]: **read-write**, `initDisplayState` (0x28, protection 3), which asserts that the map
+    ///   succeeds: observed failing under Darling when the entry was read-only.
+    /// - [`Page::DisplayReadOnlyInfo`] and [`Page::DisplayCallbacks`]: read-only, `initDisplayState` (0x2f00 and 0x2f1c, 1).
+    /// - [`Page::RealtimeDisplayData`]: read-only, `WS::RealtimeDisplayDataMapping::shmem` (0x40, 1).
+    /// - [`Page::RealtimeDisplayInfo`]: read-write, the protection the client maps it with is not established: it is
+    ///   mapped by CoreDisplay's `CoreDisplay_CopyRealtimeDisplayInfoShmem`, not by anything in SkyLight.
+    #[must_use]
+    pub const fn access(self) -> MemoryAccess {
+        match self {
+            Self::DisplayState | Self::RealtimeDisplayInfo => MemoryAccess::ReadWrite,
+            Self::EventScoreboard
+            | Self::EventSource
+            | Self::DisplayReadOnlyInfo
+            | Self::DisplayCallbacks
+            | Self::RealtimeDisplayData => MemoryAccess::ReadOnly,
         }
     }
 }
@@ -172,7 +197,9 @@ mod tests {
                 1,
             ),
         ] {
-            let payload = encode_request(raw, |_, _| PortHandle(1), |_, _| unreachable!()).unwrap();
+            let payload =
+                encode_request::<()>(raw, |_, _, _| Ok(PortHandle(1)), |_, _, _| unreachable!())
+                    .unwrap();
             let id = Message::parse(&payload).unwrap().header.id;
             assert!(matches!(
                 decode(PortKind::Session, id, &payload),

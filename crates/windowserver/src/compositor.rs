@@ -49,6 +49,22 @@ impl Backings for Mappings {
         self.0.remove(&key);
     }
 
+    /// The window's buffer file belongs to a Mach connection's readback library, which learns the window is gone only
+    /// from `WindowGone`, so the file is removed here at once. A tick that ran before the news can make it again; the
+    /// library removes it once more when it drops the window. Only windows of that path come here: `unmap` leaves the
+    /// files of the socket path alone, as it always did.
+    fn discard(&mut self, key: WindowKey) {
+        self.0.remove(&key);
+        let path = paths::backing(key.0, key.1).into_path_buf();
+        match fs::remove_file(&path) {
+            Ok(()) => {}
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => {
+                tracing::debug!(path = %path.display(), %error, "window buffer not removed");
+            }
+        }
+    }
+
     fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
         self.0.get(&key).map(|mapping| &mapping[..])
     }
@@ -172,5 +188,35 @@ impl Compositor {
         for delivery in effects.deliveries.drain(..) {
             self.ipc.clients.deliver(delivery);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::{Pid, WindowId};
+
+    use super::*;
+
+    #[test]
+    fn a_discarded_window_loses_its_file_and_an_unmapped_one_keeps_it() {
+        // The file's name has this test process's pid, which no app has.
+        let key: WindowKey = (Pid(std::process::id()), WindowId(77));
+        let path = paths::backing(key.0, key.1).into_path_buf();
+        paths::create_runtime_dirs(paths::runtime_dir()).unwrap();
+        fs::write(&path, [7u8; 64]).unwrap();
+        let mut mappings = Mappings::default();
+        mappings.map(key);
+        assert_eq!(mappings.pixels(key).map(<[u8]>::len), Some(64));
+        // `unmap` is what a resize does and what the socket path's windows get: the file stays, and maps again.
+        mappings.unmap(key);
+        assert!(mappings.pixels(key).is_none());
+        assert!(path.exists());
+        mappings.map(key);
+        assert!(mappings.pixels(key).is_some());
+        // `discard` drops the mapping and the file; a file that is already gone is not an error.
+        mappings.discard(key);
+        assert!(mappings.pixels(key).is_none());
+        assert!(!path.exists());
+        mappings.discard(key);
     }
 }

@@ -88,6 +88,9 @@ typedef struct {
     char detail[120];
 } reply_msg_t;
 
+// The id of the child's reply: the bytes of "RP".
+enum { REPLY_ID = 0x5250 };
+
 typedef union {
     mach_msg_header_t head;
     hello_msg_t hello;
@@ -120,7 +123,7 @@ static int send_reply(mach_port_t dest, int phase, int status, const char *fmt, 
     m.head.msgh_bits = MACH_MSGH_BITS(MACH_MSG_TYPE_COPY_SEND, 0);
     m.head.msgh_size = sizeof m;
     m.head.msgh_remote_port = dest;
-    m.head.msgh_id = 0x5250;
+    m.head.msgh_id = REPLY_ID;
     m.phase = phase;
     m.status = status;
     va_list ap;
@@ -358,10 +361,22 @@ static int session_command(const struct opts *o, struct session *s, mach_port_t 
 
 static int session_reply(const struct opts *o, struct session *s, int timeout_ms, reply_msg_t *out, char *err, size_t errn) {
     recv_buf_t buf;
-    kern_return_t kr = recv_msg(s->inbox, &buf, timeout_ms);
-    if (kr != KERN_SUCCESS) {
-        snprintf(err, errn, "no reply from child kr=0x%x", kr);
-        return -1;
+    // With the special-port transport the inbox is also the child's bootstrap port, so libSystem's own traffic arrives
+    // here too: only a message with the reply id and the reply's size is the child's reply, and every other one is
+    // destroyed (releasing what it carries) and counted, never read as a reply.
+    int stray = 0;
+    for (;;) {
+        kern_return_t kr = recv_msg(s->inbox, &buf, timeout_ms);
+        if (kr != KERN_SUCCESS) {
+            snprintf(err, errn, "no reply from child kr=0x%x (%d stray messages)", kr, stray);
+            return -1;
+        }
+        if (buf.head.msgh_id == REPLY_ID && buf.head.msgh_size == sizeof(reply_msg_t)) break;
+        mach_msg_destroy(&buf.head);
+        if (++stray > 64) {
+            snprintf(err, errn, "no reply from child, %d stray messages", stray);
+            return -1;
+        }
     }
     *out = buf.reply;
     out->detail[sizeof out->detail - 1] = 0;

@@ -100,7 +100,7 @@ pub mod layer_readback {
 
     variables! {
         /// The compositor socket the library presents frames on.
-        SOCK = "SUGARPLUM_LAYER_READBACK_SOCK" => fn sock -> Option<PathBuf> = path;
+        SOCKET = "SUGARPLUM_LAYER_READBACK_SOCKET" => fn socket -> Option<PathBuf> = path;
         /// The library's log file.
         LOG_FILE = "SUGARPLUM_LAYER_READBACK_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
     }

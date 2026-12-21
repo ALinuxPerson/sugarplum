@@ -1,5 +1,6 @@
 # The symbols libsugarplum-layer-readback.dylib interposes, one per line: the name, then why. The build fails if the
-# dylib's undefined SkyLight symbols or its interpose table differ from this list. Keep it this small: this library is the
+# dylib's undefined SkyLight symbols or its interpose table differ from this list, or if any of them is not a weak import
+# (a process that never loads SkyLight must still be able to load the library). Keep it this small: this library is the
 # whole "pixel override" of goal 27.
 # Checked against Big Sur 20G1443's dyld_shared_cache_x86_64: SkyLight exports these three layer-context symbols
 # (`T _SLSCreateLayerContext`, `T _SLSGetWindowLayerContext`, `T _SLSSetWindowLayerContext`); QuartzCore imports

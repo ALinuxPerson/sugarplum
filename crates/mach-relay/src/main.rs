@@ -1,6 +1,8 @@
 //! `sugarplum-mach-relay`: registers `com.apple.windowserver.active` and forwards Mach messages to the
 //! compositor. It runs as a launchd job, which declares the service, so it checks in rather than registers.
 
+#![forbid(unsafe_code)]
+
 #[cfg(target_os = "macos")]
 fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
@@ -21,7 +23,7 @@ fn main() -> std::process::ExitCode {
     for name in SERVICE_NAMES {
         match mach::bootstrap_check_in_service(name) {
             Ok(port) => {
-                tracing::info!(%name, %port, "checked in");
+                tracing::info!(%name, port = %port.name(), "checked in");
                 services.push(port);
             }
             Err(error) => tracing::error!(%name, %error, "bootstrap check-in failed"),
@@ -31,11 +33,9 @@ fn main() -> std::process::ExitCode {
         tracing::error!("no service port: the launchd job must declare MachServices");
         return ExitCode::FAILURE;
     }
-    let config = Config {
-        socket: paths::relay_socket(),
-    };
+    let config = Config::new(paths::relay_socket());
     tracing::info!(socket = %AsRef::<std::path::Path>::as_ref(&config.socket).display(), pid = Pid::current().0, "relay starting");
-    let relay = match Relay::new(config, &services) {
+    let relay = match Relay::new(config, services) {
         Ok(relay) => relay,
         Err(error) => {
             tracing::error!(%error, "relay could not start");

@@ -7,7 +7,7 @@
 //! ones above the window's own layer context. The model has no FFI types and is
 //! generic over the bound context so it can be tested without CoreAnimation.
 
-use sugarplum_models::{ContextId, SurfaceId, SurfacePlace};
+use sugarplum_models::{ContextId, PixelScale, SurfaceId, SurfacePlace};
 use sugarplum_sys::darwin::{Point, Rect, Size};
 
 /// Why a surface operation failed.
@@ -31,7 +31,7 @@ pub struct Surface<C> {
     /// Whether the app declared it opaque.
     pub opaque: bool,
     /// The scale the app asked for.
-    pub resolution: f64,
+    pub resolution: PixelScale,
     /// Whether it is ordered in.
     pub ordered_in: bool,
     /// The `CAContext` identifier given to `SLSBindSurface`, or zero.
@@ -102,7 +102,7 @@ impl<C> Surfaces<C> {
                 },
             },
             opaque: false,
-            resolution: 1.0,
+            resolution: PixelScale::new(1.0),
             ordered_in: false,
             target: ContextId::default(),
             context: None,
@@ -141,7 +141,7 @@ impl<C> Surfaces<C> {
     ///
     /// # Errors
     /// [`Error::UnknownSurface`].
-    pub fn set_resolution(&mut self, id: SurfaceId, resolution: f64) -> Result<(), Error> {
+    pub fn set_resolution(&mut self, id: SurfaceId, resolution: PixelScale) -> Result<(), Error> {
         self.get_mut(id)?.resolution = resolution;
         Ok(())
     }
@@ -403,16 +403,21 @@ mod tests {
     #[test]
     fn properties_round_trip() {
         let mut surfaces = stack(1);
-        assert_eq!(surfaces.get(id(1)).unwrap().resolution, 1.0);
+        assert_eq!(
+            surfaces.get(id(1)).unwrap().resolution,
+            PixelScale::new(1.0)
+        );
         surfaces
             .set_bounds(id(1), rect(1.0, 2.0, 30.0, 40.0))
             .unwrap();
         surfaces.set_opaque(id(1), true).unwrap();
-        surfaces.set_resolution(id(1), 2.0).unwrap();
+        surfaces
+            .set_resolution(id(1), PixelScale::new(2.0))
+            .unwrap();
         let surface = surfaces.get(id(1)).unwrap();
         assert_eq!(surface.bounds, rect(1.0, 2.0, 30.0, 40.0));
         assert!(surface.opaque);
-        assert_eq!(surface.resolution, 2.0);
+        assert_eq!(surface.resolution, PixelScale::new(2.0));
         assert_eq!(surfaces.set_opaque(id(9), true), Err(Error::UnknownSurface));
         assert!(surfaces.get(id(9)).is_err());
     }

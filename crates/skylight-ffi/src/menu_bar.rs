@@ -3,7 +3,7 @@
 //!
 //! Each signature was read from the Big Sur 20G1443 x86_64 disassembly (`SkyLight`).
 
-use sugarplum_models::{ConnectionId, MenuBarRecord, MenuBarRect, WindowId};
+use sugarplum_models::{ConnectionId, DesktopLength, MenuBarRecord, MenuBarRect, WindowId};
 use sugarplum_sys::{cf, darwin::Raw};
 
 use super::{logging::with_logging, skylight, spaces::display_identifier};
@@ -58,10 +58,12 @@ fn flag(object: Raw) -> bool {
 }
 
 #[allow(unsafe_code)]
-fn available_space(object: Raw) -> Option<i32> {
+fn available_space(object: Raw) -> Option<DesktopLength> {
     // SAFETY: `object` is null or live, and the reader checks its type.
     let number = unsafe { cf::read_i64(object) };
-    number.and_then(|space| i32::try_from(space).ok())
+    number
+        .and_then(|space| i32::try_from(space).ok())
+        .map(DesktopLength::new)
 }
 
 #[allow(unsafe_code)]
@@ -203,7 +205,7 @@ mod tests {
             MenuBarRecord {
                 image_window: WindowId(120),
                 inactive_image_window: WindowId(121),
-                available_space: Some(758),
+                available_space: Some(DesktopLength::new(758)),
                 flags: 2,
                 revealed: true,
                 highlight: Some(MenuBarRect {

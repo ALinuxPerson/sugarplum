@@ -1,56 +1,68 @@
 //! The relay's handle table: the rights it keeps for other processes' ports, named by small numbers.
 
-use std::collections::HashMap;
-
 use sugarplum_models::PortHandle;
 
-/// Rights the relay holds, by the nonzero handle it told the server. Handles count up from one and are not
-/// reused, so a stale handle in a late reply never names another port.
+/// Rights the relay holds, by the nonzero handle it told the server. A freed slot is reused by the next insert, so the
+/// table never fills up while rights come and go, and resolving a handle is one index. Because a handle number can name
+/// a later right, the relay frees each handle exactly once, and a reply may name only a handle owned by its own request
+/// (on the control socket) or its own connection: a stale handle is refused, or at worst names a later right of the same
+/// connection, never another client's.
 #[derive(Debug)]
 pub struct HandleTable<T> {
-    next: u32,
-    rights: HashMap<PortHandle, T>,
+    slots: Vec<Option<T>>,
+    /// Indexes of empty slots, most recently freed last.
+    free: Vec<u32>,
 }
 
 impl<T> Default for HandleTable<T> {
     fn default() -> Self {
         Self {
-            next: 1,
-            rights: HashMap::new(),
+            slots: Vec::new(),
+            free: Vec::new(),
         }
     }
 }
 
-impl<T: Copy> HandleTable<T> {
+impl<T> HandleTable<T> {
     /// Keep `right` and return its handle, or `None` when the handles below the memory range run out.
     pub fn insert(&mut self, right: T) -> Option<PortHandle> {
-        if self.next >= PortHandle::MEMORY_BASE.0 {
+        if let Some(index) = self.free.pop() {
+            self.slots[index as usize] = Some(right);
+            return Some(PortHandle(index + 1));
+        }
+        let index = u32::try_from(self.slots.len()).ok()?;
+        if index + 1 >= PortHandle::MEMORY_BASE.0 {
             return None;
         }
-        let handle = PortHandle(self.next);
-        self.next += 1;
-        self.rights.insert(handle, right);
-        Some(handle)
+        self.slots.push(Some(right));
+        Some(PortHandle(index + 1))
+    }
+
+    fn index(handle: PortHandle) -> Option<usize> {
+        handle.0.checked_sub(1).map(|index| index as usize)
     }
 
     /// The right behind a handle.
-    pub fn get(&self, handle: PortHandle) -> Option<T> {
-        self.rights.get(&handle).copied()
+    pub fn get(&self, handle: PortHandle) -> Option<&T> {
+        self.slots.get(Self::index(handle)?)?.as_ref()
     }
 
-    /// Forget a handle and return its right.
+    /// Forget a handle and return its right, which the caller now owns.
     pub fn remove(&mut self, handle: PortHandle) -> Option<T> {
-        self.rights.remove(&handle)
+        let index = Self::index(handle)?;
+        let right = self.slots.get_mut(index)?.take()?;
+        self.free.push(u32::try_from(index).ok()?);
+        Some(right)
     }
 
     /// How many rights are kept.
-    pub fn len(&self) -> usize {
-        self.rights.len()
+    pub const fn len(&self) -> usize {
+        self.slots.len() - self.free.len()
     }
 
     /// Whether no right is kept.
-    pub fn is_empty(&self) -> bool {
-        self.rights.is_empty()
+    pub const fn is_empty(&self) -> bool {
+        self.len() == 0
     }
 }
 
@@ -59,16 +71,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn handles_are_nonzero_never_reused_and_stop_below_the_memory_range() {
+    fn handles_are_nonzero_reuse_freed_slots_and_stop_below_the_memory_range() {
         let mut table = HandleTable::default();
         let first = table.insert('a').unwrap();
         let second = table.insert('b').unwrap();
         assert_eq!((first, second), (PortHandle(1), PortHandle(2)));
         assert_eq!(table.remove(first), Some('a'));
         assert_eq!(table.get(first), None);
-        assert_eq!(table.insert('c'), Some(PortHandle(3)));
-        assert_eq!((table.get(second), table.len()), (Some('b'), 2));
-        table.next = PortHandle::MEMORY_BASE.0;
-        assert_eq!(table.insert('d'), None);
+        assert_eq!(table.remove(first), None, "a handle is freed once");
+        // The freed slot is the next handle: the table does not grow while rights come and go.
+        assert_eq!(table.insert('c'), Some(PortHandle(1)));
+        assert_eq!(table.insert('d'), Some(PortHandle(3)));
+        assert_eq!((table.get(second), table.len()), (Some(&'b'), 3));
+        assert_eq!(table.get(PortHandle::NULL), None);
+        assert_eq!(table.remove(PortHandle(99)), None);
     }
 }

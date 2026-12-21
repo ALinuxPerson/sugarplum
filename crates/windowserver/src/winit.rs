@@ -12,7 +12,7 @@ use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
-use sugarplum_models::ScreenshotError;
+use sugarplum_models::{DisplayScale, ScreenshotError};
 use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
@@ -59,8 +59,8 @@ pub fn run(
     let (backend, events) = winit::init_from_attributes::<GlesRenderer>(attributes)
         .map_err(|error| anyhow::anyhow!("could not start the winit backend: {error}"))?;
     let host_scale = backend.scale_factor();
-    config.scale = scale.unwrap_or_else(|| scene::backing_scale(host_scale));
-    let backing_scale = config.scale;
+    config.scale = scale.map_or_else(|| scene::backing_scale(host_scale), DisplayScale::new);
+    let backing_scale = config.scale.get();
     let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
     let server = WindowServer::new(config, Mappings::default());
     let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());

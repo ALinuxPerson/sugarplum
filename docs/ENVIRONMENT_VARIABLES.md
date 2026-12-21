@@ -55,7 +55,7 @@ Inserted into apps that run on Apple's SkyLight (`just vm-test calculator-apple-
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_LAYER_READBACK_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
+| `SUGARPLUM_LAYER_READBACK_SOCKET` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
 | `SUGARPLUM_LAYER_READBACK_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/layer-readback-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
 ## Harness
@@ -77,7 +77,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
 
-`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_APP_LOG`, `SUGARPLUM_HARNESS_PIXEL_REPORT`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_DOCK_MINIMIZE`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_HARNESS_OS_LOG_DEBUG`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT`, `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW`, `SUGARPLUM_HARNESS_SKYLIGHT_TRACE`, `SUGARPLUM_HARNESS_TRACE_BACKTRACE`, `SUGARPLUM_HARNESS_TRACE_FILTER`, `SUGARPLUM_HARNESS_TRACE_SKIP` and `SUGARPLUM_HARNESS_TRACE_MAX_CALLS` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_APP_LOG`, `SUGARPLUM_HARNESS_PIXEL_REPORT`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_DOCK_MINIMIZE`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_HARNESS_OS_LOG_DEBUG`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT`, `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW`, `SUGARPLUM_HARNESS_SKYLIGHT_TRACE`, `SUGARPLUM_HARNESS_TRACE_BACKTRACE`, `SUGARPLUM_HARNESS_TRACE_FILTER`, `SUGARPLUM_HARNESS_TRACE_SKIP`, `SUGARPLUM_HARNESS_TRACE_MAX_CALLS` and `SUGARPLUM_HARNESS_COMPOSITOR_EXIT` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -86,8 +86,9 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
-| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
+| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator`, `calculator-apple-skylight`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
+| `SUGARPLUM_HARNESS_COMPOSITOR_EXIT` | `1`, in `calculator-apple-skylight` only: once Calculator's window is drawn, stop the compositor, wait 3 s and print `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes\|no` (`skipped` if the window was not drawn). It shows from outside whether a write to the gone compositor's socket kills the app (`SO_NOSIGPIPE` under Darling). Forwarded by `just vm-test`. Default off. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/sugarplum-work/stage/native-events`. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/sugarplum-work/backup-pre-native-events`. |
 | `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Compositor binary, also read by the DRM smoke. Default `~/sugarplum-work/bin/sugarplum-windowserver`. |

@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 
 use sugarplum_mig::shmem::Page;
-use sugarplum_models::{ConnectionId, Pid, PortHandle, Seq};
+use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
 
 use crate::{Backings, Delivery, Effects, WindowServer};
@@ -67,7 +67,8 @@ impl<B: Backings> WindowServer<B> {
         if let Some(&handle) = self.memory.pages.get(&(client, pid, page)) {
             return Some(handle);
         }
-        let handle = self.new_memory(client, page.size(), contents, fx)?;
+        // Each page has its own access: read-only only where the client is known to map it read-only (`Page::access`).
+        let handle = self.new_memory(client, page.size(), contents, page.access(), fx)?;
         self.memory.pages.insert((client, pid, page), handle);
         Some(handle)
     }
@@ -78,6 +79,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         size: u32,
         contents: &[u8],
+        access: MemoryAccess,
         fx: &mut Effects,
     ) -> Option<PortHandle> {
         let issued = self.memory.issued.entry(client).or_default();
@@ -85,7 +87,11 @@ impl<B: Backings> WindowServer<B> {
         *issued += 1;
         fx.deliveries.push(command(
             client,
-            ServerMessage::MachMemoryCreate { handle, size },
+            ServerMessage::MachMemoryCreate {
+                handle,
+                size,
+                access,
+            },
             Vec::new(),
         ));
         if !contents.is_empty() {
@@ -240,7 +246,7 @@ mod tests {
     fn server() -> WindowServer<NoPixels> {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
-            scale: 1,
+            scale: sugarplum_models::DisplayScale::default(),
             keyboard_layout: "us".to_string(),
             hotkeys: false,
             session_user: sugarplum_mig::connection::SessionUser::default(),

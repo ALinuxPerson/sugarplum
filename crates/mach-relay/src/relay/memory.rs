@@ -3,22 +3,55 @@
 //! Apple's client maps memory that the server hands out as port rights. Darling shares memory entries between
 //! processes but not with a file on the host, so the relay owns these pages and WindowServer reads and writes
 //! them over the socket. The relay does not know what the pages hold. An object belongs to the socket it was
-//! made on: the control socket's objects are session-wide, a connection's are its own and go with it.
+//! made on: the control socket's objects are session-wide, a connection's are its own and go with it. The client
+//! gets a right to map the object the way the server said when it made it ([`MemoryAccess`]).
 
 use std::collections::HashMap;
 
-use sugarplum_models::{PortHandle, Seq};
+use sugarplum_models::{MemoryAccess, PortHandle, Seq};
 use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, Header};
-use sugarplum_sys::mach::MemoryObject;
+use sugarplum_sys::mach::{Access, MachError, MemoryObject, SendRight};
 
-use super::{Arc, Inner, Origin, Socket, Write, lock};
+use super::{Arc, Inner, Origin, Socket, State, Write, lock};
+
+/// A memory object and how its client may map it.
+pub(super) struct Slot {
+    object: MemoryObject,
+    access: MemoryAccess,
+}
+
+impl Slot {
+    /// A new right for a client: the object's entry, read-only or read-write as the object was made.
+    pub(super) fn client_entry(&self) -> Result<SendRight, MachError> {
+        self.object.client_entry(match self.access {
+            MemoryAccess::ReadOnly => Access::ReadOnly,
+            MemoryAccess::ReadWrite => Access::ReadWrite,
+        })
+    }
+}
 
 /// The objects of one socket, by the handle WindowServer chose.
-pub(super) type Objects = HashMap<PortHandle, MemoryObject>;
+pub(super) type Objects = HashMap<PortHandle, Slot>;
+
+impl State {
+    /// The memory objects of the socket a message travelled on.
+    pub(super) fn objects(&mut self, origin: Origin) -> Option<&mut Objects> {
+        match origin {
+            Origin::Control => Some(&mut self.control_memory),
+            Origin::Connection(id) => self.connections.get_mut(&id).map(|conn| &mut conn.memory),
+        }
+    }
+}
 
 impl Inner {
     /// Make an object. The handle must be in the range WindowServer chooses from.
-    pub(super) fn memory_create(&self, origin: Origin, handle: PortHandle, size: u32) {
+    pub(super) fn memory_create(
+        &self,
+        origin: Origin,
+        handle: PortHandle,
+        size: u32,
+        access: MemoryAccess,
+    ) {
         if !handle.is_memory() {
             tracing::warn!(%handle, ?origin, "memory handle outside the range WindowServer chooses from");
             return;
@@ -30,10 +63,10 @@ impl Inner {
                 return;
             }
         };
-        tracing::info!(%handle, requested = size, size = object.size(), ?origin, "created a memory object");
+        tracing::info!(%handle, requested = size, size = object.size(), ?access, ?origin, "created a memory object");
         let mut state = lock(&self.state);
         if let Some(objects) = state.objects(origin)
-            && objects.insert(handle, object).is_some()
+            && objects.insert(handle, Slot { object, access }).is_some()
         {
             tracing::warn!(%handle, "replaced a memory object");
         }
@@ -50,11 +83,11 @@ impl Inner {
         let mut state = lock(&self.state);
         let result = state
             .objects(origin)
-            .and_then(|objects| objects.get(&handle))
-            .map(|object| object.write(offset as usize, bytes));
+            .and_then(|objects| objects.get_mut(&handle))
+            .map(|slot| slot.object.write(offset as usize, bytes));
         match result {
             Some(Ok(())) => {
-                tracing::debug!(%handle, offset, len = bytes.len(), "wrote a memory object")
+                tracing::debug!(%handle, offset, len = bytes.len(), "wrote a memory object");
             }
             Some(Err(error)) => tracing::warn!(%handle, %error, "memory write refused"),
             None => tracing::warn!(%handle, ?origin, "memory write to an unknown object"),
@@ -77,7 +110,7 @@ impl Inner {
             state
                 .objects(origin)
                 .and_then(|objects| objects.get(&handle))
-                .map(|object| object.read(offset as usize, len as usize))
+                .map(|slot| slot.object.read(offset as usize, len as usize))
         };
         let bytes = match bytes {
             Some(Ok(bytes)) => Some(bytes),
@@ -90,10 +123,11 @@ impl Inner {
                 None
             }
         };
+        let ok = bytes.is_some();
         let payload = bytes.unwrap_or_default();
         let frame: [u8; FRAME_LEN] = ClientMessage::MachMemoryData {
-            ok: !payload.is_empty() || len == 0,
-            len: payload.len() as u32,
+            ok,
+            len: u32::try_from(payload.len()).unwrap_or(0),
         }
         .encode(Header {
             pid: Default::default(),

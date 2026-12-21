@@ -10,8 +10,14 @@
 #  - sugarplum-windowserver starts as in the other runners (SUGARPLUM_HARNESS_BACKEND=drm: vt8 under seatd, with the VT
 #    restored by sugarplum-vm-vt.sh on every exit path);
 #  - stage/skylight-client-probe runs under Darling and prints `PROBE cid=` / `PROBE pid` / `RESULT PASS|FAIL`.
-# Checks: the probe passed; the compositor logged a Mach connection with the probe's pid; it logged the disconnect after
-# the probe exited; the stock /usr/local/libexec/darling/usr/lib/dyld mtime did not change. Prints the sorted list of
+# Checks: the probe passed; the compositor logged a `Mach connection` line with the probe's own cid and pid (the
+# `PROBE cid=` and `expected=` values of probe.log); it logged `window released at disconnect` for that same cid and pid
+# after the connection line (any other client's disconnect does not count); the stock
+# /usr/local/libexec/darling/usr/lib/dyld mtime did not change. The checks are the relay_* functions of
+# sugarplum-vm-relay.sh, which harness/tests/test-relay-harness.sh runs offline against doctored logs. harness.log records
+# `THERMAL ... host_thermal=` at the start and the end (the Mac's thermal state, see sugarplum-vm-thermal.sh). The
+# LaunchDaemon plist is removed from the prefix on every exit path. The compositor socket is in a directory made for this
+# run. Prints the sorted list of
 # `unhandled routine=` names the compositor logged, which is what to write next. The logs are in
 # ~/sugarplum-work/logs/mach-relay-<timestamp>.XXXXXX/: harness.log, probe.log, windowserver.log, mach-relay.log (the relay's own),
 # relay-launchd.log (its stderr under launchd), compositor.out. Everything is bounded with `timeout`.
@@ -24,7 +30,8 @@ probe_dir=$stage/dist/experiments/big-sur-cache
 windowserver=${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}
 stock=/usr/local/libexec/darling/usr/lib/dyld
 logs=$(mktemp -d "$work/logs/mach-relay-$(date +%Y%m%d-%H%M%S).XXXXXX")
-sock=/tmp/sugarplum-mach-relay-test.sock
+run=$(mktemp -d /tmp/sugarplum-mach-relay.XXXXXX)
+sock=$run/windowserver.sock
 hold_ms=3000
 export SUDO_ASKPASS=$stage/vm-askpass.sh
 export DPREFIX=$work/prefix-mach-relay
@@ -37,6 +44,8 @@ source "$stage/sugarplum-vm-backend.sh"
 source "$stage/sugarplum-vm-prefix.sh"
 # shellcheck source=harness/tests/sugarplum-vm-relay.sh
 source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-thermal.sh
+source "$stage/sugarplum-vm-thermal.sh"
 
 log() { printf '%s harness: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 ws_pid=
@@ -52,11 +61,14 @@ cleanup() {
         kill -KILL "$ws_pid" 2>/dev/null || true
     fi
     aqua_backend_restore || rc=1
+    relay_remove "$DPREFIX"
     rm -f "$sock"
+    rmdir "$run" 2>/dev/null || true
     cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null || true
     local after
     after=$(stat -c '%y' "$stock")
     log "Stock dyld mtime before=$prior after=$after"
+    thermal_note end
     [[ $prior == "$after" ]] || rc=1
     if ((rc)); then log "FAILED rc=$rc (logs in $logs)"; fi
     exit "$rc"
@@ -70,6 +82,7 @@ for file in sugarplum-mach-relay skylight-client-probe; do
     [[ -s $stage/$file ]] || { echo "Missing $file. Run overlays/build-compat-overlays.sh and just vm-stage." >&2; exit 1; }
 done
 [[ -x $windowserver ]] || { echo "Missing $windowserver. Run just deploy." >&2; exit 1; }
+thermal_note start
 sudo -A -v
 aqua_prefix_ensure apple-skylight "$DPREFIX"
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
@@ -106,7 +119,6 @@ log "relay_up=$relay_up"
 # Apple's SkyLight, from the Big Sur cache.
 private=/System/Library/PrivateFrameworks
 images=$(paste -sd: "$probe_dir/calculator-boundary-selection.txt"):$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient
-ws_lines=$(wc -l < "$logs/windowserver.log")
 probe_rc=0
 timeout -k 5 150 darling shell /usr/bin/env DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
@@ -115,22 +127,25 @@ timeout -k 5 150 darling shell /usr/bin/env DYLD_SHARED_REGION=private "DYLD_SHA
 log "probe exit=$probe_rc"
 grep -E '^(PROBE|RESULT)' "$logs/probe.log" || tail -n 20 "$logs/probe.log"
 
-# The server's side of it.
-expected_pid=$(sed -n 's/^PROBE pid rc=.* expected=\([0-9]*\).*/\1/p' "$logs/probe.log" | head -1)
+# The server's side of it: this probe's connection, by the cid and pid the probe printed, and the disconnect of that
+# same connection.
 result=FAIL
 fail_why=
 grep -q '^RESULT PASS' "$logs/probe.log" && result=PASS || fail_why='probe did not pass'
+cid=
+expected_pid=
+if ids=$(relay_probe_ids "$logs/probe.log"); then read -r cid expected_pid <<< "$ids"; else fail_why+='; the probe printed no cid and pid'; result=FAIL; fi
 connection=
-if [[ -n $expected_pid ]]; then
-    connection=$(tail -n "+$((ws_lines + 1))" "$logs/windowserver.log" | grep -E "Mach connection.*pid=$expected_pid( |$)" | head -1 || true)
+if [[ -n $cid ]]; then connection=$(relay_server_connected "$logs/windowserver.log" "$cid" "$expected_pid" || true); fi
+if [[ -n $connection ]]; then log "server: $connection"; else result=FAIL; fail_why+="; no Mach connection with cid=${cid:-?} pid=${expected_pid:-?} in the windowserver log"; fi
+disconnected=
+if [[ -n $connection ]]; then
+    for ((i = 0; i < 50; i++)); do
+        if disconnected=$(relay_server_disconnected "$logs/windowserver.log" "$cid" "$expected_pid"); then break; fi
+        sleep .2
+    done
 fi
-if [[ -n $connection ]]; then log "server: $connection"; else result=FAIL; fail_why+="; no Mach connection for the probe's pid in the windowserver log"; fi
-disconnected=0
-for ((i = 0; i < 50; i++)); do
-    if tail -n "+$((ws_lines + 1))" "$logs/windowserver.log" | grep -q 'client disconnected'; then disconnected=1; break; fi
-    sleep .2
-done
-((disconnected)) || { result=FAIL; fail_why+='; the server did not log the disconnect'; }
+if [[ -n $disconnected ]]; then log "server: $disconnected"; else result=FAIL; fail_why+="; the server did not log the disconnect of cid=${cid:-?} pid=${expected_pid:-?}"; fi
 log "unhandled routines the client asked for (sorted):"
 grep -o 'unhandled routine=[A-Za-z0-9_]* id=[0-9]*' "$logs/windowserver.log" | sort -u | sed 's/^/    /' || true
 log "RESULT $result${fail_why:+ ($fail_why)}"

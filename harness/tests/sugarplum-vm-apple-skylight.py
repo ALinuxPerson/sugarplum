@@ -1,0 +1,138 @@
+#!/usr/bin/env python3
+"""The greppable verdict lines of `just vm-test calculator-apple-skylight`, from the compositor's log and the window lists.
+
+Usage:
+  sugarplum-vm-apple-skylight.py window WSLOG LOGDIR
+  sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--expect-unhandled NAME]...
+
+WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
+`texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
+
+window   prints one line:
+           APPLE_SKYLIGHT_WINDOW visible=yes|no drawn=yes|no frames=N wid=W size=WxH ordered_in=yes|no onscreen=yes|no
+         for the Calculator connection's largest window. `visible` is "on screen with a size", as before. `drawn=yes` needs
+         both: the server accepted at least one frame for that pid and window in this run (`frames` counts its
+         `window flushed pid=P wid=W` lines) and the compositor imported it (a `texture upload pid=P wid=W` line).
+result   prints the last line of the run:
+           APPLE_SKYLIGHT_RESULT ok reasons=none
+           APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn,unhandled:A+B
+         `ok` only if the Calculator connection was made, its window is visible and drawn, and every `unhandled routine=`
+         the server logged is one of the --expect-unhandled names (the runner's list of routines known to be missing).
+The window list used is the latest one that has a window of the app's pid (else the latest), picked by file time.
+"""
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+CONNECTION = re.compile(r"Mach connection\b.*\bbundle=com\.apple\.calculator\b")
+UNHANDLED = re.compile(r"\bunhandled routine=([A-Za-z0-9_]+)")
+
+
+def token(line, name):
+    """The value of a `name=value` field of a log line, as a whole word."""
+    match = re.search(r"(?:^|\s)%s=(\S+)" % re.escape(name), line)
+    return match.group(1) if match else None
+
+
+def app_pid(lines):
+    """The pid of the first Calculator Mach connection the server logged, or None."""
+    for line in lines:
+        if CONNECTION.search(line):
+            pid = token(line, "pid")
+            if pid is not None and pid.isdigit():
+                return int(pid)
+    return None
+
+
+def listings(logdir):
+    """The saved window lists, newest first."""
+    found = []
+    for path in sorted(Path(logdir).glob("aw-*.json")):
+        try:
+            found.append((path.stat().st_mtime, path.name, json.loads(path.read_text())))
+        except (OSError, ValueError):
+            continue
+    found.sort(key=lambda item: (item[0], item[1]), reverse=True)
+    return [item[2] for item in found]
+
+
+def largest_window(pid, lists):
+    """The pid's largest window, visible or not, from the newest list that has one."""
+    for listing in lists:
+        mine = [w for w in listing.get("windows", []) if w.get("owner_pid") == pid]
+        if mine:
+            return max(mine, key=lambda w: w["bounds"]["w"] * w["bounds"]["h"])
+    return None
+
+
+def count(lines, message, pid, wid):
+    pattern = re.compile(r"%s pid=%d wid=%d(?:\s|$)" % (re.escape(message), pid, wid))
+    return sum(1 for line in lines if pattern.search(line))
+
+
+def observe(lines, lists):
+    pid = app_pid(lines)
+    window = largest_window(pid, lists) if pid is not None else None
+    if window is None:
+        return {"pid": pid, "visible": False, "drawn": False, "frames": 0, "wid": 0, "size": "0x0",
+                "ordered_in": False, "onscreen": False}
+    bounds = window["bounds"]
+    wid = window["number"]
+    frames = count(lines, "window flushed", pid, wid)
+    uploaded = count(lines, "texture upload", pid, wid) > 0
+    return {
+        "pid": pid,
+        "visible": bool(window["onscreen"]) and bounds["w"] * bounds["h"] > 0,
+        "drawn": frames >= 1 and uploaded,
+        "frames": frames,
+        "wid": wid,
+        "size": "%dx%d" % (bounds["w"], bounds["h"]),
+        "ordered_in": bool(window["ordered_in"]),
+        "onscreen": bool(window["onscreen"]),
+    }
+
+
+def yes(value):
+    return "yes" if value else "no"
+
+
+def window_line(seen):
+    return "APPLE_SKYLIGHT_WINDOW visible=%s drawn=%s frames=%d wid=%d size=%s ordered_in=%s onscreen=%s" % (
+        yes(seen["visible"]), yes(seen["drawn"]), seen["frames"], seen["wid"], seen["size"],
+        yes(seen["ordered_in"]), yes(seen["onscreen"]))
+
+
+def result_line(lines, seen, expected):
+    reasons = []
+    if seen["pid"] is None:
+        reasons.append("no-connection")
+    if not seen["visible"]:
+        reasons.append("not-visible")
+    if not seen["drawn"]:
+        reasons.append("not-drawn")
+    unexpected = sorted({m.group(1) for line in lines for m in [UNHANDLED.search(line)] if m} - set(expected))
+    if unexpected:
+        reasons.append("unhandled:" + "+".join(unexpected))
+    return "APPLE_SKYLIGHT_RESULT %s reasons=%s" % ("degraded" if reasons else "ok", ",".join(reasons) or "none")
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    ap.add_argument("what", choices=["window", "result"])
+    ap.add_argument("wslog", type=Path)
+    ap.add_argument("logdir", type=Path)
+    ap.add_argument("--expect-unhandled", action="append", default=[], metavar="NAME")
+    args = ap.parse_args(argv)
+    try:
+        lines = args.wslog.read_text(errors="replace").splitlines()
+    except OSError:
+        lines = []
+    seen = observe(lines, listings(args.logdir))
+    print(window_line(seen) if args.what == "window" else result_line(lines, seen, args.expect_unhandled))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

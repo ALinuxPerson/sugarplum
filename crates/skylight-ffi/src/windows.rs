@@ -1,8 +1,8 @@
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
-    BackingType, CgError, ConnectionId, GroupOrdering, OrderPlace, WindowId, WindowLevel,
-    WindowTags, activation_tag,
+    BackingType, CgError, ConnectionId, GroupOrdering, OrderPlace, PixelScale, WindowId,
+    WindowLevel, WindowTags, activation_tag,
 };
 use sugarplum_protocol::FadeProperty;
 use sugarplum_protocol::transaction::Operation;
@@ -556,12 +556,17 @@ abi! {
         let Some(rect) = with_logging(|| skylight().window_bounds(id)) else {
             return CgError::Failure.code();
         };
+        let rect = Rect {
+            origin: Point { x: rect.origin.x.into(), y: rect.origin.y.into() },
+            size: Size { width: rect.size.width.into(), height: rect.size.height.into() },
+        };
         // SAFETY: the out-pointer is null or the caller's storage for this value.
         unsafe { write_out(bounds, rect) };
         0
     }
     fn SLSGetWindowSize(id: WindowId) -> Size {
-        with_logging(|| skylight().window_bounds(id)).map_or(window::DEFAULT_SIZE, |rect| rect.size)
+        let size = with_logging(|| skylight().window_bounds(id)).map_or(window::DEFAULT_SIZE, |rect| rect.size);
+        Size { width: size.width.into(), height: size.height.into() }
     }
     fn SLSGetCurrentCursorLocation(_: u32, point: *mut Point) -> i32 {
         // Big Sur writes a CGPoint (two doubles).
@@ -652,7 +657,7 @@ abi! {
     }
     fn SLSGetWindowResolution(_: ConnectionId, id: WindowId, resolution: *mut f64) -> i32 {
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(resolution, skylight().window_resolution(id)) };
+        unsafe { write_out(resolution, skylight().window_resolution(id).get()) };
         0
     }
     // Big Sur 20G1443, 0x7fff24b4a916: (int cid, uint32 wid, CFStringRef key, CFTypeRef value) -> int,
@@ -674,7 +679,7 @@ abi! {
         0
     }
     fn SLSSetWindowResolution(_: ConnectionId, id: WindowId, resolution: f64) -> i32 {
-        skylight().set_window_resolution(id, resolution);
+        skylight().set_window_resolution(id, PixelScale::new(resolution));
         0
     }
     fn SLSGetWindowTags(_: ConnectionId, id: WindowId, tags: *mut u64, bits: u32) -> i32 {

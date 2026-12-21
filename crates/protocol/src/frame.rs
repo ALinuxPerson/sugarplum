@@ -229,6 +229,8 @@ pub enum Opcode {
     MachMemoryDestroy = 119,
     /// A presenter's frame was taken, see [`ServerMessage::FrameAccepted`](crate::ServerMessage::FrameAccepted).
     FrameAccepted = 120,
+    /// A window of a presenter's process is gone, see [`ServerMessage::WindowGone`](crate::ServerMessage::WindowGone).
+    WindowGone = 121,
 }
 
 /// Why a frame is not a message.

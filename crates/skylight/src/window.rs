@@ -9,8 +9,8 @@ use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use sugarplum_models::{
-    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, MenuBarRecord, OrderPlace,
-    PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, DesktopSize, MenuBarRecord,
+    OrderPlace, PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::transaction::{self, Operation};
 use sugarplum_protocol::{ClientMessage, FadeProperty, Geometry, Hit, Metadata};
@@ -19,15 +19,9 @@ use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
 use sugarplum_sys::quartzcore::CaContext;
 
 /// The size of a window created without a region.
-pub const DEFAULT_SIZE: Size = Size {
-    width: 240.0,
-    height: 320.0,
-};
+pub const DEFAULT_SIZE: DesktopSize = DesktopSize::new(240, 320);
 /// [`DEFAULT_SIZE`] at the origin.
-pub const DEFAULT_BOUNDS: Rect = Rect {
-    origin: Point { x: 0.0, y: 0.0 },
-    size: DEFAULT_SIZE,
-};
+pub const DEFAULT_BOUNDS: DesktopRect = DesktopRect::new(0, 0, 240, 320);
 
 thread_local! {
     static RENDERING: Cell<bool> = const { Cell::new(false) };
@@ -166,7 +160,7 @@ fn cached_reply<T: Copy>(
 }
 
 struct Window {
-    bounds: Rect,
+    bounds: DesktopRect,
     /// The last [`Geometry`] and [`Metadata`] WindowServer answered for this window, dropped when
     /// a message that can change them is sent or WindowServer moves the window (see
     /// [`Registry::invalidate`]).
@@ -199,7 +193,8 @@ const fn wire_rect(rect: Rect) -> DesktopRect {
     )
 }
 
-fn desktop_rect(rect: DesktopRect) -> Rect {
+/// A desktop rectangle as the CoreGraphics rectangle of the Apple ABI.
+fn cg_rect(rect: DesktopRect) -> Rect {
     Rect {
         origin: Point {
             x: rect.origin.x.into(),
@@ -326,7 +321,7 @@ impl SkyLight {
         origin: Point,
         region: Option<Rect>,
     ) -> Option<WindowId> {
-        let region = region.unwrap_or(DEFAULT_BOUNDS);
+        let region = region.unwrap_or_else(|| cg_rect(DEFAULT_BOUNDS));
         let bounds = Rect {
             origin: Point {
                 x: origin.x + region.origin.x,
@@ -340,8 +335,8 @@ impl SkyLight {
             backing_type,
         })?;
         let id = geometry.wid;
-        let scale = self.display_config().window_scale(1.0);
-        let bounds = desktop_rect(geometry.rect);
+        let scale = self.display_config().window_scale(PixelScale::new(1.0));
+        let bounds = geometry.rect;
         lock(&self.windows).windows.insert(
             id,
             Window {
@@ -481,10 +476,7 @@ impl SkyLight {
 
     pub(crate) fn window_status_frame(&'static self, geometry: Geometry) {
         let Geometry { wid, rect } = geometry;
-        let origin = Point {
-            x: f64::from(rect.origin.x),
-            y: f64::from(rect.origin.y),
-        };
+        let origin = rect.origin;
         {
             let mut state = lock(&self.windows);
             // WindowServer moved the window itself: what it answered before is out of date.
@@ -508,9 +500,9 @@ impl SkyLight {
                     crate::appkit::place_status(
                         wid,
                         Point {
-                            x: origin.x,
-                            y: f64::from(self.display_config().height)
-                                - origin.y
+                            x: f64::from(origin.x),
+                            y: f64::from(self.display_config().size.height)
+                                - f64::from(origin.y)
                                 - f64::from(rect.size.height),
                         },
                     );
@@ -574,11 +566,11 @@ impl SkyLight {
 
     pub(crate) fn apply_geometry(&self, geometry: Geometry) {
         if let Some(window) = lock(&self.windows).windows.get_mut(&geometry.wid) {
-            window.bounds = desktop_rect(geometry.rect);
+            window.bounds = geometry.rect;
         }
     }
 
-    pub(crate) fn input_bounds(&self, id: WindowId) -> Option<Rect> {
+    pub(crate) fn input_bounds(&self, id: WindowId) -> Option<DesktopRect> {
         lock(&self.windows)
             .windows
             .get(&id)
@@ -601,14 +593,14 @@ impl SkyLight {
     }
 
     /// A window's bounds as WindowServer has them.
-    pub fn window_bounds(&'static self, id: WindowId) -> Option<Rect> {
+    pub fn window_bounds(&'static self, id: WindowId) -> Option<DesktopRect> {
         cached_reply(
             &self.windows,
             id,
             |window| &mut window.geometry,
             || self.request(ClientMessage::WindowBounds { wid: id }),
         )
-        .map(|geometry| desktop_rect(geometry.rect))
+        .map(|geometry| geometry.rect)
     }
 
     /// Whether a window is ordered in. `false` if it is unknown.
@@ -635,9 +627,9 @@ impl SkyLight {
     }
 
     /// A window's backing scale, 1 if it is unknown.
-    pub fn window_resolution(&'static self, id: WindowId) -> f64 {
+    pub fn window_resolution(&'static self, id: WindowId) -> PixelScale {
         self.window_metadata(id)
-            .map_or(1.0, |window| window.resolution)
+            .map_or_else(|| PixelScale::new(1.0), |window| window.resolution)
     }
 
     /// A window's tags, none if it is unknown.
@@ -742,8 +734,8 @@ impl SkyLight {
     }
 
     /// Set a window's backing scale.
-    pub fn set_window_resolution(&'static self, id: WindowId, resolution: f64) {
-        if !resolution.is_finite() || resolution <= 0.0 {
+    pub fn set_window_resolution(&'static self, id: WindowId, resolution: PixelScale) {
+        if !resolution.get().is_finite() || resolution.get() <= 0.0 {
             return;
         }
         let scale = self.display_config().window_scale(resolution);
@@ -850,10 +842,7 @@ impl SkyLight {
                 .visible()
                 .filter_map(|surface| Some((surface.bounds, surface.context.clone()?)))
                 .collect();
-            if (layer.is_none() && surfaces.is_empty())
-                || window.bounds.size.width < 1.0
-                || window.bounds.size.height < 1.0
-            {
+            if (layer.is_none() && surfaces.is_empty()) || window.bounds.size.is_empty() {
                 return None;
             }
             Some((
@@ -919,7 +908,7 @@ impl SkyLight {
             ClientMessage::Flush {
                 wid: id,
                 size: bitmap.size,
-                stride: bitmap.stride() as u32,
+                stride: bitmap.stride(),
                 generation: window.generation,
                 frame: window.flush_sequence,
             }
@@ -1175,7 +1164,7 @@ impl SkyLight {
         &self,
         id: WindowId,
         surface: SurfaceId,
-        resolution: f64,
+        resolution: PixelScale,
     ) -> Result<(), Error> {
         self.with_surfaces(id, |surfaces| surfaces.set_resolution(surface, resolution))?
     }
@@ -1184,7 +1173,11 @@ impl SkyLight {
     ///
     /// # Errors
     /// [`Error::UnknownWindow`] or [`Error::UnknownSurface`].
-    pub fn surface_resolution(&self, id: WindowId, surface: SurfaceId) -> Result<f64, Error> {
+    pub fn surface_resolution(
+        &self,
+        id: WindowId,
+        surface: SurfaceId,
+    ) -> Result<PixelScale, Error> {
         self.with_surfaces(id, |surfaces| surfaces.get(surface).map(|s| s.resolution))?
     }
 
@@ -1465,7 +1458,7 @@ mod tests {
             opaque: true,
             owner: ConnectionId(1),
             tags: WindowTags::default(),
-            resolution: 1.0,
+            resolution: PixelScale::new(1.0),
         }
     }
 
@@ -1568,7 +1561,7 @@ mod tests {
             C::WindowOpacity { wid, opaque: false },
             C::WindowResolution {
                 wid,
-                resolution: 2.0,
+                resolution: PixelScale::new(2.0),
             },
             C::WindowTags {
                 wid,
@@ -1587,7 +1580,7 @@ mod tests {
         let flush = C::Flush {
             wid,
             size: sugarplum_models::PixelSize::new(1, 1),
-            stride: 4,
+            stride: sugarplum_models::Stride(4),
             generation: 1,
             frame: 1,
         };
@@ -1636,7 +1629,7 @@ mod tests {
                 skylight.set_window_opaque(WindowId(1), false)
             }),
             ("resolution", &|| {
-                skylight.set_window_resolution(WindowId(1), 2.0);
+                skylight.set_window_resolution(WindowId(1), PixelScale::new(2.0));
             }),
             ("title", &|| skylight.set_window_title(WindowId(1), "t")),
             ("move", &|| {

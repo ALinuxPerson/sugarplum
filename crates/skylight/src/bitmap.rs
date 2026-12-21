@@ -5,7 +5,7 @@ use std::io::{self, Write};
 use std::sync::Arc;
 use sugarplum_models::display::{BYTES_PER_PIXEL, MAX_BACKING_SIDE};
 use sugarplum_models::paths;
-use sugarplum_models::{Pid, PixelScale, PixelSize, WindowId};
+use sugarplum_models::{DesktopSize, Pid, PixelScale, PixelSize, Stride, WindowId};
 use sugarplum_sys::coregraphics::{self, Context};
 use sugarplum_sys::darwin::{Point, Rect, Size};
 use sugarplum_sys::quartzcore::{CaContext, Layer};
@@ -42,10 +42,10 @@ fn sanitize_scale(scale: PixelScale) -> PixelScale {
 }
 
 impl Bitmap {
-    fn dimensions(size: Size, scale: PixelScale) -> PixelSize {
+    fn dimensions(size: DesktopSize, scale: PixelScale) -> PixelSize {
         let scale = sanitize_scale(scale).get();
         let bounded =
-            |value: f64| ((value.max(0.0) * scale).round() as u32).clamp(1, MAX_BACKING_SIDE);
+            |points: u32| ((f64::from(points) * scale).round() as u32).clamp(1, MAX_BACKING_SIDE);
         PixelSize::new(bounded(size.width), bounded(size.height))
     }
 
@@ -57,7 +57,7 @@ impl Bitmap {
     /// A bitmap for logical `size` points at `scale` backing pixels per point,
     /// each side clamped to 1–`MAX_BACKING_SIDE` pixels. With a window ID its
     /// pixels are shared with WindowServer; without one they are private.
-    pub fn new(size: Size, scale: PixelScale, id: Option<WindowId>) -> Option<Self> {
+    pub fn new(size: DesktopSize, scale: PixelScale, id: Option<WindowId>) -> Option<Self> {
         let scale = sanitize_scale(scale);
         let pixel_size = Self::dimensions(size, scale);
         let (width, height) = (pixel_size.width as usize, pixel_size.height as usize);
@@ -74,7 +74,7 @@ impl Bitmap {
         });
         let pixels = Arc::new(shared.unwrap_or_else(|| Pixels::private(bytes)));
         let context = Context::bitmap(&pixels, width, height)?;
-        context.set_base_scale(scale.get());
+        context.set_base_scale(scale);
         Some(Self {
             context,
             pixels,
@@ -91,21 +91,20 @@ impl Bitmap {
     /// point-coordinate drawing callers such as `SLWindowContextCreate`.
     pub fn drawing_context(&self) -> Option<cf::Object> {
         let (width, height) = self.cg_dimensions();
-        let context =
-            Context::bitmap_with_device_scale(&self.pixels, width, height, self.scale.get())?;
+        let context = Context::bitmap_with_device_scale(&self.pixels, width, height, self.scale)?;
         Some(context.object().clone())
     }
 
     /// Whether the bitmap already has the pixel dimensions and scale `(size, scale)` asks for.
-    pub fn matches(&self, size: Size, scale: PixelScale) -> bool {
+    pub fn matches(&self, size: DesktopSize, scale: PixelScale) -> bool {
         let scale = sanitize_scale(scale);
         self.size == Self::dimensions(size, scale)
             && (self.scale.get() - scale.get()).abs() < f64::EPSILON
     }
 
     /// Bytes per row.
-    pub const fn stride(&self) -> usize {
-        self.size.width as usize * BYTES_PER_PIXEL as usize
+    pub const fn stride(&self) -> Stride {
+        Stride::packed(self.size.width)
     }
 
     /// Whether the pixels differ from the published ones.
@@ -150,13 +149,13 @@ impl Bitmap {
         }
         if let Some(layer) = layer {
             self.context.saved(|| {
-                self.context.scale(self.scale.get());
+                self.context.scale(self.scale);
                 self.draw_window_layer(&layer, popup, detail);
             });
         }
         for (rect, context) in surfaces {
             self.context.saved(|| {
-                self.context.scale(self.scale.get());
+                self.context.scale(self.scale);
                 self.render_surface(*rect, context, detail);
             });
         }
@@ -215,58 +214,23 @@ mod tests {
 
     #[test]
     fn retina_bitmap_sizes_and_matches_by_scale() {
-        let one_x = Bitmap::new(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(1.0),
-            None,
-        )
-        .expect("1x bitmap");
-        assert_eq!((one_x.size, one_x.stride()), (PixelSize::new(100, 50), 400));
-        assert!(one_x.matches(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(1.0),
-        ));
-        assert!(!one_x.matches(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(2.0),
-        ));
+        let one_x =
+            Bitmap::new(DesktopSize::new(100, 50), PixelScale::new(1.0), None).expect("1x bitmap");
+        assert_eq!(
+            (one_x.size, one_x.stride()),
+            (PixelSize::new(100, 50), Stride(400))
+        );
+        assert!(one_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
+        assert!(!one_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
 
-        let two_x = Bitmap::new(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(2.0),
-            None,
-        )
-        .expect("2x bitmap");
+        let two_x =
+            Bitmap::new(DesktopSize::new(100, 50), PixelScale::new(2.0), None).expect("2x bitmap");
         assert_eq!(
             (two_x.size, two_x.stride()),
-            (PixelSize::new(200, 100), 800)
+            (PixelSize::new(200, 100), Stride(800))
         );
-        assert!(two_x.matches(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(2.0),
-        ));
-        assert!(!two_x.matches(
-            Size {
-                width: 100.0,
-                height: 50.0,
-            },
-            PixelScale::new(1.0),
-        ));
+        assert!(two_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
+        assert!(!two_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
         assert_eq!(two_x.logical.width, 100.0);
         assert_eq!(two_x.logical.height, 50.0);
         assert!(two_x.drawing_context().is_some());

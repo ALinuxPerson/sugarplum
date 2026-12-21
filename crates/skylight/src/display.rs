@@ -79,19 +79,19 @@ pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8;
     let scale = display.scale_factor();
     let pixels = display.pixel_size();
     let row_bytes = pixels.width * BYTES_PER_PIXEL;
-    let refresh_rate = display.refresh_hz;
+    let refresh_rate = display.refresh.0;
     let fields = [
         (0x04, 7),
-        (0x08, display.width),
-        (0x0c, display.height),
+        (0x08, display.size.width),
+        (0x0c, display.size.height),
         (0x10, BYTES_PER_PIXEL),
         (0x14, row_bytes),
         (0x18, BYTES_PER_PIXEL * 8),
         (0x1c, 8),
         (0x20, 3),
         (0x24, refresh_rate),
-        (0x28, display.width),
-        (0x2c, display.height),
+        (0x28, display.size.width),
+        (0x2c, display.size.height),
         (0xb4, 1),
         (0xb8, 0xd4),
         (0xbc, refresh_rate << 16),
@@ -116,6 +116,7 @@ pub fn mode_description(display: DisplayConfig, requested_length: usize) -> [u8;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sugarplum_models::{DesktopSize, DisplayScale, RefreshRate};
 
     fn u32_at(bytes: &[u8], offset: usize) -> u32 {
         u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
@@ -124,10 +125,9 @@ mod tests {
     #[test]
     fn mode_description_layouts() {
         let display = DisplayConfig {
-            width: 1440,
-            height: 900,
-            refresh_hz: 75,
-            scale: 1,
+            size: DesktopSize::new(1440, 900),
+            refresh: RefreshRate(75),
+            scale: DisplayScale::new(1),
         };
         let current = mode_description(display, 0xd4);
         assert_eq!(current[0x08..0x10], [0xa0, 5, 0, 0, 0x84, 3, 0, 0]);
@@ -148,10 +148,9 @@ mod tests {
         );
 
         let retina = DisplayConfig {
-            width: 1280,
-            height: 800,
-            refresh_hz: 60,
-            scale: 2,
+            size: DesktopSize::new(1280, 800),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(2),
         };
         let desc = mode_description(retina, 0xd4);
         assert_eq!((u32_at(&desc, 0x08), u32_at(&desc, 0x0c)), (1280, 800));

@@ -4,11 +4,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, FrontOptions, GroupOrdering, MenuBarRecord,
-    MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelSize, ScreenshotError,
-    ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, WindowId,
-    WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, FrontOptions,
+    GroupOrdering, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelScale,
+    PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask,
+    SpaceOwner, SpaceType, Stride, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::transaction::{self, Operation};
@@ -49,7 +49,7 @@ type Server = WindowServer<Memory>;
 fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
     let config = Config {
         desktop: DesktopSize::new(width, height),
-        scale,
+        scale: DisplayScale::new(scale),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
         session_user: sugarplum_mig::connection::SessionUser::default(),
@@ -164,7 +164,7 @@ const fn flush(wid: u32, width: u32, height: u32) -> ClientMessage {
     ClientMessage::Flush {
         wid: WindowId(wid),
         size: PixelSize::new(width, height),
-        stride: 0,
+        stride: Stride(0),
         generation: 1,
         frame: 1,
     }
@@ -447,7 +447,7 @@ fn server_owns_window_metadata_and_placement() {
         ClientMessage::WindowOpacity { wid, opaque: false },
         ClientMessage::WindowResolution {
             wid,
-            resolution: 1.5,
+            resolution: PixelScale::new(1.5),
         },
         tags(set, false),
         tags(clear, true),
@@ -477,7 +477,7 @@ fn server_owns_window_metadata_and_placement() {
             opaque: false,
             owner: owner_connected.connection,
             tags: WindowTags(expected_tags),
-            resolution: 1.5,
+            resolution: PixelScale::new(1.5),
         }
     );
 
@@ -622,10 +622,9 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
     let (dock, dock_connected) = connect(&mut server, 20);
     assert_ne!(app_connected.connection, dock_connected.connection);
     let display = DisplayConfig {
-        width: 1440,
-        height: 900,
-        refresh_hz: 60,
-        scale: 1,
+        size: DesktopSize::new(1440, 900),
+        refresh: RefreshRate(60),
+        scale: DisplayScale::new(1),
     };
     assert_eq!(app_connected.display, display);
     assert_eq!(dock_connected.display, display);
@@ -653,7 +652,7 @@ fn clients_share_display_mode_and_visible_dock_bounds() {
     let padded = ClientMessage::Flush {
         wid: window.1,
         size: PixelSize::new(bounds.size.width, bounds.size.height),
-        stride: 48,
+        stride: Stride(48),
         generation: 1,
         frame: 2,
     };
@@ -752,7 +751,7 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
 fn hotkeys_are_reported_and_never_forwarded() {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
-        scale: 1,
+        scale: DisplayScale::new(1),
         keyboard_layout: "us".to_string(),
         hotkeys: true,
         session_user: sugarplum_mig::connection::SessionUser::default(),
@@ -845,10 +844,9 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     assert_eq!(
         connected.display,
         DisplayConfig {
-            width: 1280,
-            height: 800,
-            refresh_hz: 60,
-            scale: 2,
+            size: DesktopSize::new(1280, 800),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(2),
         }
     );
 
@@ -858,7 +856,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         app,
         ClientMessage::WindowResolution {
             wid,
-            resolution: 2.0,
+            resolution: PixelScale::new(2.0),
         },
     );
     // Pre-resolution 1x flush is rejected because both window resolution and display scale are 2.
@@ -881,7 +879,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     let win = server.window((app.pid, wid)).unwrap();
     assert_eq!(win.rect().size, DesktopSize::new(100, 50));
     assert_eq!(win.backing_size(), PixelSize::new(200, 100));
-    assert_eq!(win.stride(), 800);
+    assert_eq!(win.stride(), Stride(800));
     assert!(server.backings().pixels((app.pid, wid)).is_some());
 
     // The display still requires 2x, so the same backing remains valid.
@@ -890,7 +888,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         app,
         ClientMessage::WindowResolution {
             wid,
-            resolution: 1.0,
+            resolution: PixelScale::new(1.0),
         },
     );
     assert!(server.backings().pixels((app.pid, wid)).is_some());
@@ -901,7 +899,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         ClientMessage::Flush {
             wid,
             size: PixelSize::new(200, 100),
-            stride: 800,
+            stride: Stride(800),
             generation: 2,
             frame: 2,
         },
@@ -913,7 +911,7 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
         app,
         ClientMessage::WindowResolution {
             wid,
-            resolution: 3.0,
+            resolution: PixelScale::new(3.0),
         },
     );
     assert!(server.backings().pixels((app.pid, wid)).is_none());
@@ -960,7 +958,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         dock,
         ClientMessage::WindowResolution {
             wid: full_dock.1,
-            resolution: 2.0,
+            resolution: PixelScale::new(2.0),
         },
     );
     assert_eq!(server.window_at(DesktopPoint::new(50, 10)), Some(below));
@@ -982,7 +980,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         dock,
         ClientMessage::WindowResolution {
             wid: bounded.1,
-            resolution: 2.0,
+            resolution: PixelScale::new(2.0),
         },
     );
     let stride = 96;
@@ -1002,7 +1000,7 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         ClientMessage::Flush {
             wid: bounded.1,
             size: PixelSize::new(20, 12),
-            stride: stride as u32,
+            stride: Stride(stride as u32),
             generation: 1,
             frame: 2,
         },
@@ -2120,7 +2118,7 @@ fn a_fade_goes_with_its_client() {
 fn menu_bars(image: WindowKey, highlight: Option<f32>) -> ClientMessage {
     ClientMessage::MenuBars(MenuBarRecord {
         image_window: image.1,
-        available_space: Some(758),
+        available_space: Some(DesktopLength::new(758)),
         highlight: highlight.map(|x| MenuBarRect {
             x,
             y: 0.0,
@@ -2557,7 +2555,7 @@ fn status_frames(fx: &Effects) -> Vec<(ConnectionId, Geometry)> {
 fn bar_space(image: WindowKey, space: i32) -> ClientMessage {
     ClientMessage::MenuBars(MenuBarRecord {
         image_window: image.1,
-        available_space: Some(space),
+        available_space: Some(DesktopLength::new(space)),
         ..MenuBarRecord::default()
     })
 }

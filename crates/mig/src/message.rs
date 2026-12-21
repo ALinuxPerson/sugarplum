@@ -14,7 +14,7 @@
 //!
 //! Region addresses are bare integers where a message is as the kernel delivers or takes it: that is Apple's
 //! ABI, and only [`encode_request`], [`decode_reply`], [`Delivery`] and [`address_reply`]
-//! handle such messages.
+//! handle such messages. The relay (`sugarplum-mach-relay`) owns the rights and regions they name.
 
 use bitflags::bitflags;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
@@ -415,40 +415,60 @@ pub fn address_reply(message: &mut [u8], port: PortName, how: Disposition) {
     }
 }
 
+/// Why a request could not be turned into a payload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum EncodeError<E> {
+    /// The bytes are not a message the relay carries.
+    #[error(transparent)]
+    Message(#[from] MessageError),
+    /// A callback refused a descriptor, which fails the whole message.
+    #[error("a descriptor was refused: {0}")]
+    Refused(E),
+}
+
 /// A received Mach message, turned into a payload.
 ///
-/// `raw` is the message as the kernel delivered it, header first. Each port descriptor's name goes to
-/// `port` and comes back as the handle to send; each out-of-line descriptor's address and size go to
-/// `region` and come back as the bytes, which are appended to the blob. The three port fields of the
-/// header are zeroed.
+/// `raw` is the message as the kernel delivered it, header first. Each port descriptor goes to `port` with its index
+/// among the descriptors, its name and its disposition, and comes back as the handle to send; each out-of-line
+/// descriptor goes to `region` with its index, address and size, and comes back as the bytes, which are appended to
+/// the blob, and the descriptor's size is the length of those bytes. The three port fields of the header are zeroed.
 ///
 /// # Errors
 ///
-/// Returns [`MessageError`] if `raw` is not a whole message or has a descriptor kind that is not carried.
-pub fn encode_request(
+/// Returns [`EncodeError`] if `raw` is not a whole message or has a descriptor kind that is not carried, or a callback
+/// fails; nothing is half built then.
+pub fn encode_request<E>(
     raw: &[u8],
-    mut port: impl FnMut(PortName, Disposition) -> PortHandle,
-    mut region: impl FnMut(u64, u32) -> Vec<u8>,
-) -> Result<Vec<u8>, MessageError> {
+    mut port: impl FnMut(usize, PortName, Disposition) -> Result<PortHandle, E>,
+    mut region: impl FnMut(usize, u64, u32) -> Result<Vec<u8>, E>,
+) -> Result<Vec<u8>, EncodeError<E>> {
     let parsed = Message::parse(raw)?;
     let size = parsed.header.size as usize;
     let mut message = raw[..size].to_vec();
     let mut blob = Vec::new();
     let mut at = HEADER_LEN + size_of::<U32>();
-    for descriptor in &parsed.descriptors {
+    for (index, descriptor) in parsed.descriptors.iter().enumerate() {
         match *descriptor {
             Descriptor::Port {
                 handle,
                 disposition,
             } => {
-                let replaced = port(PortName(handle.0), disposition);
+                let replaced =
+                    port(index, PortName(handle.0), disposition).map_err(EncodeError::Refused)?;
                 message[at..at + 4].copy_from_slice(U32::new(replaced.0).as_bytes());
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
-                let bytes = region(offset, size);
+                let bytes = region(index, offset, size).map_err(EncodeError::Refused)?;
+                // The descriptor says how many bytes are in the blob, whatever the callback returned.
+                let placed = u32::try_from(bytes.len()).map_err(|_| MessageError::Region {
+                    offset,
+                    len: size,
+                    blob: blob.len(),
+                })?;
                 let moved = U64::new(blob.len() as u64);
                 message[at..at + 8].copy_from_slice(moved.as_bytes());
+                message[at + 12..at + 16].copy_from_slice(U32::new(placed).as_bytes());
                 blob.extend_from_slice(&bytes);
                 at += OOL_LEN;
             }
@@ -463,25 +483,53 @@ pub fn encode_request(
     Ok(message)
 }
 
-/// A reply payload, turned into a Mach message ready to send.
+/// A port descriptor of a reply, for the relay to make a right for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReplyPort {
+    /// Which descriptor of the message it is.
+    pub index: usize,
+    /// The handle the server named.
+    pub handle: PortHandle,
+    /// The disposition the server asked for.
+    pub disposition: Disposition,
+}
+
+/// An out-of-line descriptor of a reply, with its bytes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ReplyRegion {
+    /// Which descriptor of the message it is.
+    pub index: usize,
+    /// The region's bytes.
+    pub bytes: Vec<u8>,
+}
+
+/// A reply payload read for sending, which resolves nothing: the descriptors are listed and left for the relay.
 ///
-/// Each port descriptor's handle goes to `port` with its disposition and comes back as the port name;
-/// each out-of-line region's bytes go to `region` and come back as the address of a region that is
-/// sent and deallocated. The header's port fields stay zero, and its bits keep only the complex flag:
-/// [`address_reply`] adds the reply port and its disposition.
+/// Decoding is two phases by construction. This is the first: it only reads, so a payload that fails here has changed
+/// nothing. The relay then checks every handle against its tables without changing them, and only when all of them
+/// resolve takes the rights, allocates the regions and builds the message.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DecodedReply {
+    /// The message as it will be sent: the header's bits keep only the complex flag and its port fields are zero, and
+    /// every descriptor names nothing yet.
+    pub message: Vec<u8>,
+    /// The port descriptors, in order.
+    pub ports: Vec<ReplyPort>,
+    /// The out-of-line descriptors, in order.
+    pub regions: Vec<ReplyRegion>,
+}
+
+/// Read a reply payload for sending.
 ///
 /// # Errors
 ///
-/// Returns [`MessageError`] if the payload is not a whole message, a region is outside the blob, or
-/// `port` or `region` fail.
-pub fn decode_reply(
-    payload: &[u8],
-    mut port: impl FnMut(PortHandle, Disposition) -> Result<PortName, MessageError>,
-    mut region: impl FnMut(&[u8]) -> Result<u64, MessageError>,
-) -> Result<Vec<u8>, MessageError> {
+/// Returns [`MessageError`] if the payload is not a whole message or a region is outside the blob.
+pub fn decode_reply(payload: &[u8]) -> Result<DecodedReply, MessageError> {
     let parsed = Message::parse(payload)?;
     let size = parsed.header.size as usize;
     let mut message = payload[..size].to_vec();
+    let mut ports = Vec::new();
+    let mut regions = Vec::new();
     let mut at = HEADER_LEN + size_of::<U32>();
     for (index, descriptor) in parsed.descriptors.iter().enumerate() {
         match *descriptor {
@@ -489,8 +537,12 @@ pub fn decode_reply(
                 handle,
                 disposition,
             } => {
-                let name = port(handle, disposition)?;
-                message[at..at + 4].copy_from_slice(U32::new(name.0).as_bytes());
+                ports.push(ReplyPort {
+                    index,
+                    handle,
+                    disposition,
+                });
+                message[at..at + 4].fill(0);
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
@@ -499,9 +551,11 @@ pub fn decode_reply(
                     len: size,
                     blob: parsed.blob.len(),
                 })?;
-                // A zero-length region has address 0 and nothing to allocate, as the kernel makes it.
-                let address = U64::new(if bytes.is_empty() { 0 } else { region(bytes)? });
-                message[at..at + 8].copy_from_slice(address.as_bytes());
+                regions.push(ReplyRegion {
+                    index,
+                    bytes: bytes.to_vec(),
+                });
+                message[at..at + 8].fill(0);
                 message[at + 8] = 1; // deallocate
                 message[at + 9] = u8::from(CopyOption::Virtual);
                 at += OOL_LEN;
@@ -514,7 +568,11 @@ pub fn decode_reply(
         header.local = 0.into();
         header.voucher = 0.into();
     }
-    Ok(message)
+    Ok(DecodedReply {
+        message,
+        ports,
+        regions,
+    })
 }
 
 /// Builds a message in the forwarded form: a request as the relay sends it, or a reply as the server does.
@@ -660,16 +718,16 @@ mod tests {
     #[test]
     fn a_request_with_a_port_becomes_a_payload_with_a_handle() {
         let mut seen = Vec::new();
-        let payload = encode_request(
+        let payload = encode_request::<()>(
             &NEW_CONNECTION_PORT,
-            |name, disposition| {
-                seen.push((name, disposition));
-                PortHandle(7)
+            |index, name, disposition| {
+                seen.push((index, name, disposition));
+                Ok(PortHandle(7))
             },
-            |_, _| unreachable!("the request has no out-of-line region"),
+            |_, _, _| unreachable!("the request has no out-of-line region"),
         )
         .unwrap();
-        assert_eq!(seen, [(PortName(0x14357), Disposition::MoveSend)]);
+        assert_eq!(seen, [(0, PortName(0x14357), Disposition::MoveSend)]);
         let mut expected = NEW_CONNECTION_PORT;
         expected[28..32].copy_from_slice(&7u32.to_le_bytes());
         // The header's three port fields are zeroed, and msgh_id stays.
@@ -713,12 +771,12 @@ mod tests {
         raw.extend_from_slice(&[9, 9, 9, 9]);
         let size = raw.len() as u32;
         raw[4..8].copy_from_slice(&size.to_le_bytes());
-        let payload = encode_request(
+        let payload = encode_request::<()>(
             &raw,
-            |_, _| PortHandle::NULL,
-            |address, len| {
-                assert_eq!((address, len), (0x1000, 5));
-                b"hello".to_vec()
+            |_, _, _| Ok(PortHandle::NULL),
+            |index, address, len| {
+                assert_eq!((index, address, len), (0, 0x1000, 5));
+                Ok(b"hello".to_vec())
             },
         )
         .unwrap();
@@ -737,41 +795,75 @@ mod tests {
     }
 
     #[test]
-    fn a_reply_names_ports_and_regions_for_the_relay_to_resolve() {
+    fn a_reply_lists_ports_and_regions_for_the_relay_to_resolve_and_changes_nothing() {
         let payload = MessageBuilder::reply_to(MessageId(29010))
             .port(PortHandle::SESSION, Disposition::MakeSend)
             .build();
-        let message = decode_reply(
-            &payload,
-            |handle, how| {
-                assert_eq!((handle, how), (PortHandle::SESSION, Disposition::MakeSend));
-                Ok(PortName(0x2103))
-            },
-            |_| unreachable!(),
-        )
-        .unwrap();
-        assert_eq!(&message[28..32], &0x2103u32.to_le_bytes());
-        assert_eq!(&message[..4], &Bits::COMPLEX.bits().to_le_bytes());
+        let reply = decode_reply(&payload).unwrap();
+        assert_eq!(
+            reply.ports,
+            [ReplyPort {
+                index: 0,
+                handle: PortHandle::SESSION,
+                disposition: Disposition::MakeSend
+            }]
+        );
+        assert!(reply.regions.is_empty());
+        // The handle is not left in the built message for the kernel to read as a port name.
+        assert_eq!(&reply.message[28..32], &[0; 4]);
+        assert_eq!(&reply.message[..4], &Bits::COMPLEX.bits().to_le_bytes());
 
         let payload = MessageBuilder::reply_to(MessageId(29500))
             .region(b"abcdef")
             .fixed(&NdrRecord::LITTLE_ENDIAN)
             .build();
-        let message = decode_reply(
-            &payload,
-            |_, _| unreachable!(),
-            |bytes| {
-                assert_eq!(bytes, b"abcdef");
-                Ok(0xdead_0000)
-            },
-        )
-        .unwrap();
-        assert_eq!(&message[28..36], &0xdead_0000u64.to_le_bytes());
-        assert_eq!(&message[36..38], &[1, 1]);
+        let reply = decode_reply(&payload).unwrap();
         assert_eq!(
-            message.len(),
+            reply.regions,
+            [ReplyRegion {
+                index: 0,
+                bytes: b"abcdef".to_vec()
+            }]
+        );
+        assert_eq!(&reply.message[28..36], &[0; 8]);
+        assert_eq!(&reply.message[36..38], &[1, 1]);
+        assert_eq!(
+            reply.message.len(),
             Message::parse(&payload).unwrap().header.size as usize
         );
+    }
+
+    #[test]
+    fn a_failing_callback_fails_the_whole_request_and_a_size_is_what_was_placed() {
+        let mut raw = vec![0; HEADER_LEN];
+        raw[..4].copy_from_slice(&0x8000_1112u32.to_le_bytes());
+        raw.extend_from_slice(&2u32.to_le_bytes());
+        for address in [0x1000u64, 0x2000] {
+            raw.extend_from_slice(&address.to_le_bytes());
+            raw.extend_from_slice(&[1, 1, 0, KIND_OOL]);
+            raw.extend_from_slice(&5u32.to_le_bytes());
+        }
+        let size = raw.len() as u32;
+        raw[4..8].copy_from_slice(&size.to_le_bytes());
+        let refused = encode_request::<&str>(
+            &raw,
+            |_, _, _| unreachable!(),
+            |index, _, _| {
+                if index == 1 {
+                    Err("no")
+                } else {
+                    Ok(vec![0; 5])
+                }
+            },
+        );
+        assert_eq!(refused, Err(EncodeError::Refused("no")));
+        // A callback that returns fewer bytes than the descriptor said: the descriptor says what is in the blob.
+        let payload =
+            encode_request::<()>(&raw, |_, _, _| unreachable!(), |_, _, _| Ok(b"ab".to_vec()))
+                .unwrap();
+        let message = Message::parse(&payload).unwrap();
+        assert_eq!(message.region(0), Some(&b"ab"[..]));
+        assert_eq!(message.region(1), Some(&b"ab"[..]));
     }
 
     #[test]
@@ -817,21 +909,18 @@ mod tests {
         let mut escaped = payload.clone();
         escaped[28..36].copy_from_slice(&100u64.to_le_bytes());
         assert!(matches!(
-            decode_reply(&escaped, |_, _| Ok(PortName::NULL), |_| Ok(0)),
+            decode_reply(&escaped),
             Err(MessageError::Region { .. })
         ));
     }
 
     #[test]
-    fn an_empty_reply_region_is_address_zero_and_allocates_nothing() {
+    fn an_empty_reply_region_is_listed_with_no_bytes() {
         let reply = MessageBuilder::reply_to(MessageId(1)).region(&[]).build();
-        let message = decode_reply(
-            &reply,
-            |_, _| unreachable!("no port"),
-            |_| unreachable!("an empty region needs no allocation"),
-        )
-        .unwrap();
-        let parsed = Message::parse(&message).unwrap();
+        let decoded = decode_reply(&reply).unwrap();
+        assert_eq!(decoded.regions.len(), 1);
+        assert!(decoded.regions[0].bytes.is_empty());
+        let parsed = Message::parse(&decoded.message).unwrap();
         assert!(matches!(
             parsed.descriptors[..],
             [Descriptor::Ool {

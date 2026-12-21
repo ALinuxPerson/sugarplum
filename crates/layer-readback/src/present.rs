@@ -4,10 +4,10 @@ use std::time::{Duration, Instant};
 
 use euclid::Size2D;
 use sugarplum_models::display::backing_size;
-use sugarplum_models::{Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize, WindowId};
+use sugarplum_models::{
+    Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize, Stride, WindowId,
+};
 use sugarplum_protocol::ClientMessage;
-
-use crate::link::Link;
 
 /// How long a frame the compositor has not acknowledged waits before it is sent again.
 pub const RESEND_AFTER: Duration = Duration::from_millis(250);
@@ -53,7 +53,7 @@ pub fn plan(
     if size.width < 1.0 || size.height < 1.0 {
         return None;
     }
-    let scale = display.window_scale(contents_scale.get());
+    let scale = display.window_scale(contents_scale);
     let logical = whole_points(size);
     Some(Plan {
         scale,
@@ -62,7 +62,7 @@ pub fn plan(
     })
 }
 
-/// The last frame sent for a window.
+/// A frame of a window, as sent in a `Flush`.
 #[derive(Clone, Copy, Debug)]
 pub struct Sent {
     /// The window.
@@ -70,7 +70,7 @@ pub struct Sent {
     /// The frame's pixel size.
     pub size: PixelSize,
     /// Bytes per row.
-    pub stride: u32,
+    pub stride: Stride,
     /// The buffer generation.
     pub generation: u32,
     /// The frame counter.
@@ -92,18 +92,18 @@ impl Sent {
         }
     }
 
-    /// Whether the frame should be sent again at `now`: the compositor has not taken it (or a later one of the same buffer),
-    /// and [`RESEND_AFTER`] has passed since it was last sent.
+    /// Whether the frame should be sent again at `now`: the compositor has not taken it (or a later one of the same
+    /// buffer), which `acknowledged` says, and [`RESEND_AFTER`] has passed since it was last sent.
     #[must_use]
-    pub fn due(&self, link: &Link, now: Instant) -> bool {
-        !link.accepted(self.wid, self.generation, self.frame)
-            && now.duration_since(self.at) >= RESEND_AFTER
+    pub fn due(&self, acknowledged: bool, now: Instant) -> bool {
+        !acknowledged && now.duration_since(self.at) >= RESEND_AFTER
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sugarplum_models::{DisplayScale, RefreshRate};
 
     #[test]
     fn fractional_points_round_to_whole_points() {
@@ -117,14 +117,13 @@ mod tests {
     #[test]
     fn a_plan_uses_the_displays_scale_rule_and_the_backing_size_helper() {
         let display = DisplayConfig {
-            width: 1280,
-            height: 800,
-            refresh_hz: 60,
-            scale: 2,
+            size: DesktopSize::new(1280, 800),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(2),
         };
         let layer = Size2D::new(232.0, 321.0);
         let planned = plan(Some(display), layer, PixelScale::new(1.0)).unwrap();
-        assert_eq!(planned.scale, display.window_scale(1.0));
+        assert_eq!(planned.scale, display.window_scale(PixelScale::new(1.0)));
         assert_eq!(
             planned.pixels,
             backing_size(DesktopSize::new(232, 321), planned.scale)

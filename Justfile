@@ -4,13 +4,22 @@ set positional-arguments
 default:
     @just --list
 
-# Run offline checks: formatting, clippy, macOS tests, rustdoc, and Markdown links
+# Run offline checks: formatting, clippy, macOS tests, rustdoc, Markdown links, and the harness tools' self-tests
 check:
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
     RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
     python3 scripts/check-md-links.py
+    python3 harness/tools/skylight-mig-table.py --self-test
+    python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
+    python3 harness/tools/skylight-mig-table.py --check-rust crates/mig/src/table.rs
+    python3 harness/macos-probe/mig-samples.py --self-test
+    python3 harness/macos-probe/mig-fixture.py --self-test
+    python3 harness/tools/symbolize-frames.py --self-test
+    bash harness/tests/test-relay-harness.sh
+    bash harness/tests/test-readiness.sh
+    bash harness/tests/test-vm-forward.sh
 
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:

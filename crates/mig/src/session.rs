@@ -1135,7 +1135,7 @@ mod tests {
 
     /// The payload the relay forwards for a recorded request.
     fn forwarded(raw: &[u8]) -> Vec<u8> {
-        encode_request(raw, |_, _| PortHandle(5), |_, _| unreachable!()).unwrap()
+        encode_request::<()>(raw, |_, _, _| Ok(PortHandle(5)), |_, _, _| unreachable!()).unwrap()
     }
 
     fn call(port: PortKind, raw: &[u8]) -> Call {

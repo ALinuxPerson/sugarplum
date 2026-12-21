@@ -6,7 +6,7 @@ use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, Pid, PixelMap,
-    PixelOffset, PixelSize, WindowId, WindowLevel, WindowLocal, WindowTags,
+    PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -28,13 +28,13 @@ pub struct Window {
     pub(crate) rect: DesktopRect,
     pub(crate) backing_size: PixelSize,
     pub(crate) generation: u32,
-    pub(crate) stride: u32,
+    pub(crate) stride: Stride,
     pub(crate) level: WindowLevel,
     pub(crate) mapped: bool,
     pub(crate) ordered: Option<bool>,
     pub(crate) backing_type: BackingType,
     pub(crate) opaque: bool,
-    pub(crate) resolution: f64,
+    pub(crate) resolution: PixelScale,
     pub(crate) tags: WindowTags,
     pub(crate) title: String,
     pub(crate) dirty: bool,
@@ -143,13 +143,13 @@ impl Window {
             rect: DesktopRect::default(),
             backing_size: PixelSize::default(),
             generation: 0,
-            stride: 0,
+            stride: Stride(0),
             level: WindowLevel::default(),
             mapped: false,
             ordered: None,
             backing_type: BackingType::Buffered,
             opaque: true,
-            resolution: 1.0,
+            resolution: PixelScale::new(1.0),
             tags: WindowTags::default(),
             title: String::new(),
             dirty: false,
@@ -248,7 +248,7 @@ impl Window {
     }
 
     /// Bytes per row of its pixels.
-    pub const fn stride(&self) -> u32 {
+    pub const fn stride(&self) -> Stride {
         self.stride
     }
 
@@ -309,7 +309,7 @@ impl Window {
         let (px_lo, py_lo) = (low.x as usize, low.y as usize);
         let px_hi = next.x.max(low.x + 1).min(bw) as usize;
         let py_hi = next.y.max(low.y + 1).min(bh) as usize;
-        let stride = self.stride as usize;
+        let stride = self.stride.bytes();
         let bytes_per_pixel = BYTES_PER_PIXEL as usize;
         for py in py_lo..py_hi {
             let Some(row) = py.checked_mul(stride) else {
@@ -333,7 +333,7 @@ impl Window {
 
     /// The visible area of the window on the desktop, in points.
     pub(crate) fn pixel_bounds(&self, pixels: &[u8], desktop: DesktopSize) -> Option<DesktopBox> {
-        let stride = self.stride as usize;
+        let stride = self.stride.bytes();
         let map = PixelMap::new(self.rect.size, self.backing_size)?;
         if stride == 0 {
             return None;

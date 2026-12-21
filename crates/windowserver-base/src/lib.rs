@@ -35,8 +35,8 @@ mod window;
 mod window_list;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, PortHandle, ScreenshotError, Seq,
-    WindowId,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, Pid, PortHandle,
+    RefreshRate, ScreenshotError, Seq, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -66,8 +66,8 @@ pub const FADE_STEP: std::time::Duration = std::time::Duration::from_millis(34);
 pub struct Config {
     /// The logical desktop size.
     pub desktop: DesktopSize,
-    /// Backing pixels per desktop point (1 or 2).
-    pub scale: u32,
+    /// Backing pixels per desktop point.
+    pub scale: DisplayScale,
     /// The XKB layout announced to apps.
     pub keyboard_layout: String,
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
@@ -194,14 +194,9 @@ impl<B: Backings> WindowServer<B> {
     /// The virtual display mode announced to connecting clients.
     pub const fn display(&self) -> DisplayConfig {
         DisplayConfig {
-            width: self.config.desktop.width,
-            height: self.config.desktop.height,
-            refresh_hz: 60,
-            scale: if self.config.scale == 0 {
-                1
-            } else {
-                self.config.scale
-            },
+            size: self.config.desktop,
+            refresh: RefreshRate(60),
+            scale: self.config.scale,
         }
     }
 
@@ -423,9 +418,13 @@ impl<B: Backings> WindowServer<B> {
         self.memory.forget(client);
         self.presenters.remove(&client);
         self.structural.retain(|_, region| region.owner != client);
+        let mach = self.sessions.is_mach(client);
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
+        // The windows of a Mach connection are told to the process's presenter, which is still there at this point: it
+        // goes with the process's last Mach connection, just below.
+        let presenter = self.presenter_of(pid).filter(|_| mach);
         // The presenter of a process goes with its last Mach connection.
         if !self.sessions.has_mach_connection(pid) {
             self.presenters.retain(|_, presenting| *presenting != pid);
@@ -445,7 +444,14 @@ impl<B: Backings> WindowServer<B> {
         for &key in &released {
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
-            self.backings.unmap(key);
+            if mach {
+                self.backings.discard(key);
+            } else {
+                self.backings.unmap(key);
+            }
+            if let Some(presenter) = presenter {
+                fx.send(presenter, pid, ServerMessage::WindowGone { wid: key.1 });
+            }
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);

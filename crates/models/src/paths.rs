@@ -118,10 +118,10 @@ pub fn skylight_log(pid: Pid) -> DarlingPath {
     )
 }
 
-/// The socket the layer readback library presents on: `SUGARPLUM_LAYER_READBACK_SOCK`, else [`socket`] as Darling names it.
+/// The socket the layer readback library presents on: `SUGARPLUM_LAYER_READBACK_SOCKET`, else [`socket`] as Darling names it.
 #[must_use]
 pub fn layer_readback_socket() -> DarlingPath {
-    vars::layer_readback::sock().map_or_else(|| socket().to_darling(), DarlingPath)
+    vars::layer_readback::socket().map_or_else(|| socket().to_darling(), DarlingPath)
 }
 
 /// The layer readback library's log file: `SUGARPLUM_LAYER_READBACK_LOG_FILE`, else one per process.

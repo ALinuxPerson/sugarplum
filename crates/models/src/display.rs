@@ -1,24 +1,26 @@
 //! The virtual display and its pixel format.
 
-use crate::geometry::{DesktopSize, PixelScale, PixelSize};
+use crate::geometry::{DesktopSize, PixelScale, PixelSize, Stride};
 use crate::id::newtype;
 
 /// Bytes in one window pixel.
 pub const BYTES_PER_PIXEL: u32 = 4;
 
-/// The largest row alignment a frame may be padded to: a bound chosen above the largest padding in the existing tests (a
-/// 20 pixel row padded to 96 bytes), not a measured CoreGraphics value. A stride may be the row's bytes rounded up to it, and
-/// no more.
+/// The largest row alignment, in bytes, a frame may be padded to: a bound chosen above the largest padding in the existing
+/// tests (a 20 pixel row padded to 96 bytes), not a measured CoreGraphics value. A stride may be the row's bytes rounded up
+/// to it, and no more.
 pub const ROW_ALIGNMENT: u32 = 64;
 
 /// The largest stride a frame of `width` pixels may declare: its row of pixels rounded up to [`ROW_ALIGNMENT`].
 #[must_use]
-pub const fn max_stride(width: u32) -> u32 {
-    width
-        .saturating_mul(BYTES_PER_PIXEL)
-        .saturating_add(ROW_ALIGNMENT - 1)
-        / ROW_ALIGNMENT
-        * ROW_ALIGNMENT
+pub const fn max_stride(width: u32) -> Stride {
+    Stride(
+        width
+            .saturating_mul(BYTES_PER_PIXEL)
+            .saturating_add(ROW_ALIGNMENT - 1)
+            / ROW_ALIGNMENT
+            * ROW_ALIGNMENT,
+    )
 }
 
 /// Maximum pixel width or height of one window backing buffer.
@@ -28,68 +30,95 @@ pub const MAX_BACKING_SIDE: u32 = 8192;
 /// little-endian, which is Wayland's ARGB8888.
 pub const BITMAP_INFO_ARGB8888: u32 = 0x2002;
 
+newtype! {
+    /// A display's refresh rate, in hertz.
+    RefreshRate(u32)
+}
+
+/// The whole number of backing pixels per desktop point a display has (1 or 2), never 0. The only place it becomes a
+/// [`PixelScale`] is [`DisplayScale::pixel_scale`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct DisplayScale(u32);
+
+impl Default for DisplayScale {
+    fn default() -> Self {
+        Self(1)
+    }
+}
+
+impl DisplayScale {
+    /// The scale of `factor` pixels per point; 0 (a wire frame that says nothing) is treated as 1.
+    #[must_use]
+    pub const fn new(factor: u32) -> Self {
+        Self(if factor == 0 { 1 } else { factor })
+    }
+
+    /// The whole number of pixels per point, at least 1.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+
+    /// The same scale as the fractional factor window backings use.
+    #[must_use]
+    pub fn pixel_scale(self) -> PixelScale {
+        PixelScale::new(f64::from(self.0))
+    }
+}
+
 /// The fixed logical desktop mode for a WindowServer session. Output scaling
 /// and letterboxing are compositor details and do not change this mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayConfig {
-    /// Width in desktop points.
-    pub width: u32,
-    /// Height in desktop points.
-    pub height: u32,
-    /// Refresh rate in hertz.
-    pub refresh_hz: u32,
-    /// Backing pixels per desktop point (1 or 2).
-    pub scale: u32,
+    /// The size in desktop points.
+    pub size: DesktopSize,
+    /// The refresh rate.
+    pub refresh: RefreshRate,
+    /// Backing pixels per desktop point.
+    pub scale: DisplayScale,
 }
 
 impl Default for DisplayConfig {
     fn default() -> Self {
         Self {
-            width: 0,
-            height: 0,
-            refresh_hz: 0,
-            scale: 1,
+            size: DesktopSize::new(0, 0),
+            refresh: RefreshRate(0),
+            scale: DisplayScale::default(),
         }
     }
 }
 
 impl DisplayConfig {
-    /// Positive backing pixels per desktop point, treating 0 as 1.
+    /// Positive whole backing pixels per desktop point.
     #[inline]
     pub const fn scale_factor(self) -> u32 {
-        if self.scale == 0 { 1 } else { self.scale }
+        self.scale.get()
     }
 
     /// WindowServer's backing contract. A layer's source density does not
     /// change the destination bitmap used by all drawing paths.
-    pub fn window_scale(self, resolution: f64) -> PixelScale {
-        let display = f64::from(self.scale_factor());
-        PixelScale::new(if resolution.is_finite() {
-            resolution.max(display)
+    pub fn window_scale(self, resolution: PixelScale) -> PixelScale {
+        let display = self.scale().get();
+        PixelScale::new(if resolution.get().is_finite() {
+            resolution.get().max(display)
         } else {
             display
         })
-    }
-
-    /// The mode's size in desktop points.
-    #[inline]
-    pub const fn size(self) -> DesktopSize {
-        DesktopSize::new(self.width, self.height)
     }
 
     /// The mode's size in backing pixels.
     #[inline]
     pub const fn pixel_size(self) -> PixelSize {
         PixelSize::new(
-            self.width.saturating_mul(self.scale_factor()),
-            self.height.saturating_mul(self.scale_factor()),
+            self.size.width.saturating_mul(self.scale_factor()),
+            self.size.height.saturating_mul(self.scale_factor()),
         )
     }
 
     /// Backing pixels per point as a typed scale.
     #[inline]
     pub fn scale(self) -> PixelScale {
-        PixelScale::new(f64::from(self.scale_factor()))
+        self.scale.pixel_scale()
     }
 }
 
@@ -155,29 +184,50 @@ mod tests {
     #[test]
     fn display_config_defaults_and_pixel_dimensions() {
         let default = DisplayConfig::default();
-        assert_eq!(default.scale, 1);
+        assert_eq!(default.scale, DisplayScale::new(1));
         assert_eq!(default.scale_factor(), 1);
         assert_eq!(default.pixel_size(), PixelSize::new(0, 0));
 
         let zero_scale = DisplayConfig {
-            width: 1280,
-            height: 800,
-            refresh_hz: 60,
-            scale: 0,
+            size: DesktopSize::new(1280, 800),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(0),
         };
         assert_eq!(zero_scale.scale_factor(), 1);
         assert_eq!(zero_scale.pixel_size(), PixelSize::new(1280, 800));
 
         let retina = DisplayConfig {
-            width: 1280,
-            height: 800,
-            refresh_hz: 60,
-            scale: 2,
+            size: DesktopSize::new(1280, 800),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(2),
         };
         assert_eq!(retina.scale_factor(), 2);
         assert_eq!(retina.scale().get(), 2.0);
-        assert_eq!(retina.size(), DesktopSize::new(1280, 800));
+        assert_eq!(retina.size, DesktopSize::new(1280, 800));
         assert_eq!(retina.pixel_size(), PixelSize::new(2560, 1600));
+        // A window's backing is at least the display's scale, whatever its own resolution says.
+        assert_eq!(retina.window_scale(PixelScale::new(1.0)).get(), 2.0);
+        assert_eq!(retina.window_scale(PixelScale::new(3.0)).get(), 3.0);
+        assert_eq!(retina.window_scale(PixelScale::new(f64::NAN)).get(), 2.0);
+    }
+
+    #[test]
+    fn a_stride_is_the_row_in_bytes_and_at_most_the_row_padded_to_the_alignment() {
+        assert_eq!(Stride::packed(100), Stride(400));
+        assert_eq!(Stride::packed(100).bytes(), 400);
+        assert_eq!(Stride::packed(u32::MAX), Stride(u32::MAX));
+        // 100 pixels are 400 bytes, which rounds up to 448 (7 x 64); an exact multiple stays.
+        assert_eq!(max_stride(100), Stride(448));
+        assert_eq!(max_stride(16), Stride(64));
+        assert_eq!(max_stride(0), Stride(0));
+        assert_eq!(max_stride(u32::MAX).0 % ROW_ALIGNMENT, 0);
+    }
+
+    #[test]
+    fn a_display_scale_is_never_zero_and_becomes_a_pixel_scale_in_one_place() {
+        assert_eq!(DisplayScale::new(0), DisplayScale::new(1));
+        assert_eq!(DisplayScale::default().get(), 1);
+        assert_eq!(DisplayScale::new(2).pixel_scale().get(), 2.0);
     }
 
     #[test]

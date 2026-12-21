@@ -191,7 +191,7 @@ abi! {
         // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| Point {
             x: event.location.x,
-            y: f64::from(with_logging(|| skylight().display_config()).height) - event.location.y,
+            y: f64::from(with_logging(|| skylight().display_config()).size.height) - event.location.y,
         }) }.unwrap_or_default()
     }
     fn SLEventGetIntegerValueField(object: Raw, field: u32) -> i64 {

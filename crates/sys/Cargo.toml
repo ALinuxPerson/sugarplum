@@ -48,3 +48,9 @@ zerocopy.workspace = true
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc.workspace = true
+
+# The tests that count the task's port names and mapped memory run in one thread of their own process: another test's
+# threads would change the counts under them.
+[[test]]
+name = "mach_leaks"
+harness = false

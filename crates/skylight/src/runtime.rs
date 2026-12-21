@@ -122,6 +122,7 @@ impl SkyLight {
             | ServerMessage::MachMemoryRead { .. }
             | ServerMessage::MachMemoryDestroy { .. }
             | ServerMessage::FrameAccepted { .. }
+            | ServerMessage::WindowGone { .. }
             | ServerMessage::WindowList { .. } => return,
         };
         let point = Point {
@@ -139,8 +140,8 @@ impl SkyLight {
                 y: event.window_position.y.into(),
             },
             |bounds| Point {
-                x: point.x - bounds.origin.x,
-                y: point.y - bounds.origin.y,
+                x: point.x - f64::from(bounds.origin.x),
+                y: point.y - f64::from(bounds.origin.y),
             },
         );
         let data = lock(&self.input).build(event, relative);

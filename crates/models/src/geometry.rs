@@ -17,6 +17,15 @@ pub enum Pixel {}
 #[derive(Clone, Copy, Debug)]
 pub enum WindowLocal {}
 
+/// The unit of a layer's own coordinates (`CALayer.bounds`): points with the origin of the layer's coordinate space. For a
+/// window's root layer that space is the window's own, and a size in it is the window's size in desktop points (convert with
+/// [`euclid::Size2D::cast_unit`] where that is meant).
+#[derive(Clone, Copy, Debug)]
+pub enum LayerLocal {}
+
+/// A rectangle in a layer's own coordinates, in fractional points.
+pub type LayerRect = euclid::Rect<f64, LayerLocal>;
+
 /// A point in a window's own coordinates.
 pub type WindowPoint = euclid::Point2D<i32, WindowLocal>;
 
@@ -42,6 +51,31 @@ pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 
 /// A size in backing pixels.
 pub type PixelSize = euclid::Size2D<u32, Pixel>;
+
+/// A length in desktop points.
+pub type DesktopLength = euclid::Length<i32, Desktop>;
+
+/// Bytes from the start of one row of a pixel buffer to the start of the next (`bytesPerRow`). At least the row's pixels,
+/// and at most the row rounded up to [`crate::display::ROW_ALIGNMENT`]. Zero means "tightly packed" in a `Flush`.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display,
+)]
+#[display("{_0}")]
+pub struct Stride(pub u32);
+
+impl Stride {
+    /// The stride of a row `width` pixels wide with nothing after it.
+    #[must_use]
+    pub const fn packed(width: u32) -> Self {
+        Self(width.saturating_mul(crate::display::BYTES_PER_PIXEL))
+    }
+
+    /// The stride in bytes, to index a buffer with.
+    #[must_use]
+    pub const fn bytes(self) -> usize {
+        self.0 as usize
+    }
+}
 
 /// A point on the desktop.
 pub type DesktopPoint = euclid::Point2D<i32, Desktop>;

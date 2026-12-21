@@ -31,7 +31,7 @@ use smithay::reexports::input::Libinput;
 use smithay::reexports::input::event::pointer::ButtonState;
 use smithay::reexports::rustix::fs::OFlags;
 use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
-use sugarplum_models::{DesktopPoint, ScreenshotError, XkbKeycode};
+use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
 use sugarplum_windowserver_base::{
     Config, FADE_STEP, Hotkey, Input, ScreenshotRequest, WindowServer, is_modifier,
 };
@@ -204,7 +204,7 @@ pub fn run(
     let (mode_w, mode_h) = output.mode.size();
     let output_size = Size::from((i32::from(mode_w), i32::from(mode_h)));
     let layout = Layout::fit(output_size, desktop);
-    config.scale = scale.unwrap_or_else(|| scene::backing_scale(layout.scale));
+    config.scale = scale.map_or_else(|| scene::backing_scale(layout.scale), DisplayScale::new);
     tracing::info!(
         "drm backend device={} connector={} mode={}x{}@{} crtc={} scale={} backing_scale={} offset={},{}",
         gpu.display(),
@@ -214,7 +214,7 @@ pub fn run(
         output.mode.vrefresh(),
         u32::from(output.crtc),
         layout.scale,
-        config.scale,
+        config.scale.get(),
         layout.offset.x,
         layout.offset.y
     );

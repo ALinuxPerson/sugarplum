@@ -13,8 +13,8 @@ use sugarplum_mig::window::{
     ShapeBoundsReply, WINDOW_STATE_PAGE_SIZE, WindowCall, WordsReply, done,
 };
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopPoint, DesktopRect, Pid, PixelScale, ReturnCode, Seq, WindowId,
-    WindowTags,
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, Pid, PixelScale, ReturnCode,
+    Seq, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
 
@@ -255,7 +255,15 @@ impl<B: Backings> WindowServer<B> {
                         fx,
                     );
                 }
-                let Some(state) = self.new_memory(client, WINDOW_STATE_PAGE_SIZE, &[], fx) else {
+                // The window's state page stays read-write: nothing known says the client only reads it (unlike the
+                // event and display pages), so it keeps the access the relay always gave.
+                let Some(state) = self.new_memory(
+                    client,
+                    WINDOW_STATE_PAGE_SIZE,
+                    &[],
+                    MemoryAccess::ReadWrite,
+                    fx,
+                ) else {
                     return Err(MigError::BadArguments);
                 };
                 reply(ReplyMessage::encode(&CreateWindowReply {
@@ -348,15 +356,17 @@ impl<B: Backings> WindowServer<B> {
                     self,
                     ClientMessage::WindowResolution {
                         wid: request.wid,
-                        resolution: request.resolution.get(),
+                        resolution: request.resolution,
                     },
                     fx,
                 );
                 reply(done::<sugarplum_mig::window::SetWindowResolution>())
             }
             W::GetResolution(_) => {
-                let resolution =
-                    PixelScale::new(self.windows.get(key).map_or(1.0, |win| win.resolution));
+                let resolution = self
+                    .windows
+                    .get(key)
+                    .map_or_else(|| PixelScale::new(1.0), |win| win.resolution);
                 reply(ReplyMessage::encode(&ResolutionReply { resolution }))
             }
             W::SetHasAlpha(request) => {

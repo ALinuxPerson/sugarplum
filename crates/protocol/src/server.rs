@@ -1,8 +1,8 @@
 //! Messages from WindowServer to apps.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, MouseButton, PortHandle,
-    ScreenshotError, Seq, WindowId, XkbKeycode,
+    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
+    PortHandle, ScreenshotError, Seq, WindowId, XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -97,6 +97,9 @@ pub enum ServerMessage {
         handle: PortHandle,
         /// Its size in bytes.
         size: u32,
+        /// How the client may map it. The server asks for read-only for every page it fills and the client only
+        /// reads.
+        access: MemoryAccess,
     },
     /// Write the `len` bytes that follow the frame at `offset` of a memory object.
     MachMemoryWrite {
@@ -124,8 +127,8 @@ pub enum ServerMessage {
         /// The object.
         handle: PortHandle,
     },
-    /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. The only thing
-    /// besides the display reply that a presenter is ever sent.
+    /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. With
+    /// [`ServerMessage::WindowGone`] and the display reply, all that a presenter is ever sent.
     FrameAccepted {
         /// The window.
         wid: WindowId,
@@ -133,6 +136,13 @@ pub enum ServerMessage {
         generation: u32,
         /// The presenter's frame counter.
         frame: u32,
+    },
+    /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
+    /// it went away, or the presenter flushed a window the server never had. The presenter, which cannot see the window
+    /// go (that happens over Mach, inside Apple's SkyLight), drops everything it keeps for `wid` and stops sending it.
+    WindowGone {
+        /// The window.
+        wid: WindowId,
     },
     /// Where a registered status item now is.
     StatusFrame(Geometry),
@@ -288,9 +298,14 @@ impl Encode for ServerMessage {
                 frame.w.set(len);
                 Opcode::MachReply
             }
-            Self::MachMemoryCreate { handle, size } => {
+            Self::MachMemoryCreate {
+                handle,
+                size,
+                access,
+            } => {
                 frame.wid.set(handle.0);
                 frame.w.set(size);
+                frame.arg0.set(u32::from(access).cast_signed());
                 Opcode::MachMemoryCreate
             }
             Self::MachMemoryWrite {
@@ -328,6 +343,10 @@ impl Encode for ServerMessage {
                 frame.w.set(generation);
                 frame.h.set(counter);
                 Opcode::FrameAccepted
+            }
+            Self::WindowGone { wid } => {
+                frame.wid.set(wid.0);
+                Opcode::WindowGone
             }
             Self::StatusFrame(geometry) => {
                 geometry.encode_into(frame);
@@ -427,6 +446,12 @@ impl Decode for ServerMessage {
             Opcode::MachMemoryCreate => Self::MachMemoryCreate {
                 handle: PortHandle(frame.wid.get()),
                 size: frame.w.get(),
+                access: MemoryAccess::try_from(frame.arg0.get().cast_unsigned()).map_err(|_| {
+                    DecodeError::Value {
+                        field: "memory access",
+                        value: i64::from(frame.arg0.get()),
+                    }
+                })?,
             },
             Opcode::MachMemoryWrite => Self::MachMemoryWrite {
                 handle: PortHandle(frame.wid.get()),
@@ -446,6 +471,9 @@ impl Decode for ServerMessage {
                 wid: WindowId(frame.wid.get()),
                 generation: frame.w.get(),
                 frame: frame.h.get(),
+            },
+            Opcode::WindowGone => Self::WindowGone {
+                wid: WindowId(frame.wid.get()),
             },
             Opcode::StatusFrame => Self::StatusFrame(Geometry::decode(frame)?),
             Opcode::KeyboardKey => {

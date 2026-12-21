@@ -8,6 +8,14 @@ pub trait Backings {
     fn map(&mut self, key: WindowKey);
     /// Drop a mapping, once the window is resized or destroyed.
     fn unmap(&mut self, key: WindowKey);
+    /// Drop a mapping because the window of a Mach connection is gone, and with it the buffer file the app's readback
+    /// library wrote, which nothing else removes. The default only drops the mapping.
+    ///
+    /// Windows of the socket path never come here: SkyLight's overlay and the server both leave those files alone, and
+    /// that stays so.
+    fn discard(&mut self, key: WindowKey) {
+        self.unmap(key);
+    }
     /// A window's mapped pixels.
     fn pixels(&self, key: WindowKey) -> Option<&[u8]>;
 }

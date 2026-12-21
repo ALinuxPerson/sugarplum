@@ -68,8 +68,8 @@ abi! {
     }
     fn SLGetDisplaysWithPoint(point: Point, max: u32, displays: *mut DisplayId, count: *mut u32) -> i32 {
         let display = display_config();
-        if (0.0..f64::from(display.width)).contains(&point.x)
-            && (0.0..f64::from(display.height)).contains(&point.y) {
+        if (0.0..f64::from(display.size.width)).contains(&point.x)
+            && (0.0..f64::from(display.size.height)).contains(&point.y) {
             // SAFETY: this export's pointer contract is the callee's, which checks for null.
             unsafe { SLSGetActiveDisplayList(max, displays, count) }
         } else {
@@ -87,7 +87,7 @@ abi! {
         let display = display_config();
         Rect {
             origin: Point::default(),
-            size: Size { width: display.width.into(), height: display.height.into() },
+            size: Size { width: display.size.width.into(), height: display.size.height.into() },
         }
     }
     fn SLSGetDisplayBounds(display: DisplayId, rect: *mut Rect) -> i32 {

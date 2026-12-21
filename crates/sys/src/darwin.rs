@@ -75,6 +75,41 @@ pub fn main_after(operation: impl FnOnce() + Send + 'static, delay_ms: u64) {
     }
 }
 
+/// Run `operation` once on a background dispatch queue, so that it never runs on the calling thread (and not on the
+/// main queue either). A library that must not block the app's main thread uses it to start its own threads.
+pub fn background(operation: impl FnOnce() + Send + 'static) {
+    use dispatch2::{DispatchQueue, DispatchQueueGlobalPriority, GlobalQueueIdentifier};
+    DispatchQueue::global_queue(GlobalQueueIdentifier::Priority(
+        DispatchQueueGlobalPriority::Default,
+    ))
+    .exec_async(operation);
+}
+
+/// Make a write to the socket `fd` whose peer is gone fail with `EPIPE`, rather than raise `SIGPIPE` in the process.
+///
+/// # Errors
+/// If the system refuses the option.
+pub fn set_no_sigpipe(fd: std::os::fd::BorrowedFd<'_>) -> std::io::Result<()> {
+    use std::os::fd::AsRawFd;
+    let on: libc::c_int = 1;
+    // SAFETY: `fd` is a descriptor the caller keeps open for the call, `on` is a live `c_int` and its size is the
+    // option's length.
+    let result = unsafe {
+        libc::setsockopt(
+            fd.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw const on).cast(),
+            libc::socklen_t::try_from(size_of::<libc::c_int>()).unwrap_or(4),
+        )
+    };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
 /// Whether the caller is on the process's main thread.
 pub fn main_thread() -> bool {
     objc2::MainThreadMarker::new().is_some()

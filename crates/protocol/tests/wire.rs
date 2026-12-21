@@ -1,10 +1,11 @@
 //! The frames and messages on the wire.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, FrontOptions, GroupOrdering, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers,
-    MouseButton, OrderPlace, Pid, PixelSize, ScreenshotFlags, Seq, WindowId, WindowLevel,
-    WindowTags, XkbKeycode,
+    BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    DisplayConfig, DisplayScale, DockOrientation, DockReason, FrontOptions, GroupOrdering,
+    InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelScale,
+    PixelSize, RefreshRate, ScreenshotFlags, Seq, Stride, WindowId, WindowLevel, WindowTags,
+    XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -70,7 +71,7 @@ const fn open_menu_bar() -> MenuBarRecord {
     MenuBarRecord {
         image_window: WindowId(120),
         inactive_image_window: WindowId(121),
-        available_space: Some(758),
+        available_space: Some(DesktopLength::new(758)),
         flags: 2,
         revealed: true,
         highlight: Some(MenuBarRect {
@@ -103,8 +104,8 @@ fn a_menu_bar_message_fits_a_frame_and_keeps_zero_apart_from_missing() {
     };
     for record in [
         space(None),
-        space(Some(0)),
-        space(Some(-5)),
+        space(Some(DesktopLength::new(0))),
+        space(Some(DesktopLength::new(-5))),
         open_menu_bar(),
     ] {
         let frame = ClientMessage::MenuBars(record).encode(HEADER);
@@ -132,7 +133,7 @@ fn client_messages_keep_their_frames() {
         (C::Move { wid, origin: DesktopPoint::new(-1, 2) }, (3, 5, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::Order { wid, place: OrderPlace::Below, relative_to: WindowId(6) }, (4, 5, 0, 0, 6, 0, -1, 9), text(b"")),
         (C::Title { wid, title: title.into() }, (5, 5, 0, 0, 0, 0, 0, 9), text(title.as_bytes())),
-        (C::Flush { wid, size: PixelSize::new(3, 4), stride: 12, generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
+        (C::Flush { wid, size: PixelSize::new(3, 4), stride: Stride(12), generation: 27, frame: 7 }, (6, 5, 27, 0, 3, 4, 12, 7), text(b"")),
         (C::Release { wid }, (7, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::Level { wid, level: WindowLevel::Dock }, (8, 5, 0, 0, 0, 0, 20, 9), text(b"")),
         (C::ActivatePid { target: Pid(42), options: FrontOptions::empty() }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),
@@ -150,7 +151,7 @@ fn client_messages_keep_their_frames() {
         (C::WindowFade { wid, property: FadeProperty::OnOrderOut(true) }, (24, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowFade { wid, property: FadeProperty::DurationMs(236) }, (24, 5, 0, 0, 236, 0, 2, 9), text(b"")),
         (C::WindowOpacity { wid, opaque: true }, (16, 5, 0, 0, 0, 0, 1, 9), text(b"")),
-        (C::WindowResolution { wid, resolution: 1.5 }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
+        (C::WindowResolution { wid, resolution: PixelScale::new(1.5) }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
         (C::WindowTags { wid, mask: WindowTags(tags), clear: true }, (18, 5, 0, 0, 0, 0, 1, 9), text(&tags)),
         (C::Spaces { len: 80 }, (19, 0, 0, 0, 80, 0, 0, 9), text(b"")),
         (C::PointerState, (20, 0, 0, 0, 0, 0, 0, 9), text(b"")),
@@ -231,6 +232,8 @@ fn server_messages_keep_their_frames() {
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),
         (S::WindowList { seq: Seq(9), result: Ok(()), count: 7 }, (113, 0, 0, 0, 7, 0, 0, 9), text(b"")),
+        (S::FrameAccepted { wid: WindowId(5), generation: 2, frame: 7 }, (120, 5, 0, 0, 2, 7, 0, 0), text(b"")),
+        (S::WindowGone { wid: WindowId(5) }, (121, 5, 0, 0, 0, 0, 0, 0), text(b"")),
     ];
     for (message, expected, expected_text) in cases {
         let frame = message.encode(Pid(258).into());
@@ -255,10 +258,9 @@ fn reply_bodies_round_trip() {
     check(Connected {
         connection: ConnectionId(0x10001),
         display: DisplayConfig {
-            width: 1440,
-            height: 900,
-            refresh_hz: 60,
-            scale: 2,
+            size: DesktopSize::new(1440, 900),
+            refresh: RefreshRate(60),
+            scale: DisplayScale::new(2),
         },
     });
     // Zero scale bytes from an older peer decode safely as 1.
@@ -267,10 +269,9 @@ fn reply_bodies_round_trip() {
         &Connected {
             connection: ConnectionId(0x10001),
             display: DisplayConfig {
-                width: 1440,
-                height: 900,
-                refresh_hz: 60,
-                scale: 1,
+                size: DesktopSize::new(1440, 900),
+                refresh: RefreshRate(60),
+                scale: DisplayScale::new(1),
             },
         },
     );
@@ -282,7 +283,7 @@ fn reply_bodies_round_trip() {
         panic!("expected reply");
     };
     let decoded: Connected = reply.body().expect("connected");
-    assert_eq!(decoded.display.scale, 1);
+    assert_eq!(decoded.display.scale, DisplayScale::new(1));
     check(Geometry {
         wid: WindowId(5),
         rect: RECT,
@@ -300,7 +301,7 @@ fn reply_bodies_round_trip() {
         opaque: false,
         owner: ConnectionId(6),
         tags: WindowTags([7; 16]),
-        resolution: 1.5,
+        resolution: PixelScale::new(1.5),
     });
     check(PointerState {
         position: DesktopPoint::new(1, 2),
@@ -336,6 +337,12 @@ fn unknown_frames_are_not_messages() {
     assert_eq!(
         ServerMessage::decode(&connect).unwrap_err(),
         DecodeError::Direction(Opcode::Connect)
+    );
+    // A presenter's `WindowGone` is the server's word: a client cannot send it.
+    let gone = ServerMessage::WindowGone { wid: WindowId(5) }.encode(HEADER);
+    assert_eq!(
+        ClientMessage::decode(&gone),
+        Err(DecodeError::Direction(Opcode::WindowGone))
     );
     let mut bad_magic = connect;
     bad_magic.magic.set(0);
@@ -445,16 +452,22 @@ fn mach_messages_have_fixed_frames_and_their_own_payload_limit() {
         DecodeError::Direction(Opcode::MachRequest)
     );
 
+    // The token and the header's sequence number differ, so a frame that carried the wrong one is noticed: the token
+    // is what the frame's sequence field holds.
     let reply = ServerMessage::MachReply {
-        token: Seq(9),
+        token: Seq(31),
         len: 40,
     };
-    let frame = reply.encode(HEADER);
-    assert_eq!(wire(frame), (115, 0, 0, 0, 40, 0, 0, 9));
+    let other = Header {
+        pid: HEADER.pid,
+        seq: Seq(77),
+    };
+    let frame = reply.encode(other);
+    assert_eq!(wire(frame), (115, 0, 0, 0, 40, 0, 0, 31));
     assert!(matches!(
         ServerMessage::decode(&frame),
         Ok(ServerMessage::MachReply {
-            token: Seq(9),
+            token: Seq(31),
             len: 40
         })
     ));
@@ -495,8 +508,20 @@ fn mach_memory_messages_have_fixed_frames() {
     let handle = PortHandle::memory(2).unwrap();
     let cases = [
         (
-            ServerMessage::MachMemoryCreate { handle, size: 4096 },
+            ServerMessage::MachMemoryCreate {
+                handle,
+                size: 4096,
+                access: sugarplum_models::MemoryAccess::ReadWrite,
+            },
             (116, handle.0, 0, 0, 4096, 0, 0, 9),
+        ),
+        (
+            ServerMessage::MachMemoryCreate {
+                handle,
+                size: 4096,
+                access: sugarplum_models::MemoryAccess::ReadOnly,
+            },
+            (116, handle.0, 0, 0, 4096, 0, 1, 9),
         ),
         (
             ServerMessage::MachMemoryWrite {
@@ -530,6 +555,18 @@ fn mach_memory_messages_have_fixed_frames() {
             DecodeError::Direction(Opcode::try_from(golden.0).unwrap())
         );
     }
+    // An access that is neither read-write nor read-only is not a message.
+    let mut bad = ServerMessage::MachMemoryCreate {
+        handle,
+        size: 8,
+        access: sugarplum_models::MemoryAccess::ReadOnly,
+    }
+    .encode(HEADER);
+    bad.arg0.set(2);
+    assert!(matches!(
+        ServerMessage::decode(&bad),
+        Err(DecodeError::Value { .. })
+    ));
     let data = ClientMessage::MachMemoryData { ok: false, len: 0 };
     let frame = data.encode(Header {
         pid: Pid(1),

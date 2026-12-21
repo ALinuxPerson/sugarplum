@@ -10,19 +10,19 @@ use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::paths;
 use sugarplum_models::{
-    DesktopPoint, DesktopRect, DesktopSize, DesktopVector, MenuBarRect, PixelSize,
+    DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect, PixelSize,
 };
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;
 
 /// Preferred backing pixel scale (`2` on HiDPI outputs above `1.0`, else `1`).
-pub fn backing_scale(output_scale: f64) -> u32 {
-    if output_scale.is_finite() && output_scale > 1.0 {
+pub fn backing_scale(output_scale: f64) -> DisplayScale {
+    DisplayScale::new(if output_scale.is_finite() && output_scale > 1.0 {
         2
     } else {
         1
-    }
+    })
 }
 
 const OUTPUT_BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
@@ -278,14 +278,14 @@ impl<T> Scene<T> {
                 continue;
             };
             let size = win.backing_size();
-            let Some(data) = packed_pixels(pixels, size, win.stride() as usize) else {
+            let Some(data) = packed_pixels(pixels, size, win.stride().bytes()) else {
                 tracing::debug!(
                     pid = %key.0,
                     wid = %key.1,
                     file_bytes = pixels.len(),
                     width = size.width,
                     height = size.height,
-                    stride = win.stride(),
+                    stride = %win.stride(),
                     "dirty window not imported: the backing is shorter than the frame"
                 );
                 continue;
@@ -740,10 +740,10 @@ mod tests {
     #[test]
     fn backing_scale_picks_two_for_hidpi_outputs() {
         for hidpi in [1.25, 1.5, 2.0, 3.0] {
-            assert_eq!(backing_scale(hidpi), 2, "{hidpi}");
+            assert_eq!(backing_scale(hidpi), DisplayScale::new(2), "{hidpi}");
         }
         for standard in [1.0, 0.75, 0.0, -2.0, f64::NAN, f64::INFINITY] {
-            assert_eq!(backing_scale(standard), 1, "{standard}");
+            assert_eq!(backing_scale(standard), DisplayScale::new(1), "{standard}");
         }
     }
 }

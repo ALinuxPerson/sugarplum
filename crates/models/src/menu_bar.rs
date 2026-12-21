@@ -1,6 +1,6 @@
 //! What an app tells WindowServer about its menu bar (`SLSSetMenuBars`).
 
-use crate::WindowId;
+use crate::{DesktopLength, WindowId};
 
 /// The height of the menu bar, in desktop points.
 pub const MENU_BAR_HEIGHT: u32 = 24;
@@ -26,7 +26,7 @@ pub struct MenuBarRecord {
     /// `menuBarInactiveImageWindow`. [`WindowId::NONE`] if absent.
     pub inactive_image_window: WindowId,
     /// `menuBarStatusBarAvailableSpace`: the points of the bar's right end the app leaves free.
-    pub available_space: Option<i32>,
+    pub available_space: Option<DesktopLength>,
     /// `menuBarFlags`.
     pub flags: u32,
     /// `kSLMenuBarIsRevealedKey`.

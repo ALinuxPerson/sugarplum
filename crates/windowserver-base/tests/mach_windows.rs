@@ -13,16 +13,23 @@ use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, MessageId, Pid, PixelScale,
-    PortHandle, PortKind, Seq, WindowId,
+    PortHandle, PortKind, Seq, Stride, WindowId,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey, WindowServer};
 
-struct NoPixels;
+/// Backings with no pixels, that note which windows were unmapped and which discarded (a Mach window's file goes with it).
+#[derive(Clone, Default)]
+struct NoPixels(std::rc::Rc<std::cell::RefCell<Vec<(&'static str, WindowKey)>>>);
 
 impl Backings for NoPixels {
     fn map(&mut self, _: WindowKey) {}
-    fn unmap(&mut self, _: WindowKey) {}
+    fn unmap(&mut self, key: WindowKey) {
+        self.0.borrow_mut().push(("unmap", key));
+    }
+    fn discard(&mut self, key: WindowKey) {
+        self.0.borrow_mut().push(("discard", key));
+    }
     fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
         None
     }
@@ -31,12 +38,12 @@ impl Backings for NoPixels {
 fn server() -> WindowServer<NoPixels> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
-        scale: 1,
+        scale: sugarplum_models::DisplayScale::new(1),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
         session_user: sugarplum_mig::connection::SessionUser::default(),
     };
-    WindowServer::new(config, NoPixels)
+    WindowServer::new(config, NoPixels::default())
 }
 
 fn hex(text: &str) -> Vec<u8> {
@@ -216,7 +223,11 @@ fn calculators_recorded_window_setup_builds_its_windows() {
             // Memory was made for the window's state page.
             assert!(fx.deliveries.iter().any(|d| matches!(
                 d.message,
-                ServerMessage::MachMemoryCreate { size: 0x28, .. }
+                ServerMessage::MachMemoryCreate {
+                    size: 0x28,
+                    access: sugarplum_models::MemoryAccess::ReadWrite,
+                    ..
+                }
             )));
             ours.insert(theirs, wid);
             created.push(wid);
@@ -789,7 +800,7 @@ fn flush<B: Backings>(
     let message = ClientMessage::Flush {
         wid,
         size: sugarplum_models::PixelSize::new(width, height),
-        stride: width * 4,
+        stride: Stride(width * 4),
         generation: 1,
         frame: 1,
     };
@@ -1011,7 +1022,8 @@ fn import_dirty(server: &mut WindowServer<Files>) -> Vec<WindowKey> {
             continue;
         };
         let size = win.backing_size();
-        if pixels.len() < (size.width * size.height * 4) as usize || win.stride() < size.width * 4 {
+        if pixels.len() < (size.width * size.height * 4) as usize || win.stride().0 < size.width * 4
+        {
             continue;
         }
         server.mark_presented(key);
@@ -1038,7 +1050,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let files = Files::default();
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
-        scale: 2,
+        scale: sugarplum_models::DisplayScale::new(2),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
         session_user: sugarplum_mig::connection::SessionUser::default(),
@@ -1172,7 +1184,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     // The size the library chooses from that reply is the size the server will take.
     let wanted = sugarplum_models::display::backing_size(
         DesktopSize::new(232, 321),
-        connected.display.window_scale(1.0),
+        connected.display.window_scale(PixelScale::new(1.0)),
     );
     assert_eq!(wanted, sugarplum_models::PixelSize::new(464, 642));
 
@@ -1190,7 +1202,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         let message = ClientMessage::Flush {
             wid,
             size: sugarplum_models::PixelSize::new(width, height),
-            stride: width * 4,
+            stride: Stride(width * 4),
             generation: 1,
             frame: 1,
         };
@@ -1309,7 +1321,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
     use sugarplum_mig::plist::{Value, read_dictionary};
     let config = |long_name: &str| Config {
         desktop: DesktopSize::new(1280, 800),
-        scale: 1,
+        scale: sugarplum_models::DisplayScale::new(1),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
         session_user: SessionUser {
@@ -1341,7 +1353,10 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         );
         read_dictionary(plist).unwrap()
     };
-    let entries = ask(&mut WindowServer::new(config("Test User"), NoPixels));
+    let entries = ask(&mut WindowServer::new(
+        config("Test User"),
+        NoPixels::default(),
+    ));
     let int = |number: i64| Value::Integer(number);
     let text = |text: &str| Value::String(text.into());
     let expected = [
@@ -1362,7 +1377,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         assert_eq!((key.as_str(), value), (expected_key, &expected_value));
     }
     // With no full name the long name is the short one.
-    let entries = ask(&mut WindowServer::new(config(""), NoPixels));
+    let entries = ask(&mut WindowServer::new(config(""), NoPixels::default()));
     assert_eq!(
         entries[7],
         ("kCGSessionLongUserNameKey".to_owned(), text("tester"))
@@ -1613,7 +1628,7 @@ fn flush_with_stride(
     pid: u32,
     wid: WindowId,
     (width, height): (u32, u32),
-    stride: u32,
+    stride: Stride,
 ) {
     let message = ClientMessage::Flush {
         wid,
@@ -1749,14 +1764,32 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
     let (_, wid) = shaped_client(&mut server, 1500, 100, 100);
     let presenting = presenter(&mut server, 1500);
     let max = sugarplum_models::display::max_stride(100);
-    assert_eq!(max, 448, "100 pixels are 400 bytes, rounded up to 64");
-    flush_with_stride(&mut server, presenting, 1500, wid, (100, 100), max + 4);
+    assert_eq!(
+        max,
+        Stride(448),
+        "100 pixels are 400 bytes, rounded up to 64"
+    );
+    flush_with_stride(
+        &mut server,
+        presenting,
+        1500,
+        wid,
+        (100, 100),
+        Stride(max.0 + 4),
+    );
     assert_eq!(
         server.window((Pid(1500), wid)).unwrap().backing_size(),
         sugarplum_models::PixelSize::default()
     );
-    flush_with_stride(&mut server, presenting, 1500, wid, (100, 100), u32::MAX);
-    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), 0);
+    flush_with_stride(
+        &mut server,
+        presenting,
+        1500,
+        wid,
+        (100, 100),
+        Stride(u32::MAX),
+    );
+    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), Stride(0));
     flush_with_stride(&mut server, presenting, 1500, wid, (100, 100), max);
     assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), max);
 }
@@ -2560,4 +2593,216 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
         );
         assert_eq!(answer[36], has_alpha, "flags {flags:#x}");
     }
+}
+
+/// What the presenter connection was sent in `fx`, as the window ids of its `WindowGone` messages (and a marker for any
+/// other message, so an unexpected delivery fails the comparison too).
+fn gone_to(fx: &Effects, presenter: ConnectionId) -> Vec<Result<WindowId, String>> {
+    presenter_deliveries(fx, presenter)
+        .into_iter()
+        .map(|message| match message {
+            ServerMessage::WindowGone { wid } => Ok(*wid),
+            other => Err(format!("{other:?}")),
+        })
+        .collect()
+}
+
+fn release(
+    server: &mut WindowServer<NoPixels>,
+    from: ConnectionId,
+    pid: u32,
+    wid: WindowId,
+) -> Effects {
+    server.handle(
+        from,
+        Header {
+            pid: Pid(pid),
+            seq: Seq::default(),
+        },
+        ClientMessage::Release { wid },
+        &[],
+    )
+}
+
+#[test]
+fn a_released_mach_window_is_told_to_its_presenter_and_its_file_discarded() {
+    // Before: nothing told the presenter, and the file was only unmapped: the assertions on the presenter's deliveries and
+    // on the `discard` entry failed.
+    let mut server = server();
+    let (client, wid) = shaped_client(&mut server, 1700, 100, 100);
+    let (_, other) = shaped_client(&mut server, 1701, 100, 100);
+    let presenting = presenter(&mut server, 1700);
+    let bystander = presenter(&mut server, 1701);
+    // The shapes unmapped the (empty) buffers; only what the release does is of interest.
+    server.backings().0.borrow_mut().clear();
+    let fx = release(&mut server, client, 1700, wid);
+    assert_eq!(gone_to(&fx, presenting), [Ok(wid)]);
+    assert!(
+        gone_to(&fx, bystander).is_empty(),
+        "another process's presenter is told nothing"
+    );
+    assert!(server.window((Pid(1700), wid)).is_none());
+    assert_eq!(
+        server.backings().0.borrow().as_slice(),
+        [("discard", (Pid(1700), wid))]
+    );
+    // Releasing a window the server no longer has tells no one again.
+    let fx = release(&mut server, client, 1700, wid);
+    assert!(gone_to(&fx, presenting).is_empty());
+    assert!(server.window((Pid(1701), other)).is_some());
+}
+
+#[test]
+fn a_mach_connection_going_away_tells_the_presenter_of_each_of_its_windows() {
+    // Before: the presenter was sent nothing when a connection's windows were released at its disconnect.
+    let mut server = server();
+    let (first, first_window) = shaped_client(&mut server, 1710, 100, 100);
+    let (second, second_window) = shaped_client(&mut server, 1710, 100, 100);
+    let presenting = presenter(&mut server, 1710);
+    server.backings().0.borrow_mut().clear();
+    // The process still has a connection after the first goes: the presenter stays and hears of that window only.
+    let fx = server.disconnect(first);
+    assert_eq!(gone_to(&fx, presenting), [Ok(first_window)]);
+    assert!(server.is_presenter(presenting));
+    // With its last connection the presenter goes too, but it is told first.
+    let fx = server.disconnect(second);
+    assert_eq!(gone_to(&fx, presenting), [Ok(second_window)]);
+    assert!(!server.is_presenter(presenting));
+    assert_eq!(
+        server.backings().0.borrow().as_slice(),
+        [
+            ("discard", (Pid(1710), first_window)),
+            ("discard", (Pid(1710), second_window))
+        ]
+    );
+}
+
+#[test]
+fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() {
+    // Before: the flush was dropped without an answer, so the presenter would send it for ever.
+    let mut server = server();
+    let (client, wid) = shaped_client(&mut server, 1720, 100, 100);
+    let presenting = presenter(&mut server, 1720);
+    let flush_message = |wid| ClientMessage::Flush {
+        wid,
+        size: sugarplum_models::PixelSize::new(100, 100),
+        stride: Stride(400),
+        generation: 1,
+        frame: 1,
+    };
+    let send_flush = |server: &mut WindowServer<NoPixels>, pid: u32, wid| {
+        server.handle(
+            presenting,
+            Header {
+                pid: Pid(pid),
+                seq: Seq::default(),
+            },
+            flush_message(wid),
+            &[],
+        )
+    };
+    let unknown = WindowId(wid.0 + 90);
+    assert_eq!(
+        gone_to(&send_flush(&mut server, 1720, unknown), presenting),
+        [Ok(unknown)]
+    );
+    // A window the app released over Mach is unknown from then on (here by the socket's own release).
+    let _ = release(&mut server, client, 1720, wid);
+    assert_eq!(
+        gone_to(&send_flush(&mut server, 1720, wid), presenting),
+        [Ok(wid)]
+    );
+    // A header that names another process is refused without an answer: the presenter presents for one process only.
+    assert!(gone_to(&send_flush(&mut server, 4000, unknown), presenting).is_empty());
+}
+
+#[test]
+fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
+    // A socket-path client of the same process owns a window; its release, its disconnect and a flush that is refused
+    // for another reason send the presenter nothing, and the file is unmapped, not discarded, as it always was.
+    let mut server = server();
+    let (mach, mach_window) = shaped_client(&mut server, 1730, 100, 100);
+    let socket = server.connect().unwrap();
+    let hello = |server: &mut WindowServer<NoPixels>, message| {
+        server.handle(
+            socket,
+            Header {
+                pid: Pid(1730),
+                seq: Seq(1),
+            },
+            message,
+            &[],
+        )
+    };
+    let _ = hello(&mut server, ClientMessage::Connect);
+    let _ = hello(
+        &mut server,
+        ClientMessage::Create {
+            wid: WindowId::NONE,
+            rect: DesktopRect::new(0, 0, 300, 200),
+            backing_type: BackingType::Buffered,
+        },
+    );
+    let socket_window = server.window_list().0["windows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| WindowId(w["number"].as_u64().unwrap() as u32))
+        .find(|&wid| wid != mach_window)
+        .unwrap();
+    let presenting = presenter(&mut server, 1730);
+    server.backings().0.borrow_mut().clear();
+    // A frame of the wrong size for the Mach window is refused, and a refusal is not an answer.
+    let fx = server.handle(
+        presenting,
+        Header {
+            pid: Pid(1730),
+            seq: Seq::default(),
+        },
+        ClientMessage::Flush {
+            wid: mach_window,
+            size: sugarplum_models::PixelSize::new(7, 7),
+            stride: Stride(28),
+            generation: 1,
+            frame: 1,
+        },
+        &[],
+    );
+    assert!(presenter_deliveries(&fx, presenting).is_empty());
+    // A flush of the socket window is refused for its owner, and the window exists, so it is not "gone" either.
+    let fx = server.handle(
+        presenting,
+        Header {
+            pid: Pid(1730),
+            seq: Seq::default(),
+        },
+        ClientMessage::Flush {
+            wid: socket_window,
+            size: sugarplum_models::PixelSize::new(300, 200),
+            stride: Stride(1200),
+            generation: 1,
+            frame: 1,
+        },
+        &[],
+    );
+    assert!(presenter_deliveries(&fx, presenting).is_empty());
+    let fx = server.handle(
+        socket,
+        Header {
+            pid: Pid(1730),
+            seq: Seq::default(),
+        },
+        ClientMessage::Release { wid: socket_window },
+        &[],
+    );
+    assert!(presenter_deliveries(&fx, presenting).is_empty());
+    let fx = server.disconnect(socket);
+    assert!(presenter_deliveries(&fx, presenting).is_empty());
+    assert_eq!(
+        server.backings().0.borrow().as_slice(),
+        [("unmap", (Pid(1730), socket_window))]
+    );
+    // And a process with no presenter has nobody to tell.
+    let fx = server.disconnect(mach);
+    assert_eq!(gone_to(&fx, presenting), [Ok(mach_window)]);
 }

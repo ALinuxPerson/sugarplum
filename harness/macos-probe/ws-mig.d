@@ -21,6 +21,8 @@
  *   <tracemem hex dump of that out-of-line region of the reply, at most 8192 bytes>
  * `send` is every mach_msg() WindowServer makes with MACH_SEND_MSG: the MIG replies again (id = request id + 100) and
  * what the server sends unasked (notifications, event wakeups, requests to other services). Tell them apart by id.
+ * A call whose stub leaves by a tail jump has a `req` record and no `rep`. A dump stops at the stated maximum without
+ * a marker: compare its length with `size=`.
  * First line: `<ms> begin` (scenario.sh waits for it).
  */
 #pragma D option quiet
@@ -33,8 +35,9 @@ BEGIN
     printf("%d begin\n", walltimestamp / 1000000);
 }
 
+/* No predicate: the return probe never fires for some stubs (SetProcessNotifyInterests, AppShowHideOp leave by a
+ * tail jump), and waiting for it would skip the next request on the thread. Such a call has a req and no rep. */
 pid$target:SkyLight:_X*:entry
-/self->req == 0/
 {
     self->req = arg0;
     self->rep = arg1;

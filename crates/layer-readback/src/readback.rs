@@ -1,74 +1,246 @@
-//! The two replaced calls and the readback loop.
+//! The two replaced calls and the readback tick.
 
 use std::cell::Cell;
-use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
-
-use std::time::Instant;
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
+use std::time::{Duration, Instant};
 
 use sugarplum_models::{DisplayConfig, Pid, WindowId, paths};
-use sugarplum_protocol::ClientMessage;
 use sugarplum_skylight::bitmap::{Bitmap, Detail};
-use sugarplum_sys::darwin::{self, Size};
+use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
 
-use crate::link::Link;
-use crate::present::{Sent, plan};
-use crate::{FAILURE, TICK_MS};
+use crate::FAILURE;
+use crate::present::plan;
+use crate::presenter::Presenter;
+use crate::table::{Drawn, Table};
 
 thread_local! {
     /// Set while this thread draws a layer tree, so a call back into SkyLight does not draw again.
     static RENDERING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// A window whose layers are read back.
-struct Window {
-    context: CaContext,
-    bitmap: Option<Bitmap>,
-    /// Changes when the buffer is replaced (a new size), as `Flush`'s generation says.
-    generation: u32,
-    frames: u32,
-    /// The last frame sent, until the compositor takes it.
-    sent: Option<Sent>,
-}
+/// How long after a context is set every tick outcome is logged, so a run shows what each tick did while the window is
+/// set up.
+const LOG_SECONDS: u64 = 5;
 
+/// The windows and when a context was last set.
 #[derive(Default)]
 struct State {
-    windows: BTreeMap<WindowId, Window>,
-    link: Option<Link>,
-    ticking: bool,
+    table: Table<CaContext, Bitmap>,
+    context_set: Option<Instant>,
 }
 
-static STATE: OnceLock<Mutex<State>> = OnceLock::new();
-static NEXT_CONTEXT: AtomicU32 = AtomicU32::new(1);
-
-fn state() -> MutexGuard<'static, State> {
-    STATE
-        .get_or_init(Mutex::default)
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
+/// Everything the two C entry points share, which carry no context pointer of their own: the process has one.
+struct Library {
+    /// The library's log. The library runs inside another app's process and must leave its subscriber alone, so
+    /// every entry point, the tick and the threads run inside a scope that uses this one.
+    dispatch: tracing::Dispatch,
+    state: Mutex<State>,
+    presenter: Arc<Presenter>,
+    next_context: AtomicU32,
 }
 
-fn with_logging<T>(operation: impl FnOnce() -> T) -> T {
-    static DISPATCH: OnceLock<tracing::Dispatch> = OnceLock::new();
-    let dispatch = DISPATCH.get_or_init(|| {
+static LIBRARY: OnceLock<Library> = OnceLock::new();
+
+fn library() -> &'static Library {
+    LIBRARY.get_or_init(|| {
         // Before the log opens, which would create the directory without the shared mode.
         let _ = paths::create_runtime_dirs(paths::runtime_dir().to_darling());
-        sugarplum_logging::dispatch(paths::layer_readback_log(Pid::current()).as_ref())
-    });
-    // The library runs inside another app's process and must leave its subscriber alone.
-    tracing::dispatcher::with_default(dispatch, operation)
+        Library {
+            dispatch: sugarplum_logging::dispatch(
+                paths::layer_readback_log(Pid::current()).as_ref(),
+            ),
+            state: Mutex::default(),
+            presenter: Presenter::new(paths::layer_readback_socket().into_path_buf()),
+            next_context: AtomicU32::new(1),
+        }
+    })
+}
+
+impl Library {
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+    }
+
+    fn with_logging<T>(&self, operation: impl FnOnce() -> T) -> T {
+        tracing::dispatcher::with_default(&self.dispatch, operation)
+    }
+
+    /// Run the next tick on the main queue after `delay`.
+    fn tick_later(&'static self, delay: Duration) {
+        let milliseconds = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
+        darwin::main_after(
+            move || self.with_logging(|| darwin::autorelease_pool(|| self.tick())),
+            milliseconds,
+        );
+    }
+
+    /// Log what a tick did for a window, for [`LOG_SECONDS`] after a context was set.
+    fn outcome(&self, id: WindowId, what: &str) {
+        let recent = self
+            .state()
+            .context_set
+            .is_some_and(|at| at.elapsed().as_secs() < LOG_SECONDS);
+        if recent {
+            tracing::debug!(wid = id.0, outcome = what, "readback tick");
+        }
+    }
+
+    /// Read every window back, then schedule the next pass if any window is left.
+    fn tick(&'static self) {
+        let gone = self.presenter.take_gone();
+        let begin = self.state().table.begin_tick(&gone);
+        if !gone.is_empty() {
+            tracing::debug!(windows = ?gone, "windows the compositor says are gone");
+        }
+        // The compositor removes a gone window's buffer file, but a tick that ran before the news could have made it
+        // again for a new buffer. Window IDs are not reused, so the file is this window's alone.
+        for &wid in &gone {
+            let path = paths::backing(Pid::current(), wid).to_darling();
+            if let Err(error) = std::fs::remove_file(&path)
+                && error.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::debug!(wid = wid.0, %error, "gone window's buffer not removed");
+            }
+        }
+        // Released here, after the lock: deallocating a `CAContext` may call back into SkyLight.
+        drop(begin.removed);
+        if begin.work.is_empty() {
+            // The table is empty: the next `SLSSetWindowLayerContext` starts the tick again.
+            return;
+        }
+        let display = self.presenter.display();
+        for (id, context, buffer) in begin.work {
+            self.render(id, &context, buffer, display);
+        }
+        let delay = self.state().table.next_delay(Instant::now());
+        self.tick_later(delay);
+    }
+
+    /// Draw one window's layer tree into its buffer and, if it changed, publish it and hand the frame to the writer; hand
+    /// it a frame the compositor has not taken again.
+    fn render(
+        &self,
+        id: WindowId,
+        context: &CaContext,
+        buffer: Option<Bitmap>,
+        display: Option<DisplayConfig>,
+    ) {
+        if RENDERING.replace(true) {
+            return;
+        }
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                RENDERING.set(false);
+            }
+        }
+        let _reset = Reset;
+        let Some(layer) = context.layer() else {
+            self.outcome(id, "skipped: the context has no layer yet");
+            return;
+        };
+        let bounds = layer.bounds();
+        let contents_scale = layer.contents_scale();
+        // No frame before the compositor has said its display: a window's backing scale is the larger of its resolution
+        // (the layer's `contentsScale`, which AppKit sets from the window) and the display's, and a frame of any other
+        // size is refused.
+        // The root layer's own space is the window's: its size is the window's size in desktop points.
+        let Some(plan) = plan(display, bounds.size.cast_unit(), contents_scale) else {
+            self.outcome(
+                id,
+                if display.is_none() {
+                    "skipped: the compositor has not said its display yet"
+                } else {
+                    "skipped: the layer has no size yet"
+                },
+            );
+            return;
+        };
+        let (bitmap, replaced) = match buffer {
+            Some(bitmap) if bitmap.matches(plan.logical, plan.scale) => (bitmap, false),
+            _ => match Bitmap::new(plan.logical, plan.scale, Some(id)) {
+                Some(bitmap) => (bitmap, true),
+                None => {
+                    tracing::debug!(wid = id.0, "no bitmap context for the window");
+                    return;
+                }
+            },
+        };
+        if replaced {
+            let display_scale = display.map(DisplayConfig::scale_factor);
+            tracing::debug!(
+                wid = id.0,
+                layer = ?bounds.size,
+                contents_scale = contents_scale.get(),
+                display_scale,
+                scale = plan.scale.get(),
+                width = plan.pixels.width,
+                height = plan.pixels.height,
+                bitmap_width = bitmap.size.width,
+                bitmap_height = bitmap.size.height,
+                "new buffer"
+            );
+        }
+        bitmap.render(Some(context), false, &[], Detail::Full);
+        let changed = replaced || bitmap.changed();
+        let published = changed && bitmap.publish(id);
+        if changed && !published {
+            self.outcome(id, "rendered, blank: nothing to publish");
+        }
+        let drawn = Drawn {
+            new_buffer: replaced.then(|| bitmap.clone()),
+            changed: published,
+            size: bitmap.size,
+            stride: bitmap.stride(),
+        };
+        let presenter = &self.presenter;
+        let frame = self
+            .state()
+            .table
+            .record(id, drawn, Instant::now(), |sent| {
+                presenter.is_accepted(sent.wid, sent.generation, sent.frame)
+            });
+        match frame {
+            Some(frame) => {
+                self.outcome(
+                    id,
+                    match (published, replaced) {
+                        (true, true) => "rendered, new buffer, changed",
+                        (true, false) => "rendered, changed",
+                        (false, _) => {
+                            "rendered, unchanged, but the last frame is not acknowledged: sent again"
+                        }
+                    },
+                );
+                self.presenter.submit(frame);
+            }
+            None if !changed => self.outcome(id, "rendered, unchanged"),
+            None => {}
+        }
+    }
 }
 
 /// `SLSCreateLayerContext`: with null out pointers (QuartzCore's probe) fail, so QuartzCore keeps its context local;
-/// otherwise give the context an id and no port, as the Rust overlay does.
+/// otherwise give the context a fresh id and no port, as the Rust overlay does.
+///
+/// Apple's call only writes its two out parameters, never reads them, and neither does this: the id is always one the
+/// library made, whatever the memory held. Checked in the disassembly of Big Sur `20G1443`'s SkyLight: the arguments
+/// are `int cid`, `uint32_t *context_id` (second) and `mach_port_t *port` (third), the result is an `int`; with either
+/// pointer null it stores 0 through the other and returns 1000 (or its `cid` for the probe's `0x21cef90`, which this
+/// replacement fails on purpose), otherwise it asks WindowServer over Mach and stores the answer. What a Mach failure
+/// returns is not something the library can say.
 ///
 /// # Safety
 ///
-/// `context_id` and `port` must each be null or valid for a `u32` write, which may hold the caller's own id.
+/// `context_id` and `port` must each be null or valid for a `u32` write. They are only written.
+#[allow(unsafe_code)]
 pub unsafe fn create_layer_context(cid: u32, context_id: *mut u32, port: *mut u32) -> i32 {
+    let library = library();
     if context_id.is_null() || port.is_null() {
         if !context_id.is_null() {
             // SAFETY: non-null, so valid for a write by the caller's contract.
@@ -78,319 +250,100 @@ pub unsafe fn create_layer_context(cid: u32, context_id: *mut u32, port: *mut u3
             // SAFETY: non-null, so valid for a write by the caller's contract.
             unsafe { port.write(0) };
         }
-        with_logging(|| tracing::debug!(cid, "SLSCreateLayerContext probe refused"));
+        library.with_logging(|| tracing::debug!(cid, "SLSCreateLayerContext probe refused"));
         return FAILURE;
     }
-    // SAFETY: both pointers are non-null and the caller's.
-    let incoming = unsafe { context_id.read() };
-    let assigned = if incoming == 0 {
-        NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed)
-    } else {
-        incoming
+    // A context id no earlier call of this process has had (0 is not one).
+    let assigned = loop {
+        let id = library.next_context.fetch_add(1, Ordering::Relaxed);
+        if id != 0 {
+            break id;
+        }
     };
-    // SAFETY: as above.
+    // SAFETY: non-null, so valid for a write by the caller's contract; the old value is never read.
     unsafe { context_id.write(assigned) };
     // SAFETY: as above.
     unsafe { port.write(0) };
-    with_logging(|| tracing::debug!(cid, incoming, assigned, "SLSCreateLayerContext"));
+    library.with_logging(|| tracing::debug!(cid, assigned, "SLSCreateLayerContext"));
     0
 }
 
-/// `SLSSetWindowLayerContext`: read the window's `CAContext` back from now on (or stop, for null).
+/// `SLSSetWindowLayerContext`: read the window's `CAContext` back from now on; a context set again for a window
+/// replaces the old one.
+///
+/// Returns 0, and [`FAILURE`] (1000) for a null context, as Apple's does. Checked in the disassembly of Big Sur
+/// `20G1443`'s SkyLight: the arguments are `int cid`, `uint32_t wid` and `CAContext *context`, the result is an `int`.
+/// Apple's returns 1000 for a null context (it does not detach anything), for a window id its connection does not know
+/// and for a window that is not a layer-hosting one (both lookups the library cannot make), the `mach_msg` error if
+/// sending the id to WindowServer fails (not knowable either), and 0 when it kept the context. Only the null context
+/// is verified to be recognised here; the other cases answer 0.
 ///
 /// # Safety
 ///
 /// `context` must be null or a live `CAContext`.
+#[allow(unsafe_code)]
 pub unsafe fn set_window_layer_context(cid: u32, wid: u32, context: *mut c_void) -> i32 {
-    let id = WindowId(wid);
-    *CONTEXT_SET
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner()) = Some(std::time::Instant::now());
+    let library = library();
     // SAFETY: the caller guarantees null or a live CAContext.
-    let context = unsafe { CaContext::retain(context.cast()) };
-    with_logging(|| {
-        tracing::debug!(
-            cid,
-            wid,
-            set = context.is_some(),
-            "SLSSetWindowLayerContext"
-        )
-    });
-    // A replaced or removed context is released after the lock: deallocating one may call back into SkyLight.
-    let (unused, start) = {
-        let mut state = state();
-        match context {
-            Some(context) => {
-                let previous = state.windows.insert(
-                    id,
-                    Window {
-                        context,
-                        bitmap: None,
-                        generation: 0,
-                        frames: 0,
-                        sent: None,
-                    },
-                );
-                let start = !std::mem::replace(&mut state.ticking, true);
-                (previous.map(|window| window.context), start)
-            }
-            None => (
-                state.windows.remove(&id).map(|window| window.context),
-                false,
-            ),
-        }
+    let Some(context) = (unsafe { CaContext::retain(context) }) else {
+        library
+            .with_logging(|| tracing::debug!(cid, wid, "SLSSetWindowLayerContext: null context"));
+        return FAILURE;
     };
-    drop(unused);
+    library.with_logging(|| tracing::debug!(cid, wid, "SLSSetWindowLayerContext"));
+    let now = Instant::now();
+    let (previous, start) = {
+        let mut state = library.state();
+        state.context_set = Some(now);
+        state.table.set(WindowId(wid), context, now)
+    };
+    // A replaced context is released after the lock: deallocating one may call back into SkyLight.
+    drop(previous);
+    library.presenter.ensure_running(library.dispatch.clone());
     if start {
-        tick_later(0);
+        library.tick_later(Duration::ZERO);
     }
     0
 }
 
-fn tick_later(delay_ms: u64) {
-    let dispatch = tracing::dispatcher::get_default(Clone::clone);
-    darwin::main_after(
-        move || {
-            tracing::dispatcher::with_default(&dispatch, || {
-                darwin::autorelease_pool(tick);
-            });
-        },
-        delay_ms,
-    );
-}
-
-/// When a window's context was last set: a tick is logged for [`LOG_SECONDS`] after that, so a run shows what each tick did
-/// while the window is set up.
-static CONTEXT_SET: Mutex<Option<std::time::Instant>> = Mutex::new(None);
-
-/// How long after a context is set every tick outcome is logged.
-const LOG_SECONDS: u64 = 5;
-
-/// Log what a tick did for a window, for [`LOG_SECONDS`] after a context was set.
-fn outcome(id: WindowId, what: &str) {
-    let since = CONTEXT_SET
-        .lock()
-        .unwrap_or_else(|poison| poison.into_inner())
-        .map(|at| at.elapsed());
-    if since.is_some_and(|elapsed| elapsed.as_secs() < LOG_SECONDS) {
-        with_logging(|| tracing::debug!(wid = id.0, outcome = what, "readback tick"));
-    }
-}
-
-/// Open the presenter connection if there is none.
-fn ensure_link(state: &mut State) -> bool {
-    if state.link.is_none() {
-        match Link::open() {
-            Ok(link) => state.link = Some(link),
-            Err(error) => {
-                with_logging(
-                    || tracing::warn!(%error, "no presenter connection to the compositor"),
-                );
-                return false;
-            }
-        }
-    }
-    true
-}
-
-/// Read every window back, then schedule the next pass if any window is left.
-fn tick() {
-    let ids: Vec<WindowId> = state().windows.keys().copied().collect();
-    for id in ids {
-        render(id);
-    }
-    let mut state = state();
-    if state.windows.is_empty() {
-        state.ticking = false;
-    } else {
-        drop(state);
-        tick_later(TICK_MS);
-    }
-}
-
-/// Draw one window's layer tree into its buffer and, if it changed, publish it; resend a frame the compositor has not taken.
-fn render(id: WindowId) {
-    if RENDERING.replace(true) {
-        return;
-    }
-    struct Reset;
-    impl Drop for Reset {
-        fn drop(&mut self) {
-            RENDERING.set(false);
-        }
-    }
-    let _reset = Reset;
-    let Some(context) = state()
-        .windows
-        .get(&id)
-        .map(|window| window.context.clone())
-    else {
-        return;
-    };
-    let Some(layer) = context.layer() else {
-        outcome(id, "skipped: the context has no layer yet");
-        return;
-    };
-    // No frame before the compositor has said its display: a window's backing scale is the larger of its resolution (the
-    // layer's `contentsScale`, which AppKit sets from the window) and the display's, and a frame of any other size is refused.
-    let display = {
-        let mut state = state();
-        if !ensure_link(&mut state) {
-            outcome(id, "skipped: no presenter connection");
-            return;
-        }
-        state.link.as_ref().and_then(Link::display)
-    };
-    let bounds = layer.bounds();
-    let contents_scale = layer.contents_scale();
-    let Some(plan) = plan(display, bounds.size, contents_scale) else {
-        outcome(
-            id,
-            if display.is_none() {
-                "skipped: the compositor has not said its display yet"
-            } else {
-                "skipped: the layer has no size yet"
-            },
-        );
-        return;
-    };
-    let logical = Size {
-        width: f64::from(plan.logical.width),
-        height: f64::from(plan.logical.height),
-    };
-    let existing = state()
-        .windows
-        .get(&id)
-        .and_then(|window| window.bitmap.clone());
-    let (bitmap, replaced) = match existing {
-        Some(bitmap) if bitmap.matches(logical, plan.scale) => (bitmap, false),
-        _ => match Bitmap::new(logical, plan.scale, Some(id)) {
-            Some(bitmap) => (bitmap, true),
-            None => return,
-        },
-    };
-    let display_scale = display.map(DisplayConfig::scale_factor);
-    if replaced {
-        with_logging(|| {
-            tracing::debug!(
-                wid = id.0,
-                layer = ?bounds.size,
-                contents_scale = contents_scale.get(),
-                display_scale = display_scale,
-                scale = plan.scale.get(),
-                width = plan.pixels.width,
-                height = plan.pixels.height,
-                bitmap_width = bitmap.size.width,
-                bitmap_height = bitmap.size.height,
-                "new buffer"
-            );
-        });
-        if let Some(window) = state().windows.get_mut(&id) {
-            window.generation = window.generation.wrapping_add(1);
-            window.bitmap = Some(bitmap.clone());
-            window.sent = None;
-        }
-    }
-    bitmap.render(Some(&context), false, &[], Detail::Full);
-    let changed = replaced || bitmap.changed();
-    if changed && !bitmap.publish(id) {
-        outcome(id, "rendered, blank: nothing to publish");
-        return;
-    }
-    let now = Instant::now();
-    let message = {
-        let mut state = state();
-        let State { windows, link, .. } = &mut *state;
-        let Some(window) = windows.get_mut(&id) else {
-            return;
-        };
-        if changed {
-            outcome(
-                id,
-                if replaced {
-                    "rendered, new buffer, changed"
-                } else {
-                    "rendered, changed"
-                },
-            );
-            window.frames = window.frames.wrapping_add(1);
-            let sent = Sent {
-                wid: id,
-                size: bitmap.size,
-                stride: bitmap.stride() as u32,
-                generation: window.generation,
-                frame: window.frames,
-                at: now,
-            };
-            window.sent = Some(sent);
-            sent.message()
-        } else if let (Some(sent), Some(link)) = (window.sent.as_mut(), link.as_ref())
-            && sent.due(link, now)
-        {
-            sent.at = now;
-            let message = sent.message();
-            outcome(
-                id,
-                "rendered, unchanged, but the last frame is not acknowledged: sent again",
-            );
-            message
-        } else {
-            outcome(id, "rendered, unchanged");
-            return;
-        }
-    };
-    let mut state = state();
-    if !ensure_link(&mut state) {
-        return;
-    }
-    let sent = state.link.as_mut().map(|link| link.send(&message));
-    if let Some(Err(error)) = sent {
-        with_logging(|| tracing::warn!(%error, "presenter connection lost"));
-        state.link = None;
-    } else if let ClientMessage::Flush {
-        wid,
-        size,
-        frame,
-        generation,
-        ..
-    } = message
-    {
-        with_logging(|| {
-            tracing::debug!(
-                wid = wid.0,
-                width = size.width,
-                height = size.height,
-                generation,
-                frame,
-                "frame presented"
-            );
-        });
-    }
-}
-
 #[cfg(test)]
+#[allow(unsafe_code)]
 mod tests {
     use super::*;
 
     #[test]
-    fn the_probe_fails_and_a_real_call_gets_an_id_and_no_port() {
+    fn the_probe_fails_and_a_real_call_always_gets_a_fresh_id_and_no_port() {
         let null = std::ptr::null_mut;
         // SAFETY: null pointers are allowed by the contract.
         let probe = unsafe { create_layer_context(0x21c_ef90, null(), null()) };
         assert_eq!(probe, FAILURE);
-        let (mut id, mut port) = (0u32, 7u32);
+        // One null pointer: the other is zeroed and the call fails, as Apple's does.
+        let mut id = 9u32;
+        // SAFETY: a pointer to a local, and null.
+        let half = unsafe { create_layer_context(5, &raw mut id, null()) };
+        assert_eq!((half, id), (FAILURE, 0));
+        let (mut first, mut port) = (0u32, 7u32);
         // SAFETY: pointers to locals.
-        let made = unsafe { create_layer_context(5, &raw mut id, &raw mut port) };
+        let made = unsafe { create_layer_context(5, &raw mut first, &raw mut port) };
         assert_eq!((made, port), (0, 0));
-        assert_ne!(id, 0);
-        let (mut mine, mut other) = (id + 100, 7u32);
+        assert_ne!(first, 0);
+        // The id the caller's memory held is not read and not kept, whatever it was; two calls never give one id.
+        let brought = first + 100;
+        let (mut mine, mut other) = (brought, 7u32);
         // SAFETY: pointers to locals.
-        let kept = unsafe { create_layer_context(5, &raw mut mine, &raw mut other) };
-        assert_eq!(kept, 0);
-        assert_eq!(mine, id + 100, "an id the caller brought is kept");
-        // Setting a null context for a window nobody set is a no-op that succeeds.
+        let fresh = unsafe { create_layer_context(5, &raw mut mine, &raw mut other) };
+        assert_eq!(fresh, 0);
+        assert_ne!(mine, brought, "an id the caller brought is not kept");
+        assert_ne!(mine, first);
+        assert_ne!(mine, 0);
+    }
+
+    #[test]
+    fn a_null_context_is_refused_with_1000_and_changes_nothing() {
+        // Before: the replacement answered 0 for a null context, where Apple's answers 1000.
         // SAFETY: null is allowed by the contract.
         let unset = unsafe { set_window_layer_context(5, 123, std::ptr::null_mut()) };
-        assert_eq!(unset, 0);
+        assert_eq!(unset, FAILURE);
+        assert!(library().state().table.is_empty());
     }
 }

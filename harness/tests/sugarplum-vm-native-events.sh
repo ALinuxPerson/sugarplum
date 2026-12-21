@@ -7,7 +7,14 @@
 # (sugarplum-vm-relay.sh) against the same compositor, SkyLight and WatchdogClient in the image list. It does not need
 # Calculator to appear: it writes $logs/apple-skylight-report.txt (connection and bundle id, every routine in first-use
 # order with counts and outcome, how the process ended with the crash-trace backtrace, the last 30 relay lines) and exits 0
-# unless the harness failed or the stock dyld changed.
+# unless the harness failed or the stock dyld changed. Its verdict lines, from sugarplum-vm-apple-skylight.py:
+# `APPLE_SKYLIGHT_WINDOW visible=... drawn=yes|no frames=N wid=... size=... ordered_in=... onscreen=...` (`drawn=yes` needs a
+# frame the server accepted for that window in this run and the compositor's texture upload of it) and, as the very last
+# line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if the connection was made, the window is
+# visible and drawn, and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
+# SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
+# `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
+# compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
 # SUGARPLUM_HARNESS_MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
 # SUGARPLUM_HARNESS_MODE=calculator runs the standalone Calculator control.
 # SUGARPLUM_HARNESS_MODE=textedit-windows checks group orders through the compositor's window list (#99): Shift+Cmd+T on the
@@ -18,6 +25,9 @@
 # log lines to $logs/launchservicesd.log. Runs on the VM from ~/sugarplum-work/stage.
 set -Eeuo pipefail
 umask 077
+# calculator-apple-skylight: the routines Calculator asks for that the server still answers as unhandled (the list of the
+# previous run). Any other `unhandled routine=` makes APPLE_SKYLIGHT_RESULT degraded. Shorten it as routines get handled.
+apple_skylight_expected_unhandled=(GetNextToFrontProcess GetSymbolicHotKeyValue HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect)
 work=$HOME/sugarplum-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
@@ -70,35 +80,15 @@ done
 stock=/usr/local/libexec/darling/usr/lib/dyld
 prior=$(stat -c '%y' "$stock")
 ws=$logs/wayland.log
-# One greppable line: is the app's window in the server's window list, on screen, with a size? Uses the latest window list
-# file and the pid the server logged for the app's Mach connection.
+# One greppable line: is the app's window in the server's window list, on screen, drawn? (sugarplum-vm-apple-skylight.py)
 apple_skylight_window_line() {
-    local wslog=$1 pid list
-    pid=$(grep -E 'Mach connection.*bundle=com\.apple\.calculator' "$wslog" | head -1 | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true)
-    list=$(grep -l "\"owner_pid\": *$pid" "$logs"/aw-*.json 2>/dev/null | xargs ls -t 2>/dev/null | head -1 || true)
-    [[ -n $list ]] || list=$(ls -t "$logs"/aw-*.json 2>/dev/null | head -1 || true)
-    python3 -I - "${pid:-0}" "${list:-}" <<'PY'
-import json, sys
-pid, path = int(sys.argv[1]), sys.argv[2]
-best = None
-try:
-    windows = json.load(open(path))["windows"] if path else []
-except (OSError, ValueError):
-    windows = []
-# The app's largest window, visible or not.
-for w in windows:
-    b = w["bounds"]
-    if w["owner_pid"] == pid and (best is None or b["w"] * b["h"] > best["bounds"]["w"] * best["bounds"]["h"]):
-        best = w
-if best:
-    b = best["bounds"]
-    shown = best["onscreen"] and b["w"] * b["h"] > 0
-    print("APPLE_SKYLIGHT_WINDOW visible=%s wid=%d size=%dx%d ordered_in=%s onscreen=%s" % (
-        "yes" if shown else "no", best["number"], b["w"], b["h"],
-        "yes" if best["ordered_in"] else "no", "yes" if best["onscreen"] else "no"))
-else:
-    print("APPLE_SKYLIGHT_WINDOW visible=no wid=0 size=0x0 ordered_in=no onscreen=no")
-PY
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" window "$1" "$logs"
+}
+# The last line of the run: ok or degraded, and why.
+apple_skylight_result_line() {
+    local expect=() name
+    for name in "${apple_skylight_expected_unhandled[@]}"; do expect+=(--expect-unhandled "$name"); done
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" result "$1" "$logs" "${expect[@]}"
 }
 # The calculator-apple-skylight report, from the compositor's and the relay's logs and the app's output.
 apple_skylight_report() {
@@ -222,6 +212,8 @@ cleanup() {
     fi
     if [[ $mode == calculator-apple-skylight ]]; then
         cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null || true
+        # The job's plist does not stay in the prefix: its socket is gone with this run.
+        relay_remove "$DPREFIX"
         apple_skylight_report || true
     fi
     after=$(stat -c '%y' "$stock")
@@ -238,6 +230,9 @@ cleanup() {
     done
     if ((rc)); then
         tail -n 6 "$logs/setup.log" || true
+    fi
+    if [[ $mode == calculator-apple-skylight ]]; then
+        apple_skylight_result_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
     fi
     exit "$rc"
 }
@@ -311,11 +306,38 @@ snapshot_processes() {
     ps -eo pid=,ppid=,stat=,args= | grep -E 'mldr|launchservicesd|runningboard|/lsd|sugarplum-mach-relay|darlingserver|launchd' | grep -v grep > "$1" || true
 }
 # calculator-apple-skylight: the window list as the compositor holds it (OP_WINDOW_LIST, written next to the screenshots as
-# $logs/apple-skylight-windows-<label>.json) and a screenshot, so the run shows the windows WindowServer has for the app.
-snapshot_windows() {
+# $logs/aw-<label>.json) and a screenshot ($logs/apple-skylight-<label>.png), so the run shows the windows WindowServer has
+# for the app.
+snapshot_windows_and_screen() {
     local label=$1
     timeout -k 2 12 python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "aw-$label.json" --timeout 8 || echo "window list unavailable ($label)"
     aqua_snap "$sock" "apple-skylight-$label" || echo "screenshot unavailable ($label)"
+}
+# SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1: once the window is drawn, stop the compositor, wait 3 s and say whether the app (the
+# `timeout ... darling shell` job that launch() started, which ends with the app) is still running. A write of the readback
+# library to the gone compositor's socket must fail with EPIPE, not kill the app with SIGPIPE: SO_NOSIGPIPE under Darling.
+apple_skylight_compositor_exit() {
+    local line survives=no pid i state
+    line=$(apple_skylight_window_line "$logs/windowserver.log")
+    if [[ $line != *' drawn=yes '* ]]; then
+        echo 'APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=skipped (the window was not drawn)'
+        return 0
+    fi
+    echo "stopping the compositor (pid $ws_pid) to see whether the app survives"
+    kill -TERM "$ws_pid" 2>/dev/null || true
+    # The compositor is this shell's child: it stays a zombie (kill -0 succeeds) until it is waited for.
+    for ((i = 0; i < 20; i++)); do
+        state=$(ps -o stat= -p "$ws_pid" 2>/dev/null || true)
+        [[ -z $state || $state == Z* ]] && break
+        sleep .25
+    done
+    kill -KILL "$ws_pid" 2>/dev/null || true
+    wait "$ws_pid" 2>/dev/null || true
+    sleep 3
+    for pid in "${app_pids[@]}"; do
+        if kill -0 "$pid" 2>/dev/null; then survives=yes; else survives=no; break; fi
+    done
+    echo "APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=$survives"
 }
 capture_startup() {
     local label=$1 host_pid
@@ -324,7 +346,7 @@ capture_startup() {
     [[ $label != ready ]] || return 0
     if [[ $mode == calculator-apple-skylight ]]; then
         snapshot_processes "$attempt_dir/$label-processes.txt"
-        [[ $label == ready ]] || snapshot_windows "$label"
+        snapshot_windows_and_screen "$label"
     fi
     aqua_snap "$sock" "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
     [[ $label == failed ]] || return 0
@@ -407,7 +429,7 @@ if [[ $mode == calculator-apple-skylight ]]; then
     start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321' \
         || echo 'Calculator did not show its window on Apple SkyLight (expected while routines are missing)'
     sleep 8
-    snapshot_windows deadline
+    snapshot_windows_and_screen deadline
     [[ -f $logs/calculator-1/failed-processes.txt ]] || snapshot_processes "$logs/calculator-1/failed-processes.txt"
     app_end=running
     for pid in "${app_pids[@]}"; do
@@ -416,6 +438,7 @@ if [[ $mode == calculator-apple-skylight ]]; then
         fi
     done
     echo "Calculator: $app_end"
+    if [[ ${SUGARPLUM_HARNESS_COMPOSITOR_EXIT:-0} == 1 ]]; then apple_skylight_compositor_exit; fi
     exit 0
 fi
 if [[ $mode == calculator ]]; then

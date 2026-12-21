@@ -19,7 +19,7 @@ use calloop::signals::{Signal, Signals};
 use clap::{Parser, ValueEnum};
 use directories::ProjectDirs;
 use ipc::IpcServer;
-use sugarplum_models::{DesktopSize, env, paths};
+use sugarplum_models::{DesktopSize, DisplayScale, env, paths};
 use sugarplum_windowserver_base::Config;
 
 /// The longest layout name the wire format carries.
@@ -119,7 +119,7 @@ fn main() -> anyhow::Result<()> {
     tracing::info!("keyboard layout {}", layout);
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
-        scale: 1,
+        scale: DisplayScale::default(),
         keyboard_layout: layout,
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,

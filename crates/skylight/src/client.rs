@@ -192,10 +192,10 @@ impl Client {
                 display: mode,
             } = reply.body()?;
             self.connection_id = Some(connection);
-            if mode.width != 0 && mode.height != 0 {
+            if mode.size.width != 0 && mode.size.height != 0 {
                 tracing::info!(
-                    width = mode.width,
-                    height = mode.height,
+                    width = mode.size.width,
+                    height = mode.size.height,
                     scale = mode.scale_factor(),
                     "received virtual display mode"
                 );

@@ -1,9 +1,9 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, FrontOptions, GroupOrdering, MenuBarRecord,
-    MenuBarRect, MessageId, OrderPlace, Pid, PixelSize, PortKind, ScreenshotFlags, WindowId,
-    WindowLevel, WindowTags,
+    BackingType, DesktopLength, DesktopPoint, DesktopRect, FrontOptions, GroupOrdering,
+    MenuBarRecord, MenuBarRect, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
+    ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -39,7 +39,10 @@ pub enum ClientMessage {
     /// [`Flush`](Self::Flush) for windows of the sender's pid that a Mach connection of that process owns, and nothing else.
     /// A connection presents once, for one process, and a process has one presenter; the presenter goes with the process's
     /// last Mach connection. Answered with [`Connected`](crate::Connected) (the display) if the header has a sequence number
-    /// and the presenter was attached; refused, with a failed reply, if not.
+    /// and the presenter was attached; refused, with a failed reply, if not. It is then sent
+    /// [`FrameAccepted`](crate::ServerMessage::FrameAccepted) for each frame taken and
+    /// [`WindowGone`](crate::ServerMessage::WindowGone) for each window that goes (and for a `Flush` of one that does not
+    /// exist).
     Present,
     /// Sent once on connect, before any window message.
     AppPolicy(AppPolicy),
@@ -90,8 +93,8 @@ pub enum ClientMessage {
         wid: WindowId,
         /// The size of the published pixels.
         size: PixelSize,
-        /// Bytes per row.
-        stride: u32,
+        /// Bytes per row; zero means tightly packed.
+        stride: Stride,
         /// Changes whenever the producer replaces the shared file, even at the same size.
         generation: u32,
         /// The producer's frame counter.
@@ -196,7 +199,7 @@ pub enum ClientMessage {
         /// The window.
         wid: WindowId,
         /// Pixels per point.
-        resolution: f64,
+        resolution: PixelScale,
     },
     /// Set or clear the tag bits in `mask`.
     WindowTags {
@@ -436,7 +439,7 @@ impl Encode for ClientMessage {
             } => {
                 frame.w.set(size.width);
                 frame.h.set(size.height);
-                frame.arg0.set(stride as i32);
+                frame.arg0.set(stride.0.cast_signed());
                 frame.x.set(generation as i32);
                 frame.seq.set(counter);
                 Opcode::Flush
@@ -492,7 +495,7 @@ impl Encode for ClientMessage {
             }
             Self::WindowResolution { resolution, .. } => {
                 frame.text = zerocopy::transmute!(ResolutionText {
-                    resolution: resolution.into(),
+                    resolution: resolution.get().into(),
                     unused: [0; 16],
                 });
                 Opcode::WindowResolution
@@ -556,7 +559,9 @@ impl Encode for ClientMessage {
                 });
                 frame.wid.set(record.image_window.0);
                 frame.x.set(record.inactive_image_window.0.cast_signed());
-                frame.y.set(record.available_space.unwrap_or_default());
+                frame
+                    .y
+                    .set(record.available_space.map_or(0, |space| space.get()));
                 frame.w.set(record.flags);
                 frame.arg0.set(bits);
                 Opcode::MenuBars
@@ -627,7 +632,7 @@ impl Decode for ClientMessage {
             Opcode::Flush => Self::Flush {
                 wid,
                 size: PixelSize::new(frame.w.get(), frame.h.get()),
-                stride: u32::try_from(arg0).unwrap_or(0),
+                stride: Stride(u32::try_from(arg0).unwrap_or(0)),
                 generation: frame.x.get() as u32,
                 frame: frame.seq.get(),
             },
@@ -675,7 +680,7 @@ impl Decode for ClientMessage {
                 let text: ResolutionText = zerocopy::transmute!(frame.text);
                 Self::WindowResolution {
                     wid,
-                    resolution: text.resolution.get(),
+                    resolution: PixelScale::new(text.resolution.get()),
                 }
             }
             Opcode::WindowTags => {
@@ -706,7 +711,8 @@ impl Decode for ClientMessage {
                 Self::MenuBars(MenuBarRecord {
                     image_window: wid,
                     inactive_image_window: WindowId(frame.x.get().cast_unsigned()),
-                    available_space: has(bit::AVAILABLE_SPACE).then(|| frame.y.get()),
+                    available_space: has(bit::AVAILABLE_SPACE)
+                        .then(|| DesktopLength::new(frame.y.get())),
                     flags: frame.w.get(),
                     revealed: has(bit::REVEALED),
                     highlight: has(bit::HIGHLIGHT).then_some(MenuBarRect {
@@ -758,6 +764,7 @@ impl Decode for ClientMessage {
             | Opcode::MachMemoryRead
             | Opcode::MachMemoryDestroy
             | Opcode::FrameAccepted
+            | Opcode::WindowGone
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }

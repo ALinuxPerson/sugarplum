@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use num_enum::{FromPrimitive, IntoPrimitive};
+use sugarplum_models::PixelScale;
 use sugarplum_models::display::{BITMAP_INFO_ARGB8888, BYTES_PER_PIXEL};
 
 use crate::cf;
@@ -130,12 +131,12 @@ impl Context {
         pixels: &Arc<Pixels>,
         width: usize,
         height: usize,
-        scale: f64,
+        scale: PixelScale,
     ) -> Option<Self> {
         let context = Self::bitmap(pixels, width, height)?;
-        if scale.is_finite()
-            && scale > 0.0
-            && (scale - 1.0).abs() > f64::EPSILON
+        if scale.get().is_finite()
+            && scale.get() > 0.0
+            && (scale.get() - 1.0).abs() > f64::EPSILON
             && !context.attach_device_scale_delegate(pixels, width, height, scale)
         {
             context.scale(scale);
@@ -149,7 +150,7 @@ impl Context {
         pixels: &Arc<Pixels>,
         width: usize,
         height: usize,
-        scale: f64,
+        scale: PixelScale,
     ) -> bool {
         let Ok(create_delegate) = bitmap_delegate_create() else {
             return false;
@@ -167,7 +168,7 @@ impl Context {
         let Some(key) = (unsafe { cf::Object::retain(key_raw) }) else {
             return false;
         };
-        let value = cf::number_f64(scale);
+        let value = cf::number_f64(scale.get());
         let options = cf::dictionary(&[(&key, &value)]);
         let space = color_space();
         let space_raw = space.as_ref().map_or(null_mut(), cf::Object::as_raw);
@@ -238,7 +239,8 @@ impl Context {
     }
 
     /// Scale subsequent drawing on this context uniformly along both axes.
-    pub fn scale(&self, factor: f64) {
+    pub fn scale(&self, factor: PixelScale) {
+        let factor = factor.get();
         if factor.is_finite() && factor > 0.0 && (factor - 1.0).abs() > f64::EPSILON {
             CGContext::scale_ctm(Some(self.graphics()), factor, factor);
         }
@@ -246,7 +248,8 @@ impl Context {
 
     /// Record a uniform backing scale in the context's base CTM for AppKit
     /// and QuartzCore.
-    pub fn set_base_scale(&self, factor: f64) {
+    pub fn set_base_scale(&self, factor: PixelScale) {
+        let factor = factor.get();
         if !(factor.is_finite() && factor > 0.0) {
             return;
         }
@@ -490,8 +493,8 @@ mod tests {
 
         let pixels = Arc::new(Pixels::private(4 * 4 * 4));
         let context = Context::bitmap(&pixels, 4, 4).expect("bitmap context");
-        context.scale(2.0);
-        context.set_base_scale(2.0);
+        context.scale(PixelScale::new(2.0));
+        context.set_base_scale(PixelScale::new(2.0));
 
         let rect = Rect {
             origin: Point { x: 0.0, y: 0.0 },
@@ -534,7 +537,7 @@ mod tests {
 
         let pixels = Arc::new(Pixels::private(8 * 8 * 4));
         let weak = Arc::downgrade(&pixels);
-        let context = Context::bitmap_with_device_scale(&pixels, 8, 8, 2.0)
+        let context = Context::bitmap_with_device_scale(&pixels, 8, 8, PixelScale::new(2.0))
             .expect("device-scale bitmap context");
         drop(pixels);
         assert!(weak.upgrade().is_some());

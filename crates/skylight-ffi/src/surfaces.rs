@@ -6,7 +6,7 @@
 //! All return a CGError: 0 success, 1000 failure, 1001 illegal argument.
 
 use sugarplum_models::{
-    CgError, ConnectionId, ContextId, OrderPlace, SurfaceId, SurfacePlace, WindowId,
+    CgError, ConnectionId, ContextId, OrderPlace, PixelScale, SurfaceId, SurfacePlace, WindowId,
 };
 use sugarplum_skylight::{surface, window::Binding};
 use sugarplum_sys::darwin::{Raw, Rect};
@@ -113,14 +113,14 @@ abi! {
     // Big Sur: (u32 cid, u32 wid, u32 sid, double scale in xmm0) -> i32; 0x7fff24b550ce.
     fn SLSSetSurfaceResolution(cid: ConnectionId, wid: WindowId, surface: SurfaceId, scale: f64) -> i32 {
         debug!(cid = cid.0, wid = wid.0, sid = surface.0, scale, "SLSSetSurfaceResolution");
-        status(with_logging(|| skylight().set_surface_resolution(wid, surface, scale)))
+        status(with_logging(|| skylight().set_surface_resolution(wid, surface, PixelScale::new(scale))))
     }
     // Big Sur: (u32 cid, u32 wid, u32 sid, double *out) -> i32; 0x7fff24b55252.
     fn SLSGetSurfaceResolution(_: ConnectionId, wid: WindowId, surface: SurfaceId, out: *mut f64) -> i32 {
         match with_logging(|| skylight().surface_resolution(wid, surface)) {
             Ok(scale) => {
                 // SAFETY: the out-pointer is null or the caller's storage for this value.
-                unsafe { write_out(out, scale) };
+                unsafe { write_out(out, scale.get()) };
                 0
             }
             Err(_) => CgError::Failure.code(),

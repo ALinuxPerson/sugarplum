@@ -1,8 +1,9 @@
 //! Replies and their bodies.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, InputSnapshot, Modifiers, Seq, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
+    DockOrientation, DockReason, InputSnapshot, Modifiers, PixelScale, RefreshRate, Seq, WindowId,
+    WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::{F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -92,9 +93,9 @@ impl Encode for Connected {
     fn encode_into(&self, frame: &mut Frame) {
         frame.w.set(self.connection.0);
         frame.text = zerocopy::transmute!(DisplayText {
-            width: self.display.width.into(),
-            height: self.display.height.into(),
-            refresh_hz: self.display.refresh_hz.into(),
+            width: self.display.size.width.into(),
+            height: self.display.size.height.into(),
+            refresh_hz: self.display.refresh.0.into(),
             scale: self.display.scale_factor().into(),
             unused: [0; 8],
         });
@@ -107,10 +108,9 @@ impl Decode for Connected {
         Ok(Self {
             connection: ConnectionId(frame.w.get()),
             display: DisplayConfig {
-                width: text.width.get(),
-                height: text.height.get(),
-                refresh_hz: text.refresh_hz.get(),
-                scale: text.scale.get().max(1),
+                size: DesktopSize::new(text.width.get(), text.height.get()),
+                refresh: RefreshRate(text.refresh_hz.get()),
+                scale: DisplayScale::new(text.scale.get()),
             },
         })
     }
@@ -200,7 +200,7 @@ pub struct Metadata {
     /// Its tag bits.
     pub tags: WindowTags,
     /// Pixels per point.
-    pub resolution: f64,
+    pub resolution: PixelScale,
 }
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
@@ -224,7 +224,7 @@ impl Encode for Metadata {
         frame.h.set(self.owner.0);
         frame.text = zerocopy::transmute!(MetadataText {
             tags: self.tags.into(),
-            resolution: self.resolution.into(),
+            resolution: self.resolution.get().into(),
         });
     }
 }
@@ -241,7 +241,7 @@ impl Decode for Metadata {
             opaque: flags.contains(WindowFlags::OPAQUE),
             owner: ConnectionId(frame.h.get()),
             tags: text.tags.into(),
-            resolution: text.resolution.get(),
+            resolution: PixelScale::new(text.resolution.get()),
         })
     }
 }

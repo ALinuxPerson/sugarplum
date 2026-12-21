@@ -4,7 +4,7 @@
 Every sub-command maps to one request and prints the JSON reply (exit status 1 when ok is false).
 
   probectl.py ping
-  probectl.py apps [--all] [--detail] | state [--clear] | dock-items | activate-app (--pid N | --bundle-id ID)
+  probectl.py apps [--all] [--detail] | state [--clear] | dock-items | close-windows (--pid N | --bundle-id ID) | input-reset | activate-app (--pid N | --bundle-id ID)
   probectl.py windows [--all] [--detail]
   probectl.py capture WID PATH [--options N]
   probectl.py post move X Y | down X Y | up X Y | click X Y [--count N] [--button left|right|other]
@@ -67,6 +67,10 @@ def build_parser():
     st = sub.add_parser("state", help="the probe's own windows, key/main state, mouse-down and activation logs")
     st.add_argument("--clear", action="store_true", help="reset the logs after reading")
     sub.add_parser("dock-items", help="the Dock's items through AX")
+    cw = sub.add_parser("close-windows", help="press the close button of every AX window of an app")
+    cw.add_argument("--pid", type=int)
+    cw.add_argument("--bundle-id")
+    sub.add_parser("input-reset", help="release modifiers and buttons, Caps Lock off, US layout")
     aa = sub.add_parser("activate-app")
     aa.add_argument("--pid", type=int)
     aa.add_argument("--bundle-id")
@@ -131,6 +135,15 @@ def build_request(a):
         return {"cmd": "apps", "all": a.all, "detail": a.detail}
     if a.cmd == "state":
         return {"cmd": "state", "clear": a.clear}
+    if a.cmd == "close-windows":
+        r = {"cmd": "close_windows"}
+        if a.pid is not None:
+            r["pid"] = a.pid
+        if a.bundle_id:
+            r["bundle_id"] = a.bundle_id
+        return r
+    if a.cmd == "input-reset":
+        return {"cmd": "input_reset"}
     if a.cmd == "dock-items":
         return {"cmd": "dock_items"}
     if a.cmd == "activate-app":

@@ -67,13 +67,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-as_root() {
-    if [[ -n "${SUGARPLUM_HARNESS_SUDO_PASSWORD:-}" ]]; then
-        printf '%s\n' "$SUGARPLUM_HARNESS_SUDO_PASSWORD" | sudo -S -p '' "$@"
-    else
-        sudo "$@"
-    fi
-}
+. "$(dirname "$0")/common.sh"
 
 launchd_vars=(DYLD_INSERT_LIBRARIES SUGARPLUM_HARNESS_TRACE_DIR SUGARPLUM_HARNESS_TRACE_BACKTRACE
     SUGARPLUM_HARNESS_TRACE_FILTER SUGARPLUM_HARNESS_TRACE_SKIP SUGARPLUM_HARNESS_TRACE_MAX_CALLS)

@@ -3,7 +3,8 @@
 # probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
 # Calculator) and records the audit T-4 event-tap scenarios.
 #
-#   ./scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--out DIR] SCENARIO...
+#   ./scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--trace-dock] [--reset each|once|none]
+#                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
 # Scenarios: paired click double-click drag keys-modifiers dead-key scroll menu-open sheet modal
 # activation-launch activation-clicks close-key
@@ -14,7 +15,9 @@
 # tracer's <procname>-<pid>.jsonl of the apps this run launched. --ws-dtrace runs ws-activation.d on
 # WindowServer for the whole run (ws-dtrace.txt); --trace-launched sets the tracer in the launchd user domain
 # for the run (trace-launched/: apps that Dock clicks and `open` start). The activation scenarios write
-# <s>-steps.log and <s>-probe-state.jsonl. One line per step; the first failed
+# <s>-steps.log and <s>-probe-state.jsonl. Before each scenario (--reset each, the default; once = before the
+# first only; none) reset.sh puts the VM in a reproducible state (<out>/reset-<scenario>/, wall times in resets.log);
+# --trace-dock restarts the Dock under the tracer after each reset (<out>/trace-dock/). One line per step; the first failed
 # probectl call stops the run with a non-zero status.
 set -Eeuo pipefail
 
@@ -23,6 +26,9 @@ probectl="$here/probectl.py"
 trace=0
 ws_dtrace=0
 trace_launched=0
+trace_dock=0
+reset_mode=each
+reset_keeps=()
 out=""
 scenarios=()
 while [[ $# -gt 0 ]]; do
@@ -30,13 +36,17 @@ while [[ $# -gt 0 ]]; do
     --trace) trace=1 ;;
     --ws-dtrace) ws_dtrace=1 ;;
     --trace-launched) trace_launched=1 ;;
+    --trace-dock) trace_dock=1 ;;
+    --reset) reset_mode=$2; shift ;;
+    --reset-keep) reset_keeps+=(--keep "$2"); shift ;;
     --out) out=$2; shift ;;
     -*) echo "scenario.sh: unknown option $1" >&2; exit 2 ;;
     *) scenarios+=("$1") ;;
     esac
     shift
 done
-[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--out DIR] SCENARIO..." >&2; exit 2; }
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
+case "$reset_mode" in each|once|none) ;; *) echo "scenario.sh: --reset takes each, once or none" >&2; exit 2 ;; esac
 out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/trace"
 out=$(cd "$out" && pwd)
@@ -67,14 +77,12 @@ nap() { sleep "${1:-0.6}"; }
 # turns Do Not Disturb on and restores the previous state on exit. The keys are written in the GUI session's
 # domain (launchctl asuser, as launch.sh does) so the running NotificationCenter sees them; restarting
 # NotificationCenter makes it reread them and also dismisses any banner that is showing.
-as_root() { printf '%s\n' "$SUGARPLUM_HARNESS_SUDO_PASSWORD" | sudo -S -p '' "$@"; }
-gui_user=$(id -un)
-gui_uid=$(id -u)
+. "$here/common.sh"
 dnd_defaults() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" /usr/bin/defaults -currentHost "$@" </dev/null; }
 dnd_domain=com.apple.notificationcenterui
 dnd_saved=0
 dnd_old_flag="" dnd_old_date=""
-dnd_restart() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" /usr/bin/killall NotificationCenter </dev/null 2>/dev/null || true; }
+dnd_restart() { notification_center_restart; }
 dnd_on() {
     step "Do Not Disturb on"
     dnd_old_flag=$(dnd_defaults read "$dnd_domain" doNotDisturb 2>/dev/null) || dnd_old_flag=""
@@ -258,6 +266,7 @@ run_scenario() {
     fn=sc_${s//-/_}
     declare -F "$fn" >/dev/null || { echo "scenario.sh: unknown scenario $s" >&2; exit 2; }
     echo "=== scenario $s"
+    if [[ $skip_next_reset -eq 1 ]]; then skip_next_reset=0; else maybe_reset "$s"; fi
     ensure_probe
     ws_dtrace_check || true
     cap_owner=TextEdit
@@ -443,7 +452,6 @@ sc_modal() {
 # ---- activation scenarios (audit A-3, A-4, A-5) ----
 # Each step calls `note` right before the action and `snap` after it, so <scenario>-steps.log lines can be lined
 # up with ws-dtrace.txt by wall-clock milliseconds.
-gui_user_run() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" "$@" </dev/null; }
 probe_pid() { pgrep -n -x SugarplumProbe; }
 probe_activate() { pc test activate --settle 0.6; }
 wait_running() {   # wait_running NAME [SECONDS]: up to SECONDS (default 10) for the process
@@ -846,6 +854,53 @@ print(json.dumps(d, sort_keys=True))
 # rjson EXPR: evaluates a Python expression on the last probectl reply `d` (own expressions only).
 rjson() { printf '%s' "$reply" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }
 
+# ---- reset before a scenario ----
+reset_count=0
+skip_next_reset=0
+launchd_env_args=()
+launchd_env_set() {   # launchd_env_set on|off: the tracer variables of --trace-launched (also around a reset)
+    [[ $trace_launched_on -eq 1 ]] || return 0
+    if [[ $1 == on ]]; then
+        "$here/launch.sh" --launchd-env on --trace-dir "$out/trace-launched" >/dev/null 2>&1
+    else
+        "$here/launch.sh" --launchd-env off >/dev/null 2>&1
+    fi || echo "scenario.sh: warning: launch.sh --launchd-env $1 failed" >&2
+}
+do_reset() {   # do_reset TAG
+    local args=(--out "$out/reset-$1") t0
+    [[ $reset_count -eq 0 ]] || args+=(--keep-traces)   # earlier scenarios' traces are copied out at the end
+    args+=(${reset_keeps[@]+"${reset_keeps[@]}"})
+    step "reset before $1"
+    t0=$(wall_ms)
+    launchd_env_set off   # the reset relaunches the probe and the Dock; they stay untraced
+    local rc=0
+    "$here/reset.sh" "${args[@]}" | sed 's/^/  /' || rc=${PIPESTATUS[0]}
+    if [[ $rc -ne 0 ]]; then
+        echo "FAIL: reset.sh before $1 exited $rc (see $out/reset-$1/reset-state.txt)" >&2
+        exit "$rc"   # 3 = screen locked, passed through for remote-scenario.sh
+    fi
+    launchd_env_set on
+    echo "$t0 $(wall_ms) reset $1" >>"$out/resets.log"
+    reset_count=$((reset_count + 1))
+    if [[ $trace_dock -eq 1 ]]; then
+        step "restart the Dock under the tracer (dir $out/trace-dock)"
+        mkdir -p "$out/trace-dock"; chmod 0777 "$out/trace-dock"
+        "$here/launch.sh" --launchd com.apple.Dock.agent --trace-dir "$out/trace-dock" --settle 3 >/dev/null 2>"$out/trace-dock/launch.log" ||
+            { echo "FAIL: Dock under the tracer" >&2; cat "$out/trace-dock/launch.log" >&2; exit 1; }
+        launchd_env_set on   # launch.sh --launchd unset the variables it set
+        echo "$(wall_ms) dock restarted under the tracer" >>"$out/resets.log"
+    fi
+}
+maybe_reset() {
+    case "$reset_mode" in
+    each) do_reset "$1" ;;
+    once) [[ $reset_count -gt 0 ]] || do_reset "$1" ;;
+    esac
+}
+
+# The first reset comes before --trace-launched and --ws-dtrace start, so the probe and the Dock it relaunches
+# are not traced unless asked (--trace-dock).
+if [[ $reset_mode != none ]]; then do_reset "${scenarios[0]}"; skip_next_reset=1; fi
 [[ $ws_dtrace -eq 0 ]] || start_ws_dtrace
 [[ $trace_launched -eq 0 ]] || start_trace_launched
 dnd_on

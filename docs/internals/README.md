@@ -29,4 +29,5 @@ Plans belong in [`ROADMAP.md`](../../ROADMAP.md) and current state in [`HANDOFF.
 | [Finder and Dock](finder-and-dock.md) | Behavior specific to the two shell apps |
 | [IOSurface and IOKit](iosurface-and-iokit.md) | Surface, GPU and HID user clients |
 | [WindowServer](windowserver.md) | What Apple's server needs, from the spike |
+| [WindowServer's Mach protocol](windowserver-mig.md) | Message table, connecting, and what Apple's SkyLight asks the server |
 | [Darling gaps](darling-gaps.md) | What Apple's binaries expect and Darling lacks |

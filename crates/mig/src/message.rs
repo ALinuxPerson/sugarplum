@@ -79,6 +79,12 @@ pub enum MigError {
     /// `MIG_BAD_ARGUMENTS`: a request of the wrong size or shape.
     #[error("arguments of the wrong size or shape (MIG_BAD_ARGUMENTS)")]
     BadArguments = -304,
+    /// `kCGErrorFailure` (1000): a window request that fails for the window or its region, not for its shape.
+    #[error("the request failed (kCGErrorFailure)")]
+    CgFailure = 1000,
+    /// `kCGErrorIllegalArgument` (1001): an argument the routine does not take, such as a backing type.
+    #[error("an argument the routine does not take (kCGErrorIllegalArgument)")]
+    CgIllegalArgument = 1001,
     /// `MIG_SERVER_DIED`: the server cannot be reached.
     #[error("the server cannot be reached (MIG_SERVER_DIED)")]
     ServerDied = -308,
@@ -493,7 +499,8 @@ pub fn decode_reply(
                     len: size,
                     blob: parsed.blob.len(),
                 })?;
-                let address = U64::new(region(bytes)?);
+                // A zero-length region has address 0 and nothing to allocate, as the kernel makes it.
+                let address = U64::new(if bytes.is_empty() { 0 } else { region(bytes)? });
                 message[at..at + 8].copy_from_slice(address.as_bytes());
                 message[at + 8] = 1; // deallocate
                 message[at + 9] = u8::from(CopyOption::Virtual);
@@ -610,9 +617,10 @@ impl MessageBuilder {
     }
 }
 
-/// The 36-byte `mig_reply_error_t` for the request with id `request`.
+/// The 36-byte reply that carries only a `RetCode`: `mig_reply_error_t`, which is what a stub replies with
+/// for an error and for a routine that returns nothing but its status.
 #[must_use]
-pub fn error_reply(request: MessageId, error: MigError) -> Vec<u8> {
+pub fn status_reply(request: MessageId, code: ReturnCode) -> Vec<u8> {
     let reply = RawErrorReply {
         header: RawHeader {
             bits: 0.into(),
@@ -623,9 +631,15 @@ pub fn error_reply(request: MessageId, error: MigError) -> Vec<u8> {
             id: request.reply().0.into(),
         },
         ndr: NdrRecord::LITTLE_ENDIAN,
-        code: i32::from(error).into(),
+        code: code.0.into(),
     };
     reply.as_bytes().to_vec()
+}
+
+/// The 36-byte `mig_reply_error_t` for the request with id `request`.
+#[must_use]
+pub fn error_reply(request: MessageId, error: MigError) -> Vec<u8> {
+    status_reply(request, error.into())
 }
 
 #[cfg(test)]
@@ -805,6 +819,26 @@ mod tests {
         assert!(matches!(
             decode_reply(&escaped, |_, _| Ok(PortName::NULL), |_| Ok(0)),
             Err(MessageError::Region { .. })
+        ));
+    }
+
+    #[test]
+    fn an_empty_reply_region_is_address_zero_and_allocates_nothing() {
+        let reply = MessageBuilder::reply_to(MessageId(1)).region(&[]).build();
+        let message = decode_reply(
+            &reply,
+            |_, _| unreachable!("no port"),
+            |_| unreachable!("an empty region needs no allocation"),
+        )
+        .unwrap();
+        let parsed = Message::parse(&message).unwrap();
+        assert!(matches!(
+            parsed.descriptors[..],
+            [Descriptor::Ool {
+                offset: 0,
+                size: 0,
+                ..
+            }]
         ));
     }
 }

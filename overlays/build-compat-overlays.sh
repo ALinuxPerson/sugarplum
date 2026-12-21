@@ -110,6 +110,40 @@ if [[ -f "$src_dir/crash_trace.c" ]]; then
         "$src_dir/crash_trace.c"
 fi
 
+# The layer readback library (crates/layer-readback), inserted into apps that run on Apple's SkyLight (goal 27): it
+# interposes exactly the symbols of crates/layer-readback/interposed.txt. Rust holds the readback, the C shim the table.
+readback_out="$overlay_dir/usr/lib/libsugarplum-layer-readback.dylib"
+readback_exports="$project_root/crates/layer-readback/exports.txt"
+awk '{print $2}' "$readback_exports" > "$tmp_extract/readback-export-names"
+rust_build -p sugarplum-layer-readback --crate-type staticlib
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -Wl,-undefined,dynamic_lookup \
+    -Wl,-dead_strip \
+    -Wl,-exported_symbols_list,"$tmp_extract/readback-export-names" \
+    -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_layer_readback.a" \
+    -framework CoreFoundation \
+    -framework CoreGraphics \
+    -lobjc \
+    -install_name /usr/lib/libsugarplum-layer-readback.dylib \
+    -o "$readback_out" \
+    "$src_dir/layer_readback.c"
+/Library/Developer/CommandLineTools/usr/bin/nm -gU "$readback_out" | awk '{print $2, $3}' | LC_ALL=C sort |
+    diff -u "$readback_exports" -
+# The interpose table has exactly the listed replacees, and the dylib needs no other SkyLight symbol.
+interposed=$(grep -v '^#' "$project_root/crates/layer-readback/interposed.txt" | sed 's/:.*//' | LC_ALL=C sort)
+/Library/Developer/CommandLineTools/usr/bin/nm -u "$readback_out" | awk '$1 ~ /^_(SLS|CGS)/ {print substr($1, 2)}' | LC_ALL=C sort |
+    diff -u <(printf '%s\n' "$interposed") -
+tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $((tuples / 16)) -eq $(printf '%s\n' "$interposed" | wc -l) ]] || { echo "the interpose table does not have one tuple per listed symbol" >&2; exit 1; }
+readback_commands=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out")
+[[ $readback_commands == *LC_DYLD_INFO_ONLY* && $readback_commands != *LC_DYLD_CHAINED_FIXUPS* ]] || { echo "the readback library has the wrong fixup load commands" >&2; exit 1; }
+
 # Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (docs/archive/checkpoints.md, checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \

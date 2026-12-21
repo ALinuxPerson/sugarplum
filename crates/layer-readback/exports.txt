@@ -1,0 +1,2 @@
+T _sugarplum_layer_readback_create
+T _sugarplum_layer_readback_set_window

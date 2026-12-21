@@ -123,12 +123,41 @@ fn main() -> anyhow::Result<()> {
         keyboard_layout: layout,
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
+        session_user: session_user(),
     };
 
     match signals {
         Some(signals) => drm::run(config, args.scale, ipc, &screenshot_dir, signals),
         None => winit::run(config, args.scale, ipc, &screenshot_dir),
     }
+}
+
+/// The user the compositor runs as, from `/etc/passwd` (the real user, as `CopySessionClientDictionary` names it): its group
+/// and login name, and the first comma-separated field of the comment (the full name). Empty names if the entry is missing.
+fn session_user() -> sugarplum_mig::connection::SessionUser {
+    use std::os::unix::fs::MetadataExt;
+    let Ok(owner) = std::fs::metadata("/proc/self") else {
+        return sugarplum_mig::connection::SessionUser::default();
+    };
+    let uid = owner.uid();
+    let passwd = std::fs::read_to_string("/etc/passwd").unwrap_or_default();
+    passwd
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<&str> = line.split(':').collect();
+            (fields.len() >= 5 && fields[2].parse() == Ok(uid)).then(|| {
+                sugarplum_mig::connection::SessionUser {
+                    gid: fields[3].parse().unwrap_or(owner.gid()),
+                    short_name: fields[0].to_owned(),
+                    long_name: fields[4].split(',').next().unwrap_or_default().to_owned(),
+                }
+            })
+        })
+        .next()
+        .unwrap_or(sugarplum_mig::connection::SessionUser {
+            gid: owner.gid(),
+            ..Default::default()
+        })
 }
 
 #[cfg(test)]

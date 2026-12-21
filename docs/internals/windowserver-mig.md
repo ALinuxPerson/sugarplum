@@ -1,6 +1,6 @@
 # WindowServer's Mach protocol
 
-Build: Big Sur `20G1443`, Intel `x86_64`. What Apple's SkyLight client sends to WindowServer and what comes back, for [goal 27](../roadmap-backlog.md#27-apples-skylight-as-the-client). The **[mac]** facts are from one `paired` scenario on the reference VM (`GPU=off`), recorded on December 21, 2026 with [`ws-mig.d`](../../harness/macos-probe/ws-mig.d): 6,081 requests in about 35 s, with no DTrace errors or drops. Counts are from that run unless a second run is named.
+Build: Big Sur `20G1443`, Intel `x86_64`. What Apple's SkyLight client sends to WindowServer and what comes back, for [goal 27](../roadmap-backlog.md#27-apples-skylight-as-the-client). The **[mac]** facts are from one `paired` scenario on the reference VM (`GPU=off`), recorded on December 21, 2026 with [`ws-mig.d`](../../harness/macos-probe/ws-mig.d): 6,081 requests in about 35 s, with no DTrace errors. The recording has a known gap: the return probe never fires for two stubs (`SetProcessNotifyInterests`, `AppShowHideOp`), and the next request on that thread is then not recorded, about 50 per run. So every sample count below is a lower bound. Counts are from that run unless another is named.
 
 ## Message table
 
@@ -21,9 +21,10 @@ The port column is **[mac]** for the routines seen and **[inferred]** for the re
 ## How a server stub checks a request
 
 - A stub rejects a request by storing `MIG_BAD_ARGUMENTS` (-304) in the reply's return-code slot at offset 32; a wrong descriptor type or count gives `MIG_TYPE_ERROR` (-300). **[binary]**
-- 586 routines accept exactly one request size, and 72 take an inline array or string and accept a range, padded to 4 bytes. Sizes exclude the trailer. 124 routines accept only a complex message. **[binary]** The table has these as `min_request_size`, `request_size_kind` and `request_complex`.
-- `SessionQueueBarrier` and `ConnectionBarrier` check their size without a branch, which the generator does not decode; both read as fixed 24-byte simple requests. **[binary]**
-- All 6,026 request and reply pairs of the recording agree with the table's ids, sizes and complex flags, over 152 routines. **[mac]**
+- 588 routines accept exactly one request size, and 72 take an inline array or string and accept a range, padded to 4 bytes. Sizes exclude the trailer. 124 routines accept only a complex message. **[binary]** The table has these as `min_request_size`, `max_request_size`, `request_size_kind` and `request_complex`. Every variable stub also checks an upper bound. **[binary]**
+- `SessionQueueBarrier` and `ConnectionBarrier` check their size without a branch; both accept only a simple 24-byte request. **[binary]**
+- All 6,026 request and reply pairs of the recording agree with the table's ids, sizes and complex flags, over 152 routines (the two stubs with no reply record are not among the pairs). **[mac]**
+- Over all four recordings, 19,636 requests of the 103 routines typed so far decode and encode back to the recorded bytes ([`recordings.rs`](../../crates/mig/tests/recordings.rs)). **[mac]**
 - `CGYEventTap` and `CGYSpinControl` both use ids 1 and 2, so an id alone does not name a routine; the port it arrives on decides the subsystem. **[binary]**
 
 ## Connecting
@@ -55,12 +56,38 @@ Apple's SkyLight from the cache, in a process with no AppKit, connected to `suga
 - The connection id can be any nonzero integer the server picks: the client used ours (65538) in `SLSConnectionGetPID` and got its own pid back. **[run]**
 - When the client exits, its send right goes and a no-senders notification reaches the relay, also under Darling. **[run]** To arm one on a port that has no senders yet, ask with a sync value one above the current make-send count; with 0 it fires at once. **[mac]**
 
+### Calculator under Darling, up to its first window
+
+The real Calculator on Apple's SkyLight, against our server, on December 21, 2026 (`just vm-test calculator-apple-skylight`, one run). **[run]**
+
+- AppKit registers with `launchservicesd` before it touches WindowServer: with no `launchservicesd` the app waits in `_LSApplicationCheckIn` and sends nothing. **[run]**
+- It then made the same calls in the same order as on Big Sur, up to `CreateWindow`: session port, server version, `GetEventShmem`, `GetDisplayShmem`, `NewConnectionPort`, the notify interests, `CreateApplication`, `SetFrontProcess`, `GetAppearanceTheme`, `SetNotifications`, the gesture submasks, Dock rectangle, layout direction and Spaces mode. **[run]** It got that far with every shared page zeroed.
+- `SetProcessNotifyInterests` is answered like any other routine. The recording has no reply record for it, only because the DTrace return probe does not fire for that stub; a client that gets no reply waits forever. **[run]** No server stub in SkyLight returns `MIG_NO_REPLY`. **[binary]**
+- `GetDisplaySystemState` carries the seed of the state the client has cached (0 for none, 8 in nearly every recorded request). An empty reply makes the client keep its cached state, so a client that never got one asks again on every use: 16 times in this run. **[binary]** **[run]** The first reply on Big Sur was about 2.5 KB of out-of-line data, which the recordings do not contain.
+- `AppShowHideOp` and `SetSymbolicHotKeyWithOption` got `MIG_BAD_ID` in that first run and the app went on. **[run]** Big Sur's Calculator makes both calls too, 15 ms and 172 ms after its first request. **[mac]**
+- A zero-length out-of-line region travels as address 0 and size 0. Allocating zero bytes fails under Darling, though not on macOS. **[run]**
+
+### Layer contexts without a render server
+
+- QuartzCore decides once per process how a `CAContext` reaches the server. It first calls `CGSCreateLayerContext` with null out-pointers as a probe; Apple's SkyLight answers that locally, and QuartzCore then tries the render server, `com.apple.CARenderServer`. **[binary]**
+- On Big Sur that succeeds, so `CreateLayerContext` never reaches WindowServer: it is in none of four recordings, with or without `-NSWindowHostsLayersInWindowServer NO`. **[mac]**
+- With no render server registered, QuartzCore falls back to the real `CreateLayerContext` request, whose reply carries a context id and a port it will commit transactions to. **[binary]** Calculator under Darling made that call right after `SetWindowOpaqueShape`, got an error, and dropped its connection 0.2 s later. **[run]**
+- Answering it properly means serving the render server's protocol on that port, which is [goal 28](../roadmap-backlog.md#28-apples-render-server-behind-windowserver). Until then the call has to be taken over on the client side, together with `SLSSetWindowLayerContext`, as the Rust overlay does today: it fails the probe so QuartzCore stays local, hands out a context id itself, and reads the layer tree back in software. **[inferred]**
+- `GetDisplaySystemState` replies are a field-by-field archive of the display state, not a property list; the client caches it by its seed and gets an empty "unchanged" reply while the seed matches. **[binary]** With the reference VM's state replayed, Calculator under Darling took one full reply and 45 unchanged ones. **[run]**
+
+### Window geometry on the wire
+
+- `ShapeWindow` regions are in window coordinates: every recorded one starts at (0, 0) or a few points outside it and is window-sized. The shape changes the size and keeps the origin. **[mac]**
+- The position comes from `MoveWindowOnMatchingDisplayChangedSeed`, which carries a desktop point and a display seed (4 in every sample): after it, `GetWindowShapeBounds` reads that origin, and a later `ShapeWindow` keeps it. **[mac]** Calculator under Darling placed itself at (171, 51) this way. **[run]**
+- Structural and tracking regions are window-local as well: Calculator's include the three title bar buttons at (7, 6) to (61, 22). **[mac]**
+- `CopySpaces` and `CopySpacesForWindows` reply with an out-of-line array of 64-bit Space ids and their count. `CopySessionClientDictionary` replies with a binary property list of eleven session keys (console, session and audit ids, user and group, login state). **[mac]**
+
 ## How many routines
 
-- 152 distinct routines were called by all processes in the run. **[mac]**
-- Calculator used 89 on its connection over the whole scenario, 77 of them in the first second (launch to its window ordered in). TextEdit used 111, and every routine Calculator used is among them. **[mac]**
+- 154 distinct routines were called by all processes in the run. **[mac]**
+- Calculator used 91 on its connection over the whole scenario, 79 of them in the first second (launch to its window ordered in). TextEdit used 113, and every routine Calculator used is among them. **[mac]**
 - Another 25 arrived on the session port from all clients together. The frequent ones were `GetDisplaySystemState` (709 calls), the event-tap calls of the probe, `ObscureCursor`, `CopyWindowDescriptionList`, `GetEventShmem`, `GetDisplayShmem` and `GetRealtimeDisplayInfoShmem`. Session-port requests carry no connection port, so the recording cannot attribute them to a client. **[mac]**
-- Most calls are small and fixed-size: 72 of Calculator's 89 routines had simple requests of 24 to 132 bytes. The other 17 carry out-of-line memory (regions, property data, the menu bar description, a key translation table of about 5 KB) or port rights. **[mac]**
+- Most calls are small and fixed-size: 72 of the 89 of Calculator's routines that have reply records had simple requests of 24 to 132 bytes. The other 17 carry out-of-line memory (regions, property data, the menu bar description, a key translation table of about 5 KB) or port rights. **[mac]**
 - By count, Calculator's traffic was dominated by `SynchronizeWindowBackingStore` (121), `TrackingRegionSetIsEnabled` (113), `GetPortStreamOutofline` (105), `SetGestureEventSubmask` (63), and `GetRealtimeDisplayDataShmemPort` with `DisplayGetRefreshTiming` (62 each, always together). **[mac]**
 
 ## What the client needs besides request and reply

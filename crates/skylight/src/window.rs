@@ -100,6 +100,8 @@ impl Registry {
             | C::MenuBars(_)
             | C::Screenshot { .. }
             | C::MachRequest { .. }
+            | C::MachMemoryData { .. }
+            | C::Present
             | C::WindowList { .. } => return,
         };
         self.forget_replies(wid);

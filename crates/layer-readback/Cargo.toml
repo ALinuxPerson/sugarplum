@@ -1,0 +1,24 @@
+[package]
+name = "sugarplum-layer-readback"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[target.'cfg(target_os = "macos")'.dependencies]
+euclid.workspace = true
+sugarplum-logging.workspace = true
+sugarplum-models.workspace = true
+sugarplum-protocol.workspace = true
+sugarplum-skylight.workspace = true
+sugarplum-sys = { workspace = true, features = ["frameworks"] }
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dev-dependencies]
+sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
+zerocopy.workspace = true

@@ -43,7 +43,7 @@ ROUTINE_SIZE = 40  # impl u64, stub u64, argc u32, descr_count u32, arg_descr u6
 MIG_BAD_ARGUMENTS = 0xFFFFFED0
 COLUMNS = [
     "subsystem", "msgh_id", "reply_id", "routine", "argc", "descr_count",
-    "max_reply_size", "min_request_size", "request_size_kind", "request_complex",
+    "max_reply_size", "min_request_size", "max_request_size", "request_size_kind", "request_complex",
 ]
 
 
@@ -293,7 +293,7 @@ class Scan:
         return c
 
     def check(self, insns, index, k):
-        """If insns[k] is a recognized msgh_size check, return (kind, min_size); else None."""
+        """If insns[k] is a recognized msgh_size check, return (kind, min_size, max_size|None); else None."""
         _, mn, ops = insns[k]
         if mn != "cmp" or k + 1 >= len(insns):
             return None
@@ -301,13 +301,20 @@ class Scan:
         lhs, _, rhs = ops.partition(", ")
         if not re.fullmatch(r"-?(0x[0-9a-f]+|\d+)", rhs):
             return None
+        if _mem_off(lhs, self.aliases) == 4 and jmn == "mov" and k + 2 < len(insns):
+            # Branch-free form: `cmp [rdi+4], N; mov eax, MIG_BAD_ARGUMENTS; cmove eax, zero`.
+            dst, _, src = jops.partition(", ")
+            if src in ("0xfffffed0", "-0x130") and insns[k + 2][1] in ("cmove", "cmovz") and \
+                    insns[k + 2][2].startswith(dst + ", "):
+                return ("fixed", _int(rhs), _int(rhs))
         fails = _is_error_block(insns, index, _target(jops), self.bad)
         if _mem_off(lhs, self.aliases) == 4:
-            return ("fixed", _int(rhs)) if jmn == "jne" and fails else None
-        if canon(lhs) in self.lea_regs:  # size - N > M is an error
-            return ("variable", self.lea_regs[canon(lhs)]) if jmn == "ja" and fails else None
-        if canon(lhs) in self.size_regs:  # size < N is an error
-            return ("variable", _int(rhs)) if jmn == "jb" and fails else None
+            return ("fixed", _int(rhs), _int(rhs)) if jmn == "jne" and fails else None
+        if canon(lhs) in self.lea_regs:  # size - N > M is an error: N <= size <= N + M
+            least = self.lea_regs[canon(lhs)]
+            return ("variable", least, least + _int(rhs)) if jmn == "ja" and fails else None
+        if canon(lhs) in self.size_regs:  # size < N is an error: no upper bound here
+            return ("variable", _int(rhs), None) if jmn == "jb" and fails else None
         return None
 
     def step(self, mn, ops):
@@ -344,7 +351,7 @@ class Scan:
 
 
 def scan_path(insns, index, start, state):
-    """Scan one path of a stub. Return (kind, min_size) or None if no recognized size check."""
+    """Scan one path of a stub. Return (kind, min_size, max_size|None) or None if no recognized size check."""
     state = state.copy()
     i = index[start]
     for k in range(i, min(len(insns), i + 18)):
@@ -359,7 +366,7 @@ def scan_path(insns, index, start, state):
 
 
 def decode_stub(insns):
-    """Return (min_size|None, kind, complex|None) for one stub's instructions."""
+    """Return (min_size|None, kind, complex|None, max_size|None) for one stub's instructions."""
     index = {a: n for n, (a, _, _) in enumerate(insns)}
     state = Scan()
     pre = None  # a size check made before the msgh_bits test
@@ -379,20 +386,20 @@ def decode_stub(insns):
                 dead = [c for c, a in (("yes", complex_start), ("no", simple_start))
                         if _is_error_block(insns, index, a, state.bad)]
                 if len(dead) == 1:
-                    return pre[1], pre[0], "no" if dead[0] == "yes" else "yes"
+                    return pre[1], pre[0], "no" if dead[0] == "yes" else "yes", pre[2]
                 break
             found = {"yes": scan_path(insns, index, complex_start, state),
                      "no": scan_path(insns, index, simple_start, state)}
             hits = {c: r for c, r in found.items() if r}
             if len(hits) == 1:
-                (c, (kind, size)), = hits.items()
-                return size, kind, c
+                (c, (kind, size, most)), = hits.items()
+                return size, kind, c, most
             break
         found = state.check(insns, index, k)
         if found and pre is None:
             pre = found
         state.step(mn, ops)
-    return None, "unknown", None
+    return None, "unknown", None, None
 
 
 # --- Table generation --------------------------------------------------------
@@ -401,10 +408,11 @@ def build_rows(subsystems, funcs):
     rows = []
     for name, start, _end, routines in subsystems:
         for msgh_id, _addr, stub, argc, descr, max_reply in routines:
-            size, kind, cplx = decode_stub(funcs[stub])
+            size, kind, cplx, most = decode_stub(funcs[stub])
             rows.append((start, name, msgh_id, [
                 name, str(msgh_id), str(msgh_id + 100), stub[3:], str(argc), str(descr),
-                str(max_reply), "" if size is None else str(size), kind, cplx or ""]))
+                str(max_reply), "" if size is None else str(size), "" if most is None else str(most),
+                kind, cplx or ""]))
     rows.sort(key=lambda r: (r[0], r[1], r[2]))
     return [r[3] for r in rows]
 
@@ -417,6 +425,8 @@ def render(rows):
         "# argc, descr_count, max_reply_size: from the routine descriptor (max_reply_size in bytes).",
         "# min_request_size: msgh_size the stub accepts (exact if fixed, lower bound if variable), bytes,",
         "#   excluding the trailer; empty when request_size_kind is unknown (stub shape not recognized).",
+        "# max_request_size: the largest msgh_size the stub accepts: equal to min_request_size if fixed, the upper",
+        "#   bound of the stub's `size - N > M` check if variable; empty when no such bound was recognized.",
         "# request_complex: stub only accepts a complex (descriptor) message (yes) or a simple one (no).",
         "\t".join(COLUMNS),
     ]
@@ -427,11 +437,18 @@ def summarize(rows):
     per, kinds = {}, {}
     for r in rows:
         per[r[0]] = per.get(r[0], 0) + 1
-        kinds[r[8]] = kinds.get(r[8], 0) + 1
+        kinds[r[9]] = kinds.get(r[9], 0) + 1
     for name, n in per.items():
         print(f"  {name}: {n}", file=sys.stderr)
     print(f"total {len(rows)}: " + ", ".join(f"{k} {v}" for k, v in sorted(kinds.items())), file=sys.stderr)
-    unknown = [r[3] for r in rows if r[8] == "unknown"]
+    variable = [r for r in rows if r[9] == "variable"]
+    print(f"variable-size stubs with a decoded maximum: {sum(1 for r in variable if r[8])} of {len(variable)}",
+          file=sys.stderr)
+    unbounded = [r[3] for r in variable if not r[8]]
+    if unbounded:
+        print("variable without a maximum: " + ", ".join(unbounded[:12]) + (" ..." if len(unbounded) > 12 else ""),
+              file=sys.stderr)
+    unknown = [r[3] for r in rows if r[9] == "unknown"]
     if unknown:
         print("unknown: " + ", ".join(unknown[:12]) + (" ..." if len(unknown) > 12 else ""), file=sys.stderr)
 
@@ -463,6 +480,9 @@ def render_rust(rows):
     ids = [int(r["msgh_id"]) for r in served]
     if len(set(ids)) != len(ids):
         raise ToolError("message ids of the request subsystems are not unique")
+    used_sizes = sorted({"Fixed" if r["request_size_kind"] == "fixed" else
+                         ("Between" if r.get("max_request_size") else "AtLeast") if r["request_size_kind"] == "variable"
+                         else "Unknown" for r in served})
     lines = [
         "// @generated by harness/tools/skylight-mig-table.py --rust from config/skylight-mig/20G1443.tsv.",
         "// Do not edit by hand: change the generator or the TSV and run it again.",
@@ -471,7 +491,7 @@ def render_rust(rows):
         "",
         "#![cfg_attr(rustfmt, rustfmt::skip)]",
         "",
-        "use crate::routine::RequestSize::{AtLeast, Fixed, Unknown};",
+        "use crate::routine::RequestSize::{" + ", ".join(used_sizes) + "};",
         "use crate::routine::Subsystem::{Rendezvous, ServerRelocated, Services, ServicesRelocated, WindowServer};",
         "use crate::routine::Routine;",
         "use sugarplum_models::MessageId;",
@@ -479,7 +499,9 @@ def render_rust(rows):
         f"pub(crate) static ROUTINES: [Routine; {len(served)}] = [",
     ]
     for r in served:
-        size = {"fixed": f"Fixed({r['min_request_size']})", "variable": f"AtLeast({r['min_request_size']})"}.get(
+        most = r.get("max_request_size", "")
+        variable = f"Between({r['min_request_size']}, {most})" if most else f"AtLeast({r['min_request_size']})"
+        size = {"fixed": f"Fixed({r['min_request_size']})", "variable": variable}.get(
             r["request_size_kind"], "Unknown")
         cplx = {"yes": "Some(true)", "no": "Some(false)"}.get(r["request_complex"], "None")
         lines.append(
@@ -592,6 +614,18 @@ SELFTEST_ASM = """\
 501f: c3                       \tret
 503a: c7 46 20 d0 fe ff ff     \tmov\tdword ptr [rsi + 0x20], 0xfffffed0
 5041: c3                       \tret
+0000000000006000 <__XBranchFree>:
+6000: 55                       \tpush\trbp
+6001: 83 3f 00                 \tcmp\tdword ptr [rdi], 0x0
+6004: 78 16                    \tjs\t0x601c <__XBranchFree+0x1c>
+6006: 31 c9                    \txor\tecx, ecx
+6008: 83 7f 04 18              \tcmp\tdword ptr [rdi + 0x4], 0x18
+600c: b8 d0 fe ff ff           \tmov\teax, 0xfffffed0
+6011: 0f 44 c1                 \tcmove\teax, ecx
+6014: eb 05                    \tjmp\t0x601b <__XBranchFree+0x1b>
+601c: b8 d0 fe ff ff           \tmov\teax, 0xfffffed0
+6021: 89 46 20                 \tmov\tdword ptr [rsi + 0x20], eax
+6024: c3                       \tret
 """
 
 
@@ -626,24 +660,25 @@ def self_test():
         pass
 
     funcs = parse_objdump(SELFTEST_ASM)
-    expect("fixed", decode_stub(funcs["__XFixed"]), (0x18, "fixed", "no"))
-    expect("complex range", decode_stub(funcs["__XComplexRange"]), (0x44, "variable", "yes"))
-    expect("unrecognized", decode_stub(funcs["__XUnknown"]), (None, "unknown", None))
-    expect("alias + jns", decode_stub(funcs["__XAliasJns"]), (0x20, "fixed", "yes"))
-    expect("size check before bits test", decode_stub(funcs["__XPreRange"]), (0x2C, "variable", "no"))
+    expect("fixed", decode_stub(funcs["__XFixed"]), (0x18, "fixed", "no", 0x18))
+    expect("complex range", decode_stub(funcs["__XComplexRange"]), (0x44, "variable", "yes", 0x444))
+    expect("unrecognized", decode_stub(funcs["__XUnknown"]), (None, "unknown", None, None))
+    expect("alias + jns", decode_stub(funcs["__XAliasJns"]), (0x20, "fixed", "yes", 0x20))
+    expect("size check before bits test", decode_stub(funcs["__XPreRange"]), (0x2C, "variable", "no", 0xAC))
+    expect("branch-free fixed size", decode_stub(funcs["__XBranchFree"]), (0x18, "fixed", "no", 0x18))
     rows = build_rows([("Fake_subsystem", 10, 14, [(11, 0, "__XFixed", 1, 0, 8)])], funcs)
-    expect("row", rows[0], ["Fake_subsystem", "11", "111", "Fixed", "1", "0", "8", "24", "fixed", "no"])
+    expect("row", rows[0], ["Fake_subsystem", "11", "111", "Fixed", "1", "0", "8", "24", "24", "fixed", "no"])
     tsv_rows = [
-        dict(zip(COLUMNS, "CGXCGXWindowServer_subsystem 29800 29900 NewConnectionPort 8 0 52 68 variable yes".split())),
-        dict(zip(COLUMNS, "CGXCGXRendezvous_subsystem 29010 29110 GetSessionPort 2 0 40 24 fixed no".split())),
-        dict(zip(COLUMNS, "CGYCGYEventTap_subsystem 1 101 PostEventTapData 6 0 36 48 variable no".split())),
-        dict(zip(COLUMNS, ["CGXCGXServices_subsystem", "29244", "29344", "SessionQueueBarrier", "2", "0", "36", "", "unknown", ""])),
+        dict(zip(COLUMNS, "CGXCGXWindowServer_subsystem 29800 29900 NewConnectionPort 8 0 52 68 1092 variable yes".split())),
+        dict(zip(COLUMNS, "CGXCGXRendezvous_subsystem 29010 29110 GetSessionPort 2 0 40 24 24 fixed no".split())),
+        dict(zip(COLUMNS, "CGYCGYEventTap_subsystem 1 101 PostEventTapData 6 0 36 48 48 variable no".split())),
+        dict(zip(COLUMNS, ["CGXCGXServices_subsystem", "29244", "29344", "SessionQueueBarrier", "2", "0", "36", "", "", "unknown", ""])),
     ]
     rust = render_rust(tsv_rows)
     expect("rust table", [l.strip() for l in rust.splitlines() if "Routine {" in l and "name:" in l], [
         'Routine { subsystem: Rendezvous, id: MessageId(29010), name: "GetSessionPort", size: Fixed(24), complex: Some(false) },',
         'Routine { subsystem: Services, id: MessageId(29244), name: "SessionQueueBarrier", size: Unknown, complex: None },',
-        'Routine { subsystem: WindowServer, id: MessageId(29800), name: "NewConnectionPort", size: AtLeast(68), complex: Some(true) },',
+        'Routine { subsystem: WindowServer, id: MessageId(29800), name: "NewConnectionPort", size: Between(68, 1092), complex: Some(true) },',
     ])
     expect("rust table length", "[Routine; 3]" in rust, True)
     if failures:

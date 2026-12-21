@@ -33,6 +33,14 @@ pub enum AppPolicy {
 pub enum ClientMessage {
     /// Register the socket. Answered with [`Connected`](crate::Connected).
     Connect,
+    /// This connection is the **presenter** of the sender's process: it fills the buffers of windows that process's
+    /// Mach connection made (Apple's SkyLight owns the windows; a small library in the app reads its layers back and
+    /// publishes them). Not an app: no registration, layout, activation or events. After it the connection may send
+    /// [`Flush`](Self::Flush) for windows of the sender's pid that a Mach connection of that process owns, and nothing else.
+    /// A connection presents once, for one process, and a process has one presenter; the presenter goes with the process's
+    /// last Mach connection. Answered with [`Connected`](crate::Connected) (the display) if the header has a sequence number
+    /// and the presenter was attached; refused, with a failed reply, if not.
+    Present,
     /// Sent once on connect, before any window message.
     AppPolicy(AppPolicy),
     /// Answered with the new ID and accepted [`Geometry`](crate::Geometry).
@@ -247,6 +255,14 @@ pub enum ClientMessage {
         /// The payload's length.
         len: u32,
     },
+    /// The answer to [`ServerMessage::MachMemoryRead`](crate::ServerMessage::MachMemoryRead), from the relay,
+    /// followed on the socket by `len` bytes. The token is the frame's sequence number.
+    MachMemoryData {
+        /// Whether the read was in bounds. If not, no bytes follow.
+        ok: bool,
+        /// The payload's length.
+        len: u32,
+    },
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -308,6 +324,25 @@ pub enum FadeProperty {
     DurationMs(u32),
 }
 
+impl FadeProperty {
+    /// The property a window property named `key` sets, if it is one of the two the server runs fades from.
+    /// `flag` is the value as a boolean (a missing one counts as false) and `seconds` as a number. HIToolbox sets
+    /// `FadeDuration` to 0.236 and `FadeOnOrderOut` to true before it orders a menu out, and back to false after.
+    /// Shared by the SkyLight overlay's `SLSSetWindowProperty` and the server's `SetWindowProperty` over Mach.
+    #[must_use]
+    pub fn from_property(key: &str, flag: Option<bool>, seconds: Option<f64>) -> Option<Self> {
+        match key {
+            "FadeOnOrderOut" => Some(Self::OnOrderOut(flag.unwrap_or(false))),
+            "FadeDuration" => {
+                // Over a minute is not a fade; clamp so the conversion is exact.
+                let millis = (seconds? * 1000.0).round().clamp(0.0, 60_000.0);
+                Some(Self::DurationMs(millis as u32))
+            }
+            _ => None,
+        }
+    }
+}
+
 impl ClientMessage {
     /// The window the message is about, or [`WindowId::NONE`].
     pub const fn wid(&self) -> WindowId {
@@ -332,6 +367,7 @@ impl ClientMessage {
             | Self::WindowResolution { wid, .. }
             | Self::WindowTags { wid, .. } => wid,
             Self::Connect
+            | Self::Present
             | Self::AppPolicy(_)
             | Self::ActivatePid { .. }
             | Self::Transaction { .. }
@@ -343,6 +379,7 @@ impl ClientMessage {
             | Self::BackgroundMask { .. }
             | Self::MenuBars(_)
             | Self::MachRequest { .. }
+            | Self::MachMemoryData { .. }
             | Self::Screenshot { .. }
             | Self::WindowList { .. } => WindowId::NONE,
         }
@@ -355,6 +392,7 @@ impl Encode for ClientMessage {
         frame.wid.set(self.wid().0);
         let op = match *self {
             Self::Connect => Opcode::Connect,
+            Self::Present => Opcode::Present,
             Self::AppPolicy(policy) => {
                 frame.arg0.set(i32::from(policy == AppPolicy::UiElement));
                 Opcode::AppPolicy
@@ -529,6 +567,11 @@ impl Encode for ClientMessage {
                 frame.w.set(len);
                 Opcode::MachRequest
             }
+            Self::MachMemoryData { ok, len } => {
+                frame.arg0.set(i32::from(!ok));
+                frame.w.set(len);
+                Opcode::MachMemoryData
+            }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
                 frame.arg0.set(flags.bits() as i32);
@@ -552,6 +595,7 @@ impl Decode for ClientMessage {
         let point = DesktopPoint::new(frame.x.get(), frame.y.get());
         Ok(match op {
             Opcode::Connect => Self::Connect,
+            Opcode::Present => Self::Present,
             Opcode::AppPolicy => Self::AppPolicy(if arg0 == 1 {
                 AppPolicy::UiElement
             } else {
@@ -685,6 +729,10 @@ impl Decode for ClientMessage {
                 msgh_id: MessageId(frame.x.get()),
                 len: frame.w.get(),
             },
+            Opcode::MachMemoryData => Self::MachMemoryData {
+                ok: arg0 == 0,
+                len: frame.w.get(),
+            },
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
@@ -705,6 +753,11 @@ impl Decode for ClientMessage {
             | Opcode::PointerEntered
             | Opcode::PointerExited
             | Opcode::MachReply
+            | Opcode::MachMemoryCreate
+            | Opcode::MachMemoryWrite
+            | Opcode::MachMemoryRead
+            | Opcode::MachMemoryDestroy
+            | Opcode::FrameAccepted
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }
@@ -716,6 +769,7 @@ impl Message for ClientMessage {
             Self::Spaces { len }
             | Self::Transaction { len }
             | Self::MachRequest { len, .. }
+            | Self::MachMemoryData { len, .. }
             | Self::BackgroundEvents { len, .. } => len as usize,
             _ => 0,
         }
@@ -723,7 +777,7 @@ impl Message for ClientMessage {
 
     fn max_payload_len(&self) -> usize {
         match self {
-            Self::MachRequest { .. } => mach::MAX_PAYLOAD_LEN,
+            Self::MachRequest { .. } | Self::MachMemoryData { .. } => mach::MAX_PAYLOAD_LEN,
             _ => crate::spaces::MAX_PAYLOAD_LEN,
         }
     }

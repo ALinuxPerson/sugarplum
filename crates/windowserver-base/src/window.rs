@@ -1,10 +1,12 @@
 use std::collections::BTreeMap;
 
 use euclid::Point2D;
+use sugarplum_mig::region::Region;
+use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, Pid, PixelMap,
-    PixelOffset, PixelSize, WindowId, WindowLevel, WindowTags,
+    PixelOffset, PixelSize, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -48,6 +50,69 @@ pub struct Window {
     /// but the renderer still draws it, with [`Window::alpha`].
     pub(crate) fade: Option<Fade>,
     alpha: f32,
+    /// What Apple's SkyLight set over Mach and the server has no other state for, stored so a getter returns it.
+    pub(crate) mach: MachWindow,
+}
+
+/// State of a window that only Apple's SkyLight sets, kept typed on the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MachWindow {
+    /// `SetWindowOpaqueShape`, in window coordinates; nothing draws from it yet.
+    pub opaque_shape: Region<WindowLocal>,
+    /// `SetWindowEventShape`, in window coordinates; nothing routes events from it yet.
+    pub event_shape: Region<WindowLocal>,
+    /// `SetWindowEventMask`: Big Sur's `CGEventType` bits, not decoded.
+    pub event_mask: u32,
+    /// `SetWindowIsOneShot`.
+    pub one_shot: bool,
+    /// `SetWindowColorProfile`: a color space identifier.
+    pub color_space: u32,
+    /// `PackagesEnableWindowOcclusionNotifications`.
+    pub occlusion_notifications: bool,
+    /// `SetWindowProperty`, by key. Title and the fade keys also take effect through their own state.
+    pub properties: std::collections::BTreeMap<String, PropertyValue>,
+    /// `SetWindowShadowParametersWithStretch`: seven words, as sent.
+    pub shadow_parameters: [u32; 7],
+    /// `WindowSetShadowProperties`: a binary plist, as sent.
+    pub shadow_properties: Vec<u8>,
+    /// `WindowSetActiveShadowLegacy`.
+    pub active_shadow: bool,
+    /// `SetWindowHasKeyAppearance`.
+    pub key_appearance: bool,
+    /// `SetWindowHasMainAppearance`.
+    pub main_appearance: bool,
+    /// `SetWindowCornerMask`: the parameter bytes and the mask, as sent.
+    pub corner_mask: Option<(Vec<u8>, Vec<u8>)>,
+    /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
+    pub regions: std::collections::BTreeMap<String, Region<WindowLocal>>,
+    /// `PackagesSetWindowConstraints`: twelve words, as sent.
+    pub constraints: [u32; 12],
+}
+
+/// The color space identifier of the Big Sur reference VM's default window color space: what `CreateWindow` and
+/// `GetWindowColorProfile` answered in all 22 and 8 recorded replies. A recorded constant.
+pub const DEFAULT_COLOR_SPACE: u32 = 0xdf7d_28d9;
+
+impl Default for MachWindow {
+    fn default() -> Self {
+        Self {
+            opaque_shape: Region::default(),
+            event_shape: Region::default(),
+            event_mask: 0,
+            one_shot: false,
+            color_space: DEFAULT_COLOR_SPACE,
+            occlusion_notifications: false,
+            properties: std::collections::BTreeMap::new(),
+            shadow_parameters: [0; 7],
+            shadow_properties: Vec::new(),
+            active_shadow: false,
+            key_appearance: false,
+            main_appearance: false,
+            corner_mask: None,
+            regions: std::collections::BTreeMap::new(),
+            constraints: [0; 12],
+        }
+    }
 }
 
 /// A window fading out after it was ordered out.
@@ -94,7 +159,18 @@ impl Window {
             fade_duration_ms: 0,
             fade: None,
             alpha: 1.0,
+            mach: MachWindow::default(),
         }
+    }
+
+    /// The window's level.
+    pub const fn level(&self) -> WindowLevel {
+        self.level
+    }
+
+    /// What only Apple's SkyLight sets on the window.
+    pub const fn mach(&self) -> &MachWindow {
+        &self.mach
     }
 
     /// How opaque the renderer draws the window: 1, or less while it fades out.
@@ -164,6 +240,11 @@ impl Window {
     /// Size of the latest flushed backing buffer, in pixels.
     pub const fn backing_size(&self) -> PixelSize {
         self.backing_size
+    }
+
+    /// Whether the window is on screen as far as the server is concerned: ordered in and given a frame.
+    pub const fn is_mapped(&self) -> bool {
+        self.mapped
     }
 
     /// Bytes per row of its pixels.

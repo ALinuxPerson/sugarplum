@@ -52,6 +52,7 @@ fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
         scale,
         keyboard_layout: "us".to_string(),
         hotkeys: false,
+        session_user: sugarplum_mig::connection::SessionUser::default(),
     };
     WindowServer::new(config, Memory::default())
 }
@@ -754,6 +755,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
         scale: 1,
         keyboard_layout: "us".to_string(),
         hotkeys: true,
+        session_user: sugarplum_mig::connection::SessionUser::default(),
     };
     let mut server = Server::new(config, Memory::default());
     let (a, _) = connect(&mut server, 10);

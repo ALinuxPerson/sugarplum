@@ -1,0 +1,11 @@
+# The symbols libsugarplum-layer-readback.dylib interposes, one per line: the name, then why. The build fails if the
+# dylib's undefined SkyLight symbols or its interpose table differ from this list. Keep it this small: this library is the
+# whole "pixel override" of goal 27.
+# Checked against Big Sur 20G1443's dyld_shared_cache_x86_64: SkyLight exports these three layer-context symbols
+# (`T _SLSCreateLayerContext`, `T _SLSGetWindowLayerContext`, `T _SLSSetWindowLayerContext`); QuartzCore imports
+# `_CGSCreateLayerContext` (CoreGraphics re-exports it from SkyLight's `_SLSCreateLayerContext`, so dyld resolves both
+# names to the one address and interposing the SLS name replaces the CGS use); AppKit imports `_SLSSetWindowLayerContext`.
+# Nothing imports `_SLSGetWindowLayerContext` in AppKit or QuartzCore, and there is no release or invalidate
+# counterpart in SkyLight's exports, so no further symbol is needed.
+SLSCreateLayerContext: QuartzCore's `-[CAContext initWithCGSConnection:options:]` calls it as a probe (NULL out pointers) to see whether it can use the render server, and otherwise to make the context; Apple's answers over Mach with a render server port nothing here serves. Failing the probe keeps QuartzCore local, and the replacement gives the context an id and no port.
+SLSSetWindowLayerContext: AppKit calls it to say which CAContext fills a window. Apple's sends the context id to WindowServer, which has no render server to take the layers from; the replacement keeps the CAContext for the readback instead.

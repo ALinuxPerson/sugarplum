@@ -19,6 +19,12 @@ launch() {
     local inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
     trace_setup "$attempt_dir/trace" || return 1
     inserts+=$trace_inserts
+    # calculator-apple-skylight: the pixel readback library, after the crash tracer, and what it reads (socket and log).
+    local readback_env=()
+    if [[ ${launch_readback:-} == 1 ]]; then
+        inserts+=:/usr/lib/libsugarplum-layer-readback.dylib
+        readback_env=("SUGARPLUM_LAYER_READBACK_SOCK=/Volumes/SystemRoot$sock" "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$attempt_dir/layer-readback.log")
+    fi
     echo "START $name"
     timeout -k 3 300 darling shell /usr/bin/env \
         STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
@@ -27,7 +33,7 @@ launch() {
         "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
         DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-        "DYLD_INSERT_LIBRARIES=$inserts" ${trace_env[@]+"${trace_env[@]}"} \
+        "DYLD_INSERT_LIBRARIES=$inserts" ${trace_env[@]+"${trace_env[@]}"} ${readback_env[@]+"${readback_env[@]}"} \
         "$executable" -NSWindowHostsLayersInWindowServer NO "$@" </dev/null > "$attempt_dir/app.log" 2>&1 &
     app_pids+=("$!")
 }

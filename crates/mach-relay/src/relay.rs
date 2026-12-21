@@ -40,6 +40,8 @@ use sugarplum_sys::mach::{self as kernel, NOTIFY_NO_SENDERS, PortName, Received}
 
 use crate::handles::HandleTable;
 
+mod memory;
+
 /// The bootstrap names the relay serves. Big Sur's SkyLight looks up `com.apple.windowserver.active`;
 /// add `com.apple.windowserver` here (and to the launchd job's `MachServices`) if a run shows a client
 /// looking it up.
@@ -107,6 +109,8 @@ struct Connection {
     handles: Vec<PortHandle>,
     /// Set until the first reply has been sent: a socket whose reply made no port is closed.
     awaiting_port: bool,
+    /// The memory objects made on this connection's socket.
+    memory: memory::Objects,
 }
 
 struct Pending {
@@ -120,6 +124,7 @@ struct Pending {
 struct State {
     handles: HandleTable<PortName>,
     control_handles: Vec<PortHandle>,
+    control_memory: memory::Objects,
     connections: HashMap<ConnectionNumber, Connection>,
     ports: HashMap<PortName, Owner>,
     pending: HashMap<Seq, Pending>,
@@ -214,6 +219,16 @@ impl Relay {
         }
         inner.shutdown();
         Ok(())
+    }
+}
+
+impl State {
+    /// The memory objects of the socket a message travelled on.
+    fn objects(&mut self, origin: Origin) -> Option<&mut memory::Objects> {
+        match origin {
+            Origin::Control => Some(&mut self.control_memory),
+            Origin::Connection(id) => self.connections.get_mut(&id).map(|conn| &mut conn.memory),
+        }
     }
 }
 
@@ -415,6 +430,7 @@ impl Inner {
                     notify: None,
                     handles: Vec::new(),
                     awaiting_port: true,
+                    memory: memory::Objects::new(),
                 },
             );
             id
@@ -473,11 +489,39 @@ impl Inner {
         }
     }
 
+    /// The socket for an origin, if it is still open.
+    fn socket_of(&self, origin: Origin) -> Option<Arc<Socket>> {
+        match origin {
+            Origin::Control => lock(&self.control).clone(),
+            Origin::Connection(id) => lock(&self.state)
+                .connections
+                .get(&id)
+                .map(|conn| conn.socket.clone()),
+        }
+    }
+
     fn on_packet(self: &Arc<Self>, origin: Origin, packet: Packet<ServerMessage>) {
         match packet.message {
             Ok(ServerMessage::MachReply { token, .. }) => {
                 self.deliver_reply(origin, token, &packet.payload);
             }
+            Ok(ServerMessage::MachMemoryCreate { handle, size }) => {
+                self.memory_create(origin, handle, size);
+            }
+            Ok(ServerMessage::MachMemoryWrite { handle, offset, .. }) => {
+                self.memory_write(origin, handle, offset, &packet.payload);
+            }
+            Ok(ServerMessage::MachMemoryRead {
+                handle,
+                offset,
+                len,
+                token,
+            }) => {
+                if let Some(socket) = self.socket_of(origin) {
+                    self.memory_read(origin, &socket, handle, offset, len, token);
+                }
+            }
+            Ok(ServerMessage::MachMemoryDestroy { handle }) => self.memory_destroy(origin, handle),
             Ok(other) => tracing::debug!(?origin, "ignoring {other:?}"),
             Err(error) => tracing::debug!(?origin, %error, "ignoring a frame"),
         }
@@ -589,6 +633,23 @@ impl Inner {
                 Origin::Control => Err(MessageError::Handle(handle)),
             },
             handle if handle.is_reserved() => Err(MessageError::Handle(handle)),
+            handle if handle.is_memory() => {
+                let mut state = lock(&self.state);
+                let object = state
+                    .objects(origin)
+                    .and_then(|objects| objects.get(&handle))
+                    .ok_or(MessageError::Handle(handle))?;
+                match how {
+                    // The object keeps its own right: the message moves a new reference.
+                    Disposition::MoveSend => object.add_send_reference().map_err(|error| {
+                        tracing::warn!(%error, %handle, "could not reference a memory entry");
+                        MessageError::Handle(handle)
+                    })?,
+                    Disposition::CopySend => {}
+                    _ => return Err(MessageError::Handle(handle)),
+                }
+                Ok(object.entry())
+            }
             handle => {
                 let mut state = lock(&self.state);
                 let name = state

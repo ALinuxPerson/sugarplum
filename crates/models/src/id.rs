@@ -54,12 +54,31 @@ newtype! {
     DisplayId(u32)
 }
 newtype! {
+    /// The seed of the display configuration (`CGSDisplayChangedSeed`): it changes when the displays do, and a request that
+    /// carries one is only good while it is current.
+    DisplayChangedSeed(u32)
+}
+newtype! {
+    /// A structural region's id, which a connection reserves a range of (`ReserveStructuralRegionIDRange`).
+    StructuralRegionId(u64)
+}
+newtype! {
     /// A Spaces ID (`CGSSpaceID`).
     SpaceId(u64)
 }
 newtype! {
+    /// A login session's id (`kCGSSessionIDKey`).
+    SessionId(u32)
+}
+newtype! {
     /// A `CAContext`'s `contextId`. Zero names no context.
     ContextId(u32)
+}
+
+impl SessionId {
+    /// The one session this server has, the console session. 257 is the id of the console session on the Big Sur reference
+    /// VM, a recorded constant.
+    pub const CONSOLE: Self = Self(257);
 }
 
 impl WindowId {
@@ -144,7 +163,18 @@ impl MessageId {
     /// The id of the reply to a request with this id.
     #[must_use]
     pub const fn reply(self) -> Self {
-        Self(self.0 + Self::REPLY_OFFSET)
+        // Saturating: an id near the top is no routine, and callers reject it first (`checked_reply`), but a reply id must
+        // never be a panic or a wrapped-around valid id.
+        Self(self.0.saturating_add(Self::REPLY_OFFSET))
+    }
+
+    /// The id of the reply, or `None` if the request id is so large that adding the offset overflows: no routine has one.
+    #[must_use]
+    pub const fn checked_reply(self) -> Option<Self> {
+        match self.0.checked_add(Self::REPLY_OFFSET) {
+            Some(id) => Some(Self(id)),
+            None => None,
+        }
     }
 }
 
@@ -159,6 +189,27 @@ impl PortHandle {
     /// creates it on first use.
     pub const CONNECTION: Self = Self(u32::MAX);
 
+    /// The first handle WindowServer may choose for a memory object ([`PortHandle::memory`]). The relay issues its
+    /// own handles for clients' ports below this.
+    pub const MEMORY_BASE: Self = Self(0x4000_0000);
+
+    /// A handle for the `index`th memory object WindowServer asks the relay to make on one connection. The
+    /// handles from [`PortHandle::MEMORY_BASE`] up to the two reserved ones are WindowServer's to choose, so
+    /// they cannot collide with the relay's own. `None` once the range runs out.
+    #[must_use]
+    pub const fn memory(index: u32) -> Option<Self> {
+        match Self::MEMORY_BASE.0.checked_add(index) {
+            Some(handle) if handle < Self::SESSION.0 => Some(Self(handle)),
+            _ => None,
+        }
+    }
+
+    /// Whether this handle is in the range WindowServer chooses for memory objects.
+    #[must_use]
+    pub const fn is_memory(self) -> bool {
+        self.0 >= Self::MEMORY_BASE.0 && self.0 < Self::SESSION.0
+    }
+
     /// Whether the relay reserves this handle for its own ports.
     #[must_use]
     pub const fn is_reserved(self) -> bool {
@@ -169,6 +220,16 @@ impl PortHandle {
 impl ReturnCode {
     /// `KERN_SUCCESS`.
     pub const SUCCESS: Self = Self(0);
+    /// `kCGErrorFailure`: the status of a window request that names no window of the sender's, or that is refused for a
+    /// limit. Big Sur answers `GetWindowOwner` and `GetWindowRightHolder` for an unknown window with it (recording
+    /// `goal27-mig-paired`); that the other window routines do the same is inferred.
+    pub const CG_FAILURE: Self = Self(1000);
+    /// `kCGErrorIllegalArgument`: `CreateWindow`'s answer to a backing type it does not take.
+    pub const CG_ILLEGAL_ARGUMENT: Self = Self(1001);
+    /// `procNotFound`: the Carbon status for a process serial number nobody registered.
+    pub const PROC_NOT_FOUND: Self = Self(-600);
+    /// `paramErr`.
+    pub const PARAM_ERR: Self = Self(-50);
 }
 
 macro_rules! uuid_newtype {
@@ -241,6 +302,23 @@ impl SpaceUuid {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn memory_handles_sit_between_the_relays_and_the_reserved_ones() {
+        let first = PortHandle::memory(0).unwrap();
+        assert_eq!(first, PortHandle::MEMORY_BASE);
+        assert!(first.is_memory() && !first.is_reserved());
+        assert!(!PortHandle(1).is_memory() && !PortHandle::SESSION.is_memory());
+        assert!(!PortHandle::CONNECTION.is_memory() && PortHandle::CONNECTION.is_reserved());
+        let last =
+            PortHandle::memory(PortHandle::SESSION.0 - PortHandle::MEMORY_BASE.0 - 1).unwrap();
+        assert!(last.is_memory());
+        assert_eq!(
+            PortHandle::memory(PortHandle::SESSION.0 - PortHandle::MEMORY_BASE.0),
+            None
+        );
+        assert_eq!(PortHandle::memory(u32::MAX), None);
+    }
 
     #[test]
     fn uuids_print_and_parse_as_apple_writes_them() {

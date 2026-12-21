@@ -7,10 +7,22 @@
 
 #![forbid(unsafe_code)]
 
+/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
+macro_rules! peer_warn {
+    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
+        if $server.sessions.first_warning($client, $kind) {
+            tracing::warn!($($rest)+);
+        } else {
+            tracing::debug!($($rest)+);
+        }
+    };
+}
+
 mod background;
 mod backing;
 mod groups;
 mod input;
+pub mod limits;
 mod mach;
 mod menu_bar;
 mod pointer;
@@ -30,9 +42,10 @@ use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
 pub use input::{Hotkey, Input, is_modifier};
+pub use mach::{Application, MachConnection, MemoryReadFailed, StructuralRegion};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
-pub use window::{Window, WindowKey};
+pub use window::{MachWindow, Window, WindowKey};
 pub use window_list::WindowListRequest;
 
 use background::Background;
@@ -60,6 +73,9 @@ pub struct Config {
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
     /// forwarding them.
     pub hotkeys: bool,
+    /// The user the compositor runs as, which the session dictionary names (`CopySessionClientDictionary`). Base does no
+    /// I/O: the compositor looks it up.
+    pub session_user: sugarplum_mig::connection::SessionUser,
 }
 
 /// What a client of Apple's SkyLight names when it connects, besides its process.
@@ -127,6 +143,21 @@ pub struct WindowServer<B> {
     background: Background,
     sessions: Sessions,
     menu_bars: MenuBars,
+    memory: mach::Memory,
+    /// The seed of the display system state Apple's SkyLight caches: it sends back the one it has, and gets the
+    /// state only when it differs. Starts at 8 (what the Big Sur reference VM answered) and is bumped by nothing yet:
+    /// the display configuration does not change after the session starts.
+    display_seed: u64,
+    /// The seed of the display configuration `DisplayChangedSeedCheckValidity` compares against: 4 as recorded.
+    display_changed_seed: sugarplum_models::DisplayChangedSeed,
+    /// The next number for a show or hide request queued for an application.
+    next_service_request: u32,
+    /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
+    presenters: std::collections::HashMap<ConnectionId, Pid>,
+    /// The structural regions clients added, by id, and the next id to hand out.
+    structural:
+        std::collections::BTreeMap<sugarplum_models::StructuralRegionId, mach::StructuralRegion>,
+    next_structural_id: sugarplum_models::StructuralRegionId,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -145,6 +176,13 @@ impl<B: Backings> WindowServer<B> {
             background: Background::default(),
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
+            memory: mach::Memory::default(),
+            display_seed: 8,
+            display_changed_seed: sugarplum_models::DisplayChangedSeed(4),
+            next_service_request: 1,
+            presenters: std::collections::HashMap::new(),
+            structural: std::collections::BTreeMap::new(),
+            next_structural_id: sugarplum_models::StructuralRegionId(1),
         }
     }
 
@@ -337,6 +375,23 @@ impl<B: Backings> WindowServer<B> {
         self.sessions.event_port_of(client)
     }
 
+    /// What a Mach client has told the server and made it hold, or `None` for a connection that did not connect over Mach.
+    pub fn mach_connection(&self, client: ConnectionId) -> Option<&MachConnection> {
+        self.sessions.mach(client)
+    }
+
+    /// The structural regions clients added, in id order.
+    pub fn structural_regions(
+        &self,
+    ) -> impl Iterator<Item = (sugarplum_models::StructuralRegionId, &StructuralRegion)> {
+        self.structural.iter().map(|(&id, region)| (id, region))
+    }
+
+    /// Whether a connection is a presenter, which no app pid is bound to.
+    pub fn is_presenter(&self, client: ConnectionId) -> bool {
+        self.presenters.contains_key(&client)
+    }
+
     /// Whether a client socket has named this process and not yet closed.
     pub fn is_connected(&self, pid: Pid) -> bool {
         self.sessions.is_connected(pid)
@@ -365,15 +420,28 @@ impl<B: Backings> WindowServer<B> {
     /// Remove a client and its windows.
     pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
         let mut fx = Effects::default();
+        self.memory.forget(client);
+        self.presenters.remove(&client);
+        self.structural.retain(|_, region| region.owner != client);
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
+        // The presenter of a process goes with its last Mach connection.
+        if !self.sessions.has_mach_connection(pid) {
+            self.presenters.retain(|_, presenting| *presenting != pid);
+        }
         self.background.remove_client(client);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {
             fx.redraw = true;
         }
         let released = self.windows.remove_owned_by(client);
+        tracing::info!(
+            cid = client.0,
+            pid = pid.0,
+            windows = released.len(),
+            "window released at disconnect"
+        );
         for &key in &released {
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
@@ -388,6 +456,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if !self.sessions.is_connected(pid) {
             self.sessions.forget(pid);
+            self.drop_pages(pid, &mut fx);
             if self.sessions.active == Some(pid) {
                 self.sessions.active = None;
                 if let Some((next, _)) = self.front_window() {

@@ -202,6 +202,21 @@ aqua_prefix_layer_finder() {
     touch "$folder"/{Alpha,Bravo}.txt
 }
 
+# Where SkyLight resolves in LAYER's prefix after assembly. The base and finder layers install the Rust overlay and
+# Darling's stock SkyLight as SkyLightStock. The apple-skylight layer installs neither: the path is then Darling's own
+# stock SkyLight, seen through the prefix from the Darling root, which is what processes that load SkyLight from disk
+# (launchservicesd, through CoreGraphics) get; apps in that mode list Apple's SkyLight from the cache.
+# aqua_prefix_skylight_expect PREFIX checks it for an apple-skylight prefix: no file of ours at the path, the stock one
+# present.
+aqua_prefix_skylight_expect() {
+    local prefix=$1 sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+    if [[ -e $prefix/$sky || -e $prefix/${sky}Stock ]]; then
+        aqua_prefix_die "an apple-skylight prefix has our SkyLight overlay ($prefix/$sky): it must not"
+        return 1
+    fi
+    [[ -e $aqua_prefix_stock_root/$sky ]] || { aqua_prefix_die "Darling's stock SkyLight is missing at $aqua_prefix_stock_root/$sky"; return 1; }
+}
+
 # The apple-skylight layer is the base layer; its difference is the overlay list below.
 aqua_prefix_layer_apple_skylight() { aqua_prefix_layer_base "$@"; }
 
@@ -237,6 +252,11 @@ aqua_prefix_overlays() {
     if [[ $1 == finder ]]; then eligibility=$aqua_prefix_boot/finder-overlay/libsystem_eligibility.dylib; fi
     if [[ $1 != apple-skylight ]]; then
         printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
+    fi
+    if [[ $1 == apple-skylight ]]; then
+        # The readback library (crates/layer-readback) that apps run with in this layer's mode, for pixels. The only
+        # SkyLight-related file the layer adds, under its own name: still nothing at SkyLight's path.
+        printf '%s|%s|%s\n' "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755
     fi
     printf '%s|%s|%s\n' \
         "$o/usr/lib/libdarling_crash_trace.dylib" usr/lib/libdarling_crash_trace.dylib 0755 \

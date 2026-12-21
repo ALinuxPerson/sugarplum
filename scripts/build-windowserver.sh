@@ -6,10 +6,14 @@ IMAGE="sugarplum/windowserver-build:debian13"
 CRATE_DIR="$ROOT/crates/windowserver"
 OUT_DIR="$ROOT/dist/windowserver"
 
-# Usage: build-windowserver.sh [--rebuild-image | --check]
+# Usage: build-windowserver.sh [--rebuild-image | --check | --test]
 #   --check  runs Clippy and rustdoc with warnings as errors on the compositor and
 #            its crates for Linux, and writes their test binaries to dist/windowserver/tests/
 #            to run on the VM. The macOS checks cannot build the compositor.
+#   --test   does what --check does, then runs each test binary in a linux/amd64 container (emulated on an arm64 Mac; image
+#            `sugarplum/windowserver-test:debian13` from crates/windowserver/Dockerfile.test, built once and cached), prints
+#            each binary's result line and exits nonzero if any binary fails. The recordings test runs too when
+#            logs/vm/bigsur/scenarios-20261221 exists. `just test-linux` runs it.
 
 # Reuse the local base image on machines that built Darling before the rename.
 if ! docker image inspect sugarplum/cross-build:debian13 >/dev/null 2>&1 &&
@@ -41,7 +45,7 @@ docker run --rm --network=host \
         export CC_x86_64_unknown_linux_gnu=x86_64-linux-gnu-gcc
         export PKG_CONFIG_ALLOW_CROSS=1
         export PKG_CONFIG_LIBDIR=/usr/lib/x86_64-linux-gnu/pkgconfig:/usr/share/pkgconfig
-        if [[ $1 == --check ]]; then
+        if [[ $1 == --check || $1 == --test ]]; then
             packages=(-p sugarplum-windowserver -p sugarplum-windowserver-base -p sugarplum-mig -p sugarplum-logging)
             cargo clippy --locked "${packages[@]}" --all-targets --target x86_64-unknown-linux-gnu -- -D warnings
             RUSTDOCFLAGS="-D warnings" cargo doc --locked "${packages[@]}" --no-deps --target x86_64-unknown-linux-gnu
@@ -66,7 +70,32 @@ docker run --rm --network=host \
         mv -f "$staged" /out/sugarplum-windowserver
     ' bash "${1:-}"
 
-if [[ "${1:-}" == "--check" ]]; then
+if [[ "${1:-}" == "--test" ]]; then
+    TEST_IMAGE="sugarplum/windowserver-test:debian13"
+    docker build --network=host --platform linux/amd64 -t "$TEST_IMAGE" -f "$CRATE_DIR/Dockerfile.test" "$CRATE_DIR"
+    recordings="$ROOT/logs/vm/bigsur/scenarios-20261221"
+    mounts=()
+    if [[ -d "$recordings" ]]; then
+        mounts=(-v "$recordings:/recordings:ro" -e SUGARPLUM_HARNESS_MIG_RECORDINGS=/recordings)
+    fi
+    failed=()
+    for test in "$OUT_DIR"/tests/*; do
+        name=${test##*/}
+        output=$(docker run --rm --platform linux/amd64 "${mounts[@]}" -v "$OUT_DIR/tests:/tests:ro" -w /tmp \
+            "$TEST_IMAGE" "/tests/$name" 2>&1) && status=0 || status=$?
+        # `cargo test` prints one `test result:` line; a binary that did not get that far has no line, so show its last one.
+        result=$(grep "^test result:" <<<"$output" | tail -1 || true)
+        printf '%-32s %s\n' "$name" "${result:-no result: $(tail -1 <<<"$output")}"
+        if ((status != 0)); then
+            failed+=("$name")
+            grep -E "^(failures:|    [a-z_:0-9]+$|---- |thread )" <<<"$output" >&2 || true
+        fi
+    done
+    if ((${#failed[@]})); then
+        echo "failed: ${failed[*]}" >&2
+        exit 1
+    fi
+elif [[ "${1:-}" == "--check" ]]; then
     ls -lh "$OUT_DIR/tests"
 else
     ls -lh "$OUT_DIR/sugarplum-windowserver"

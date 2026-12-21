@@ -8,6 +8,7 @@ use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::display::BYTES_PER_PIXEL;
+use sugarplum_models::paths;
 use sugarplum_models::{
     DesktopPoint, DesktopRect, DesktopSize, DesktopVector, MenuBarRect, PixelSize,
 };
@@ -268,10 +269,25 @@ impl<T> Scene<T> {
         for key in dirty {
             let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key))
             else {
+                tracing::debug!(
+                    pid = %key.0,
+                    wid = %key.1,
+                    "dirty window not imported: its backing is not mapped ({})",
+                    paths::backing(key.0, key.1).into_path_buf().display()
+                );
                 continue;
             };
             let size = win.backing_size();
             let Some(data) = packed_pixels(pixels, size, win.stride() as usize) else {
+                tracing::debug!(
+                    pid = %key.0,
+                    wid = %key.1,
+                    file_bytes = pixels.len(),
+                    width = size.width,
+                    height = size.height,
+                    stride = win.stride(),
+                    "dirty window not imported: the backing is shorter than the frame"
+                );
                 continue;
             };
             let started = Instant::now();

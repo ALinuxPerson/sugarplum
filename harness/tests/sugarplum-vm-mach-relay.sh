@@ -35,6 +35,8 @@ exec > >(tee "$logs/harness.log") 2>&1
 source "$stage/sugarplum-vm-backend.sh"
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$stage/sugarplum-vm-prefix.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
 
 log() { printf '%s harness: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 ws_pid=
@@ -51,7 +53,7 @@ cleanup() {
     fi
     aqua_backend_restore || rc=1
     rm -f "$sock"
-    cp -f "$DPREFIX/var/log/sugarplum-mach-relay.stderr" "$logs/relay-launchd.log" 2>/dev/null || true
+    cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null || true
     local after
     after=$(stat -c '%y' "$stock")
     log "Stock dyld mtime before=$prior after=$after"
@@ -73,34 +75,7 @@ aqua_prefix_ensure apple-skylight "$DPREFIX"
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
 
 # The relay job. The environment points it at the compositor's socket and a log file in this run's directory.
-relay=/usr/local/libexec/sugarplum-mach-relay
-errlog=/var/log/sugarplum-mach-relay.stderr
-mkdir -p "$DPREFIX/usr/local/libexec" "$DPREFIX/usr/local/bin" "$DPREFIX/System/Library/LaunchDaemons" "$DPREFIX/var/log"
-install -m 0755 "$stage/sugarplum-mach-relay" "$DPREFIX$relay"
-install -m 0755 "$stage/skylight-client-probe" "$DPREFIX/usr/local/bin/skylight-client-probe"
-rm -f "$DPREFIX$errlog" "$logs/mach-relay.log"
-python3 -I - "$DPREFIX/System/Library/LaunchDaemons/org.sugarplum.mach-relay.plist" "$relay" "$errlog" \
-    "/Volumes/SystemRoot$sock" "/Volumes/SystemRoot$logs/mach-relay.log" <<'PY'
-import plistlib, sys
-target, relay, errlog, sock, log = sys.argv[1:]
-job = {
-    "Label": "org.sugarplum.mach-relay",
-    "ProgramArguments": [relay],
-    "RunAtLoad": True,
-    "KeepAlive": False,
-    "StandardOutPath": errlog,
-    "StandardErrorPath": errlog,
-    "EnvironmentVariables": {
-        "SUGARPLUM_MACH_RELAY_SOCKET": sock,
-        "SUGARPLUM_MACH_RELAY_LOG_FILE": log,
-        "SUGARPLUM_LOG": "info,sugarplum_mach_relay=debug",
-    },
-    "MachServices": {"com.apple.windowserver.active": True},
-}
-with open(target, "wb") as f:
-    plistlib.dump(job, f)
-PY
-chmod 644 "$DPREFIX/System/Library/LaunchDaemons/org.sugarplum.mach-relay.plist"
+relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log"
 
 # The nested compositor needs KDE's Wayland session (ssh has none of this in its environment).
 XDG_RUNTIME_DIR=/run/user/$(id -u)
@@ -124,10 +99,7 @@ grep -q "$(aqua_backend_started_pattern)" "$ws" || { log 'the compositor did not
 # Boot Darling: launchd loads the relay job.
 timeout -k 3 40 darling shell uname -a </dev/null > "$logs/setup.log" 2>&1
 relay_up=0
-for ((i = 0; i < 100; i++)); do
-    if grep -q 'serving a service port' "$logs/mach-relay.log" 2>/dev/null; then relay_up=1; break; fi
-    sleep .3
-done
+if relay_wait "$logs/mach-relay.log"; then relay_up=1; fi
 log "relay_up=$relay_up"
 ((relay_up)) || { log "the relay did not start; see relay-launchd.log"; exit 1; }
 

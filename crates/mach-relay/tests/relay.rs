@@ -31,15 +31,24 @@ mod imp {
     };
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::paths::DarlingPath;
-    use sugarplum_models::{MessageId, PortHandle, PortKind};
+    use sugarplum_models::{MessageId, PortHandle, PortKind, Seq};
     use sugarplum_protocol::{
         ClientMessage, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
     };
-    use sugarplum_sys::mach::{self as kernel, PortName};
+    use sugarplum_sys::mach::{self as kernel, Mapping, PortName};
 
     const PING: MessageId = MessageId(29300);
     const SEND_REGION: MessageId = MessageId(29301);
     const GIVE_REGION: MessageId = MessageId(29302);
+    /// The compositor makes a memory object on this connection and replies with a send right to it.
+    const GIVE_MEMORY: MessageId = MessageId(29304);
+    /// The compositor reads the object back through the relay, and tries reads and writes it must refuse.
+    const CHECK_MEMORY: MessageId = MessageId(29305);
+    /// A request with a zero-length out-of-line region, answered with a reply that carries one too.
+    const EMPTY_REGION: MessageId = MessageId(29306);
+    const MEMORY_A: &[u8] = b"memory pattern A";
+    const MEMORY_B: &[u8] = b"client wrote B";
+    const B_AT: usize = 16;
 
     /// The NDR record of a little-endian MIG message, which the replies of this test's own routines start with.
     const NDR: [u8; 8] = [0, 0, 0, 0, 1, 0, 0, 0];
@@ -106,7 +115,26 @@ mod imp {
                     pid: header.pid.0,
                     token: header.seq.0,
                 });
-                let reply = respond(connection, msgh_id, &packet.payload);
+                let memory_ok = match msgh_id {
+                    GIVE_MEMORY => {
+                        let handle = memory_handle();
+                        send(
+                            &mut stream,
+                            &ServerMessage::MachMemoryCreate { handle, size: 100 },
+                            &[],
+                        );
+                        let write = ServerMessage::MachMemoryWrite {
+                            handle,
+                            offset: 0,
+                            len: MEMORY_A.len() as u32,
+                        };
+                        send(&mut stream, &write, MEMORY_A);
+                        true
+                    }
+                    CHECK_MEMORY => memory_checks(&mut stream, &mut decoder),
+                    _ => true,
+                };
+                let reply = respond(connection, msgh_id, &packet.payload, memory_ok);
                 if header.seq.0 == 0 {
                     continue;
                 }
@@ -130,7 +158,75 @@ mod imp {
         }
     }
 
-    fn respond(connection: usize, id: MessageId, payload: &[u8]) -> Vec<u8> {
+    const fn memory_handle() -> PortHandle {
+        PortHandle::memory(0).unwrap()
+    }
+
+    /// Write a frame and its payload to the relay.
+    fn send(stream: &mut UnixStream, message: &ServerMessage, payload: &[u8]) {
+        let frame: [u8; FRAME_LEN] = message.encode(Header::default()).into();
+        stream.write_all(&frame).unwrap();
+        stream.write_all(payload).unwrap();
+    }
+
+    /// Read `len` bytes at `offset` of the object through the relay: `None` if the relay refused.
+    fn read_back(
+        stream: &mut UnixStream,
+        decoder: &mut FrameDecoder,
+        handle: PortHandle,
+        offset: u32,
+        len: u32,
+    ) -> Option<Vec<u8>> {
+        let token = Seq(77);
+        send(
+            stream,
+            &ServerMessage::MachMemoryRead {
+                handle,
+                offset,
+                len,
+                token,
+            },
+            &[],
+        );
+        let mut buffer = vec![0u8; 4096];
+        loop {
+            if let Ok(Some(packet)) = decoder.next_packet::<ClientMessage>() {
+                if let Ok(ClientMessage::MachMemoryData { ok, .. }) = packet.message {
+                    assert_eq!(packet.frame.header().seq, token);
+                    return ok.then_some(packet.payload);
+                }
+                continue;
+            }
+            let n = stream.read(&mut buffer).unwrap();
+            assert_ne!(n, 0, "the relay closed the socket during a memory read");
+            decoder.push(&buffer[..n]);
+        }
+    }
+
+    /// What the compositor expects of the relay's memory objects after the client wrote into its mapping.
+    fn memory_checks(stream: &mut UnixStream, decoder: &mut FrameDecoder) -> bool {
+        let handle = memory_handle();
+        let wrote = read_back(stream, decoder, handle, B_AT as u32, MEMORY_B.len() as u32);
+        let kept_a = read_back(stream, decoder, handle, 0, MEMORY_A.len() as u32);
+        // Past the end, and an object nobody made: refused, with no bytes.
+        let past_end = read_back(stream, decoder, handle, 1 << 20, 4);
+        let unknown = read_back(stream, decoder, PortHandle::memory(9).unwrap(), 0, 4);
+        // A write past the end changes nothing.
+        let write = ServerMessage::MachMemoryWrite {
+            handle,
+            offset: 1 << 20,
+            len: 4,
+        };
+        send(stream, &write, b"nope");
+        let still_a = read_back(stream, decoder, handle, 0, MEMORY_A.len() as u32);
+        wrote.as_deref() == Some(MEMORY_B)
+            && kept_a.as_deref() == Some(MEMORY_A)
+            && past_end.is_none()
+            && unknown.is_none()
+            && still_a.as_deref() == Some(MEMORY_A)
+    }
+
+    fn respond(connection: usize, id: MessageId, payload: &[u8], memory_ok: bool) -> Vec<u8> {
         let message = Message::parse(payload).expect("a whole message");
         let retcode = |code: u32, more: &[u8]| {
             let mut fields = code.to_le_bytes().to_vec();
@@ -158,6 +254,18 @@ mod imp {
                 .region(&pattern(2))
                 .body(&ndr(&0u32.to_le_bytes()))
                 .build(),
+            GIVE_MEMORY => MessageBuilder::reply_to(id)
+                .port(memory_handle(), Disposition::MoveSend)
+                .body(&ndr(&0u32.to_le_bytes()))
+                .build(),
+            EMPTY_REGION => {
+                let empty = matches!(message.descriptors[..], [Descriptor::Ool { size: 0, .. }]);
+                MessageBuilder::reply_to(id)
+                    .region(&[])
+                    .body(&ndr(&u32::from(!empty).to_le_bytes()))
+                    .build()
+            }
+            CHECK_MEMORY => retcode(u32::from(!memory_ok), &[]),
             _ => message::error_reply(id, MigError::BadId),
         }
     }
@@ -435,6 +543,41 @@ mod imp {
             return Err("the reply's region is damaged".into());
         }
         println!("e: {size} bytes came back intact");
+
+        // (h) zero-length out-of-line regions, both ways: no allocation, address 0 (`mach_vm_allocate` of 0 fails).
+        let empty = request(EMPTY_REGION).region(&[]).body(&ndr(&[])).build();
+        let answer = client.call(connection, &empty)?;
+        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
+        let [
+            Descriptor::Ool {
+                offset: 0, size: 0, ..
+            },
+        ] = message.descriptors[..]
+        else {
+            return Err(format!("EmptyRegion reply: {message:?}"));
+        };
+        if retcode(&answer, EMPTY_REGION)? != 0 {
+            return Err("the compositor did not see an empty region".into());
+        }
+        println!("h: an empty out-of-line region went both ways");
+
+        // (g) memory the relay owns: the compositor made it and wrote A; the client maps it, sees A, writes B,
+        // and the compositor reads B back through the relay. Refused accesses are checked there too.
+        let answer = client.call(connection, &request(GIVE_MEMORY).build())?;
+        let message = Message::parse(&answer).map_err(|e| e.to_string())?;
+        let [Descriptor::Port { handle: entry, .. }] = message.descriptors[..] else {
+            return Err(format!("GiveMemory reply: {message:?}"));
+        };
+        let mapping = Mapping::map(PortName(entry.0), 4096, true).map_err(|e| e.to_string())?;
+        if mapping.read(0, MEMORY_A.len()).map_err(|e| e.to_string())? != MEMORY_A {
+            return Err("the client does not see the compositor's pattern".into());
+        }
+        mapping.write(B_AT, MEMORY_B).map_err(|e| e.to_string())?;
+        let answer = client.call(connection, &request(CHECK_MEMORY).build())?;
+        if retcode(&answer, CHECK_MEMORY)? != 0 {
+            return Err("the compositor did not read the client's write back".into());
+        }
+        println!("g: shared memory both ways, and out-of-range accesses refused");
 
         // (f) drop the send right: the relay must close the connection's socket.
         kernel::deallocate(connection).map_err(|e| e.to_string())?;

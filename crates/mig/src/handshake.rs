@@ -30,8 +30,8 @@ pub struct ClientFlags(pub [u32; 3]);
 /// `GetSessionPort` (29010): the client asks for a send right to the session port.
 ///
 /// The request is a bare 24-byte header: its only argument is the reply port. The reply
-/// ([`GetSessionPortReply`]) is 40 bytes, complex, with one port descriptor. All 71 recorded replies have
-/// this shape.
+/// ([`GetSessionPortReply`]) is 40 bytes, complex, with one port descriptor. 139 of the 145 requests in the four recordings
+/// got it; the other 6 got the 36-byte status reply 1000 (`kCGErrorFailure`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GetSessionPort;
 
@@ -174,14 +174,16 @@ impl RequestMessage for NewConnectionPort {
     /// long, a size that does not fit it, or no NUL in it, and [`MigError::TypeError`] for a port that
     /// is not a moved send right.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let [
-            Descriptor::Port {
-                handle,
-                disposition,
-            },
-        ] = message.descriptors[..]
-        else {
+        let [descriptor] = message.descriptors[..] else {
             return Err(MigError::BadArguments);
+        };
+        // One descriptor that is not a port is `MIG_TYPE_ERROR`, as the stub says.
+        let Descriptor::Port {
+            handle,
+            disposition,
+        } = descriptor
+        else {
+            return Err(MigError::TypeError);
         };
         if disposition != Disposition::MoveSend {
             return Err(MigError::TypeError);

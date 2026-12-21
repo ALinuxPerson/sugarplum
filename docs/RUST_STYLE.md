@@ -34,7 +34,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
    - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors.
    - `sugarplum-windowserver-base`: sans-IO `WindowServer` state machine (no Smithay, no sockets; builds and tests on macOS).
 6. **Global state:** no new global state outside `sugarplum-skylight-ffi` (`static SKYLIGHT`). The only exceptions are thread-local reentrancy guards and original `IMP` storage for swizzled Objective-C methods.
-7. **Unsafe isolation:** `unsafe` lives only in `sugarplum-sys`, `sugarplum-skylight-ffi`, and the small Smithay and `mmap` calls in `sugarplum-windowserver`.
+7. **Unsafe isolation:** `unsafe` lives only in `sugarplum-sys`, `sugarplum-skylight-ffi`, `sugarplum-layer-readback` (its two C-ABI entry points), and the small Smithay and `mmap` calls in `sugarplum-windowserver`.
    - Every `unsafe` block performs a single unsafe operation and carries a `// SAFETY:` comment explaining why the invariants hold (`clippy::undocumented_unsafe_blocks`, `clippy::multiple_unsafe_ops_per_block`, `clippy::missing_safety_doc`, `unsafe_op_in_unsafe_fn`).
    - Every other crate uses `#![forbid(unsafe_code)]`.
    - `sugarplum-sys` uses crate-level `#![allow(unsafe_code)]`, and `sugarplum-skylight-ffi` allows it per item. Both keep granular blocks, enforced by the safety lints above.

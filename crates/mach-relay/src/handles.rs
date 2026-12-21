@@ -22,9 +22,9 @@ impl<T> Default for HandleTable<T> {
 }
 
 impl<T: Copy> HandleTable<T> {
-    /// Keep `right` and return its handle, or `None` when the handles below the reserved ones run out.
+    /// Keep `right` and return its handle, or `None` when the handles below the memory range run out.
     pub fn insert(&mut self, right: T) -> Option<PortHandle> {
-        if self.next >= PortHandle::SESSION.0 {
+        if self.next >= PortHandle::MEMORY_BASE.0 {
             return None;
         }
         let handle = PortHandle(self.next);
@@ -59,7 +59,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn handles_are_nonzero_never_reused_and_stop_below_the_reserved_ones() {
+    fn handles_are_nonzero_never_reused_and_stop_below_the_memory_range() {
         let mut table = HandleTable::default();
         let first = table.insert('a').unwrap();
         let second = table.insert('b').unwrap();
@@ -68,7 +68,7 @@ mod tests {
         assert_eq!(table.get(first), None);
         assert_eq!(table.insert('c'), Some(PortHandle(3)));
         assert_eq!((table.get(second), table.len()), (Some('b'), 2));
-        table.next = PortHandle::SESSION.0;
+        table.next = PortHandle::MEMORY_BASE.0;
         assert_eq!(table.insert('d'), None);
     }
 }

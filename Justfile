@@ -16,6 +16,10 @@ check:
 build-windowserver *args:
     bash scripts/build-windowserver.sh "$@"
 
+# The Linux tests of the compositor and its crates, run in a linux/amd64 container.
+test-linux:
+    bash scripts/build-windowserver.sh --test
+
 # Cross-build Darling using OrbStack
 build-darling *args:
     bash scripts/cross-build-darling.sh "$@"

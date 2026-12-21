@@ -117,6 +117,11 @@ impl SkyLight {
             | ServerMessage::OrderingGroup { .. }
             | ServerMessage::Screenshot { .. }
             | ServerMessage::MachReply { .. }
+            | ServerMessage::MachMemoryCreate { .. }
+            | ServerMessage::MachMemoryWrite { .. }
+            | ServerMessage::MachMemoryRead { .. }
+            | ServerMessage::MachMemoryDestroy { .. }
+            | ServerMessage::FrameAccepted { .. }
             | ServerMessage::WindowList { .. } => return,
         };
         let point = Point {

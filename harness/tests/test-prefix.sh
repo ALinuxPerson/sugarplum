@@ -11,6 +11,9 @@ export HOME=$tmp/home work=$tmp/home/sugarplum-work stage=$tmp/home/sugarplum-wo
 export SUGARPLUM_HARNESS_DARLING_ROOT=$tmp/darling
 mkdir -p "$tmp/bin" "$tmp/darling/usr/lib" "$work" "$stage/dist/experiments/big-sur-cache" "$stage/bootstrap" "$work/bootstrap"
 echo stock > "$tmp/darling/usr/lib/dyld"
+sky_dir=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
+mkdir -p "$tmp/darling/$sky_dir"
+echo darling-stock-skylight > "$tmp/darling/$sky_dir/SkyLight"
 cat > "$tmp/bin/darling" <<'SH'
 #!/bin/sh
 case $1 in
@@ -32,13 +35,36 @@ mkdir -p "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources"
     "$b/overlays/$sky" "$b/overlays/System/Library/CoreServices" "$b/overlays/usr/lib/system"
 echo p > "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources/Info.plist"
 echo icu > "$b/ui/usr/share/icu/icudt66l.dat"
-for f in "$sky/SkyLight" "$sky/SkyLightStock" System/Library/CoreServices/SystemVersion.plist usr/lib/libdarling_crash_trace.dylib \
+for f in "$sky/SkyLight" "$sky/SkyLightStock" System/Library/CoreServices/SystemVersion.plist usr/lib/libdarling_crash_trace.dylib usr/lib/libsugarplum-layer-readback.dylib \
     usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do echo "$f" > "$b/overlays/$f"; done
 echo ui1 > "$b/ui.sig"; echo ov1 > "$b/overlays.sig"
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$here/sugarplum-vm-prefix.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 prefix=$work/prefix-test
+
+# The wrapper must prepare the prefix the runner uses: its mode case selects the apple-skylight layer and prefix, and it
+# does not install the Rust SkyLight there.
+grep -q 'SUGARPLUM_HARNESS_MODE:-} == calculator-apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not map the mode to its layer'
+grep -q 'layer=apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" && grep -q 'prefix=$work/prefix-apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not select the prefix'
+grep -q 'if \[\[ \$layer != apple-skylight \]\]; then' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper may install the Rust SkyLight in an apple-skylight prefix'
+# The apple-skylight layer installs neither the Rust SkyLight nor SkyLightStock (Apple's SkyLight comes from the cache for
+# apps, Darling's stock one from its root for what loads it from disk), but everything else of the base layer.
+asprefix=$work/prefix-apple-skylight-test
+aqua_prefix_ensure apple-skylight "$asprefix" 2>/dev/null
+[[ ! -e $asprefix/$sky/SkyLight && ! -e $asprefix/$sky/SkyLightStock ]] || fail 'the apple-skylight layer has a SkyLight file'
+[[ -s $asprefix/usr/lib/libdarling_crash_trace.dylib && -x $asprefix/usr/lib/dyld ]] || fail 'the apple-skylight layer lacks the other base files'
+[[ -s $asprefix/usr/lib/libsugarplum-layer-readback.dylib ]] || fail 'the apple-skylight layer lacks the readback library'
+aqua_prefix_skylight_expect "$asprefix" 2>/dev/null || fail 'the apple-skylight expectation fails on a correct prefix'
+mkdir -p "$asprefix/$sky"; echo rust > "$asprefix/$sky/SkyLight"
+if aqua_prefix_skylight_expect "$asprefix" 2>/dev/null; then fail 'the expectation accepted our overlay in an apple-skylight prefix'; fi
+rm "$asprefix/$sky/SkyLight"
+rm "$tmp/darling/$sky_dir/SkyLight"
+if aqua_prefix_skylight_expect "$asprefix" 2>/dev/null; then fail 'the expectation accepted a missing Darling stock SkyLight'; fi
+echo darling-stock-skylight > "$tmp/darling/$sky_dir/SkyLight"
+# A refresh (another ensure) must not add the file either.
+aqua_prefix_ensure apple-skylight "$asprefix" 2>/dev/null
+[[ ! -e $asprefix/$sky/SkyLight ]] || fail 'ensure installed SkyLight into an apple-skylight prefix'
 
 [[ $(aqua_prefix_status base "$prefix" || true) == missing ]] || fail 'status of a missing prefix'
 aqua_prefix_ensure base "$prefix" 2>/dev/null

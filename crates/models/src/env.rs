@@ -70,6 +70,17 @@ variables! {
         |value| value.and_then(|value| value.into_string().ok());
 }
 
+/// The variables of the harness that Rust tests read.
+pub mod harness {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The directory of recorded WindowServer scenarios (`logs/vm/bigsur/scenarios-20261221`) that the recordings test
+        /// in `sugarplum-mig` replays. Unset, the test is skipped.
+        MIG_RECORDINGS = "SUGARPLUM_HARNESS_MIG_RECORDINGS" => fn mig_recordings -> Option<PathBuf> = path;
+    }
+}
+
 /// SkyLight's variables.
 pub mod skylight {
     use super::{OsString, PathBuf, path};
@@ -80,6 +91,18 @@ pub mod skylight {
             => fn windowserver_sock -> Option<PathBuf> = path;
         /// SkyLight's log file.
         LOG_FILE = "SUGARPLUM_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
+/// The layer readback library's variables (`sugarplum-layer-readback`, inserted into apps that run on Apple's SkyLight).
+pub mod layer_readback {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the library presents frames on.
+        SOCK = "SUGARPLUM_LAYER_READBACK_SOCK" => fn sock -> Option<PathBuf> = path;
+        /// The library's log file.
+        LOG_FILE = "SUGARPLUM_LAYER_READBACK_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
     }
 }
 

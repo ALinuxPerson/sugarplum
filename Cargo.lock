@@ -1729,6 +1729,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-layer-readback"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-logging",
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "sugarplum-skylight",
+ "sugarplum-sys",
+ "tracing",
+ "zerocopy",
+]
+
+[[package]]
 name = "sugarplum-logging"
 version = "0.1.0"
 dependencies = [
@@ -1757,6 +1771,7 @@ name = "sugarplum-mig"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "euclid",
  "num_enum",
  "sugarplum-models",
  "thiserror 2.0.21",
@@ -1820,6 +1835,7 @@ dependencies = [
  "block2",
  "cc",
  "dispatch2",
+ "euclid",
  "libc",
  "mach2",
  "memmap2",
@@ -1859,13 +1875,16 @@ dependencies = [
 name = "sugarplum-windowserver-base"
 version = "0.1.0"
 dependencies = [
+ "derive_more",
  "euclid",
  "evdev",
  "serde_json",
  "sugarplum-mig",
  "sugarplum-models",
  "sugarplum-protocol",
+ "thiserror 2.0.21",
  "tracing",
+ "tracing-subscriber",
  "uuid",
 ]
 

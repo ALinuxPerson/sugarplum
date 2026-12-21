@@ -11,22 +11,26 @@ pub mod input;
 pub mod mach;
 pub mod menu_bar;
 pub mod paths;
+pub mod process;
 pub mod space;
 pub mod status;
 pub mod window;
 
 pub use display::{DisplayConfig, DockOrientation, DockReason};
 pub use geometry::{
-    Desktop, DesktopBox, DesktopOffset, DesktopPoint, DesktopRect, DesktopSize, DesktopVector,
-    Pixel, PixelMap, PixelOffset, PixelScale, PixelSize,
+    Desktop, DesktopBox, DesktopBox32, DesktopOffset, DesktopPoint, DesktopRect, DesktopSize,
+    DesktopVector, Pixel, PixelMap, PixelOffset, PixelScale, PixelSize, WindowBox, WindowLocal,
+    WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    ConnectionId, ContextId, DisplayId, DisplayUuid, MessageId, Pid, PortHandle, PortName,
-    ReturnCode, Seq, SpaceId, SpaceOwner, SpaceUuid, SurfaceId, WindowId,
+    ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId, Pid,
+    PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
+    StructuralRegionId, SurfaceId, WindowId,
 };
 pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, XkbKeycode};
 pub use mach::PortKind;
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
+pub use process::ProcessSerialNumber;
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use window::{

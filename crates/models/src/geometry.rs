@@ -11,6 +11,32 @@ pub enum Desktop {}
 #[derive(Clone, Copy, Debug)]
 pub enum Pixel {}
 
+/// The unit of window-local coordinates: points with the origin at the window's top-left corner. `ShapeWindow`'s regions
+/// and a window's structural regions are in this unit; add the window's origin ([`window_to_desktop`]) to get desktop
+/// points.
+#[derive(Clone, Copy, Debug)]
+pub enum WindowLocal {}
+
+/// A point in a window's own coordinates.
+pub type WindowPoint = euclid::Point2D<i32, WindowLocal>;
+
+/// A size in points, as a window-local extent.
+pub type WindowSize = euclid::Size2D<u32, WindowLocal>;
+
+/// A box in a window's own coordinates, which may extend past the window (a resize margin starts at -4).
+pub type WindowBox = euclid::Box2D<i32, WindowLocal>;
+
+/// A box in desktop points with 32-bit coordinates, the wire's width.
+pub type DesktopBox32 = euclid::Box2D<i32, Desktop>;
+
+/// The translation from a window's coordinates to the desktop's, for a window whose top-left corner is at `origin`.
+#[must_use]
+pub const fn window_to_desktop(
+    origin: DesktopPoint,
+) -> euclid::Translation2D<i32, WindowLocal, Desktop> {
+    euclid::Translation2D::new(origin.x, origin.y)
+}
+
 /// Backing pixels per desktop point.
 pub type PixelScale = euclid::Scale<f64, Desktop, Pixel>;
 
@@ -37,6 +63,45 @@ pub struct DesktopRect {
 }
 
 impl DesktopRect {
+    /// The rectangle a box of desktop points covers. A box with its corners the wrong way round has no extent.
+    #[must_use]
+    pub fn from_box(on_desktop: DesktopBox32) -> Self {
+        Self {
+            origin: on_desktop.min,
+            size: DesktopSize::new(
+                on_desktop
+                    .max
+                    .x
+                    .saturating_sub(on_desktop.min.x)
+                    .max(0)
+                    .unsigned_abs(),
+                on_desktop
+                    .max
+                    .y
+                    .saturating_sub(on_desktop.min.y)
+                    .max(0)
+                    .unsigned_abs(),
+            ),
+        }
+    }
+
+    /// The rectangle a window-local box covers on the desktop, for a window at `origin`. A box with its corners the wrong way
+    /// round has no extent. `None` if a corner does not fit in desktop points (a request can carry any `i32` in a region and
+    /// at an origin).
+    #[must_use]
+    pub fn from_window_box(local: WindowBox, origin: DesktopPoint) -> Option<Self> {
+        let corner = |point: euclid::Point2D<i32, WindowLocal>| {
+            Some(DesktopPoint::new(
+                origin.x.checked_add(point.x)?,
+                origin.y.checked_add(point.y)?,
+            ))
+        };
+        Some(Self::from_box(DesktopBox32::new(
+            corner(local.min)?,
+            corner(local.max)?,
+        )))
+    }
+
     /// A rectangle from its top left corner and extent.
     pub const fn new(x: i32, y: i32, width: u32, height: u32) -> Self {
         Self {
@@ -103,6 +168,45 @@ impl PixelMap {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_window_box_moves_to_the_desktop_with_the_windows_origin() {
+        // A window at (840, 60) with the margin of an event shape (starts at -4) and its own rectangle.
+        let origin = DesktopPoint::new(840, 60);
+        let margin = WindowBox::new(euclid::point2(-4, -4), euclid::point2(236, 325));
+        assert_eq!(
+            DesktopRect::from_window_box(margin, origin),
+            Some(DesktopRect::new(836, 56, 240, 329))
+        );
+        let own = WindowBox::new(euclid::point2(0, 0), euclid::point2(232, 321));
+        assert_eq!(
+            DesktopRect::from_window_box(own, origin),
+            Some(DesktopRect::new(840, 60, 232, 321))
+        );
+        // The translation is typed: window points in, desktop points out.
+        let corner: DesktopPoint =
+            window_to_desktop(origin).transform_point(WindowPoint::new(7, 6));
+        assert_eq!(corner, DesktopPoint::new(847, 66));
+        // A box with its corners the wrong way round has no extent.
+        let inverted = WindowBox::new(euclid::point2(10, 10), euclid::point2(0, 0));
+        assert_eq!(
+            DesktopRect::from_window_box(inverted, origin).map(|rect| rect.size),
+            Some(DesktopSize::new(0, 0))
+        );
+        // A corner past the range of desktop points is refused, not wrapped or panicked on.
+        let far = DesktopPoint::new(i32::MAX - 10, 0);
+        let wide = WindowBox::new(euclid::point2(0, 0), euclid::point2(11, 5));
+        assert_eq!(DesktopRect::from_window_box(wide, far), None);
+        let edge = WindowBox::new(euclid::point2(0, 0), euclid::point2(10, 5));
+        assert!(DesktopRect::from_window_box(edge, far).is_some());
+        assert_eq!(
+            DesktopRect::from_window_box(
+                WindowBox::new(euclid::point2(-1, 0), euclid::point2(5, 5)),
+                DesktopPoint::new(i32::MIN, 0)
+            ),
+            None
+        );
+    }
+
     use super::*;
 
     #[test]

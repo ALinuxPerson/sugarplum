@@ -2,6 +2,12 @@
 # Paired TextEdit and Calculator workflow (typing, resize, close, Calculator return) with the
 # native SkyLight event path, the stage/native-events overlays,
 # and a keyboard layout announced by the compositor (SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT, default us).
+# SUGARPLUM_HARNESS_MODE=calculator-apple-skylight (goal 27 step 3, exploratory, report-only) runs the same Calculator
+# start on Apple's own SkyLight: prefix-apple-skylight (apple-skylight layer, no Rust SkyLight overlay), the Mach relay job
+# (sugarplum-vm-relay.sh) against the same compositor, SkyLight and WatchdogClient in the image list. It does not need
+# Calculator to appear: it writes $logs/apple-skylight-report.txt (connection and bundle id, every routine in first-use
+# order with counts and outcome, how the process ended with the crash-trace backtrace, the last 30 relay lines) and exits 0
+# unless the harness failed or the stock dyld changed.
 # SUGARPLUM_HARNESS_MODE=layout-de runs TextEdit only with the de layout and types q w e r t y space z shift+2.
 # SUGARPLUM_HARNESS_MODE=calculator runs the standalone Calculator control.
 # SUGARPLUM_HARNESS_MODE=textedit-windows checks group orders through the compositor's window list (#99): Shift+Cmd+T on the
@@ -16,10 +22,29 @@ work=$HOME/sugarplum-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
+mode=${SUGARPLUM_HARNESS_MODE:-paired}
+layer=base
+default_attempts=5
+if [[ $mode == calculator-apple-skylight ]]; then
+    layer=apple-skylight
+    default_attempts=1 # exploratory: one start, one sample at the deadline
+    DPREFIX=${DPREFIX:-$work/prefix-apple-skylight}
+fi
 export DPREFIX=${DPREFIX:-$work/prefix-calculator-vm}
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$stage/sugarplum-vm-prefix.sh"
-aqua_prefix_ensure base "$DPREFIX"
+aqua_prefix_ensure "$layer" "$DPREFIX"
+if [[ $mode == calculator-apple-skylight ]]; then
+    # The helpers are installed by sugarplum-vm-apple-lsd.sh (just vm-test calculator-apple-skylight runs it). Do not launch
+    # an app into a prefix that has no launchservicesd job: the app would wait for it forever.
+    for f in System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist System/Library/CoreServices/launchservicesd \
+        usr/local/libexec/apple-launchservicesd.sh usr/lib/libsugarplum-layer-readback.dylib; do
+        [[ -s $DPREFIX/$f ]] || { echo "ERROR: $DPREFIX/$f is missing: run this mode through sugarplum-vm-apple-lsd.sh (just vm-test calculator-apple-skylight)" >&2; exit 1; }
+    done
+    aqua_prefix_skylight_expect "$DPREFIX" || exit 1
+fi
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
 artifacts=${SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
 windowserver=${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}
 XDG_RUNTIME_DIR=/run/user/$(id -u)
@@ -27,7 +52,6 @@ export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_Q
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
 unset DISPLAY
 logs=$(mktemp -d "$work/logs/native-events-$(date +%Y%m%d-%H%M%S).XXXXXX")
-mode=${SUGARPLUM_HARNESS_MODE:-paired}
 run=$(mktemp -d /tmp/aqua-paired-vm.XXXXXX)
 sock=$run/windowserver.sock
 echo "LOGS=$logs"
@@ -46,6 +70,123 @@ done
 stock=/usr/local/libexec/darling/usr/lib/dyld
 prior=$(stat -c '%y' "$stock")
 ws=$logs/wayland.log
+# One greppable line: is the app's window in the server's window list, on screen, with a size? Uses the latest window list
+# file and the pid the server logged for the app's Mach connection.
+apple_skylight_window_line() {
+    local wslog=$1 pid list
+    pid=$(grep -E 'Mach connection.*bundle=com\.apple\.calculator' "$wslog" | head -1 | grep -oE 'pid=[0-9]+' | head -1 | cut -d= -f2 || true)
+    list=$(grep -l "\"owner_pid\": *$pid" "$logs"/aw-*.json 2>/dev/null | xargs ls -t 2>/dev/null | head -1 || true)
+    [[ -n $list ]] || list=$(ls -t "$logs"/aw-*.json 2>/dev/null | head -1 || true)
+    python3 -I - "${pid:-0}" "${list:-}" <<'PY'
+import json, sys
+pid, path = int(sys.argv[1]), sys.argv[2]
+best = None
+try:
+    windows = json.load(open(path))["windows"] if path else []
+except (OSError, ValueError):
+    windows = []
+# The app's largest window, visible or not.
+for w in windows:
+    b = w["bounds"]
+    if w["owner_pid"] == pid and (best is None or b["w"] * b["h"] > best["bounds"]["w"] * best["bounds"]["h"]):
+        best = w
+if best:
+    b = best["bounds"]
+    shown = best["onscreen"] and b["w"] * b["h"] > 0
+    print("APPLE_SKYLIGHT_WINDOW visible=%s wid=%d size=%dx%d ordered_in=%s onscreen=%s" % (
+        "yes" if shown else "no", best["number"], b["w"], b["h"],
+        "yes" if best["ordered_in"] else "no", "yes" if best["onscreen"] else "no"))
+else:
+    print("APPLE_SKYLIGHT_WINDOW visible=no wid=0 size=0x0 ordered_in=no onscreen=no")
+PY
+}
+# The calculator-apple-skylight report, from the compositor's and the relay's logs and the app's output.
+apple_skylight_report() {
+    local report=$logs/apple-skylight-report.txt wslog=$logs/windowserver.log app=$logs/calculator-1/app.log
+    {
+        echo "== connection"
+        grep -E 'Mach (connection|application)' "$wslog" | head -5 || echo "(no Mach connection logged)"
+        echo "== routines in first-use order: name id outcome count (answered=from state, stored=kept on the connection, provisional=stand-in, unhandled)"
+        grep -oE 'mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+ outcome=[a-z]+' "$wslog" | awk '
+            { key=$2" "$3" "$4; if (!(key in n)) order[++k]=key; n[key]++ }
+            END { for (i=1;i<=k;i++) printf "  %s x%d\n", order[i] "", n[order[i]] }
+            ' | sed -E 's/routine=//; s/id=//; s/outcome=//' || true
+        grep -oE 'unhandled routine=[A-Za-z0-9_]+ id=[0-9]+' "$wslog" | sort -u | sed 's/^/  (first call) /' || true
+        echo "== how the app ended: ${app_end:-unknown}"
+        if [[ -f $app ]]; then
+            echo "-- crash trace (anchored on [crash_trace] signal= and its frames)"
+            grep -E '^\[crash_trace\] (signal=|rip=|pc |#[0-9]+:)' "$app" | head -40 || true
+            echo "-- app.log tail"
+            tail -n 40 "$app"
+        fi
+        echo "== which SkyLight the app loaded (dyld image lines; the Rust overlay must be absent from the prefix)"
+        grep -E 'dyld: loaded:.*(SkyLight|WatchdogClient)' "$app" 2>/dev/null || echo "(no SkyLight/WatchdogClient dyld line in app.log)"
+        local sky=$DPREFIX/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
+        ls -l "$sky/SkyLight" "$sky/SkyLightStock" 2>&1 || true
+        echo "== where the app was stuck at the deadline (gdb sample taken before the kill, thread 1 is the main thread; raw frames"
+        echo "   on the VM, symbolize them on the Mac with harness/tools/symbolize-frames.py <this report or stack.log>)"
+        for dir in "$logs"/calculator-*/; do
+            [[ -f $dir/stack.log ]] || continue
+            echo "-- $dir"
+            awk '/^=== Thread /{n++} n==1' "$dir/stack.log" | head -60
+            echo "-- thread states"
+            cat "$dir/threads.log" 2>/dev/null || true
+        done
+        echo "== the compositor's window list at the deadline (aw-*.json: number, owner_pid, bounds, level, ordered_in, title)"
+        for f in "$logs"/aw-*.json; do
+            [[ -f $f ]] || continue
+            echo "-- ${f##*/}"
+            python3 -I -c 'import json,sys
+d=json.load(open(sys.argv[1]))
+print("   %d windows, %d not ordered in, %d not on screen" % (d["count"], sum(not w["ordered_in"] for w in d["windows"]), sum(not w["onscreen"] for w in d["windows"])))
+for w in d["windows"]:
+    b=w["bounds"]; print("   #%d pid=%d conn=%#x level=%d %dx%d@%d,%d ordered_in=%s onscreen=%s tags=%s title=%r" % (w["number"],w["owner_pid"],w["connection"],w["level"],b["w"],b["h"],b["x"],b["y"],w["ordered_in"],w["onscreen"],w["tags"],w["title"]))' "$f" || true
+        done
+        echo "== presenter and frames (the readback library's connection and what it committed, per window)"
+        grep -E 'presenter (attached|refused)|presenter message refused' "$wslog" | head -5 || echo "(no presenter attached)"
+        grep -E 'SLSCreateLayerContext|SLSSetWindowLayerContext|presenter|frame presented' "$logs"/calculator-*/layer-readback.log 2>/dev/null | head -8 || true
+        grep -ohE 'frame presented wid=[0-9]+' "$logs"/calculator-*/layer-readback.log 2>/dev/null | sort | uniq -c | sed 's/^/   frames: /' || true
+        grep -c 'frame presented' "$logs"/calculator-*/layer-readback.log 2>/dev/null | sed 's/^/   total frame lines (per log): /' || true
+        echo "   screenshots: $(ls "$logs"/apple-skylight-*.png 2>/dev/null | tr '\n' ' ')"
+        apple_skylight_window_line "$wslog"
+        echo "== window life in the server log (created / released / disconnected, in order)"
+        grep -E 'window (created|released)|client disconnected|Mach connection' "$wslog" | tail -n 30 || true
+        echo "== display system state: how often and how answered (full = the state, unchanged = empty)"
+        grep -oE 'display system state pid=[0-9]+ cached_seed=[0-9]+ seed=[0-9]+ answer=[a-z]+' "$wslog" | sed -E 's/ pid=[0-9]+//' | sort | uniq -c || true
+        echo "== every client of the relay, by pid (the server's own view; names are from the connection lines and the deadline process list)"
+        local pids pid procs
+        procs=$(ls "$logs"/calculator-*/failed-processes.txt 2>/dev/null | head -1 || true)
+        pids=$(grep -oE 'mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+' "$wslog" | sed -E 's/.* pid=//' | sort -un)
+        for pid in $pids; do
+            echo "-- pid $pid: $(grep -E "Mach (connection|application).* pid=$pid( |\$)" "$wslog" | head -2 | tr '\n' ' ')"
+            [[ -z $procs ]] || grep -E "^ *$pid " "$procs" | head -1 | sed 's/^/   process: /' || true
+            grep -E "mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=$pid " "$wslog" | grep -oE 'routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+ outcome=[a-z]+' \
+                | sed -E 's/ pid=[0-9]+//' | awk '{ k=$0; if (!(k in n)) o[++c]=k; n[k]++ } END { for (i=1;i<=c;i++) printf "   %s x%d\n", o[i], n[o[i]] }'
+        done
+        [[ -n $pids ]] || echo "(no Mach client sent a routine)"
+        echo "== helper processes (a helper has no section of its own in the server log unless it is a relay client, above)"
+        helper_section() {
+            local name=$1 pattern=$2 log=$3
+            echo "-- $name"
+            if [[ -n $procs ]] && grep -Eq "$pattern" "$procs"; then
+                echo "   running at the deadline: $(grep -E "$pattern" "$procs" | head -1)"
+            elif [[ -n $procs ]]; then
+                echo "   NOT running at the deadline"
+            else
+                echo "   (no deadline process list: the app started or ended without the failed-start sample)"
+            fi
+            if [[ -f $log ]]; then tail -n 25 "$log" | sed 's/^/   | /'; else echo "   (no log at $log)"; fi
+        }
+        helper_section launchservicesd '/CoreServices/launchservicesd|apple-launchservicesd' "$DPREFIX/var/log/apple-launchservicesd.stderr"
+        helper_section 'RunningBoard (the empty RunningBoard library only in this mode; no sugarplum-runningboardd job)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
+        helper_section 'lsd (not started in this mode)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
+        echo "-- launchservicesd lines the run copied: $(wc -l < "$logs/launchservicesd.log" 2>/dev/null || echo 0)"
+        tail -n 20 "$logs/launchservicesd.log" 2>/dev/null || true
+        echo "== last 30 relay lines"
+        tail -n 30 "$logs/mach-relay.log" 2>/dev/null || echo "(no relay log)"
+    } > "$report" 2>&1
+    cat "$report"
+}
 cleanup() {
     local rc=$?
     trap - EXIT
@@ -78,6 +219,10 @@ cleanup() {
             backing=/tmp/sugarplum/surfaces/$owner-$wid.shm
             if [[ -f $backing && -O $backing ]]; then rm -- "$backing"; fi
         done < <(sed -nE 's/.*window (created|flushed) pid=([0-9]+) wid=([0-9]+).*/\2 \3/p' "$ws" | sort -u)
+    fi
+    if [[ $mode == calculator-apple-skylight ]]; then
+        cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null || true
+        apple_skylight_report || true
     fi
     after=$(stat -c '%y' "$stock")
     printf 'Stock dyld mtime before=%s after=%s\n' "$prior" "$after" | tee -a "$logs/setup.log"
@@ -118,16 +263,20 @@ if [[ ! -d $backup ]]; then
     fi
     echo "Backed up prior overlays to $backup"
 fi
-if [[ -f $artifacts/SkyLight ]]; then install -m 0755 "$artifacts/SkyLight" "$DPREFIX/$sky"; fi
+if [[ $mode != calculator-apple-skylight && -f $artifacts/SkyLight ]]; then install -m 0755 "$artifacts/SkyLight" "$DPREFIX/$sky"; fi
 if [[ -f $artifacts/launchservicesd ]]; then install -m 0755 "$artifacts/launchservicesd" "$DPREFIX/$lsd"; fi
 if [[ -f $artifacts/sugarplum-windowserver ]]; then install -m 0755 "$artifacts/sugarplum-windowserver" "$windowserver"; fi
 install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaqua-app-metadata-test.dylib"
 install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
-{
+darling_setup() {
     timeout -k 3 25 darling shell uname -a </dev/null
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
+# The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor in that mode.
+if [[ $mode != calculator-apple-skylight ]]; then darling_setup; else
+    relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log"
+fi
 aqua_backend_enter "$logs/compositor.pid"
 SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &
 ws_pid=$!
@@ -140,17 +289,43 @@ for ((i=0; i<start_checks; i++)); do
     sleep .2
 done
 test -S "$sock"
+if [[ $mode == calculator-apple-skylight ]]; then
+    darling_setup
+    relay_wait "$logs/mach-relay.log" || { echo "the relay did not start (see relay-launchd.log)"; exit 1; }
+fi
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
+if [[ $mode == calculator-apple-skylight ]]; then
+    # shellcheck disable=SC2034 # read by launch() in sugarplum-vm-apps.sh
+    launch_readback=1
+    export SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
+    private=/System/Library/PrivateFrameworks
+    calc=$calc:$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient
+fi
 # shellcheck source=harness/sugarplum-vm-readiness.sh
 source "$stage/sugarplum-vm-readiness.sh"
 # shellcheck source=harness/sugarplum-vm-input.sh
 source "$stage/sugarplum-vm-input.sh"
+# The host's Darling processes (pid, parent, state, command) at this moment: which helpers run and under which pid.
+snapshot_processes() {
+    ps -eo pid=,ppid=,stat=,args= | grep -E 'mldr|launchservicesd|runningboard|/lsd|sugarplum-mach-relay|darlingserver|launchd' | grep -v grep > "$1" || true
+}
+# calculator-apple-skylight: the window list as the compositor holds it (OP_WINDOW_LIST, written next to the screenshots as
+# $logs/apple-skylight-windows-<label>.json) and a screenshot, so the run shows the windows WindowServer has for the app.
+snapshot_windows() {
+    local label=$1
+    timeout -k 2 12 python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "aw-$label.json" --timeout 8 || echo "window list unavailable ($label)"
+    aqua_snap "$sock" "apple-skylight-$label" || echo "screenshot unavailable ($label)"
+}
 capture_startup() {
     local label=$1 host_pid
     tail -n "+$first_line" "$ws" > "$attempt_dir/$label-wayland.log"
     grep -E 'window (created|shaped|flushed|moved|ordered|released) ' "$attempt_dir/$label-wayland.log" > "$attempt_dir/$label-windows.log" || true
     [[ $label != ready ]] || return 0
+    if [[ $mode == calculator-apple-skylight ]]; then
+        snapshot_processes "$attempt_dir/$label-processes.txt"
+        [[ $label == ready ]] || snapshot_windows "$label"
+    fi
     aqua_snap "$sock" "$name-$attempt/$label" || echo "Screenshot unavailable for $name $label"
     [[ $label == failed ]] || return 0
     host_pid=$(ps -eo pid=,comm=,args= | awk -v exe="/Volumes/SystemRoot$executable" '$2=="mldr" && $3==exe {pid=$1} END {print pid}')
@@ -162,7 +337,7 @@ capture_startup() {
 start_ready() {
     local name=$1 executable=$2 images=$3 frame=$4 pid attempt first_line attempt_dir app_name owner started elapsed slow deadline next_sample
     app_name=${executable##*/}
-    for ((attempt=1; attempt<=${SUGARPLUM_HARNESS_ATTEMPTS:-5}; attempt++)); do
+    for ((attempt=1; attempt<=${SUGARPLUM_HARNESS_ATTEMPTS:-$default_attempts}; attempt++)); do
         attempt_dir=$logs/$name-$attempt
         mkdir "$attempt_dir"
         first_line=$(( $(wc -l < "$ws") + 1 ))
@@ -227,6 +402,22 @@ mouse() {
 keys() {
     aqua_input 10 keys "$@"
 }
+if [[ $mode == calculator-apple-skylight ]]; then
+    # Exploratory: whatever Calculator does, the report says. Give it time to ask for routines, then record the end.
+    start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321' \
+        || echo 'Calculator did not show its window on Apple SkyLight (expected while routines are missing)'
+    sleep 8
+    snapshot_windows deadline
+    [[ -f $logs/calculator-1/failed-processes.txt ]] || snapshot_processes "$logs/calculator-1/failed-processes.txt"
+    app_end=running
+    for pid in "${app_pids[@]}"; do
+        if ! kill -0 "$pid" 2>/dev/null; then
+            wait "$pid" 2>/dev/null && app_end='exited 0' || app_end="exited rc=$?"
+        fi
+    done
+    echo "Calculator: $app_end"
+    exit 0
+fi
 if [[ $mode == calculator ]]; then
     start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'
     aqua_backend_maximize

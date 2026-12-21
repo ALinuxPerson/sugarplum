@@ -1,8 +1,8 @@
 //! Messages from WindowServer to apps.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, MouseButton, ScreenshotError,
-    Seq, WindowId, XkbKeycode,
+    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, Modifiers, MouseButton, PortHandle,
+    ScreenshotError, Seq, WindowId, XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -88,6 +88,51 @@ pub enum ServerMessage {
         token: Seq,
         /// The payload's length.
         len: u32,
+    },
+    /// Make a memory object of `size` bytes (rounded up to pages) in the relay, filed under `handle`, which
+    /// WindowServer chose with [`PortHandle::memory`]. A later [`ServerMessage::MachReply`] may name the
+    /// handle in a port descriptor, which gives the client a send right to the object.
+    MachMemoryCreate {
+        /// The object's handle on this connection.
+        handle: PortHandle,
+        /// Its size in bytes.
+        size: u32,
+    },
+    /// Write the `len` bytes that follow the frame at `offset` of a memory object.
+    MachMemoryWrite {
+        /// The object.
+        handle: PortHandle,
+        /// Where to write.
+        offset: u32,
+        /// The payload's length.
+        len: u32,
+    },
+    /// Read `len` bytes at `offset` of a memory object, answered with
+    /// [`ClientMessage::MachMemoryData`](crate::ClientMessage::MachMemoryData) carrying `token`.
+    MachMemoryRead {
+        /// The object.
+        handle: PortHandle,
+        /// Where to read.
+        offset: u32,
+        /// How many bytes.
+        len: u32,
+        /// Names the answer.
+        token: Seq,
+    },
+    /// Drop a memory object.
+    MachMemoryDestroy {
+        /// The object.
+        handle: PortHandle,
+    },
+    /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. The only thing
+    /// besides the display reply that a presenter is ever sent.
+    FrameAccepted {
+        /// The window.
+        wid: WindowId,
+        /// The buffer generation of the frame.
+        generation: u32,
+        /// The presenter's frame counter.
+        frame: u32,
     },
     /// Where a registered status item now is.
     StatusFrame(Geometry),
@@ -243,6 +288,47 @@ impl Encode for ServerMessage {
                 frame.w.set(len);
                 Opcode::MachReply
             }
+            Self::MachMemoryCreate { handle, size } => {
+                frame.wid.set(handle.0);
+                frame.w.set(size);
+                Opcode::MachMemoryCreate
+            }
+            Self::MachMemoryWrite {
+                handle,
+                offset,
+                len,
+            } => {
+                frame.wid.set(handle.0);
+                frame.x.set(offset.cast_signed());
+                frame.w.set(len);
+                Opcode::MachMemoryWrite
+            }
+            Self::MachMemoryRead {
+                handle,
+                offset,
+                len,
+                token,
+            } => {
+                frame.wid.set(handle.0);
+                frame.x.set(offset.cast_signed());
+                frame.w.set(len);
+                frame.seq.set(token.0);
+                Opcode::MachMemoryRead
+            }
+            Self::MachMemoryDestroy { handle } => {
+                frame.wid.set(handle.0);
+                Opcode::MachMemoryDestroy
+            }
+            Self::FrameAccepted {
+                wid,
+                generation,
+                frame: counter,
+            } => {
+                frame.wid.set(wid.0);
+                frame.w.set(generation);
+                frame.h.set(counter);
+                Opcode::FrameAccepted
+            }
             Self::StatusFrame(geometry) => {
                 geometry.encode_into(frame);
                 Opcode::StatusFrame
@@ -338,6 +424,29 @@ impl Decode for ServerMessage {
                 token: seq,
                 len: frame.w.get(),
             },
+            Opcode::MachMemoryCreate => Self::MachMemoryCreate {
+                handle: PortHandle(frame.wid.get()),
+                size: frame.w.get(),
+            },
+            Opcode::MachMemoryWrite => Self::MachMemoryWrite {
+                handle: PortHandle(frame.wid.get()),
+                offset: frame.x.get().cast_unsigned(),
+                len: frame.w.get(),
+            },
+            Opcode::MachMemoryRead => Self::MachMemoryRead {
+                handle: PortHandle(frame.wid.get()),
+                offset: frame.x.get().cast_unsigned(),
+                len: frame.w.get(),
+                token: seq,
+            },
+            Opcode::MachMemoryDestroy => Self::MachMemoryDestroy {
+                handle: PortHandle(frame.wid.get()),
+            },
+            Opcode::FrameAccepted => Self::FrameAccepted {
+                wid: WindowId(frame.wid.get()),
+                generation: frame.w.get(),
+                frame: frame.h.get(),
+            },
             Opcode::StatusFrame => Self::StatusFrame(Geometry::decode(frame)?),
             Opcode::KeyboardKey => {
                 let words = InputWords::load(frame);
@@ -426,6 +535,8 @@ impl Decode for ServerMessage {
             | Opcode::AddToOrderingGroup
             | Opcode::RemoveFromOrderingGroup
             | Opcode::MachRequest
+            | Opcode::MachMemoryData
+            | Opcode::Present
             | Opcode::CopyOrderingGroup => return Err(DecodeError::Direction(op)),
         })
     }
@@ -436,6 +547,7 @@ impl Message for ServerMessage {
         match *self {
             Self::SpacesReply { len, .. }
             | Self::OrderingGroup { len, .. }
+            | Self::MachMemoryWrite { len, .. }
             | Self::MachReply { len, .. } => len as usize,
             _ => 0,
         }
@@ -443,7 +555,7 @@ impl Message for ServerMessage {
 
     fn max_payload_len(&self) -> usize {
         match self {
-            Self::MachReply { .. } => mach::MAX_PAYLOAD_LEN,
+            Self::MachReply { .. } | Self::MachMemoryWrite { .. } => mach::MAX_PAYLOAD_LEN,
             _ => spaces::MAX_PAYLOAD_LEN,
         }
     }

@@ -44,8 +44,12 @@ pub struct Frame {
 
 const _: () = assert!(size_of::<Frame>() == FRAME_LEN);
 const _: () = assert!(align_of::<Frame>() == 4);
+const _: () = assert!(Frame::TEXT_MAX + 1 == 24);
 
 impl Frame {
+    /// The most bytes of text a frame carries: its 24-byte field leaves a terminating NUL.
+    pub const TEXT_MAX: usize = 23;
+
     /// A frame with its header set and every other field zero.
     pub fn new(header: Header) -> Self {
         Self {
@@ -77,7 +81,7 @@ impl Frame {
     /// Store up to 23 bytes, leaving a terminating NUL.
     pub(crate) fn set_text(&mut self, text: &str) {
         let bytes = text.as_bytes();
-        let length = bytes.len().min(self.text.len() - 1);
+        let length = bytes.len().min(Self::TEXT_MAX);
         self.text[..length].copy_from_slice(&bytes[..length]);
     }
 }
@@ -179,6 +183,10 @@ pub enum Opcode {
     CopyOrderingGroup = 30,
     /// A Mach message the relay received for WindowServer, followed by its payload (see [`mach`](crate::mach)).
     MachRequest = 31,
+    /// What the relay read from one of its memory objects, followed by the bytes.
+    MachMemoryData = 32,
+    /// A connection says it presents the windows of its process, see [`ClientMessage::Present`](crate::ClientMessage::Present).
+    Present = 33,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -211,6 +219,16 @@ pub enum Opcode {
     OrderingGroup = 114,
     /// The answer to a Mach request, followed by its payload.
     MachReply = 115,
+    /// Make a memory object in the relay.
+    MachMemoryCreate = 116,
+    /// Write bytes, which follow the frame, into a memory object of the relay.
+    MachMemoryWrite = 117,
+    /// Read bytes from a memory object of the relay.
+    MachMemoryRead = 118,
+    /// Drop a memory object of the relay.
+    MachMemoryDestroy = 119,
+    /// A presenter's frame was taken, see [`ServerMessage::FrameAccepted`](crate::ServerMessage::FrameAccepted).
+    FrameAccepted = 120,
 }
 
 /// Why a frame is not a message.

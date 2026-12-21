@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+derive_more.workspace = true
 euclid.workspace = true
 evdev.workspace = true
 sugarplum-mig.workspace = true
@@ -15,8 +16,10 @@ sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
 serde_json.workspace = true
+thiserror.workspace = true
 
 tracing.workspace = true
 
 [dev-dependencies]
+tracing-subscriber.workspace = true
 uuid.workspace = true

@@ -49,6 +49,15 @@ SkyLight delivers input through the native event port and activates apps with Ap
 | `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
 | `SUGARPLUM_SKYLIGHT_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
 
+## Layer readback library (`sugarplum-layer-readback`)
+
+Inserted into apps that run on Apple's SkyLight (`just vm-test calculator-apple-skylight`); it reads their `CAContext` layers back into the windows' shared buffers and presents them to the compositor. It logs through `sugarplum-logging` and obeys `SUGARPLUM_LOG`.
+
+| Variable | Values and default |
+| --- | --- |
+| `SUGARPLUM_LAYER_READBACK_SOCK` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
+| `SUGARPLUM_LAYER_READBACK_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/layer-readback-<pid>.log`, which is under `/tmp/sugarplum/logs/` on the host. |
+
 ## Harness
 
 The `SUGARPLUM_HARNESS_*_VM_*` variables below are read by the Mac-side helpers from the environment first, then from the gitignored repo-root `.env` (parsed with `sed`, never sourced).
@@ -60,6 +69,7 @@ The `SUGARPLUM_HARNESS_*_VM_*` variables below are read by the Mac-side helpers 
 | `SUGARPLUM_HARNESS_DEBIAN_VM_USER`, `SUGARPLUM_HARNESS_BIGSUR_VM_USER` | SSH login of the guest. Required. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD`, `SUGARPLUM_HARNESS_BIGSUR_VM_PASSWORD` | Guest password for SSH and `sudo`. Required. Never printed or logged; keep it in the gitignored `.env`. `vm-stage.sh` and `vm-bootstrap.sh` write it into a mode 700 askpass script on the Debian VM. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PORT`, `SUGARPLUM_HARNESS_BIGSUR_VM_PORT` | Optional host SSH port. Default: `SSH_PORT=` in the VM folder's `vm.conf`, else `2222` (Debian) or `2223` (Big Sur). |
+| `SUGARPLUM_HARNESS_MIG_RECORDINGS` | Read by the Rust test `crates/mig/tests/recordings.rs` (through `sugarplum_models::env`): the directory that holds the four `goal27-mig-*` scenario folders of `ws-dtrace.txt` recordings (`logs/vm/bigsur/scenarios-20261221`). Unset or missing, the test prints why and is skipped. Set, it checks that every recorded request of a typed routine encodes back to the bytes it arrived as. |
 | `SUGARPLUM_HARNESS_QEMU_IMG` | `qemu-img` binary for `vm-snapshot.sh`. Default: `qemu-img` on `PATH`. |
 | `SUGARPLUM_HARNESS_ASKPASS_PASSWORD` | Internal: `vm-ssh.sh` and `vm-scp.sh` set it for the ssh child only so [`vm-askpass.sh`](../harness/vm/vm-askpass.sh) can print it. Do not set it yourself. |
 

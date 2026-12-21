@@ -27,8 +27,13 @@ use mach2::message::{
     MACH_RCV_MSG, MACH_RCV_TIMED_OUT, MACH_RCV_TIMEOUT, MACH_RCV_TOO_LARGE, MACH_SEND_MSG,
     MACH_SEND_TIMED_OUT, MACH_SEND_TIMEOUT, mach_msg, mach_msg_header_t,
 };
-use mach2::port::{MACH_PORT_RIGHT_PORT_SET, MACH_PORT_RIGHT_RECEIVE, mach_port_t};
-use mach2::vm::{mach_vm_allocate, mach_vm_deallocate};
+use mach2::port::{
+    MACH_PORT_RIGHT_PORT_SET, MACH_PORT_RIGHT_RECEIVE, MACH_PORT_RIGHT_SEND, mach_port_t,
+};
+use mach2::vm::{mach_make_memory_entry_64, mach_vm_allocate, mach_vm_deallocate, mach_vm_map};
+use mach2::vm_inherit::VM_INHERIT_NONE;
+use mach2::vm_page_size::vm_page_size;
+use mach2::vm_prot::{VM_PROT_READ, VM_PROT_WRITE};
 use mach2::vm_statistics::VM_FLAGS_ANYWHERE;
 
 /// `MACH_NOTIFY_NO_SENDERS`: the id of the message that reports a port has no send rights left.
@@ -549,6 +554,10 @@ pub fn take_region(address: u64, size: usize) -> Result<Vec<u8>, MachError> {
 ///
 /// Returns the kernel's error if the region cannot be allocated.
 pub fn make_region(bytes: &[u8]) -> Result<u64, MachError> {
+    if bytes.is_empty() {
+        // `mach_vm_allocate` of nothing fails under Darling. The kernel gives a zero-length descriptor address 0.
+        return Ok(0);
+    }
     let mut address = 0;
     // SAFETY: `address` is a valid out pointer and the task port is this task's own.
     let code =
@@ -566,9 +575,217 @@ pub fn make_region(bytes: &[u8]) -> Result<u64, MachError> {
 ///
 /// Returns the kernel's error if the region is not mapped.
 pub fn free_region(address: u64, size: usize) -> Result<(), MachError> {
+    if size == 0 {
+        return Ok(());
+    }
     // SAFETY: plain task, address and size, validated by the kernel.
     let code = unsafe { mach_vm_deallocate(task(), address, size as u64) };
     check("mach_vm_deallocate", code)
+}
+
+/// `MAP_MEM_NAMED_CREATE`: make a memory entry of fresh anonymous memory.
+const MAP_MEM_NAMED_CREATE: i32 = 0x0002_0000;
+
+/// A read or write outside a [`MemoryObject`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[error("{len} bytes at {offset} are outside the object of {size} bytes")]
+pub struct OutOfBounds {
+    /// Where the access starts.
+    pub offset: usize,
+    /// How long it is.
+    pub len: usize,
+    /// How big the object is.
+    pub size: usize,
+}
+
+/// Pages of a memory entry mapped into this task, shared with whatever else maps the same entry.
+#[derive(Debug)]
+pub struct Mapping {
+    address: u64,
+    size: usize,
+}
+
+impl Mapping {
+    /// Map `size` bytes of `entry`, read-write if `writable` and read-only otherwise.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kernel's error if the entry cannot be mapped that way or is smaller than `size`.
+    pub fn map(entry: PortName, size: usize, writable: bool) -> Result<Self, MachError> {
+        let protection = if writable {
+            VM_PROT_READ | VM_PROT_WRITE
+        } else {
+            VM_PROT_READ
+        };
+        let mut address = 0;
+        // SAFETY: `address` is a valid out pointer, and a fresh mapping of `size` bytes of the entry is
+        // requested anywhere in this task.
+        let code = unsafe {
+            mach_vm_map(
+                task(),
+                &mut address,
+                size as u64,
+                0,
+                VM_FLAGS_ANYWHERE,
+                entry.0,
+                0,
+                0,
+                protection,
+                protection,
+                VM_INHERIT_NONE,
+            )
+        };
+        check("mach_vm_map", code)?;
+        Ok(Self { address, size })
+    }
+
+    /// The size in bytes.
+    #[must_use]
+    pub const fn size(&self) -> usize {
+        self.size
+    }
+
+    const fn range(&self, offset: usize, len: usize) -> Result<(), OutOfBounds> {
+        match offset.checked_add(len) {
+            Some(end) if end <= self.size => Ok(()),
+            _ => Err(OutOfBounds {
+                offset,
+                len,
+                size: self.size,
+            }),
+        }
+    }
+
+    /// Copy `bytes` into the pages at `offset`. The mapping must be writable.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutOfBounds`] if the bytes do not fit.
+    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), OutOfBounds> {
+        self.range(offset, bytes.len())?;
+        let destination = (self.address as *mut u8).wrapping_add(offset);
+        // SAFETY: the range is inside the mapping this value owns until it is dropped. Another task may write
+        // the same pages at the same time, which is the point of shared memory, so the copy is a plain byte
+        // copy and no reference to the pages outlives it.
+        unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), destination, bytes.len()) };
+        Ok(())
+    }
+
+    /// Copy `len` bytes at `offset` out of the pages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutOfBounds`] if the range does not fit.
+    pub fn read(&self, offset: usize, len: usize) -> Result<Vec<u8>, OutOfBounds> {
+        self.range(offset, len)?;
+        let mut bytes = vec![0; len];
+        let source = (self.address as *const u8).wrapping_add(offset);
+        // SAFETY: as in `write`.
+        unsafe { std::ptr::copy_nonoverlapping(source, bytes.as_mut_ptr(), len) };
+        Ok(bytes)
+    }
+}
+
+impl Drop for Mapping {
+    fn drop(&mut self) {
+        // SAFETY: plain task, and the address and size of the mapping this value made.
+        let _ = unsafe { mach_vm_deallocate(task(), self.address, self.size as u64) };
+    }
+}
+
+/// Anonymous memory this task shares through a memory entry: the entry's send right, which can be sent in
+/// a message, and a read-write mapping of the same pages in this task.
+///
+/// A client that maps the entry sees the pages this object reads and writes. Dropping the object unmaps its
+/// pages and gives up its right to the entry; a client's own mapping keeps the pages alive.
+#[derive(Debug)]
+pub struct MemoryObject {
+    entry: PortName,
+    mapping: Mapping,
+}
+
+impl MemoryObject {
+    /// Make an object of at least `size` bytes, zeroed, rounded up to whole pages.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kernel's error if the entry cannot be made or mapped.
+    pub fn create(size: usize) -> Result<Self, MachError> {
+        // SAFETY: libSystem initializes this static before any code runs and never changes it afterwards.
+        let page = unsafe { vm_page_size };
+        let size = size.max(1).next_multiple_of(page);
+        let mut entry_size = size as u64;
+        let mut entry = 0;
+        // SAFETY: the out pointers are valid, the task port is this task's own, and a named create takes no
+        // parent entry.
+        let code = unsafe {
+            mach_make_memory_entry_64(
+                task(),
+                &mut entry_size,
+                0,
+                MAP_MEM_NAMED_CREATE | VM_PROT_READ | VM_PROT_WRITE,
+                &mut entry,
+                0,
+            )
+        };
+        check("mach_make_memory_entry_64", code)?;
+        let entry = PortName(entry);
+        match Mapping::map(entry, size, true) {
+            Ok(mapping) => Ok(Self { entry, mapping }),
+            Err(error) => {
+                let _ = deallocate(entry);
+                Err(error)
+            }
+        }
+    }
+
+    /// The size in bytes, a whole number of pages.
+    #[must_use]
+    pub const fn size(&self) -> usize {
+        self.mapping.size()
+    }
+
+    /// The name of the entry's send right in this task.
+    #[must_use]
+    pub const fn entry(&self) -> PortName {
+        self.entry
+    }
+
+    /// Add a user reference to the entry's send right, for a message that moves one (`MOVE_SEND`) while the
+    /// object keeps its own.
+    ///
+    /// # Errors
+    ///
+    /// Returns the kernel's error if the right cannot be referenced again.
+    pub fn add_send_reference(&self) -> Result<(), MachError> {
+        // SAFETY: plain name, validated by the kernel.
+        let code = unsafe { mach_port_mod_refs(task(), self.entry.0, MACH_PORT_RIGHT_SEND, 1) };
+        check("mach_port_mod_refs(send)", code)
+    }
+
+    /// Copy `bytes` into the pages at `offset`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutOfBounds`] if the bytes do not fit.
+    pub fn write(&self, offset: usize, bytes: &[u8]) -> Result<(), OutOfBounds> {
+        self.mapping.write(offset, bytes)
+    }
+
+    /// Copy `len` bytes at `offset` out of the pages.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OutOfBounds`] if the range does not fit.
+    pub fn read(&self, offset: usize, len: usize) -> Result<Vec<u8>, OutOfBounds> {
+        self.mapping.read(offset, len)
+    }
+}
+
+impl Drop for MemoryObject {
+    fn drop(&mut self) {
+        let _ = deallocate(self.entry);
+    }
 }
 
 #[cfg(test)]
@@ -582,6 +799,13 @@ mod tests {
         }
         bytes.extend_from_slice(&id.to_ne_bytes());
         bytes
+    }
+
+    #[test]
+    fn an_empty_region_is_address_zero_and_needs_no_allocation() {
+        assert_eq!(make_region(&[]).unwrap(), 0);
+        free_region(0, 0).unwrap();
+        assert_eq!(take_region(0, 0).unwrap(), Vec::<u8>::new());
     }
 
     #[test]
@@ -637,6 +861,25 @@ mod tests {
     fn out_of_line_regions_are_copied_in_and_out() {
         let address = make_region(b"hello region").unwrap();
         assert_eq!(take_region(address, 12).unwrap(), b"hello region");
+    }
+
+    #[test]
+    fn a_memory_object_is_shared_through_its_entry_and_checks_bounds() {
+        let object = MemoryObject::create(10).unwrap();
+        assert!(object.size() >= 10 && object.size().is_multiple_of(4096));
+        object.write(3, b"pattern").unwrap();
+        // Map the entry a second time, as a client would, and see the same pages.
+        let client = Mapping::map(object.entry(), object.size(), true).unwrap();
+        assert_eq!(client.read(3, 7).unwrap(), b"pattern");
+        object.write(0, b"abc").unwrap();
+        assert_eq!(client.read(0, 3).unwrap(), b"abc");
+        client.write(0, b"xyz").unwrap();
+        assert_eq!(object.read(0, 10).unwrap(), b"xyzpattern");
+        let size = object.size();
+        assert!(object.write(size - 2, b"xyz").is_err());
+        assert!(object.read(size, 1).is_err());
+        assert!(object.read(usize::MAX, 2).is_err());
+        object.add_send_reference().unwrap();
     }
 
     #[test]

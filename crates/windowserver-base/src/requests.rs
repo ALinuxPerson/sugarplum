@@ -21,6 +21,18 @@ use crate::{
 /// Where a new window goes on an axis if the app asks for a spot off screen.
 const OFF_SCREEN_PLACEMENT: i32 = 120;
 
+/// A title cut to what the socket path carries ([`crate::limits::MAX_TITLE_BYTES`]), at a character boundary.
+fn truncated_title(mut title: String) -> String {
+    if title.len() > crate::limits::MAX_TITLE_BYTES {
+        let mut end = crate::limits::MAX_TITLE_BYTES;
+        while !title.is_char_boundary(end) {
+            end -= 1;
+        }
+        title.truncate(end);
+    }
+    title
+}
+
 impl<B: Backings> WindowServer<B> {
     /// Handle one message from a client. `payload` holds the bytes that followed
     /// its frame.
@@ -31,12 +43,24 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
         payload: &[u8],
     ) -> Effects {
+        if let ClientMessage::Present = message {
+            return self.attach_presenter(client, header);
+        }
+        if let Some(&presenting) = self.presenters.get(&client) {
+            return self.presenter_message(client, presenting, header, message);
+        }
+        if let ClientMessage::MachMemoryData { ok, .. } = message {
+            // The relay answers a memory read; it names no process.
+            self.memory_data(client, header.seq, ok, payload);
+            return Effects::default();
+        }
         if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
-            // Every other message names the sender's process, which binds the socket to it. The relay's
-            // control socket carries requests of many processes and has no pid of its own, so each Mach
-            // request is checked against the socket's pid (if it has one) in `mach_request` instead.
+            // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
+            // processes and has no pid of its own; a connection socket has the pid its `NewConnectionPort` named. So a
+            // Mach request is checked against the socket's pid (if it has one) in `mach_request`, and binds none.
             return self.mach_request(client, header, port, msgh_id, payload);
         }
+        // Every other message (the socket protocol) names the sender's process, which binds the socket to it.
         let mut fx = Effects::default();
         if self.identify(client, header.pid) {
             let changed = self.request(client, header, message, payload, &mut fx);
@@ -51,7 +75,7 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         client: ConnectionId,
         Header { pid, seq }: Header,
-        mut message: ClientMessage,
+        message: ClientMessage,
         payload: &[u8],
         fx: &mut Effects,
     ) -> bool {
@@ -90,26 +114,16 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Connect if seq != Seq::default() => {
                 self.register_client(client, pid, None);
-                let connected = Connected {
-                    connection: client,
-                    display: self.display(),
-                };
-                ServerMessage::Reply(Reply::new(seq, &connected))
+                ServerMessage::Reply(Reply::new(seq, &self.connected(client)))
             }
             C::Create {
                 wid: WindowId::NONE,
-                ..
-            } if request => match self.windows.allocate(client) {
-                Some(assigned) => {
-                    if let C::Create { wid, .. } = &mut message {
-                        *wid = assigned;
-                    }
-                    changed = self.apply(pid, seq, message, fx);
-                    let win = self
-                        .windows
-                        .get_mut((pid, assigned))
-                        .expect("created window");
-                    win.owner = client;
+                rect,
+                backing_type,
+            } if request => match self.create_window(client, pid, rect, backing_type, fx) {
+                Some((assigned, screen_changed)) => {
+                    changed = screen_changed;
+                    let win = self.windows.get((pid, assigned)).expect("created window");
                     ServerMessage::Reply(Reply::new(seq, &win.geometry()))
                 }
                 None => ServerMessage::Reply(Reply::failed(seq)),
@@ -247,9 +261,177 @@ impl<B: Backings> WindowServer<B> {
         changed
     }
 
+    /// Create a window for `client`: allocate its id, place and record it as `ClientMessage::Create` says, and make
+    /// the client its owner. Shared by the socket protocol's `Create` and Apple's `CreateWindow`. Returns the new
+    /// window and whether the screen changed, or `None` if the client has the most windows it may.
+    pub(crate) fn create_window(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        rect: DesktopRect,
+        backing_type: BackingType,
+        fx: &mut Effects,
+    ) -> Option<(WindowId, bool)> {
+        let wid = self.windows.allocate(client)?;
+        let changed = self.apply(
+            pid,
+            Seq::default(),
+            ClientMessage::Create {
+                wid,
+                rect,
+                backing_type,
+            },
+            fx,
+        );
+        self.windows
+            .get_mut((pid, wid))
+            .expect("created window")
+            .owner = client;
+        Some((wid, changed))
+    }
+
+    /// What a socket is told when it connects: its id and the session's display.
+    const fn connected(&self, client: ConnectionId) -> Connected {
+        Connected {
+            connection: client,
+            display: self.display(),
+        }
+    }
+
+    /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
+    /// process has a Mach connection, `client` is neither registered as an app nor already a presenter (a presenter
+    /// is bound once, to one pid), and no other connection presents for that process.
+    fn attach_presenter(&mut self, client: ConnectionId, header: Header) -> Effects {
+        let pid = header.pid;
+        let mut fx = Effects::default();
+        if pid != Pid::default()
+            && self.sessions.has_mach_connection(pid)
+            && !self.sessions.is_registered(client)
+            && !self.presenters.contains_key(&client)
+            && !self
+                .presenters
+                .values()
+                .any(|&presenting| presenting == pid)
+        {
+            tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
+            self.presenters.insert(client, pid);
+            // The presenter is told the session's display as a connecting socket is, in answer to its hello: the display's
+            // scale decides the backing size a frame must have. It is sent nothing else but frame acknowledgements.
+            if header.seq != Seq::default() {
+                let connected = self.connected(client);
+                fx.send(
+                    client,
+                    pid,
+                    ServerMessage::Reply(Reply::new(header.seq, &connected)),
+                );
+            }
+        } else {
+            peer_warn!(
+                self,
+                client,
+                "presenter refused",
+                cid = client.0,
+                pid = pid.0,
+                "presenter refused"
+            );
+            if header.seq != Seq::default() {
+                fx.send(client, pid, ServerMessage::Reply(Reply::failed(header.seq)));
+            }
+        }
+        fx
+    }
+
+    /// What a presenter may send: frames of its own process's windows, and nothing else.
+    fn presenter_message(
+        &mut self,
+        client: ConnectionId,
+        presenting: Pid,
+        header: Header,
+        message: ClientMessage,
+    ) -> Effects {
+        let mut fx = Effects::default();
+        if let ClientMessage::Flush { wid, .. } = message
+            && header.pid == presenting
+            && self.windows.get((presenting, wid)).is_some_and(|win| {
+                // The window belongs to a Mach connection of the same process, never to a socket-path connection.
+                self.sessions.pid_of(win.owner) == Some(presenting)
+                    && self.sessions.is_mach(win.owner)
+            })
+        {
+            if let ClientMessage::Flush {
+                size,
+                stride,
+                generation,
+                frame,
+                ..
+            } = message
+            {
+                tracing::debug!(
+                    pid = presenting.0,
+                    wid = message.wid().0,
+                    width = size.width,
+                    height = size.height,
+                    stride,
+                    generation,
+                    frame,
+                    buffer = %sugarplum_models::paths::backing(presenting, message.wid()).into_path_buf().display(),
+                    "presenter frame for a window of its process"
+                );
+            }
+            let accepted = self.apply(presenting, header.seq, message.clone(), &mut fx);
+            fx.redraw = accepted;
+            if !accepted {
+                tracing::debug!(pid = presenting.0, "presenter frame refused");
+            }
+            // `apply` takes a frame only if it is the backing size of the window; say so, so the presenter can stop sending it.
+            if accepted
+                && let ClientMessage::Flush {
+                    wid,
+                    generation,
+                    frame,
+                    ..
+                } = message
+            {
+                fx.send(
+                    client,
+                    presenting,
+                    ServerMessage::FrameAccepted {
+                        wid,
+                        generation,
+                        frame,
+                    },
+                );
+            }
+        } else {
+            peer_warn!(
+                self,
+                client,
+                "presenter message refused",
+                cid = client.0,
+                pid = header.pid.0,
+                presenting = presenting.0,
+                "presenter message refused"
+            );
+        }
+        fx
+    }
+
+    /// Whether `client` owns the window `wid` of process `pid`.
+    pub(crate) fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
+        self.windows
+            .get((pid, wid))
+            .is_some_and(|win| win.owner == client)
+    }
+
     /// Change the state as an accepted message says. Returns whether the screen
     /// changed.
-    fn apply(&mut self, pid: Pid, seq: Seq, mut message: ClientMessage, fx: &mut Effects) -> bool {
+    pub(crate) fn apply(
+        &mut self,
+        pid: Pid,
+        seq: Seq,
+        mut message: ClientMessage,
+        fx: &mut Effects,
+    ) -> bool {
         use ClientMessage as C;
         if self.sessions.needs_layout(pid) {
             let name = self.config.keyboard_layout.clone();
@@ -388,7 +570,7 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Title { title, .. } => {
                 let win = self.windows.entry(key);
-                win.title = title;
+                win.title = truncated_title(title);
                 // Mark the extra before its first frame and before AppKit's
                 // later status-slot registration can identify it.
                 if win.title.starts_with("com.apple.menuextra.") {
@@ -414,11 +596,17 @@ impl<B: Backings> WindowServer<B> {
                 if win.rect.size.is_empty() || size.is_empty() {
                     return false;
                 }
-                if size != backing_size(win.rect.size, display.window_scale(win.resolution)) {
+                let window_scale = display.window_scale(win.resolution);
+                let expected = backing_size(win.rect.size, window_scale);
+                if size != expected {
                     return false;
                 }
                 let min_stride = size.width.saturating_mul(BYTES_PER_PIXEL);
+                let max_stride = sugarplum_models::display::max_stride(size.width);
                 let effective_stride = if stride > 0 { stride } else { min_stride };
+                if effective_stride > max_stride {
+                    return false;
+                }
                 if effective_stride < min_stride {
                     return false;
                 }
@@ -450,6 +638,8 @@ impl<B: Backings> WindowServer<B> {
                 if self.windows.remove(key).is_some() {
                     self.spaces.forget_window(wid);
                     self.backings.unmap(key);
+                    // The window's structural regions go with it.
+                    self.structural.retain(|_, region| region.wid != wid);
                 }
                 if status {
                     self.stacking.status.retain(|&k| k != key);
@@ -568,43 +758,7 @@ impl<B: Backings> WindowServer<B> {
                     false
                 }
             }
-            C::ActivatePid { target, options } => {
-                if target == Pid::default() {
-                    return false;
-                }
-                if self.sessions.client_for(target).is_none() {
-                    tracing::info!(
-                        requester = pid.0,
-                        target = target.0,
-                        options = options.bits(),
-                        "activation request dropped: target not connected"
-                    );
-                    return false;
-                }
-                // Big Sur leaves raising to the app's own `SLSOrderFrontConditionally`, except
-                // perhaps with the all-windows option.
-                let raised = if options.contains(FrontOptions::ALL_WINDOWS) {
-                    let windows = &self.windows;
-                    self.stacking.raise_each_in_level(windows, |k| {
-                        k.0 == target
-                            && windows
-                                .get(k)
-                                .is_some_and(|win| win.mapped && win.is_focusable())
-                    })
-                } else {
-                    0
-                };
-                let activated = self.activate(target, fx);
-                tracing::info!(
-                    requester = pid.0,
-                    target = target.0,
-                    options = options.bits(),
-                    windows = raised,
-                    activated,
-                    "activation requested"
-                );
-                raised > 0 || activated
-            }
+            C::ActivatePid { target, options } => self.request_activation(pid, target, options, fx),
             C::Screenshot { name, flags } => {
                 if screenshot::valid_name(&name) {
                     fx.screenshots.push(ScreenshotRequest {
@@ -652,6 +806,8 @@ impl<B: Backings> WindowServer<B> {
             | C::Transaction { .. }
             | C::CopyOrderingGroup { .. }
             | C::MachRequest { .. }
+            | C::MachMemoryData { .. }
+            | C::Present
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false
@@ -661,6 +817,52 @@ impl<B: Backings> WindowServer<B> {
             self.layout_status(Some(key), fx);
         }
         changed
+    }
+
+    /// Make `target` the front app, as `requester` asked: `ActivatePid` from a socket client and
+    /// `SetFrontProcess` from a Mach client both end here. Returns whether the screen changed.
+    pub(crate) fn request_activation(
+        &mut self,
+        pid: Pid,
+        target: Pid,
+        options: FrontOptions,
+        fx: &mut Effects,
+    ) -> bool {
+        if target == Pid::default() {
+            return false;
+        }
+        if self.sessions.client_for(target).is_none() {
+            tracing::info!(
+                requester = pid.0,
+                target = target.0,
+                options = options.bits(),
+                "activation request dropped: target not connected"
+            );
+            return false;
+        }
+        // Big Sur leaves raising to the app's own `SLSOrderFrontConditionally`, except
+        // perhaps with the all-windows option.
+        let raised = if options.contains(FrontOptions::ALL_WINDOWS) {
+            let windows = &self.windows;
+            self.stacking.raise_each_in_level(windows, |k| {
+                k.0 == target
+                    && windows
+                        .get(k)
+                        .is_some_and(|win| win.mapped && win.is_focusable())
+            })
+        } else {
+            0
+        };
+        let activated = self.activate(target, fx);
+        tracing::info!(
+            requester = pid.0,
+            target = target.0,
+            options = options.bits(),
+            windows = raised,
+            activated,
+            "activation requested"
+        );
+        raised > 0 || activated
     }
 
     /// Place the status items right to left from the top right corner, and tell the apps whose item
@@ -886,7 +1088,7 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    fn dock_bounds(&self) -> DockBounds {
+    pub(crate) fn dock_bounds(&self) -> DockBounds {
         let desktop = self.config.desktop;
         // The Dock's window can cover the desktop. Only its visible pixels
         // occupy screen space, just as only those pixels receive clicks.

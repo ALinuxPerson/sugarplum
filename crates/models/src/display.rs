@@ -6,6 +6,21 @@ use crate::id::newtype;
 /// Bytes in one window pixel.
 pub const BYTES_PER_PIXEL: u32 = 4;
 
+/// The largest row alignment a frame may be padded to: a bound chosen above the largest padding in the existing tests (a
+/// 20 pixel row padded to 96 bytes), not a measured CoreGraphics value. A stride may be the row's bytes rounded up to it, and
+/// no more.
+pub const ROW_ALIGNMENT: u32 = 64;
+
+/// The largest stride a frame of `width` pixels may declare: its row of pixels rounded up to [`ROW_ALIGNMENT`].
+#[must_use]
+pub const fn max_stride(width: u32) -> u32 {
+    width
+        .saturating_mul(BYTES_PER_PIXEL)
+        .saturating_add(ROW_ALIGNMENT - 1)
+        / ROW_ALIGNMENT
+        * ROW_ALIGNMENT
+}
+
 /// Maximum pixel width or height of one window backing buffer.
 pub const MAX_BACKING_SIDE: u32 = 8192;
 

@@ -81,6 +81,24 @@ impl Layer {
         set_shadows(&shadowed, |original| original);
     }
 
+    /// The layer's bounds in its own coordinates, in points: CoreGraphics' doubles turned into a typed rectangle here, at the
+    /// FFI boundary.
+    pub fn bounds(&self) -> euclid::Rect<f64, sugarplum_models::Desktop> {
+        // SAFETY: `bounds` is a documented `CALayer` property returning a `CGRect`.
+        let bounds: Rect = unsafe { msg_send![&*self.0, bounds] };
+        euclid::Rect::new(
+            euclid::point2(bounds.origin.x, bounds.origin.y),
+            euclid::size2(bounds.size.width, bounds.size.height),
+        )
+    }
+
+    /// The layer's `contentsScale`: backing pixels per point.
+    pub fn contents_scale(&self) -> sugarplum_models::PixelScale {
+        // SAFETY: `contentsScale` is a documented `CALayer` property returning a `CGFloat`.
+        let scale: f64 = unsafe { msg_send![&*self.0, contentsScale] };
+        sugarplum_models::PixelScale::new(scale)
+    }
+
     /// A rectangle covering everything the visible layers of this tree can
     /// draw, in this layer's coordinates. `None` if nothing has any area.
     pub fn drawn_bounds(&self) -> Option<Rect> {

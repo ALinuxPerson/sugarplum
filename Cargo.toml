@@ -7,6 +7,7 @@ edition = "2024"
 license = "MPL-2.0"
 
 [workspace.dependencies]
+sugarplum-layer-readback = { path = "crates/layer-readback" }
 sugarplum-logging = { path = "crates/logging" }
 sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-mig = { path = "crates/mig" }

@@ -9,8 +9,8 @@ use sugarplum_models::{
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
     FRAME_LEN, FadeProperty, Frame, FrameDecoder, Geometry, Header, Hit, InputAction, InputEvent,
-    MAGIC, Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody, ServerMessage,
-    spaces,
+    MAGIC, Message, Metadata, Opcode, PayloadTooLarge, PointerState, Reply, ReplyBody,
+    ServerMessage, spaces,
 };
 
 /// The fields after the magic number and pid, as the wire has always had them.
@@ -486,5 +486,74 @@ fn mach_messages_have_fixed_frames_and_their_own_payload_limit() {
     assert_eq!(
         decoder.next_packet::<ServerMessage>().unwrap_err(),
         PayloadTooLarge(len + 1)
+    );
+}
+
+#[test]
+fn mach_memory_messages_have_fixed_frames() {
+    use sugarplum_models::PortHandle;
+    let handle = PortHandle::memory(2).unwrap();
+    let cases = [
+        (
+            ServerMessage::MachMemoryCreate { handle, size: 4096 },
+            (116, handle.0, 0, 0, 4096, 0, 0, 9),
+        ),
+        (
+            ServerMessage::MachMemoryWrite {
+                handle,
+                offset: 8,
+                len: 3,
+            },
+            (117, handle.0, 8, 0, 3, 0, 0, 9),
+        ),
+        (
+            ServerMessage::MachMemoryRead {
+                handle,
+                offset: 8,
+                len: 3,
+                token: Seq(5),
+            },
+            (118, handle.0, 8, 0, 3, 0, 0, 5),
+        ),
+        (
+            ServerMessage::MachMemoryDestroy { handle },
+            (119, handle.0, 0, 0, 0, 0, 0, 9),
+        ),
+    ];
+    for (message, golden) in cases {
+        let frame = message.encode(HEADER);
+        assert_eq!(wire(frame), golden);
+        let decoded = ServerMessage::decode(&frame).unwrap();
+        assert_eq!(format!("{decoded:?}"), format!("{message:?}"));
+        assert_eq!(
+            ClientMessage::decode(&frame).unwrap_err(),
+            DecodeError::Direction(Opcode::try_from(golden.0).unwrap())
+        );
+    }
+    let data = ClientMessage::MachMemoryData { ok: false, len: 0 };
+    let frame = data.encode(Header {
+        pid: Pid(1),
+        seq: Seq(5),
+    });
+    assert_eq!(wire(frame), (32, 0, 0, 0, 0, 0, 1, 5));
+    assert_eq!(ClientMessage::decode(&frame), Ok(data));
+    let present = ClientMessage::Present;
+    let frame = present.encode(Header {
+        pid: Pid(77),
+        seq: Seq(0),
+    });
+    assert_eq!(wire(frame), (33, 0, 0, 0, 0, 0, 0, 0));
+    assert_eq!(frame.pid.get(), 77);
+    assert_eq!(ClientMessage::decode(&frame), Ok(present));
+    let ok = ClientMessage::MachMemoryData { ok: true, len: 7 };
+    assert_eq!(ok.payload_len(), 7);
+    assert_eq!(
+        ServerMessage::MachMemoryWrite {
+            handle,
+            offset: 0,
+            len: 4
+        }
+        .payload_len(),
+        4
     );
 }

@@ -16,7 +16,9 @@
  *   <tracemem hex dump of the message, at most 256 bytes>
  * `local` is the port the request arrived on in WindowServer's name space (the per-connection port after
  * _XNewConnectionPort), which is how records are grouped by client. A reply the stub did not fill (MIG_NO_REPLY, or
- * a deferred reply) shows the header as it was left. Out-of-line memory in replies is not followed.
+ * a deferred reply) shows the header as it was left.
+ *   <wall ms> rool <Routine> tid=<tid> index=<0|1> size=<bytes>     (reply only, first two descriptors)
+ *   <tracemem hex dump of that out-of-line region of the reply, at most 8192 bytes>
  * `send` is every mach_msg() WindowServer makes with MACH_SEND_MSG: the MIG replies again (id = request id + 100) and
  * what the server sends unasked (notifications, event wakeups, requests to other services). Tell them apart by id.
  * First line: `<ms> begin` (scenario.sh waits for it).
@@ -73,6 +75,37 @@ pid$target:SkyLight:_X*:entry
     this->on = this->osize > 4096 ? 4096 : this->osize;
     printf("%d ool %s tid=%d index=1 size=%d\n", walltimestamp / 1000000, probefunc, tid, this->osize);
     tracemem(copyin(*(uint64_t *)copyin(this->d1, 8), this->on), 4096, this->on);
+    printf("\n");
+}
+
+/* Out-of-line regions of a complex reply, read before the stub's caller sends it. Same descriptor layout as above. */
+pid$target:SkyLight:_X*:return
+/self->req != 0 && (*(uint32_t *)copyin(self->rep, 4) & 0x80000000) && *(uint32_t *)copyin(self->rep + 24, 4) >= 1 &&
+    *(uint8_t *)copyin(self->rep + 28 + 11, 1) == 1 && *(uint32_t *)copyin(self->rep + 28 + 12, 4) > 0 &&
+    *(uint64_t *)copyin(self->rep + 28, 8) != 0/
+{
+    this->osize = *(uint32_t *)copyin(self->rep + 28 + 12, 4);
+    this->on = this->osize > 8192 ? 8192 : this->osize;
+    printf("%d rool %s tid=%d index=0 size=%d\n", walltimestamp / 1000000, probefunc, tid, this->osize);
+    tracemem(copyin(*(uint64_t *)copyin(self->rep + 28, 8), this->on), 8192, this->on);
+    printf("\n");
+}
+
+pid$target:SkyLight:_X*:return
+/self->req != 0 && (*(uint32_t *)copyin(self->rep, 4) & 0x80000000) && *(uint32_t *)copyin(self->rep + 24, 4) >= 2/
+{
+    this->d1 = self->rep + 28 + (*(uint8_t *)copyin(self->rep + 28 + 11, 1) == 0 ? 12 : 16);
+    this->t1 = *(uint8_t *)copyin(this->d1 + 11, 1);
+    this->osize = this->t1 == 1 && *(uint64_t *)copyin(this->d1, 8) != 0 ? *(uint32_t *)copyin(this->d1 + 12, 4) : 0;
+}
+
+pid$target:SkyLight:_X*:return
+/self->req != 0 && (*(uint32_t *)copyin(self->rep, 4) & 0x80000000) && *(uint32_t *)copyin(self->rep + 24, 4) >= 2 &&
+    this->osize > 0/
+{
+    this->on = this->osize > 8192 ? 8192 : this->osize;
+    printf("%d rool %s tid=%d index=1 size=%d\n", walltimestamp / 1000000, probefunc, tid, this->osize);
+    tracemem(copyin(*(uint64_t *)copyin(this->d1, 8), this->on), 8192, this->on);
     printf("\n");
 }
 

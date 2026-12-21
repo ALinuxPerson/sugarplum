@@ -2,14 +2,25 @@
 
 use sugarplum_models::{MessageId, PortKind};
 
+use crate::connection::ConnectionCall;
 use crate::handshake::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
 };
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{RequestMessage, Routine, routine_by_id, served_on};
+use crate::session::{
+    CreateApplication, GetAppearanceTheme, GetDebugOptions, GetDevices, GetDisplaySystemState,
+    GetDockRectWithReason, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
+    GetWindowServerTimebase, PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
+    SessionDeathWatchPort, SetConnectionNotifyInterests, SetFrontProcess, SetGestureEventSubmask,
+    SetNotifications, SetProcessNotifyInterests,
+};
+use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
+use crate::window::WindowCall;
 
 /// A request that passed the generic checks.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Call {
     /// `GetSessionPort`.
     GetSessionPort(GetSessionPort),
@@ -19,8 +30,91 @@ pub enum Call {
     NewConnectionPort(NewConnectionPort),
     /// `ConnectionGetPIDAndVersion`.
     ConnectionGetPidAndVersion(ConnectionGetPidAndVersion),
+    /// `GetEventShmem`.
+    GetEventShmem(GetEventShmem),
+    /// `GetDisplayShmem`.
+    GetDisplayShmem(GetDisplayShmem),
+    /// `GetRealtimeDisplayInfoShmem`.
+    GetRealtimeDisplayInfoShmem(GetRealtimeDisplayInfoShmem),
+    /// `SetProcessNotifyInterests`.
+    SetProcessNotifyInterests(SetProcessNotifyInterests),
+    /// `SetConnectionNotifyInterests`.
+    SetConnectionNotifyInterests(SetConnectionNotifyInterests),
+    /// `SetNotifications`.
+    SetNotifications(SetNotifications),
+    /// `SetGestureEventSubmask`.
+    SetGestureEventSubmask(SetGestureEventSubmask),
+    /// `PackagesEnableConnectionWindowModificationNotifications`.
+    EnableWindowModificationNotifications(PackagesEnableConnectionWindowModificationNotifications),
+    /// `PackagesEnableConnectionOcclusionNotifications`.
+    EnableOcclusionNotifications(PackagesEnableConnectionOcclusionNotifications),
+    /// `CreateApplication`.
+    CreateApplication(CreateApplication),
+    /// `SetFrontProcess`.
+    SetFrontProcess(SetFrontProcess),
+    /// `GetAppearanceTheme`.
+    GetAppearanceTheme(GetAppearanceTheme),
+    /// `GetSystemUIHasRTLDirection`.
+    GetSystemUIHasRTLDirection(GetSystemUIHasRTLDirection),
+    /// `ServerMightHaveAcceleration`.
+    ServerMightHaveAcceleration(ServerMightHaveAcceleration),
+    /// `GetSpaceManagementMode`.
+    GetSpaceManagementMode(GetSpaceManagementMode),
+    /// `GetDockRectWithReason`.
+    GetDockRectWithReason(GetDockRectWithReason),
+    /// `GetWindowServerTimebase`.
+    GetWindowServerTimebase(GetWindowServerTimebase),
+    /// `GetDebugOptions`.
+    GetDebugOptions(GetDebugOptions),
+    /// `SessionDeathWatchPort`.
+    SessionDeathWatchPort(SessionDeathWatchPort),
+    /// `GetDevices`.
+    GetDevices(GetDevices),
+    /// `GetDisplaySystemState`.
+    GetDisplaySystemState(GetDisplaySystemState),
+    /// A window routine, see [`window`](crate::window).
+    Window(WindowCall),
+    /// A connection-level routine, see [`connection`](crate::connection).
+    Connection(ConnectionCall),
     /// A routine the server has, valid in size and shape, that is not decoded yet.
     Unhandled(&'static Routine),
+}
+
+impl Call {
+    /// The request as the relay forwards it, or `None` for a routine that is not decoded ([`Call::Unhandled`]).
+    #[must_use]
+    pub fn encode(&self) -> Option<Vec<u8>> {
+        match self {
+            Self::GetSessionPort(request) => Some(request.encode()),
+            Self::GetCoreGraphicsServerVersion(request) => Some(request.encode()),
+            Self::NewConnectionPort(request) => Some(request.encode()),
+            Self::ConnectionGetPidAndVersion(request) => Some(request.encode()),
+            Self::GetEventShmem(request) => Some(request.encode()),
+            Self::GetDisplayShmem(request) => Some(request.encode()),
+            Self::GetRealtimeDisplayInfoShmem(request) => Some(request.encode()),
+            Self::SetProcessNotifyInterests(request) => Some(request.encode()),
+            Self::SetConnectionNotifyInterests(request) => Some(request.encode()),
+            Self::SetNotifications(request) => Some(request.encode()),
+            Self::SetGestureEventSubmask(request) => Some(request.encode()),
+            Self::EnableWindowModificationNotifications(request) => Some(request.encode()),
+            Self::EnableOcclusionNotifications(request) => Some(request.encode()),
+            Self::CreateApplication(request) => Some(request.encode()),
+            Self::SetFrontProcess(request) => Some(request.encode()),
+            Self::GetAppearanceTheme(request) => Some(request.encode()),
+            Self::GetSystemUIHasRTLDirection(request) => Some(request.encode()),
+            Self::ServerMightHaveAcceleration(request) => Some(request.encode()),
+            Self::GetSpaceManagementMode(request) => Some(request.encode()),
+            Self::GetDockRectWithReason(request) => Some(request.encode()),
+            Self::GetWindowServerTimebase(request) => Some(request.encode()),
+            Self::GetDebugOptions(request) => Some(request.encode()),
+            Self::SessionDeathWatchPort(request) => Some(request.encode()),
+            Self::GetDevices(request) => Some(request.encode()),
+            Self::GetDisplaySystemState(request) => Some(request.encode()),
+            Self::Window(call) => Some(call.encode()),
+            Self::Connection(call) => Some(call.encode()),
+            Self::Unhandled(_) => None,
+        }
+    }
 }
 
 /// Why a request is refused, and with which error reply.
@@ -108,7 +202,79 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
         ConnectionGetPidAndVersion::ID => Call::ConnectionGetPidAndVersion(
             ConnectionGetPidAndVersion::decode(&message).map_err(arguments)?,
         ),
-        _ => Call::Unhandled(routine),
+        GetEventShmem::ID => {
+            Call::GetEventShmem(GetEventShmem::decode(&message).map_err(arguments)?)
+        }
+        GetDisplayShmem::ID => {
+            Call::GetDisplayShmem(GetDisplayShmem::decode(&message).map_err(arguments)?)
+        }
+        GetRealtimeDisplayInfoShmem::ID => Call::GetRealtimeDisplayInfoShmem(
+            GetRealtimeDisplayInfoShmem::decode(&message).map_err(arguments)?,
+        ),
+        SetProcessNotifyInterests::ID => Call::SetProcessNotifyInterests(
+            SetProcessNotifyInterests::decode(&message).map_err(arguments)?,
+        ),
+        SetConnectionNotifyInterests::ID => Call::SetConnectionNotifyInterests(
+            SetConnectionNotifyInterests::decode(&message).map_err(arguments)?,
+        ),
+        SetNotifications::ID => {
+            Call::SetNotifications(SetNotifications::decode(&message).map_err(arguments)?)
+        }
+        SetGestureEventSubmask::ID => Call::SetGestureEventSubmask(
+            SetGestureEventSubmask::decode(&message).map_err(arguments)?,
+        ),
+        PackagesEnableConnectionWindowModificationNotifications::ID => {
+            Call::EnableWindowModificationNotifications(
+                PackagesEnableConnectionWindowModificationNotifications::decode(&message)
+                    .map_err(arguments)?,
+            )
+        }
+        PackagesEnableConnectionOcclusionNotifications::ID => Call::EnableOcclusionNotifications(
+            PackagesEnableConnectionOcclusionNotifications::decode(&message).map_err(arguments)?,
+        ),
+        CreateApplication::ID => {
+            Call::CreateApplication(CreateApplication::decode(&message).map_err(arguments)?)
+        }
+        SetFrontProcess::ID => {
+            Call::SetFrontProcess(SetFrontProcess::decode(&message).map_err(arguments)?)
+        }
+        GetAppearanceTheme::ID => {
+            Call::GetAppearanceTheme(GetAppearanceTheme::decode(&message).map_err(arguments)?)
+        }
+        GetSystemUIHasRTLDirection::ID => Call::GetSystemUIHasRTLDirection(
+            GetSystemUIHasRTLDirection::decode(&message).map_err(arguments)?,
+        ),
+        ServerMightHaveAcceleration::ID => Call::ServerMightHaveAcceleration(
+            ServerMightHaveAcceleration::decode(&message).map_err(arguments)?,
+        ),
+        GetSpaceManagementMode::ID => Call::GetSpaceManagementMode(
+            GetSpaceManagementMode::decode(&message).map_err(arguments)?,
+        ),
+        GetDockRectWithReason::ID => {
+            Call::GetDockRectWithReason(GetDockRectWithReason::decode(&message).map_err(arguments)?)
+        }
+        GetWindowServerTimebase::ID => Call::GetWindowServerTimebase(
+            GetWindowServerTimebase::decode(&message).map_err(arguments)?,
+        ),
+        GetDebugOptions::ID => {
+            Call::GetDebugOptions(GetDebugOptions::decode(&message).map_err(arguments)?)
+        }
+        SessionDeathWatchPort::ID => {
+            Call::SessionDeathWatchPort(SessionDeathWatchPort::decode(&message).map_err(arguments)?)
+        }
+        GetDevices::ID => Call::GetDevices(GetDevices::decode(&message).map_err(arguments)?),
+        GetDisplaySystemState::ID => {
+            Call::GetDisplaySystemState(GetDisplaySystemState::decode(&message).map_err(arguments)?)
+        }
+        _ => {
+            if let Some(call) = WindowCall::decode(frame_id, &message) {
+                Call::Window(call.map_err(arguments)?)
+            } else if let Some(call) = ConnectionCall::decode(frame_id, &message) {
+                Call::Connection(call.map_err(arguments)?)
+            } else {
+                Call::Unhandled(routine)
+            }
+        }
     })
 }
 
@@ -382,12 +548,14 @@ mod tests {
 
     #[test]
     fn a_valid_routine_that_is_not_decoded_yet_is_unhandled() {
-        // `GetEventShmem` (29806): a valid 24-byte simple request on the session port.
-        let request = MessageBuilder::request(MessageId(29806)).build();
-        let Ok(Call::Unhandled(routine)) = decode(PortKind::Session, MessageId(29806), &request)
+        // `GetWindowBackingInfo` (29283): a valid 36-byte simple request on a connection port, left for the backing increment.
+        let request = MessageBuilder::request(MessageId(29283))
+            .body(&[0; 12])
+            .build();
+        let Ok(Call::Unhandled(routine)) = decode(PortKind::Connection, MessageId(29283), &request)
         else {
             panic!("expected an unhandled routine");
         };
-        assert_eq!(routine.name, "GetEventShmem");
+        assert_eq!(routine.name, "GetWindowBackingInfo");
     }
 }

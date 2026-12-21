@@ -27,15 +27,7 @@ fn tag_bytes(bits: u32) -> usize {
 /// CFBoolean (missing counts as false) and `seconds` as a CFNumber. HIToolbox sets `FadeDuration` to
 /// 0.236 and `FadeOnOrderOut` to true before it orders a menu out, and back to false after.
 fn fade_property(key: &str, flag: Option<bool>, seconds: Option<f64>) -> Option<FadeProperty> {
-    match key {
-        "FadeOnOrderOut" => Some(FadeProperty::OnOrderOut(flag.unwrap_or(false))),
-        "FadeDuration" => {
-            // Over a minute is not a fade; clamp so the conversion is exact.
-            let millis = (seconds? * 1000.0).round().clamp(0.0, 60_000.0);
-            Some(FadeProperty::DurationMs(millis as u32))
-        }
-        _ => None,
-    }
+    FadeProperty::from_property(key, flag, seconds)
 }
 
 /// Diagnostic only: how many times each export that asks WindowServer for the pointer has been

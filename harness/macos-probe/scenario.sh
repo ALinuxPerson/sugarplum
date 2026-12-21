@@ -3,7 +3,7 @@
 # probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
 # Calculator) and records the audit T-4 event-tap scenarios.
 #
-#   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--reset each|once|none]
+#   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--app-arg ARG]... [--reset each|once|none]
 #                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
 # Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open sheet modal
@@ -34,6 +34,7 @@ trace_launched=0
 trace_dock=0
 reset_mode=each
 reset_keeps=()
+app_args=()
 out=""
 scenarios=()
 while [[ $# -gt 0 ]]; do
@@ -45,6 +46,7 @@ while [[ $# -gt 0 ]]; do
     --client-dtrace-script) client_dtrace_script=$2; client_dtrace_script_given=1; shift ;;
     --trace-launched) trace_launched=1 ;;
     --trace-dock) trace_dock=1 ;;
+    --app-arg) app_args+=("$2"); shift ;;
     --reset) reset_mode=$2; shift ;;
     --reset-keep) reset_keeps+=(--keep "$2"); shift ;;
     --out) out=$2; shift ;;
@@ -57,7 +59,7 @@ if [[ $client_dtrace_script_given == 1 && -z $client_dtrace_app ]]; then
     echo "scenario.sh: --client-dtrace-script needs --client-dtrace APPNAME" >&2
     exit 2
 fi
-[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--app-arg ARG]... [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
 case "$reset_mode" in each|once|none) ;; *) echo "scenario.sh: --reset takes each, once or none" >&2; exit 2 ;; esac
 out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/trace"
@@ -232,7 +234,9 @@ launch_app() {   # launch_app NAME APP_PATH -> sets APP_PID
     local args=(--relaunch)
     [[ $trace -eq 0 ]] || args+=(--trace)
     step "launch $name (trace=$trace)"
-    APP_PID=$("$here/launch.sh" "${args[@]}" "$app" 2>"$log") || { echo "FAIL: launch.sh $app" >&2; cat "$log" >&2; exit 1; }
+    # --app-arg ARG (repeatable) reaches every app launched here, for example -NSWindowHostsLayersInWindowServer NO,
+    # which our Darling runners pass (audit S-1). launch.sh then starts the binary directly instead of through `open`.
+    APP_PID=$("$here/launch.sh" "${args[@]}" "$app" ${app_args[@]+-- "${app_args[@]}"} 2>"$log") || { echo "FAIL: launch.sh $app" >&2; cat "$log" >&2; exit 1; }
     APP_PID=$(printf '%s\n' "$APP_PID" | tail -n 1)
     echo "  $name pid=$APP_PID"
     if [[ $trace -eq 1 ]]; then

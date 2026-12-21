@@ -12,7 +12,15 @@ probe=$stage/dist/experiments/big-sur-cache
 prefix=$work/prefix-apple-session
 layer=base
 case ${1:-native-events} in
-    native-events) runner=native-events ;;
+    native-events)
+        runner=native-events
+        # The exploratory Apple-SkyLight mode needs its own prefix (the apple-skylight layer): the daemon, its job and the
+        # shims are installed there, below, by the same code as for every other mode. Without this the runner would
+        # start in a prefix this script never prepared (the cause of a run with no launchservicesd).
+        if [[ ${SUGARPLUM_HARNESS_MODE:-} == calculator-apple-skylight ]]; then
+            layer=apple-skylight
+            prefix=$work/prefix-apple-skylight
+        fi ;;
     paired|calculator|layout-de) runner=native-events; export SUGARPLUM_HARNESS_MODE=$1 ;;
     session) runner=session ;;
     db|icons|dock-launch|desktop)
@@ -29,6 +37,8 @@ case ${1:-native-events} in
         if [[ $1 == dock || $1 == lifecycle || $1 == bundles ]]; then runner=dock; fi ;;
     *) exit 2 ;;
 esac
+attempts=2
+if [[ $layer == apple-skylight ]]; then attempts=1; fi
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
 for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
@@ -81,7 +91,19 @@ PY
 chmod 644 "$prefix/$job"
 rm -f "$hostlog"
 install -m 0755 "$daemon" "$prefix/System/Library/CoreServices/launchservicesd"
-install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+# The Rust SkyLight overlay goes into every prefix except the apple-skylight one, where Apple's SkyLight is the point.
+# There the framework path is Darling's own stock SkyLight (from its root, under the prefix): launchservicesd reaches it
+# only as a link-time dependency of CoreGraphics (RunningBoardServices -> BaseBoard -> CoreGraphics -> SkyLight) and
+# calls nothing in it.
+if [[ $layer != apple-skylight ]]; then
+    install -m 0755 "$stage/apple-lsd/SkyLight" "$prefix/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+fi
+# Fail loudly when what the runner is about to launch an app against is not there.
+for file in "$job" System/Library/CoreServices/launchservicesd "${wrapper#/}" "usr/local/libexec/libapple-lsd-shim.dylib" \
+    System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard; do
+    [[ -s $prefix/$file ]] || { echo "ERROR: $prefix/$file is missing after the install; refusing to run" >&2; exit 1; }
+done
+if [[ $layer == apple-skylight ]]; then aqua_prefix_skylight_expect "$prefix" || exit 1; fi
 if [[ $runner == session ]]; then exit 0; fi
 if [[ $runner != native-events ]]; then
     if [[ $1 == db || $1 == icons || $1 == dock-launch ]]; then
@@ -166,7 +188,7 @@ status=0
 SUGARPLUM_HARNESS_MODE=${SUGARPLUM_HARNESS_MODE:-calculator} \
     SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS=$stage/apple-lsd \
     SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP=$work/backup-apple-lsd \
-    SUGARPLUM_HARNESS_ATTEMPTS=${SUGARPLUM_HARNESS_ATTEMPTS:-2} \
+    SUGARPLUM_HARNESS_ATTEMPTS=${SUGARPLUM_HARNESS_ATTEMPTS:-$attempts} \
     bash "$stage/sugarplum-vm-native-events.sh" || status=$?
 logs=$(find "$work/logs" -maxdepth 1 -type d -name 'native-events-*' -newer "$marker" | sort | tail -1)
 rm -f "$marker"

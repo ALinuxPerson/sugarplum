@@ -10,15 +10,35 @@
 //!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
 //! - [`handshake`]: the typed requests and replies of the connection handshake, with their layouts.
+//! - [`session`]: the typed session-port routines (notification interests, applications, the front process, the display
+//!   system state, devices, and the questions answered from state).
+//! - [`shmem`]: the routines that return the shared pages Apple's client maps.
+//! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering) and the field and reply
+//!   types they share.
+//! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties).
+//! - [`region`]: the serialized region format and a typed [`region::Region`].
+//! - [`plist`]: the one reader and writer of binary property lists.
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
+//!
+//! Sample counts in the documentation of a routine are requests in the four recordings together (`goal27-mig-paired`, `-2`,
+//! `-3` and `-nohost`); `tests/recordings.rs` prints them per routine and `harness/macos-probe/mig-samples.py --list` lists
+//! them.
 //!
 //! How the messages reach the server (ports become handles, out-of-line memory a blob) is the relay's
 //! envelope, in `sugarplum-protocol`. The message layouts here are the envelope's payload.
 
 #![forbid(unsafe_code)]
 
+pub use sugarplum_models::{MessageId, WindowId};
+
+pub mod connection;
 pub mod handshake;
 pub mod message;
+pub mod plist;
+pub mod region;
 pub mod request;
 pub mod routine;
+pub mod session;
+pub mod shmem;
 mod table;
+pub mod window;

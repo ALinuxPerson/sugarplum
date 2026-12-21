@@ -1,0 +1,424 @@
+//! Apple's connection-level routines (event coalescing, update batching, hot keys, connection properties, cursors,
+//! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
+
+use sugarplum_mig::connection::{
+    ConnectionCall, DequeueHideOrShowServiceReq, array_reply, bool_reply, display_data_port_reply,
+    key_focus_reply, recorded_color_space,
+};
+use sugarplum_mig::message::{MigError, status_reply};
+use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+use sugarplum_mig::window::{WordsReply, done};
+use sugarplum_models::{ConnectionId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId};
+
+use crate::limits::{
+    MAX_BLOB_BYTES, MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES,
+    MAX_HOT_KEYS_PER_CONNECTION, MAX_KEY_TABLE_BYTES, MAX_RESERVED_STRUCTURAL_IDS,
+    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
+};
+
+use super::connection::ServiceRequest;
+use super::{Answer, Outcome};
+use crate::{Backings, Effects, WindowServer};
+
+/// The cursor names registered before any client registers one: the one the recording asked about and found.
+const SYSTEM_CURSORS: [&str; 1] = ["com.apple.coregraphics.Arrow"];
+
+pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
+    use ConnectionCall as C;
+    match call {
+        C::SeedValid(_)
+        | C::KeyFocus(_)
+        | C::CursorRegistered(_)
+        | C::ColorSpace(_)
+        | C::GetProperty(_) => Outcome::Answered,
+        C::Coalesce(_)
+        | C::DisableUpdate(_)
+        | C::ReenableUpdate(_)
+        | C::HotKey(_)
+        | C::SetCursor(_)
+        | C::SetProperty(_)
+        | C::ShowHide(_)
+        | C::CompleteService(_)
+        | C::Dequeue(_) => Outcome::Stored,
+        C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
+        C::EnsureSpace(_) | C::EventStream(_) | C::DisplayDataPort(_) | C::RefreshTiming(_) => {
+            Outcome::Provisional
+        }
+        C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
+        C::AddRegion(_)
+        | C::RegionEventMask(_)
+        | C::RegionClipped(_)
+        | C::RegionShape(_)
+        | C::RemoveRegion(_)
+        | C::TrackingEnabled(_)
+        | C::KeyTable(_) => Outcome::Stored,
+    }
+}
+
+impl<B: Backings> WindowServer<B> {
+    pub(super) fn connection_call(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        call: ConnectionCall,
+        fx: &mut Effects,
+    ) -> Answer {
+        use ConnectionCall as C;
+        let reply = |bytes: Vec<u8>| Ok(Some(bytes));
+        // A request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
+        let refuse = |id| Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
+        // The session port (`CopyColorSpace`) is also served on sockets that have no connection yet.
+        match &call {
+            C::ColorSpace(request) => return Self::color_space(request.id),
+            // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
+            C::Spaces(request) => {
+                let ids = self.spaces.list(sugarplum_models::SpaceMask(request.mask));
+                return Ok(Some(array_reply::<sugarplum_mig::connection::CopySpaces>(
+                    ids.iter().flat_map(|id| id.0.to_le_bytes()).collect(),
+                )));
+            }
+            C::SpacesForWindows(request) => {
+                let ids = self.spaces.spaces_for_windows(
+                    sugarplum_models::SpaceMask(request.mask),
+                    &request.windows,
+                );
+                return Ok(Some(array_reply::<
+                    sugarplum_mig::connection::CopySpacesForWindows,
+                >(
+                    ids.iter().flat_map(|id| id.0.to_le_bytes()).collect(),
+                )));
+            }
+            // The server's own session: its user, and the request's audit session and uid, echoed.
+            C::SessionDictionary(request) => {
+                return Ok(Some(array_reply::<
+                    sugarplum_mig::connection::CopySessionClientDictionary,
+                >(
+                    sugarplum_mig::connection::session_dictionary(
+                        request,
+                        &self.config.session_user,
+                    ),
+                )));
+            }
+            _ => {}
+        }
+        let Some(mach) = self.sessions.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        match call {
+            C::Coalesce(request) => {
+                mach.coalesce_mask = request.mask;
+                reply(done::<sugarplum_mig::connection::CoalesceEventsInMask>())
+            }
+            C::DisableUpdate(_) => {
+                mach.updates_disabled = mach.updates_disabled.saturating_add(1);
+                reply(done::<sugarplum_mig::connection::DisableUpdateForConnection>())
+            }
+            C::ReenableUpdate(_) => {
+                mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
+                reply(done::<
+                    sugarplum_mig::connection::ReenableUpdateForConnectionSync,
+                >())
+            }
+            C::HotKey(request) => {
+                // One entry for each hot key id: a repeat replaces it.
+                if !mach.hot_keys.contains_key(&request.hot_key)
+                    && mach.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
+                {
+                    return refuse(sugarplum_mig::connection::SetSymbolicHotKeyWithOption::ID);
+                }
+                mach.hot_keys.insert(
+                    request.hot_key,
+                    [request.kind, request.zero, request.hot_key, request.option],
+                );
+                reply(done::<sugarplum_mig::connection::SetSymbolicHotKeyWithOption>())
+            }
+            C::SeedValid(request) => {
+                let current = request.seed == self.display_changed_seed;
+                reply(bool_reply::<
+                    sugarplum_mig::connection::DisplayChangedSeedCheckValidity,
+                >(current))
+            }
+            C::CompleteService(request) => {
+                // Dequeueing took it off the queue already: completing is the client's acknowledgement.
+                let _ = request.id;
+                reply(done::<sugarplum_mig::connection::CompleteServiceReq>())
+            }
+            C::ShowHide(request) => {
+                // Queue it for the process it names; the target finds it with DequeueHideOrShowServiceReq. Nothing wakes
+                // the target yet: that needs the event path.
+                let psn = request.psn;
+                // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
+                let target = self.sessions.application(psn).map(|(target, _)| target);
+                let queued = target
+                    .and_then(|target| self.sessions.mach_mut(target))
+                    .is_some_and(|target| {
+                        if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
+                            return false;
+                        }
+                        let id = self.next_service_request;
+                        self.next_service_request = self.next_service_request.wrapping_add(1);
+                        target.service_requests.push_back(ServiceRequest {
+                            id,
+                            op: request.op,
+                            psn,
+                        });
+                        true
+                    });
+                if !queued {
+                    peer_warn!(self, client, "show or hide request refused", op = request.op, psn = %psn, "AppShowHideOp refused: no application for the process or its queue is full");
+                }
+                reply(done::<sugarplum_mig::connection::AppShowHideOp>())
+            }
+            C::ColorSpace(request) => Self::color_space(request.id),
+            C::KeyFocus(_) => {
+                let active = self.sessions.active;
+                let psn = active.and_then(|pid| self.sessions.psn_of(pid));
+                reply(key_focus_reply(
+                    psn.unwrap_or(ProcessSerialNumber { high: 0, low: 0 }),
+                    psn.is_some(),
+                ))
+            }
+            // Provisional: nothing is known of what it does beyond the name.
+            C::EnsureSpace(_) => reply(done::<
+                sugarplum_mig::connection::EnsureSpaceSwitchToActiveProcess,
+            >()),
+            C::Dequeue(_) => {
+                // Empty queue: the recordings only show a request being there, so the answer for none is zeros.
+                let next = mach.service_requests.pop_front();
+                let words = next.map_or([0; 4], |next| {
+                    [next.op, next.id, next.psn.high, next.psn.low]
+                });
+                reply(ReplyMessage::encode(&WordsReply::<
+                    DequeueHideOrShowServiceReq,
+                    4,
+                >::new(words)))
+            }
+            C::CursorRegistered(request) => {
+                let registered = SYSTEM_CURSORS.contains(&request.name.as_str());
+                reply(bool_reply::<sugarplum_mig::connection::IsCursorRegistered>(
+                    registered,
+                ))
+            }
+            C::SetCursor(request) => {
+                mach.current_cursor = Some(request.name);
+                reply(done::<sugarplum_mig::connection::SetRegisteredCursor>())
+            }
+            C::GetProperty(request) => {
+                // The connection named is the sender's own.
+                if request.cid != client {
+                    return refuse(sugarplum_mig::connection::GetConnectionProperty::ID);
+                }
+                let value = mach
+                    .properties
+                    .get(&request.name)
+                    .cloned()
+                    .unwrap_or_default();
+                reply(array_reply::<
+                    sugarplum_mig::connection::GetConnectionProperty,
+                >(value))
+            }
+            // Provisional: nothing is queued for a client yet, so the stream is empty.
+            C::EventStream(_) => reply(array_reply::<
+                sugarplum_mig::connection::GetPortStreamOutofline,
+            >(Vec::new())),
+            C::DisplayDataPort(_) => {
+                let page = self.page(
+                    client,
+                    pid,
+                    sugarplum_mig::shmem::Page::RealtimeDisplayData,
+                    &[],
+                    fx,
+                );
+                page.map_or(Err(MigError::BadArguments), |page| {
+                    reply(display_data_port_reply(page))
+                })
+            }
+            // Recorded constant, 56 of 56.
+            C::RefreshTiming(_) => reply(ReplyMessage::encode(&WordsReply::<
+                sugarplum_mig::connection::DisplayGetRefreshTiming,
+                4,
+            >::new([
+                0,
+                0,
+                0x01fc_a055,
+                0,
+            ]))),
+            C::ReserveRegions(request) => {
+                // A range of ids for this connection alone: ranges never overlap, so an id names one connection's region.
+                let count = u64::from(request.count.max(1));
+                let reserved: u64 = mach
+                    .structural_ranges
+                    .iter()
+                    .map(|range| range.end.0 - range.start.0)
+                    .sum();
+                let first = self.next_structural_id;
+                let Some(end) = first.0.checked_add(count).map(StructuralRegionId) else {
+                    return refuse(sugarplum_mig::connection::ReserveStructuralRegionIDRange::ID);
+                };
+                if reserved.saturating_add(count) > MAX_RESERVED_STRUCTURAL_IDS {
+                    return refuse(sugarplum_mig::connection::ReserveStructuralRegionIDRange::ID);
+                }
+                mach.structural_ranges.push(first..end);
+                self.next_structural_id = end;
+                reply(ReplyMessage::encode(&WordsReply::<
+                    sugarplum_mig::connection::ReserveStructuralRegionIDRange,
+                    2,
+                >::new([
+                    first.0 as u32,
+                    (first.0 >> 32) as u32,
+                ])))
+            }
+            C::AddRegion(request) => {
+                // The id lies in a range this connection reserved, the window is the sender's (or 0, which is no window) and
+                // the connection holds a bounded number of regions. A refused request has no reply port: nothing is stored.
+                let in_range = mach
+                    .structural_ranges
+                    .iter()
+                    .any(|range| range.contains(&request.id));
+                let holds = self
+                    .structural
+                    .values()
+                    .filter(|region| region.owner == client)
+                    .count();
+                let replaces = self.structural.contains_key(&request.id);
+                let own_window = request.wid == sugarplum_models::WindowId::NONE
+                    || self.owns_window(client, pid, request.wid);
+                if !in_range
+                    || !own_window
+                    || (!replaces && holds >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION)
+                    || request.shape.encode().len() > MAX_BLOB_BYTES
+                {
+                    peer_warn!(
+                        self,
+                        client,
+                        "structural region refused",
+                        cid = client.0,
+                        id = request.id.0,
+                        wid = request.wid.0,
+                        in_range,
+                        own_window,
+                        "AddStructuralRegionOfType refused"
+                    );
+                    return reply(done::<sugarplum_mig::connection::AddStructuralRegionOfType>());
+                }
+                self.structural.insert(
+                    request.id,
+                    super::StructuralRegion {
+                        owner: client,
+                        wid: request.wid,
+                        kind: request.kind,
+                        shape: request.shape,
+                        event_mask: 0,
+                        clipped_by: sugarplum_models::WindowId::NONE,
+                        enabled: false,
+                    },
+                );
+                reply(done::<sugarplum_mig::connection::AddStructuralRegionOfType>())
+            }
+            C::RegionEventMask(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.event_mask = request.mask
+                });
+                reply(done::<
+                    sugarplum_mig::connection::StructuralRegionSetEventMask,
+                >())
+            }
+            C::RegionClipped(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.clipped_by = request.window
+                });
+                reply(done::<
+                    sugarplum_mig::connection::StructuralRegionSetClippedByWindow,
+                >())
+            }
+            C::RegionShape(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.shape = request.shape;
+                });
+                reply(done::<sugarplum_mig::connection::StructuralRegionSetShape>())
+            }
+            C::RemoveRegion(request) => {
+                let id = request.id;
+                if self
+                    .structural
+                    .get(&id)
+                    .is_some_and(|region| region.owner == client)
+                {
+                    self.structural.remove(&id);
+                }
+                reply(done::<sugarplum_mig::connection::RemoveStructuralRegion>())
+            }
+            C::TrackingEnabled(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.enabled = request.enabled
+                });
+                reply(done::<sugarplum_mig::connection::TrackingRegionSetIsEnabled>())
+            }
+            C::KeyTable(request) => {
+                if request.table.len() > MAX_KEY_TABLE_BYTES {
+                    return refuse(sugarplum_mig::connection::SetKeyTranslationTable::ID);
+                }
+                mach.key_table = request.table;
+                reply(done::<sugarplum_mig::connection::SetKeyTranslationTable>())
+            }
+            // The overlay's SLSSetBackgroundEventMask and this are one request to the server: the mask, and a shape that is
+            // empty in every sample (an empty shape keeps no area, as the socket path has it).
+            C::BackgroundMask(request) => {
+                // The shape's unit is not established by the samples (all empty); the socket path's `BackgroundEvents` carries
+                // desktop rectangles, and the overlay sends them, so it is read as desktop points.
+                let rects: Vec<_> = request
+                    .shape
+                    .cast_unit::<sugarplum_models::Desktop>()
+                    .boxes()
+                    .into_iter()
+                    .map(sugarplum_models::DesktopRect::from_box)
+                    .collect();
+                self.set_background(client, client.0, request.mask, Some(rects), fx);
+                reply(done::<
+                    sugarplum_mig::connection::SetBackgroundEventMaskAndShape,
+                >())
+            }
+            C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => {
+                Err(MigError::BadArguments)
+            }
+            C::SetProperty(request) => {
+                if request.cid != client
+                    || request.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
+                    || (!mach.properties.contains_key(&request.key)
+                        && mach.properties.len() >= MAX_CONNECTION_PROPERTIES)
+                {
+                    return refuse(sugarplum_mig::connection::SetConnectionProperty::ID);
+                }
+                mach.properties.insert(request.key, request.plist);
+                reply(done::<sugarplum_mig::connection::SetConnectionProperty>())
+            }
+        }
+    }
+
+    /// Change a structural region the client added.
+    fn structural_change(
+        &mut self,
+        client: ConnectionId,
+        id: StructuralRegionId,
+        change: impl FnOnce(&mut super::StructuralRegion),
+    ) {
+        match self.structural.get_mut(&id) {
+            Some(region) if region.owner == client => change(region),
+            _ => tracing::debug!(
+                id = id.0,
+                cid = client.0,
+                "structural region change for no region of this connection"
+            ),
+        }
+    }
+
+    /// The recorded serialized color space for an identifier.
+    fn color_space(id: u32) -> Answer {
+        match recorded_color_space(id) {
+            Some(plist) => Ok(Some(
+                array_reply::<sugarplum_mig::connection::CopyColorSpace>(plist.to_vec()),
+            )),
+            None => Err(MigError::BadArguments),
+        }
+    }
+}

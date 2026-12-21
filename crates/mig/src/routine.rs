@@ -26,7 +26,11 @@ pub enum Subsystem {
 pub enum RequestSize {
     /// Exactly this many bytes.
     Fixed(u32),
-    /// At least this many: an inline array or string follows.
+    /// At least this many, and no more than the stub's own limit: an inline array or string follows, and every one of the
+    /// variable-size stubs check `size - least <= bound` (`config/skylight-mig/20G1443.tsv`, column
+    /// `max_request_size`).
+    Between(u32, u32),
+    /// At least this many, with no recognized upper bound (none of the 72 variable-size stubs is like this).
     AtLeast(u32),
     /// The generator did not decode the stub's check.
     Unknown,
@@ -56,6 +60,7 @@ impl Routine {
     pub const fn check(&self, size: u32, complex: bool) -> Result<(), MigError> {
         let size_ok = match self.size {
             RequestSize::Fixed(exact) => size == exact,
+            RequestSize::Between(least, most) => size >= least && size <= most,
             RequestSize::AtLeast(least) => size >= least,
             RequestSize::Unknown => true,
         };
@@ -146,7 +151,7 @@ mod tests {
         let routine = routine_by_id(MessageId(29800)).unwrap();
         assert_eq!(routine.name, "NewConnectionPort");
         assert_eq!(routine.subsystem, Subsystem::WindowServer);
-        assert_eq!(routine.size, RequestSize::AtLeast(68));
+        assert_eq!(routine.size, RequestSize::Between(68, 1092));
         assert_eq!(routine.complex, Some(true));
         assert_eq!(
             routine_by_id(MessageId(29010)).unwrap().size,
@@ -160,6 +165,49 @@ mod tests {
             routine_by_id(MessageId(29100)).is_none(),
             "a reply id is not a routine"
         );
+    }
+
+    #[test]
+    fn variable_stubs_have_an_upper_bound_and_the_check_enforces_it() {
+        // Every variable-size stub of the 656 served routines in 20G1443 bound the size above; the table has no open-ended entry.
+        let variable: Vec<_> = table::ROUTINES
+            .iter()
+            .filter(|r| matches!(r.size, RequestSize::Between(..) | RequestSize::AtLeast(_)))
+            .collect();
+        assert_eq!(
+            variable.len(),
+            71,
+            "72 in the TSV, one of them a callback subsystem we do not serve"
+        );
+        assert!(
+            variable
+                .iter()
+                .all(|r| matches!(r.size, RequestSize::Between(least, most) if least < most))
+        );
+        assert!(
+            table::ROUTINES
+                .iter()
+                .all(|r| r.size != RequestSize::Unknown),
+            "the barriers are fixed now"
+        );
+        let size_of = |id| routine_by_id(MessageId(id)).unwrap().size;
+        assert_eq!(size_of(29693), RequestSize::Fixed(24), "ConnectionBarrier");
+        assert_eq!(
+            size_of(29859),
+            RequestSize::Fixed(24),
+            "SessionQueueBarrier"
+        );
+        // CreateApplication: 0x4c to 0xcc.
+        let create = routine_by_id(MessageId(29483)).unwrap();
+        assert_eq!(
+            (create.name, create.size),
+            ("CreateApplication", RequestSize::Between(0x4c, 0xcc))
+        );
+        assert_eq!(create.check(0x4c, false), Ok(()));
+        assert_eq!(create.check(0xcc, false), Ok(()));
+        assert_eq!(create.check(0xcd, false), Err(MigError::BadArguments));
+        assert_eq!(create.check(0x4b, false), Err(MigError::BadArguments));
+        assert_eq!(create.check(0x1000, false), Err(MigError::BadArguments));
     }
 
     #[test]

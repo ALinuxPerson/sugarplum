@@ -3,16 +3,17 @@
 # probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
 # Calculator) and records the audit T-4 event-tap scenarios.
 #
-#   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME] [--trace-launched] [--trace-dock] [--reset each|once|none]
+#   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--reset each|once|none]
 #                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
-# Scenarios: paired click double-click drag keys-modifiers dead-key scroll menu-open sheet modal
+# Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open sheet modal
 # activation-launch activation-clicks close-key ordering-textedit ordering-finder ordering-raw
 # (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
 # (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
 # Output: DIR (default ~/sugarplum-probe/scenarios/<time>/) with, per scenario, <s>-tap.jsonl,
 # <s>-windows-before.json (windows --all), <s>-windows-after.json, <s>-*.png, and trace/ with the
-# tracer's <procname>-<pid>.jsonl of the apps this run launched. --ws-dtrace runs ws-activation.d on
+# tracer's <procname>-<pid>.jsonl of the apps this run launched. --client-dtrace APPNAME runs client-transactions.d (or
+# --client-dtrace-script NAME.d, which needs it) on that app (client-dtrace-APPNAME.txt). --ws-dtrace runs ws-activation.d on
 # WindowServer for the whole run (ws-dtrace.txt); --trace-launched sets the tracer in the launchd user domain
 # for the run (trace-launched/: apps that Dock clicks and `open` start). The activation scenarios write
 # <s>-steps.log and <s>-probe-state.jsonl. Before each scenario (--reset each, the default; once = before the
@@ -27,6 +28,8 @@ trace=0
 ws_dtrace=0
 ws_dtrace_script=ws-activation.d
 client_dtrace_app=""
+client_dtrace_script=client-transactions.d
+client_dtrace_script_given=0
 trace_launched=0
 trace_dock=0
 reset_mode=each
@@ -39,6 +42,7 @@ while [[ $# -gt 0 ]]; do
     --ws-dtrace) ws_dtrace=1 ;;
     --ws-dtrace-script) ws_dtrace_script=$2; ws_dtrace=1; shift ;;
     --client-dtrace) client_dtrace_app=$2; shift ;;
+    --client-dtrace-script) client_dtrace_script=$2; client_dtrace_script_given=1; shift ;;
     --trace-launched) trace_launched=1 ;;
     --trace-dock) trace_dock=1 ;;
     --reset) reset_mode=$2; shift ;;
@@ -49,7 +53,11 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
+if [[ $client_dtrace_script_given == 1 && -z $client_dtrace_app ]]; then
+    echo "scenario.sh: --client-dtrace-script needs --client-dtrace APPNAME" >&2
+    exit 2
+fi
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
 case "$reset_mode" in each|once|none) ;; *) echo "scenario.sh: --reset takes each, once or none" >&2; exit 2 ;; esac
 out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/trace"
@@ -400,6 +408,25 @@ sc_keys_modifiers() {
 }
 prep_dead_key() { ensure_textedit; text_point; click "$TX" "$TY"; }
 sc_dead_key() { key "$(kc e)" alt; nap 0.3; key "$(kc e)"; }
+# layout-key: types y and z (virtual keys 16 and 6, which German swaps) with the German layout selected, to count
+# UCKeyTranslate calls with key-translate.d. The probe's input-source command (TISSelectInputSource) switches the
+# layout and returns the previous one, which is restored at the end and, if the run fails, by cleanup_all.
+layout_key_previous=""
+restore_input_source() {
+    [[ -n $layout_key_previous ]] || return 0
+    "$probectl" input-source --id "$layout_key_previous" >/dev/null 2>&1 || echo "scenario.sh: WARNING: could not restore input source $layout_key_previous" >&2
+    layout_key_previous=""
+}
+prep_layout_key() {
+    ensure_textedit; text_point; click "$TX" "$TY"
+    step "select input source com.apple.keylayout.German"
+    pc input-source --id com.apple.keylayout.German
+    layout_key_previous=$(printf '%s' "$reply" | python3 -c 'import json, sys; print(json.load(sys.stdin).get("before") or "")')
+    printf '%s' "$reply" | python3 -c 'import json, sys; sys.exit(json.load(sys.stdin).get("after") != "com.apple.keylayout.German")' ||
+        { echo "FAIL: input source is not German after the switch: $reply" >&2; exit 1; }
+    nap 1
+}
+sc_layout_key() { key "$(kc y)"; nap 0.3; key "$(kc z)"; nap 0.3; restore_input_source; }
 prep_scroll() {
     local i
     ensure_textedit; text_point; click "$TX" "$TY"
@@ -1063,7 +1090,7 @@ stop_ws_dtrace() {
     ws_dtrace_bg=""
 }
 
-# ---- --client-dtrace APPNAME: client-transactions.d on an app process ----
+# ---- --client-dtrace APPNAME: client-transactions.d (or --client-dtrace-script) on an app process ----
 client_dtrace_bg=""
 client_dtrace_pid=""
 stop_client_dtrace() {
@@ -1085,9 +1112,9 @@ start_client_dtrace() {
         if kill -0 "$client_dtrace_bg" 2>/dev/null && [[ $client_dtrace_pid == "$pid" ]]; then return 0; fi
         stop_client_dtrace
     fi
-    [[ -f "$here/client-transactions.d" ]] || { echo "FAIL: $here/client-transactions.d missing (run deploy.sh)" >&2; exit 1; }
-    step "dtrace client-transactions.d on $client_dtrace_app pid $pid"
-    sed -e "s/pid\$target/pid$pid/g" "$here/client-transactions.d" >"$out/client-$client_dtrace_app.d"
+    [[ -f "$here/$client_dtrace_script" ]] || { echo "FAIL: $here/$client_dtrace_script missing (run deploy.sh)" >&2; exit 1; }
+    step "dtrace $client_dtrace_script on $client_dtrace_app pid $pid"
+    sed -e "s/pid\$target/pid$pid/g" "$here/$client_dtrace_script" >"$out/client-$client_dtrace_app.d"
     as_root dtrace -q -x bufsize=16m -s "$out/client-$client_dtrace_app.d" -o "$file" \
         2>"$out/client-dtrace-$client_dtrace_app.err" </dev/null &
     client_dtrace_bg=$!
@@ -1125,6 +1152,7 @@ stop_trace_launched() {
     done
 }
 cleanup_all() {
+    restore_input_source || true
     stop_client_dtrace || true
     stop_ws_dtrace || true
     stop_trace_launched || true

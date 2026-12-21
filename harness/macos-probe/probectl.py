@@ -4,7 +4,7 @@
 Every sub-command maps to one request and prints the JSON reply (exit status 1 when ok is false).
 
   probectl.py ping
-  probectl.py apps [--all] [--detail] | state [--clear] | dock-items | close-windows (--pid N | --bundle-id ID) | input-reset | activate-app (--pid N | --bundle-id ID)
+  probectl.py apps [--all] [--detail] | state [--clear] | dock-items | close-windows (--pid N | --bundle-id ID) | input-reset | input-source [--id ID] | activate-app (--pid N | --bundle-id ID)
   probectl.py windows [--all] [--detail]
   probectl.py capture WID PATH [--options N]
   probectl.py post move X Y | down X Y | up X Y | click X Y [--count N] [--button left|right|other]
@@ -75,6 +75,8 @@ def build_parser():
     cw.add_argument("--pid", type=int)
     cw.add_argument("--bundle-id")
     sub.add_parser("input-reset", help="release modifiers and buttons, Caps Lock off, US layout")
+    isr = sub.add_parser("input-source", help="select a keyboard input source and print the previous one (without --id: only report the current one)")
+    isr.add_argument("--id", help="e.g. com.apple.keylayout.German")
     aa = sub.add_parser("activate-app")
     aa.add_argument("--pid", type=int)
     aa.add_argument("--bundle-id")
@@ -169,6 +171,11 @@ def build_request(a):
         return r
     if a.cmd == "input-reset":
         return {"cmd": "input_reset"}
+    if a.cmd == "input-source":
+        r = {"cmd": "input_source"}
+        if a.id:
+            r["id"] = a.id
+        return r
     if a.cmd == "dock-items":
         return {"cmd": "dock_items"}
     if a.cmd == "activate-app":

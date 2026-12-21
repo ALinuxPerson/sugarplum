@@ -23,7 +23,7 @@ void SPRegisterCoreCommands(SPServer *server);
 void SPRegisterQueryCommands(SPServer *server);
 void SPRegisterInputCommands(SPServer *server);
 void SPRegisterScenarioCommands(SPServer *server);
-void SPRegisterResetCommands(SPServer *server);   // close_windows, input_reset
+void SPRegisterResetCommands(SPServer *server);   // close_windows, input_reset, input_source
 void SPRegisterStateCommands(SPServer *server);   // also installs the mouse-down and activation logs (main thread)
 void SPRegisterOrderingCommands(SPServer *server); // raw SkyLight ordering and transaction tests (also installs the all-events monitor)
 // CGWindowListCopyWindowInfo entries in stacking order: the on-screen windows front to back (the order of

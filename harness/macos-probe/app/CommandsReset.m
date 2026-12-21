@@ -1,6 +1,6 @@
 // SugarplumProbe: reset helpers for reset.sh. `close_windows {pid | bundle_id}` presses the close button of
 // every AX window of an app; `input_reset` releases stuck modifiers and mouse buttons, turns Caps Lock off and
-// selects the US keyboard layout.
+// selects the US keyboard layout; `input_source {id}` selects another input source and returns the previous one.
 #import "SPCommon.h"
 
 #import <AppKit/AppKit.h>
@@ -161,6 +161,30 @@ static NSDictionary *inputReset(void) {
     return r;
 }
 
+// `input_source`: select the input source with ID `id` (enabling it first) and report the one that was current
+// before (`before`) and the one that is after (`after`). Without `id` it only reports.
+static NSDictionary *inputSourceCommand(NSDictionary *req) {
+    NSMutableDictionary *r = [NSMutableDictionary dictionary];
+    NSString *before = inputSourceID();
+    r[@"before"] = before ?: (id)[NSNull null];
+    NSString *wanted = [req[@"id"] isKindOfClass:[NSString class]] ? req[@"id"] : nil;
+    if (wanted && ![wanted isEqual:before]) {
+        NSDictionary *filter = @{(__bridge NSString *)kTISPropertyInputSourceID: wanted};
+        NSArray *list = CFBridgingRelease(TISCreateInputSourceList((__bridge CFDictionaryRef)filter, true));
+        if (list.count) {
+            TISInputSourceRef src = (__bridge TISInputSourceRef)list[0];
+            r[@"enable_status"] = @((int)TISEnableInputSource(src));
+            r[@"select_status"] = @((int)TISSelectInputSource(src));
+            usleep(300000);
+        } else {
+            r[@"select_status"] = [wanted stringByAppendingString:@" not found"];
+        }
+    }
+    NSString *after = inputSourceID();
+    r[@"after"] = after ?: (id)[NSNull null];
+    return r;
+}
+
 void SPRegisterResetCommands(SPServer *server) {
     [server registerCommand:@"close_windows" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
         reply(closeWindows(req));
@@ -168,5 +192,8 @@ void SPRegisterResetCommands(SPServer *server) {
     // main queue: the Text Input Source calls belong there
     [server registerCommand:@"input_reset" queue:SPQueueMain handler:^(NSDictionary *req, SPReply reply) {
         reply(inputReset());
+    }];
+    [server registerCommand:@"input_source" queue:SPQueueMain handler:^(NSDictionary *req, SPReply reply) {
+        reply(inputSourceCommand(req));
     }];
 }

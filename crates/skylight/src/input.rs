@@ -64,6 +64,10 @@ pub fn modifier_query(kind: u32, key: i32) -> Option<ModifierKey> {
 /// The most UTF-16 units one key event carries.
 pub const UNICODE_MAX: usize = 32;
 
+/// `kCGMouseEventPressure`, whose double (0 to 1) Big Sur reads as an integer from 0 to 255.
+const PRESSURE_FIELD: u32 = 2;
+const PRESSURE_INTEGER_MAX: f64 = 255.0;
+
 #[derive(Clone, Copy)]
 enum Field {
     Unset,
@@ -104,10 +108,15 @@ impl EventData {
         }
     }
 
-    /// An integer field, converting a floating point one. Unset fields are 0.
+    /// An integer field, converting a floating point one. Unset fields are 0. Pressure (field 2)
+    /// is a double from 0 to 1 that reads as an integer from 0 to 255, as on Big Sur.
     pub fn integer(&self, field: impl Into<u32>) -> i64 {
-        match self.fields.get(field.into() as usize) {
+        let field = field.into();
+        match self.fields.get(field as usize) {
             Some(Field::Integer(value)) => *value,
+            Some(Field::Double(value)) if field == PRESSURE_FIELD => {
+                (*value * PRESSURE_INTEGER_MAX).round() as i64
+            }
             Some(Field::Double(value)) => *value as i64,
             _ => 0,
         }
@@ -122,10 +131,16 @@ impl EventData {
         }
     }
 
-    /// Set an integer field. Field numbers past the table are ignored.
+    /// Set an integer field. Field numbers past the table are ignored. An integer pressure is
+    /// stored as the double it scales to.
     pub fn set_integer(&mut self, field: impl Into<u32>, value: i64) {
-        if let Some(slot) = self.fields.get_mut(field.into() as usize) {
-            *slot = Field::Integer(value);
+        let field = field.into();
+        if let Some(slot) = self.fields.get_mut(field as usize) {
+            *slot = if field == PRESSURE_FIELD {
+                Field::Double(value as f64 / PRESSURE_INTEGER_MAX)
+            } else {
+                Field::Integer(value)
+            };
         }
     }
 
@@ -154,15 +169,57 @@ impl EventData {
             y: input.position.y.into(),
         };
         self.window_location = relative;
-        for field in [
-            EventField::Window,
-            EventField::WindowUnderPointer,
-            EventField::HandlingWindowUnderPointer,
-        ] {
-            self.set_integer(field, input.wid.0.into());
+        // Big Sur: moves, presses, releases and drags carry the window in all three fields, entered
+        // and exited events in field 51 only, and key and flags-changed events in none (AppKit
+        // sets 51 itself).
+        let pointer = !matches!(
+            self.kind,
+            EventKind::KeyDown | EventKind::KeyUp | EventKind::FlagsChanged
+        );
+        let moving_or_button =
+            pointer && !matches!(self.kind, EventKind::MouseEntered | EventKind::MouseExited);
+        if pointer {
+            self.set_integer(EventField::Window, input.wid.0.into());
+        }
+        if moving_or_button {
+            for field in [
+                EventField::WindowUnderPointer,
+                EventField::HandlingWindowUnderPointer,
+            ] {
+                self.set_integer(field, input.wid.0.into());
+            }
         }
         self.set_integer(EventField::WindowOwner, input.owner.0.into());
         self.set_integer(EventField::TargetPid, std::process::id().into());
+    }
+}
+
+/// The key's character fields from the US table, for a session without a layout:
+/// `(with only Shift applied, with all modifiers applied)`. Caps Lock capitalizes letters as it
+/// does in the typed text, and Control turns a letter into its control code (Control-A is 1).
+fn us_characters(key: crate::keymap::Key, flags: CGEventFlags) -> (u16, u16) {
+    let shift = flags.contains(CGEventFlags::MaskShift);
+    let shift_only = if shift { key.shifted } else { key.plain };
+    let capital = flags.contains(CGEventFlags::MaskAlphaShift)
+        && (u16::from(b'a')..=u16::from(b'z')).contains(&key.plain);
+    let all = if shift ^ capital {
+        key.shifted
+    } else {
+        key.plain
+    };
+    let all = if flags.contains(CGEventFlags::MaskControl) {
+        control_code(all)
+    } else {
+        all
+    };
+    (shift_only, all)
+}
+
+/// A letter's control code, as Control gives it: `a` and `A` are 1. Other characters are unchanged.
+fn control_code(character: u16) -> u16 {
+    match u8::try_from(character) {
+        Ok(byte) if byte.is_ascii_alphabetic() => (byte & 0x1f) as u16,
+        _ => character,
     }
 }
 
@@ -240,9 +297,15 @@ impl Input {
                     event.set_unicode(&[character]);
                 }
             }
-            if let Some(&first) = event.unicode().first() {
-                let ascii = if first < 0x80 { first.into() } else { 0 };
-                event.set_integer(EventField::AsciiCharacter, ascii);
+            let (shift_only, all) = self
+                .keyboard
+                .characters(key.code, event.flags)
+                .unwrap_or_else(|| us_characters(key, flags));
+            event.set_integer(EventField::KeyCharacterShiftOnly, shift_only.into());
+            event.set_integer(EventField::KeyCharacter, all.into());
+            event.set_integer(EventField::KeyConstant252, 252);
+            if down {
+                event.set_integer(EventField::KeyDownConstant10, 10);
             }
         }
         Some(event)
@@ -366,7 +429,8 @@ mod tests {
             (EventKind::KeyDown, 0x20104)
         );
         assert_eq!(shifted.unicode(), [u16::from(b'A')]);
-        assert_eq!(shifted.integer(EventField::Window), 100);
+        // A key event has no window field: AppKit sets it.
+        assert_eq!(shifted.integer(EventField::Window), 0);
         let none = Modifiers::empty();
         let plain = key(&mut first_app, KEY_A, false, none).expect("a release");
         assert_eq!((plain.kind, plain.flags.bits()), (EventKind::KeyUp, 0x100));
@@ -502,6 +566,188 @@ mod tests {
         assert_eq!(digit.unicode(), [u16::from(b'1')]);
         let plain = build(&mut first_app, press(KEY_A), false);
         assert_eq!(plain.unicode(), [u16::from(b'a')]);
+    }
+
+    fn characters(event: &EventData) -> (i64, i64, i64, i64) {
+        (
+            event.integer(EventField::KeyCharacterShiftOnly),
+            event.integer(EventField::KeyCharacter),
+            event.integer(EventField::KeyConstant252),
+            event.integer(EventField::KeyDownConstant10),
+        )
+    }
+
+    #[test]
+    fn key_events_carry_the_big_sur_character_fields_from_the_us_table() {
+        let mut input = Input::new();
+        let down = |input: &mut Input, modifiers| key(input, KEY_A, true, modifiers).expect("a");
+        // Plain a, Shift-A, Control-A and Command-A: 78 has only Shift, 77 all the modifiers.
+        assert_eq!(
+            characters(&down(&mut input, Modifiers::empty())),
+            (97, 97, 252, 10)
+        );
+        assert_eq!(
+            characters(&down(&mut input, Modifiers::LEFT_SHIFT)),
+            (65, 65, 252, 10)
+        );
+        assert_eq!(
+            characters(&down(&mut input, Modifiers::LEFT_CONTROL)),
+            (97, 1, 252, 10)
+        );
+        assert_eq!(
+            characters(&down(&mut input, Modifiers::LEFT_COMMAND)),
+            (97, 97, 252, 10)
+        );
+        assert_eq!(
+            characters(&down(
+                &mut input,
+                Modifiers::LEFT_CONTROL | Modifiers::LEFT_SHIFT
+            )),
+            (65, 1, 252, 10)
+        );
+        // Caps Lock capitalizes 77 as it does the typed text, and leaves 78 alone.
+        assert_eq!(
+            characters(&down(&mut input, Modifiers::CAPS_LOCK)),
+            (97, 65, 252, 10)
+        );
+        // Key up has 76, 77 and 78 but not 80.
+        let up = key(&mut input, KEY_A, false, Modifiers::LEFT_SHIFT).expect("a up");
+        assert_eq!(characters(&up), (65, 65, 252, 0));
+        // The text is the event's own: the unicode string is unchanged.
+        assert_eq!(
+            down(&mut input, Modifiers::LEFT_CONTROL).unicode(),
+            [u16::from(b'a')]
+        );
+        // Flags-changed events carry none of them.
+        let shift = key(&mut input, KEY_LEFT_SHIFT, true, Modifiers::LEFT_SHIFT).expect("shift");
+        assert_eq!(characters(&shift), (0, 0, 0, 0));
+    }
+
+    #[test]
+    fn control_codes_and_character_storage() {
+        assert_eq!(control_code(u16::from(b'a')), 1);
+        assert_eq!(control_code(u16::from(b'Z')), 26);
+        assert_eq!(control_code(u16::from(b'1')), u16::from(b'1'));
+        assert_eq!(control_code(0), 0);
+        assert_eq!(control_code(0x00e5), 0x00e5);
+        use crate::keyboard::{character_code, shift_only_modifiers};
+        assert_eq!(character_code(&[229]), 229);
+        assert_eq!(character_code(&[256]), 0);
+        assert_eq!(character_code(&[0x61, 0x62]), 0);
+        assert_eq!(character_code(&[]), 0);
+        // UCKeyTranslate's state for Shift only: Caps Lock, Option and the others are dropped.
+        let all = CGEventFlags::MaskShift
+            | CGEventFlags::MaskAlphaShift
+            | CGEventFlags::MaskAlternate
+            | CGEventFlags::MaskCommand;
+        assert_eq!(shift_only_modifiers(all), 2);
+        assert_eq!(shift_only_modifiers(CGEventFlags::MaskAlternate), 0);
+    }
+
+    #[test]
+    fn pressure_reads_255_as_an_integer_and_1_as_a_double() {
+        let held = InputSnapshot {
+            buttons: 1,
+            ..InputSnapshot::default()
+        };
+        let press = event(InputAction::Motion, Modifiers::empty(), held);
+        let drag = Input::mouse(press, None);
+        assert_eq!(
+            (
+                drag.integer(EventField::Pressure),
+                drag.double(EventField::Pressure)
+            ),
+            (255, 1.0)
+        );
+        let idle = Input::mouse(
+            event(
+                InputAction::Motion,
+                Modifiers::empty(),
+                InputSnapshot::default(),
+            ),
+            None,
+        );
+        assert_eq!(
+            (
+                idle.integer(EventField::Pressure),
+                idle.double(EventField::Pressure)
+            ),
+            (0, 0.0)
+        );
+        // Setting the integer stores the scaled double, and other fields are untouched.
+        let mut data = EventData::new(EventKind::LeftMouseDown, 0);
+        data.set_integer(EventField::Pressure, 255);
+        assert_eq!(data.double(EventField::Pressure), 1.0);
+        data.set_integer(EventField::Pressure, 0);
+        assert_eq!(data.double(EventField::Pressure), 0.0);
+        data.set_double(EventField::Pressure, 0.5);
+        assert_eq!(data.integer(EventField::Pressure), 128);
+        data.set_integer(EventField::ClickCount, 2);
+        assert_eq!(
+            (
+                data.integer(EventField::ClickCount),
+                data.double(EventField::ClickCount)
+            ),
+            (2, 2.0)
+        );
+    }
+
+    #[test]
+    fn window_fields_follow_the_event_kind() {
+        let mut input = Input::new();
+        let held = InputSnapshot {
+            buttons: 1,
+            ..InputSnapshot::default()
+        };
+        let fields = |data: &EventData| {
+            (
+                data.integer(EventField::Window),
+                data.integer(EventField::WindowUnderPointer),
+                data.integer(EventField::HandlingWindowUnderPointer),
+                data.integer(EventField::WindowOwner),
+                data.integer(EventField::TargetPid),
+            )
+        };
+        let pid = i64::from(std::process::id());
+        let build = |input: &mut Input, action, snapshot| {
+            input
+                .build(
+                    event(action, Modifiers::empty(), snapshot),
+                    Point::default(),
+                )
+                .expect("event")
+        };
+        let press = InputAction::Button {
+            button: LEFT_BUTTON,
+            down: true,
+        };
+        let release = InputAction::Button {
+            button: LEFT_BUTTON,
+            down: false,
+        };
+        for (action, snapshot) in [
+            (InputAction::Motion, InputSnapshot::default()),
+            (InputAction::Motion, held),
+            (press, held),
+            (release, InputSnapshot::default()),
+        ] {
+            let data = build(&mut input, action, snapshot);
+            assert_eq!(fields(&data), (100, 100, 100, 7, pid), "{:?}", data.kind);
+        }
+        for action in [InputAction::Entered, InputAction::Exited] {
+            let data = build(&mut input, action, InputSnapshot::default());
+            assert_eq!(fields(&data), (100, 0, 0, 7, pid), "{:?}", data.kind);
+        }
+        for code in [KEY_A, KEY_LEFT_SHIFT] {
+            for down in [true, false] {
+                let data = build(
+                    &mut input,
+                    InputAction::Key { code, down },
+                    InputSnapshot::default(),
+                );
+                assert_eq!(fields(&data), (0, 0, 0, 7, pid), "{:?}", data.kind);
+            }
+        }
     }
 
     #[test]

@@ -41,7 +41,6 @@ impl Layout {
 
     /// Translate a virtual key code with `UCKeyTranslate`.
     ///
-    /// `modifiers` is the Carbon modifier state shifted right by eight bits, and
     /// `dead_state` carries dead keys between calls. Returns how much of
     /// `buffer` was filled, or `None` if the translation failed.
     ///
@@ -49,10 +48,7 @@ impl Layout {
     /// If the translation function is not loaded.
     pub fn translate(
         &self,
-        key: u16,
-        down: bool,
-        modifiers: u32,
-        keyboard_type: u32,
+        key: Translation,
         dead_state: &mut u32,
         buffer: &mut [u16],
     ) -> Result<Option<usize>, Unavailable> {
@@ -63,11 +59,11 @@ impl Layout {
         let status = unsafe {
             translate(
                 self.0.as_ptr(),
-                key,
-                u16::from(!down),
-                modifiers,
-                keyboard_type,
-                u32::from(!down),
+                key.code,
+                u16::from(!key.down),
+                key.modifiers,
+                key.keyboard_type,
+                u32::from(key.no_dead_keys),
                 dead_state,
                 buffer.len(),
                 &mut length,
@@ -76,6 +72,22 @@ impl Layout {
         };
         Ok((status == 0 && length <= buffer.len()).then_some(length))
     }
+}
+
+/// What [`Layout::translate`] translates.
+#[derive(Clone, Copy, Debug)]
+pub struct Translation {
+    /// The virtual key code.
+    pub code: u16,
+    /// Key down rather than up.
+    pub down: bool,
+    /// The Carbon modifier state shifted right by eight bits.
+    pub modifiers: u32,
+    /// The keyboard type.
+    pub keyboard_type: u32,
+    /// `kUCKeyTranslateNoDeadKeysMask`: a dead key gives its own character and leaves the dead
+    /// state alone.
+    pub no_dead_keys: bool,
 }
 
 /// A retained `TISInputSourceRef`.

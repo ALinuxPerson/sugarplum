@@ -3160,3 +3160,36 @@ fn an_all_windows_request_raises_each_window_within_its_level() {
     let order: Vec<_> = server.visible_windows().map(Window::key).collect();
     assert_eq!(order, [desktop, b_window, a_window]);
 }
+
+#[test]
+fn key_events_carry_the_receiving_connection_as_owner_and_pointer_events_the_windows() {
+    let (mut server, a, b, _, _) = two_apps();
+    // B is active: its presses and releases name B's connection, never the default.
+    let down = server.input(key_event(30, true), 1);
+    let [(to, event)] = inputs(&down)[..] else {
+        panic!("one key event");
+    };
+    assert_eq!((to, event.owner), (b.id, b.id));
+    let up = server.input(key_event(30, false), 2);
+    assert_eq!(inputs(&up)[0].1.owner, b.id);
+    // Modifier keys are key events too.
+    let shift = server.input(key_event(42, true), 3);
+    assert_eq!(inputs(&shift)[0].1.owner, b.id);
+
+    // A release synthesized by ReleaseAll goes to the app that got the press, with its connection.
+    let released = server.input(Input::ReleaseAll, 4);
+    let keys: Vec<_> = inputs(&released)
+        .into_iter()
+        .filter(|(_, event)| matches!(event.action, InputAction::Key { .. }))
+        .collect();
+    assert_eq!(keys.len(), 1);
+    assert_eq!((keys[0].0, keys[0].1.owner), (b.id, b.id));
+
+    // A pointer event keeps the connection of the window's owner, not the receiver's.
+    let _ = move_pointer(&mut server, 10, 110, 5);
+    let press = server.input(left(true), 6);
+    let [(to, event)] = inputs(&press)[..] else {
+        panic!("one press");
+    };
+    assert_eq!((to, event.owner), (a.id, a.id));
+}

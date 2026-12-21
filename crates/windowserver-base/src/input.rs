@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use evdev::KeyCode;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton,
-    WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -438,7 +438,7 @@ impl<B: Backings> WindowServer<B> {
             pressed,
             Target::Window((pid, WindowId::NONE)),
         );
-        let event = self.input_event(Press::Key(code).action(pressed));
+        let event = self.key_event(Press::Key(code).action(pressed), pid);
         self.notify(pid, ServerMessage::Input(event), fx);
     }
 
@@ -457,7 +457,7 @@ impl<B: Backings> WindowServer<B> {
             tracing::debug!("synthetic release {press:?} {target:?}");
             match (press, target) {
                 (Press::Key(_), Target::Window((pid, _))) => {
-                    let event = self.input_event(press.action(false));
+                    let event = self.key_event(press.action(false), pid);
                     self.notify(pid, ServerMessage::Input(event), fx);
                 }
                 (Press::Button(_), target) => {
@@ -468,6 +468,16 @@ impl<B: Backings> WindowServer<B> {
         }
         self.pointer.reset();
         self.keyboard.reset();
+    }
+
+    /// The event for a key action sent to `pid`. Big Sur puts the receiving app's own connection in
+    /// every key and flags-changed event's owner field, as it does for no other event kind here.
+    fn key_event(&self, action: InputAction, pid: Pid) -> InputEvent {
+        let mut event = self.input_event(action);
+        if let Some(owner) = self.sessions.client_for(pid) {
+            event.owner = owner;
+        }
+        event
     }
 
     /// The event for `action`. [`Self::send_input`] fills in the window.

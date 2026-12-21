@@ -387,7 +387,7 @@ pub enum EventKind {
     Other(u32),
 }
 
-/// The `CGEventField` numbers SkyLight fills in. The last five are private.
+/// The `CGEventField` numbers SkyLight fills in. The fields from 52 on are private.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, IntoPrimitive)]
 #[repr(u32)]
 pub enum EventField {
@@ -412,8 +412,20 @@ pub enum EventField {
     /// The connection that owns the window in [`EventField::Window`], as observed on macOS Big
     /// Sur. For the menu bar window it is the receiving app's own connection.
     WindowOwner = 52,
-    /// The first character of a key event if it is ASCII, or 0.
-    AsciiCharacter = 77,
+    /// On key down and key up: 252, as Big Sur 20G1443 delivers. Not on flags-changed events.
+    KeyConstant252 = 76,
+    /// On key down and key up: the character with all modifiers applied (Control-A is 1, Option-A
+    /// is 229, Option-E is 180, the dead key's own character), if it is one UTF-16 unit below 256.
+    /// Observed on Big Sur 20G1443; AppKit reads it on key up. Anything else is stored as 0, which
+    /// has not been observed.
+    KeyCharacter = 77,
+    /// On key down and key up: the character with only Shift applied (`a` is 97 with Control,
+    /// Option or Command and 65 with Shift), under the same rule as [`EventField::KeyCharacter`].
+    /// Observed on Big Sur 20G1443; AppKit reads it on key down. Caps Lock was not observed to
+    /// change it, so SkyLight ignores it here.
+    KeyCharacterShiftOnly = 78,
+    /// On key down only: 10, as Big Sur 20G1443 delivers.
+    KeyDownConstant10 = 80,
     /// `kCGMouseEventWindowUnderMousePointer`.
     WindowUnderPointer = 91,
     /// `kCGMouseEventWindowUnderMousePointerThatCanHandleThisEvent`.

@@ -51,6 +51,7 @@ def check_full(records):
     first = records[0]
     check(first["fn"] == "_trace_loaded", "first record is _trace_loaded")
     check(first["args"]["max_calls"] == 10000 and first["args"]["skip"] is None, "_trace_loaded settings")
+    check(first.get("dir", "").endswith("/full"), "_trace_loaded dir is the trace directory")
     for r in records:
         for key in ("ns", "ms", "pid", "tid", "fn", "args"):
             check(key in r, "%s lacks %s" % (r["fn"], key))

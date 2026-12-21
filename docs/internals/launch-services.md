@@ -54,7 +54,7 @@ A 410 registration carries a listener endpoint, a `clientid`, a set of codes and
 ## Becoming frontmost
 
 1. The daemon sends the app `kLSNotifyBringForwardRequest`. **[run]**
-2. The app calls `_SLPSSetFrontProcessWithOptions`, which on macOS goes through WindowServer. **[binary]**
+2. The app calls `_SLPSSetFrontProcessWithOptions(kCurrentProcess, 0, 0)` itself, which goes to WindowServer as one synchronous message. **[binary]** On Big Sur this is how `NSRunningApplication activateWithOptions:` from another app ends; at launch the app instead calls `SLPSSetFrontProcess` with its own PSN from `_RegisterApplication`. See [Front process and click activation](events-and-menus.md#front-process-and-click-activation-on-real-macos). **[mac]**
 3. LaunchServices hears of it through `_LSSetFrontApplication` (session `-2` is the default session). Only then does the app get the menu bar and, for TextEdit, open its document. **[run]**
 
 - A check-in reply with `LSWantsToComeForwardAtRegistrationTimeKey` makes an app launched outside LaunchServices request activation itself. **[run]**

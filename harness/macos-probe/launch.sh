@@ -21,6 +21,12 @@
 # 15), unsets every variable it set (also on error) and prints the job's new pid. Every other agent
 # that launchd starts during that window is traced too. Example: --launchd com.apple.Dock.agent.
 #
+# launch.sh --launchd-env on|off [--backtrace N] [--filter ..] [--skip ..] [--max-calls N] [--trace-dir D]
+# is the same environment without the restart: `on` sets the tracer variables in the user's launchd
+# domain and leaves them set (every app launchd or LaunchServices starts afterwards is traced, e.g. a
+# Dock click or `open -a`; sandboxed apps fall back to their container, see README "Tracer"), `off`
+# unsets every variable `on` can set. Run `off` when done.
+#
 # Output: the pid on stdout (last line); the app's stdout/stderr go to
 # ~/sugarplum-probe/logs/<name>.log.
 set -Eeuo pipefail
@@ -35,6 +41,7 @@ skip=${SUGARPLUM_HARNESS_TRACE_SKIP:-}
 max_calls=${SUGARPLUM_HARNESS_TRACE_MAX_CALLS:-}
 trace_dir=${SUGARPLUM_HARNESS_TRACE_DIR:-}
 launchd=""
+launchd_env=""
 settle=15
 extra_env=()
 app=""
@@ -51,6 +58,7 @@ while [[ $# -gt 0 ]]; do
     --max-calls) max_calls=$2; shift ;;
     --trace-dir) trace_dir=$2; shift ;;
     --launchd) launchd=$2; shift ;;
+    --launchd-env) launchd_env=$2; shift ;;
     --settle) settle=$2; shift ;;
     --env) extra_env+=("$2"); shift ;;
     --) shift; app_args=("$@"); break ;;
@@ -67,33 +75,60 @@ as_root() {
     fi
 }
 
-if [[ -n "$launchd" ]]; then
-    [[ -z "$app" ]] || { echo "launch.sh: --launchd takes no APP" >&2; exit 2; }
+launchd_vars=(DYLD_INSERT_LIBRARIES SUGARPLUM_HARNESS_TRACE_DIR SUGARPLUM_HARNESS_TRACE_BACKTRACE
+    SUGARPLUM_HARNESS_TRACE_FILTER SUGARPLUM_HARNESS_TRACE_SKIP SUGARPLUM_HARNESS_TRACE_MAX_CALLS)
+set_vars=()
+cleanup_launchd() {
+    local v
+    for v in ${set_vars[@]+"${set_vars[@]}"}; do
+        as_root launchctl asuser "$uid" launchctl unsetenv "$v" </dev/null || true
+    done
+    set_vars=()
+}
+set_env() {
+    as_root launchctl asuser "$uid" launchctl setenv "$1" "$2" </dev/null
+    set_vars+=("$1")
+    echo "launch.sh: launchd setenv $1=$2" >&2
+}
+# set_launchd_env: the tracer variables in the user's launchd domain (also creates the trace dir).
+set_launchd_env() {
     dylib="$probe_home/libsugarplum-trace.dylib"
     [[ -f "$dylib" ]] || { echo "launch.sh: $dylib missing (run deploy.sh)" >&2; exit 1; }
-    uid=$(id -u)
     trace_dir=${trace_dir:-/tmp/sugarplum-trace}
     mkdir -p "$trace_dir"
     chmod 0777 "$trace_dir" 2>/dev/null || true
-    set_vars=()
-    cleanup_launchd() {
-        local v
-        for v in ${set_vars[@]+"${set_vars[@]}"}; do
-            as_root launchctl asuser "$uid" launchctl unsetenv "$v" </dev/null || true
-        done
-        set_vars=()
-    }
-    trap cleanup_launchd EXIT
-    set_env() {
-        as_root launchctl asuser "$uid" launchctl setenv "$1" "$2" </dev/null
-        set_vars+=("$1")
-    }
     set_env DYLD_INSERT_LIBRARIES "$dylib"
     set_env SUGARPLUM_HARNESS_TRACE_DIR "$trace_dir"
     [[ "$bt" == 0 ]] || set_env SUGARPLUM_HARNESS_TRACE_BACKTRACE "$bt"
     [[ -z "$filter" ]] || set_env SUGARPLUM_HARNESS_TRACE_FILTER "$filter"
     [[ -z "$skip" ]] || set_env SUGARPLUM_HARNESS_TRACE_SKIP "$skip"
     [[ -z "$max_calls" ]] || set_env SUGARPLUM_HARNESS_TRACE_MAX_CALLS "$max_calls"
+}
+
+if [[ -n "$launchd_env" ]]; then
+    [[ -z "$app" && -z "$launchd" ]] || { echo "launch.sh: --launchd-env takes no APP and not --launchd" >&2; exit 2; }
+    uid=$(id -u)
+    case "$launchd_env" in
+    on)
+        set_launchd_env
+        echo "launch.sh: launchd environment set (trace dir $trace_dir); apps launched from now on are traced; run --launchd-env off when done" >&2
+        ;;
+    off)
+        for v in "${launchd_vars[@]}"; do
+            as_root launchctl asuser "$uid" launchctl unsetenv "$v" </dev/null || true
+            echo "launch.sh: launchd unsetenv $v" >&2
+        done
+        ;;
+    *) echo "launch.sh: --launchd-env takes on or off" >&2; exit 2 ;;
+    esac
+    exit 0
+fi
+
+if [[ -n "$launchd" ]]; then
+    [[ -z "$app" ]] || { echo "launch.sh: --launchd takes no APP" >&2; exit 2; }
+    uid=$(id -u)
+    trap cleanup_launchd EXIT
+    set_launchd_env
     as_root launchctl kickstart -k "gui/$uid/$launchd" </dev/null >&2
     echo "launch.sh: $launchd restarted with the tracer; trace dir $trace_dir; settling $settle s" >&2
     sleep "$settle"

@@ -6,6 +6,42 @@
 #import <dlfcn.h>
 #import <unistd.h>
 
+extern AXError _AXUIElementGetWindow(AXUIElementRef element, CGWindowID *windowID);   // private, ApplicationServices
+
+// The window id behind an AX window attribute of the app element: sets e[key] (null plus key_error on failure).
+static void addAXWindow(NSMutableDictionary *e, AXUIElementRef app, CFStringRef attr, NSString *key) {
+    CFTypeRef win = NULL;
+    AXError err = AXUIElementCopyAttributeValue(app, attr, &win);
+    CGWindowID wid = 0;
+    if (err == kAXErrorSuccess) {
+        err = _AXUIElementGetWindow((AXUIElementRef)win, &wid);
+        CFRelease(win);
+    }
+    e[key] = err == kAXErrorSuccess ? @(wid) : (id)[NSNull null];
+    if (err != kAXErrorSuccess) e[[key stringByAppendingString:@"_error"]] = @((int)err);
+}
+
+// detail: psn, key_window, main_window. The probe's own AX element would be queried from its own main thread
+// (a deadlock), so for the probe itself the AppKit values are used.
+static void addAppDetail(NSMutableDictionary *e, NSRunningApplication *a) {
+    ProcessSerialNumber psn = {0, 0};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    OSStatus st = GetProcessForPID(a.processIdentifier, &psn);
+#pragma clang diagnostic pop
+    e[@"psn"] = st == noErr ? @{@"hi": @(psn.highLongOfPSN), @"lo": @(psn.lowLongOfPSN)} : (id)[NSNull null];
+    if (a.processIdentifier == getpid()) {
+        e[@"key_window"] = NSApp.keyWindow ? @(NSApp.keyWindow.windowNumber) : (id)[NSNull null];
+        e[@"main_window"] = NSApp.mainWindow ? @(NSApp.mainWindow.windowNumber) : (id)[NSNull null];
+        return;
+    }
+    AXUIElementRef app = AXUIElementCreateApplication(a.processIdentifier);
+    AXUIElementSetMessagingTimeout(app, 0.5);
+    addAXWindow(e, app, kAXFocusedWindowAttribute, @"key_window");
+    addAXWindow(e, app, kAXMainWindowAttribute, @"main_window");
+    CFRelease(app);
+}
+
 void SPRegisterCoreCommands(SPServer *server) {
     [server registerCommand:@"ping" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
         reply(@{@"pong": @YES, @"pid": @(getpid()), @"uid": @(getuid()),
@@ -52,14 +88,23 @@ void SPRegisterCoreCommands(SPServer *server) {
         });
     }];
     [server registerCommand:@"apps" queue:SPQueueMain handler:^(NSDictionary *req, SPReply reply) {
+        BOOL detail = SPBool(req, @"detail", NO);
         NSMutableArray *out = [NSMutableArray array];
         for (NSRunningApplication *a in NSWorkspace.sharedWorkspace.runningApplications) {
             if (a.activationPolicy == NSApplicationActivationPolicyProhibited && !SPBool(req, @"all", NO)) continue;
-            [out addObject:@{@"pid": @(a.processIdentifier), @"bundle_id": a.bundleIdentifier ?: [NSNull null],
-                             @"name": a.localizedName ?: [NSNull null], @"active": a.active ? @YES : @NO,
-                             @"policy": @(a.activationPolicy)}];
+            NSMutableDictionary *e = [@{@"pid": @(a.processIdentifier), @"bundle_id": a.bundleIdentifier ?: [NSNull null],
+                                        @"name": a.localizedName ?: [NSNull null], @"active": a.active ? @YES : @NO,
+                                        @"policy": @(a.activationPolicy)} mutableCopy];
+            if (detail) addAppDetail(e, a);
+            [out addObject:e];
         }
-        reply(@{@"apps": out});
+        NSMutableDictionary *r = [@{@"apps": out} mutableCopy];
+        if (detail) {
+            r[@"frontmost_pid"] = @(NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier);
+            NSRunningApplication *owner = NSWorkspace.sharedWorkspace.menuBarOwningApplication;
+            r[@"menubar_owner_pid"] = owner ? @(owner.processIdentifier) : (id)[NSNull null];
+        }
+        reply(r);
     }];
 
     [server registerCommand:@"quit" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {

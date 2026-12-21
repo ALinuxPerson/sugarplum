@@ -62,13 +62,26 @@ static char *list_from_env(const char *value) {
     return list;
 }
 
+static char g_dir[1024];  // the directory the trace file was actually opened in ("" when none)
+
+// mkdir one level (0777), then open <dir>/<name>-<pid>.jsonl; returns the fd or -1.
+static int try_open_in(const char *dir, const char *name) {
+    mkdir(dir, 0777);
+    chmod(dir, 0777);
+    char path[1280];
+    snprintf(path, sizeof(path), "%s/%s-%d.jsonl", dir, name, (int)getpid());
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    if (fd >= 0) {
+        snprintf(g_dir, sizeof(g_dir), "%s", dir);
+    }
+    return fd;
+}
+
 static void open_file(void) {
     const char *dir = getenv("SUGARPLUM_HARNESS_TRACE_DIR");
     if (!dir || !*dir) {
         dir = "/tmp/sugarplum-trace";
     }
-    mkdir(dir, 0777);
-    chmod(dir, 0777);
     // getprogname()/argv[0] can still show the pre-exec name this early (the launcher execs the
     // app from a shell); the kernel's view of the executable path is reliable.
     char exe[PROC_PIDPATHINFO_MAXSIZE];
@@ -79,9 +92,30 @@ static void open_file(void) {
     } else if (getprogname() && *getprogname()) {
         name = getprogname();  // proc_pidpath can fail (under Darling, for one)
     }
-    char path[1024];
-    snprintf(path, sizeof(path), "%s/%s-%d.jsonl", dir, name, (int)getpid());
-    g_fd = open(path, O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC, 0666);
+    g_dir[0] = 0;
+    g_fd = try_open_in(dir, name);
+    if (g_fd >= 0) {
+        return;
+    }
+    // A sandboxed app (Calculator, TextEdit) started by launchd cannot write to the requested
+    // directory; fall back to a directory inside its container.
+    const char *home = getenv("HOME");
+    if (!home || !*home) {
+        return;
+    }
+    char fb[1024];
+    if (strstr(home, "/Library/Containers/")) {
+        snprintf(fb, sizeof(fb), "%s/sugarplum-trace", home);
+        g_fd = try_open_in(fb, name);
+        return;
+    }
+    CFBundleRef bundle = CFBundleGetMainBundle();
+    CFStringRef id = bundle ? CFBundleGetIdentifier(bundle) : NULL;
+    char idbuf[256];
+    if (id && CFStringGetCString(id, idbuf, sizeof(idbuf), kCFStringEncodingUTF8) && idbuf[0]) {
+        snprintf(fb, sizeof(fb), "%s/Library/Containers/%s/Data/sugarplum-trace", home, idbuf);
+        g_fd = try_open_in(fb, name);
+    }
 }
 
 static void emit_line(jbuf *b) {
@@ -147,6 +181,8 @@ __attribute__((constructor)) static void trace_init(void) {
         jbuf b;
         jb_init(&b);
         record_header(&b, "_trace_loaded", now_ns());
+        jb_raw(&b, ",\"dir\":");
+        jb_str(&b, g_dir);
         jb_printf(&b, ",\"args\":{\"backtrace\":%d,\"filter\":", g_bt_frames);
         jb_str(&b, flt && *flt ? flt : NULL);
         jb_raw(&b, ",\"skip\":");

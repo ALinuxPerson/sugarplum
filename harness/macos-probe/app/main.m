@@ -22,6 +22,7 @@ static id gActivity;
     SPRegisterQueryCommands(server);
     SPRegisterInputCommands(server);
     SPRegisterScenarioCommands(server);
+    SPRegisterStateCommands(server);
     const char *envPath = getenv("SUGARPLUM_HARNESS_PROBE_SOCKET");
     NSString *path = envPath && *envPath ? @(envPath) : @"/tmp/sugarplum-probe.sock";
     NSString *err = nil;

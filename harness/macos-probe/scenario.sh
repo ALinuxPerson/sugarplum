@@ -3,34 +3,45 @@
 # probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
 # Calculator) and records the audit T-4 event-tap scenarios.
 #
-#   ./scenario.sh [--trace] [--out DIR] SCENARIO...
+#   ./scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--out DIR] SCENARIO...
 #
 # Scenarios: paired click double-click drag keys-modifiers dead-key scroll menu-open sheet modal
+# activation-launch activation-clicks close-key
 # (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
 # (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
 # Output: DIR (default ~/sugarplum-probe/scenarios/<time>/) with, per scenario, <s>-tap.jsonl,
 # <s>-windows-before.json (windows --all), <s>-windows-after.json, <s>-*.png, and trace/ with the
-# tracer's <procname>-<pid>.jsonl of the apps this run launched. One line per step; the first failed
+# tracer's <procname>-<pid>.jsonl of the apps this run launched. --ws-dtrace runs ws-activation.d on
+# WindowServer for the whole run (ws-dtrace.txt); --trace-launched sets the tracer in the launchd user domain
+# for the run (trace-launched/: apps that Dock clicks and `open` start). The activation scenarios write
+# <s>-steps.log and <s>-probe-state.jsonl. One line per step; the first failed
 # probectl call stops the run with a non-zero status.
 set -Eeuo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 probectl="$here/probectl.py"
 trace=0
+ws_dtrace=0
+trace_launched=0
 out=""
 scenarios=()
 while [[ $# -gt 0 ]]; do
     case "$1" in
     --trace) trace=1 ;;
+    --ws-dtrace) ws_dtrace=1 ;;
+    --trace-launched) trace_launched=1 ;;
     --out) out=$2; shift ;;
     -*) echo "scenario.sh: unknown option $1" >&2; exit 2 ;;
     *) scenarios+=("$1") ;;
     esac
     shift
 done
-[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--out DIR] SCENARIO..." >&2; exit 2; }
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--out DIR] SCENARIO..." >&2; exit 2; }
 out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/trace"
+out=$(cd "$out" && pwd)
+run_start_marker="$out/.run-start"
+touch "$run_start_marker"
 [[ -n ${SUGARPLUM_HARNESS_SUDO_PASSWORD:-} ]] || {
     echo "scenario.sh: set SUGARPLUM_HARNESS_SUDO_PASSWORD (launch.sh uses sudo for launchctl asuser, with or without --trace)" >&2
     exit 2
@@ -92,7 +103,7 @@ dnd_restore() {
     fi
     dnd_restart
 }
-trap dnd_restore EXIT
+trap cleanup_all EXIT   # cleanup_all is defined below, before the first scenario
 
 # ---- virtual key codes (macOS) ----
 kc() {
@@ -248,6 +259,7 @@ run_scenario() {
     declare -F "$fn" >/dev/null || { echo "scenario.sh: unknown scenario $s" >&2; exit 2; }
     echo "=== scenario $s"
     ensure_probe
+    ws_dtrace_check || true
     cap_owner=TextEdit
     if declare -F "prep_${s//-/_}" >/dev/null; then "prep_${s//-/_}"; fi
     pc windows --all --detail; printf '%s\n' "$reply" >"$out/$s-windows-before.json"
@@ -428,6 +440,414 @@ sc_modal() {
     pc test close
 }
 
+# ---- activation scenarios (audit A-3, A-4, A-5) ----
+# Each step calls `note` right before the action and `snap` after it, so <scenario>-steps.log lines can be lined
+# up with ws-dtrace.txt by wall-clock milliseconds.
+gui_user_run() { as_root launchctl asuser "$gui_uid" sudo -u "$gui_user" "$@" </dev/null; }
+probe_pid() { pgrep -n -x SugarplumProbe; }
+probe_activate() { pc test activate --settle 0.6; }
+wait_running() {   # wait_running NAME [SECONDS]: up to SECONDS (default 10) for the process
+    local i
+    for ((i = 0; i < ${2:-10} * 2; i++)); do pgrep -x "$1" >/dev/null && return 0; sleep 0.5; done
+    echo "FAIL: $1 did not start" >&2; exit 1
+}
+quit_app() {   # quit_app NAME: AppleScript quit in the GUI session, up to 5 s, then pkill
+    local i
+    pgrep -x "$1" >/dev/null || return 0
+    gui_user_run /usr/bin/osascript -e "quit app \"$1\"" >/dev/null 2>&1 || true
+    for i in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$1" >/dev/null || return 0; sleep 0.5; done
+    echo "  warning: $1 ignored the quit request, pkill"
+    pkill -x "$1" || true
+    sleep 1
+}
+# dock_tile TITLE: sets DX DY to the centre of the Dock item with that title; fails when there is none.
+dock_tile() {
+    local line
+    pc dock-items
+    line=$(printf '%s' "$reply" | python3 -c '
+import json, sys
+for it in json.load(sys.stdin).get("items", []):
+    f = it.get("frame")
+    if it.get("title") == sys.argv[1] and f:
+        print("%d %d" % (f["x"] + f["w"] / 2, f["y"] + f["h"] / 2))
+        break
+' "$1")
+    [[ -n $line ]] || { echo "FAIL: no Dock item titled '$1' (see the dock-items reply above)" >&2; exit 1; }
+    read -r DX DY <<<"$line"
+}
+# wininfo WID: sets WB_X WB_Y WB_W WB_H from `windows --all`; returns 1 when the window is not listed.
+wininfo() {
+    local line
+    pc windows --all
+    line=$(printf '%s' "$reply" | python3 -c '
+import json, sys
+for w in json.load(sys.stdin).get("windows", []):
+    if w.get("number") == int(sys.argv[1]) and w.get("bounds"):
+        b = w["bounds"]
+        print("%d %d %d %d" % (b["X"], b["Y"], b["Width"], b["Height"]))
+        break
+' "$1")
+    [[ -n $line ]] || return 1
+    read -r WB_X WB_Y WB_W WB_H <<<"$line"
+}
+# probe_wids: comma-separated numbers of all SugarplumProbe windows (windows --all).
+probe_wids() {
+    pc windows --all >/dev/null   # callers capture stdout; keep pc's "ok:" line out of it
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+print(",".join(str(w["number"]) for w in json.load(sys.stdin).get("windows", []) if w.get("owner_name") == "SugarplumProbe"))
+'
+}
+# new_probe_window KNOWN_CSV: sets NW_ID NW_X NW_Y NW_W NW_H to the on-screen probe window not in KNOWN with the
+# highest SkyLight level (the file windows --all --detail is also left in <out>/$cur_scenario-last-windows.json).
+new_probe_window() {
+    local line
+    pc windows --all --detail
+    printf '%s\n' "$reply" >"$out/$cur_scenario-last-windows.json"
+    line=$(printf '%s' "$reply" | python3 -c '
+import json, sys
+known = set(int(n) for n in sys.argv[1].split(",") if n)
+best = None
+for w in json.load(sys.stdin).get("windows", []):
+    b = w.get("bounds") or {}
+    if w.get("owner_name") != "SugarplumProbe" or w["number"] in known or not w.get("onscreen") or not b.get("Width"):
+        continue
+    key = w.get("level") if isinstance(w.get("level"), int) else w.get("layer", 0)
+    if best is None or key > best[0]:
+        best = (key, w["number"], b["X"], b["Y"], b["Width"], b["Height"])
+if best:
+    print("%d %d %d %d %d" % best[1:])
+' "$1")
+    [[ -n $line ]] || return 1
+    read -r NW_ID NW_X NW_Y NW_W NW_H <<<"$line"
+}
+# front_textedit: activate TextEdit and fail unless it is the frontmost app.
+front_textedit() {
+    local tpid
+    tpid=$(pgrep -n -x TextEdit) || { echo "FAIL: TextEdit is not running" >&2; exit 1; }
+    pc activate-app --pid "$tpid"
+    [[ $(rjson 'd.get("frontmost_pid")') == "$tpid" ]] || { echo "FAIL: TextEdit pid $tpid is not frontmost" >&2; exit 1; }
+    nap 0.5
+}
+
+prep_activation_launch() { cap_owner=Calculator; }
+sc_activation_launch() {
+    local cpid
+    step "1. open -a TextEdit with TextEdit quit and the probe active"
+    quit_app TextEdit
+    probe_activate
+    note open-launch-start "open -a TextEdit"
+    gui_user_run /usr/bin/open -a TextEdit
+    wait_running TextEdit
+    sleep 3
+    snap open-launch "open -a TextEdit"
+
+    step "2. launch Calculator from its Dock tile"
+    quit_app Calculator
+    probe_activate
+    dock_tile Calculator
+    note dock-launch-start "click Dock tile Calculator at $DX,$DY"
+    click "$DX" "$DY"
+    wait_running Calculator
+    sleep 3
+    snap dock-launch "Dock tile at $DX,$DY"
+
+    step "3. click the Dock tile of the running Calculator"
+    probe_activate
+    dock_tile Calculator
+    note dock-reactivate-start "click Dock tile Calculator at $DX,$DY"
+    click "$DX" "$DY"
+    sleep 1.5
+    snap dock-reactivate "Dock tile at $DX,$DY"
+
+    step "4. TextEdit active, the probe activates itself"
+    pc activate-app --bundle-id com.apple.TextEdit
+    nap 1
+    note self-activate-start "test activate (activateIgnoringOtherApps)"
+    pc test activate --settle 1
+    snap self-activate "probe activates itself"
+
+    step "5. the probe activates Calculator"
+    probe_activate
+    cpid=$(pgrep -n -x Calculator) || { echo "FAIL: Calculator is not running" >&2; exit 1; }
+    note activate-other-start "activate-app --pid $cpid"
+    pc activate-app --pid "$cpid"
+    sleep 1
+    snap activate-other "activate-app --pid $cpid"
+
+    step "6. Cmd-Tab from Calculator"
+    pc activate-app --pid "$cpid"
+    nap 1
+    note cmd-tab-start "keys 55 down, 48 cmd, 55 up"
+    mod_down 55 cmd
+    key 48 cmd
+    mod_up 55
+    sleep 1.5
+    snap cmd-tab "Cmd-Tab"
+}
+
+# Layout (1280x800 points, menu bar 24, Dock ~70): TextEdit is moved to the left, probe windows sit at x >= 700:
+#   Normal 700,50 250x180 | Floating 990,50 270x160 | Nonactivating 700,290 270x160 | Tooltip 960,290 300x170
+#   popup menu at 700,520; the status item is in the menu bar.
+prep_activation_clicks() {
+    local tx
+    cap_owner=SugarplumProbe
+    pc test close
+    ensure_textedit
+    if ((W_X + W_W > 690)); then
+        step "move TextEdit to the left half"
+        drag $((W_X + W_W / 2)) $((W_Y + 8)) $((20 + W_W / 2)) $((60 + 8))
+        nap 1
+        winfind TextEdit
+    fi
+    if ((W_X + W_W > 690)); then
+        echo "FAIL: TextEdit ($W_X,$W_Y ${W_W}x$W_H) overlaps the probe windows at x>=700" >&2; exit 1
+    fi
+    step "probe windows"
+    pc test window --title "Probe Normal" --x 700 --y 50 --w 250 --h 180
+    N_WIN=$(rjson 'd["window_number"]')
+    pc test panel --title "Probe Floating" --x 990 --y 50 --w 270 --h 160 --floating
+    P_FLOAT=$(rjson 'd["panel_window_number"]')
+    pc test panel --title "Probe Nonactivating" --x 700 --y 290 --w 270 --h 160 --floating --nonactivating
+    P_NONACT=$(rjson 'd["panel_window_number"]')
+    pc test tooltip --title "Probe Tooltip" --x 960 --y 290 --w 300 --h 170
+    T_WIN=$(rjson 'd["window_number"]')
+    T_X=$(rjson 'int(d["tooltip_target"]["x"])'); T_Y=$(rjson 'int(d["tooltip_target"]["y"])')
+    pc test status_item
+    S_X=$(rjson 'int(d["status_frame"]["x"] + d["status_frame"]["w"] / 2)')
+    S_Y=$(rjson 'int(d["status_frame"]["y"] + d["status_frame"]["h"] / 2)')
+    echo "  normal=$N_WIN floating=$P_FLOAT nonactivating=$P_NONACT tooltip=$T_WIN target=$T_X,$T_Y status=$S_X,$S_Y"
+    pc windows --all --detail; printf '%s\n' "$reply" >"$out/activation-clicks-windows-setup.json"
+    KNOWN=$(probe_wids)
+    echo "  known probe windows: $KNOWN"
+    # the geometry check from the README: nothing may overlap TextEdit
+    winfind TextEdit
+    tx=$((W_X + W_W))
+    wininfo "$N_WIN" && echo "  normal at $WB_X,$WB_Y ${WB_W}x$WB_H (TextEdit right edge $tx)"
+}
+click_center_of() {   # click_center_of WID [flags]: centre of the window's bounds
+    wininfo "$1" || { echo "FAIL: window $1 is not listed" >&2; exit 1; }
+    click $((WB_X + WB_W / 2)) $((WB_Y + WB_H / 2)) "${2:-}"
+}
+sc_activation_clicks() {
+    local target tbar
+    for target in normal normal-cmd normal-right normal-other floating nonactivating status-item tooltip popup-menu modal sheet; do
+        step "target $target"
+        front_textedit
+        snap "before-$target"
+        case "$target" in
+        normal) note "click-$target" "left click"; click_center_of "$N_WIN" ;;
+        normal-cmd) note "click-$target" "cmd+click"; click_center_of "$N_WIN" cmd ;;
+        normal-right)
+            note "click-$target" "right click"
+            wininfo "$N_WIN"; pc post click $((WB_X + WB_W / 2)) $((WB_Y + WB_H / 2)) --button right
+            nap 0.3; key "$KEY_ESCAPE" ;;
+        normal-other)
+            note "click-$target" "other (middle) click"
+            wininfo "$N_WIN"; pc post click $((WB_X + WB_W / 2)) $((WB_Y + WB_H / 2)) --button other ;;
+        floating) note "click-$target" "left click"; click_center_of "$P_FLOAT" ;;
+        nonactivating)
+            # the text field: content x 20..260, y from the bottom 100..124 of a 160-high content area
+            wininfo "$P_NONACT"; tbar=$((WB_H - 160))
+            note "click-$target" "left click in the text field"
+            click $((WB_X + 140)) $((WB_Y + tbar + 48)) ;;
+        status-item) note "click-$target" "left click at $S_X,$S_Y"; click "$S_X" "$S_Y" ;;
+        tooltip)
+            note "hover-$target" "move to $T_X,$T_Y, wait 2.5 s"
+            pc post move "$T_X" "$T_Y"
+            sleep 2.5
+            if new_probe_window "$KNOWN"; then
+                cp "$out/$cur_scenario-last-windows.json" "$out/activation-clicks-tooltip-windows.json"
+                note "click-$target" "tooltip window $NW_ID at $NW_X,$NW_Y ${NW_W}x$NW_H"
+                click $((NW_X + NW_W / 2)) $((NW_Y + NW_H / 2))
+            else
+                cp "$out/$cur_scenario-last-windows.json" "$out/activation-clicks-tooltip-windows.json"
+                note "click-$target" "tooltip-window=none"
+            fi ;;
+        popup-menu)
+            pc test popup_menu --no-activate --x 700 --y 520 --menu-seconds 6
+            nap 0.8
+            if new_probe_window "$KNOWN"; then
+                cp "$out/$cur_scenario-last-windows.json" "$out/activation-clicks-popup-menu-windows.json"
+                note "click-$target" "menu window $NW_ID at $NW_X,$NW_Y ${NW_W}x$NW_H, second item"
+                # three items: the second one is in the middle (a third of the height is the first item's lower edge)
+                click $((NW_X + 40)) $((NW_Y + NW_H / 2))
+            else
+                note "click-$target" "popup-menu-window=none"
+            fi ;;
+        modal)
+            "$probectl" test modal --modal-seconds 12 >"$out/activation-clicks-modal-reply.json" 2>&1 &
+            local bg=$!
+            nap 1
+            pc activate-app --bundle-id com.apple.TextEdit
+            nap 0.5
+            snap "modal-textedit-active"
+            if new_probe_window "$KNOWN"; then
+                note "click-$target" "modal window $NW_ID at $NW_X,$NW_Y ${NW_W}x$NW_H"
+                click $((NW_X + NW_W / 2)) $((NW_Y + NW_H / 2))
+            else
+                note "click-$target" "modal-window=none"
+            fi
+            nap 0.5
+            snap "after-$target-click"
+            key "$KEY_RETURN"
+            wait "$bg" || true ;;
+        sheet)
+            pc test sheet
+            nap 1
+            pc activate-app --bundle-id com.apple.TextEdit
+            nap 0.5
+            snap "sheet-textedit-active"
+            if new_probe_window "$KNOWN"; then
+                note "click-$target" "sheet window $NW_ID at $NW_X,$NW_Y ${NW_W}x$NW_H"
+                click $((NW_X + NW_W / 2)) $((NW_Y + NW_H / 2))
+            else
+                note "click-$target" "sheet-window=none"
+            fi
+            nap 0.5
+            snap "after-$target-click"
+            key "$KEY_RETURN" ;;
+        esac
+        nap 1
+        snap "after-$target"
+    done
+    pc test close
+}
+
+prep_close_key() { cap_owner=TextEdit; pc test close; }
+sc_close_key() {
+    local n panel
+    step "probe: floating panel, window A, window B (B key)"
+    pc test panel --title "Close Panel" --x 1000 --y 60 --w 250 --h 160 --floating
+    pc test window --title "Close A" --x 700 --y 60 --w 280 --h 200
+    pc test window --title "Close B" --x 700 --y 300 --w 280 --h 200
+    nap 0.5
+    snap probe-before-close
+    note close-key-start "test close_key"
+    pc test close_key
+    snap probe-after-close
+    pc test close
+    step "TextEdit: two documents, Cmd+W the front one"
+    ensure_textedit
+    key "$(kc n)" cmd
+    nap 1
+    snap textedit-two-windows
+    note cmd-w-start "Cmd+W"
+    key "$(kc w)" cmd
+    nap 1
+    read -r n panel <<<"$(count_windows TextEdit)"
+    if [[ $n -ge 2 ]]; then
+        step "save sheet showing: Cmd+Delete (Delete)"
+        key "$KEY_DELETE" cmd
+        nap 1
+    fi
+    snap textedit-after-close
+}
+
+# ---- --ws-dtrace: ws-activation.d on WindowServer ----
+ws_dtrace_bg=""
+ws_dtrace_check() {   # warn when dtrace has exited
+    [[ -n $ws_dtrace_bg ]] || return 0
+    if ! kill -0 "$ws_dtrace_bg" 2>/dev/null; then
+        echo "scenario.sh: WARNING: dtrace exited early, see $out/ws-dtrace.err" >&2
+        tail -n 5 "$out/ws-dtrace.err" >&2 || true
+        ws_dtrace_bg=""
+        return 1
+    fi
+}
+start_ws_dtrace() {
+    local ws i
+    [[ -f "$here/ws-activation.d" ]] || { echo "FAIL: $here/ws-activation.d missing (run deploy.sh)" >&2; exit 1; }
+    ws=$(pgrep -x WindowServer | head -n 1) || true
+    [[ -n $ws ]] || { echo "FAIL: WindowServer is not running" >&2; exit 1; }
+    step "dtrace on WindowServer pid $ws"
+    sed -e "s/pid\$target/pid$ws/g" "$here/ws-activation.d" >"$out/ws.d"
+    as_root dtrace -q -x bufsize=16m -s "$out/ws.d" -o "$out/ws-dtrace.txt" 2>"$out/ws-dtrace.err" </dev/null &
+    ws_dtrace_bg=$!
+    for i in $(seq 1 40); do
+        grep -q begin "$out/ws-dtrace.txt" 2>/dev/null && break
+        ws_dtrace_check || break
+        sleep 1
+    done
+    grep -q begin "$out/ws-dtrace.txt" 2>/dev/null || echo "scenario.sh: WARNING: no dtrace begin line in $out/ws-dtrace.txt" >&2
+}
+stop_ws_dtrace() {
+    [[ -n $ws_dtrace_bg ]] || return 0
+    ws_dtrace_check || true
+    step "stop dtrace"
+    # SIGTERM, not SIGINT: bash starts background jobs with SIGINT ignored, and dtrace keeps it ignored.
+    as_root pkill -TERM -f "$out/ws.d" 2>/dev/null || true
+    wait "$ws_dtrace_bg" 2>/dev/null || true
+    ws_dtrace_bg=""
+}
+
+# ---- --trace-launched: tracer in the launchd user domain ----
+trace_launched_on=0
+start_trace_launched() {
+    step "tracer in the launchd domain, dir $out/trace-launched"
+    mkdir -p "$out/trace-launched"
+    chmod 0777 "$out/trace-launched"
+    trace_launched_on=1
+    # SUGARPLUM_HARNESS_TRACE_BACKTRACE (frames) passes through to the launched apps' tracer.
+    "$here/launch.sh" --launchd-env on --trace-dir "$out/trace-launched" \
+        --backtrace "${SUGARPLUM_HARNESS_TRACE_BACKTRACE:-0}" 2>&1 | sed 's/^/  /'
+}
+stop_trace_launched() {
+    local f
+    [[ $trace_launched_on -eq 1 ]] || return 0
+    trace_launched_on=0
+    step "launchd domain tracer off"
+    "$here/launch.sh" --launchd-env off >/dev/null 2>&1 || echo "scenario.sh: warning: --launchd-env off failed; run it by hand" >&2
+    # sandboxed apps fall back to their container
+    for f in "$HOME"/Library/Containers/*/Data/sugarplum-trace/*.jsonl; do
+        [[ -f $f && $f -nt $run_start_marker ]] || continue
+        cp "$f" "$out/trace-launched/" && echo "  $f"
+    done
+}
+cleanup_all() {
+    stop_ws_dtrace || true
+    stop_trace_launched || true
+    dnd_restore || true
+}
+
+# ---- step log (activation scenarios) ----
+wall_ms() { python3 -c 'import time;print(int(time.time()*1000))'; }
+# note NAME [details]: "<wall ms> NAME details" in <out>/<scenario>-steps.log (call right before an action).
+note() {
+    local name=$1; shift
+    echo "$(wall_ms) $name $*" >>"$out/$cur_scenario-steps.log"
+}
+# snap NAME [details]: note, then front=/owner= and one line per regular app from `apps --detail`, and the
+# probe's `state` (cleared after the read) appended to <scenario>-probe-state.jsonl.
+snap() {
+    local name=$1 ms; shift
+    ms=$(wall_ms)
+    echo "$ms $name $*" >>"$out/$cur_scenario-steps.log"
+    pc apps --detail
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+print("front=%s owner=%s" % (d.get("frontmost_pid"), d.get("menubar_owner_pid")))
+for a in d.get("apps", []):
+    if a.get("policy") != 0:
+        continue
+    f = lambda v: "none" if v is None else v
+    print("%s pid=%s active=%d key=%s main=%s" % (a.get("name"), a.get("pid"), 1 if a.get("active") else 0, f(a.get("key_window")), f(a.get("main_window"))))
+' >>"$out/$cur_scenario-steps.log"
+    pc state --clear
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+d["step"] = sys.argv[1]
+d["snap_ms"] = int(sys.argv[2])
+print(json.dumps(d, sort_keys=True))
+' "$name" "$ms" >>"$out/$cur_scenario-probe-state.jsonl"
+}
+# rjson EXPR: evaluates a Python expression on the last probectl reply `d` (own expressions only).
+rjson() { printf '%s' "$reply" | python3 -c 'import json, sys; d = json.load(sys.stdin); print(eval(sys.argv[1]))' "$1"; }
+
+[[ $ws_dtrace -eq 0 ]] || start_ws_dtrace
+[[ $trace_launched -eq 0 ]] || start_trace_launched
 dnd_on
 for s in "${scenarios[@]}"; do run_scenario "$s"; done
 

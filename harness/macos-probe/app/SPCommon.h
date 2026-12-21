@@ -23,6 +23,8 @@ void SPRegisterCoreCommands(SPServer *server);
 void SPRegisterQueryCommands(SPServer *server);
 void SPRegisterInputCommands(SPServer *server);
 void SPRegisterScenarioCommands(SPServer *server);
+void SPRegisterStateCommands(SPServer *server);   // also installs the mouse-down and activation logs (main thread)
+void SPStatusItemActionBump(void);                // the status item button's action counts itself here
 
 NSDictionary *SPError(NSString *format, ...) NS_FORMAT_FUNCTION(1, 2);
 // Converts an NS/CF object graph into something NSJSONSerialization accepts (data -> hex string,

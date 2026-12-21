@@ -4,15 +4,18 @@
 Every sub-command maps to one request and prints the JSON reply (exit status 1 when ok is false).
 
   probectl.py ping
-  probectl.py apps [--all] | activate-app (--pid N | --bundle-id ID)
+  probectl.py apps [--all] [--detail] | state [--clear] | dock-items | activate-app (--pid N | --bundle-id ID)
   probectl.py windows [--all] [--detail]
   probectl.py capture WID PATH [--options N]
-  probectl.py post move X Y | down X Y | up X Y | click X Y [--count N] [--button right]
+  probectl.py post move X Y | down X Y | up X Y | click X Y [--count N] [--button left|right|other]
                     | drag X1 Y1 X2 Y2 [--steps N] [--duration S] | key KEYCODE [--flags cmd,shift]
                     | scroll DY [--dx N] [--x X --y Y]
   probectl.py tap-start PATH | tap-stop
   probectl.py menubar | spaces
-  probectl.py test activate|window|menubar_titles|sheet|modal|popup_menu|close [--x X --y Y --w W --h H]
+  probectl.py test activate|window|panel|tooltip|status_item|close_key|menubar_titles|sheet|modal|popup_menu|close
+                    [--x X --y Y --w W --h H --title T --settle S --activate|--no-activate]
+                    panel: [--floating|--no-floating] [--nonactivating] [--becomes-key-only-if-needed] [--hides-on-deactivate]
+                    status_item: [--menu]   popup_menu: [--menu-seconds S]   modal: [--modal-seconds S]
   probectl.py trace [--path DYLIB] | quit
   probectl.py raw '{"cmd": "ping"}'
 
@@ -60,6 +63,10 @@ def build_parser():
     sub.add_parser("ping")
     ap = sub.add_parser("apps")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--detail", action="store_true", help="add psn, key_window, main_window per app and frontmost_pid, menubar_owner_pid")
+    st = sub.add_parser("state", help="the probe's own windows, key/main state, mouse-down and activation logs")
+    st.add_argument("--clear", action="store_true", help="reset the logs after reading")
+    sub.add_parser("dock-items", help="the Dock's items through AX")
     aa = sub.add_parser("activate-app")
     aa.add_argument("--pid", type=int)
     aa.add_argument("--bundle-id")
@@ -75,7 +82,7 @@ def build_parser():
     post = sub.add_parser("post")
     post.add_argument("action", choices=["move", "down", "up", "click", "drag", "key", "scroll"])
     post.add_argument("args", nargs="*", type=float, help="coordinates / keycode / dy, depending on the action")
-    post.add_argument("--button", default="left")
+    post.add_argument("--button", default="left", choices=["left", "right", "other"])
     post.add_argument("--count", type=int)
     post.add_argument("--steps", type=int)
     post.add_argument("--duration", type=float)
@@ -95,10 +102,17 @@ def build_parser():
     sub.add_parser("menubar")
     sub.add_parser("spaces")
     t = sub.add_parser("test")
-    t.add_argument("scenario", choices=["activate", "window", "menubar_titles", "sheet", "modal", "popup_menu", "close"])
+    t.add_argument("scenario", choices=["activate", "window", "panel", "tooltip", "status_item", "close_key", "menubar_titles", "sheet",
+                                           "modal", "popup_menu", "close"])
     for k in ("x", "y", "w", "h", "settle", "modal_seconds", "menu_seconds"):
         t.add_argument("--" + k.replace("_", "-"), type=float, dest=k)
     t.add_argument("--title")
+    for k, d in (("activate", "activate the probe (default depends on the scenario)"),
+                 ("floating", "panel: floatingPanel (default on)")):
+        t.add_argument("--" + k, dest=k, action="store_true", default=None, help=d)
+        t.add_argument("--no-" + k, dest=k, action="store_false", help="turn " + k + " off")
+    for k in ("nonactivating", "becomes_key_only_if_needed", "hides_on_deactivate", "menu"):
+        t.add_argument("--" + k.replace("_", "-"), dest=k, action="store_true", default=None)
     t.add_argument("--titles", help="comma-separated menu titles for menubar_titles")
     tr = sub.add_parser("trace")
     tr.add_argument("--path")
@@ -114,7 +128,11 @@ def build_request(a):
     if a.cmd == "ping" or a.cmd == "menubar" or a.cmd == "spaces" or a.cmd == "quit":
         return {"cmd": a.cmd}
     if a.cmd == "apps":
-        return {"cmd": "apps", "all": a.all}
+        return {"cmd": "apps", "all": a.all, "detail": a.detail}
+    if a.cmd == "state":
+        return {"cmd": "state", "clear": a.clear}
+    if a.cmd == "dock-items":
+        return {"cmd": "dock_items"}
     if a.cmd == "activate-app":
         r = {"cmd": "activate_app"}
         if a.pid is not None:
@@ -143,6 +161,9 @@ def build_request(a):
     if a.cmd == "test":
         r = {"cmd": "test", "scenario": a.scenario}
         for k in ("x", "y", "w", "h", "settle", "modal_seconds", "menu_seconds", "title"):
+            if getattr(a, k) is not None:
+                r[k] = getattr(a, k)
+        for k in ("activate", "floating", "nonactivating", "becomes_key_only_if_needed", "hides_on_deactivate", "menu"):
             if getattr(a, k) is not None:
                 r[k] = getattr(a, k)
         if a.titles:

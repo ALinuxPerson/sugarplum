@@ -13,6 +13,8 @@ Gaps in Darling that stopped a Big Sur `20G1443` binary. Each also records somet
 | Audit session ID is always 0 in tokens | `launchservicesd` |
 | Protected segment decryption | Finder, Dock, SystemUIServer |
 
+- **Memory entries are shared between processes, but not with a file.** A `mach_make_memory_entry_64` entry sent to a second process in a message gives both the same pages, for a new entry (`MAP_MEM_NAMED_CREATE`) and for one made over an allocated region (`MAP_MEM_VM_SHARE`, where the first process keeps its original addresses). A read-only entry refuses a writable mapping with `KERN_INVALID_RIGHT`. **[run]** An entry made over a file-backed `MAP_SHARED` mapping is different: the second process sees the bytes present when the entry was made, but later writes on either side, or to the file from Linux, do not cross. **[run]** On real macOS all of these stay shared, the file included. **[mac]** darlingserver backs every entry with its own memfd, so the entry is a copy of the file's pages, not the file. **[binary]** Checked with `just vm-test memory-entry` ([`memory_entry_probe.c`](../../overlays/src/memory_entry_probe.c)) on December 21, 2026.
+
 ## libxpc
 
 | Stub | Effect |

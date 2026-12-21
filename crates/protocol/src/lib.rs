@@ -9,6 +9,7 @@
 pub mod background;
 mod client;
 mod frame;
+pub mod mach;
 mod reply;
 mod server;
 pub mod spaces;

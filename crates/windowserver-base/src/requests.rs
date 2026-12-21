@@ -31,6 +31,12 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
         payload: &[u8],
     ) -> Effects {
+        if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
+            // Every other message names the sender's process, which binds the socket to it. The relay's
+            // control socket carries requests of many processes and has no pid of its own, so each Mach
+            // request is checked against the socket's pid (if it has one) in `mach_request` instead.
+            return self.mach_request(client, header, port, msgh_id, payload);
+        }
         let mut fx = Effects::default();
         if self.identify(client, header.pid) {
             let changed = self.request(client, header, message, payload, &mut fx);
@@ -83,7 +89,7 @@ impl<B: Backings> WindowServer<B> {
                 return false;
             }
             C::Connect if seq != Seq::default() => {
-                self.sessions.register(client);
+                self.register_client(client, pid, None);
                 let connected = Connected {
                     connection: client,
                     display: self.display(),
@@ -645,6 +651,7 @@ impl<B: Backings> WindowServer<B> {
             | C::MenuBars(_)
             | C::Transaction { .. }
             | C::CopyOrderingGroup { .. }
+            | C::MachRequest { .. }
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false

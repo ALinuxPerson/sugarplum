@@ -4,10 +4,11 @@ use crate::event_queue::EventQueue;
 use crate::input::EventData;
 use crate::lock;
 use std::sync::Mutex;
-use sugarplum_models::ConnectionId;
-use sugarplum_sys::{cf, darwin};
+use sugarplum_models::{ConnectionId, MessageId};
+use sugarplum_sys::cf;
+use sugarplum_sys::mach::{self, PortName};
 
-const WAKE_ID: i32 = 0x41515545;
+const WAKE_ID: MessageId = MessageId(0x41515545);
 
 /// The native event class, the queue of events not yet read and the Mach port
 /// that wakes their reader.
@@ -60,7 +61,7 @@ impl Events {
             let mut state = lock(&self.port);
             let mut wake = false;
             if state.number == 0 {
-                state.number = darwin::mach_port_create();
+                state.number = mach::allocate_with_send().map_or(0, |port| port.0);
                 if state.number == 0 {
                     return None;
                 }
@@ -125,7 +126,7 @@ impl Events {
     }
 
     fn send_wake(&self, port: u32) {
-        if !darwin::mach_port_wake(port, WAKE_ID) {
+        if !mach::wake(PortName(port), WAKE_ID) {
             tracing::warn!(port, "event wake send failed");
             lock(&self.port).queue.wake_failed();
         }
@@ -174,7 +175,7 @@ mod tests {
     fn queued_events_wake_the_port_and_arrive_in_order() {
         let events = Events::default();
         let kind = |object: cf::Object| events.with_data(&object, |data| u32::from(data.kind));
-        let receive = darwin::mach_port_receive;
+        let receive = |port: u32| mach::receive_id(PortName(port));
 
         // Input can arrive before HIToolbox asks for the port.
         assert!(events.enqueue(event(1, 0)));

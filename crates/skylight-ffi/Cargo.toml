@@ -13,7 +13,7 @@ crate-type = ["staticlib"]
 [dependencies]
 sugarplum-logging.workspace = true
 sugarplum-skylight.workspace = true
-sugarplum-sys.workspace = true
+sugarplum-sys = { workspace = true, features = ["frameworks"] }
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 

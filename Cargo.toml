@@ -8,11 +8,13 @@ license = "MPL-2.0"
 
 [workspace.dependencies]
 sugarplum-logging = { path = "crates/logging" }
+sugarplum-mach-relay = { path = "crates/mach-relay" }
+sugarplum-mig = { path = "crates/mig" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-protocol = { path = "crates/protocol" }
 sugarplum-skylight = { path = "crates/skylight" }
 sugarplum-skylight-ffi = { path = "crates/skylight-ffi" }
-sugarplum-sys = { path = "crates/sys" }
+sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
 

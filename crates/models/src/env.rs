@@ -83,6 +83,18 @@ pub mod skylight {
     }
 }
 
+/// The Mach relay's variables.
+pub mod mach_relay {
+    use super::{OsString, PathBuf, path};
+
+    variables! {
+        /// The compositor socket the relay connects to.
+        SOCKET = "SUGARPLUM_MACH_RELAY_SOCKET" => fn socket -> Option<PathBuf> = path;
+        /// The relay's log file.
+        LOG_FILE = "SUGARPLUM_MACH_RELAY_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
+    }
+}
+
 /// WindowServer's variables.
 pub mod windowserver {
     use super::{OsString, PathBuf, path};

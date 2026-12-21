@@ -3,10 +3,13 @@
 #   aqua_prefix_ensure LAYER PREFIX   create PREFIX with LAYER if it is missing; reuse it when its stamp matches;
 #                                     rebuild it when the stamp is stale; refuse a prefix that has no stamp
 #                                     (a hand-built one) rather than touch it
-# Layers, declared in aqua_prefix_layer_* below (finder includes base):
+# Layers, declared in aqua_prefix_layer_* below (finder includes base; apple-skylight is base without the SkyLight
+# overlay, so SkyLight resolves to Apple's own image when a runner lists it in the cache selection):
 #   base    Big Sur resources (fonts, ColorSync, keyboard layouts, SystemAppearance, ICU 66, framework Resources with
 #           their Versions/Current and Resources links), the overlays (SkyLight over SkyLightStock, crash trace,
 #           eligibility, metadata probe, SystemVersion.plist), dyld-cache-probe as usr/lib/dyld and the patched iokitd
+#   apple-skylight  base, but no SkyLight and SkyLightStock overlay files (Darling's stock SkyLight stays where the
+#           image does not come from the Big Sur cache), for the Mach relay runner
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
 #           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist
 #           and /Users/<user>/FinderTest
@@ -199,9 +202,12 @@ aqua_prefix_layer_finder() {
     touch "$folder"/{Alpha,Bravo}.txt
 }
 
+# The apple-skylight layer is the base layer; its difference is the overlay list below.
+aqua_prefix_layer_apple_skylight() { aqua_prefix_layer_base "$@"; }
+
 aqua_prefix_inputs() {
     case $1 in
-        base) echo ui ;;
+        base | apple-skylight) echo ui ;;
         finder) echo ui core finder-icons ;;
         *) return 1 ;;
     esac
@@ -229,9 +235,10 @@ aqua_prefix_overlays() {
     local sky=System/Library/PrivateFrameworks/SkyLight.framework/Versions/A o=$aqua_prefix_boot/overlays
     local eligibility=$o/usr/lib/system/libsystem_eligibility.dylib
     if [[ $1 == finder ]]; then eligibility=$aqua_prefix_boot/finder-overlay/libsystem_eligibility.dylib; fi
+    if [[ $1 != apple-skylight ]]; then
+        printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
+    fi
     printf '%s|%s|%s\n' \
-        "$o/$sky/SkyLight" "$sky/SkyLight" 0755 \
-        "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755 \
         "$o/usr/lib/libdarling_crash_trace.dylib" usr/lib/libdarling_crash_trace.dylib 0755 \
         "$o/usr/lib/libaqua-app-metadata-test.dylib" usr/lib/libaqua-app-metadata-test.dylib 0755 \
         "$eligibility" usr/lib/system/libsystem_eligibility.dylib 0755
@@ -262,7 +269,8 @@ aqua_prefix_build_layer() {
     local layer=$1 copy=$2 stamp=$3
     umask 022
     aqua_prefix_init "$copy" >&2
-    "aqua_prefix_layer_$layer" "$copy"
+    local fn=aqua_prefix_layer_${layer//-/_}
+    "$fn" "$copy"
     aqua_prefix_sync_overlays "$layer" "$copy" nobusy
     printf '%s\n' "$stamp" > "$copy/.sugarplum-prefix"
 }

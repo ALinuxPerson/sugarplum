@@ -80,7 +80,7 @@ Items 2–4 were done together with a wider cleanup: the protocol and models cra
 
 ### 27. Apple's SkyLight as the client
 
-**Status:** not started ([#101](https://github.com/ALinuxPerson/sugarplum/issues/101)).
+**Status:** steps 1 and 2 done on December 21, step 3 next ([#101](https://github.com/ALinuxPerson/sugarplum/issues/101)). First findings are in [WindowServer's Mach protocol](internals/windowserver-mig.md): 660 routines, of which the paired apps use 111, and yes, the client maps shared memory from the server, including window backing. Darling shares memory entries between processes but detaches one made over a host file, so the relay copies flushed regions into the compositor's buffers (decided December 21). A darlingserver patch that keeps a file-backed entry on its file would remove the copy and is left for later ([#106](https://github.com/ALinuxPerson/sugarplum/issues/106)). Step 2 passed: Apple's SkyLight connects to `sugarplum-windowserver` through the relay under Darling (`just vm-test mach-relay`).
 
 Make `sugarplum-windowserver` speak Big Sur WindowServer's Mach (MIG) protocol so that apps run on Apple's own SkyLight, then remove the Rust SkyLight overlay. Our code then sits almost entirely on the WindowServer side, as the [rule to try Apple's binary first](../AGENTS.md#replacing-apple-components) asks. It is the middle path between today and the [spike](#apple-windowserver-spike):
 

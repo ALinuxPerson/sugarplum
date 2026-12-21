@@ -9,6 +9,11 @@ pub trait Message: Decode {
     fn payload_len(&self) -> usize {
         0
     }
+
+    /// The longest payload this message may announce. A longer one cannot be trusted.
+    fn max_payload_len(&self) -> usize {
+        MAX_PAYLOAD_LEN
+    }
 }
 
 /// One frame and its payload.
@@ -57,7 +62,10 @@ impl FrameDecoder {
         let frame = Frame::from(*bytes);
         let message = M::decode(&frame);
         let length = message.as_ref().map_or(0, Message::payload_len);
-        if length > MAX_PAYLOAD_LEN {
+        let limit = message
+            .as_ref()
+            .map_or(MAX_PAYLOAD_LEN, Message::max_payload_len);
+        if length > limit {
             return Err(PayloadTooLarge(length));
         }
         let Some(payload) = rest.get(..length) else {

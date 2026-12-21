@@ -116,6 +116,7 @@ impl SkyLight {
             | ServerMessage::SpacesReply { .. }
             | ServerMessage::OrderingGroup { .. }
             | ServerMessage::Screenshot { .. }
+            | ServerMessage::MachReply { .. }
             | ServerMessage::WindowList { .. } => return,
         };
         let point = Point {

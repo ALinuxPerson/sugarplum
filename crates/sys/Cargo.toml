@@ -8,25 +8,41 @@ license.workspace = true
 workspace = true
 
 [features]
+# The Objective-C, CoreFoundation, CoreGraphics and AppKit bindings. Without it the crate has only the
+# framework-free `mach` module, for processes that must not load Big Sur frameworks (the Mach relay).
+frameworks = [
+    "dep:block2",
+    "dep:dispatch2",
+    "dep:libc",
+    "dep:memmap2",
+    "dep:num_enum",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-core-foundation",
+    "dep:objc2-core-graphics",
+    "dep:objc2-foundation",
+    "dep:objc2-quartz-core",
+]
 # Link the frameworks that production code finds at runtime, for tests only.
-link-frameworks = []
+link-frameworks = ["frameworks"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-models.workspace = true
 
-block2.workspace = true
-dispatch2.workspace = true
-libc.workspace = true
+block2 = { workspace = true, optional = true }
+dispatch2 = { workspace = true, optional = true }
+libc = { workspace = true, optional = true }
 mach2.workspace = true
-memmap2.workspace = true
-num_enum.workspace = true
-objc2.workspace = true
-objc2-app-kit.workspace = true
-objc2-core-foundation.workspace = true
-objc2-core-graphics.workspace = true
-objc2-foundation.workspace = true
-objc2-quartz-core.workspace = true
+memmap2 = { workspace = true, optional = true }
+num_enum = { workspace = true, optional = true }
+objc2 = { workspace = true, optional = true }
+objc2-app-kit = { workspace = true, optional = true }
+objc2-core-foundation = { workspace = true, optional = true }
+objc2-core-graphics = { workspace = true, optional = true }
+objc2-foundation = { workspace = true, optional = true }
+objc2-quartz-core = { workspace = true, optional = true }
 thiserror.workspace = true
+zerocopy.workspace = true
 
 [target.'cfg(target_os = "macos")'.build-dependencies]
 cc.workspace = true

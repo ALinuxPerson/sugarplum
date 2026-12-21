@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle};
 
 use crate::WindowKey;
 
@@ -12,6 +12,12 @@ const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 struct Client {
     registered: bool,
     pid: Option<Pid>,
+    /// The bundle identifier a Mach client named in `NewConnectionPort`.
+    bundle: Option<String>,
+    /// The relay's handle for the port a Mach client gave for event wakeups.
+    event_port: Option<PortHandle>,
+    /// Message ids of unhandled Mach routines already logged for this client.
+    unhandled: HashSet<MessageId>,
 }
 
 /// The connected clients and what is remembered about their processes.
@@ -66,6 +72,31 @@ impl Sessions {
                 .clients
                 .get_mut(&id)
                 .is_some_and(|client| *client.pid.get_or_insert(pid) == pid)
+    }
+
+    /// Keep what a Mach client named when it connected.
+    pub fn set_mach(&mut self, id: ConnectionId, bundle: String, event_port: PortHandle) {
+        if let Some(client) = self.clients.get_mut(&id) {
+            client.bundle = Some(bundle);
+            client.event_port = Some(event_port);
+        }
+    }
+
+    /// The bundle identifier a Mach client named.
+    pub fn bundle_of(&self, id: ConnectionId) -> Option<&str> {
+        self.clients.get(&id)?.bundle.as_deref()
+    }
+
+    /// The relay handle of the port a Mach client wants event wakeups on.
+    pub fn event_port_of(&self, id: ConnectionId) -> Option<PortHandle> {
+        self.clients.get(&id)?.event_port
+    }
+
+    /// `true` the first time a connection calls an unhandled Mach routine.
+    pub fn first_unhandled(&mut self, id: ConnectionId, msgh_id: MessageId) -> bool {
+        self.clients
+            .get_mut(&id)
+            .is_none_or(|client| client.unhandled.insert(msgh_id))
     }
 
     pub fn contains(&self, id: ConnectionId) -> bool {

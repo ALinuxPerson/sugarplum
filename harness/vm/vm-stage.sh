@@ -27,6 +27,12 @@ if [[ -f "$root/dist/macos-probe/libsugarplum-trace.dylib" ]]; then
     "$here/vm-scp.sh" "$root/dist/macos-probe/libsugarplum-trace.dylib" vm:sugarplum-work/stage/
 fi
 "$here/vm-scp.sh" "$root/config/cache-allowlists/dock-images.txt" vm:sugarplum-work/stage/
+for binary in probes/memory-entry-probe probes/skylight-client-probe relay/sugarplum-mach-relay; do
+    if [[ -f "$root/dist/overlays/$binary" ]]; then
+        "$here/vm-scp.sh" "$root/dist/overlays/$binary" vm:sugarplum-work/stage/
+        "$here/vm-ssh.sh" "chmod 755 ~/sugarplum-work/stage/${binary##*/}"
+    fi
+done
 "$here/vm-ssh.sh" 'mkdir -p ~/sugarplum-work/stage/sddm'
 "$here/vm-scp.sh" "$harness_dir/session/sugarplum-session.sh" vm:sugarplum-work/stage/
 "$here/vm-scp.sh" "$harness_dir/session/sddm/sugarplum.desktop" "$harness_dir/session/sddm/sugarplum-sddm.conf" vm:sugarplum-work/stage/sddm/

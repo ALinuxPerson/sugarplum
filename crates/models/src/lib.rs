@@ -8,6 +8,7 @@ pub mod env;
 pub mod geometry;
 pub mod id;
 pub mod input;
+pub mod mach;
 pub mod menu_bar;
 pub mod paths;
 pub mod space;
@@ -20,10 +21,11 @@ pub use geometry::{
     Pixel, PixelMap, PixelOffset, PixelScale, PixelSize,
 };
 pub use id::{
-    ConnectionId, ContextId, DisplayId, DisplayUuid, Pid, Seq, SpaceId, SpaceOwner, SpaceUuid,
-    SurfaceId, WindowId,
+    ConnectionId, ContextId, DisplayId, DisplayUuid, MessageId, Pid, PortHandle, PortName,
+    ReturnCode, Seq, SpaceId, SpaceOwner, SpaceUuid, SurfaceId, WindowId,
 };
 pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, XkbKeycode};
+pub use mach::PortKind;
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};

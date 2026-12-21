@@ -142,6 +142,7 @@ impl<T: Transport> Clients<T> {
             ServerMessage::Reply(_)
                 | ServerMessage::FrameReply(_)
                 | ServerMessage::SpacesReply { .. }
+                | ServerMessage::MachReply { .. }
                 | ServerMessage::Screenshot { .. }
                 | ServerMessage::WindowList { .. }
         );
@@ -191,8 +192,12 @@ impl<T: Transport> Clients<T> {
                                 }
                             };
                             let header = packet.frame.header();
+                            // A relay forwards other processes' Mach requests on its sockets, so their
+                            // pids are checked per request (in `WindowServer::handle`), not bound here.
+                            let forwarded =
+                                matches!(packet.message, Ok(ClientMessage::MachRequest { .. }));
                             if packet.frame.magic.get() == MAGIC
-                                && server.identify(id, header.pid)
+                                && (forwarded || server.identify(id, header.pid))
                                 && let Ok(message) = packet.message
                             {
                                 messages.push((id, header, message, packet.payload));
@@ -348,6 +353,8 @@ mod tests {
     use std::rc::Rc;
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use sugarplum_mig::routine::RequestMessage;
+    use sugarplum_models::PortKind;
     use sugarplum_models::{
         BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, PixelSize, Seq, SpaceId,
         SpaceMask, WindowId,
@@ -460,6 +467,12 @@ mod tests {
             pipe.send(pid, 1, &ClientMessage::Connect);
             self.poll();
             assert!(matches!(pipe.received()[..], [ServerMessage::Reply(_)]));
+            // The input state a client starts with follows the reply on the next poll.
+            self.poll();
+            assert!(matches!(
+                pipe.received()[..],
+                [ServerMessage::InputState { .. }]
+            ));
             pipe
         }
 
@@ -602,6 +615,112 @@ mod tests {
         pipe.0.borrow_mut().room = usize::MAX;
         harness.clients.flush(|_, blocked| changes.push(blocked));
         assert_eq!(changes, [true, false]);
+    }
+
+    /// A `MachRequest` frame and its payload, as the relay writes them.
+    fn mach_request(pipe: &Pipe, pid: u32, token: u32, port: PortKind, payload: &[u8]) {
+        use sugarplum_mig::message::Message;
+        let message = ClientMessage::MachRequest {
+            port,
+            msgh_id: Message::parse(payload).unwrap().header.id,
+            len: payload.len() as u32,
+        };
+        pipe.send(pid, token, &message);
+        pipe.0.borrow_mut().incoming.extend(payload);
+    }
+
+    /// The `MachReply` frames written so far, with their payloads.
+    fn mach_replies(pipe: &Pipe) -> Vec<(Seq, Vec<u8>)> {
+        let mut bytes = std::mem::take(&mut pipe.0.borrow_mut().outgoing).into_iter();
+        let mut replies = Vec::new();
+        while let Some(first) = bytes.next() {
+            let mut frame = [first; FRAME_LEN];
+            frame[1..].fill_with(|| bytes.next().unwrap());
+            let ServerMessage::MachReply { token, len } =
+                ServerMessage::decode(&Frame::from(frame)).unwrap()
+            else {
+                panic!("expected a Mach reply");
+            };
+            replies.push((token, bytes.by_ref().take(len as usize).collect()));
+        }
+        replies
+    }
+
+    fn get_session_port() -> Vec<u8> {
+        RequestMessage::encode(&sugarplum_mig::handshake::GetSessionPort)
+    }
+
+    fn new_connection_port(bundle: &str) -> Vec<u8> {
+        RequestMessage::encode(&sugarplum_mig::handshake::NewConnectionPort {
+            event_port: sugarplum_models::PortHandle(7),
+            bundle: bundle.into(),
+            flags: sugarplum_mig::handshake::ClientFlags([0, 0, 1]),
+        })
+    }
+
+    #[test]
+    fn mach_requests_are_answered_on_the_socket_that_sent_them() {
+        let mut harness = Harness::new();
+        let pipe = Pipe::default();
+        pipe.0.borrow_mut().room = usize::MAX;
+        harness
+            .clients
+            .add(harness.server.connect().unwrap(), pipe.clone());
+        // A control socket carries requests from several processes and never names one.
+        mach_request(&pipe, 40, 1, PortKind::Service, &get_session_port());
+        mach_request(&pipe, 41, 2, PortKind::Service, &get_session_port());
+        mach_request(&pipe, 41, 0, PortKind::Service, &get_session_port());
+        harness.poll();
+        let replies = mach_replies(&pipe);
+        assert_eq!(
+            replies.iter().map(|r| r.0).collect::<Vec<_>>(),
+            [Seq(1), Seq(2)]
+        );
+        assert!(replies.iter().all(|(_, payload)| payload.len() == 40));
+        assert_eq!(harness.server.visible_windows().count(), 0);
+    }
+
+    #[test]
+    fn a_mach_client_socket_leaves_with_its_windows_when_it_closes() {
+        let mut harness = Harness::new();
+        let pipe = Pipe::default();
+        pipe.0.borrow_mut().room = usize::MAX;
+        let cid = harness.server.connect().unwrap();
+        harness.clients.add(cid, pipe.clone());
+        mach_request(
+            &pipe,
+            50,
+            1,
+            PortKind::Session,
+            &new_connection_port("com.apple.calculator"),
+        );
+        harness.poll();
+        let replies = mach_replies(&pipe);
+        assert_eq!(replies.len(), 1);
+        let reply = sugarplum_mig::message::Message::parse(&replies[0].1).unwrap();
+        assert_eq!(
+            u32::from_le_bytes(reply.body[8..12].try_into().unwrap()),
+            cid.0
+        );
+        // The same socket then speaks the socket protocol as the same process: one session, one client.
+        assert!(harness.server.is_connected(Pid(50)));
+        pipe.send(50, 2, &ClientMessage::Connect);
+        // The reply is written at once, the input state that follows it on the next poll.
+        harness.poll();
+        harness.poll();
+        let got = pipe.received();
+        assert!(
+            matches!(
+                got[..],
+                [ServerMessage::Reply(_), ServerMessage::InputState { .. }]
+            ),
+            "{got:?}"
+        );
+        // The relay closes the socket when the client's connection port loses its senders.
+        pipe.0.borrow_mut().closed = true;
+        harness.poll();
+        assert!(harness.clients.map.is_empty());
+        assert!(!harness.server.is_connected(Pid(50)));
     }
 
     #[test]

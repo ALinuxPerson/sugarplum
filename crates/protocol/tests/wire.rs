@@ -421,3 +421,70 @@ fn transaction_and_ordering_group_payloads_are_counted() {
         0
     );
 }
+
+#[test]
+fn mach_messages_have_fixed_frames_and_their_own_payload_limit() {
+    use sugarplum_models::{MessageId, PortKind};
+    use sugarplum_protocol::mach;
+    let request = ClientMessage::MachRequest {
+        port: PortKind::Session,
+        msgh_id: MessageId(29800),
+        len: 96,
+    };
+    let frame = request.encode(HEADER);
+    assert_eq!(wire(frame), (31, 0, 29800, 0, 96, 0, 1, 9));
+    assert_eq!(ClientMessage::decode(&frame), Ok(request));
+    let mut bad = frame;
+    bad.arg0.set(3);
+    assert!(matches!(
+        ClientMessage::decode(&bad),
+        Err(DecodeError::Value { .. })
+    ));
+    assert_eq!(
+        ServerMessage::decode(&frame).unwrap_err(),
+        DecodeError::Direction(Opcode::MachRequest)
+    );
+
+    let reply = ServerMessage::MachReply {
+        token: Seq(9),
+        len: 40,
+    };
+    let frame = reply.encode(HEADER);
+    assert_eq!(wire(frame), (115, 0, 0, 0, 40, 0, 0, 9));
+    assert!(matches!(
+        ServerMessage::decode(&frame),
+        Ok(ServerMessage::MachReply {
+            token: Seq(9),
+            len: 40
+        })
+    ));
+
+    // 16 MiB is allowed for these two and not a byte more; every other message keeps 1 MiB.
+    for (len, ok) in [
+        (mach::MAX_PAYLOAD_LEN, true),
+        (mach::MAX_PAYLOAD_LEN + 1, false),
+    ] {
+        let message = ClientMessage::MachRequest {
+            port: PortKind::Service,
+            msgh_id: MessageId(1),
+            len: len as u32,
+        };
+        let mut decoder = FrameDecoder::default();
+        decoder.push(&bytes(message.encode(HEADER)));
+        let result = decoder.next_packet::<ClientMessage>();
+        assert_eq!(result.is_ok(), ok);
+    }
+    let len = mach::MAX_PAYLOAD_LEN;
+    let mut decoder = FrameDecoder::default();
+    decoder.push(&bytes(
+        ServerMessage::MachReply {
+            token: Seq(1),
+            len: len as u32 + 1,
+        }
+        .encode(HEADER),
+    ));
+    assert_eq!(
+        decoder.next_packet::<ServerMessage>().unwrap_err(),
+        PayloadTooLarge(len + 1)
+    );
+}

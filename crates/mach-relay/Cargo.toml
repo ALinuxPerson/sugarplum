@@ -1,0 +1,30 @@
+[package]
+name = "sugarplum-mach-relay"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "sugarplum-mach-relay"
+path = "src/main.rs"
+
+[[test]]
+name = "relay"
+# The test spawns itself as the Mach client, so it has its own main.
+harness = false
+
+[dependencies]
+sugarplum-logging.workspace = true
+sugarplum-mig.workspace = true
+sugarplum-models.workspace = true
+sugarplum-protocol.workspace = true
+
+derive_more.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+sugarplum-sys.workspace = true

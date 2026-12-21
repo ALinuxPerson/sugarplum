@@ -30,6 +30,8 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-protocol`: wire `Frame`, opcodes, `Encode`/`Decode`, message enums, and sans-IO `FrameDecoder`.
+   - `sugarplum-mig`: Big Sur WindowServer's Mach (MIG) wire format: message layouts, the generated routine table, request validation and typed routines (no I/O; builds and tests on macOS and Linux).
+   - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors.
    - `sugarplum-windowserver-base`: sans-IO `WindowServer` state machine (no Smithay, no sockets; builds and tests on macOS).
 6. **Global state:** no new global state outside `sugarplum-skylight-ffi` (`static SKYLIGHT`). The only exceptions are thread-local reentrancy guards and original `IMP` storage for swizzled Objective-C methods.
 7. **Unsafe isolation:** `unsafe` lives only in `sugarplum-sys`, `sugarplum-skylight-ffi`, and the small Smithay and `mmap` calls in `sugarplum-windowserver`.
@@ -47,7 +49,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-protocol`, `sugarplum-windowserver-base`, `sugarplum-logging` and `sugarplum-skylight`.
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-protocol`, `sugarplum-windowserver-base`, `sugarplum-logging`, `sugarplum-mig`, `sugarplum-mach-relay` and `sugarplum-skylight`.
 - `#![allow(unsafe_code)]`: `sugarplum-sys` and `sugarplum-windowserver`.
 - `sugarplum-skylight-ffi` allows it on the items that need it.
 

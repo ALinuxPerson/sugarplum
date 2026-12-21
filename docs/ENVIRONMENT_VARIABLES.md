@@ -31,6 +31,15 @@ Set a variable in the environment of the process that reads it:
 | `SUGARPLUM_WINDOWSERVER_LOG_FILE` | Log file path. Default `$XDG_STATE_HOME/sugarplum/windowserver.log` (`~/.local/state/sugarplum/` when `XDG_STATE_HOME` is unset). Screenshots go beside it unless `--screenshot-dir` is given. |
 | `SUGARPLUM_WINDOWSERVER_SCALE` | Backing pixels per desktop point (`1` or `2`). Defaults to `2` on HiDPI outputs (`> 1.0`), else `1`. `--scale` overrides it. |
 
+## Mach relay (`sugarplum-mach-relay`)
+
+The relay runs inside Darling as a launchd job and forwards Apple's SkyLight's Mach messages to the compositor.
+
+| Variable | Values and default |
+| --- | --- |
+| `SUGARPLUM_MACH_RELAY_SOCKET` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
+| `SUGARPLUM_MACH_RELAY_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/mach-relay.log`, which is under `/tmp/sugarplum/logs/` on the host. `SUGARPLUM_LOG` filters it. |
+
 ## SkyLight
 
 SkyLight delivers input through the native event port and activates apps with AppKit-defined events. It sends the open-application AppleEvent once, after the first successful compositor connection.

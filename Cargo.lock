@@ -1739,6 +1739,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-mach-relay"
+version = "0.1.0"
+dependencies = [
+ "derive_more",
+ "sugarplum-logging",
+ "sugarplum-mig",
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
+ "tracing",
+]
+
+[[package]]
+name = "sugarplum-mig"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "num_enum",
+ "sugarplum-models",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
 name = "sugarplum-models"
 version = "0.1.0"
 dependencies = [
@@ -1807,6 +1832,7 @@ dependencies = [
  "objc2-quartz-core",
  "sugarplum-models",
  "thiserror 2.0.21",
+ "zerocopy",
 ]
 
 [[package]]
@@ -1822,6 +1848,7 @@ dependencies = [
  "rustix 1.1.6",
  "smithay",
  "sugarplum-logging",
+ "sugarplum-mig",
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-windowserver-base",
@@ -1835,6 +1862,7 @@ dependencies = [
  "euclid",
  "evdev",
  "serde_json",
+ "sugarplum-mig",
  "sugarplum-models",
  "sugarplum-protocol",
  "tracing",

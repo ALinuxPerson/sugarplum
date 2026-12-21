@@ -84,4 +84,13 @@ chmod 000 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'a failed assembly was accepted'; fi
 chmod 644 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 [[ ! -e $prefix && -z $(ls -d "$work"/prefix-test.* 2>/dev/null) ]] || fail 'failed assembly left files'
+# The apple-skylight layer is the base layer without the SkyLight overlay files, and refreshes only the others.
+apple=$work/prefix-apple
+aqua_prefix_ensure apple-skylight "$apple" 2>/dev/null
+[[ $(aqua_prefix_status apple-skylight "$apple") == ok && -x $apple/usr/lib/dyld && -s $apple/usr/lib/libdarling_crash_trace.dylib ]] \
+    || fail 'apple-skylight layer files'
+[[ ! -e $apple/$sky/SkyLight && ! -e $apple/$sky/SkyLightStock ]] || fail 'the apple-skylight layer has a SkyLight overlay'
+echo new-skylight-2 > "$b/overlays/$sky/SkyLight"
+aqua_prefix_ensure apple-skylight "$apple" 2>/dev/null
+[[ ! -e $apple/$sky/SkyLight ]] || fail 'a SkyLight overlay change reached the apple-skylight layer'
 echo 'prefix assembler tests passed'

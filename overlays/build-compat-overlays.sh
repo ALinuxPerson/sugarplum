@@ -124,10 +124,41 @@ fi
     -o "$metadata_out" \
     "$src_dir/app_startup_metadata_probe.c"
 
+# Two-process Mach memory-entry probe, a plain executable run by `just vm-test memory-entry` (staged by harness/vm/vm-stage.sh).
+probe_out="$overlay_dir/probes/memory-entry-probe"
+mkdir -p "$(dirname "$probe_out")"
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -Wl,-no_fixup_chains \
+    -o "$probe_out" \
+    "$src_dir/memory_entry_probe.c"
+
+# The test client for Apple's SkyLight (docs/roadmap-backlog.md, goal 27): dlopens SkyLight, links no framework.
+client_out="$overlay_dir/probes/skylight-client-probe"
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -Wl,-no_fixup_chains \
+    -o "$client_out" \
+    "$project_root/harness/tools/skylight-client-probe.c"
+
+# The Mach relay, a launchd job inside Darling (crates/mach-relay). It links libSystem only.
+relay_out="$overlay_dir/relay/sugarplum-mach-relay"
+mkdir -p "$(dirname "$relay_out")"
+rust_build -p sugarplum-mach-relay --bin sugarplum-mach-relay -- -C link-arg=-Wl,-no_fixup_chains
+install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-mach-relay" "$relay_out"
+
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$sky_out" "$metadata_out")
+check_bins=("$sys_out" "$sky_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
 if [[ -f "$crash_out" ]]; then
     check_bins+=("$crash_out")
 fi
@@ -150,6 +181,13 @@ sky_links=$("$otool_bin" -L "$sky_out")
 if [[ $sky_links != *"/CoreGraphics.framework/"* ||
       $sky_links == *"/AppKit.framework/"* || $sky_links == *"/QuartzCore.framework/"* ]]; then
     echo "ERROR: SkyLight must link CoreGraphics and discover AppKit and QuartzCore at runtime" >&2
+    exit 1
+fi
+
+# The relay must start in a prefix with no Big Sur framework loaded.
+relay_links=$("$otool_bin" -L "$relay_out")
+if grep -qE '\.framework/|libobjc' <<< "$relay_links"; then
+    echo "ERROR: the relay links a framework: $relay_links" >&2
     exit 1
 fi
 

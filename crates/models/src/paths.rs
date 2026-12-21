@@ -28,6 +28,12 @@ pub struct HostPath(PathBuf);
 pub struct DarlingPath(PathBuf);
 
 impl HostPath {
+    /// A path on the host, as given: a test's temporary file, or an override.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+
     /// The same file as seen from inside a Darling prefix.
     #[must_use]
     pub fn to_darling(&self) -> DarlingPath {
@@ -44,6 +50,12 @@ impl HostPath {
 }
 
 impl DarlingPath {
+    /// A path as a process inside Darling names it, as given: an override, or a test's temporary file.
+    #[must_use]
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self(path.into())
+    }
+
     /// Give up the type and return the plain path.
     #[must_use]
     pub fn into_path_buf(self) -> PathBuf {
@@ -102,6 +114,22 @@ pub fn skylight_socket() -> DarlingPath {
 pub fn skylight_log(pid: Pid) -> DarlingPath {
     vars::skylight::log_file().map_or_else(
         || in_runtime_dir(LOGS, format!("skylight-{pid}.log")).to_darling(),
+        DarlingPath,
+    )
+}
+
+/// The socket the Mach relay connects to: `SUGARPLUM_MACH_RELAY_SOCKET`, else [`socket`] as Darling names it.
+#[must_use]
+pub fn relay_socket() -> DarlingPath {
+    vars::mach_relay::socket().map_or_else(|| socket().to_darling(), DarlingPath)
+}
+
+/// The Mach relay's log file: `SUGARPLUM_MACH_RELAY_LOG_FILE`, else `logs/mach-relay.log` in the runtime
+/// directory as Darling names it.
+#[must_use]
+pub fn relay_log() -> DarlingPath {
+    vars::mach_relay::log_file().map_or_else(
+        || in_runtime_dir(LOGS, "mach-relay.log".into()).to_darling(),
         DarlingPath,
     )
 }
@@ -177,6 +205,25 @@ mod tests {
                 skylight_log(Pid(258)).as_ref(),
                 Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-258.log")
             );
+        });
+    }
+
+    #[test]
+    fn relay_defaults_and_overrides() {
+        vars::with_vars(&[], || {
+            assert_eq!(relay_socket(), socket().to_darling());
+            assert_eq!(
+                relay_log().as_ref(),
+                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/mach-relay.log")
+            );
+        });
+        let set = [
+            (vars::mach_relay::SOCKET, "/x/s"),
+            (vars::mach_relay::LOG_FILE, "/x/l"),
+        ];
+        vars::with_vars(&set, || {
+            assert_eq!(relay_socket().as_ref(), Path::new("/x/s"));
+            assert_eq!(relay_log().as_ref(), Path::new("/x/l"));
         });
     }
 

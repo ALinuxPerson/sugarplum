@@ -22,3 +22,6 @@ png.workspace = true
 rustix.workspace = true
 smithay.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+sugarplum-mig.workspace = true

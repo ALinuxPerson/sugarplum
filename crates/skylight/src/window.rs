@@ -99,6 +99,7 @@ impl Registry {
             | C::BackgroundMask { .. }
             | C::MenuBars(_)
             | C::Screenshot { .. }
+            | C::MachRequest { .. }
             | C::WindowList { .. } => return,
         };
         self.forget_replies(wid);

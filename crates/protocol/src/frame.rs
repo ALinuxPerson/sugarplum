@@ -177,6 +177,8 @@ pub enum Opcode {
     RemoveFromOrderingGroup = 29,
     /// Query the windows attached under a window.
     CopyOrderingGroup = 30,
+    /// A Mach message the relay received for WindowServer, followed by its payload (see [`mach`](crate::mach)).
+    MachRequest = 31,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -207,6 +209,8 @@ pub enum Opcode {
     WindowList = 113,
     /// The answer to an ordering group query.
     OrderingGroup = 114,
+    /// The answer to a Mach request, followed by its payload.
+    MachReply = 115,
 }
 
 /// Why a frame is not a message.

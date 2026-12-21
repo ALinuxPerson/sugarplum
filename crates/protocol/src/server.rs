@@ -6,7 +6,7 @@ use sugarplum_models::{
 };
 
 use crate::frame::opcode;
-use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply, spaces};
+use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply, mach, spaces};
 
 /// A keyboard or pointer event for a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -78,6 +78,14 @@ pub enum ServerMessage {
     OrderingGroup {
         /// The request.
         seq: Seq,
+        /// The payload's length.
+        len: u32,
+    },
+    /// The answer to a [`ClientMessage::MachRequest`](crate::ClientMessage::MachRequest), followed on the
+    /// socket by `len` bytes: a reply message and its out-of-line blob, see [`mach`](crate::mach).
+    MachReply {
+        /// The request's token, which the frame's sequence number carries.
+        token: Seq,
         /// The payload's length.
         len: u32,
     },
@@ -230,6 +238,11 @@ impl Encode for ServerMessage {
                 frame.w.set(len);
                 Opcode::OrderingGroup
             }
+            Self::MachReply { token, len } => {
+                frame.seq.set(token.0);
+                frame.w.set(len);
+                Opcode::MachReply
+            }
             Self::StatusFrame(geometry) => {
                 geometry.encode_into(frame);
                 Opcode::StatusFrame
@@ -321,6 +334,10 @@ impl Decode for ServerMessage {
                 },
                 len: frame.w.get(),
             },
+            Opcode::MachReply => Self::MachReply {
+                token: seq,
+                len: frame.w.get(),
+            },
             Opcode::StatusFrame => Self::StatusFrame(Geometry::decode(frame)?),
             Opcode::KeyboardKey => {
                 let words = InputWords::load(frame);
@@ -408,6 +425,7 @@ impl Decode for ServerMessage {
             | Opcode::Transaction
             | Opcode::AddToOrderingGroup
             | Opcode::RemoveFromOrderingGroup
+            | Opcode::MachRequest
             | Opcode::CopyOrderingGroup => return Err(DecodeError::Direction(op)),
         })
     }
@@ -416,8 +434,17 @@ impl Decode for ServerMessage {
 impl Message for ServerMessage {
     fn payload_len(&self) -> usize {
         match *self {
-            Self::SpacesReply { len, .. } | Self::OrderingGroup { len, .. } => len as usize,
+            Self::SpacesReply { len, .. }
+            | Self::OrderingGroup { len, .. }
+            | Self::MachReply { len, .. } => len as usize,
             _ => 0,
+        }
+    }
+
+    fn max_payload_len(&self) -> usize {
+        match self {
+            Self::MachReply { .. } => mach::MAX_PAYLOAD_LEN,
+            _ => spaces::MAX_PAYLOAD_LEN,
         }
     }
 }

@@ -2,12 +2,14 @@
 
 use sugarplum_models::{
     BackingType, DesktopPoint, DesktopRect, FrontOptions, GroupOrdering, MenuBarRecord,
-    MenuBarRect, OrderPlace, Pid, PixelSize, ScreenshotFlags, WindowId, WindowLevel, WindowTags,
+    MenuBarRect, MessageId, OrderPlace, Pid, PixelSize, PortKind, ScreenshotFlags, WindowId,
+    WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::frame::opcode;
+use crate::mach;
 use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
 
 /// What kind of app a client is, which decides whether it can own the menu bar. Launching
@@ -233,6 +235,18 @@ pub enum ClientMessage {
     /// `w` the flags, `arg0` the bits below (revealed 1, highlight 2, tint 4, reduce transparency 8, increased contrast 16, RTL 32, available space 64), `text` the highlight rectangle as four
     /// little-endian `f32` (x, y, width, height) then the tint as RGBA bytes.
     MenuBars(MenuBarRecord),
+    /// A Mach message the relay received on one of its ports, followed on the socket by `len` bytes: the
+    /// message and its out-of-line blob, see [`mach`](crate::mach). The sender's pid is the frame's
+    /// [`Header::pid`](crate::Header), and a nonzero sequence number is the token a reply must carry
+    /// (zero: the message had no reply port).
+    MachRequest {
+        /// The kind of port it arrived on.
+        port: PortKind,
+        /// The message's `msgh_id`.
+        msgh_id: MessageId,
+        /// The payload's length.
+        len: u32,
+    },
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -328,6 +342,7 @@ impl ClientMessage {
             | Self::BackgroundEvents { .. }
             | Self::BackgroundMask { .. }
             | Self::MenuBars(_)
+            | Self::MachRequest { .. }
             | Self::Screenshot { .. }
             | Self::WindowList { .. } => WindowId::NONE,
         }
@@ -508,6 +523,12 @@ impl Encode for ClientMessage {
                 frame.arg0.set(bits);
                 Opcode::MenuBars
             }
+            Self::MachRequest { port, msgh_id, len } => {
+                frame.arg0.set(u32::from(port).cast_signed());
+                frame.x.set(msgh_id.0);
+                frame.w.set(len);
+                Opcode::MachRequest
+            }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
                 frame.arg0.set(flags.bits() as i32);
@@ -656,6 +677,14 @@ impl Decode for ClientMessage {
                     rtl: has(bit::RTL),
                 })
             }
+            Opcode::MachRequest => Self::MachRequest {
+                port: PortKind::try_from(arg0.cast_unsigned()).map_err(|_| DecodeError::Value {
+                    field: "mach port kind",
+                    value: arg0.into(),
+                })?,
+                msgh_id: MessageId(frame.x.get()),
+                len: frame.w.get(),
+            },
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
@@ -675,6 +704,7 @@ impl Decode for ClientMessage {
             | Opcode::OrderingGroup
             | Opcode::PointerEntered
             | Opcode::PointerExited
+            | Opcode::MachReply
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }
@@ -685,8 +715,16 @@ impl Message for ClientMessage {
         match *self {
             Self::Spaces { len }
             | Self::Transaction { len }
+            | Self::MachRequest { len, .. }
             | Self::BackgroundEvents { len, .. } => len as usize,
             _ => 0,
+        }
+    }
+
+    fn max_payload_len(&self) -> usize {
+        match self {
+            Self::MachRequest { .. } => mach::MAX_PAYLOAD_LEN,
+            _ => crate::spaces::MAX_PAYLOAD_LEN,
         }
     }
 }

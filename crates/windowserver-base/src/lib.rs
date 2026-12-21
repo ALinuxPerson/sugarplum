@@ -11,6 +11,7 @@ mod background;
 mod backing;
 mod groups;
 mod input;
+mod mach;
 mod menu_bar;
 mod pointer;
 mod requests;
@@ -22,7 +23,8 @@ mod window;
 mod window_list;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, ScreenshotError, Seq, WindowId,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, Pid, PortHandle, ScreenshotError, Seq,
+    WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -58,6 +60,15 @@ pub struct Config {
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
     /// forwarding them.
     pub hotkeys: bool,
+}
+
+/// What a client of Apple's SkyLight names when it connects, besides its process.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct MachClient {
+    /// Its bundle identifier.
+    pub bundle: String,
+    /// The relay's handle for the port it wants event wakeups on.
+    pub event_port: PortHandle,
 }
 
 /// A message to put on a client's socket.
@@ -314,6 +325,41 @@ impl<B: Backings> WindowServer<B> {
     /// frame that names no process or another one, which must be ignored.
     pub fn identify(&mut self, client: ConnectionId, pid: Pid) -> bool {
         self.sessions.identify(client, pid)
+    }
+
+    /// The bundle identifier a Mach client named when it connected.
+    pub fn bundle_of(&self, client: ConnectionId) -> Option<&str> {
+        self.sessions.bundle_of(client)
+    }
+
+    /// The relay handle of the port a Mach client wants its event wakeups on.
+    pub fn event_port_of(&self, client: ConnectionId) -> Option<PortHandle> {
+        self.sessions.event_port_of(client)
+    }
+
+    /// Whether a client socket has named this process and not yet closed.
+    pub fn is_connected(&self, pid: Pid) -> bool {
+        self.sessions.is_connected(pid)
+    }
+
+    /// Register a client: bind it to the process it names, as every message does, and mark it as taking part
+    /// in the session. `Connect` and the Mach handshake's `NewConnectionPort` both do exactly this and
+    /// differ only in `mach`, what a Mach client names besides its process. `false` if the client names
+    /// another process than before, in which case nothing changed.
+    fn register_client(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        mach: Option<MachClient>,
+    ) -> bool {
+        if !self.identify(client, pid) {
+            return false;
+        }
+        self.sessions.register(client);
+        if let Some(MachClient { bundle, event_port }) = mach {
+            self.sessions.set_mach(client, bundle, event_port);
+        }
+        true
     }
 
     /// Remove a client and its windows.

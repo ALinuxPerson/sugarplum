@@ -102,6 +102,75 @@ impl SurfaceId {
     pub const NONE: Self = Self(0);
 }
 
+newtype! {
+    /// A Mach message id (`msgh_id`): the routine a MIG request calls, or its reply's.
+    MessageId(i32)
+}
+newtype! {
+    /// A number the Mach relay uses in place of a Mach port name, for a right it keeps for a client or a port
+    /// it owns. Zero is `MACH_PORT_NULL`.
+    PortHandle(u32)
+}
+newtype! {
+    /// A MIG reply's `RetCode`, zero for success.
+    ReturnCode(i32)
+}
+
+/// A Mach port name: a number that names a right in *one task's* port space, as the kernel gives and takes
+/// it. The same port has different names in different tasks. Not to be confused with [`PortHandle`], the
+/// relay's stand-in for a client's port that travels over the socket to WindowServer, which is meaningful
+/// to the relay alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct PortName(pub u32);
+
+impl PortName {
+    /// `MACH_PORT_NULL`.
+    pub const NULL: Self = Self(0);
+
+    /// `MACH_PORT_DEAD`: the name of a right whose port is gone.
+    pub const DEAD: Self = Self(u32::MAX);
+}
+
+impl std::fmt::Display for PortName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#x}", self.0)
+    }
+}
+
+impl MessageId {
+    /// How much a reply's id exceeds its request's.
+    const REPLY_OFFSET: i32 = 100;
+
+    /// The id of the reply to a request with this id.
+    #[must_use]
+    pub const fn reply(self) -> Self {
+        Self(self.0 + Self::REPLY_OFFSET)
+    }
+}
+
+impl PortHandle {
+    /// `MACH_PORT_NULL`.
+    pub const NULL: Self = Self(0);
+
+    /// In a reply: the relay's own session port.
+    pub const SESSION: Self = Self(u32::MAX - 1);
+
+    /// In a reply: the connection port of the connection whose socket the reply travels on. The relay
+    /// creates it on first use.
+    pub const CONNECTION: Self = Self(u32::MAX);
+
+    /// Whether the relay reserves this handle for its own ports.
+    #[must_use]
+    pub const fn is_reserved(self) -> bool {
+        self.0 >= Self::SESSION.0
+    }
+}
+
+impl ReturnCode {
+    /// `KERN_SUCCESS`.
+    pub const SUCCESS: Self = Self(0);
+}
+
 macro_rules! uuid_newtype {
     ($(#[$doc:meta])* $name:ident) => {
         $(#[$doc])*

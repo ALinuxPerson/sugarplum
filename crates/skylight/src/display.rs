@@ -49,7 +49,7 @@ impl DisplayState {
     pub fn window_server_port(&self) -> Option<(u32, cf::Object)> {
         let mut port = crate::lock(&self.port);
         if port.is_none() {
-            let name = sugarplum_sys::darwin::mach_port_create();
+            let name = sugarplum_sys::mach::allocate_with_send().map_or(0, |port| port.0);
             if name != 0 {
                 *port = cf::mach_port(name).map(|object| (name, object));
             }

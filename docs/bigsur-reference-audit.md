@@ -57,11 +57,25 @@ Record facts, not Apple code: summaries go into the internals notes as their REA
 | P1 | W-1 to W-7 (window creation and stacking), E-6, E-8, E-9, E-12, K-2 to K-4 (keyboard), M-5 (menu backdrop), ST-1 to ST-4 (status items), D-1 to D-6 (display, Dock), R-1 to R-5 (rendering and flush), N-1 (notification procs), S-1 to S-4 (launch arguments and environment), L-1 to L-4 (RunningBoard and LaunchServices) |
 | P2 | SP-1 to SP-5 (Spaces), C-1 (cursor), D-7 to D-9, X-1 to X-6 (other shims), IDs and limits (W-8) |
 
+## Rows by side, for goals 27 and 28
+
+[Goal 27](roadmap-backlog.md#27-apples-skylight-as-the-client) (#101) replaces the Rust SkyLight overlay with Apple's SkyLight, which talks to `sugarplum-windowserver` in Big Sur's own Mach messages, and keeps one override for pixels. [Goal 28](roadmap-backlog.md#28-apples-render-server-behind-windowserver) (#102) then removes that override. So every row is still worth checking, but where a fix should go depends on its side:
+
+| Side | What goal 27 does to it | Rows |
+| --- | --- | --- |
+| **Server** | Decided in `sugarplum-windowserver-base`. Goal 27 keeps the handlers and calls them from Apple's messages, so a fix made now carries over. | W-1, W-3, W-4, W-7, W-8, A-1, E-1, E-2, E-3, E-6, E-8, E-12, ST-1, ST-4, D-4, D-6, SP-1 to SP-5, C-1 |
+| **Overlay, answered by the server later** | Decided in the Rust overlay today. Under goal 27 Apple's SkyLight asks WindowServer instead, so the check says what the server must do or reply. Record the facts now; fix the overlay only when a current runner needs it, since goal 27 deletes that code. | W-2, W-5, W-6, W-9, A-2, E-4, E-5, E-9, K-2, K-3, K-4, M-3, ST-2, ST-3, D-1, D-2, D-3, D-5, D-7, D-8, D-9, N-1, N-2, N-3 |
+| **Overlay only** | Apple's SkyLight does this itself, so the row goes away with the overlay. Check only for a runner. | A-6, N-4 |
+| **Pixel path** | Stays with goal 27's `SLSSetWindowLayerContext` override and readback, and is replaced in goal 28 by Apple's render server. Their checks are goal 28's inventory. | S-1, M-4, M-5, R-1 to R-5 |
+| **Outside SkyLight** | Launch path, session and shims. Goal 27 does not touch them. | N-5, S-2 to S-4, L-1 to L-4, X-1 to X-6 |
+
+The SkyLight tracer records `SLS*` calls, not the Mach messages under them; goal 27's inventory adds the message level. T-6 stays useful after the switch: the probe then runs on Apple's SkyLight against our server.
+
 ---
 
 ## 1. Window ordering and transactions
 
-AppKit sets levels and orders windows through SkyLight transactions, not through `SLSSetWindowLevel` and `SLSOrderWindow` **[mac]**. We implement `SLSTransactionSetWindowLevel` and `SLSTransactionOrderWindow` by applying each at once, and a `SLSTransactionCommit` that returns 0; the other transaction operations fall to stock stubs ([`windows.rs`](../crates/skylight-ffi/src/windows.rs)). O-1 to O-5 were checked on December 21 ([Ordering on real macOS](internals/events-and-menus.md#ordering-on-real-macos)); the fixes are #99 and #100.
+AppKit sets levels and orders windows through SkyLight transactions, not through `SLSSetWindowLevel` and `SLSOrderWindow` **[mac]**. O-1 to O-5 were checked on December 21 ([Ordering on real macOS](internals/events-and-menus.md#ordering-on-real-macos)). Since `3296853` (#99) SkyLight buffers each transaction and WindowServer applies it at the commit and keeps the ordering groups; showing windows only once ordered in is #100.
 
 | ID | Pri | What we do | Known | Check on the VM |
 | --- | --- | --- | --- | --- |
@@ -232,5 +246,5 @@ So nobody repeats them: the menu bar picture, owner rules and status item layout
 1e. Done December 21: K-1 closed. The key character fields (#94) and the pressure, field 52 and 91/92 mismatches (#95) were fixed, and DTrace on TextEdit's `UCKeyTranslate` ([`key-translate.d`](../harness/macos-probe/key-translate.d), scenarios `dead-key` and `layout-key`, `logs/vm/bigsur/scenarios-20261221/k1*`) showed that the app translates keys and composes dead keys itself ([Event fields on delivery](internals/events-and-menus.md#event-fields-on-delivery)).
 2. The remaining P0 checks in sections 3 and 4: ordering, activation and event fields are what the open menu issues (#62, #67, #68) and every later app depend on.
 3. S-1, because it decides how to read every surface and flush trace.
-4. P1 checks by subsystem, each closing with an internals note update and an issue for any mismatch worth fixing.
+4. P1 checks by subsystem, each closing with an internals note update and an issue for any mismatch worth fixing. For a row on the overlay side ([rows by side](#rows-by-side-for-goals-27-and-28)), say in the issue whether a current runner needs the overlay fix or whether it waits for goal 27's server handler.
 5. P2 when the goal that needs them starts.

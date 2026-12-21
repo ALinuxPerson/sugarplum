@@ -78,6 +78,61 @@ Items 2–4 were done together with a wider cleanup: the protocol and models cra
 
 **Verified:** [Checkpoint 111](archive/checkpoints.md#goal-23-finishing-pass-and-acceptance) covers acceptance. [Checkpoint 113](archive/checkpoints.md#typed-input-and-skylight-ffi) covers the later refinements. The owner signed it off on December 15.
 
+### 27. Apple's SkyLight as the client
+
+**Status:** not started ([#101](https://github.com/ALinuxPerson/sugarplum/issues/101)).
+
+Make `sugarplum-windowserver` speak Big Sur WindowServer's Mach (MIG) protocol so that apps run on Apple's own SkyLight, then remove the Rust SkyLight overlay. Our code then sits almost entirely on the WindowServer side, as the [rule to try Apple's binary first](../AGENTS.md#replacing-apple-components) asks. It is the middle path between today and the [spike](#apple-windowserver-spike):
+
+| | Client | Wire | Server |
+| --- | --- | --- | --- |
+| Today | Rust SkyLight overlay over `SkyLightStock` | Our socket protocol and shared memory | `sugarplum-windowserver` |
+| Goal 27 | Apple's SkyLight | Big Sur's Mach messages on `com.apple.windowserver.active` | `sugarplum-windowserver` |
+| Spike | Apple's SkyLight | Big Sur's Mach messages | Apple's WindowServer on fake IOKit |
+
+The spike showed that Apple's SkyLight in a second process can connect to `com.apple.windowserver.active` under Darling and create a window ([Apple's WindowServer](internals/windowserver.md#clients)). Its blocker was the pixel path, not Mach messaging.
+
+- **Message table, generated.** The server code is in SkyLight, so Big Sur's SkyLight holds the server's dispatch table: message ID, routine, argument and reply sizes. Extract it with a script and generate the decoders from it. Fill in each routine's field layout from recordings on the Big Sur VM, with the [audit's](bigsur-reference-audit.md) DTrace tooling.
+- **Thin Mach relay inside Darling.** It registers `com.apple.windowserver.active`, owns the real Mach ports, turns port rights and out-of-line memory into handles, and forwards raw messages to the compositor. It decodes nothing. It needs `unsafe`, so it joins `sugarplum-sys` or gets its own entry in [AGENTS.md](../AGENTS.md#repository-layout).
+- **Handlers in `sugarplum-windowserver-base`.** Decoding and every decision live in the I/O-free crate, where most of the state already is ([goal 25](#25-windowserver-owns-shared-state)). Today the handlers are reached through `sugarplum-protocol`'s `ClientMessage` (a transaction is applied by re-entering `apply` with `ClientMessage::Level` and `ClientMessage::Order`). Decide early whether the generated decoders produce `ClientMessage`, or the handlers take model types and both decoders call them.
+- **Pixel path.** Keep one small overlay that overrides only `SLSSetWindowLayerContext` and does today's software readback. [Goal 28](#28-apples-render-server-behind-windowserver) replaces it.
+- **Transition.** Apps on either SkyLight reach the same server state, so runners move one app at a time and `paired` keeps working throughout.
+
+The audit's [rows by side](bigsur-reference-audit.md#rows-by-side-for-goals-27-and-28) say which checks feed this goal: rows decided in the overlay today become what the server must answer, and fixes on the server side carry over.
+
+1. **Inventory (2–3 days).** Generate Big Sur's message table; record Calculator's startup traffic on the Big Sur VM; list what the client needs besides Mach messages (a graphical session before connecting, shared memory mapped from the server, event and notification ports). Stop and record why if the list is unmanageable.
+2. **Mach relay and the connection handshake.**
+3. **Calculator on Apple's SkyLight** with only the pixel override, TextEdit still on the Rust overlay.
+4. **Move the rest:** Finder, Dock, SystemUIServer and ControlCenter.
+5. **Remove** `crates/skylight`, `crates/skylight-ffi`, `exports.txt` and the protocol messages only they use, and update the docs.
+
+Questions: Does Big Sur's SkyLight map shared memory from the server (connection or window data, see audit E-5), and does Darling support that? How many routines does Calculator need for its first frame, and the paired apps? What does the extra hop (darlingserver, relay, socket) cost during menu tracking (#60)?
+
+Each release in [goal 20](#20-newer-macos-one-release-at-a-time-up-to-tahoe) then needs a new message table and handler updates instead of export-signature work. [pearOS-bsd/SkyLight](https://github.com/pearOS-bsd/SkyLight) and [pearOS-bsd/WindowServer](https://github.com/pearOS-bsd/WindowServer) (BSD-2-Clause) reimplement this protocol for macOS 26 and 27 over Unix sockets. Their message IDs do not match Big Sur, but they are a reference for routine semantics, region and event-record formats. Decide whether they are only read as a reference before copying any code.
+
+**Done:** Calculator shows `5` after `2 + 3 =` on the Debian VM using Apple's SkyLight, with no Rust SkyLight export except the pixel override. Then every runner passes on Apple's SkyLight and the Rust overlay is removed.
+
+### 28. Apple's render server behind WindowServer
+
+**Status:** not started, blocked by goal 27 ([#102](https://github.com/ALinuxPerson/sugarplum/issues/102)).
+
+Let window pixels reach WindowServer as they do on macOS, through the CoreAnimation render server (`com.apple.CARenderServer`, which Apple's WindowServer registered in the spike), and drop the last client override: `SLSSetWindowLayerContext` and its `renderInContext:` readback. On macOS the render server runs inside WindowServer, but its code is in QuartzCore ([Apple's WindowServer](internals/windowserver.md#render-server-in-quartzcore)). Host Apple's server first and write our own only if that is blocked.
+
+- **Host Apple's server** in a process inside Darling, such as goal 27's relay, and register `com.apple.CARenderServer`. Apps commit their layer trees to it unchanged.
+- **Get pixels per window.** Render each window's context into shared memory or an `IOSurface` with QuartzCore's own render calls, and hand the buffer to the compositor over goal 27's path. Avoid QuartzCore's display classes, which open displays through CoreDisplay, unless rendering cannot work without them.
+- **Darling gaps.** Backing stores and commits cross processes as Mach shared memory and `IOSurface`s. Cross-process `IOSurfaceRoot` left the spike's window white ([IOSurface and IOKit](internals/iosurface-and-iokit.md)); shared memory may need the same darlingserver memory entries as [goal 26](#26-xpc-shared-memory-in-darling). Fix them under the [rules for Darling changes](../AGENTS.md#darling-changes).
+
+The audit's pixel-path rows (S-1, M-4, M-5, R-1 to R-5) are this goal's checks.
+
+1. **Inventory (2–3 days).** Start QuartzCore's render server in an isolated prefix; record what it asks for (IOKit services, CoreDisplay, GPU, entitlements, audit tokens) and what one app's commit needs (shared memory, `IOSurface`s, ports). Stop and record why if it needs a Metal device or a real display.
+2. **One window's pixels:** one app's layer tree rendered by Apple's server into a buffer the compositor shows.
+3. **All runners on the render server**; remove the override and the readback, and the `-NSWindowHostsLayersInWindowServer NO` argument if apps no longer need it (S-1).
+4. **If Apple's server is blocked for good,** record the blockers in [HANDOFF.md](../HANDOFF.md) and decide whether to write our own.
+
+Questions: Does `CARenderServerStart` run with no Metal device and no display, as `WindowServer -virtualonly` did? Which memory does a commit share with the server, and which of those does Darling support? Does software rendering in Apple's server keep up with today's readback ([goal 19](#19-gpu-acceleration), stage 1)?
+
+**Done:** Calculator shows `5` after `2 + 3 =` on the Debian VM with its pixels rendered by the render server and no client SkyLight override. Then every runner passes without the override.
+
 ### 8. Retina scaling
 
 WindowServer and SkyLight support both 1× and 2× HiDPI modes for the 1280×800 desktop (`--scale <1|2>` / `SUGARPLUM_WINDOWSERVER_SCALE`, auto-selecting `2` on outputs with scale `> 1.0`). [Stage 1](archive/checkpoints.md#retina-scaling-stage-1-on-winit) scales the desktop cleanly on HiDPI displays (`winit` via [`Layout::at_scale`](../crates/windowserver/src/scene.rs) and DRM via [`Layout::fit`](../crates/windowserver/src/scene.rs)), and [stage 2](archive/checkpoints.md#retina-scaling-stage-2) enables native 2× backing resolution (`2560×1600`) across AppKit, HIToolbox, Dock, and IPC screenshots.

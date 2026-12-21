@@ -29,7 +29,7 @@ A time-boxed experiment to find out whether running Apple's WindowServer on fake
 1. **Inventory (2–3 days).** Run it in an isolated prefix and record what it asks for. Stop if it needs a Metal GPU or the list is unmanageable.
 2. **First frame (about a week).** Only if step 1 looks manageable, fake enough to show one image.
 
-**Decision (stop):** Keep Rust `SkyLight` + `sugarplum-windowserver`. Apple's `WindowServer -virtualonly` ran its software compositor with no Metal device and placed a second process's window, with its shadow, on a virtual display. The window was plain white: none of the client's drawing arrived, so the first-frame step is only partly met. Real apps would still need cross-process `IOSurface` and window pixels, DRM/KMS scanout, input, a login session and missing Darling kernel features. Compositing speed was not recorded. The work stays on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). See the [plan](docs/roadmap-backlog.md#apple-windowserver-spike).
+**Decision (stop):** Keep Rust `SkyLight` + `sugarplum-windowserver`. Apple's `WindowServer -virtualonly` ran its software compositor with no Metal device and placed a second process's window, with its shadow, on a virtual display. The window was plain white: none of the client's drawing arrived, so the first-frame step is only partly met. Real apps would still need cross-process `IOSurface` and window pixels, DRM/KMS scanout, input, a login session and missing Darling kernel features. Compositing speed was not recorded. The work stays on [`spike/apple-windowserver`](https://github.com/ALinuxPerson/sugarplum/tree/spike/apple-windowserver). See the [plan](docs/roadmap-backlog.md#apple-windowserver-spike). [Goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) keeps this server and later replaces the Rust client with Apple's SkyLight.
 
 ## Later goals
 
@@ -40,6 +40,8 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 25. | [WindowServer owns shared state](docs/roadmap-backlog.md#25-windowserver-owns-shared-state) | 7 and the [spike](#apple-windowserver-spike) | Medium to large. Mostly our own code. SkyLight's synchronous queries need replies over a one-way protocol. |
 | 26. | [XPC shared memory in Darling](docs/roadmap-backlog.md#26-xpc-shared-memory-in-darling) | 7 | Medium. A Darling patch to libxpc on top of darlingserver's memory entries, offered upstream. The risk is in Darling's Mach VM, and every patch makes a rebase dearer. |
 | 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 25 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
+| 27. | [Apple's SkyLight as the client](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) | 25 and 23 | Large. Our server learns Big Sur's Mach messages and the Rust SkyLight overlay goes. The risks are the size of the message table and shared memory the client maps from the server. |
+| 28. | [Apple's render server behind WindowServer](docs/roadmap-backlog.md#28-apples-render-server-behind-windowserver) | 27, and 26 for shared memory | Large. Hosts QuartzCore's render server in Darling. Cross-process `IOSurface` is the blocker the spike hit. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
 | 10. | [loginwindow runs the session](docs/roadmap-backlog.md#10-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
@@ -58,7 +60,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–26, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–28, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 

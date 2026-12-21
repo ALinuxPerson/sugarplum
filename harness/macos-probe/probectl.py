@@ -16,6 +16,10 @@ Every sub-command maps to one request and prints the JSON reply (exit status 1 w
                     [--x X --y Y --w W --h H --title T --settle S --activate|--no-activate]
                     panel: [--floating|--no-floating] [--nonactivating] [--becomes-key-only-if-needed] [--hides-on-deactivate]
                     status_item: [--menu]   popup_menu: [--menu-seconds S]   modal: [--modal-seconds S]
+  probectl.py raw-window [--x X --y Y --w W --h H --level L --color R,G,B --no-flush --order none|front|above|below --rel WID] | raw-close
+  probectl.py sls-order WID MODE REL | sls-order-list --wids 1,2 --ops 1,1 --rels 0,0
+  probectl.py sls-order-front-conditionally WID T     (T: ns number, zero, now, last_event, stale, future)
+  probectl.py sls-transaction --ops '[{"op":"order","wid":N,"mode":1,"rel":0},{"op":"level","wid":N,"level":3}]' [--sync] [--gap-ms MS]
   probectl.py trace [--path DYLIB] | quit
   probectl.py raw '{"cmd": "ping"}'
 
@@ -118,6 +122,27 @@ def build_parser():
     for k in ("nonactivating", "becomes_key_only_if_needed", "hides_on_deactivate", "menu"):
         t.add_argument("--" + k.replace("_", "-"), dest=k, action="store_true", default=None)
     t.add_argument("--titles", help="comma-separated menu titles for menubar_titles")
+    rw = sub.add_parser("raw-window", help="SLSNewWindow window with a solid fill (audit O-1 to O-5)")
+    for k in ("x", "y", "w", "h", "level"):
+        rw.add_argument("--" + k, type=float, dest=k)
+    rw.add_argument("--color", help="r,g,b in 0..1 (default: distinct per window)")
+    rw.add_argument("--no-flush", action="store_true", help="skip SLSFlushWindow (the fill is still flushed through its context)")
+    rw.add_argument("--order", choices=["none", "front", "above", "below"])
+    rw.add_argument("--rel", type=int, help="relative window id for the order (default 0)")
+    sub.add_parser("raw-close", help="SLSReleaseWindow for every raw window")
+    so = sub.add_parser("sls-order", help="SLSOrderWindow")
+    for k in ("wid", "mode", "rel"):
+        so.add_argument(k, type=int)
+    sl = sub.add_parser("sls-order-list", help="SLSOrderWindowList with three parallel arrays")
+    for k in ("wids", "ops", "rels"):
+        sl.add_argument("--" + k, required=True, help="comma-separated integers")
+    sf = sub.add_parser("sls-order-front-conditionally", help="SLSOrderFrontConditionally")
+    sf.add_argument("wid", type=int)
+    sf.add_argument("t", help="ns number, zero, now, last_event, stale or future")
+    stx = sub.add_parser("sls-transaction", help="SLSTransactionCreate, ops, commit, with window stacks between the steps")
+    stx.add_argument("--ops", required=True, help="JSON list of {op:order,wid,mode,rel} or {op:level,wid,level}")
+    stx.add_argument("--sync", action="store_true")
+    stx.add_argument("--gap-ms", type=float, dest="gap_ms")
     tr = sub.add_parser("trace")
     tr.add_argument("--path")
     sub.add_parser("quit")
@@ -161,6 +186,32 @@ def build_request(a):
             r["options"] = a.options
         if a.no_fallback:
             r["no_fallback"] = True
+        return r
+    if a.cmd == "raw-window":
+        r = {"cmd": "raw_window"}
+        for k in ("x", "y", "w", "h", "level", "color", "order", "rel"):
+            if getattr(a, k) is not None:
+                r[k] = getattr(a, k)
+        if a.no_flush:
+            r["flush"] = False
+        return r
+    if a.cmd == "raw-close":
+        return {"cmd": "raw_close"}
+    if a.cmd == "sls-order":
+        return {"cmd": "sls_order", "wid": a.wid, "mode": a.mode, "rel": a.rel}
+    if a.cmd == "sls-order-list":
+        return {"cmd": "sls_order_list", **{k: [int(v) for v in getattr(a, k).split(",")] for k in ("wids", "ops", "rels")}}
+    if a.cmd == "sls-order-front-conditionally":
+        t = a.t
+        try:
+            t = int(t, 0)
+        except ValueError:
+            pass
+        return {"cmd": "sls_order_front_conditionally", "wid": a.wid, "t": t}
+    if a.cmd == "sls-transaction":
+        r = {"cmd": "sls_transaction", "ops": json.loads(a.ops), "sync": a.sync}
+        if a.gap_ms is not None:
+            r["gap_ms"] = a.gap_ms
         return r
     if a.cmd == "tap-start":
         r = {"cmd": "tap_start", "path": os.path.abspath(a.path)}

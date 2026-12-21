@@ -5,12 +5,15 @@
   window-diff.py --self-test
 
 Each input is either the probe's `windows --all --detail` reply (Big Sur: bounds {X,Y,Width,Height},
-`name`, `owner_name`, `layer`, `level`, `ordered_in`, `onscreen`, `index`) or the file our WindowServer
-writes for OP_WINDOW_LIST (bounds {x,y,w,h}, `title`, `level`, `ordered_in`, `onscreen`, `tier`). Both list
-windows front to back. Window numbers differ between systems, so windows are matched by title and size
-(then size and level) and named by their stacking ordinal (0 is the front); the output lists, per matched
-window, differences in level, ordered_in, onscreen and bounds, then pairs whose relative order differs,
-then windows only one side has. --onscreen drops windows that are not on screen first.
+`name`, `owner_name`, `layer`, `level`, `ordered_in`, `onscreen`, `index`, `z`) or the file our WindowServer
+writes for OP_WINDOW_LIST (bounds {x,y,w,h}, `title`, `level`, `ordered_in`, `onscreen`, `tier`). The probe's
+list has the on-screen windows first, front to back, each with `z` (0 = front), then the off-screen ones with
+`z` null (their order means nothing); ours lists every window front to back. Window numbers differ between
+systems, so windows are matched by title and size (then size and level) and named by their stacking ordinal
+(the probe's `z`; the file position for ours; 0 is the front); the output lists, per matched window,
+differences in level, ordered_in, onscreen and bounds, then on-screen pairs whose relative order differs
+(off-screen windows are ignored there), then windows only one side has. --onscreen drops windows that are
+not on screen first.
 """
 import argparse
 import json
@@ -47,8 +50,18 @@ def normalize(raw, onscreen_only):
         })
     if onscreen_only:
         out = [w for w in out if w["onscreen"]]
-    for ordinal, w in enumerate(out):
-        w["ordinal"] = ordinal
+    if any("z" in w for w in raw):
+        # The probe: ordinal = z for on-screen windows; off-screen ones (z null) follow, after the last z.
+        zs = {w["file_index"]: raw[w["file_index"]].get("z") for w in out}
+        top = max([z for z in zs.values() if z is not None], default=-1) + 1
+        for w in out:
+            z = zs[w["file_index"]]
+            w["ordinal"] = z if z is not None else top
+            if z is None:
+                top += 1
+    else:
+        for ordinal, w in enumerate(out):
+            w["ordinal"] = ordinal
     return out
 
 
@@ -100,7 +113,9 @@ def diff(a, b):
         result["matched"].append({"a": label(wa), "b": label(wb), "ordinal_a": wa["ordinal"], "ordinal_b": wb["ordinal"], "differences": d})
     for i, (a1, b1) in enumerate(pairs):
         for a2, b2 in pairs[i + 1:]:
-            # a1 is in front of a2 (smaller ordinal); the same must hold in B.
+            # a1 is in front of a2 (smaller ordinal); the same must hold in B. Off-screen windows have no order.
+            if not (a1["onscreen"] and a2["onscreen"] and b1["onscreen"] and b2["onscreen"]):
+                continue
             if b1["ordinal"] > b2["ordinal"]:
                 result["order"].append("%s is in front of %s in A, behind it in B" % (label(a1), label(a2)))
     result["only_a"] = [label(w) for w in a if w["ordinal"] not in matched_a]
@@ -126,13 +141,13 @@ def report(result, la, lb):
 
 def self_test():
     probe = [
-        {"number": 90, "owner_name": "SugarplumProbe", "layer": 101, "level": 101, "ordered_in": True, "onscreen": True,
+        {"number": 90, "z": 0, "owner_name": "SugarplumProbe", "layer": 101, "level": 101, "ordered_in": True, "onscreen": True,
          "name": "", "bounds": {"X": 5, "Y": 5, "Width": 100, "Height": 200}},
-        {"number": 80, "owner_name": "TextEdit", "layer": 0, "level": 0, "ordered_in": True, "onscreen": True,
+        {"number": 80, "z": 1, "owner_name": "TextEdit", "layer": 0, "level": 0, "ordered_in": True, "onscreen": True,
          "name": "Untitled", "bounds": {"X": 100, "Y": 50, "Width": 500, "Height": 400}},
-        {"number": 70, "owner_name": "Calculator", "layer": 0, "level": 0, "ordered_in": True, "onscreen": True,
+        {"number": 70, "z": 2, "owner_name": "Calculator", "layer": 0, "level": 0, "ordered_in": True, "onscreen": True,
          "name": "Calculator", "bounds": {"X": 700, "Y": 50, "Width": 232, "Height": 321}},
-        {"number": 60, "owner_name": "Dock", "layer": 20, "level": 20, "ordered_in": True, "onscreen": True,
+        {"number": 60, "z": 3, "owner_name": "Dock", "layer": 20, "level": 20, "ordered_in": True, "onscreen": True,
          "name": "", "bounds": {"X": 0, "Y": 0, "Width": 1280, "Height": 800}},
     ]
     ours = {"count": 4, "windows": [
@@ -165,8 +180,17 @@ def self_test():
     result = diff(a, normalize(ours["windows"], False))
     te = [m for m in result["matched"] if "Untitled" in m["b"]][0]
     check(set(te["differences"]) == {"ordered_in", "onscreen"}, "TextEdit differs in ordered_in and onscreen: %s" % te["differences"])
+    check(result["order"] == [], "no order inversion while TextEdit is off screen in B: %s" % result["order"])
+    ours["windows"][2]["onscreen"] = True
+    result = diff(a, normalize(ours["windows"], False))
     check(len(result["order"]) == 1 and "TextEdit" in result["order"][0], "one order inversion: %s" % result["order"])
+    # The probe lists off-screen windows last with z null, whatever their file position: they get no inversion.
+    shuffled = [dict(probe[0]), dict(probe[3], z=None, onscreen=False), dict(probe[1]), dict(probe[2])]
+    shuffled[2]["z"], shuffled[3]["z"] = 1, 2
+    n = normalize(shuffled, False)
+    check([w["ordinal"] for w in n] == [0, 3, 1, 2], "z gives the ordinals, null z goes last: %s" % [w["ordinal"] for w in n])
     report(result, "bigsur", "ours")
+    ours["windows"][2]["onscreen"] = False
     check(len(normalize(ours["windows"], True)) == 3, "--onscreen drops the off-screen window")
     print("self-test " + ("ok" if ok else "FAILED"))
     return 0 if ok else 1

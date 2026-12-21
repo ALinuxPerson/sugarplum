@@ -166,6 +166,32 @@ What launches do on Big Sur `20G1443` (`GPU=off`, a launch plus idle seconds, De
 
 Implemented: `SLSTransactionSetWindowLevel`, `SLSTransactionOrderWindow` and `SLSTransactionCommit` (returns 0). Each operation is applied at once, through the same SkyLight path as `SLSSetWindowLevel` and `SLSOrderWindow`, because we have no transactions on the server. Stock stubs: the group and reset operations and `SLSSetWindowLevelsForActivation`. **[run]**
 
+#### Ordering on real macOS
+
+Big Sur `20G1443` (`GPU=off`), December 21, 2026: the probe's `ordering-raw` scenario (raw SkyLight windows of its own, stacking read from the on-screen window list), and `ordering-textedit` and `ordering-finder` with the tracer, DTrace on WindowServer ([`ws-ordering.d`](../../harness/macos-probe/ws-ordering.d)) and on TextEdit ([`client-transactions.d`](../../harness/macos-probe/client-transactions.d)). Evidence in `logs/vm/bigsur/scenarios-20261221/` (`ordering-raw-2`, `ordering-apps-1`, `ofc-extra.txt`, `ofc-dtrace.txt`).
+
+- **Only `kCGWindowListOptionOnScreenOnly` lists windows front to back.** `kCGWindowListOptionAll` keeps its own order, which did not change when a window was raised. **[mac]**
+- **A window is not shown until it is ordered in.** A raw window that was drawn and flushed but never ordered stayed off screen and not ordered in; `SLSOrderWindow(…, 1, 0)` then showed it. **[mac]**
+- **A transaction is applied at its commit, as one step.** WindowServer runs every operation of a transaction (`PKGTransactionOrderWindow`, `PKGTransactionSetWindowLevel`) inside the commit message (`_XTransactionCommitAsync` or `_XTransactionCommitSync`); with 400 ms between the operations, nothing changed on screen until the commit. A level set and an order in one transaction land together. **[mac]**
+- **The transaction is a CF object** of type `SLSTransaction` (its type id is `SLSTransactionGetTypeID()`), retain count 1. The commit returned the same meaningless value for asynchronous and synchronous commits. Every commit by TextEdit and Finder was asynchronous; no code outside SkyLight was seen reading a transaction (the one `CFGetTypeID` on a former transaction address came from Core Animation after the transaction was released, most likely a reused address). **[mac]**
+- **Order modes.** `SLSOrderWindow` mode 1 and 2 with relative window 0 raise the window to the top of its level; 1 with a relative window places it directly above that window; 2 ignores the relative window and raises to the top; 0 orders it out. Modes 3 and -2 are refused with 1001 (`kCGErrorIllegalArgument`) and change nothing. `SLSOrderWindowList` applies its entries in order in one call and rewrites op 2 to 1 in the caller's array. **[mac]**
+- **AppKit orders by group.** TextEdit's and Finder's transactions use `SLSTransactionOrderWindowGroup(txn, wid, mode, relative)` far more than `SLSTransactionOrderWindow` (TextEdit: 20 against 2 in one scenario). The group is the window plus the windows attached to it with `SLSAddWindowToWindowOrderingGroup(cid, parent, child, 1)` (a save sheet is attached to its document, and the sheet's second window to the sheet); AppKit also calls `SLSRemoveFromOrderingGroup` and `SLSCopyWindowGroup`. **[mac]** What AppKit did per action: **[mac]**
+
+| Action | Calls |
+| --- | --- |
+| New document window (Cmd+N) | `SLSOrderFrontConditionally(new, event time)` while fading alpha in, no transaction. Finder: first a group order out of the new window, then the same call |
+| Click on a background window of the active app | `SLSDoDeferredOrdering(cid, wid, 0, 0, event time)`; WindowServer raises the window itself (`CGXOrderWindowList`) |
+| Close (Cmd+W) | One transaction: the next window's group above the closing one, the closing group out, `SLSTransactionResetWindow`; a second transaction orders it out with `SLSTransactionOrderWindow(…, 0)`; then `SLSReleaseWindow` |
+| Minimize (Cmd+M) | Only a transaction with the group ordered out; Dock does the rest |
+| Restore from the Dock | `SLSOrderFrontConditionally(wid, 0)` twice |
+| Save sheet | Transactions set both sheet windows' levels and order the sheet's group above the document, then each sheet window above its parent |
+| Open panel, Fonts panel | Created, then ordered with a group order (the Fonts panel with level 3 set in the same transaction); closed with group order outs and `SLSReleaseWindow` |
+| Finder desktop window at launch | A transaction sets `kCGDesktopIconWindowLevel` and orders its group below all (-1, 0); after activation `SLSOrderFrontConditionally(desktop window, event time)` |
+
+- **`SLSOrderFrontConditionally` is conditional on the front process.** WindowServer's `_CGXOrderFrontConditionally` gets the caller's process, the window and the timestamp and returns whether it ordered. While the calling app was front, the window was raised for every timestamp tried (0, 1 ns, a stale one, now, 10 s ahead). While another app was front, 0 was always refused; a current or future timestamp was refused with TextEdit (and its document window) in front and accepted with Finder (desktop only) in front. The exact rule for that last case is open. **[mac]**
+
+Under Darling, `SLSTransactionOrderWindowGroup`, `SLSTransactionResetWindow`, `SLSAddWindowToWindowOrderingGroup`, `SLSRemoveFromOrderingGroup`, `SLSCopyWindowGroup`, `SLSDoDeferredOrdering` and `SLSReorderWindows` fall to stock stubs, so group operations are dropped: a minimize never orders the window out, and the sheet and Fonts panel appear only because our server shows a window at its first flush. **[inferred]**
+
 ### Menu bar owner and status item layout on real macOS
 
 Big Sur `20G1443` on the Big Sur reference VM (one display, software rendering), traced with DTrace on WindowServer and the clients and with the probe. Evidence in `logs/vm/bigsur/menu-owner-20261220/`.

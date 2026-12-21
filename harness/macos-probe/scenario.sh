@@ -3,11 +3,11 @@
 # probe: repeats the Debian `paired` steps on real macOS (with the SkyLight tracer in TextEdit and
 # Calculator) and records the audit T-4 event-tap scenarios.
 #
-#   ./scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--trace-dock] [--reset each|once|none]
+#   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME] [--trace-launched] [--trace-dock] [--reset each|once|none]
 #                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
 # Scenarios: paired click double-click drag keys-modifiers dead-key scroll menu-open sheet modal
-# activation-launch activation-clicks close-key
+# activation-launch activation-clicks close-key ordering-textedit ordering-finder ordering-raw
 # (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
 # (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
 # Output: DIR (default ~/sugarplum-probe/scenarios/<time>/) with, per scenario, <s>-tap.jsonl,
@@ -25,6 +25,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 probectl="$here/probectl.py"
 trace=0
 ws_dtrace=0
+ws_dtrace_script=ws-activation.d
+client_dtrace_app=""
 trace_launched=0
 trace_dock=0
 reset_mode=each
@@ -35,6 +37,8 @@ while [[ $# -gt 0 ]]; do
     case "$1" in
     --trace) trace=1 ;;
     --ws-dtrace) ws_dtrace=1 ;;
+    --ws-dtrace-script) ws_dtrace_script=$2; ws_dtrace=1; shift ;;
+    --client-dtrace) client_dtrace_app=$2; shift ;;
     --trace-launched) trace_launched=1 ;;
     --trace-dock) trace_dock=1 ;;
     --reset) reset_mode=$2; shift ;;
@@ -45,7 +49,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
+[[ ${#scenarios[@]} -gt 0 ]] || { echo "usage: scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME] [--trace-launched] [--trace-dock] [--reset each|once|none] [--reset-keep NAME] [--out DIR] SCENARIO..." >&2; exit 2; }
 case "$reset_mode" in each|once|none) ;; *) echo "scenario.sh: --reset takes each, once or none" >&2; exit 2 ;; esac
 out=${out:-$here/scenarios/$(date +%Y%m%d-%H%M%S)}
 mkdir -p "$out/trace"
@@ -271,6 +275,7 @@ run_scenario() {
     ws_dtrace_check || true
     cap_owner=TextEdit
     if declare -F "prep_${s//-/_}" >/dev/null; then "prep_${s//-/_}"; fi
+    start_client_dtrace || true
     pc windows --all --detail; printf '%s\n' "$reply" >"$out/$s-windows-before.json"
     pc tap-start "$out/$s-tap.jsonl"
     "$fn"
@@ -752,6 +757,275 @@ sc_close_key() {
     snap textedit-after-close
 }
 
+# ---- ordering scenarios (audit O-1 to O-5) ----
+# ord_snap NAME [details]: settle SETTLE seconds (default 1.5), snap, and save the full window list as
+# <out>/<scenario>-<nn>-NAME-windows.json (nn counts the steps of the scenario).
+ord_n=0
+ord_snap() {
+    local name=$1 settle=${ORD_SETTLE:-1.5}
+    shift
+    sleep "$settle"
+    ord_n=$((ord_n + 1))
+    snap "$name" "$@"
+    pc windows --all --detail
+    printf '%s\n' "$reply" >"$out/$cur_scenario-$(printf '%02d' "$ord_n")-$name-windows.json"
+}
+# ord_reply NAME: saves the last probectl reply (the raw SkyLight commands carry the window stacks) under the number of the
+# next ord_snap.
+ord_reply() { printf '%s\n' "$reply" >"$out/$cur_scenario-$(printf '%02d' $((ord_n + 1)))-$1-reply.json"; }
+# te_windows: "number x y w h" of the on-screen layer-0 TextEdit windows, oldest (lowest number) first.
+te_windows() {
+    pc windows --all >/dev/null
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+ws = [w for w in json.load(sys.stdin).get("windows", []) if w.get("owner_name") == "TextEdit" and w.get("layer") == 0 and w.get("onscreen") and (w.get("bounds") or {}).get("Width", 0) > 100]
+for w in sorted(ws, key=lambda w: w["number"]):
+    b = w["bounds"]
+    print("%d %d %d %d %d" % (w["number"], b["X"], b["Y"], b["Width"], b["Height"]))
+'
+}
+
+prep_ordering_textedit() {
+    cap_owner=TextEdit
+    ord_n=0
+    step "open -a TextEdit (an untitled document opens after the reset)"
+    note launch "open -a TextEdit"
+    gui_user_run /usr/bin/open -a TextEdit
+    wait_running TextEdit
+    sleep 2
+}
+sc_ordering_textedit() {
+    local n panel old minx miny dx dy line
+    ord_snap launch "TextEdit after open -a"
+    step "new-window: Cmd+N"
+    pc activate-app --bundle-id com.apple.TextEdit; nap 0.5
+    note new-window-start "Cmd+N"
+    key "$(kc n)" cmd
+    ord_snap new-window "Cmd+N"
+
+    step "click-other-window: title bar of the older window"
+    read -r old minx miny dx dy <<<"$(te_windows | head -n 1)"
+    echo "  older window $old at ($minx,$miny) ${dx}x$dy"
+    note click-other-window-start "click title bar of window $old"
+    click "$((minx + dx / 2))" "$((miny + 10))"
+    ord_snap click-other-window "title bar click on window $old"
+
+    step "close-window: Cmd+W on the front (unedited) window"
+    note close-window-start "Cmd+W"
+    key "$(kc w)" cmd
+    ord_snap close-window "Cmd+W"
+
+    step "minimize: Cmd+M"
+    note minimize-start "Cmd+M"
+    key "$(kc m)" cmd
+    sleep 1   # the genie animation
+    ord_snap minimize "Cmd+M"
+
+    step "restore: click the minimized window's Dock item"
+    pc dock-items
+    line=$(printf '%s' "$reply" | python3 -c '
+import json, sys
+for it in json.load(sys.stdin).get("items", []):
+    f = it.get("frame")
+    if it.get("subrole") == "AXMinimizedWindowDockItem" and f:
+        print("%d %d" % (f["x"] + f["w"] / 2, f["y"] + f["h"] / 2))
+        break
+')
+    if [[ -n $line ]]; then
+        read -r DX DY <<<"$line"
+        note restore-start "click minimized Dock item at $DX,$DY"
+        click "$DX" "$DY"
+    else
+        echo "  no AXMinimizedWindowDockItem in the Dock: falling back to AppleScript (miniaturized false)"
+        note restore-start "fallback: no minimized Dock item, osascript miniaturized=false (may need Automation permission)"
+        gui_user_run /usr/bin/osascript -e 'tell application "TextEdit" to set miniaturized of every window to false' >/dev/null 2>&1 ||
+            echo "  warning: the osascript fallback failed; the window may stay minimized" >&2
+    fi
+    sleep 1
+    ord_snap restore "restore from the Dock"
+
+    step "type-and-close: type, Cmd+W (save sheet), Cmd+Delete"
+    pc activate-app --bundle-id com.apple.TextEdit; nap 0.5
+    winfind TextEdit && { text_point; click "$TX" "$TY"; }
+    type_text ordering
+    note type-and-close-start "Cmd+W with edited text"
+    key "$(kc w)" cmd
+    ord_snap type-and-close-sheet "save sheet open"
+    key "$KEY_DELETE" cmd
+    ord_snap type-and-close "after Cmd+Delete (Delete)"
+
+    step "open-panel: Cmd+O"
+    read -r n panel <<<"$(count_windows TextEdit)"
+    if [[ $n -eq 0 ]]; then
+        note open-panel-new "Cmd+N first (no document left)"
+        key "$(kc n)" cmd
+        nap 1
+    fi
+    note open-panel-start "Cmd+O"
+    key "$(kc o)" cmd
+    ord_snap open-panel "open panel showing"
+    key "$KEY_ESCAPE"
+    ord_snap open-panel-closed "Escape"
+
+    step "font-panel: Cmd+T"
+    note font-panel-start "Cmd+T"
+    key "$(kc t)" cmd
+    ord_snap font-panel "Fonts panel showing"
+    key "$(kc t)" cmd
+    ord_snap font-panel-closed "Cmd+T again"
+
+    step "switch-app: Calculator, then TextEdit again"
+    gui_user_run /usr/bin/open -a Calculator
+    wait_running Calculator
+    sleep 2
+    note switch-app-calculator "activate-app Calculator"
+    pc activate-app --bundle-id com.apple.calculator
+    ord_snap switch-calculator "Calculator activated"
+    note switch-app-textedit "activate-app TextEdit"
+    pc activate-app --bundle-id com.apple.TextEdit
+    ord_snap switch-textedit "TextEdit activated again"
+}
+
+prep_ordering_finder() {
+    cap_owner=Finder
+    ord_n=0
+    local uid=$gui_uid
+    if [[ $trace_launched -eq 1 ]]; then
+        step "restart Finder under the tracer (dir $out/trace-launched)"
+        mkdir -p "$out/trace-launched"; chmod 0777 "$out/trace-launched"
+        local args=(--launchd com.apple.Finder --trace-dir "$out/trace-launched" --settle 3 --backtrace "${SUGARPLUM_HARNESS_TRACE_BACKTRACE:-0}")
+        [[ -z ${SUGARPLUM_HARNESS_TRACE_FILTER:-} ]] || args+=(--filter "$SUGARPLUM_HARNESS_TRACE_FILTER")
+        "$here/launch.sh" "${args[@]}" >/dev/null 2>"$out/launch-finder.log" ||
+            { echo "FAIL: Finder under the tracer" >&2; cat "$out/launch-finder.log" >&2; exit 1; }
+        launchd_env_set on   # launch.sh --launchd unset the variables it set
+    else
+        step "restart Finder (launchctl kickstart -k)"
+        as_root launchctl kickstart -k "gui/$uid/com.apple.Finder" </dev/null
+        sleep 3
+    fi
+    wait_running Finder
+}
+sc_ordering_finder() {
+    ord_snap launch "Finder after the restart: does it show a window?"
+    step "Cmd+N in Finder"
+    pc activate-app --bundle-id com.apple.finder; nap 0.8
+    note new-window-start "Cmd+N"
+    key "$(kc n)" cmd
+    ord_snap new-window "Cmd+N"
+    step "Cmd+W in Finder"
+    note close-window-start "Cmd+W"
+    key "$(kc w)" cmd
+    ord_snap close-window "Cmd+W"
+}
+
+# ordering-raw helpers. RW_A/B/C are the raw windows (A bottom, C top in the baseline A<B<C).
+raw_new() {   # raw_new NAME X Y [extra raw-window options]: sets the variable RW_NAME to the wid
+    local name=$1 x=$2 y=$3
+    shift 3
+    pc raw-window --x "$x" --y "$y" --w 300 --h 200 "$@"
+    printf -v "RW_$name" '%s' "$(rjson 'd["wid"]')"
+    ord_reply "raw-$name"
+}
+raw_baseline() {   # A < B < C (C in front), one sls_order_list call
+    pc sls-order-list --wids "$RW_A,$RW_B,$RW_C" --ops 1,1,1 --rels 0,0,0
+}
+prep_ordering_raw() {
+    cap_owner=SugarplumProbe
+    ord_n=0
+    pc test close
+    probe_activate
+}
+sc_ordering_raw() {
+    local mode t
+    step "1. O-2: a flushed, never-ordered raw window"
+    raw_new F 700 100 --order none
+    ord_snap flushed-never-ordered "raw window $RW_F flushed, SLSOrderWindow not called"
+    note order-front-start "SLSOrderWindow $RW_F mode 1 rel 0"
+    pc sls-order "$RW_F" 1 0; ord_reply order-front
+    ord_snap order-front "SLSOrderWindow mode 1 rel 0"
+    pc raw-close
+    sleep 0.5
+
+    step "2. O-4: three overlapping windows, every order mode for A"
+    raw_new A 100 120 --order front; ord_snap created-A
+    raw_new B 160 180 --order front; ord_snap created-B
+    raw_new C 220 240 --order front; ord_snap created-C
+    for mode in 1 -1 0 2 3 -2; do
+        raw_baseline
+        sleep 0.5
+        note order-mode-start "A mode $mode rel 0"
+        pc sls-order "$RW_A" "$mode" 0; ord_reply "A-mode-$mode-rel0"
+        ord_snap "A-mode-$mode-rel0" "SLSOrderWindow A mode $mode rel 0"
+    done
+    for mode in 1 -1 2; do
+        raw_baseline
+        sleep 0.5
+        note order-mode-start "A mode $mode rel B"
+        pc sls-order "$RW_A" "$mode" "$RW_B"; ord_reply "A-mode-$mode-relB"
+        ord_snap "A-mode-$mode-relB" "SLSOrderWindow A mode $mode rel B"
+    done
+
+    step "3. O-4: SLSOrderWindowList"
+    raw_baseline; sleep 0.5
+    note list-swap-start "list: A above C, C below A (one call)"
+    pc sls-order-list --wids "$RW_A,$RW_C" --ops 1,-1 --rels "$RW_C,$RW_A"; ord_reply list-swap
+    ord_snap list-swap "two entries: A above C, C below A"
+    raw_baseline; sleep 0.5
+    note list-op2-start "list: op 2 for A"
+    pc sls-order-list --wids "$RW_A" --ops 2 --rels 0; ord_reply list-op2
+    ord_snap list-op2 "one entry, op 2 (front)"
+    raw_baseline; sleep 0.5
+    note list-op2-two-start "list: op 2 for A and for B"
+    pc sls-order-list --wids "$RW_A,$RW_B" --ops 2,2 --rels 0,0; ord_reply list-op2-two
+    ord_snap list-op2-two "two entries, both op 2"
+
+    step "4. O-1, O-3: transactions (gap 400 ms between the operations)"
+    raw_baseline; sleep 0.5
+    note txn-order-async-start "txn: order A front, async commit"
+    pc sls-transaction --gap-ms 400 --ops "[{\"op\":\"order\",\"wid\":$RW_A,\"mode\":1,\"rel\":0}]"; ord_reply txn-order-async
+    ord_snap txn-order-async "transaction: order A front, async"
+    raw_baseline; sleep 0.5
+    note txn-out-front-sync-start "txn: order A out, order B front, sync commit"
+    pc sls-transaction --sync --gap-ms 400 --ops "[{\"op\":\"order\",\"wid\":$RW_A,\"mode\":0,\"rel\":0},{\"op\":\"order\",\"wid\":$RW_B,\"mode\":1,\"rel\":0}]"; ord_reply txn-out-front-sync
+    ord_snap txn-out-front-sync "transaction: A out, B front, sync"
+    raw_baseline; sleep 0.5
+    raw_baseline; sleep 0.5
+    note txn-level-front-start "txn: A level 3, order A front, async"
+    pc sls-transaction --gap-ms 400 --ops "[{\"op\":\"level\",\"wid\":$RW_A,\"level\":3},{\"op\":\"order\",\"wid\":$RW_A,\"mode\":1,\"rel\":0}]"; ord_reply txn-level-front
+    ord_snap txn-level-front "transaction: A level 3 then front"
+    pc sls-transaction --gap-ms 100 --ops "[{\"op\":\"level\",\"wid\":$RW_A,\"level\":0}]" >/dev/null   # level back to 0
+
+    step "5. O-5: SLSOrderFrontConditionally, probe active, A behind B"
+    for t in zero now last_event stale future; do
+        raw_baseline; pc sls-order "$RW_A" -1 "$RW_B" >/dev/null; sleep 0.5   # A directly below B, both below C
+        probe_activate
+        key "$KEY_ESCAPE"   # a key event for the probe, so last_event and stale have a timestamp
+        note ofc-active-start "probe active, A t=$t"
+        pc sls-order-front-conditionally "$RW_A" "$t"; ord_reply "ofc-active-$t"
+        ORD_SETTLE=1 ord_snap "ofc-active-$t" "probe active, SLSOrderFrontConditionally A t=$t"
+    done
+    step "5b. same, TextEdit active (probe inactive)"
+    ensure_textedit
+    for t in zero now; do
+        raw_baseline; pc sls-order "$RW_A" -1 "$RW_B" >/dev/null; sleep 0.5
+        pc activate-app --bundle-id com.apple.TextEdit; nap 1
+        note ofc-inactive-start "TextEdit active, A t=$t"
+        pc sls-order-front-conditionally "$RW_A" "$t"; ord_reply "ofc-inactive-$t"
+        ORD_SETTLE=1 ord_snap "ofc-inactive-$t" "TextEdit active, SLSOrderFrontConditionally A t=$t"
+    done
+    step "5c. a fresh desktop click between the probe's last event and a last_event call"
+    probe_activate
+    key "$KEY_ESCAPE"   # the probe's last event
+    raw_baseline; pc sls-order "$RW_A" -1 "$RW_B" >/dev/null; sleep 0.5
+    click 1230 400   # empty desktop, clear of the Dock and the raw windows (a fresh event for Finder, none for the probe)
+    nap 1
+    note ofc-after-desktop-click-start "A t=last_event after a desktop click"
+    pc sls-order-front-conditionally "$RW_A" last_event; ord_reply ofc-after-desktop-click
+    ORD_SETTLE=1 ord_snap ofc-after-desktop-click "last_event of the probe, a desktop click since"
+
+    pc raw-close
+}
+
 # ---- --ws-dtrace: ws-activation.d on WindowServer ----
 ws_dtrace_bg=""
 ws_dtrace_check() {   # warn when dtrace has exited
@@ -765,11 +1039,11 @@ ws_dtrace_check() {   # warn when dtrace has exited
 }
 start_ws_dtrace() {
     local ws i
-    [[ -f "$here/ws-activation.d" ]] || { echo "FAIL: $here/ws-activation.d missing (run deploy.sh)" >&2; exit 1; }
+    [[ -f "$here/$ws_dtrace_script" ]] || { echo "FAIL: $here/$ws_dtrace_script missing (run deploy.sh)" >&2; exit 1; }
     ws=$(pgrep -x WindowServer | head -n 1) || true
     [[ -n $ws ]] || { echo "FAIL: WindowServer is not running" >&2; exit 1; }
-    step "dtrace on WindowServer pid $ws"
-    sed -e "s/pid\$target/pid$ws/g" "$here/ws-activation.d" >"$out/ws.d"
+    step "dtrace $ws_dtrace_script on WindowServer pid $ws"
+    sed -e "s/pid\$target/pid$ws/g" "$here/$ws_dtrace_script" >"$out/ws.d"
     as_root dtrace -q -x bufsize=16m -s "$out/ws.d" -o "$out/ws-dtrace.txt" 2>"$out/ws-dtrace.err" </dev/null &
     ws_dtrace_bg=$!
     for i in $(seq 1 40); do
@@ -787,6 +1061,44 @@ stop_ws_dtrace() {
     as_root pkill -TERM -f "$out/ws.d" 2>/dev/null || true
     wait "$ws_dtrace_bg" 2>/dev/null || true
     ws_dtrace_bg=""
+}
+
+# ---- --client-dtrace APPNAME: client-transactions.d on an app process ----
+client_dtrace_bg=""
+client_dtrace_pid=""
+stop_client_dtrace() {
+    [[ -n $client_dtrace_bg ]] || return 0
+    step "stop client dtrace ($client_dtrace_app pid $client_dtrace_pid)"
+    # SIGTERM, not SIGINT: bash starts background jobs with SIGINT ignored, and dtrace keeps it ignored.
+    as_root pkill -TERM -f "$out/client-$client_dtrace_app.d" 2>/dev/null || true
+    wait "$client_dtrace_bg" 2>/dev/null || true
+    client_dtrace_bg=""
+    client_dtrace_pid=""
+}
+# start_client_dtrace: attaches to the newest process named APPNAME (after the scenario's prep launched it, or after
+# the reset when it already runs). Does nothing when already attached to that pid; a new pid restarts it (output appended).
+start_client_dtrace() {
+    local pid i file="$out/client-dtrace-$client_dtrace_app.txt"
+    [[ -n $client_dtrace_app ]] || return 0
+    pid=$(pgrep -n -x "$client_dtrace_app") || { echo "  client dtrace: $client_dtrace_app is not running, not attached" >&2; return 1; }
+    if [[ -n $client_dtrace_bg ]]; then
+        if kill -0 "$client_dtrace_bg" 2>/dev/null && [[ $client_dtrace_pid == "$pid" ]]; then return 0; fi
+        stop_client_dtrace
+    fi
+    [[ -f "$here/client-transactions.d" ]] || { echo "FAIL: $here/client-transactions.d missing (run deploy.sh)" >&2; exit 1; }
+    step "dtrace client-transactions.d on $client_dtrace_app pid $pid"
+    sed -e "s/pid\$target/pid$pid/g" "$here/client-transactions.d" >"$out/client-$client_dtrace_app.d"
+    as_root dtrace -q -x bufsize=16m -s "$out/client-$client_dtrace_app.d" -o "$file" \
+        2>"$out/client-dtrace-$client_dtrace_app.err" </dev/null &
+    client_dtrace_bg=$!
+    client_dtrace_pid=$pid
+    for i in $(seq 1 40); do
+        grep -q begin "$file" 2>/dev/null && return 0
+        kill -0 "$client_dtrace_bg" 2>/dev/null || break
+        sleep 1
+    done
+    echo "scenario.sh: WARNING: client dtrace not running, see $out/client-dtrace-$client_dtrace_app.err" >&2
+    return 1
 }
 
 # ---- --trace-launched: tracer in the launchd user domain ----
@@ -813,6 +1125,7 @@ stop_trace_launched() {
     done
 }
 cleanup_all() {
+    stop_client_dtrace || true
     stop_ws_dtrace || true
     stop_trace_launched || true
     dnd_restore || true
@@ -905,6 +1218,7 @@ if [[ $reset_mode != none ]]; then do_reset "${scenarios[0]}"; skip_next_reset=1
 [[ $trace_launched -eq 0 ]] || start_trace_launched
 dnd_on
 for s in "${scenarios[@]}"; do run_scenario "$s"; done
+stop_client_dtrace || true
 
 # ---- traces ----
 if [[ ${#traced[@]} -gt 0 ]]; then

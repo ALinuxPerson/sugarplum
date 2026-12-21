@@ -7,7 +7,7 @@
 #import <CoreServices/CoreServices.h>
 
 // detail adds, from SkyLight on the main connection (null plus *_error when a call fails): level, tags
-// ("0x..." of the first 64 tag bits) and ordered_in. `index` is the position in the CGWindowList order, front to back.
+// ("0x..." of the first 64 tag bits) and ordered_in. `z` is the stacking position among on-screen windows (0 = front, null = off screen); `index` is the position in the reply.
 static void addDetail(NSMutableDictionary *e, uint32_t wid) {
     int cid = SLSMainConnectionID();
     int32_t level = 0;
@@ -24,14 +24,41 @@ static void addDetail(NSMutableDictionary *e, uint32_t wid) {
     if (err) e[@"ordered_in_error"] = @(err);
 }
 
+NSString *const SPWindowOrderNote = @"windows with z are front to back; windows with z null are off screen and unordered";
+
+NSArray<NSDictionary *> *SPWindowListOrdered(BOOL all, int pid) {
+    NSArray *onscreen = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID));
+    NSMutableArray *out = [NSMutableArray array];
+    NSMutableSet *seen = [NSMutableSet set];
+    NSUInteger z = 0;
+    for (NSDictionary *w in onscreen) {
+        [seen addObject:w[(id)kCGWindowNumber] ?: @0];
+        NSUInteger thisZ = z++;
+        if (pid > 0 && [w[(id)kCGWindowOwnerPID] intValue] != pid) continue;
+        NSMutableDictionary *e = [w mutableCopy];
+        e[@"sp_z"] = @(thisZ);
+        [out addObject:e];
+    }
+    if (all) {
+        NSArray *everything = CFBridgingRelease(CGWindowListCopyWindowInfo(kCGWindowListOptionAll, kCGNullWindowID));
+        for (NSDictionary *w in everything) {
+            if ([seen containsObject:w[(id)kCGWindowNumber] ?: @0]) continue;
+            if (pid > 0 && [w[(id)kCGWindowOwnerPID] intValue] != pid) continue;
+            NSMutableDictionary *e = [w mutableCopy];
+            e[@"sp_z"] = [NSNull null];
+            [out addObject:e];
+        }
+    }
+    return out;
+}
+
 static NSArray *windowList(BOOL all, BOOL detail) {
-    CGWindowListOption opt = all ? kCGWindowListOptionAll : kCGWindowListOptionOnScreenOnly;
-    CFArrayRef raw = CGWindowListCopyWindowInfo(opt, kCGNullWindowID);
-    NSArray *src = CFBridgingRelease(raw);
+    NSArray *src = SPWindowListOrdered(all, 0);
     NSMutableArray *out = [NSMutableArray array];
     for (NSDictionary *w in src) {
         NSMutableDictionary *e = [NSMutableDictionary dictionary];
         e[@"index"] = @(out.count);
+        e[@"z"] = w[@"sp_z"];
         e[@"number"] = w[(id)kCGWindowNumber] ?: [NSNull null];
         e[@"owner_pid"] = w[(id)kCGWindowOwnerPID] ?: [NSNull null];
         e[@"owner_name"] = w[(id)kCGWindowOwnerName] ?: [NSNull null];
@@ -151,7 +178,7 @@ static NSDictionary *menubarState(void) {
 void SPRegisterQueryCommands(SPServer *server) {
     [server registerCommand:@"windows" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
         NSArray *w = windowList(SPBool(req, @"all", NO), SPBool(req, @"detail", NO));
-        reply(@{@"count": @(w.count), @"windows": w});
+        reply(@{@"count": @(w.count), @"order_note": SPWindowOrderNote, @"windows": w});
     }];
     [server registerCommand:@"capture" queue:SPQueueBackground handler:^(NSDictionary *req, SPReply reply) {
         reply(captureWindow(req));

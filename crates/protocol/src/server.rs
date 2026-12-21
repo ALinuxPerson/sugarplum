@@ -72,6 +72,15 @@ pub enum ServerMessage {
         /// The payload's length.
         len: u32,
     },
+    /// The answer to [`ClientMessage::CopyOrderingGroup`](crate::ClientMessage::CopyOrderingGroup),
+    /// followed on the socket by `len` bytes: the window IDs attached under the window, in group
+    /// order, as little-endian `u32`s.
+    OrderingGroup {
+        /// The request.
+        seq: Seq,
+        /// The payload's length.
+        len: u32,
+    },
     /// Where a registered status item now is.
     StatusFrame(Geometry),
     /// Keyboard or pointer input.
@@ -189,7 +198,7 @@ impl ServerMessage {
     pub const fn reply_seq(&self) -> Option<Seq> {
         match self {
             Self::Reply(reply) | Self::FrameReply(reply) => Some(reply.seq()),
-            Self::SpacesReply { seq, .. } => Some(*seq),
+            Self::SpacesReply { seq, .. } | Self::OrderingGroup { seq, .. } => Some(*seq),
             _ => None,
         }
     }
@@ -215,6 +224,11 @@ impl Encode for ServerMessage {
                     .set(status.map_or_else(|error| error.into(), |()| 0));
                 frame.w.set(len);
                 Opcode::SpacesReply
+            }
+            Self::OrderingGroup { seq, len } => {
+                frame.seq.set(seq.0);
+                frame.w.set(len);
+                Opcode::OrderingGroup
             }
             Self::StatusFrame(geometry) => {
                 geometry.encode_into(frame);
@@ -294,6 +308,10 @@ impl Decode for ServerMessage {
         Ok(match op {
             Opcode::Reply => Self::Reply(Reply(*frame)),
             Opcode::ReplyFrame => Self::FrameReply(Reply(*frame)),
+            Opcode::OrderingGroup => Self::OrderingGroup {
+                seq,
+                len: frame.w.get(),
+            },
             Opcode::SpacesReply => Self::SpacesReply {
                 seq,
                 status: if arg0 == 0 {
@@ -386,7 +404,11 @@ impl Decode for ServerMessage {
             | Opcode::BackgroundMask
             | Opcode::WindowFade
             | Opcode::MenuBars
-            | Opcode::DeferredOrdering => return Err(DecodeError::Direction(op)),
+            | Opcode::DeferredOrdering
+            | Opcode::Transaction
+            | Opcode::AddToOrderingGroup
+            | Opcode::RemoveFromOrderingGroup
+            | Opcode::CopyOrderingGroup => return Err(DecodeError::Direction(op)),
         })
     }
 }
@@ -394,7 +416,7 @@ impl Decode for ServerMessage {
 impl Message for ServerMessage {
     fn payload_len(&self) -> usize {
         match *self {
-            Self::SpacesReply { len, .. } => len as usize,
+            Self::SpacesReply { len, .. } | Self::OrderingGroup { len, .. } => len as usize,
             _ => 0,
         }
     }

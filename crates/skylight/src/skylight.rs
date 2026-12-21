@@ -24,7 +24,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 /// 1. `render`, held across a window's whole flush, including the `Flush` send.
 /// 2. `client`, held while a message is written and during the `Connect`
 ///    handshake, but not while any other reply is awaited.
-/// 3. The leaves: `windows`, `input`, the event port, the observer's state, the
+/// 3. The leaves: `windows`, `transactions`, `input`, the event port, the observer's state, the
 ///    display's port and a connection's pending replies. Nothing else is locked,
 ///    and no reply is awaited, while a leaf is held.
 ///
@@ -39,6 +39,8 @@ pub struct SkyLight {
     /// The buttons and modifiers WindowServer last pushed, read without a lock.
     pub input_state: crate::input::InputStateCache,
     pub(crate) windows: Mutex<Registry>,
+    /// The operations of the transactions that are open, a leaf lock.
+    pub(crate) transactions: Mutex<crate::transaction::Transactions>,
     pub(crate) render: Mutex<()>,
     pub(crate) observer: Observer,
     pub(crate) repaint_pending: AtomicBool,

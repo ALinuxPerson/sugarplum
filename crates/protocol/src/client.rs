@@ -1,8 +1,8 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, FrontOptions, MenuBarRecord, MenuBarRect, OrderPlace,
-    Pid, PixelSize, ScreenshotFlags, WindowId, WindowLevel, WindowTags,
+    BackingType, DesktopPoint, DesktopRect, FrontOptions, GroupOrdering, MenuBarRecord,
+    MenuBarRect, OrderPlace, Pid, PixelSize, ScreenshotFlags, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -113,6 +113,34 @@ pub enum ClientMessage {
     /// before the mouse up. Nothing is answered.
     DeferredOrdering {
         /// The window the click is on.
+        wid: WindowId,
+    },
+    /// Apply a transaction's operations as one step (`SLSTransactionCommit`), followed on the socket
+    /// by `len` bytes: the operations, see [`transaction`](crate::transaction). Each applies as the
+    /// single request would, to windows the sender owns.
+    Transaction {
+        /// The payload's length.
+        len: u32,
+    },
+    /// Attach a window to another's ordering group (`SLSAddWindowToWindowOrderingGroup`); both belong
+    /// to the sender. A window has one parent, so this moves it. A cycle is refused.
+    AddToOrderingGroup {
+        /// The window to attach the other to.
+        parent: WindowId,
+        /// The window that is attached.
+        child: WindowId,
+        /// Whether it sits above or below the parent.
+        ordering: GroupOrdering,
+    },
+    /// Take a window out of the group it is attached to (`SLSRemoveFromOrderingGroup`).
+    RemoveFromOrderingGroup {
+        /// The window.
+        wid: WindowId,
+    },
+    /// The windows attached under a window (`SLSCopyWindowGroup`, `orderingGroup`), answered with
+    /// [`ServerMessage::OrderingGroup`](crate::ServerMessage::OrderingGroup).
+    CopyOrderingGroup {
+        /// The window.
         wid: WindowId,
     },
     /// Register or remove a sorted menu-bar window.
@@ -275,6 +303,9 @@ impl ClientMessage {
             | Self::Move { wid, .. }
             | Self::Order { wid, .. }
             | Self::DeferredOrdering { wid }
+            | Self::AddToOrderingGroup { child: wid, .. }
+            | Self::RemoveFromOrderingGroup { wid }
+            | Self::CopyOrderingGroup { wid }
             | Self::Title { wid, .. }
             | Self::Flush { wid, .. }
             | Self::Release { wid }
@@ -289,6 +320,7 @@ impl ClientMessage {
             Self::Connect
             | Self::AppPolicy(_)
             | Self::ActivatePid { .. }
+            | Self::Transaction { .. }
             | Self::WindowAt { .. }
             | Self::Spaces { .. }
             | Self::PointerState
@@ -367,6 +399,19 @@ impl Encode for ClientMessage {
                 Opcode::ActivatePid
             }
             Self::DeferredOrdering { .. } => Opcode::DeferredOrdering,
+            Self::Transaction { len } => {
+                frame.w.set(len);
+                Opcode::Transaction
+            }
+            Self::AddToOrderingGroup {
+                parent, ordering, ..
+            } => {
+                frame.w.set(parent.0);
+                frame.arg0.set(ordering.into());
+                Opcode::AddToOrderingGroup
+            }
+            Self::RemoveFromOrderingGroup { .. } => Opcode::RemoveFromOrderingGroup,
+            Self::CopyOrderingGroup { .. } => Opcode::CopyOrderingGroup,
             Self::StatusItem { registered, .. } => {
                 frame.arg0.set(registered.into());
                 Opcode::StatusItem
@@ -504,7 +549,10 @@ impl Decode for ClientMessage {
             Opcode::Move => Self::Move { wid, origin: point },
             Opcode::Order => Self::Order {
                 wid,
-                place: arg0.into(),
+                place: OrderPlace::try_from(arg0).map_err(|_| DecodeError::Value {
+                    field: "order mode",
+                    value: arg0.into(),
+                })?,
                 relative_to: WindowId(frame.w.get()),
             },
             Opcode::Title => Self::Title {
@@ -528,6 +576,14 @@ impl Decode for ClientMessage {
                 options: FrontOptions::from_bits_retain(frame.x.get().cast_unsigned()),
             },
             Opcode::DeferredOrdering => Self::DeferredOrdering { wid },
+            Opcode::Transaction => Self::Transaction { len: frame.w.get() },
+            Opcode::AddToOrderingGroup => Self::AddToOrderingGroup {
+                parent: WindowId(frame.w.get()),
+                child: wid,
+                ordering: arg0.into(),
+            },
+            Opcode::RemoveFromOrderingGroup => Self::RemoveFromOrderingGroup { wid },
+            Opcode::CopyOrderingGroup => Self::CopyOrderingGroup { wid },
             Opcode::StatusItem => Self::StatusItem {
                 wid,
                 registered: flag,
@@ -616,6 +672,7 @@ impl Decode for ClientMessage {
             | Opcode::Reply
             | Opcode::ReplyFrame
             | Opcode::SpacesReply
+            | Opcode::OrderingGroup
             | Opcode::PointerEntered
             | Opcode::PointerExited
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
@@ -626,7 +683,9 @@ impl Decode for ClientMessage {
 impl Message for ClientMessage {
     fn payload_len(&self) -> usize {
         match *self {
-            Self::Spaces { len } | Self::BackgroundEvents { len, .. } => len as usize,
+            Self::Spaces { len }
+            | Self::Transaction { len }
+            | Self::BackgroundEvents { len, .. } => len as usize,
             _ => 0,
         }
     }

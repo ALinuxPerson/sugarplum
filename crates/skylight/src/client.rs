@@ -89,7 +89,9 @@ impl Connection {
             .spawn(move || {
                 tracing::dispatcher::with_default(&dispatch, || {
                     read_input(reader, pid, |message, payload| match message {
-                        ServerMessage::Reply(_) | ServerMessage::SpacesReply { .. } => {
+                        ServerMessage::Reply(_)
+                        | ServerMessage::SpacesReply { .. }
+                        | ServerMessage::OrderingGroup { .. } => {
                             waiters.deliver(message, payload);
                         }
                         // The new geometry is applied before the caller continues.

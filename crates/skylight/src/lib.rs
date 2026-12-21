@@ -10,6 +10,9 @@ pub mod display;
 /// The queue behind the native event port.
 pub mod event_queue;
 pub mod space;
+/// The operations of SkyLight's open transactions.
+#[cfg(any(target_os = "macos", test))]
+pub mod transaction;
 
 #[cfg(target_os = "macos")]
 pub mod bitmap;

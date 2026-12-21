@@ -58,7 +58,7 @@ The [harness README](../harness/README.md) describes the scripts.
 
 The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim's prefix configuration. The shim uses it to capture stdout and stderr from apps it launches.
 
-`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_APP_LOG`, `SUGARPLUM_HARNESS_PIXEL_REPORT`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_HARNESS_OS_LOG_DEBUG`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT`, `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW`, `SUGARPLUM_HARNESS_SKYLIGHT_TRACE`, `SUGARPLUM_HARNESS_TRACE_BACKTRACE`, `SUGARPLUM_HARNESS_TRACE_FILTER`, `SUGARPLUM_HARNESS_TRACE_SKIP` and `SUGARPLUM_HARNESS_TRACE_MAX_CALLS` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
+`just vm-test` runs on the Mac and forwards only `SUGARPLUM_HARNESS_BACKEND`, `SUGARPLUM_HARNESS_APP_LOG`, `SUGARPLUM_HARNESS_PIXEL_REPORT`, `SUGARPLUM_HARNESS_VT`, `SUGARPLUM_HARNESS_DOCK_TIMEOUT`, `SUGARPLUM_HARNESS_DOCK_SWEEP`, `SUGARPLUM_HARNESS_DOCK_MINIMIZE`, `SUGARPLUM_HARNESS_MENU_EXTRA`, `SUGARPLUM_HARNESS_MENU_PERF_ROUNDS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_REPEATS`, `SUGARPLUM_HARNESS_MENU_PERF_RAPID_GAP`, `SUGARPLUM_HARNESS_MENU_PERF_SWEEP_SECONDS`, `SUGARPLUM_HARNESS_MENU_OPEN_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_SWITCH_BUDGET_MS`, `SUGARPLUM_HARNESS_MENU_GAP_BUDGET_MS`, `SUGARPLUM_HARNESS_OS_LOG_DEBUG`, `SUGARPLUM_WINDOWSERVER_SCALE`, `SUGARPLUM_HARNESS_GOTO_PATH`, `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE`, `SUGARPLUM_HARNESS_FINDER_ALPHA_POINT`, `SUGARPLUM_HARNESS_FINDER_BROWSE_ARROW`, `SUGARPLUM_HARNESS_SKYLIGHT_TRACE`, `SUGARPLUM_HARNESS_TRACE_BACKTRACE`, `SUGARPLUM_HARNESS_TRACE_FILTER`, `SUGARPLUM_HARNESS_TRACE_SKIP` and `SUGARPLUM_HARNESS_TRACE_MAX_CALLS` from your environment to the VM. Set the others on the VM command line, for example `harness/vm/vm-ssh.sh 'SUGARPLUM_HARNESS_ATTEMPTS=1 bash ~/sugarplum-work/stage/sugarplum-vm-native-events.sh'`.
 
 ### Native event runner
 
@@ -67,7 +67,7 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
-| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator` or `layout-de` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
+| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
 | `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/sugarplum-work/stage/native-events`. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/sugarplum-work/backup-pre-native-events`. |
@@ -106,6 +106,7 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | `SUGARPLUM_HARNESS_FINDER_BINDING_TRACE` | `1` records the gdb binding trace. |
 | `SUGARPLUM_HARNESS_FINDER_BINDINGS` | `1` makes [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) add images for missing framework symbols. |
 | `SUGARPLUM_HARNESS_FINDER_DATA_MAPPING` | `0` skips preparing `System/Volumes/Data`. Default `1`. |
+| `SUGARPLUM_HARNESS_DOCK_MINIMIZE` | Set to 1 to run `dock-launch`'s minimize check after its launch checks: Cmd+M with Calculator active must take its window off screen, and a click on its Dock tile must bring it back. Off by default, because minimizing does not work under Darling yet (the run prints a `SKIP` line). Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_DOCK_SWEEP` | Set to 1 to make `dock-launch` measure frame rate with a pointer sweep over the magnified Dock instead of running its launch checks. Forwarded by `vm-test`. |
 | `SUGARPLUM_HARNESS_DOCK_TIMEOUT` | Seconds [`sugarplum-vm-dock.sh`](../harness/tests/sugarplum-vm-dock.sh) lets Dock run. Integer 10 to 600, default 45. Forwarded by `vm-test`. The `apple-lifecycle` and `apple-bundles` runners use a fixed 540-second limit. |
 | `SUGARPLUM_HARNESS_IMAGES_APP` | `finder` (default) or `dock`. Selects the app [`sugarplum-vm-finder-images.sh`](../harness/tests/sugarplum-vm-finder-images.sh) probes and whose image list it extends. |

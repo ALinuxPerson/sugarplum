@@ -12,6 +12,7 @@ use sugarplum_models::{
     BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, MenuBarRecord, OrderPlace,
     PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,
 };
+use sugarplum_protocol::transaction::{self, Operation};
 use sugarplum_protocol::{ClientMessage, FadeProperty, Geometry, Hit, Metadata};
 use sugarplum_sys::cf;
 use sugarplum_sys::darwin::{self, Point, Rect, RunLoopModes, Size};
@@ -84,6 +85,12 @@ impl Registry {
             | C::AppPolicy(_)
             | C::ActivatePid { .. }
             | C::DeferredOrdering { .. }
+            // A transaction invalidates per operation when it is committed, see
+            // `transaction_commit`; the group messages change no reply cached here.
+            | C::Transaction { .. }
+            | C::AddToOrderingGroup { .. }
+            | C::RemoveFromOrderingGroup { .. }
+            | C::CopyOrderingGroup { .. }
             | C::WindowAt { .. }
             | C::Spaces { .. }
             | C::PointerState
@@ -94,6 +101,22 @@ impl Registry {
             | C::Screenshot { .. }
             | C::WindowList { .. } => return,
         };
+        self.forget_replies(wid);
+    }
+
+    /// Forget what WindowServer said about every window.
+    pub(crate) fn forget_all_replies(&mut self) {
+        for window in self.windows.values_mut() {
+            window.geometry = None;
+            window.metadata = None;
+            window.cache_epoch = window.cache_epoch.wrapping_add(1);
+        }
+    }
+
+    /// Forget the replies a transaction operation can change, as the single request it stands for
+    /// would.
+    pub(crate) fn invalidate_for(&mut self, operation: &Operation) {
+        let wid = operation.wid();
         self.forget_replies(wid);
     }
 
@@ -347,6 +370,11 @@ impl SkyLight {
             place,
             relative_to,
         });
+        self.order_locally(id, place);
+    }
+
+    /// What ordering a window changes in this process, without telling WindowServer.
+    fn order_locally(&'static self, id: WindowId, place: OrderPlace) {
         let ended_menu = self.ends_menu(id, place);
         if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
             window.ordered = place != OrderPlace::Out;
@@ -631,10 +659,70 @@ impl SkyLight {
 
     /// Move a window to another level.
     pub fn set_window_level(&'static self, id: WindowId, level: WindowLevel) {
+        self.level_locally(id, level);
+        self.send(ClientMessage::Level { wid: id, level });
+    }
+
+    /// What a window's level changes in this process, without telling WindowServer.
+    fn level_locally(&self, id: WindowId, level: WindowLevel) {
         if let Some(window) = lock(&self.windows).windows.get_mut(&id) {
             window.popup_level = level == WindowLevel::PopUpMenu;
         }
-        self.send(ClientMessage::Level { wid: id, level });
+    }
+
+    /// Whether this process made the window and has not released it.
+    pub fn owns_window(&self, id: WindowId) -> bool {
+        lock(&self.windows).windows.contains_key(&id)
+    }
+
+    /// Start a transaction: an empty buffer for the object at `address`.
+    pub fn transaction_create(&self, address: usize) {
+        lock(&self.transactions).create(address);
+    }
+
+    /// Add an operation to a transaction. Nothing happens until it is committed: not here, and not
+    /// in WindowServer.
+    /// `false` if the transaction is unknown (or full) and the operation was dropped.
+    pub fn transaction_add(&self, address: usize, operation: Operation) -> bool {
+        lock(&self.transactions).add(address, operation)
+    }
+
+    /// Commit a transaction: apply what its operations change in this process in order, then send
+    /// them to WindowServer as one message, which applies them as one step. An unknown or empty
+    /// transaction does nothing.
+    /// Returns how many operations it sent, or `None` for an unknown transaction.
+    pub fn transaction_commit(&'static self, address: usize) -> Option<usize> {
+        let operations = lock(&self.transactions).take(address)?;
+        if operations.is_empty() {
+            return Some(0);
+        }
+        let mut groups_changed = false;
+        for &operation in &operations {
+            match operation {
+                Operation::SetLevel { wid, level } => self.level_locally(wid, level),
+                Operation::Order { wid, place, .. } => self.order_locally(wid, place),
+                Operation::OrderGroup { wid, place, .. } => {
+                    self.order_locally(wid, place);
+                    groups_changed = true;
+                }
+                Operation::Reset { .. } => groups_changed = true,
+            }
+        }
+        let payload = transaction::encode(&operations);
+        let message = ClientMessage::Transaction {
+            len: payload.len() as u32,
+        };
+        lock(&self.client).send_with_payload(self, message, &payload);
+        // After the write, for the reason given in `send`. A group order can change windows the
+        // transaction does not name, so then no window's cached answer is kept.
+        let mut windows = lock(&self.windows);
+        if groups_changed {
+            windows.forget_all_replies();
+        }
+        for operation in &operations {
+            windows.invalidate_for(operation);
+        }
+        Some(operations.len())
     }
 
     /// Tell WindowServer one of the properties that make a window fade out when it is ordered out
@@ -1246,6 +1334,52 @@ mod tests {
         assert!(skylight.menu_tracking());
         skylight.release_window(WindowId(1));
         assert!(!skylight.menu_tracking(), "a released window is gone");
+    }
+
+    #[test]
+    fn a_transaction_changes_nothing_until_it_is_committed_and_then_in_order() {
+        let skylight = skylight_with(&[1, 2]);
+        let (menu, other) = (WindowId(1), WindowId(2));
+        skylight.transaction_create(0x40);
+        skylight.transaction_add(
+            0x40,
+            Operation::SetLevel {
+                wid: menu,
+                level: WindowLevel::PopUpMenu,
+            },
+        );
+        skylight.transaction_add(
+            0x40,
+            Operation::Order {
+                wid: menu,
+                place: OrderPlace::Above,
+                relative: WindowId::NONE,
+            },
+        );
+        assert!(
+            !skylight.menu_tracking(),
+            "nothing happens as operations are added"
+        );
+        skylight.transaction_commit(0x40);
+        assert!(skylight.menu_tracking());
+        // The buffer is drained: committing again does nothing, and a group order out ends the menu.
+        skylight.transaction_commit(0x40);
+        skylight.transaction_create(0x40);
+        skylight.transaction_add(
+            0x40,
+            Operation::OrderGroup {
+                wid: menu,
+                place: OrderPlace::Out,
+                relative: WindowId::NONE,
+            },
+        );
+        skylight.transaction_add(0x40, Operation::Reset { wid: other });
+        assert!(skylight.menu_tracking());
+        skylight.transaction_commit(0x40);
+        assert!(!skylight.menu_tracking());
+        // An unknown transaction is ignored.
+        skylight.transaction_add(0x99, Operation::Reset { wid: other });
+        skylight.transaction_commit(0x99);
     }
 
     #[test]

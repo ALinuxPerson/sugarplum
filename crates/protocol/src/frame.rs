@@ -169,6 +169,14 @@ pub enum Opcode {
     MenuBars = 25,
     /// Complete the click activation WindowServer deferred.
     DeferredOrdering = 26,
+    /// Apply a transaction's operations as one step.
+    Transaction = 27,
+    /// Attach a window to another's ordering group.
+    AddToOrderingGroup = 28,
+    /// Take a window out of its ordering group.
+    RemoveFromOrderingGroup = 29,
+    /// Query the windows attached under a window.
+    CopyOrderingGroup = 30,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -197,6 +205,8 @@ pub enum Opcode {
     InputState = 112,
     /// A debug request for the window list, and its answer.
     WindowList = 113,
+    /// The answer to an ordering group query.
+    OrderingGroup = 114,
 }
 
 /// Why a frame is not a message.

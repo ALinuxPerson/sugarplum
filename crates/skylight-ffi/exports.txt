@@ -93,6 +93,7 @@ T _SLPSGetFrontProcess
 T _SLPSSetFrontProcess
 T _SLPSSetFrontProcessWithOptions
 T _SLSAddSurface
+T _SLSAddWindowToWindowOrderingGroup
 T _SLSAddWindowsToSpaces
 T _SLSAppearanceThemeForEnvironment
 T _SLSBindSurface
@@ -111,6 +112,7 @@ T _SLSCopySpaces
 T _SLSCopySpacesForWindows
 T _SLSCopySystemStatusBarMetrics
 T _SLSCopyWindowColorSpace
+T _SLSCopyWindowGroup
 T _SLSCreateLayerContext
 T _SLSCurrentInputPointerPosition
 T _SLSDisplayChangedSeed
@@ -181,6 +183,7 @@ T _SLSOrderWindowList
 T _SLSOrderWindowListWithOperation
 T _SLSReenableUpdateTokenWithSeed
 T _SLSReleaseWindow
+T _SLSRemoveFromOrderingGroup
 T _SLSRemoveSurface
 T _SLSRemoveWindowsFromSpaces
 T _SLSServerIsConnected
@@ -226,6 +229,8 @@ T _SLSTileSpaceMoveSpacersForSizeFenced
 T _SLSTransactionCommit
 T _SLSTransactionCreate
 T _SLSTransactionOrderWindow
+T _SLSTransactionOrderWindowGroup
+T _SLSTransactionResetWindow
 T _SLSTransactionSetWindowLevel
 T _SLSTransactionSystemStatusBarRegisterReplicantWindow
 T _SLSTransactionSystemStatusBarRegisterSortedWindow

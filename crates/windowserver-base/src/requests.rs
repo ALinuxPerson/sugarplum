@@ -3,9 +3,11 @@
 use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
-    FrontOptions, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, WindowId, WindowLevel,
+    FrontOptions, GroupOrdering, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, WindowId,
+    WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
+use sugarplum_protocol::transaction::{self, Operation};
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, DockBounds, FadeProperty, Header, Hit,
     PointerState, Reply, ServerMessage,
@@ -165,6 +167,33 @@ impl<B: Backings> WindowServer<B> {
                 return changed;
             }
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
+            C::Transaction { .. } => {
+                let operations = transaction::decode(payload);
+                return self.transaction(client, pid, &operations, fx);
+            }
+            C::CopyOrderingGroup { wid } if request => {
+                let key = (pid, wid);
+                let members = if owned {
+                    self.groups
+                        .descendants(key)
+                        .into_iter()
+                        .filter(|&member| self.windows.contains(member))
+                        .flat_map(|member| member.1.0.to_le_bytes())
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                fx.deliveries.push(Delivery {
+                    to: client,
+                    pid,
+                    message: ServerMessage::OrderingGroup {
+                        seq,
+                        len: members.len() as u32,
+                    },
+                    payload: members,
+                });
+                return false;
+            }
             C::AppPolicy(_)
             | C::ActivatePid { .. }
             | C::Screenshot { .. }
@@ -182,6 +211,8 @@ impl<B: Backings> WindowServer<B> {
             }
             C::Order { .. }
             | C::DeferredOrdering { .. }
+            | C::AddToOrderingGroup { .. }
+            | C::RemoveFromOrderingGroup { .. }
             | C::Title { .. }
             | C::Flush { .. }
             | C::Release { .. }
@@ -419,6 +450,7 @@ impl<B: Backings> WindowServer<B> {
                     self.layout_status(None, fx);
                 }
                 self.stacking.remove(key);
+                self.groups.detach_all(key);
                 self.forget_input_focus(key);
                 tracing::info!(pid = pid.0, wid = wid.0, "window released");
                 self.pass_focus_on(front, fx);
@@ -488,6 +520,28 @@ impl<B: Backings> WindowServer<B> {
                         "window tags"
                     );
                 }
+                false
+            }
+            C::AddToOrderingGroup {
+                parent, ordering, ..
+            } => {
+                let parent_key = (pid, parent);
+                let same_owner = self.windows.get(parent_key).map(|win| win.owner)
+                    == self.windows.get(key).map(|win| win.owner);
+                let attached = same_owner && self.groups.attach(parent_key, key, ordering);
+                tracing::debug!(
+                    pid = pid.0,
+                    parent = parent.0,
+                    child = wid.0,
+                    ordering = i32::from(ordering),
+                    attached,
+                    "ordering group add"
+                );
+                false
+            }
+            C::RemoveFromOrderingGroup { .. } => {
+                self.groups.detach_from_parent(key);
+                tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
                 false
             }
             C::DeferredOrdering { .. } => {
@@ -589,6 +643,8 @@ impl<B: Backings> WindowServer<B> {
             | C::BackgroundEvents { .. }
             | C::BackgroundMask { .. }
             | C::MenuBars(_)
+            | C::Transaction { .. }
+            | C::CopyOrderingGroup { .. }
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");
                 false
@@ -676,7 +732,7 @@ impl<B: Backings> WindowServer<B> {
         } else if was_fading {
             tracing::debug!(pid = key.0.0, wid = key.1.0, "fade cut short");
         }
-        self.stacking.place(key, place, relative_to);
+        self.stacking.place(key, place, relative_to, &self.windows);
         let (pid, wid) = key;
         tracing::info!(
             pid = pid.0,
@@ -688,6 +744,113 @@ impl<B: Backings> WindowServer<B> {
             self.forget_input_focus(key);
         }
         self.pass_focus_on(front, fx);
+    }
+
+    /// Apply a transaction's operations in order, as one step: one `fx`, so nothing is drawn in
+    /// between. Each goes through the code of the single request it stands for. Operations on
+    /// windows the sender does not own are skipped.
+    fn transaction(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        operations: &[Operation],
+        fx: &mut Effects,
+    ) -> bool {
+        use ClientMessage as C;
+        let mut changed = false;
+        for &operation in operations {
+            let wid = operation.wid();
+            let key = (pid, wid);
+            if !self.windows.get(key).is_some_and(|win| win.owner == client) {
+                tracing::debug!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    ?operation,
+                    "transaction operation skipped"
+                );
+                continue;
+            }
+            changed |= match operation {
+                Operation::SetLevel { wid, level } => {
+                    self.apply(pid, Seq::default(), C::Level { wid, level }, fx)
+                }
+                Operation::Order {
+                    wid,
+                    place,
+                    relative,
+                } => self.apply(
+                    pid,
+                    Seq::default(),
+                    C::Order {
+                        wid,
+                        place,
+                        relative_to: relative,
+                    },
+                    fx,
+                ),
+                Operation::OrderGroup {
+                    place, relative, ..
+                } => {
+                    self.order_group(key, place, relative, fx);
+                    true
+                }
+                Operation::Reset { .. } => {
+                    // Big Sur's effect is unknown: this takes the window out of its group.
+                    self.groups.detach_all(key);
+                    false
+                }
+            };
+        }
+        tracing::debug!(
+            pid = pid.0,
+            operations = operations.len(),
+            "transaction applied"
+        );
+        changed
+    }
+
+    /// Order a window with the windows attached under it. Out orders them all out. Any other place
+    /// puts the window where a single order would, then each attached window that is ordered in
+    /// directly above or below its parent, keeping group order; one that is ordered out stays out.
+    fn order_group(
+        &mut self,
+        key: WindowKey,
+        place: OrderPlace,
+        relative_to: WindowId,
+        fx: &mut Effects,
+    ) {
+        self.order_window(key, place, relative_to, fx);
+        if place == OrderPlace::Out {
+            for member in self.groups.descendants(key) {
+                self.order_window(member, OrderPlace::Out, WindowId::NONE, fx);
+            }
+        } else {
+            self.place_attached(key, fx);
+        }
+    }
+
+    /// Put the windows attached under `parent` against it, and theirs against them.
+    fn place_attached(&mut self, parent: WindowKey, fx: &mut Effects) {
+        let (mut above, mut below) = (parent, parent);
+        for (child, ordering) in self.groups.children(parent).to_vec() {
+            if !self.windows.get(child).is_some_and(|win| win.mapped) {
+                continue;
+            }
+            let (place, anchor) = match ordering {
+                GroupOrdering::Above => (OrderPlace::Above, above),
+                GroupOrdering::Below => (OrderPlace::Below, below),
+            };
+            self.order_window(child, place, anchor.1, fx);
+            self.place_attached(child, fx);
+            // The next sibling goes beyond everything that was just placed with this one.
+            let mut placed = vec![child];
+            placed.extend(self.groups.descendants(child));
+            placed.retain(|&member| self.windows.get(member).is_some_and(|win| win.mapped));
+            match ordering {
+                GroupOrdering::Above => above = self.stacking.highest(&placed).unwrap_or(child),
+                GroupOrdering::Below => below = self.stacking.lowest(&placed).unwrap_or(child),
+            }
+        }
     }
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.

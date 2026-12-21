@@ -140,6 +140,68 @@ run_dock_sweep() {
         | tee "$logs/perf.log"
 }
 
+# Window list helpers for the minimize check (the same as the textedit-windows mode of the native runner):
+# fetch_windows writes the compositor's list to $logs/windows-N.json, wstate asks sugarplum-vm-window-state.py about
+# Calculator's windows (calc_pid) in the latest one.
+wl_count=0
+wl_file=
+fetch_windows() {
+    wl_count=$((wl_count + 1))
+    wl_file=$logs/windows-$wl_count.json
+    python3 -I "$stage/sugarplum-vm-window-list.py" "$sock" "windows-$wl_count.json" --timeout 8 > /dev/null && [[ -s $wl_file ]]
+}
+wstate() {
+    python3 -I "$stage/sugarplum-vm-window-state.py" "$@" --pid "$calc_pid" "$wl_file"
+}
+# poll_windows SECONDS COMMAND...: fresh window lists until COMMAND succeeds, within SECONDS.
+poll_windows() {
+    local end=$((SECONDS + $1))
+    shift
+    while :; do
+        if fetch_windows && "$@"; then return 0; fi
+        ((SECONDS < end)) || return 1
+        sleep .5
+    done
+}
+calc_window_on_screen() { wstate present --wid "$calc_wid"; }
+calc_window_gone() { ! wstate present --wid "$calc_wid"; }
+
+# Cmd+M with Calculator active takes its window off screen (AppKit asks the Dock, CoreDockMinimizeItems), and a click on
+# Calculator's Dock tile brings it back. Prints PASS or FAIL per step; both are reported if only the restore fails.
+check_minimize() {
+    local tile_x=$1 tile_y=$2 minimized=0 restored=0 line
+    fetch_windows || { echo 'FAIL Calculator window list is unavailable'; return 1; }
+    line=$(wstate windows | head -n 1) || true
+    if [[ -z $line ]]; then
+        echo 'FAIL Calculator has no window on screen before Cmd+M'
+        return 1
+    fi
+    read -r calc_wid _ <<< "$line"
+    aqua_input 10 keys 125 50 -50 -125
+    if poll_windows 20 calc_window_gone; then
+        echo "PASS Cmd+M takes Calculator's window $calc_wid off screen"
+        minimized=1
+    else
+        echo "FAIL Cmd+M left Calculator's window $calc_wid on screen"
+    fi
+    aqua_snap "$sock" minimized 10 || true
+    kill -0 "$app" 2>/dev/null || { echo 'FAIL Dock died after Cmd+M'; return 1; }
+    if [[ -n $calc_host_pid ]] && ! kill -0 "$calc_host_pid" 2>/dev/null; then
+        echo 'FAIL Calculator exited after Cmd+M'
+        return 1
+    fi
+    echo 'PASS Calculator is still running after Cmd+M'
+    aqua_input 18 mouse "$logs/wayland.log" "$tile_x,$tile_y"
+    if poll_windows 25 calc_window_on_screen; then
+        echo "PASS a click on Calculator's Dock tile brings window $calc_wid back"
+        restored=1
+    else
+        echo "FAIL a click on Calculator's Dock tile did not bring window $calc_wid back"
+    fi
+    aqua_snap "$sock" restored 10 || true
+    ((minimized && restored))
+}
+
 run_dock_launch() {
     local dock_pid= dock_wid= deadline tile tile_count tile_x tile_y i
     local launched=0 calc_first_line attempt_dir calc_host_pid= owner
@@ -375,4 +437,10 @@ run_dock_launch() {
         return 1
     fi
     echo 'Completed Dock launch probe and reactivation/focus sequence'
+    if [[ ${SUGARPLUM_HARNESS_DOCK_MINIMIZE:-0} == 1 ]]; then
+        check_minimize "$react_x" "$react_y" || return 1
+        echo 'Completed Dock minimize and restore check'
+    else
+        echo 'SKIP Cmd+M minimize check: minimizing does not work under Darling yet (SUGARPLUM_HARNESS_DOCK_MINIMIZE=1 runs it)'
+    fi
 }

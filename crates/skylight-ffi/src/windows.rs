@@ -1,10 +1,11 @@
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
-    BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
-    activation_tag,
+    BackingType, CgError, ConnectionId, GroupOrdering, OrderPlace, WindowId, WindowLevel,
+    WindowTags, activation_tag,
 };
 use sugarplum_protocol::FadeProperty;
+use sugarplum_protocol::transaction::Operation;
 use sugarplum_skylight::window::{self, ShapeCoordinates, TagChange};
 use sugarplum_sys::{
     cf, coregraphics,
@@ -59,8 +60,70 @@ fn trace_pointer_request(function: &'static str, calls: &AtomicU64) {
 
 /// The order mode a transaction stores: Big Sur's `SLSTransactionOrderWindow` keeps only the low byte of its
 /// `mode` argument, so -1 (below) may arrive as 255 and still mean below.
-fn transaction_order_place(mode: i32) -> OrderPlace {
-    OrderPlace::from(i32::from(mode.to_le_bytes()[0].cast_signed()))
+fn transaction_order_place(mode: i32) -> Option<OrderPlace> {
+    OrderPlace::try_from(i32::from(mode.to_le_bytes()[0].cast_signed())).ok()
+}
+
+/// The log target of everything transactions do: `SUGARPLUM_LOG=sugarplum_skylight::transactions=debug`.
+const TRANSACTIONS: &str = "sugarplum_skylight::transactions";
+
+/// Log one add to a transaction: a debug line with the raw mode (or level), a warning if the transaction is unknown.
+fn log_add(
+    txn: Raw,
+    function: &'static str,
+    wid: WindowId,
+    value: i32,
+    relative: WindowId,
+    added: bool,
+) {
+    with_logging(|| {
+        tracing::debug!(
+            target: TRANSACTIONS,
+            txn = %format_args!("{txn:p}"),
+            function,
+            wid = wid.0,
+            raw = value,
+            relative = relative.0,
+            added,
+            "transaction operation"
+        );
+        if !added {
+            tracing::warn!(
+                target: TRANSACTIONS,
+                txn = %format_args!("{txn:p}"),
+                function,
+                wid = wid.0,
+                "operation dropped: unknown transaction"
+            );
+        }
+    });
+}
+
+/// Log an add that was refused for its order mode.
+fn log_refused(txn: Raw, function: &'static str, wid: WindowId, mode: i32) {
+    with_logging(|| {
+        tracing::warn!(
+            target: TRANSACTIONS,
+            txn = %format_args!("{txn:p}"),
+            function,
+            wid = wid.0,
+            mode,
+            "operation refused: order mode outside -1 to 2"
+        );
+    });
+}
+
+/// The invalid-connection status the Big Sur group calls return for connection 0.
+const INVALID_CONNECTION: i32 = 1002;
+
+/// The group name `SLSCopyWindowGroup` takes for the windows attached under a window.
+const ORDERING_GROUP: &str = "orderingGroup";
+/// The other name it takes. We have no movement groups, so it answers an empty list.
+const MOVEMENT_GROUP: &str = "movementGroup";
+
+#[allow(unsafe_code)]
+unsafe extern "C" {
+    fn malloc(size: usize) -> *mut std::ffi::c_void;
 }
 
 /// What Big Sur's internal `set_or_clear_tag` does for the activation setters: tag bit `bit` is set
@@ -121,11 +184,16 @@ mod tests {
 
     #[test]
     fn transaction_order_modes_are_signed_bytes() {
-        assert_eq!(transaction_order_place(0), OrderPlace::Out);
-        assert_eq!(transaction_order_place(1), OrderPlace::Above);
-        assert_eq!(transaction_order_place(-1), OrderPlace::Below);
-        assert_eq!(transaction_order_place(0xff), OrderPlace::Below);
-        assert_eq!(transaction_order_place(0x100), OrderPlace::Out);
+        assert_eq!(transaction_order_place(0), Some(OrderPlace::Out));
+        assert_eq!(transaction_order_place(1), Some(OrderPlace::Above));
+        assert_eq!(transaction_order_place(2), Some(OrderPlace::Front));
+        assert_eq!(transaction_order_place(-1), Some(OrderPlace::Below));
+        assert_eq!(transaction_order_place(0xff), Some(OrderPlace::Below));
+        assert_eq!(transaction_order_place(0x100), Some(OrderPlace::Out));
+        // Refused modes are skipped: 3 and -2 (0xfe), as Big Sur refuses them with 1001.
+        assert_eq!(transaction_order_place(3), None);
+        assert_eq!(transaction_order_place(-2), None);
+        assert_eq!(transaction_order_place(0x7f), None);
     }
 
     // The transaction object is never read, and nothing here has a server to answer.
@@ -137,8 +205,112 @@ mod tests {
         unsafe {
             SLSTransactionSetWindowLevel(null_mut(), unknown, 101);
             SLSTransactionOrderWindow(null_mut(), unknown, 0, WindowId::NONE);
+            SLSTransactionOrderWindowGroup(null_mut(), unknown, 3, WindowId::NONE);
+            SLSTransactionResetWindow(null_mut(), unknown);
             assert_eq!(SLSTransactionCommit(null_mut(), 0), 0);
             assert_eq!(SLSTransactionCommit(null_mut(), 1), 0);
+        }
+    }
+
+    // Nothing here has a server to answer, and the windows are unknown to SkyLight.
+    #[test]
+    #[allow(unsafe_code, clippy::multiple_unsafe_ops_per_block)]
+    fn refused_order_modes_return_1001_and_a_list_rewrites_mode_2() {
+        let cid = ConnectionId(1);
+        let id = WindowId(0x7fff_fff1);
+        // SAFETY: plain values, no pointers.
+        unsafe {
+            for mode in [3, -2, 100, i32::MIN] {
+                assert_eq!(SLSOrderWindow(cid, id, mode, WindowId::NONE), 1001);
+            }
+            for mode in [-1, 0, 1, 2] {
+                assert_eq!(SLSOrderWindow(cid, id, mode, WindowId::NONE), 0);
+            }
+        }
+        let ids = [id, id, id, id];
+        let mut modes = [2, 3, 1, -2];
+        let relatives = [WindowId::NONE; 4];
+        // SAFETY: four entries in each array, and `modes` is writable.
+        let status = unsafe {
+            SLSOrderWindowList(cid, ids.as_ptr(), modes.as_mut_ptr(), relatives.as_ptr(), 4)
+        };
+        assert_eq!(status, 1001);
+        assert_eq!(modes, [1, 3, 1, -2]);
+        let mut fine = [2, 0];
+        // SAFETY: as above, two entries.
+        let status = unsafe {
+            SLSOrderWindowList(cid, ids.as_ptr(), fine.as_mut_ptr(), relatives.as_ptr(), 2)
+        };
+        assert_eq!((status, fine), (0, [1, 0]));
+    }
+
+    #[test]
+    #[allow(unsafe_code, clippy::multiple_unsafe_ops_per_block)]
+    fn ordering_group_calls_check_their_arguments_like_big_sur() {
+        let cid = ConnectionId(1);
+        let (one, two) = (WindowId(0x7fff_fff2), WindowId(0x7fff_fff3));
+        // SAFETY: plain values, no pointers.
+        unsafe {
+            assert_eq!(SLSAddWindowToWindowOrderingGroup(cid, one, one, 1), 1001);
+            assert_eq!(
+                SLSAddWindowToWindowOrderingGroup(ConnectionId(0), one, two, 1),
+                1002
+            );
+            // Windows this process does not own are unknown.
+            assert_eq!(SLSAddWindowToWindowOrderingGroup(cid, one, two, 1), 1001);
+            assert_eq!(SLSRemoveFromOrderingGroup(ConnectionId(0), one), 1002);
+            assert_eq!(SLSRemoveFromOrderingGroup(cid, one), 1001);
+        }
+        let ordering = cf::string("orderingGroup");
+        let movement = cf::string("movementGroup");
+        let other = cf::string("somethingElse");
+        let mut ids: *mut u32 = 8 as *mut u32;
+        let mut count = 7;
+        // SAFETY: the out-pointers are valid, and the group is a live CFString.
+        unsafe {
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, ordering.as_raw(), null_mut(), &mut count),
+                1001
+            );
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, ordering.as_raw(), &mut ids, null_mut()),
+                1001
+            );
+            assert_eq!(
+                SLSCopyWindowGroup(
+                    ConnectionId(0),
+                    one,
+                    ordering.as_raw(),
+                    &mut ids,
+                    &mut count
+                ),
+                1002
+            );
+            // Unknown or missing group names are refused, after the outputs were zeroed.
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, other.as_raw(), &mut ids, &mut count),
+                1001
+            );
+            assert_eq!((ids.is_null(), count), (true, 0));
+            ids = 8 as *mut u32;
+            count = 7;
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, null_mut(), &mut ids, &mut count),
+                1001
+            );
+            ids = 8 as *mut u32;
+            count = 7;
+            // The movement group is empty, and so is the ordering group without a server.
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, movement.as_raw(), &mut ids, &mut count),
+                0
+            );
+            assert_eq!((ids.is_null(), count), (true, 0));
+            assert_eq!(
+                SLSCopyWindowGroup(cid, one, ordering.as_raw(), &mut ids, &mut count),
+                0
+            );
+            assert_eq!((ids.is_null(), count), (true, 0));
         }
     }
 
@@ -159,33 +331,76 @@ mod tests {
 }
 
 abi! {
-    // Big Sur NSCGSStatusItemMark releases the transaction after commit.
-    // Our window operations are immediate, but each transaction still needs
-    // a distinct CF object with Create ownership.
+    // Big Sur NSCGSStatusItemMark releases the transaction after commit. Each transaction is a
+    // distinct CF object (SkyLight keeps its operations by its address). One that is released without a
+    // commit leaves its small buffer behind until the address is reused.
     fn SLSTransactionCreate(_: ConnectionId) -> Raw {
-        cf::dictionary(&[]).into_raw()
+        let transaction = cf::dictionary(&[]).into_raw();
+        skylight().transaction_create(transaction as usize);
+        with_logging(|| tracing::debug!(target: TRANSACTIONS, txn = %format_args!("{transaction:p}"), "SLSTransactionCreate"));
+        transaction
     }
-    // The window level and order of a transaction are applied at once, as SLSSetWindowLevel and
-    // SLSOrderWindow do, because we have no transactions on the server; the commit has nothing left
-    // to send. Big Sur serializes each into the transaction (`mode` keeps only its low byte) and
-    // returns void. SLSTransactionOrderWindowGroup and SLSTransactionResetWindow stay stock stubs.
-    // Prototypes: docs/internals/events-and-menus.md.
-    fn SLSTransactionSetWindowLevel(_: Raw, id: WindowId, level: i32) {
-        skylight().set_window_level(id, WindowLevel::from(level));
+    // Big Sur 20G1443 serializes each of these into the transaction buffer and returns void; nothing
+    // changes until `SLSTransactionCommit`, which applies them all as one step. `mode` keeps only its
+    // low byte, so it is a signed byte, and a mode other than -1 to 2 is skipped. The group order
+    // (opcode 2, 0x7fff24d3a357) has the shape of the window order (opcode 1); the reset (opcode 0x16,
+    // 0x7fff24d3c0b7) takes only the window. What a reset does is not known, see
+    // docs/internals/events-and-menus.md. Prototypes: the same document. Each call is logged under
+    // `sugarplum_skylight::transactions`, with the raw mode.
+    fn SLSTransactionSetWindowLevel(txn: Raw, id: WindowId, level: i32) {
+        let operation = Operation::SetLevel { wid: id, level: WindowLevel::from(level) };
+        let added = skylight().transaction_add(txn as usize, operation);
+        log_add(txn, "SLSTransactionSetWindowLevel", id, level, WindowId::NONE, added);
     }
-    fn SLSTransactionOrderWindow(_: Raw, id: WindowId, mode: i32, relative: WindowId) {
-        with_logging(|| skylight().order_window(id, transaction_order_place(mode), relative));
+    fn SLSTransactionOrderWindow(txn: Raw, id: WindowId, mode: i32, relative: WindowId) {
+        let Some(place) = transaction_order_place(mode) else {
+            log_refused(txn, "SLSTransactionOrderWindow", id, mode);
+            return;
+        };
+        let added = skylight().transaction_add(txn as usize, Operation::Order { wid: id, place, relative });
+        log_add(txn, "SLSTransactionOrderWindow", id, mode, relative, added);
     }
-    fn SLSTransactionCommit(_: Raw, _: u8) -> i32 {
+    fn SLSTransactionOrderWindowGroup(txn: Raw, id: WindowId, mode: i32, relative: WindowId) {
+        let Some(place) = transaction_order_place(mode) else {
+            log_refused(txn, "SLSTransactionOrderWindowGroup", id, mode);
+            return;
+        };
+        let added = skylight().transaction_add(txn as usize, Operation::OrderGroup { wid: id, place, relative });
+        log_add(txn, "SLSTransactionOrderWindowGroup", id, mode, relative, added);
+    }
+    fn SLSTransactionResetWindow(txn: Raw, id: WindowId) {
+        let added = skylight().transaction_add(txn as usize, Operation::Reset { wid: id });
+        log_add(txn, "SLSTransactionResetWindow", id, 0, WindowId::NONE, added);
+    }
+    // Big Sur returns a status that an asynchronous commit does not set (see the document), so 0.
+    fn SLSTransactionCommit(txn: Raw, synchronous: u8) -> i32 {
+        with_logging(|| {
+            match skylight().transaction_commit(txn as usize) {
+                Some(operations) => tracing::debug!(
+                    target: TRANSACTIONS,
+                    txn = %format_args!("{txn:p}"),
+                    operations,
+                    synchronous,
+                    "SLSTransactionCommit"
+                ),
+                None => tracing::warn!(
+                    target: TRANSACTIONS,
+                    txn = %format_args!("{txn:p}"),
+                    "SLSTransactionCommit on an unknown transaction"
+                ),
+            }
+        });
         0
     }
     fn SLSTransactionSystemStatusBarRegisterSortedWindow(
         _: Raw, id: WindowId, _: i32, _: Raw, _: i32, _: i32, _: f32, _: u32
     ) -> i32 {
+        with_logging(|| tracing::debug!(target: TRANSACTIONS, wid = id.0, "SLSTransactionSystemStatusBarRegisterSortedWindow"));
         with_logging(|| skylight().set_status_item(id, true));
         0
     }
     fn SLSTransactionSystemStatusBarUnregisterWindow(_: Raw, id: WindowId) -> i32 {
+        with_logging(|| tracing::debug!(target: TRANSACTIONS, wid = id.0, "SLSTransactionSystemStatusBarUnregisterWindow"));
         with_logging(|| skylight().set_status_item(id, false));
         0
     }
@@ -215,11 +430,18 @@ abi! {
         // SAFETY: the region and window ID pointer have the same contract as SLSNewWindow.
         unsafe { SLSNewWindow(cid, backing, x, y, region, id) }
     }
+    // Big Sur 20G1443: modes -1 to 2 only; any other (3, -2, ...) returns 1001 and changes nothing.
     fn SLSOrderWindow(_: ConnectionId, id: WindowId, place: i32, relative: WindowId) -> i32 {
-        with_logging(|| skylight().order_window(id, OrderPlace::from(place), relative));
+        let Ok(place) = OrderPlace::try_from(place) else {
+            return CgError::IllegalArgument.code();
+        };
+        with_logging(|| skylight().order_window(id, place, relative));
         0
     }
-    fn SLSOrderWindowList(_: ConnectionId, ids: *const WindowId, places: *const i32,
+    // Big Sur 20G1443 applies the entries in order, one after another, and rewrites mode 2 to 1 in the
+    // caller's `places` array, which is therefore not const. A refused entry is skipped and the rest
+    // apply; the call returns 1001 if any was refused. (That the rest apply is unverified.)
+    fn SLSOrderWindowList(_: ConnectionId, ids: *const WindowId, places: *mut i32,
         relatives: *const WindowId, count: u32) -> i32 {
         if count == 0 || ids.is_null() || places.is_null() || relatives.is_null() {
             return CgError::Failure.code();
@@ -228,15 +450,95 @@ abi! {
         let count = count as usize;
         // SAFETY: the caller passes `count` window ids in a non-null array.
         let ids = unsafe { std::slice::from_raw_parts(ids, count) };
-        // SAFETY: as above, for `count` placements.
-        let places = unsafe { std::slice::from_raw_parts(places, count) };
+        // SAFETY: as above, for `count` placements, which the caller lets us write.
+        let places = unsafe { std::slice::from_raw_parts_mut(places, count) };
         // SAFETY: as above, for `count` relative windows.
         let relatives = unsafe { std::slice::from_raw_parts(relatives, count) };
+        let mut refused = false;
         with_logging(|| {
-            for ((&id, &place), &relative) in ids.iter().zip(places).zip(relatives) {
-                skylight().order_window(id, OrderPlace::from(place), relative);
+            for ((&id, place), &relative) in ids.iter().zip(places.iter_mut()).zip(relatives) {
+                let Ok(order) = OrderPlace::try_from(*place) else {
+                    refused = true;
+                    continue;
+                };
+                skylight().order_window(id, order, relative);
+                if order == OrderPlace::Front {
+                    *place = 1;
+                }
             }
         });
+        if refused { CgError::IllegalArgument.code() } else { 0 }
+    }
+    // Big Sur 20G1443, 0x7fff24b6a875: (int cid, uint32 parent, uint32 child, int32 ordering) -> int.
+    // 1001 if parent == child, 1002 if the connection is invalid, 1001 if either window is unknown
+    // (`CGSWindowByID`), else it sends a message and returns 0. WindowServer keeps the group. AppKit
+    // passes ordering 1 (a save sheet to its document); that 1 means directly above, -1 below and
+    // anything else counts as above is inferred.
+    fn SLSAddWindowToWindowOrderingGroup(cid: ConnectionId, parent: WindowId, child: WindowId, ordering: i32) -> i32 {
+        if parent == child {
+            return CgError::IllegalArgument.code();
+        }
+        if cid == ConnectionId(0) {
+            return INVALID_CONNECTION;
+        }
+        if !skylight().owns_window(parent) || !skylight().owns_window(child) {
+            return CgError::IllegalArgument.code();
+        }
+        with_logging(|| skylight().add_to_ordering_group(parent, child, GroupOrdering::from(ordering)));
+        0
+    }
+    // Big Sur 20G1443, 0x7fff24b6a96a: (int cid, uint32 wid) -> int. 1002 without a connection, 1001
+    // for an unknown window, else 0.
+    fn SLSRemoveFromOrderingGroup(cid: ConnectionId, id: WindowId) -> i32 {
+        if cid == ConnectionId(0) {
+            return INVALID_CONNECTION;
+        }
+        if !skylight().owns_window(id) {
+            return CgError::IllegalArgument.code();
+        }
+        with_logging(|| skylight().remove_from_ordering_group(id));
+        0
+    }
+    // Big Sur 20G1443, 0x7fff24b69161: (int cid, uint32 wid, CFStringRef group, uint32 **ids, int *count)
+    // -> int. The "array" is not a CFArray: Big Sur copies the window IDs of WindowServer's reply into
+    // a malloc'd `uint32_t[]` (the caller frees it) and sets `*count` to the byte size divided by 4.
+    // It zeroes both outputs first and returns 1001 if either pointer is NULL, 1002 for an invalid
+    // connection, 1001 unless `group` is "movementGroup" or "orderingGroup". An empty reply leaves
+    // `*ids` NULL. Our orderingGroup is the windows attached under `wid` in group order, our
+    // movementGroup is empty (no movement groups): both inferred.
+    fn SLSCopyWindowGroup(cid: ConnectionId, id: WindowId, group: Raw, ids: *mut *mut u32, count: *mut i32) -> i32 {
+        if cid == ConnectionId(0) {
+            return INVALID_CONNECTION;
+        }
+        if ids.is_null() || count.is_null() {
+            return CgError::IllegalArgument.code();
+        }
+        // SAFETY: the out-pointers are non-null and the caller's storage for these values.
+        unsafe { write_out(ids, null_mut()) };
+        // SAFETY: as above.
+        unsafe { write_out(count, 0) };
+        // SAFETY: the caller passes null or a live CFString.
+        let group = unsafe { cf::read_string(group) };
+        let members = match group.as_deref() {
+            Some(MOVEMENT_GROUP) => Vec::new(),
+            Some(ORDERING_GROUP) => with_logging(|| skylight().ordering_group(id)),
+            _ => return CgError::IllegalArgument.code(),
+        };
+        if members.is_empty() {
+            return 0;
+        }
+        // SAFETY: plain allocation; the caller frees it with `free`.
+        let buffer = unsafe { malloc(members.len() * 4) }.cast::<u32>();
+        if buffer.is_null() {
+            return CgError::Failure.code();
+        }
+        let words: Vec<u32> = members.iter().map(|member| member.0).collect();
+        // SAFETY: `buffer` has room for `words.len()` words, and the two do not overlap.
+        unsafe { std::ptr::copy_nonoverlapping(words.as_ptr(), buffer, words.len()) };
+        // SAFETY: the out-pointers are non-null and the caller's storage for these values.
+        unsafe { write_out(ids, buffer) };
+        // SAFETY: as above.
+        unsafe { write_out(count, members.len() as i32) };
         0
     }
     fn SLSOrderFrontConditionally(_: ConnectionId, id: WindowId, _: u64) -> i32 {

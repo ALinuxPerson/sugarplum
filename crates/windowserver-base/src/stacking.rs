@@ -21,19 +21,79 @@ impl Stacking {
         }
     }
 
-    /// Move a window to where `place` says, relative to the window numbered
-    /// `relative_to` if it is stacked.
-    pub fn place(&mut self, key: WindowKey, place: OrderPlace, relative_to: WindowId) {
+    /// Move a window to where `place` says. Without a relative window (`relative_to` of
+    /// [`WindowId::NONE`], or one that is not stacked) Big Sur raises to the top of the window's level
+    /// for [`OrderPlace::Above`] and [`OrderPlace::Front`], and sends it to the bottom of its level for
+    /// [`OrderPlace::Below`]. With one, [`OrderPlace::Above`] and [`OrderPlace::Below`] put it directly
+    /// above or below that window, and [`OrderPlace::Front`] ignores it.
+    pub fn place(
+        &mut self,
+        key: WindowKey,
+        place: OrderPlace,
+        relative_to: WindowId,
+        windows: &Windows,
+    ) {
+        if place == OrderPlace::Out {
+            // An ordered-out window is not drawn, so its place only matters while it fades.
+            self.order.retain(|&item| item != key);
+            let index = self
+                .relative_index(key, relative_to)
+                .unwrap_or(self.order.len());
+            self.order.insert(index, key);
+            return;
+        }
+        if windows.get(key).is_none() {
+            self.order.retain(|&item| item != key);
+            self.order.push(key);
+            return;
+        }
         self.order.retain(|&item| item != key);
-        let relative = self.order.iter().position(|&(_, wid)| wid == relative_to);
-        let index = match (place, relative) {
-            (OrderPlace::Front, _) => self.order.len(),
-            (OrderPlace::Above, Some(index)) => index + 1,
-            (_, Some(index)) => index,
-            (OrderPlace::Below, None) => 0,
-            _ => self.order.len(),
+        let relative = match place {
+            OrderPlace::Front => None,
+            _ => self.relative_index(key, relative_to),
         };
+        match (place, relative) {
+            (OrderPlace::Above, Some(index)) => self.order.insert(index + 1, key),
+            (OrderPlace::Below, Some(index)) => self.order.insert(index, key),
+            (OrderPlace::Below, None) => self.lower_in_level(key, windows),
+            _ => self.raise_in_level(key, windows),
+        }
+    }
+
+    /// Where the window numbered `relative_to` is, if it is stacked and is not `key`. Window numbers
+    /// are global, and a window can be ordered against another connection's.
+    fn relative_index(&self, key: WindowKey, relative_to: WindowId) -> Option<usize> {
+        (relative_to != WindowId::NONE && relative_to != key.1).then_some(())?;
+        self.order.iter().position(|&(_, wid)| wid == relative_to)
+    }
+
+    /// Send a window to the bottom of its own level: right before the first other window whose level
+    /// is not lower, or to the top if there is none.
+    pub fn lower_in_level(&mut self, key: WindowKey, windows: &Windows) {
+        let Some(level) = windows.get(key).map(|win| win.level) else {
+            return;
+        };
+        self.order.retain(|&item| item != key);
+        let index = self
+            .order
+            .iter()
+            .position(|&item| windows.get(item).is_some_and(|win| win.level >= level))
+            .unwrap_or(self.order.len());
         self.order.insert(index, key);
+    }
+
+    /// The topmost of these windows in the stack, if any is stacked.
+    pub fn highest(&self, keys: &[WindowKey]) -> Option<WindowKey> {
+        self.order
+            .iter()
+            .rev()
+            .copied()
+            .find(|key| keys.contains(key))
+    }
+
+    /// The lowest of these windows in the stack, if any is stacked.
+    pub fn lowest(&self, keys: &[WindowKey]) -> Option<WindowKey> {
+        self.order.iter().copied().find(|key| keys.contains(key))
     }
 
     /// Move a window to the top of its own level: right after the last other window whose level is

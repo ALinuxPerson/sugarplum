@@ -28,5 +28,6 @@ pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use window::{
-    BackingType, FrontOptions, OrderPlace, SurfacePlace, WindowLevel, WindowTags, activation_tag,
+    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderPlace, SurfacePlace,
+    WindowLevel, WindowTags, activation_tag,
 };

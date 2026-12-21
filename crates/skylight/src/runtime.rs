@@ -3,7 +3,8 @@
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, keyboard, lock, space};
 use sugarplum_models::{
-    ConnectionId, DesktopRect, DisplayConfig, FrontOptions, ModifierKey, MouseButton, Pid, WindowId,
+    ConnectionId, DesktopRect, DisplayConfig, FrontOptions, GroupOrdering, ModifierKey,
+    MouseButton, Pid, WindowId,
 };
 use sugarplum_protocol::background;
 use sugarplum_protocol::{
@@ -113,6 +114,7 @@ impl SkyLight {
             ServerMessage::Input(event) => event,
             ServerMessage::Reply(_)
             | ServerMessage::SpacesReply { .. }
+            | ServerMessage::OrderingGroup { .. }
             | ServerMessage::Screenshot { .. }
             | ServerMessage::WindowList { .. } => return,
         };
@@ -219,6 +221,39 @@ impl SkyLight {
     /// or another. WindowServer answers with an activation for the app, which is what changes it.
     pub fn activate_pid(&'static self, target: Pid, options: FrontOptions) {
         self.send(ClientMessage::ActivatePid { target, options });
+    }
+
+    /// Attach `child` to `parent`'s ordering group (`SLSAddWindowToWindowOrderingGroup`). WindowServer
+    /// keeps the groups.
+    pub fn add_to_ordering_group(
+        &'static self,
+        parent: WindowId,
+        child: WindowId,
+        ordering: GroupOrdering,
+    ) {
+        self.send(ClientMessage::AddToOrderingGroup {
+            parent,
+            child,
+            ordering,
+        });
+    }
+
+    /// Take a window out of the ordering group it is attached to (`SLSRemoveFromOrderingGroup`).
+    pub fn remove_from_ordering_group(&'static self, id: WindowId) {
+        self.send(ClientMessage::RemoveFromOrderingGroup { wid: id });
+    }
+
+    /// The windows attached under `id`, in group order (`SLSCopyWindowGroup`). Empty without a reply.
+    pub fn ordering_group(&'static self, id: WindowId) -> Vec<WindowId> {
+        match self.exchange(ClientMessage::CopyOrderingGroup { wid: id }, &[]) {
+            Some((ServerMessage::OrderingGroup { .. }, bytes)) => bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|&word| WindowId(u32::from_le_bytes(word)))
+                .collect(),
+            _ => Vec::new(),
+        }
     }
 
     /// Complete the click activation WindowServer deferred for a window of this app

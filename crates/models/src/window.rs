@@ -123,14 +123,61 @@ pub enum OrderPlace {
     Front,
 }
 
-impl From<i32> for OrderPlace {
-    /// Unnamed values count by their sign.
-    fn from(value: i32) -> Self {
+/// An order mode Big Sur refuses (`kCGErrorIllegalArgument`, 1001), such as 3 or -2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct InvalidOrderMode(pub i32);
+
+impl fmt::Display for InvalidOrderMode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "invalid window order mode {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidOrderMode {}
+
+impl TryFrom<i32> for OrderPlace {
+    type Error = InvalidOrderMode;
+
+    /// The modes Big Sur 20G1443 accepts: -1 (below), 0 (out), 1 (above) and 2 (front). Anything else
+    /// is refused and changes nothing.
+    fn try_from(value: i32) -> Result<Self, InvalidOrderMode> {
         match value {
-            0 => Self::Out,
-            2 => Self::Front,
-            1.. => Self::Above,
-            ..0 => Self::Below,
+            0 => Ok(Self::Out),
+            1 => Ok(Self::Above),
+            2 => Ok(Self::Front),
+            -1 => Ok(Self::Below),
+            _ => Err(InvalidOrderMode(value)),
+        }
+    }
+}
+
+/// How a window attached to a parent with `SLSAddWindowToWindowOrderingGroup` sits against it: the
+/// `ordering` argument. 1 is above and -1 below; the meaning of other values is not known, and they
+/// count as above.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GroupOrdering {
+    /// Directly above the parent.
+    #[default]
+    Above,
+    /// Directly below the parent.
+    Below,
+}
+
+impl From<i32> for GroupOrdering {
+    fn from(value: i32) -> Self {
+        if value == -1 {
+            Self::Below
+        } else {
+            Self::Above
+        }
+    }
+}
+
+impl From<GroupOrdering> for i32 {
+    fn from(ordering: GroupOrdering) -> Self {
+        match ordering {
+            GroupOrdering::Above => 1,
+            GroupOrdering::Below => -1,
         }
     }
 }
@@ -286,12 +333,22 @@ mod tests {
     }
 
     #[test]
-    fn places_keep_their_values() {
+    fn places_keep_their_values_and_other_modes_are_refused() {
         for value in [-1, 0, 1, 2] {
-            assert_eq!(i32::from(OrderPlace::from(value)), value);
+            assert_eq!(OrderPlace::try_from(value).map(i32::from), Ok(value));
         }
-        assert_eq!(OrderPlace::from(7), OrderPlace::Above);
-        assert_eq!(OrderPlace::from(-7), OrderPlace::Below);
+        for value in [3, -2, 7, i32::MIN, 256] {
+            assert_eq!(OrderPlace::try_from(value), Err(InvalidOrderMode(value)));
+        }
+    }
+
+    #[test]
+    fn group_orderings_are_above_unless_minus_one() {
+        assert_eq!(GroupOrdering::from(1), GroupOrdering::Above);
+        assert_eq!(GroupOrdering::from(-1), GroupOrdering::Below);
+        assert_eq!(GroupOrdering::from(0), GroupOrdering::Above);
+        assert_eq!(GroupOrdering::from(5), GroupOrdering::Above);
+        assert_eq!(i32::from(GroupOrdering::Below), -1);
     }
 
     #[test]

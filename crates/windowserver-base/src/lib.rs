@@ -9,6 +9,7 @@
 
 mod background;
 mod backing;
+mod groups;
 mod input;
 mod menu_bar;
 mod pointer;
@@ -33,6 +34,7 @@ pub use window::{Window, WindowKey};
 pub use window_list::WindowListRequest;
 
 use background::Background;
+use groups::OrderingGroups;
 use input::Keyboard;
 use menu_bar::MenuBars;
 use pointer::Pointer;
@@ -107,6 +109,7 @@ pub struct WindowServer<B> {
     backings: B,
     windows: Windows,
     stacking: Stacking,
+    groups: OrderingGroups,
     spaces: Spaces,
     pointer: Pointer,
     keyboard: Keyboard,
@@ -124,6 +127,7 @@ impl<B: Backings> WindowServer<B> {
             backings,
             windows: Windows::default(),
             stacking: Stacking::default(),
+            groups: OrderingGroups::default(),
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
@@ -326,6 +330,7 @@ impl<B: Backings> WindowServer<B> {
         let released = self.windows.remove_owned_by(client);
         for &key in &released {
             self.spaces.forget_window(key.1);
+            self.groups.detach_all(key);
             self.backings.unmap(key);
         }
         if !released.is_empty() {

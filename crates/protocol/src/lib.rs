@@ -13,6 +13,7 @@ mod reply;
 mod server;
 pub mod spaces;
 mod stream;
+pub mod transaction;
 
 pub use client::{AppPolicy, ClientMessage, FadeProperty};
 pub use frame::{Decode, DecodeError, Encode, FRAME_LEN, Frame, Header, MAGIC, Opcode};

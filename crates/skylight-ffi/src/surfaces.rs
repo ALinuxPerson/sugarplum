@@ -158,10 +158,12 @@ abi! {
     // Place 2 becomes place 1 relative to 0. One window is SLSOrderWindow.
     fn SLSOrderWindowListWithOperation(_: ConnectionId, ids: *const WindowId, place: i32,
         relative: WindowId, count: i32) -> i32 {
+        // Mode 3 and the other refused modes return 1001 below, after the argument checks.
+        let order = OrderPlace::try_from(place);
         let (place, relative) = if place == PLACE_FRONT {
-            (OrderPlace::Above, WindowId::NONE)
+            (Ok(OrderPlace::Above), WindowId::NONE)
         } else {
-            (OrderPlace::from(place), relative)
+            (order, relative)
         };
         if ids.is_null() || count == 0 {
             return CgError::Failure.code();
@@ -169,6 +171,9 @@ abi! {
         if !(0..=MAX_WINDOW_LIST).contains(&count) {
             return CgError::IllegalArgument.code();
         }
+        let Ok(place) = place else {
+            return CgError::IllegalArgument.code();
+        };
         // SAFETY: the caller passes `count` window ids in a non-null array.
         let ids = unsafe { std::slice::from_raw_parts(ids, count as usize) };
         with_logging(|| {

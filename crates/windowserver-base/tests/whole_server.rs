@@ -5,12 +5,13 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig,
-    DockOrientation, DockReason, EvdevCode, FrontOptions, MenuBarRecord, MenuBarRect, Modifiers,
-    MouseButton, OrderPlace, Pid, PixelSize, ScreenshotError, ScreenshotFlags, Seq, SpaceId,
-    SpaceLevel, SpaceMask, SpaceOwner, SpaceType, WindowId, WindowLevel, WindowTags, XkbKeycode,
-    activation_tag,
+    DockOrientation, DockReason, EvdevCode, FrontOptions, GroupOrdering, MenuBarRecord,
+    MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelSize, ScreenshotError,
+    ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, WindowId,
+    WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
+use sugarplum_protocol::transaction::{self, Operation};
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Connected, DockBounds, FadeProperty, Geometry, Header, Hit,
     InputAction, InputEvent, Metadata, PointerState, Reply, ServerMessage,
@@ -3192,4 +3193,337 @@ fn key_events_carry_the_receiving_connection_as_owner_and_pointer_events_the_win
         panic!("one press");
     };
     assert_eq!((to, event.owner), (a.id, a.id));
+}
+
+/// Send a transaction: one `Transaction` message with its operations as the payload.
+fn transaction(server: &mut Server, client: Client, operations: &[Operation]) -> Effects {
+    let payload = transaction::encode(operations);
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    let message = ClientMessage::Transaction {
+        len: payload.len() as u32,
+    };
+    server.handle(client.id, header, message, &payload)
+}
+
+const fn txn_order(window: WindowKey, place: OrderPlace) -> Operation {
+    Operation::Order {
+        wid: window.1,
+        place,
+        relative: WindowId::NONE,
+    }
+}
+
+const fn txn_group(window: WindowKey, place: OrderPlace) -> Operation {
+    Operation::OrderGroup {
+        wid: window.1,
+        place,
+        relative: WindowId::NONE,
+    }
+}
+
+fn attach(server: &mut Server, client: Client, parent: WindowKey, child: WindowKey) {
+    let message = ClientMessage::AddToOrderingGroup {
+        parent: parent.1,
+        child: child.1,
+        ordering: GroupOrdering::Above,
+    };
+    let _ = send(server, client, message);
+}
+
+fn stack(server: &Server) -> Vec<WindowKey> {
+    server.visible_windows().map(Window::key).collect()
+}
+
+fn level_of(server: &mut Server, client: Client, window: WindowKey) -> (WindowLevel, bool) {
+    let metadata: Metadata = exchange(
+        server,
+        client,
+        ClientMessage::WindowMetadata { wid: window.1 },
+    )
+    .body()
+    .expect("metadata");
+    (metadata.level, metadata.ordered)
+}
+
+/// A document, its save sheet and the sheet's second window (all of A, attached as AppKit does), and a
+/// window of B on top of them.
+fn sheet_setup() -> (Server, Client, Client, [WindowKey; 3], WindowKey) {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    let document = add_window_quietly(&mut server, a, "Doc", normal, rect(0, 0, 300, 300));
+    let sheet = add_window_quietly(&mut server, a, "Sheet", normal, rect(20, 0, 200, 100));
+    let extra = add_window_quietly(&mut server, a, "Sheet 2", normal, rect(30, 0, 100, 50));
+    let other = add_window_quietly(&mut server, b, "B", normal, rect(400, 0, 100, 100));
+    attach(&mut server, a, document, sheet);
+    attach(&mut server, a, sheet, extra);
+    assert_eq!(stack(&server), [document, sheet, extra, other]);
+    (server, a, b, [document, sheet, extra], other)
+}
+
+#[test]
+fn a_transaction_applies_its_operations_in_one_call_and_skips_windows_it_does_not_own() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    // A second connection of the same process: its windows are not A's.
+    let a2 = open(&mut server, 10);
+    let _ = exchange(&mut server, a2, ClientMessage::Connect);
+    let normal = WindowLevel::Normal;
+    let mine = add_window_quietly(&mut server, a, "Mine", normal, rect(0, 0, 100, 100));
+    let theirs = add_window_quietly(&mut server, a2, "Theirs", normal, rect(200, 0, 100, 100));
+    let level = WindowLevel::PopUpMenu;
+    let _ = transaction(&mut server, a, &[txn_order(mine, OrderPlace::Above)]);
+    assert_eq!(level_of(&mut server, a, mine), (WindowLevel::Normal, true));
+    let fx = transaction(
+        &mut server,
+        a,
+        &[
+            Operation::SetLevel { wid: mine.1, level },
+            Operation::SetLevel {
+                wid: theirs.1,
+                level,
+            },
+            txn_order(theirs, OrderPlace::Out),
+            txn_order(mine, OrderPlace::Out),
+        ],
+    );
+    assert!(fx.redraw);
+    // Both of mine landed together; the other connection's window is untouched.
+    assert_eq!(level_of(&mut server, a, mine), (level, false));
+    assert_eq!(level_of(&mut server, a2, theirs).0, WindowLevel::Normal);
+    assert_eq!(stack(&server), [theirs]);
+    // Nothing is applied when the operations are only added: an empty payload changes nothing.
+    assert!(!transaction(&mut server, a, &[]).redraw);
+}
+
+#[test]
+fn a_group_order_moves_the_document_with_its_sheets_in_order() {
+    let (mut server, a, b, [document, sheet, extra], other) = sheet_setup();
+    let _ = transaction(&mut server, a, &[txn_group(document, OrderPlace::Above)]);
+    assert_eq!(stack(&server), [other, document, sheet, extra]);
+    // A single order moves only that window.
+    let _ = transaction(&mut server, b, &[txn_order(other, OrderPlace::Above)]);
+    assert_eq!(stack(&server), [document, sheet, extra, other]);
+    let _ = transaction(&mut server, a, &[txn_order(document, OrderPlace::Front)]);
+    assert_eq!(stack(&server), [sheet, extra, other, document]);
+    // The group order brings the sheet and its window back directly above the document.
+    let _ = transaction(&mut server, a, &[txn_group(document, OrderPlace::Front)]);
+    assert_eq!(stack(&server), [other, document, sheet, extra]);
+}
+
+#[test]
+fn a_group_order_out_orders_the_attached_windows_out_and_back_in_keeps_the_others_out() {
+    let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
+    let fx = transaction(&mut server, a, &[txn_group(document, OrderPlace::Out)]);
+    assert!(fx.redraw);
+    assert_eq!(stack(&server), [other]);
+    for window in [document, sheet, extra] {
+        assert!(!level_of(&mut server, a, window).1);
+    }
+    // Ordering the document in again does not bring back windows that are out.
+    let _ = transaction(&mut server, a, &[txn_group(document, OrderPlace::Front)]);
+    assert_eq!(stack(&server), [other, document]);
+    // Bring the sheets back one at a time, then a group order places them against the document.
+    let _ = transaction(
+        &mut server,
+        a,
+        &[
+            txn_order(extra, OrderPlace::Front),
+            txn_order(sheet, OrderPlace::Front),
+            txn_group(document, OrderPlace::Front),
+        ],
+    );
+    assert_eq!(stack(&server), [other, document, sheet, extra]);
+}
+
+fn copy_group(server: &mut Server, client: Client, window: WindowKey) -> Vec<WindowId> {
+    let header = Header {
+        pid: client.pid,
+        seq: Seq(44),
+    };
+    let message = ClientMessage::CopyOrderingGroup { wid: window.1 };
+    let fx = server.handle(client.id, header, message, &[]);
+    let delivery = fx
+        .deliveries
+        .into_iter()
+        .find(|delivery| matches!(delivery.message, ServerMessage::OrderingGroup { .. }))
+        .expect("an ordering group reply");
+    let ServerMessage::OrderingGroup { seq, len } = delivery.message else {
+        unreachable!();
+    };
+    assert_eq!((seq, len as usize), (Seq(44), delivery.payload.len()));
+    delivery
+        .payload
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|&word| WindowId(u32::from_le_bytes(word)))
+        .collect()
+}
+
+#[test]
+fn copying_a_group_lists_the_attached_windows_in_group_order_for_the_owner_only() {
+    let (mut server, a, b, [document, sheet, extra], other) = sheet_setup();
+    assert_eq!(copy_group(&mut server, a, document), [sheet.1, extra.1]);
+    assert_eq!(copy_group(&mut server, a, sheet), [extra.1]);
+    assert_eq!(copy_group(&mut server, a, extra), []);
+    // Another connection's window, or one that is not the sender's, has no group to copy.
+    assert_eq!(copy_group(&mut server, b, other), []);
+    assert_eq!(copy_group(&mut server, b, document), []);
+    // Attaching the document under its own descendant is refused.
+    let message = ClientMessage::AddToOrderingGroup {
+        parent: extra.1,
+        child: document.1,
+        ordering: GroupOrdering::Above,
+    };
+    let _ = send(&mut server, a, message);
+    assert_eq!(copy_group(&mut server, a, document), [sheet.1, extra.1]);
+    // Attaching to a window of another connection is refused too.
+    let foreign = ClientMessage::AddToOrderingGroup {
+        parent: other.1,
+        child: document.1,
+        ordering: GroupOrdering::Above,
+    };
+    let _ = send(&mut server, a, foreign);
+    assert_eq!(copy_group(&mut server, a, document), [sheet.1, extra.1]);
+    // Removing a window takes it out of its parent's group, and its own windows stay with it.
+    let _ = send(
+        &mut server,
+        a,
+        ClientMessage::RemoveFromOrderingGroup { wid: sheet.1 },
+    );
+    assert_eq!(copy_group(&mut server, a, document), []);
+    assert_eq!(copy_group(&mut server, a, sheet), [extra.1]);
+}
+
+#[test]
+fn a_reset_detaches_the_window_from_its_group() {
+    let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
+    let _ = transaction(&mut server, a, &[Operation::Reset { wid: document.1 }]);
+    assert_eq!(copy_group(&mut server, a, document), []);
+    // The document goes to the top alone; the sheet and its window stay where they were.
+    let _ = transaction(&mut server, a, &[txn_group(document, OrderPlace::Front)]);
+    assert_eq!(stack(&server), [sheet, extra, other, document]);
+}
+
+#[test]
+fn releasing_a_window_or_disconnecting_drops_its_group_links() {
+    let (mut server, a, _, [document, sheet, extra], _) = sheet_setup();
+    let _ = send(&mut server, a, ClientMessage::Release { wid: sheet.1 });
+    assert_eq!(copy_group(&mut server, a, document), []);
+    assert_eq!(copy_group(&mut server, a, extra), []);
+    let _ = transaction(&mut server, a, &[txn_group(document, OrderPlace::Front)]);
+    assert_eq!(stack(&server).last(), Some(&document));
+
+    let (mut server, a, b, [document, ..], other) = sheet_setup();
+    let _ = server.disconnect(a.id);
+    assert_eq!(stack(&server), [other]);
+    let (again, _) = connect(&mut server, a.pid.0);
+    assert_eq!(copy_group(&mut server, again, document), []);
+    assert_eq!(copy_group(&mut server, b, other), []);
+}
+
+#[test]
+fn orders_without_a_relative_window_stay_in_their_level() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let desktop = add_window_quietly(
+        &mut server,
+        a,
+        "Desktop",
+        WindowLevel::DesktopIcon,
+        rect(0, 0, 1280, 800),
+    );
+    let one = add_window_quietly(
+        &mut server,
+        a,
+        "1",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let two = add_window_quietly(
+        &mut server,
+        a,
+        "2",
+        WindowLevel::Normal,
+        rect(0, 0, 100, 100),
+    );
+    let floating = add_window_quietly(
+        &mut server,
+        a,
+        "F",
+        WindowLevel::Floating,
+        rect(0, 0, 50, 50),
+    );
+    assert_eq!(stack(&server), [desktop, one, two, floating]);
+    let order_of = |window: WindowKey, place| Operation::Order {
+        wid: window.1,
+        place,
+        relative: WindowId::NONE,
+    };
+    // Raising goes to the top of the level: above the other normal windows, not above the floating one
+    // that is already higher in the order.
+    let _ = transaction(&mut server, a, &[order_of(one, OrderPlace::Above)]);
+    assert_eq!(stack(&server), [desktop, two, one, floating]);
+    // Lowering goes to the bottom of the level, above the desktop window below it.
+    let _ = transaction(&mut server, a, &[order_of(one, OrderPlace::Below)]);
+    assert_eq!(stack(&server), [desktop, one, two, floating]);
+    // The desktop window raised stays below the normal ones.
+    let _ = transaction(&mut server, a, &[order_of(desktop, OrderPlace::Front)]);
+    assert_eq!(stack(&server), [desktop, one, two, floating]);
+    // Mode 2 ignores the relative window; mode 1 puts the window directly above it; -1 directly below.
+    let with = |window: WindowKey, place, relative: WindowKey| Operation::Order {
+        wid: window.1,
+        place,
+        relative: relative.1,
+    };
+    let _ = transaction(&mut server, a, &[with(one, OrderPlace::Front, desktop)]);
+    assert_eq!(stack(&server), [desktop, two, one, floating]);
+    let _ = transaction(&mut server, a, &[with(one, OrderPlace::Above, desktop)]);
+    assert_eq!(stack(&server), [desktop, one, two, floating]);
+    let _ = transaction(&mut server, a, &[with(floating, OrderPlace::Below, two)]);
+    assert_eq!(stack(&server), [desktop, one, floating, two]);
+}
+
+#[test]
+fn a_list_of_orders_applies_each_entry_in_order() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let normal = WindowLevel::Normal;
+    let one = add_window_quietly(&mut server, a, "1", normal, rect(0, 0, 100, 100));
+    let two = add_window_quietly(&mut server, a, "2", normal, rect(0, 0, 100, 100));
+    let three = add_window_quietly(&mut server, a, "3", normal, rect(0, 0, 100, 100));
+    let _ = transaction(
+        &mut server,
+        a,
+        &[
+            txn_order(one, OrderPlace::Above),
+            txn_order(two, OrderPlace::Above),
+            txn_order(one, OrderPlace::Above),
+            txn_order(three, OrderPlace::Out),
+        ],
+    );
+    assert_eq!(stack(&server), [two, one]);
+}
+
+#[test]
+fn a_window_can_be_ordered_directly_above_or_below_another_connections_window() {
+    let (mut server, a, b, [document, sheet, extra], other) = sheet_setup();
+    let place = |window: WindowKey, place| Operation::Order {
+        wid: window.1,
+        place,
+        relative: other.1,
+    };
+    // The stack is [document, sheet, extra, other]; A puts the document directly above B's window.
+    let _ = transaction(&mut server, a, &[place(document, OrderPlace::Above)]);
+    assert_eq!(stack(&server), [sheet, extra, other, document]);
+    let _ = transaction(&mut server, a, &[place(extra, OrderPlace::Below)]);
+    assert_eq!(stack(&server), [sheet, extra, other, document]);
+    let _ = transaction(&mut server, a, &[place(sheet, OrderPlace::Above)]);
+    assert_eq!(stack(&server), [extra, other, sheet, document]);
+    let _ = b;
 }

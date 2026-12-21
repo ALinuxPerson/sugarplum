@@ -2,9 +2,9 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, FrontOptions, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton,
-    OrderPlace, Pid, PixelSize, ScreenshotFlags, Seq, WindowId, WindowLevel, WindowTags,
-    XkbKeycode,
+    DockReason, FrontOptions, GroupOrdering, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers,
+    MouseButton, OrderPlace, Pid, PixelSize, ScreenshotFlags, Seq, WindowId, WindowLevel,
+    WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -138,6 +138,11 @@ fn client_messages_keep_their_frames() {
         (C::ActivatePid { target: Pid(42), options: FrontOptions::empty() }, (9, 0, 0, 0, 0, 0, 42, 9), text(b"")),
         (C::ActivatePid { target: Pid(42), options: FrontOptions::ALL_WINDOWS }, (9, 0, 0x100, 0, 0, 0, 42, 9), text(b"")),
         (C::DeferredOrdering { wid }, (26, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::Transaction { len: 48 }, (27, 0, 0, 0, 48, 0, 0, 9), text(b"")),
+        (C::AddToOrderingGroup { parent: WindowId(6), child: wid, ordering: GroupOrdering::Above }, (28, 5, 0, 0, 6, 0, 1, 9), text(b"")),
+        (C::AddToOrderingGroup { parent: WindowId(6), child: wid, ordering: GroupOrdering::Below }, (28, 5, 0, 0, 6, 0, -1, 9), text(b"")),
+        (C::RemoveFromOrderingGroup { wid }, (29, 5, 0, 0, 0, 0, 0, 9), text(b"")),
+        (C::CopyOrderingGroup { wid }, (30, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::StatusItem { wid, registered: true }, (11, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowBounds { wid }, (13, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::WindowAt { point: DesktopPoint::new(-1, 2) }, (14, 0, -1, 2, 0, 0, 0, 9), text(b"")),
@@ -213,6 +218,7 @@ fn server_messages_keep_their_frames() {
         (S::Reply(Reply::new(Seq(9), &geometry)), (107, 5, -1, 2, 3, 4, 0, 9), text(b"")),
         (S::Reply(Reply::failed(Seq(9))), (107, 0, 0, 0, 0, 0, 1000, 9), text(b"")),
         (S::FrameReply(Reply::new(Seq(9), &geometry)), (108, 5, -1, 2, 3, 4, 0, 9), text(b"")),
+        (S::OrderingGroup { seq: Seq(9), len: 12 }, (114, 0, 0, 0, 12, 0, 0, 9), text(b"")),
         (S::SpacesReply { seq: Seq(9), status: Err(spaces::Error::UnknownDisplay), len: 80 }, (109, 0, 0, 0, 80, 0, 2, 9), text(b"")),
         (S::StatusFrame(geometry), (106, 5, -1, 2, 3, 4, 0, 0), text(b"")),
         (input(InputAction::Motion), (100, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
@@ -370,5 +376,48 @@ fn the_decoder_rejects_impossible_payloads() {
     assert_eq!(
         decoder.next_packet::<ClientMessage>().unwrap_err(),
         PayloadTooLarge(len)
+    );
+}
+
+#[test]
+fn an_order_with_a_refused_mode_is_not_a_message() {
+    let order = ClientMessage::Order {
+        wid: WindowId(5),
+        place: OrderPlace::Above,
+        relative_to: WindowId::NONE,
+    };
+    let mut frame = order.encode(HEADER);
+    for mode in [3, -2, 100] {
+        frame.arg0.set(mode);
+        assert!(matches!(
+            ClientMessage::decode(&frame),
+            Err(DecodeError::Value { .. })
+        ));
+    }
+    frame.arg0.set(2);
+    assert!(matches!(
+        ClientMessage::decode(&frame),
+        Ok(ClientMessage::Order {
+            place: OrderPlace::Front,
+            ..
+        })
+    ));
+}
+
+#[test]
+fn transaction_and_ordering_group_payloads_are_counted() {
+    use sugarplum_protocol::Message;
+    assert_eq!(ClientMessage::Transaction { len: 48 }.payload_len(), 48);
+    assert_eq!(
+        ServerMessage::OrderingGroup {
+            seq: Seq(1),
+            len: 8
+        }
+        .payload_len(),
+        8
+    );
+    assert_eq!(
+        ClientMessage::CopyOrderingGroup { wid: WindowId(1) }.payload_len(),
+        0
     );
 }

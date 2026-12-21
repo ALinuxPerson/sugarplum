@@ -133,9 +133,9 @@ pub enum Opcode {
     Release = 7,
     /// Set a window's level.
     Level = 8,
-    /// Bring an app forward.
+    /// Make an app the front app.
     ActivatePid = 9,
-    /// Say whether launching activates the app.
+    /// Say whether the app is a regular one that can own the menu bar.
     AppPolicy = 10,
     /// Register or remove a menu-bar status window.
     StatusItem = 11,
@@ -167,6 +167,8 @@ pub enum Opcode {
     WindowFade = 24,
     /// Describe the app's menu bar.
     MenuBars = 25,
+    /// Complete the click activation WindowServer deferred.
+    DeferredOrdering = 26,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.

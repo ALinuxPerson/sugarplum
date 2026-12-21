@@ -128,6 +128,7 @@ T _SLSDisplayManagerRegisterPowerStateNotificationOptions
 T _SLSDisplayManagerRequestDisplaysIdle
 T _SLSDisplayManagerUnregisterPowerStateNotificationOptions
 T _SLSDisplaySetUnderscan
+T _SLSDoDeferredOrdering
 T _SLSFindWindowAndOwner
 T _SLSFlushWindow
 T _SLSFlushWindowContentRegion
@@ -185,9 +186,14 @@ T _SLSRemoveWindowsFromSpaces
 T _SLSServerIsConnected
 T _SLSServerMightHaveAcceleration
 T _SLSServerPort
+T _SLSSetAvoidsActivation
 T _SLSSetBackgroundEventMask
 T _SLSSetBackgroundEventMaskAndShape
+T _SLSSetDeferActivation
+T _SLSSetDeferOrdering
+T _SLSSetIgnoreAsFrontWindow
 T _SLSSetMenuBars
+T _SLSSetPreventsActivation
 T _SLSSetSurfaceBounds
 T _SLSSetSurfaceOpacity
 T _SLSSetSurfaceProperty

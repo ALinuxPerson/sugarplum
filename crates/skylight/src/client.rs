@@ -29,7 +29,7 @@ pub(crate) trait Host: Copy + Send + 'static {
     fn receive(self, message: ServerMessage);
     /// Send the app its open-application event.
     fn open_application(self);
-    /// How WindowServer should treat this app.
+    /// Whether this app is a regular one that can own the menu bar.
     fn app_policy(self) -> AppPolicy;
 }
 

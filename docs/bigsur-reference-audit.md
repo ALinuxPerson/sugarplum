@@ -82,7 +82,7 @@ AppKit sets levels and orders windows through SkyLight transactions, not through
 
 ## 3. Activation, front process and key focus
 
-Our model: one active pid in the server, which gets the keyboard; the menu bar belongs to the last activated regular app. Key events carry no window, and the app decides which of its windows is key ([`input.rs`](../crates/windowserver-base/src/input.rs), [`sessions.rs`](../crates/windowserver-base/src/sessions.rs)). SkyLight builds the activation event itself and passes it to `-[NSApplication sendEvent:]` ([`appkit.rs`](../crates/skylight/src/appkit.rs)).
+Our model: one active pid in the server, which changes only on a front-process request or a deferred click activation (#96 and #97, December 21), and gets the keyboard unless a window that prevents activation took it; the menu bar belongs to the last activated regular app. Key events carry no window, and the app decides which of its windows is key ([`input.rs`](../crates/windowserver-base/src/input.rs), [`sessions.rs`](../crates/windowserver-base/src/sessions.rs)). SkyLight builds the activation event itself and passes it to `-[NSApplication sendEvent:]` ([`appkit.rs`](../crates/skylight/src/appkit.rs)).
 
 | ID | Pri | What we do | Known | Check on the VM |
 | --- | --- | --- | --- | --- |

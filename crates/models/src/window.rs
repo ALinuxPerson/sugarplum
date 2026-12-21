@@ -191,11 +191,62 @@ impl From<BackingType> for i32 {
     }
 }
 
+bitflags::bitflags! {
+    /// The `options` argument of `_SLPSSetFrontProcessWithOptions`, which a front-process request
+    /// carries to WindowServer. Bits not named here are kept as sent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FrontOptions: u32 {
+        /// Bring every window of the app forward, not only the one the app orders itself. Big
+        /// Sur's Dock sends it (`0x100`) for a tile click on a running app and for Command-Tab.
+        /// The meaning is inferred from those two uses, not read from WindowServer.
+        const ALL_WINDOWS = 0x100;
+    }
+}
+
+/// Window tag bits that decide whether a click on the window activates its app, by their index in
+/// the little-endian tag value. The indices are those Big Sur 20G1443's `SLSSet...` setters use;
+/// the semantics are from their names.
+pub mod activation_tag {
+    /// `SLSSetAvoidsActivation`.
+    pub const AVOIDS_ACTIVATION: u8 = 15;
+    /// `SLSSetPreventsActivation`, set on every `NSWindowStyleMaskNonactivatingPanel` panel.
+    pub const PREVENTS_ACTIVATION: u8 = 16;
+    /// `SLSSetDeferOrdering`.
+    pub const DEFER_ORDERING: u8 = 19;
+    /// `SLSSetDeferActivation`.
+    pub const DEFER_ACTIVATION: u8 = 20;
+    /// `SLSSetIgnoreAsFrontWindow`.
+    pub const IGNORE_AS_FRONT_WINDOW: u8 = 21;
+}
+
 /// A window's 128 tag bits.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, derive_more::From, derive_more::Into)]
 pub struct WindowTags(pub [u8; 16]);
 
 impl WindowTags {
+    /// Only bit `n` set, counting from the least significant bit of the first byte. Bits past 127
+    /// are not representable and give no tags.
+    pub fn bit(n: u8) -> Self {
+        let mut tags = [0; 16];
+        if let Some(byte) = tags.get_mut(usize::from(n / 8)) {
+            *byte = 1 << (n % 8);
+        }
+        Self(tags)
+    }
+
+    /// Whether every bit of `mask` is set.
+    pub fn contains(&self, mask: Self) -> bool {
+        self.0
+            .iter()
+            .zip(mask.0)
+            .all(|(tag, mask)| tag & mask == mask)
+    }
+
+    /// The tags as one 128-bit little-endian value.
+    pub const fn as_u128(&self) -> u128 {
+        u128::from_le_bytes(self.0)
+    }
+
     /// Tags from the leading bytes of a caller's buffer. The rest are unset.
     pub fn from_prefix(bytes: &[u8]) -> Self {
         let mut tags = [0; 16];
@@ -249,5 +300,35 @@ mod tests {
         tags.insert(WindowTags::from_prefix(&[0b0001]));
         tags.remove(WindowTags::from_prefix(&[0b0010]));
         assert_eq!(tags, WindowTags::from_prefix(&[0b0101, 1]));
+    }
+
+    #[test]
+    fn single_bits_are_little_endian() {
+        assert_eq!(WindowTags::bit(0), WindowTags::from_prefix(&[1]));
+        assert_eq!(WindowTags::bit(16), WindowTags::from_prefix(&[0, 0, 1]));
+        assert_eq!(WindowTags::bit(21), WindowTags::from_prefix(&[0, 0, 0x20]));
+        assert_eq!(WindowTags::bit(127).0[15], 0x80);
+        assert_eq!(WindowTags::bit(128), WindowTags::default());
+        assert_eq!(WindowTags::bit(20).as_u128(), 1 << 20);
+    }
+
+    #[test]
+    fn contains_needs_every_bit() {
+        let mut tags = WindowTags::bit(16);
+        assert!(tags.contains(WindowTags::bit(16)));
+        assert!(!tags.contains(WindowTags::bit(15)));
+        tags.insert(WindowTags::bit(15));
+        assert!(tags.contains(WindowTags::bit(15)));
+        let both = WindowTags::from_prefix(&[0, 0b1000_0001, 1]);
+        assert!(!tags.contains(both));
+        assert!(WindowTags::default().contains(WindowTags::default()));
+    }
+
+    #[test]
+    fn front_options_name_the_all_windows_bit() {
+        assert!(FrontOptions::from_bits_retain(0x100).contains(FrontOptions::ALL_WINDOWS));
+        assert!(FrontOptions::from_bits_retain(0x1ff).contains(FrontOptions::ALL_WINDOWS));
+        assert!(!FrontOptions::empty().contains(FrontOptions::ALL_WINDOWS));
+        assert_eq!(FrontOptions::from_bits_retain(0x1ff).bits(), 0x1ff);
     }
 }

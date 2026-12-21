@@ -27,4 +27,6 @@ pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, X
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
-pub use window::{BackingType, OrderPlace, SurfacePlace, WindowLevel, WindowTags};
+pub use window::{
+    BackingType, FrontOptions, OrderPlace, SurfacePlace, WindowLevel, WindowTags, activation_tag,
+};

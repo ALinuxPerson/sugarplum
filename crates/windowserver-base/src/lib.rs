@@ -407,6 +407,7 @@ impl<B: Backings> WindowServer<B> {
             return false;
         }
         let previous = self.sessions.active.replace(pid);
+        self.sessions.key_focus = None;
         tracing::info!(pid = pid.0, ?previous, "app activated");
         // The bar follows the front app unless it is a UI element, which never owns it.
         if !self.sessions.is_ui_element(pid)

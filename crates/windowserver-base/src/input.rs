@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use evdev::KeyCode;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton,
-    WindowId, WindowLevel, XkbKeycode,
+    WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -327,14 +327,60 @@ impl<B: Backings> WindowServer<B> {
         } else {
             self.keyboard.held.get(&Press::Button(button)).copied()
         };
-        // A press on the bar never activates anything.
-        if let Some(Target::Window(key)) = target.filter(|_| button == MouseButton::Left && pressed)
-            && self.windows.get(key).is_some_and(|win| win.is_focusable())
-        {
-            fx.redraw |= self.activate(key.0, fx);
+        if button == MouseButton::Left {
+            if pressed {
+                // Only a left press without Command can activate, and not at once: the owner asks
+                // for it while it handles the press (`DeferredOrdering`), or it happens at the
+                // release. A press on the bar never activates anything.
+                let command = self
+                    .keyboard
+                    .reported_modifiers()
+                    .intersects(Modifiers::LEFT_COMMAND | Modifiers::RIGHT_COMMAND);
+                self.sessions.pending_click = match target {
+                    Some(Target::Window(key))
+                        if !command
+                            && self.windows.get(key).is_some_and(|win| win.is_focusable()) =>
+                    {
+                        Some(key)
+                    }
+                    _ => None,
+                };
+            } else if let Some(key) = self.sessions.pending_click.take() {
+                // Before the release is delivered, so the app sees its window key by then.
+                fx.redraw |= self.complete_click(key, fx);
+            }
         }
         self.send(Press::Button(button).action(pressed), target, fx);
         self.background_button(Press::Button(button).action(pressed), target, fx);
+    }
+
+    /// Carry out a click activation: raise the window, then make its app the front app, unless the
+    /// window prevents activation (tag bit 16). Then the app gets the keys, as a nonactivating
+    /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
+    /// screen may have changed.
+    pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Effects) -> bool {
+        let Some(win) = self.windows.get(key).filter(|win| win.mapped) else {
+            return false;
+        };
+        let prevents = win
+            .tags
+            .contains(WindowTags::bit(activation_tag::PREVENTS_ACTIVATION));
+        self.stacking.raise_in_level(key, &self.windows);
+        tracing::debug!(pid = key.0.0, wid = key.1.0, prevents, "click activation");
+        if prevents {
+            self.sessions.key_focus = (self.sessions.active != Some(key.0)).then_some(key);
+        } else {
+            self.sessions.key_focus = None;
+            self.activate(key.0, fx);
+        }
+        true
+    }
+
+    /// The window whose app gets the keys although it is not the front app, while it is on screen.
+    pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
+        self.sessions
+            .key_focus
+            .filter(|&key| self.windows.get(key).is_some_and(|win| win.mapped))
     }
 
     fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
@@ -361,14 +407,17 @@ impl<B: Backings> WindowServer<B> {
 
     /// Deliver a key to the active app, whatever windows it has: keys carry no window (as on macOS,
     /// where the app decides which of its windows is key), so a menu being tracked, a desktop window
-    /// or no window at all still gets them. With no active app the owner of the front window gets
-    /// them. A release goes to the app that got the press.
+    /// or no window at all still gets them. A window that took the keyboard without activating its
+    /// app (see [`Self::complete_click`]) takes them from the active app while it is on screen.
+    /// With no active app the owner of the front window gets them, and the press activates it. A
+    /// release goes to the app that got the press.
     fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Effects) {
         let held = match self.keyboard.held.get(&Press::Key(code)) {
             Some(&Target::Window((pid, _))) => Some(pid),
             _ => None,
         };
-        let pid = match held.filter(|_| !pressed) {
+        let focus = self.key_focus_window().map(|key| key.0);
+        let pid = match held.filter(|_| !pressed).or(focus) {
             Some(pid) => pid,
             None => match self
                 .sessions
@@ -380,7 +429,8 @@ impl<B: Backings> WindowServer<B> {
             },
         };
         tracing::debug!(code = code.0, pressed, pid = pid.0, "key");
-        if pressed {
+        // A key for the key-focus window never changes the front app.
+        if pressed && focus.is_none() {
             fx.redraw |= self.activate(pid, fx);
         }
         self.keyboard.record(
@@ -393,6 +443,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     fn release_all(&mut self, timestamp_ns: u64, fx: &mut Effects) {
+        self.sessions.pending_click = None;
         for (press, target) in std::mem::take(&mut self.keyboard.held) {
             self.pointer.timestamp_ns = timestamp_ns;
             match press {

@@ -83,6 +83,7 @@ impl Registry {
             | C::Connect
             | C::AppPolicy(_)
             | C::ActivatePid { .. }
+            | C::DeferredOrdering { .. }
             | C::WindowAt { .. }
             | C::Spaces { .. }
             | C::PointerState

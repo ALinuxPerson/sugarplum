@@ -1,8 +1,8 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopRect, MenuBarRecord, MenuBarRect, OrderPlace, Pid, PixelSize,
-    ScreenshotFlags, WindowId, WindowLevel, WindowTags,
+    BackingType, DesktopPoint, DesktopRect, FrontOptions, MenuBarRecord, MenuBarRect, OrderPlace,
+    Pid, PixelSize, ScreenshotFlags, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -10,13 +10,16 @@ use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 use crate::frame::opcode;
 use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
 
-/// How launching an app treats it.
+/// What kind of app a client is, which decides whether it can own the menu bar. Launching
+/// activates nobody: the front process changes only on a request ([`ClientMessage::ActivatePid`])
+/// or a click.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AppPolicy {
-    /// An ordinary app, activated when its first window appears.
+    /// An ordinary app, which owns the menu bar while it is the front app.
     Regular,
     /// A UI element or background-only app (`LSUIElement` or `LSBackgroundOnly`
-    /// true), which launching never activates.
+    /// true). It can be made the front app, but never takes the menu bar: Big Sur gates the
+    /// acquire on a regular-app flag (`0x40`) in `pkgForegroundSwitchNotifyProc`.
     UiElement,
 }
 
@@ -96,10 +99,21 @@ pub enum ClientMessage {
         /// The new level.
         level: WindowLevel,
     },
-    /// Bring an app's windows forward and activate it.
+    /// Make an app the front app, whether or not it has windows
+    /// (`_SLPSSetFrontProcessWithOptions`). Its windows are raised only with
+    /// [`FrontOptions::ALL_WINDOWS`]; otherwise the app orders its own.
     ActivatePid {
         /// The app to activate.
         target: Pid,
+        /// The request's options.
+        options: FrontOptions,
+    },
+    /// The owner of a window asks for the click activation WindowServer deferred
+    /// (`SLSDoDeferredOrdering`). Sent while handling the mouse down, so the click completes
+    /// before the mouse up. Nothing is answered.
+    DeferredOrdering {
+        /// The window the click is on.
+        wid: WindowId,
     },
     /// Register or remove a sorted menu-bar window.
     StatusItem {
@@ -260,6 +274,7 @@ impl ClientMessage {
             | Self::Shape { wid, .. }
             | Self::Move { wid, .. }
             | Self::Order { wid, .. }
+            | Self::DeferredOrdering { wid }
             | Self::Title { wid, .. }
             | Self::Flush { wid, .. }
             | Self::Release { wid }
@@ -346,10 +361,12 @@ impl Encode for ClientMessage {
                 frame.arg0.set(level.into());
                 Opcode::Level
             }
-            Self::ActivatePid { target } => {
+            Self::ActivatePid { target, options } => {
                 frame.arg0.set(target.0 as i32);
+                frame.x.set(options.bits().cast_signed());
                 Opcode::ActivatePid
             }
+            Self::DeferredOrdering { .. } => Opcode::DeferredOrdering,
             Self::StatusItem { registered, .. } => {
                 frame.arg0.set(registered.into());
                 Opcode::StatusItem
@@ -508,7 +525,9 @@ impl Decode for ClientMessage {
             },
             Opcode::ActivatePid => Self::ActivatePid {
                 target: Pid(u32::try_from(arg0).unwrap_or(0)),
+                options: FrontOptions::from_bits_retain(frame.x.get().cast_unsigned()),
             },
+            Opcode::DeferredOrdering => Self::DeferredOrdering { wid },
             Opcode::StatusItem => Self::StatusItem {
                 wid,
                 registered: flag,

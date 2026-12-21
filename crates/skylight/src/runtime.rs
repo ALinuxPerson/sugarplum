@@ -3,7 +3,7 @@
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, keyboard, lock, space};
 use sugarplum_models::{
-    ConnectionId, DesktopRect, DisplayConfig, ModifierKey, MouseButton, Pid, WindowId,
+    ConnectionId, DesktopRect, DisplayConfig, FrontOptions, ModifierKey, MouseButton, Pid, WindowId,
 };
 use sugarplum_protocol::background;
 use sugarplum_protocol::{
@@ -21,7 +21,8 @@ impl Host for &'static SkyLight {
         appkit::open_application();
     }
 
-    /// UI-element and background-only apps are never activated by launching.
+    /// UI-element and background-only apps never own the menu bar, though they can be the front
+    /// app.
     fn app_policy(self) -> AppPolicy {
         let ui_element = sugarplum_sys::cf::main_bundle_flag("LSUIElement")
             || sugarplum_sys::cf::main_bundle_flag("LSBackgroundOnly");
@@ -214,9 +215,16 @@ impl SkyLight {
         );
     }
 
-    /// Ask WindowServer to activate another app.
-    pub fn activate_pid(&'static self, target: Pid) {
-        self.send(ClientMessage::ActivatePid { target });
+    /// Ask WindowServer to make an app the front app (`_SLPSSetFrontProcessWithOptions`), this one
+    /// or another. WindowServer answers with an activation for the app, which is what changes it.
+    pub fn activate_pid(&'static self, target: Pid, options: FrontOptions) {
+        self.send(ClientMessage::ActivatePid { target, options });
+    }
+
+    /// Complete the click activation WindowServer deferred for a window of this app
+    /// (`SLSDoDeferredOrdering`).
+    pub fn do_deferred_ordering(&'static self, id: WindowId) {
+        self.send(ClientMessage::DeferredOrdering { wid: id });
     }
 }
 

@@ -2,8 +2,8 @@
 
 use sugarplum_models::display::{BYTES_PER_PIXEL, backing_size};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason, OrderPlace,
-    Pid, PixelSize, ScreenshotError, Seq, WindowId, WindowLevel,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
+    FrontOptions, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::{
@@ -181,6 +181,7 @@ impl<B: Backings> WindowServer<B> {
                 }
             }
             C::Order { .. }
+            | C::DeferredOrdering { .. }
             | C::Title { .. }
             | C::Flush { .. }
             | C::Release { .. }
@@ -405,9 +406,6 @@ impl<B: Backings> WindowServer<B> {
                     seq = frame,
                     "window flushed"
                 );
-                if win.mapped && win.is_focusable() {
-                    self.note_launch(pid, fx);
-                }
                 true
             }
             C::Release { .. } => {
@@ -421,6 +419,7 @@ impl<B: Backings> WindowServer<B> {
                     self.layout_status(None, fx);
                 }
                 self.stacking.remove(key);
+                self.forget_input_focus(key);
                 tracing::info!(pid = pid.0, wid = wid.0, "window released");
                 self.pass_focus_on(front, fx);
                 true
@@ -480,31 +479,71 @@ impl<B: Backings> WindowServer<B> {
                     } else {
                         win.tags.insert(mask);
                     }
+                    // Shows which bits AppKit sets: only the prevents-activation one is acted on.
+                    tracing::debug!(
+                        pid = pid.0,
+                        wid = wid.0,
+                        clear,
+                        tags = %format_args!("{:#034x}", win.tags.as_u128()),
+                        "window tags"
+                    );
                 }
                 false
             }
-            C::ActivatePid { target } => {
+            C::DeferredOrdering { .. } => {
+                if self.sessions.pending_click == Some(key) {
+                    self.sessions.pending_click = None;
+                    tracing::debug!(
+                        pid = pid.0,
+                        wid = wid.0,
+                        "deferred ordering completes the click"
+                    );
+                    self.complete_click(key, fx)
+                } else {
+                    tracing::debug!(
+                        pid = pid.0,
+                        wid = wid.0,
+                        "deferred ordering without a pending click"
+                    );
+                    false
+                }
+            }
+            C::ActivatePid { target, options } => {
                 if target == Pid::default() {
                     return false;
                 }
-                let windows = &self.windows;
-                let raised = self.stacking.raise(|k| {
-                    k.0 == target
-                        && windows
-                            .get(k)
-                            .is_some_and(|win| win.mapped && win.is_focusable())
-                });
+                if self.sessions.client_for(target).is_none() {
+                    tracing::info!(
+                        requester = pid.0,
+                        target = target.0,
+                        options = options.bits(),
+                        "activation request dropped: target not connected"
+                    );
+                    return false;
+                }
+                // Big Sur leaves raising to the app's own `SLSOrderFrontConditionally`, except
+                // perhaps with the all-windows option.
+                let raised = if options.contains(FrontOptions::ALL_WINDOWS) {
+                    let windows = &self.windows;
+                    self.stacking.raise_each_in_level(windows, |k| {
+                        k.0 == target
+                            && windows
+                                .get(k)
+                                .is_some_and(|win| win.mapped && win.is_focusable())
+                    })
+                } else {
+                    0
+                };
+                let activated = self.activate(target, fx);
                 tracing::info!(
                     requester = pid.0,
                     target = target.0,
+                    options = options.bits(),
                     windows = raised,
+                    activated,
                     "activation requested"
                 );
-                if raised == 0 {
-                    return false;
-                }
-                self.activate(target, fx);
-                true
+                raised > 0 || activated
             }
             C::Screenshot { name, flags } => {
                 if screenshot::valid_name(&name) {
@@ -637,7 +676,6 @@ impl<B: Backings> WindowServer<B> {
         } else if was_fading {
             tracing::debug!(pid = key.0.0, wid = key.1.0, "fade cut short");
         }
-        let activates = win.mapped && win.is_focusable();
         self.stacking.place(key, place, relative_to);
         let (pid, wid) = key;
         tracing::info!(
@@ -646,8 +684,8 @@ impl<B: Backings> WindowServer<B> {
             place = i32::from(place),
             "window ordered"
         );
-        if activates {
-            self.note_launch(pid, fx);
+        if place == OrderPlace::Out {
+            self.forget_input_focus(key);
         }
         self.pass_focus_on(front, fx);
     }
@@ -667,10 +705,14 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// Activate an app when its first window appears.
-    fn note_launch(&mut self, pid: Pid, fx: &mut Effects) {
-        if self.sessions.launched(pid) {
-            self.activate(pid, fx);
+    /// Forget a window that left the screen or the server as the key-focus window or the
+    /// window of a pending click.
+    fn forget_input_focus(&mut self, key: WindowKey) {
+        if self.sessions.key_focus == Some(key) {
+            self.sessions.key_focus = None;
+        }
+        if self.sessions.pending_click == Some(key) {
+            self.sessions.pending_click = None;
         }
     }
 

@@ -36,17 +36,37 @@ impl Stacking {
         self.order.insert(index, key);
     }
 
-    /// Move the windows that `wanted` selects to the top, keeping their order.
+    /// Move a window to the top of its own level: right after the last other window whose level is
+    /// not higher, or to the bottom if there is none. Windows of higher levels keep their place.
+    pub fn raise_in_level(&mut self, key: WindowKey, windows: &Windows) {
+        let Some(level) = windows.get(key).map(|win| win.level) else {
+            return;
+        };
+        self.order.retain(|&item| item != key);
+        let index = self
+            .order
+            .iter()
+            .rposition(|&item| windows.get(item).is_some_and(|win| win.level <= level))
+            .map_or(0, |index| index + 1);
+        self.order.insert(index, key);
+    }
+
+    /// Raise the windows that `wanted` selects, each to the top of its level, keeping their order.
     /// Returns how many there were.
-    pub fn raise(&mut self, wanted: impl Fn(WindowKey) -> bool) -> usize {
+    pub fn raise_each_in_level(
+        &mut self,
+        windows: &Windows,
+        wanted: impl Fn(WindowKey) -> bool,
+    ) -> usize {
         let raised: Vec<WindowKey> = self
             .order
             .iter()
             .copied()
             .filter(|&key| wanted(key))
             .collect();
-        self.order.retain(|key| !raised.contains(key));
-        self.order.extend(&raised);
+        for &key in &raised {
+            self.raise_in_level(key, windows);
+        }
         raised.len()
     }
 
@@ -151,5 +171,61 @@ impl Stacking {
         windows: &'a Windows,
     ) -> impl DoubleEndedIterator<Item = &'a Window> {
         self.above_bar(windows, true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sugarplum_models::Pid;
+
+    fn setup(levels: &[WindowLevel]) -> (Stacking, Windows, Vec<WindowKey>) {
+        let mut stacking = Stacking::default();
+        let mut windows = Windows::default();
+        let keys: Vec<WindowKey> = (1..)
+            .zip(levels)
+            .map(|(n, _)| (Pid(1), WindowId(n)))
+            .collect();
+        for (&key, &level) in keys.iter().zip(levels) {
+            windows.entry(key).level = level;
+            stacking.push(key);
+        }
+        (stacking, windows, keys)
+    }
+
+    #[test]
+    fn raising_stops_at_the_top_of_the_windows_own_level() {
+        use WindowLevel::{DesktopIcon, Floating, Normal};
+        // Bottom first: desktop, normal, floating, desktop, normal.
+        let (mut stacking, windows, k) =
+            setup(&[DesktopIcon, Normal, Floating, DesktopIcon, Normal]);
+        stacking.raise_in_level(k[0], &windows);
+        // After the last window of a level at or below its own: the second desktop window.
+        assert_eq!(stacking.order, [k[1], k[2], k[3], k[0], k[4]]);
+        stacking.raise_in_level(k[1], &windows);
+        assert_eq!(stacking.order, [k[2], k[3], k[0], k[4], k[1]]);
+        // A window that is the only one of its level and lowest goes to the bottom side.
+        stacking.raise_in_level(k[2], &windows);
+        assert_eq!(stacking.order, [k[3], k[0], k[4], k[1], k[2]]);
+    }
+
+    #[test]
+    fn raising_the_lowest_window_with_nothing_at_or_below_goes_first() {
+        use WindowLevel::{Floating, Normal};
+        let (mut stacking, windows, k) = setup(&[Floating, Normal]);
+        stacking.raise_in_level(k[1], &windows);
+        assert_eq!(stacking.order, [k[1], k[0]]);
+    }
+
+    #[test]
+    fn raising_each_keeps_relative_order() {
+        use WindowLevel::{DesktopIcon, Normal};
+        let (mut stacking, windows, k) = setup(&[Normal, DesktopIcon, Normal, Normal]);
+        let wanted = [k[0], k[1], k[2]];
+        assert_eq!(
+            stacking.raise_each_in_level(&windows, |key| wanted.contains(&key)),
+            3
+        );
+        assert_eq!(stacking.order, [k[1], k[3], k[0], k[2]]);
     }
 }

@@ -1,4 +1,4 @@
-use sugarplum_models::{CgError, WindowId};
+use sugarplum_models::{CgError, FrontOptions, Pid, WindowId};
 use sugarplum_skylight::process::{self, CURRENT_PROCESS, PROC_NOT_FOUND, ProcessSerialNumber};
 
 use super::{logging::with_logging, skylight, write_out};
@@ -95,31 +95,28 @@ abi! {
             let Some(psn) = (unsafe { psn.as_ref() }) else {
                 return CgError::IllegalArgument.code();
             };
-            let Some(status) = process::set_front(*psn) else {
-                return 0;
+            // LaunchServices learns of the change first, as it does from WindowServer on macOS.
+            // `None` means it is not loaded. WindowServer is told either way, and whatever status
+            // LaunchServices gave: on Big Sur no request was refused, and an app with no window yet
+            // still becomes the front app.
+            let status = process::set_front(*psn);
+            let target = if psn.high == 0 && psn.low == CURRENT_PROCESS {
+                Some(Pid::current())
+            } else {
+                process::pid_for_psn(*psn)
             };
             tracing::info!(
                 high = psn.high,
                 low = psn.low,
                 window = window.0,
                 options,
-                status,
+                ?status,
+                pid = target.map(|pid| pid.0),
                 "set front process"
             );
-            // The compositor activates an app once it maps a window, so activate
-            // the app's own process here as WindowServer would.
-            if psn.high == 0 && psn.low == CURRENT_PROCESS {
-                skylight().request_activation(true);
-            } else if status == 0
-                && let Some(pid) = process::pid_for_psn(*psn)
-            {
-                tracing::info!(
-                    pid = pid.0,
-                    high = psn.high,
-                    low = psn.low,
-                    "requesting compositor activation"
-                );
-                skylight().activate_pid(pid);
+            // WindowServer answers with the activation, for this process or another.
+            if let Some(pid) = target {
+                skylight().activate_pid(pid, FrontOptions::from_bits_retain(options));
             }
             0
         })

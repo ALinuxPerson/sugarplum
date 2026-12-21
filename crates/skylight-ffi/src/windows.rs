@@ -2,6 +2,7 @@ use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU64, Ordering};
 use sugarplum_models::{
     BackingType, CgError, ConnectionId, OrderPlace, WindowId, WindowLevel, WindowTags,
+    activation_tag,
 };
 use sugarplum_protocol::FadeProperty;
 use sugarplum_skylight::window::{self, ShapeCoordinates, TagChange};
@@ -60,6 +61,21 @@ fn trace_pointer_request(function: &'static str, calls: &AtomicU64) {
 /// `mode` argument, so -1 (below) may arrive as 255 and still mean below.
 fn transaction_order_place(mode: i32) -> OrderPlace {
     OrderPlace::from(i32::from(mode.to_le_bytes()[0].cast_signed()))
+}
+
+/// What Big Sur's internal `set_or_clear_tag` does for the activation setters: tag bit `bit` is set
+/// or cleared, and window 0 is an illegal argument.
+fn set_activation_tag(id: WindowId, bit: u8, set: bool) -> i32 {
+    if id == WindowId::NONE {
+        return CgError::IllegalArgument.code();
+    }
+    let change = if set {
+        TagChange::Set
+    } else {
+        TagChange::Clear
+    };
+    skylight().update_window_tags(id, WindowTags::bit(bit), change);
+    CgError::Success.code()
 }
 
 /// Read the prefix supplied by the caller, which may be unaligned.
@@ -387,6 +403,41 @@ abi! {
         if let Some(tags) = unsafe { read_window_tags(tags, bits) } {
             skylight().update_window_tags(id, tags, TagChange::Clear);
         }
+        0
+    }
+    // Big Sur 20G1443: the five activation setters below are (int cid, uint32 wid, bool) -> int, each a
+    // jump to an internal set_or_clear_tag(cid, wid, bit, bool). That returns 1001
+    // (kCGErrorIllegalArgument) for window 0; otherwise it calls SLSSetWindowTags (true) or
+    // SLSClearWindowTags (false) with the 64-bit buffer `1 << bit` and returns their status.
+    // SLSSetAvoidsActivation: bit 15. Apple's also tells LaunchServices when the
+    // bit changes for a background-only or UI-element app; that part is left out.
+    fn SLSSetAvoidsActivation(_: ConnectionId, id: WindowId, set: bool) -> i32 {
+        set_activation_tag(id, activation_tag::AVOIDS_ACTIVATION, set)
+    }
+    // Big Sur 20G1443: bit 16, set on every NSWindowStyleMaskNonactivatingPanel panel. The server
+    // keeps a click on such a window from activating its app.
+    fn SLSSetPreventsActivation(_: ConnectionId, id: WindowId, set: bool) -> i32 {
+        set_activation_tag(id, activation_tag::PREVENTS_ACTIVATION, set)
+    }
+    // Big Sur 20G1443: bit 19. Stored by the server; a click does not act on it yet.
+    fn SLSSetDeferOrdering(_: ConnectionId, id: WindowId, set: bool) -> i32 {
+        set_activation_tag(id, activation_tag::DEFER_ORDERING, set)
+    }
+    // Big Sur 20G1443: bit 20. Stored by the server; a click does not act on it yet.
+    fn SLSSetDeferActivation(_: ConnectionId, id: WindowId, set: bool) -> i32 {
+        set_activation_tag(id, activation_tag::DEFER_ACTIVATION, set)
+    }
+    // Big Sur 20G1443: bit 21. Stored by the server; a click does not act on it yet.
+    fn SLSSetIgnoreAsFrontWindow(_: ConnectionId, id: WindowId, set: bool) -> i32 {
+        set_activation_tag(id, activation_tag::IGNORE_AS_FRONT_WINDOW, set)
+    }
+    // Big Sur 20G1443: (int cid, uint32 wid, uint8 a, uint8 b, uint64 timestamp, uint32 c, uint32 d) -> int;
+    // `d` is on the stack. Apple's sends WindowServer a message and returns whatever its mach_msg left
+    // in eax; this returns 0. AppKit calls it while handling a mouse down in an inactive app's window
+    // (a = b = 0, `c` counting up per call) to ask for the click activation WindowServer would
+    // otherwise do at the mouse up.
+    fn SLSDoDeferredOrdering(_: ConnectionId, id: WindowId, _: u8, _: u8, _: u64, _: u32, _: u32) -> i32 {
+        with_logging(|| skylight().do_deferred_ordering(id));
         0
     }
     fn SLWindowContextCreate(_: ConnectionId, id: WindowId, _: Raw) -> Raw {

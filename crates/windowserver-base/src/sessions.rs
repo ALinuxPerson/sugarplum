@@ -2,6 +2,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use sugarplum_models::{ConnectionId, Pid};
 
+use crate::WindowKey;
+
 /// The first connection ID handed out.
 const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 
@@ -17,13 +19,18 @@ pub(crate) struct Sessions {
     /// In connection order, which is ID order.
     clients: BTreeMap<ConnectionId, Client>,
     next: ConnectionId,
-    /// Apps that launching never activates.
+    /// Apps that never own the menu bar.
     ui_elements: HashSet<Pid>,
-    /// Apps whose first window has appeared.
-    launched: HashSet<Pid>,
     /// Apps already told the keyboard layout.
     layout_sent: HashSet<Pid>,
+    /// The front app: it has the menu bar and, unless [`Sessions::key_focus`] says otherwise, the keyboard.
     pub active: Option<Pid>,
+    /// A window whose app gets the keys although the app is not the front one, such as a
+    /// nonactivating panel that was clicked. Cleared when the front app changes.
+    pub key_focus: Option<WindowKey>,
+    /// The window of a left press whose click activation has not happened yet: it waits for the
+    /// owner's deferred-ordering request or for the release.
+    pub pending_click: Option<WindowKey>,
 }
 
 impl Default for Sessions {
@@ -32,9 +39,10 @@ impl Default for Sessions {
             clients: BTreeMap::new(),
             next: FIRST_CONNECTION,
             ui_elements: HashSet::new(),
-            launched: HashSet::new(),
             layout_sent: HashSet::new(),
             active: None,
+            key_focus: None,
+            pending_click: None,
         }
     }
 }
@@ -113,11 +121,6 @@ impl Sessions {
         self.ui_elements.contains(&pid)
     }
 
-    /// Record an app's first window. `true` if it should activate the app.
-    pub fn launched(&mut self, pid: Pid) -> bool {
-        self.launched.insert(pid) && !self.ui_elements.contains(&pid)
-    }
-
     /// `true` the first time, when the layout still has to be sent.
     pub fn needs_layout(&mut self, pid: Pid) -> bool {
         self.layout_sent.insert(pid)
@@ -126,7 +129,6 @@ impl Sessions {
     /// Forget a process whose last socket closed.
     pub fn forget(&mut self, pid: Pid) {
         self.ui_elements.remove(&pid);
-        self.launched.remove(&pid);
         self.layout_sent.remove(&pid);
     }
 }

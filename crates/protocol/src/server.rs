@@ -385,7 +385,8 @@ impl Decode for ServerMessage {
             | Opcode::BackgroundEvents
             | Opcode::BackgroundMask
             | Opcode::WindowFade
-            | Opcode::MenuBars => return Err(DecodeError::Direction(op)),
+            | Opcode::MenuBars
+            | Opcode::DeferredOrdering => return Err(DecodeError::Direction(op)),
         })
     }
 }

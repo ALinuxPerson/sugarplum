@@ -200,8 +200,12 @@ fi
 skylight_log=info,sugarplum_skylight_ffi::stubs=debug
 if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then skylight_log+=,sugarplum_skylight::window=debug,sugarplum_skylight::input_trace=debug,sugarplum_skylight_ffi::events=debug,sugarplum_skylight_ffi::display=debug,sugarplum_skylight_ffi::windows=debug; fi
 trace_setup "$logs/trace"
+# The database check counts Dock's debug-level "Loaded LS database" message, so a database run turns debug os_log on
+# for the Dock process alone, whatever SUGARPLUM_HARNESS_OS_LOG_DEBUG says (the daemons and the other apps stay quiet).
+dock_os_log_env=("${os_log_env[@]}")
+if [[ -n ${database_mode:-} ]]; then dock_os_log_env=(OS_ACTIVITY_MODE=debug); fi
 timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=$skylight_log" \
-    DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
+    DYLD_PRINT_LIBRARIES=1 "${dock_os_log_env[@]}" "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
     "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \

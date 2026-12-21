@@ -141,7 +141,7 @@ run_dock_sweep() {
 }
 
 run_dock_launch() {
-    local dock_pid= deadline tile tile_count tile_x tile_y i
+    local dock_pid= dock_wid= deadline tile tile_count tile_x tile_y i
     local launched=0 calc_first_line attempt_dir calc_host_pid= owner
     local calc_pid calc_asn finder_test finder_dir finder_images finder_first_line finder_host_pid
     local finder_pid= finder_asn= non_desktop_deadline click_info wid fx fy fw fh cx cy
@@ -151,19 +151,31 @@ run_dock_launch() {
     while ((SECONDS < deadline)); do
         sample_host
         kill -0 "$app" 2>/dev/null || { echo 'Dock died before level=20 flush' >&2; return 1; }
-        dock_pid=$(sed -nE 's/.*window level set pid=([0-9]+) wid=101 level=20.*/\1/p' "$logs/wayland.log" | tail -1)
-        if [[ -n $dock_pid ]] && grep -Eq "window flushed pid=$dock_pid wid=101 " "$logs/wayland.log"; then
+        # The Dock window is the first window of the Dock process that has level 20 and a flush. Its number
+        # varies: the desktop picture window (level INT32_MIN+24) and a level-20 window that is never flushed
+        # come first.
+        dock_pid=$(sed -nE 's/.*window level set pid=([0-9]+) wid=[0-9]+ level=20( .*)?$/\1/p' "$logs/wayland.log" | tail -1)
+        if [[ -n $dock_pid ]]; then
+            while read -r wid; do
+                if grep -Eq "window flushed pid=$dock_pid wid=$wid " "$logs/wayland.log"; then
+                    dock_wid=$wid
+                    break
+                fi
+            done < <(sed -nE "s/.*window level set pid=$dock_pid wid=([0-9]+) level=20( .*)?\$/\\1/p" "$logs/wayland.log")
+        fi
+        if [[ -n $dock_pid && -n $dock_wid ]]; then
             break
         fi
         dock_pid=
+        dock_wid=
         sleep .5
     done
     if [[ -z $dock_pid ]]; then
-        echo 'Timed out waiting for Dock window level set pid=... wid=101 level=20 + window flushed' >&2
+        echo 'Timed out waiting for a Dock window: window level set pid=... wid=... level=20 + window flushed for the same wid' >&2
         return 1
     fi
-    grep -Eq "window level set pid=$dock_pid wid=101 level=20" "$logs/wayland.log"
-    echo "DOCK_READY pid=$dock_pid"
+    grep -Eq "window level set pid=$dock_pid wid=$dock_wid level=20" "$logs/wayland.log"
+    echo "DOCK_READY pid=$dock_pid wid=$dock_wid"
     sleep 1
     if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then
         run_dock_sweep

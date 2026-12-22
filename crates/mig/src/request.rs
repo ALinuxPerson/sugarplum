@@ -1012,6 +1012,33 @@ mod tests {
     }
 
     #[test]
+    fn the_fields_of_every_simple_fixed_size_request_cover_its_message() {
+        use crate::routine::RequestSize;
+        // Every such routine of the table, so one that is typed later is checked too: a request of zeros of the table's size
+        // decodes, which it does not if the routine's fields are longer or shorter, and encodes to that size again.
+        let mut typed = 0;
+        for routine in &crate::table::ROUTINES {
+            let (RequestSize::Fixed(size), Some(false)) = (routine.size, routine.complex) else {
+                continue;
+            };
+            let port = [PortKind::Service, PortKind::Session, PortKind::Connection]
+                .into_iter()
+                .find(|&port| served_on(port, routine.subsystem))
+                .unwrap();
+            let arguments = vec![0; size as usize - crate::message::HEADER_LEN];
+            let request = MessageBuilder::request(routine.id).body(&arguments).build();
+            let call = decode(port, routine.id, &request);
+            let call = call.unwrap_or_else(|error| panic!("{size} bytes: {error}"));
+            if let Some(encoded) = call.encode() {
+                assert_eq!(encoded.len(), size as usize, "{}", routine.name);
+                typed += 1;
+            }
+        }
+        // 51 are built by the request macros and 24 by hand.
+        assert!(typed >= 75, "only {typed} typed routines were checked");
+    }
+
+    #[test]
     fn a_valid_routine_that_is_not_decoded_yet_is_unhandled() {
         // `GetWindowShmemReference` (29282): a valid 36-byte simple request on a connection port that nothing types.
         let request = MessageBuilder::request(MessageId(29282))

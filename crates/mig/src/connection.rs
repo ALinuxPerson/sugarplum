@@ -11,13 +11,14 @@ use sugarplum_models::{
     ColorSpaceId, EventMask, MessageId, PortHandle, ProcessSerialNumber, ReturnCode, SessionId,
     SpaceMask, SymbolicHotKey, WindowId, WindowLocal, WindowTags,
 };
+use zerocopy::little_endian::U32;
 
+use crate::body::{BodyReader, MAX_NAME};
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::{ArrayReply, ArrayRoutine};
 use crate::window::{
-    BoolReply, WordsReply, bare_request, inline_string, key_at, name_request, ndr_bytes,
-    words_request,
+    BoolReply, WordsReply, bare_request, decode_set_property, name_request, words_request,
 };
 
 words_request! {
@@ -48,19 +49,19 @@ impl RequestMessage for ReenableUpdateForConnectionSync {
     const ID: MessageId = MessageId(29238);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        Ok(Self {
-            port: message.port(1).ok_or(MigError::TypeError)?,
-            token: crate::window::plain_words::<1>(message)?[0],
-        })
+        let port = message.port(1).ok_or(MigError::TypeError)?;
+        let mut body = BodyReader::new(message)?;
+        let token = body.value()?;
+        body.finish()?;
+        Ok(Self { port, token })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(self.token.to_le_bytes());
         MessageBuilder::request(Self::ID)
             .port(PortHandle::NULL, Disposition::MoveSend)
             .port(self.port, Disposition::MoveSend)
-            .body(&body)
+            .ndr()
+            .value(self.token)
             .build()
     }
 }
@@ -208,14 +209,11 @@ impl ReplyMessage for GetWindowListWithTagsReply {
     type Request = GetWindowListWithTags;
 
     fn encode(&self) -> Vec<u8> {
-        let count = (self.windows.len() as u32).to_le_bytes();
-        let mut body = ndr_bytes();
-        body.extend(ReturnCode::SUCCESS.0.to_le_bytes());
-        body.extend(count);
-        body.extend(self.windows.iter().flat_map(|wid| wid.0.to_le_bytes()));
-        body.extend(count);
         MessageBuilder::reply_to(GetWindowListWithTags::ID)
-            .body(&body)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .list(&self.windows)
+            .value(self.windows.len() as u32)
             .build()
     }
 }
@@ -238,7 +236,9 @@ impl RequestMessage for RegisterColorSpace {
         let [Descriptor::Ool { .. }] = message.descriptors[..] else {
             return Err(MigError::TypeError);
         };
-        let [count] = crate::window::plain_words::<1>(message)?;
+        let mut body = BodyReader::new(message)?;
+        let count: u32 = body.value()?;
+        body.finish()?;
         let plist = message
             .region(0)
             .filter(|bytes| bytes.len() == count as usize)
@@ -249,11 +249,10 @@ impl RequestMessage for RegisterColorSpace {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend((self.plist.len() as u32).to_le_bytes());
         MessageBuilder::request(Self::ID)
             .region(&self.plist)
-            .body(&body)
+            .ndr()
+            .value(self.plist.len() as u32)
             .build()
     }
 }
@@ -297,18 +296,21 @@ impl RequestMessage for GetConnectionProperty {
     const ID: MessageId = MessageId(29382);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let cid = sugarplum_models::ConnectionId(crate::window::plain_words::<1>(message)?[0]);
-        Ok(Self {
-            cid,
-            name: key_at(message.body, 12)?.0,
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            cid: body.value()?,
+            name: body.string(MAX_NAME)?.to_utf8()?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(self.cid.0.to_le_bytes());
-        body.extend(inline_string(&self.name));
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .value(self.cid)
+            .string(&self.name)
+            .build()
     }
 }
 
@@ -329,14 +331,7 @@ impl RequestMessage for SetConnectionProperty {
     const ID: MessageId = MessageId(29381);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let cid = sugarplum_models::ConnectionId(crate::window::plain_words::<1>(message)?[0]);
-        let (key, at) = key_at(message.body, 12)?;
-        let count = message.body.get(at..at + 4).ok_or(MigError::BadArguments)?;
-        let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
-        let plist = message
-            .region(0)
-            .filter(|bytes| bytes.len() == count)
-            .ok_or(MigError::BadArguments)?;
+        let (cid, key, plist) = decode_set_property(message)?;
         Ok(Self {
             cid,
             key,
@@ -345,13 +340,12 @@ impl RequestMessage for SetConnectionProperty {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(self.cid.0.to_le_bytes());
-        body.extend(inline_string(&self.key));
-        body.extend((self.plist.len() as u32).to_le_bytes());
         MessageBuilder::request(Self::ID)
             .region(&self.plist)
-            .body(&body)
+            .ndr()
+            .value(self.cid)
+            .string(&self.key)
+            .value(self.plist.len() as u32)
             .build()
     }
 }
@@ -431,41 +425,39 @@ impl RequestMessage for AddStructuralRegionOfType {
     const ID: MessageId = MessageId(29593);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let words = crate::window::plain_words::<9>(message)?;
+        let mut body = BodyReader::new(message)?;
+        let kind = body.value()?;
+        let wid = body.value()?;
+        let undecoded = UndecodedWords(body.fixed::<[U32; 3]>()?.map(U32::get));
+        let count: u32 = body.value()?;
+        let after_count = body.value()?;
+        let id = body.value()?;
+        body.finish()?;
         let bytes = message
             .region(0)
-            .filter(|bytes| bytes.len() == words[5] as usize)
+            .filter(|bytes| bytes.len() == count as usize)
             .ok_or(MigError::BadArguments)?;
         Ok(Self {
-            kind: words[0],
-            wid: WindowId(words[1]),
+            kind,
+            wid,
             shape: crate::region::Region::decode(bytes).map_err(|_| MigError::BadArguments)?,
-            undecoded: UndecodedWords([words[2], words[3], words[4]]),
-            after_count: words[6],
-            id: sugarplum_models::StructuralRegionId(
-                u64::from(words[7]) | (u64::from(words[8]) << 32),
-            ),
+            undecoded,
+            after_count,
+            id,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
         let region = self.shape.encode();
-        let words = [
-            self.kind,
-            self.wid.0,
-            self.undecoded.0[0],
-            self.undecoded.0[1],
-            self.undecoded.0[2],
-            region.len() as u32,
-            self.after_count,
-            self.id.0 as u32,
-            (self.id.0 >> 32) as u32,
-        ];
-        let mut body = ndr_bytes();
-        body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
         MessageBuilder::request(Self::ID)
             .region(&region)
-            .body(&body)
+            .ndr()
+            .value(self.kind)
+            .value(self.wid)
+            .fixed(&self.undecoded.0.map(U32::new))
+            .value(region.len() as u32)
+            .value(self.after_count)
+            .value(self.id)
             .build()
     }
 }
@@ -484,31 +476,27 @@ impl RequestMessage for StructuralRegionSetShape {
     const ID: MessageId = MessageId(29595);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let words = crate::window::plain_words::<3>(message)?;
+        let mut body = BodyReader::new(message)?;
+        let id = body.value()?;
+        let count: u32 = body.value()?;
+        body.finish()?;
         let bytes = message
             .region(0)
-            .filter(|bytes| bytes.len() == words[2] as usize)
+            .filter(|bytes| bytes.len() == count as usize)
             .ok_or(MigError::BadArguments)?;
         Ok(Self {
-            id: sugarplum_models::StructuralRegionId(
-                u64::from(words[0]) | (u64::from(words[1]) << 32),
-            ),
+            id,
             shape: crate::region::Region::decode(bytes).map_err(|_| MigError::BadArguments)?,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
         let region = self.shape.encode();
-        let words = [
-            self.id.0 as u32,
-            (self.id.0 >> 32) as u32,
-            region.len() as u32,
-        ];
-        let mut body = ndr_bytes();
-        body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
         MessageBuilder::request(Self::ID)
             .region(&region)
-            .body(&body)
+            .ndr()
+            .value(self.id)
+            .value(region.len() as u32)
             .build()
     }
 }
@@ -526,10 +514,12 @@ impl RequestMessage for SetKeyTranslationTable {
     const ID: MessageId = MessageId(29426);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let count = crate::window::plain_words::<1>(message)?[0] as usize;
+        let mut body = BodyReader::new(message)?;
+        let count: u32 = body.value()?;
+        body.finish()?;
         let table = message
             .region(0)
-            .filter(|bytes| bytes.len() == count)
+            .filter(|bytes| bytes.len() == count as usize)
             .ok_or(MigError::BadArguments)?;
         Ok(Self {
             table: table.to_vec(),
@@ -537,11 +527,10 @@ impl RequestMessage for SetKeyTranslationTable {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend((self.table.len() as u32).to_le_bytes());
         MessageBuilder::request(Self::ID)
             .region(&self.table)
-            .body(&body)
+            .ndr()
+            .value(self.table.len() as u32)
             .build()
     }
 }
@@ -565,10 +554,14 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
     const ID: MessageId = MessageId(29253);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let words = crate::window::plain_words::<3>(message)?;
+        let mut body = BodyReader::new(message)?;
+        let mask = body.value()?;
+        let count: u32 = body.value()?;
+        let undecoded = UndecodedWords([body.value()?]);
+        body.finish()?;
         let bytes = message
             .region(0)
-            .filter(|bytes| bytes.len() == words[1] as usize)
+            .filter(|bytes| bytes.len() == count as usize)
             .ok_or(MigError::BadArguments)?;
         // No shape is no bytes at all in the samples; a shape that is sent is a region.
         let shape = if bytes.is_empty() {
@@ -577,9 +570,9 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
             crate::region::Region::decode(bytes).map_err(|_| MigError::BadArguments)?
         };
         Ok(Self {
-            mask: EventMask::from_bits_retain(words[0]),
+            mask,
             shape,
-            undecoded: UndecodedWords([words[2]]),
+            undecoded,
         })
     }
 
@@ -589,15 +582,12 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
         } else {
             self.shape.encode()
         };
-        let mut body = ndr_bytes();
-        body.extend(
-            [self.mask.bits(), shape.len() as u32, self.undecoded.0[0]]
-                .iter()
-                .flat_map(|word| word.to_le_bytes()),
-        );
         MessageBuilder::request(Self::ID)
             .region(&shape)
-            .body(&body)
+            .ndr()
+            .value(self.mask)
+            .value(shape.len() as u32)
+            .fixed(&self.undecoded.0.map(U32::new))
             .build()
     }
 }
@@ -624,11 +614,13 @@ impl RequestMessage for CopySpacesForWindows {
     const ID: MessageId = MessageId(29525);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let words = crate::window::plain_words::<2>(message)?;
-        let count = words[1] as usize;
+        let mut body = BodyReader::new(message)?;
+        let mask = body.value()?;
+        let count: u32 = body.value()?;
+        body.finish()?;
         let bytes = message
             .region(0)
-            .filter(|bytes| Some(bytes.len()) == count.checked_mul(4))
+            .filter(|bytes| Some(bytes.len()) == (count as usize).checked_mul(4))
             .ok_or(MigError::BadArguments)?;
         let windows = bytes
             .as_chunks::<4>()
@@ -636,10 +628,7 @@ impl RequestMessage for CopySpacesForWindows {
             .iter()
             .map(|chunk| WindowId(u32::from_le_bytes(*chunk)))
             .collect();
-        Ok(Self {
-            mask: SpaceMask(words[0]),
-            windows,
-        })
+        Ok(Self { mask, windows })
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -648,15 +637,11 @@ impl RequestMessage for CopySpacesForWindows {
             .iter()
             .flat_map(|window| window.0.to_le_bytes())
             .collect();
-        let mut body = ndr_bytes();
-        body.extend(
-            [self.mask.0, self.windows.len() as u32]
-                .iter()
-                .flat_map(|word| word.to_le_bytes()),
-        );
         MessageBuilder::request(Self::ID)
             .region(&bytes)
-            .body(&body)
+            .ndr()
+            .value(self.mask)
+            .value(self.windows.len() as u32)
             .build()
     }
 }

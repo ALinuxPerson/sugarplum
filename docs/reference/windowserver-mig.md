@@ -40,7 +40,7 @@ The server's log uses its own labels for some of these: a recorded answer is log
 
 ## Wire rules
 
-These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/mig/src/message.rs).
+These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/mig/src/message.rs) and [`body.rs`](../../crates/mig/src/body.rs).
 
 ### Ports and ids
 
@@ -73,6 +73,8 @@ All integers are little-endian. Offsets are from the start of the message. [mac]
 | 24 | u32 | complex message: number of descriptors. They start at 28, then come the NDR record and the arguments |
 
 The NDR record is `00 00 00 00 01 00 00 00`. A message with no arguments ends without one: a bare request is 24 bytes, and a reply with one port and nothing else is 40.
+
+An inline string is an offset word, a length that counts the NUL, and the bytes padded to 4. The length is at most 128 (`NewConnectionPort`: 1024). The string must have a NUL and ends at the first one, and the offset word is never read. A request with a string or an array is exactly as long as its fields. The stub answers -304 to anything else. [binary] The stub also takes a NUL from the fields after the string; our server does not.
 
 | Descriptor | Size | Fields |
 | --- | --- | --- |

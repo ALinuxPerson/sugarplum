@@ -13,229 +13,12 @@ use sugarplum_models::{
 use zerocopy::little_endian::{I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
+use crate::body::{BodyReader, MAX_NAME, Words};
 use crate::menu_bar::SetMenuBars;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
-
-/// One word of a request or reply, as the type it carries.
-pub trait Field: Copy {
-    /// Read the word.
-    fn from_word(word: u32) -> Self;
-    /// The word.
-    fn word(self) -> u32;
-}
-
-/// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
-/// an event's time, a structural region id or a window's tags are two.
-pub trait Words: Sized {
-    /// How many words the field takes.
-    const WORDS: usize;
-    /// Read the field from the first `WORDS` words.
-    fn read(words: &[u32]) -> Self;
-    /// Append the field's words.
-    fn write(&self, out: &mut Vec<u32>);
-}
-
-impl<T: Field> Words for T {
-    const WORDS: usize = 1;
-    fn read(words: &[u32]) -> Self {
-        Self::from_word(words[0])
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        out.push(self.word());
-    }
-}
-
-/// A process serial number: the high word, then the low.
-impl Words for sugarplum_models::ProcessSerialNumber {
-    const WORDS: usize = 2;
-    fn read(words: &[u32]) -> Self {
-        Self {
-            high: words[0],
-            low: words[1],
-        }
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        out.extend([self.high, self.low]);
-    }
-}
-
-/// A 64-bit value: its low word, then its high.
-impl Words for u64 {
-    const WORDS: usize = 2;
-    fn read(words: &[u32]) -> Self {
-        Self::from(words[0]) | (Self::from(words[1]) << 32)
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        out.extend([*self as u32, (*self >> 32) as u32]);
-    }
-}
-
-/// An event's time: its nanoseconds as a `u64`.
-impl Words for HostTime {
-    const WORDS: usize = 2;
-    fn read(words: &[u32]) -> Self {
-        Self::from_nanos(u64::read(words))
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        self.as_nanos().write(out);
-    }
-}
-
-/// A structural region id: a `u64` as its low word, then its high.
-impl Words for sugarplum_models::StructuralRegionId {
-    const WORDS: usize = 2;
-    fn read(words: &[u32]) -> Self {
-        Self(u64::from(words[0]) | (u64::from(words[1]) << 32))
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        out.extend([self.0 as u32, (self.0 >> 32) as u32]);
-    }
-}
-
-/// The low 64 tag bits, which are all a message has room for: the low word, then the high.
-impl Words for WindowTags {
-    const WORDS: usize = 2;
-    fn read(words: &[u32]) -> Self {
-        Self::from_low_u64(u64::read(words))
-    }
-    fn write(&self, out: &mut Vec<u32>) {
-        self.low_u64().write(out);
-    }
-}
-
-impl Field for u32 {
-    fn from_word(word: u32) -> Self {
-        word
-    }
-    fn word(self) -> u32 {
-        self
-    }
-}
-impl Field for i32 {
-    fn from_word(word: u32) -> Self {
-        word as i32
-    }
-    fn word(self) -> u32 {
-        self as u32
-    }
-}
-impl Field for f32 {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits(word)
-    }
-    fn word(self) -> u32 {
-        self.to_bits()
-    }
-}
-impl Field for bool {
-    fn from_word(word: u32) -> Self {
-        word & 0xff != 0
-    }
-    fn word(self) -> u32 {
-        u32::from(self)
-    }
-}
-impl Field for sugarplum_models::ConnectionId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for sugarplum_models::DisplayId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for sugarplum_models::DisplayChangedSeed {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for ColorSpaceId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for sugarplum_models::SymbolicHotKey {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for sugarplum_models::SpaceMask {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for EventMask {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits_retain(word)
-    }
-    fn word(self) -> u32 {
-        self.bits()
-    }
-}
-impl Field for WindowId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for WindowLevel {
-    fn from_word(word: u32) -> Self {
-        Self::from(word as i32)
-    }
-    fn word(self) -> u32 {
-        i32::from(self) as u32
-    }
-}
-
-/// The window and `N` words after the NDR record of a message body.
-pub(crate) fn window_words<const N: usize>(
-    message: &Message<'_>,
-) -> Result<(u32, [u32; N]), MigError> {
-    let word = |at: usize| -> Result<u32, MigError> {
-        message
-            .body
-            .get(at..at + 4)
-            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-            .ok_or(MigError::BadArguments)
-    };
-    let mut words = [0; N];
-    for (index, slot) in words.iter_mut().enumerate() {
-        *slot = word(12 + 4 * index)?;
-    }
-    Ok((word(8)?, words))
-}
-
-/// NDR, the window and words, as a body.
-pub(crate) fn window_body(wid: u32, words: &[u32]) -> Vec<u8> {
-    let mut body = ndr_bytes();
-    body.extend_from_slice(&wid.to_le_bytes());
-    body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
-    body
-}
 
 /// A request that is a window and typed words.
 macro_rules! window_request {
@@ -251,25 +34,15 @@ macro_rules! window_request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
 
-            #[allow(unused_variables, unused_mut, unused_assignments)]
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                const N: usize = <[&str]>::len(&[$(stringify!($field)),*]);
-                let (wid, words) = $crate::window::window_words::<N>(message)?;
-                let mut at = 0;
-                Ok(Self {
-                    wid: $crate::WindowId(wid),
-                    $($field: {
-                        let value = <$ty as $crate::window::Field>::from_word(words[at]);
-                        at += 1;
-                        value
-                    },)*
-                })
+                let mut body = $crate::body::BodyReader::new(message)?;
+                let request = Self { wid: body.value()?, $($field: body.value()?,)* };
+                body.finish()?;
+                Ok(request)
             }
 
-            #[allow(unused_mut)]
             fn encode(&self) -> Vec<u8> {
-                let words: &[u32] = &[$($crate::window::Field::word(self.$field)),*];
-                $crate::message::MessageBuilder::request(Self::ID).body(&$crate::window::window_body(self.wid.0, words)).build()
+                $crate::message::MessageBuilder::request(Self::ID).ndr().value(self.wid)$(.value(self.$field))*.build()
             }
         }
     };
@@ -287,26 +60,15 @@ macro_rules! words_request {
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
 
-            #[allow(unused_variables, unused_mut, unused_assignments)]
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                const N: usize = 0 $(+ <$ty as $crate::window::Words>::WORDS)*;
-                let words = $crate::window::plain_words::<N>(message)?;
-                let mut at = 0;
-                Ok(Self {
-                    $($field: {
-                        let value = <$ty as $crate::window::Words>::read(&words[at..]);
-                        at += <$ty as $crate::window::Words>::WORDS;
-                        value
-                    },)*
-                })
+                let mut body = $crate::body::BodyReader::new(message)?;
+                let request = Self { $($field: body.value()?,)* };
+                body.finish()?;
+                Ok(request)
             }
 
             fn encode(&self) -> Vec<u8> {
-                let mut words: Vec<u32> = Vec::new();
-                $($crate::window::Words::write(&self.$field, &mut words);)*
-                let mut body = $crate::window::ndr_bytes();
-                body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
-                $crate::message::MessageBuilder::request(Self::ID).body(&body).build()
+                $crate::message::MessageBuilder::request(Self::ID).ndr()$(.value(self.$field))*.build()
             }
         }
     };
@@ -347,46 +109,20 @@ macro_rules! name_request {
             const ID: $crate::MessageId = $crate::MessageId($id);
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                Ok(Self { name: $crate::window::key_at(message.body, 8)?.0 })
+                let mut body = $crate::body::BodyReader::new(message)?;
+                let name = body.string($crate::body::MAX_NAME)?.to_utf8()?;
+                body.finish()?;
+                Ok(Self { name })
             }
 
             fn encode(&self) -> Vec<u8> {
-                let mut body = $crate::window::ndr_bytes();
-                body.extend($crate::window::inline_string(&self.name));
-                $crate::message::MessageBuilder::request(Self::ID).body(&body).build()
+                $crate::message::MessageBuilder::request(Self::ID).ndr().string(&self.name).build()
             }
         }
     };
 }
 
 pub(crate) use {bare_request, name_request, words_request};
-
-/// The NDR record of a little-endian message.
-pub(crate) fn ndr_bytes() -> Vec<u8> {
-    zerocopy::IntoBytes::as_bytes(&NdrRecord::LITTLE_ENDIAN).to_vec()
-}
-
-/// `N` words after the NDR record of a message body.
-pub(crate) fn plain_words<const N: usize>(message: &Message<'_>) -> Result<[u32; N], MigError> {
-    let mut words = [0; N];
-    for (index, slot) in words.iter_mut().enumerate() {
-        let at = 8 + 4 * index;
-        let bytes = message.body.get(at..at + 4).ok_or(MigError::BadArguments)?;
-        *slot = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
-    }
-    Ok(words)
-}
-
-/// An inline MIG string: offset 0, the length including a NUL, the bytes padded to four.
-pub(crate) fn inline_string(text: &str) -> Vec<u8> {
-    let mut bytes = text.as_bytes().to_vec();
-    bytes.push(0);
-    let mut out = 0u32.to_le_bytes().to_vec();
-    out.extend((bytes.len() as u32).to_le_bytes());
-    out.extend(&bytes);
-    out.resize(out.len().next_multiple_of(4), 0);
-    out
-}
 
 /// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and [`WordsReply`] of
 /// the wrong length for the routine does not compile.
@@ -428,10 +164,11 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
     type Request = R;
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend_from_slice(&ReturnCode::SUCCESS.0.to_le_bytes());
-        body.extend(self.words.iter().flat_map(|word| word.to_le_bytes()));
-        MessageBuilder::reply_to(R::ID).body(&body).build()
+        MessageBuilder::reply_to(R::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .fixed(&self.words.map(U32::new))
+            .build()
     }
 }
 
@@ -468,8 +205,8 @@ window_request! {
 pub const MAX_LIST_WINDOWS: usize = 0x400;
 
 /// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 436
-/// samples; the stub takes 1 to `0x400` and a size of `0x30 + 4 * count`), the window ids, the tags as a
-/// 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
+/// samples; the stub takes 0 to `0x400` and a size of `0x30 + 4 * count`, and no windows is a success that changes
+/// nothing), the window ids, the tags as a 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
 /// with 0, the same bits again with 1). No reply port in any of its 436 recorded
 /// requests: it is never answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -486,34 +223,23 @@ impl RequestMessage for SetWindowListTags {
     const ID: MessageId = MessageId(29247);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let word = |at: usize| -> Result<u32, MigError> {
-            let bytes = message.body.get(at..at + 4).ok_or(MigError::BadArguments)?;
-            Ok(u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            windows: body.list(MAX_LIST_WINDOWS)?,
+            tags: body.value()?,
+            clear: body.value()?,
         };
-        let count = word(8)? as usize;
-        if !(1..=MAX_LIST_WINDOWS).contains(&count) || message.body.len() != 8 + 4 + 4 * count + 12
-        {
-            return Err(MigError::BadArguments);
-        }
-        let windows = (0..count)
-            .map(|index| word(12 + 4 * index).map(WindowId))
-            .collect::<Result<_, _>>()?;
-        let tags = 12 + 4 * count;
-        Ok(Self {
-            windows,
-            tags: WindowTags::read(&[word(tags)?, word(tags + 4)?]),
-            clear: word(tags + 8)? & 0xff != 0,
-        })
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut words = vec![u32::try_from(self.windows.len()).unwrap_or(u32::MAX)];
-        words.extend(self.windows.iter().map(|window| window.0));
-        self.tags.write(&mut words);
-        words.push(u32::from(self.clear));
-        let mut body = ndr_bytes();
-        body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .list(&self.windows)
+            .value(self.tags)
+            .value(self.clear)
+            .build()
     }
 }
 window_request! {
@@ -541,17 +267,20 @@ impl RequestMessage for SetWindowResolution {
     const ID: MessageId = MessageId(29479);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (wid, words) = window_words::<1>(message)?;
-        Ok(Self {
-            wid: WindowId(wid),
-            resolution: PixelScale::new(f64::from(f32::from_bits(words[0]))),
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            wid: body.value()?,
+            resolution: PixelScale::new(f64::from(body.value::<f32>()?)),
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let wire = f32_of(self.resolution.get());
         MessageBuilder::request(Self::ID)
-            .body(&window_body(self.wid.0, &[wire.to_bits()]))
+            .ndr()
+            .value(self.wid)
+            .value(f32_of(self.resolution.get()))
             .build()
     }
 }
@@ -721,12 +450,10 @@ impl ReplyMessage for MovementGroupReply {
             .iter()
             .flat_map(|window| window.0.to_le_bytes())
             .collect();
-        let tail = (bytes.len() as u32).to_le_bytes();
-        let mut body = ndr_bytes();
-        body.extend_from_slice(&tail);
         MessageBuilder::reply_to(GetWindowMovementGroup::ID)
             .region(&bytes)
-            .body(&body)
+            .ndr()
+            .value(bytes.len() as u32)
             .build()
     }
 }
@@ -1101,26 +828,6 @@ impl PropertyValue {
     }
 }
 
-/// A key: an inline MIG string, `offset` (0), `count` and the bytes padded to four, then the count of bytes that
-/// follow out of line.
-pub(crate) fn key_at(body: &[u8], at: usize) -> Result<(String, usize), MigError> {
-    let word = |at: usize| -> Result<u32, MigError> {
-        body.get(at..at + 4)
-            .map(|bytes| u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]))
-            .ok_or(MigError::BadArguments)
-    };
-    if word(at)? != 0 {
-        return Err(MigError::BadArguments);
-    }
-    let count = word(at + 4)? as usize;
-    let bytes = body
-        .get(at + 8..at + 8 + count)
-        .ok_or(MigError::BadArguments)?;
-    let key = String::from_utf8(bytes.strip_suffix(&[0]).unwrap_or(bytes).to_vec())
-        .map_err(|_| MigError::BadArguments)?;
-    Ok((key, at + 8 + count.next_multiple_of(4)))
-}
-
 /// `SetWindowProperty` (29248): set a named property of a window (24 samples: `kCGSWindowTitle`, `SpacesUnmovable`,
 /// `CaptureOnlyEventRegion`, `SetsCursorInBackground`, ...). Request (complex, one out-of-line region): NDR, the window,
 /// the key as an inline string (a 4-byte offset that is 0, a length that counts the terminating NUL, the bytes
@@ -1139,37 +846,49 @@ impl RequestMessage for SetWindowProperty {
     const ID: MessageId = MessageId(29248);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let wid = message.body.get(8..12).ok_or(MigError::BadArguments)?;
-        let (key, at) = key_at(message.body, 12)?;
-        let count = message.body.get(at..at + 4).ok_or(MigError::BadArguments)?;
-        let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
-        let value = message
-            .region(0)
-            .filter(|bytes| bytes.len() == count)
-            .ok_or(MigError::BadArguments)?;
+        let (wid, key, plist) = decode_set_property(message)?;
         Ok(Self {
-            wid: WindowId(u32::from_le_bytes([wid[0], wid[1], wid[2], wid[3]])),
+            wid,
             key,
-            value: PropertyValue::from_plist(value),
+            value: PropertyValue::from_plist(plist),
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let value = self.value.to_plist();
-        let mut key = self.key.as_bytes().to_vec();
-        key.push(0);
-        let mut body = ndr_bytes();
-        body.extend_from_slice(&self.wid.0.to_le_bytes());
-        body.extend_from_slice(&0u32.to_le_bytes());
-        body.extend_from_slice(&(key.len() as u32).to_le_bytes());
-        body.extend_from_slice(&key);
-        body.resize(body.len().next_multiple_of(4), 0);
-        body.extend_from_slice(&(value.len() as u32).to_le_bytes());
+        let plist = self.value.to_plist();
         MessageBuilder::request(Self::ID)
-            .region(&value)
-            .body(&body)
+            .region(&plist)
+            .ndr()
+            .value(self.wid)
+            .string(&self.key)
+            .value(plist.len() as u32)
             .build()
     }
+}
+
+/// The fields of `SetWindowProperty` and `SetConnectionProperty`, which have the same layout: what the property belongs
+/// to, the key and the bytes of the value.
+///
+/// The two stubs refuse with the same errors: not exactly one descriptor is `MIG_BAD_ARGUMENTS`, and one that is not an
+/// out-of-line region of the body's count of bytes is `MIG_TYPE_ERROR`.
+pub(crate) fn decode_set_property<'a, T: Words>(
+    message: &Message<'a>,
+) -> Result<(T, String, &'a [u8]), MigError> {
+    match message.descriptors[..] {
+        [Descriptor::Ool { .. }] => {}
+        [Descriptor::Port { .. }] => return Err(MigError::TypeError),
+        _ => return Err(MigError::BadArguments),
+    }
+    let mut body = BodyReader::new(message)?;
+    let owner = body.value()?;
+    let key = body.string(MAX_NAME)?.to_utf8()?;
+    let count: u32 = body.value()?;
+    body.finish()?;
+    let plist = message
+        .region(0)
+        .filter(|bytes| bytes.len() == count as usize)
+        .ok_or(MigError::TypeError)?;
+    Ok((owner, key, plist))
 }
 
 /// `DeleteWindowProperty` (29249): remove a property (16 samples, `kCGSActiveWindowLevel`). Request (simple): the window
@@ -1186,23 +905,21 @@ impl RequestMessage for DeleteWindowProperty {
     const ID: MessageId = MessageId(29249);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let wid = message.body.get(8..12).ok_or(MigError::BadArguments)?;
-        let (key, _) = key_at(message.body, 12)?;
-        Ok(Self {
-            wid: WindowId(u32::from_le_bytes([wid[0], wid[1], wid[2], wid[3]])),
-            key,
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            wid: body.value()?,
+            key: body.string(MAX_NAME)?.to_utf8()?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut key = self.key.as_bytes().to_vec();
-        key.push(0);
-        let mut body = ndr_bytes();
-        body.extend_from_slice(&self.wid.0.to_le_bytes());
-        body.extend_from_slice(&0u32.to_le_bytes());
-        body.extend_from_slice(&(key.len() as u32).to_le_bytes());
-        body.extend_from_slice(&key);
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .value(self.wid)
+            .string(&self.key)
+            .build()
     }
 }
 
@@ -1237,20 +954,23 @@ impl RequestMessage for MoveWindowOnMatchingDisplayChangedSeed {
     const ID: MessageId = MessageId(29207);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (wid, words) = window_words::<3>(message)?;
-        let signed = |word: u32| i32::from_le_bytes(word.to_le_bytes());
-        Ok(Self {
-            wid: WindowId(wid),
-            point: DesktopPoint::new(signed(words[0]), signed(words[1])),
-            seed: sugarplum_models::DisplayChangedSeed(words[2]),
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            wid: body.value()?,
+            point: DesktopPoint::new(body.value()?, body.value()?),
+            seed: body.value()?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let word = |value: i32| u32::from_le_bytes(value.to_le_bytes());
-        let words = [word(self.point.x), word(self.point.y), self.seed.0];
         MessageBuilder::request(Self::ID)
-            .body(&window_body(self.wid.0, &words))
+            .ndr()
+            .value(self.wid)
+            .value(self.point.x)
+            .value(self.point.y)
+            .value(self.seed)
             .build()
     }
 }
@@ -1368,33 +1088,33 @@ pub struct SetWindowRegionInline {
     pub region: Region<WindowLocal>,
 }
 
+impl SetWindowRegionInline {
+    /// The most bytes of region the stub takes: `cmp ecx, 0x4000; ja` in `__XSetWindowRegionInline`.
+    const MAX_REGION: usize = 0x4000;
+}
+
 impl RequestMessage for SetWindowRegionInline {
     const ID: MessageId = MessageId(29462);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let wid = plain_words::<1>(message)?[0];
-        let (name, at) = key_at(message.body, 12)?;
-        let count = message.body.get(at..at + 4).ok_or(MigError::BadArguments)?;
-        let count = u32::from_le_bytes([count[0], count[1], count[2], count[3]]) as usize;
-        let bytes = message
-            .body
-            .get(at + 4..at + 4 + count)
-            .ok_or(MigError::BadArguments)?;
-        Ok(Self {
-            wid: WindowId(wid),
-            name,
-            region: Region::decode(bytes).map_err(|_| MigError::BadArguments)?,
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            wid: body.value()?,
+            name: body.string(MAX_NAME)?.to_utf8()?,
+            region: Region::decode(body.bytes(Self::MAX_REGION)?)
+                .map_err(|_| MigError::BadArguments)?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(self.wid.0.to_le_bytes());
-        body.extend(inline_string(&self.name));
-        let region = self.region.encode();
-        body.extend((region.len() as u32).to_le_bytes());
-        body.extend(region);
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .value(self.wid)
+            .string(&self.name)
+            .bytes(&self.region.encode())
+            .build()
     }
 }
 
@@ -1412,18 +1132,21 @@ impl RequestMessage for DeleteWindowRegion {
     const ID: MessageId = MessageId(29355);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let wid = plain_words::<1>(message)?[0];
-        Ok(Self {
-            wid: WindowId(wid),
-            name: key_at(message.body, 12)?.0,
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            wid: body.value()?,
+            name: body.string(MAX_NAME)?.to_utf8()?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(self.wid.0.to_le_bytes());
-        body.extend(inline_string(&self.name));
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .value(self.wid)
+            .string(&self.name)
+            .build()
     }
 }
 
@@ -1445,23 +1168,23 @@ impl RequestMessage for OrderFrontConditionally {
     const ID: MessageId = MessageId(29369);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let words = plain_words::<5>(message)?;
-        Ok(Self {
-            psn: sugarplum_models::ProcessSerialNumber {
-                high: words[0],
-                low: words[1],
-            },
-            wid: WindowId(words[2]),
-            event_time: HostTime::read(&words[3..]),
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            psn: body.value()?,
+            wid: body.value()?,
+            event_time: body.value()?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut words = vec![self.psn.high, self.psn.low, self.wid.0];
-        self.event_time.write(&mut words);
-        let mut body = ndr_bytes();
-        body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
-        MessageBuilder::request(Self::ID).body(&body).build()
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .value(self.psn)
+            .value(self.wid)
+            .value(self.event_time)
+            .build()
     }
 }
 
@@ -1855,7 +1578,8 @@ mod tests {
         let bytes = request.encode();
         let message = Message::parse(&bytes).unwrap();
         // After the NDR record: the count, the window, the two tag words and the flag.
-        assert_eq!(plain_words(&message).unwrap(), [1, 7, 0x40, 0x2000, 1]);
+        let words: [U32; 5] = BodyReader::new(&message).unwrap().fixed().unwrap();
+        assert_eq!(words, [1, 7, 0x40, 0x2000, 1]);
         assert_eq!(
             SetWindowListTags::decode(&message).unwrap().tags,
             WindowTags::from_low_u64(0x2000_0000_0040)
@@ -1870,7 +1594,8 @@ mod tests {
         };
         let bytes = request.encode();
         let message = Message::parse(&bytes).unwrap();
-        assert_eq!(plain_words(&message).unwrap(), [7, 0xee5c_ffde]);
+        let words: [U32; 2] = BodyReader::new(&message).unwrap().fixed().unwrap();
+        assert_eq!(words, [7, 0xee5c_ffde]);
         assert_eq!(SetWindowEventMask::decode(&message), Ok(request));
     }
 

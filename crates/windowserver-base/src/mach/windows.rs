@@ -101,7 +101,7 @@ impl<B: Backings> WindowServer<B> {
         // The status of a request that names no window of this server: nothing changes.
         let failure = status_reply(id, ReturnCode::CG_FAILURE);
         // A list of windows (`SetWindowListTags`): each one the sender owns is changed; if it owns none the request fails
-        // as an unknown window does.
+        // as an unknown window does. An empty list changes nothing and succeeds, as in the stub.
         if let W::SetTags(request) = &call {
             let owned: Vec<WindowId> = request
                 .windows
@@ -109,7 +109,7 @@ impl<B: Backings> WindowServer<B> {
                 .copied()
                 .filter(|&wid| self.owns_window(client, pid, wid))
                 .collect();
-            if owned.is_empty() {
+            if owned.is_empty() && !request.windows.is_empty() {
                 return reply(failure);
             }
             for wid in owned {

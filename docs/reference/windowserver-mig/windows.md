@@ -163,11 +163,12 @@ Sets a named property of a window.
 | --- | --- | --- | --- | --- |
 | request | 28 | ool | binary plist of the value | [mac] |
 | request | 52 | u32 | window id | [mac] |
-| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 60 | u32 | length of the key with its NUL | [mac] |
+| request | 56 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 60 | u32 | length of the key with its NUL, at most 128 | [binary] |
 | request | 64 | str | key, padded | [mac] |
 | request | after | u32 | byte count of the plist | [mac] |
 
+- Not exactly one descriptor is -304. A descriptor that is not `ool`, or whose size is not the byte count, is -300. [binary]
 - Keys: `kCGSWindowTitle` (a string), `SpacesUnmovable`, `SetsCursorInBackground` and `CaptureOnlyEventRegion` (booleans). [mac]
 
 Our server: stored. The title, `FadeOnOrderOut` and `FadeDuration` also take effect. At most 256 properties per window, 2048 per connection and 4096 bytes each.
@@ -181,8 +182,8 @@ Removes a named property of a window.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
-| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 40 | u32 | length of the key with its NUL | [mac] |
+| request | 36 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 40 | u32 | length of the key with its NUL, at most 128 | [binary] |
 | request | 44 | str | key, padded: `kCGSActiveWindowLevel` or `kCGSInactiveWindowLevel` | [mac] |
 
 Our server: stored. Deleting the title or a fade key restores its default.
@@ -195,14 +196,15 @@ Sets or clears tag bits on a list of windows.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 32 | u32 | number of windows, 1 in every sample; the stub takes 1 to 1024 | [binary] |
+| request | 32 | u32 | number of windows, 1 in every sample; the stub takes 0 to 1024 | [binary] |
 | request | 36 | u32[] | window ids | [mac] |
 | request | after | u64 | tag bits, low word first | [mac] |
 | request | after | u32 | 0 to set (232 samples), 1 to clear (204) | [mac] |
 
+- With no windows the stub answers 0 and changes nothing. [binary]
 - Bits 15, 16, 19, 20 and 21 decide how a click activates the app; [`activation_tag`](../../../crates/models/src/window.rs) names them. [binary] The other bits are not decoded here.
 
-Our server: answered. Changes the windows that the sender owns and skips the rest; status 1000 if it owns none.
+Our server: answered. Changes the windows that the sender owns and skips the rest; status 1000 if the list names windows and it owns none.
 
 ### GetWindowTags
 
@@ -431,10 +433,10 @@ Sets a named region of a window. The region is inline, not out of line.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
-| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 40 | u32 | length of the name with its NUL | [mac] |
+| request | 36 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 40 | u32 | length of the name with its NUL, at most 128 | [binary] |
 | request | 44 | str | name, padded: `kPkgDragRegion`, `kPkgButtonRegion` or `kPkgActivationRegion` | [mac] |
-| request | after | u32 | byte count of the region | [mac] |
+| request | after | u32 | byte count of the region, at most 0x4000 | [binary] |
 | request | after | bytes | [region](formats.md#regions) in window coordinates | [mac] |
 
 Our server: stored. At most 64 per window. Event routing does not use it.
@@ -448,8 +450,8 @@ Removes a named region of a window.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
-| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 40 | u32 | length of the name with its NUL | [mac] |
+| request | 36 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 40 | u32 | length of the name with its NUL, at most 128 | [binary] |
 | request | 44 | str | name, padded: the names of [SetWindowRegionInline](#setwindowregioninline), or `kCGSSpecialCommandRegion` | [mac] |
 
 Our server: stored. Removes the stored region.

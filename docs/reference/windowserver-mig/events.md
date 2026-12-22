@@ -184,8 +184,8 @@ Asks whether the server knows a cursor by this name.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 32 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 36 | u32 | length of the name with its NUL | [mac] |
+| request | 32 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 36 | u32 | length of the name with its NUL, at most 128 | [binary] |
 | request | 40 | str | cursor name, padded | [mac] |
 | reply | 36 | u8 | 1 if known | [mac] |
 
@@ -201,8 +201,8 @@ Sets the connection's cursor by name.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 32 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 36 | u32 | length of the name with its NUL | [mac] |
+| request | 32 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 36 | u32 | length of the name with its NUL, at most 128 | [binary] |
 | request | 40 | str | cursor name, padded; the three of [IsCursorRegistered](#iscursorregistered) | [mac] |
 
 Our server: stored. The cursor on screen does not change.

@@ -42,7 +42,7 @@ Opens a connection. The request carries the port the server later wakes the clie
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 28 | port | the client's event port (`MOVE_SEND`); see [Wakeup](formats.md#wakeup) | [mac] |
-| request | 48 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 48 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
 | request | 52 | u32 | length of the name with its NUL, at most 1024 | [binary] |
 | request | 56 | str | bundle identifier, padded to 4 bytes | [mac] |
 | request | after | u32 | flag word 1; see below | [mac] |
@@ -133,8 +133,8 @@ Reads a property of a connection.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | connection id | [mac] |
-| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 40 | u32 | length of the key with its NUL | [mac] |
+| request | 36 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 40 | u32 | length of the key with its NUL, at most 128 | [binary] |
 | request | 44 | str | key, padded; only `ConnectionDefaultSpace` recorded | [mac] |
 | reply | 28 | ool | binary plist of the value; empty in every sample | [mac] |
 | reply | 52 | u32 | byte count | [mac] |
@@ -151,10 +151,12 @@ Sets a property of a connection.
 | --- | --- | --- | --- | --- |
 | request | 28 | ool | binary plist of the value (`true` in every sample) | [mac] |
 | request | 52 | u32 | connection id | [mac] |
-| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
-| request | 60 | u32 | length of the key with its NUL | [mac] |
+| request | 56 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 60 | u32 | length of the key with its NUL, at most 128 | [binary] |
 | request | 64 | str | key, padded: `suspendResume` or `SetsCursorInBackground` | [mac] |
 | request | after | u32 | byte count of the plist | [mac] |
+
+- Not exactly one descriptor is -304. A descriptor that is not `ool`, or whose size is not the byte count, is -300. [binary]
 
 Our server: stored. Read only by [GetConnectionProperty](#getconnectionproperty). At most 64 properties per connection, 4096 bytes each.
 
@@ -243,7 +245,7 @@ Registers the process as an app.
 | request | 44 | u32 | 0x2030 in every sample; unknown | [mac] |
 | request | 48 | u32 | 3 in every sample; unknown | [mac] |
 | request | 52 | i32 | pid | [mac] |
-| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 56 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
 | request | 60 | u32 | length of the name with its NUL, at most 128 | [binary] |
 | request | 64 | str | app name, padded | [mac] |
 | request | after | u32 | 0 in every sample; unknown | [mac] |

@@ -13,10 +13,11 @@ use sugarplum_models::{MessageId, PortHandle, Stride, WindowId, WindowLocal};
 use zerocopy::little_endian::{U32, U64};
 use zerocopy::{Immutable, IntoBytes, KnownLayout};
 
+use crate::body::BodyReader;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::window::{ndr_bytes, plain_words, words_request};
+use crate::window::words_request;
 
 words_request! {
     /// `SynchronizeWindowBackingStore` (29286): 36 bytes, the window (960 samples). Reply: a status that is always 0, for a
@@ -53,7 +54,10 @@ impl RequestMessage for FlushRegion {
         let [Descriptor::Ool { .. }] = message.descriptors[..] else {
             return Err(MigError::TypeError);
         };
-        let [wid, count] = plain_words::<2>(message)?;
+        let mut body = BodyReader::new(message)?;
+        let wid = body.value()?;
+        let count: u32 = body.value()?;
+        body.finish()?;
         let bytes = message
             .region(0)
             .filter(|bytes| bytes.len() == count as usize)
@@ -62,20 +66,16 @@ impl RequestMessage for FlushRegion {
             .then(|| Region::decode(bytes))
             .transpose()
             .map_err(|_| MigError::CgFailure)?;
-        Ok(Self {
-            wid: WindowId(wid),
-            shape,
-        })
+        Ok(Self { wid, shape })
     }
 
     fn encode(&self) -> Vec<u8> {
         let bytes = self.shape.as_ref().map_or_else(Vec::new, Region::encode);
-        let mut body = ndr_bytes();
-        body.extend(self.wid.0.to_le_bytes());
-        body.extend((bytes.len() as u32).to_le_bytes());
         MessageBuilder::request(Self::ID)
             .region(&bytes)
-            .body(&body)
+            .ndr()
+            .value(self.wid)
+            .value(bytes.len() as u32)
             .build()
     }
 }

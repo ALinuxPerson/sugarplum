@@ -9,6 +9,7 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle, ReturnCode};
 use zerocopy::little_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
+use crate::body::BodyReader;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::routine::{ReplyMessage, RequestMessage};
 
@@ -130,17 +131,6 @@ impl ReplyMessage for GetCoreGraphicsServerVersionReply {
     }
 }
 
-/// The start of a `NewConnectionPort` body: the NDR record and the inline array's offset and count.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ArrayHeader {
-    ndr: NdrRecord,
-    offset: U32,
-    count: U32,
-}
-
-const _: () = assert!(size_of::<ArrayHeader>() == 16);
-
 /// `NewConnectionPort` (29800): the client asks for a connection.
 ///
 /// The request is complex, `0x44` bytes plus the padded string: one port descriptor, the port the server
@@ -159,8 +149,8 @@ pub struct NewConnectionPort {
 }
 
 impl NewConnectionPort {
-    /// The longest bundle identifier array the stub accepts.
-    const MAX_ARRAY: usize = 1024;
+    /// The longest bundle identifier, with its NUL, that the stub takes: `cmp r14d, 0x400; ja` in `__XNewConnectionPort`.
+    const MAX_BUNDLE: usize = 0x400;
 }
 
 impl RequestMessage for NewConnectionPort {
@@ -188,42 +178,23 @@ impl RequestMessage for NewConnectionPort {
         if disposition != Disposition::MoveSend {
             return Err(MigError::TypeError);
         }
-        let (array, rest) =
-            ArrayHeader::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let count = array.count.get() as usize;
-        let padded = count.next_multiple_of(4);
-        if count > Self::MAX_ARRAY || rest.len() != padded + size_of::<[U32; 3]>() {
-            return Err(MigError::BadArguments);
-        }
-        let (text, tail) = rest.split_at(padded);
-        let text = &text[..count];
-        let end = text
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or(MigError::BadArguments)?;
-        let (flags, _) = <[U32; 3]>::read_from_prefix(tail).map_err(|_| MigError::BadArguments)?;
+        let mut body = BodyReader::new(message)?;
+        let bundle = body.string(Self::MAX_BUNDLE)?.to_lossy();
+        let flags = ClientFlags(body.fixed::<[U32; 3]>()?.map(U32::get));
+        body.finish()?;
         Ok(Self {
             event_port: handle,
-            bundle: String::from_utf8_lossy(&text[..end]).into_owned(),
-            flags: ClientFlags(flags.map(U32::get)),
+            bundle,
+            flags,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut text = self.bundle.as_bytes().to_vec();
-        text.push(0);
-        let array = ArrayHeader {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            offset: 0.into(),
-            count: (text.len() as u32).into(),
-        };
-        text.resize(text.len().next_multiple_of(4), 0);
-        let flags = self.flags.0.map(U32::new);
         MessageBuilder::request(Self::ID)
             .port(self.event_port, Disposition::MoveSend)
-            .fixed(&array)
-            .body(&text)
-            .fixed(&flags)
+            .ndr()
+            .string(&self.bundle)
+            .fixed(&self.flags.0.map(U32::new))
             .build()
     }
 }

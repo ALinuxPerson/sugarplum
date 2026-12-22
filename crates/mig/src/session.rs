@@ -13,6 +13,7 @@ use sugarplum_models::{
 use zerocopy::little_endian::{F32, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
+use crate::body::{BodyReader, Field, MAX_NAME};
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord, status_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
 
@@ -31,14 +32,18 @@ pub struct Word(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NotifyKind(pub u32);
 
-/// The fields of the interest-list requests that name no process: `NDR`, then the list as a count and words.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ListHead {
-    ndr: NdrRecord,
-    count: U32,
+impl Field for NotifyKind {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
 }
-const _: () = assert!(size_of::<ListHead>() == 12);
+
+/// The most kinds one interest list has: `cmp rdx, 0x400; ja` in `__XSetProcessNotifyInterests`, and the same in
+/// `__XSetConnectionNotifyInterests`.
+const MAX_KINDS: usize = 0x400;
 
 /// A request with no arguments, which is a bare 24-byte header.
 macro_rules! no_arguments {
@@ -79,52 +84,26 @@ pub struct SetProcessNotifyInterests {
     pub kinds: Vec<NotifyKind>,
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ProcessInterestsHead {
-    ndr: NdrRecord,
-    option: U32,
-    count: U32,
-}
-const _: () = assert!(size_of::<ProcessInterestsHead>() == 16);
-
 impl RequestMessage for SetProcessNotifyInterests {
     const ID: MessageId = MessageId(29578);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (head, rest) = fixed::<ProcessInterestsHead>(message)?;
-        let kinds = words(rest, head.count.get() as usize)?;
-        Ok(Self {
-            option: Word(head.option.get()),
-            kinds: kinds.into_iter().map(NotifyKind).collect(),
-        })
+        let mut body = BodyReader::new(message)?;
+        let request = Self {
+            option: Word(body.value()?),
+            kinds: body.list(MAX_KINDS)?,
+        };
+        body.finish()?;
+        Ok(request)
     }
 
     fn encode(&self) -> Vec<u8> {
-        let head = ProcessInterestsHead {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            option: self.option.0.into(),
-            count: (self.kinds.len() as u32).into(),
-        };
-        let kinds: Vec<U32> = self.kinds.iter().map(|kind| U32::new(kind.0)).collect();
         MessageBuilder::request(Self::ID)
-            .fixed(&head)
-            .body(kinds.as_bytes())
+            .ndr()
+            .value(self.option.0)
+            .list(&self.kinds)
             .build()
     }
-}
-
-/// `count` words that must fill `rest` exactly.
-fn words(rest: &[u8], count: usize) -> Result<Vec<u32>, MigError> {
-    if rest.len() != count * size_of::<U32>() {
-        return Err(MigError::BadArguments);
-    }
-    Ok(rest
-        .as_chunks::<{ size_of::<U32>() }>()
-        .0
-        .iter()
-        .map(|chunk| u32::from_le_bytes(*chunk))
-        .collect())
 }
 
 /// `SetConnectionNotifyInterests` (29579): the notification kinds this connection wants.
@@ -141,22 +120,16 @@ impl RequestMessage for SetConnectionNotifyInterests {
     const ID: MessageId = MessageId(29579);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (head, rest) = fixed::<ListHead>(message)?;
-        let kinds = words(rest, head.count.get() as usize)?;
-        Ok(Self {
-            kinds: kinds.into_iter().map(NotifyKind).collect(),
-        })
+        let mut body = BodyReader::new(message)?;
+        let kinds = body.list(MAX_KINDS)?;
+        body.finish()?;
+        Ok(Self { kinds })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let head = ListHead {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            count: (self.kinds.len() as u32).into(),
-        };
-        let kinds: Vec<U32> = self.kinds.iter().map(|kind| U32::new(kind.0)).collect();
         MessageBuilder::request(Self::ID)
-            .fixed(&head)
-            .body(kinds.as_bytes())
+            .ndr()
+            .list(&self.kinds)
             .build()
     }
 }
@@ -428,7 +401,7 @@ switch_request! {
 ///
 /// Request (simple): NDR; a process serial number (high 0 in 9 of 9, low the number later calls use); words
 /// `0x186a6`, `0x2030` and 3 (the same in 9 of 9; not understood); the client's pid (the stub compares it with the
-/// connection's); a word 0; the application's name as a count including the NUL and the padded bytes; and three
+/// connection's); the application's name as an inline string, whose offset word is 0 in 9 of 9; and three
 /// trailing words (0, 0 and `0x10` in 9 of 9; not understood). Reply: a status, 0 in 9 of 9.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateApplication {
@@ -444,72 +417,34 @@ pub struct CreateApplication {
     pub trailer: [Word; 3],
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ApplicationHead {
-    ndr: NdrRecord,
-    psn_high: U32,
-    psn_low: U32,
-    constants: [U32; 3],
-    pid: U32,
-    zero: U32,
-    count: U32,
-}
-const _: () = assert!(size_of::<ApplicationHead>() == 40);
-
-impl CreateApplication {
-    /// The stub refuses a name length (with its NUL) above `0x80`: `cmp 0x3c(request), 0x80; jbe` in `__XCreateApplication`;
-    /// together with its size check the request is `0x4c` to `0xcc` bytes.
-    const MAX_NAME: usize = 0x80;
-}
-
 impl RequestMessage for CreateApplication {
     const ID: MessageId = MessageId(29483);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (head, rest) = fixed::<ApplicationHead>(message)?;
-        let count = head.count.get() as usize;
-        let padded = count.next_multiple_of(4);
-        if count > Self::MAX_NAME || rest.len() != padded + size_of::<[U32; 3]>() {
-            return Err(MigError::BadArguments);
-        }
-        let (name, tail) = rest.split_at(padded);
-        let name = &name[..count];
-        let end = name
-            .iter()
-            .position(|&byte| byte == 0)
-            .ok_or(MigError::BadArguments)?;
-        let trailer = words(tail, 3)?;
+        let mut body = BodyReader::new(message)?;
+        let psn = body.value()?;
+        let constants = body.fixed::<[U32; 3]>()?.map(|word| Word(word.get()));
+        let pid = Pid(body.value()?);
+        let name = body.string(MAX_NAME)?.to_lossy();
+        let trailer = body.fixed::<[U32; 3]>()?.map(|word| Word(word.get()));
+        body.finish()?;
         Ok(Self {
-            psn: ProcessSerialNumber {
-                high: head.psn_high.get(),
-                low: head.psn_low.get(),
-            },
-            pid: Pid(head.pid.get()),
-            name: String::from_utf8_lossy(&name[..end]).into_owned(),
-            constants: head.constants.map(|word| Word(word.get())),
-            trailer: [Word(trailer[0]), Word(trailer[1]), Word(trailer[2])],
+            psn,
+            pid,
+            name,
+            constants,
+            trailer,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut name = self.name.as_bytes().to_vec();
-        name.push(0);
-        let head = ApplicationHead {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            psn_high: self.psn.high.into(),
-            psn_low: self.psn.low.into(),
-            constants: self.constants.map(|word| U32::new(word.0)),
-            pid: self.pid.0.into(),
-            zero: 0.into(),
-            count: (name.len() as u32).into(),
-        };
-        name.resize(name.len().next_multiple_of(4), 0);
-        let trailer = self.trailer.map(|word| U32::new(word.0));
         MessageBuilder::request(Self::ID)
-            .fixed(&head)
-            .body(&name)
-            .fixed(&trailer)
+            .ndr()
+            .value(self.psn)
+            .fixed(&self.constants.map(|word| U32::new(word.0)))
+            .value(self.pid.0)
+            .string(&self.name)
+            .fixed(&self.trailer.map(|word| U32::new(word.0)))
             .build()
     }
 }

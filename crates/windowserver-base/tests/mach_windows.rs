@@ -1572,6 +1572,31 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
 }
 
 #[test]
+fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
+    use sugarplum_mig::window::{GetWindowTags, SetWindowListTags};
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 822);
+    let mut ask = |request: Vec<u8>| {
+        reply(&send(
+            &mut server,
+            client,
+            822,
+            3,
+            PortKind::Connection,
+            &request,
+        ))
+    };
+    let before = ask(RequestMessage::encode(&GetWindowTags { wid }));
+    let answer = ask(RequestMessage::encode(&SetWindowListTags {
+        windows: vec![],
+        tags: WindowTags::from_low_u64(0x6),
+        clear: false,
+    }));
+    assert_eq!((answer.len(), retcode(&answer)), (36, 0));
+    assert_eq!(ask(RequestMessage::encode(&GetWindowTags { wid })), before);
+}
+
+#[test]
 fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     use sugarplum_mig::window::CreateWindow;
     let mut server = server();

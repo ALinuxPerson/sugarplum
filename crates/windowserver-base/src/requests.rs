@@ -43,6 +43,18 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
         payload: &[u8],
     ) -> Effects {
+        let mut fx = self.handle_message(client, header, message, payload);
+        self.route_mach(&mut fx);
+        fx
+    }
+
+    fn handle_message(
+        &mut self,
+        client: ConnectionId,
+        header: Header,
+        message: ClientMessage,
+        payload: &[u8],
+    ) -> Effects {
         if let ClientMessage::Present = message {
             return self.attach_presenter(client, header);
         }

@@ -3,10 +3,10 @@
 use std::time::Duration;
 
 use mach2::message::{
-    MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND, MACH_MSG_TYPE_MOVE_RECEIVE,
-    MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE, MACH_RCV_LARGE, MACH_RCV_MSG,
-    MACH_RCV_TIMED_OUT, MACH_RCV_TIMEOUT, MACH_RCV_TOO_LARGE, MACH_SEND_MSG, MACH_SEND_TIMEOUT,
-    mach_msg, mach_msg_destroy, mach_msg_header_t,
+    MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE,
+    MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE,
+    MACH_RCV_LARGE, MACH_RCV_MSG, MACH_RCV_TIMED_OUT, MACH_RCV_TIMEOUT, MACH_RCV_TOO_LARGE,
+    MACH_SEND_MSG, MACH_SEND_TIMEOUT, mach_msg, mach_msg_destroy, mach_msg_header_t,
 };
 use mach2::vm::{mach_vm_allocate, mach_vm_deallocate};
 use mach2::vm_statistics::VM_FLAGS_ANYWHERE;
@@ -683,6 +683,20 @@ impl OutgoingMessage {
         Ok(())
     }
 
+    /// Descriptor `index` makes a send-once right from the receive right `port` when the message is sent, which the
+    /// receiver sees as a moved send-once right. The receive right must outlive the send.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MachError::NoDescriptor`] if `index` is not a port descriptor.
+    pub fn make_send_once(&mut self, index: usize, port: &ReceiveRight) -> Result<(), MachError> {
+        let at = self.port_slot(index)?;
+        let slot = &mut self.buffer.bytes_mut()[at..];
+        slot[..4].copy_from_slice(&port.name().0.to_ne_bytes());
+        slot[10] = MACH_MSG_TYPE_MAKE_SEND_ONCE as u8;
+        Ok(())
+    }
+
     /// Descriptor `index` moves a receive right. Only for tests of a receiver that refuses them.
     ///
     /// # Errors
@@ -952,6 +966,32 @@ mod tests {
         assert!(wake(send.name(), MessageId(55)));
         assert_eq!(receive_id(receive.name()), Some(MessageId(55)));
         assert_eq!(receive_id(receive.name()), None);
+    }
+
+    #[test]
+    fn a_wake_says_whether_the_queue_was_full_or_the_port_dead() {
+        use crate::mach::try_wake;
+        let _serial = crate::mach::exclusive();
+        let (receive, send) = queue();
+        assert!(try_wake(send.name(), MessageId(0)).is_ok());
+        // The queue holds five messages; the sixth does not fit and does not wait.
+        let mut full = None;
+        for _ in 0..16 {
+            if let Err(error) = try_wake(send.name(), MessageId(0)) {
+                full = Some(error);
+                break;
+            }
+        }
+        let full = full.expect("a queue fills up");
+        assert!(full.is_send_timeout() && !full.is_dead_destination());
+        assert!(
+            wake(send.name(), MessageId(0)),
+            "a full queue counts as woken"
+        );
+        drop(receive);
+        let dead = try_wake(send.name(), MessageId(0)).unwrap_err();
+        assert!(dead.is_dead_destination() && !dead.is_send_timeout());
+        assert!(!wake(send.name(), MessageId(0)));
     }
 
     #[test]

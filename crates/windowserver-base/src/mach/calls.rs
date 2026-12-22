@@ -13,7 +13,7 @@ use sugarplum_models::{ConnectionId, Pid, ProcessSerialNumber, ReturnCode, Struc
 use crate::limits::{
     MAX_BLOB_BYTES, MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES,
     MAX_HOT_KEYS_PER_CONNECTION, MAX_KEY_TABLE_BYTES, MAX_RESERVED_STRUCTURAL_IDS,
-    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
+    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
 
 use super::connection::ServiceRequest;
@@ -41,9 +41,8 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::CompleteService(_)
         | C::Dequeue(_) => Outcome::Stored,
         C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
-        C::EnsureSpace(_) | C::EventStream(_) | C::DisplayDataPort(_) | C::RefreshTiming(_) => {
-            Outcome::Provisional
-        }
+        C::EventStream(_) => Outcome::Answered,
+        C::EnsureSpace(_) | C::DisplayDataPort(_) | C::RefreshTiming(_) => Outcome::Provisional,
         C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
         C::AddRegion(_)
         | C::RegionEventMask(_)
@@ -217,10 +216,35 @@ impl<B: Backings> WindowServer<B> {
                     sugarplum_mig::connection::GetConnectionProperty,
                 >(value))
             }
-            // Provisional: nothing is queued for a client yet, so the stream is empty.
-            C::EventStream(_) => reply(array_reply::<
-                sugarplum_mig::connection::GetPortStreamOutofline,
-            >(Vec::new())),
+            // The client was woken for what is queued: hand it up to a reply's worth. It is woken again at once for
+            // what stays, and not otherwise, so a client that fetches with nothing queued clears its wakeup.
+            C::EventStream(_) => {
+                let (stream, records) = mach.events.take(MAX_STREAM_REPLY_BYTES);
+                mach.events.wake_pending = !mach.events.is_empty();
+                // One line per fetch, which the apple-skylight runner counts.
+                tracing::debug!(
+                    "mach event stream pid={} cid={} records={} bytes={} left={}",
+                    pid.0,
+                    client.0,
+                    records,
+                    stream.len(),
+                    mach.events.wake_pending
+                );
+                if mach.events.wake_pending {
+                    tracing::debug!("mach event wake pid={} cid={}", pid.0, client.0);
+                    fx.deliveries.push(crate::Delivery {
+                        to: client,
+                        pid,
+                        message: sugarplum_protocol::ServerMessage::MachWake {
+                            port: mach.event_port,
+                        },
+                        payload: Vec::new(),
+                    });
+                }
+                reply(array_reply::<
+                    sugarplum_mig::connection::GetPortStreamOutofline,
+                >(stream))
+            }
             C::DisplayDataPort(_) => {
                 let page = self.page(
                     client,

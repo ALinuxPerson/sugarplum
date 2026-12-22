@@ -7,15 +7,18 @@ use std::path::Path;
 use std::thread;
 use std::time::Instant;
 
-use sugarplum_models::Pid;
+use sugarplum_models::{MessageId, Pid, PortHandle};
 use sugarplum_protocol::{FrameDecoder, MAGIC, Packet, ServerMessage};
-use sugarplum_sys::mach::ReceiveRight;
+use sugarplum_sys::mach::{self as kernel, ReceiveRight};
 
 use super::pending::Completion;
 use super::{
-    Arc, Connection, ConnectionNumber, Control, Inner, MAX_CONNECTIONS, MAX_CONNECTIONS_PER_PID,
-    Mutex, Origin, Owner, Socket, Stage, State, lock,
+    Arc, Connection, ConnectionNumber, Control, HeldRight, Inner, MAX_CONNECTIONS,
+    MAX_CONNECTIONS_PER_PID, Mutex, Origin, Owner, Socket, Stage, State, lock,
 };
+
+/// The id of the wakeup message: 0, with no body, as WindowServer sends it (1,159 of them in a recording).
+const WAKE_ID: MessageId = MessageId(0);
 
 /// Why a connection could not be opened for a `NewConnectionPort`.
 pub(super) enum OpenError {
@@ -188,8 +191,52 @@ impl Inner {
                 token,
             }) => self.memory_read(origin, socket, handle, offset, len, token),
             Ok(ServerMessage::MachMemoryDestroy { handle }) => self.memory_destroy(origin, handle),
+            Ok(ServerMessage::MachWake { port }) => self.wake(origin, port),
             Ok(other) => tracing::debug!(?origin, "ignoring {other:?}"),
             Err(error) => tracing::debug!(?origin, %error, "ignoring a frame"),
+        }
+    }
+
+    /// The compositor asks to wake a client: send the bare id-0 message to the send right held under `port`. Only
+    /// a send right this connection holds can be woken (the event port its `NewConnectionPort` carried); any other
+    /// handle, and every handle named on the control socket, is refused and changes nothing. The send never waits: a full
+    /// queue means a wakeup is already pending, and a dead port means the client is gone, so neither is an error.
+    fn wake(self: &Arc<Self>, origin: Origin, port: PortHandle) {
+        let Origin::Connection(number) = origin else {
+            self.warn_once(origin, "a wake on the control socket", &port);
+            return;
+        };
+        // The right is used under the lock: a connection that closes meanwhile cannot free it and let its name be
+        // reused by another port before the send. The send itself does not block.
+        let sent = {
+            let state = lock(&self.state);
+            let owned = state
+                .connections
+                .get(&number)
+                .is_some_and(|conn| conn.handles.contains(&port));
+            match state.handles.get(port) {
+                Some(HeldRight::Send(right)) if owned => {
+                    Ok(kernel::try_wake(right.name(), WAKE_ID))
+                }
+                _ => Err(()),
+            }
+        };
+        match sent {
+            Ok(Ok(())) => tracing::debug!(connection = %number, %port, "woke a client"),
+            Ok(Err(error)) if error.is_send_timeout() => {
+                tracing::debug!(connection = %number, %port, "a wakeup is already pending");
+            }
+            Ok(Err(error)) if error.is_dead_destination() => {
+                tracing::debug!(connection = %number, %port, "the client's event port is gone");
+            }
+            Ok(Err(error)) => {
+                tracing::warn!(%error, connection = %number, %port, "a wakeup could not be sent");
+            }
+            Err(()) => self.warn_once(
+                origin,
+                "a wake of a handle that is not a send right of this connection",
+                &port,
+            ),
         }
     }
 

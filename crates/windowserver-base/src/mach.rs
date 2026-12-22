@@ -1107,11 +1107,14 @@ mod tests {
             PortKind::Connection,
             &RequestMessage::encode(&front),
         );
-        // The activation is told to the app as it is for a socket client, behind nothing and ahead of the reply.
+        // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.
         assert!(matches!(
             fx.deliveries[0].message,
-            ServerMessage::AppActivate { active: true }
+            ServerMessage::MachWake {
+                port: PortHandle(3)
+            }
         ));
+        assert!(!server.mach_connection(client).unwrap().events.is_empty());
         assert_eq!(retcode(&fx.deliveries.last().unwrap().payload), 0);
         assert_eq!(server.active_pid(), Some(Pid(30)));
         // An unknown number is refused, and kCurrentProcess names the sender.

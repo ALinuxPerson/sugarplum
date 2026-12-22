@@ -190,8 +190,10 @@ impl RequestMessage for SetConnectionProperty {
 
 bare_request! {
     /// `GetPortStreamOutofline` (29317): fetch the connection's queued events (444 recorded calls, 209 with nothing to
-    /// deliver). Reply: [`ArrayReply`] of the event records. The framing of a record is not decoded; an empty stream is
-    /// the answer for "nothing yet".
+    /// deliver), which WindowServer announced with a bare wakeup message on the connection's event port. Reply:
+    /// [`ArrayReply`] whose out-of-line bytes are a stream of records, events and connection notifications, in
+    /// [`crate::event_stream`]'s format (1 to 10 records per non-empty reply, at most 1720 bytes in `-3`). An
+    /// empty stream is the answer for "nothing queued".
     GetPortStreamOutofline = 29317
 }
 words_request! {

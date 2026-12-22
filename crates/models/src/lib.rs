@@ -27,7 +27,10 @@ pub use id::{
     PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
     StructuralRegionId, SurfaceId, WindowId,
 };
-pub use input::{EvdevCode, InputSnapshot, ModifierKey, Modifiers, MouseButton, XkbKeycode};
+pub use input::{
+    EvdevCode, InputSnapshot, KEYBOARD_TYPE, ModifierKey, Modifiers, MouseButton, XkbKeycode,
+    modifier_virtual_keycode,
+};
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use process::ProcessSerialNumber;

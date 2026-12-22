@@ -123,6 +123,7 @@ impl SkyLight {
             | ServerMessage::MachMemoryDestroy { .. }
             | ServerMessage::FrameAccepted { .. }
             | ServerMessage::WindowGone { .. }
+            | ServerMessage::MachWake { .. }
             | ServerMessage::WindowList { .. } => return,
         };
         let point = Point {

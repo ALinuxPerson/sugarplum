@@ -765,6 +765,7 @@ impl Decode for ClientMessage {
             | Opcode::MachMemoryDestroy
             | Opcode::FrameAccepted
             | Opcode::WindowGone
+            | Opcode::MachWake
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }

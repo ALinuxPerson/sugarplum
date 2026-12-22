@@ -3,6 +3,7 @@
 
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR
+  sugarplum-vm-apple-skylight.py events WSLOG LOGDIR
   sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--expect-unhandled NAME]...
 
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
@@ -13,6 +14,13 @@ window   prints one line:
          for the Calculator connection's largest window. `visible` is "on screen with a size", as before. `drawn=yes` needs
          both: the server accepted at least one frame for that pid and window in this run (`frames` counts its
          `window flushed pid=P wid=W` lines) and the compositor imported it (a `texture upload pid=P wid=W` line).
+events   prints one informational line, which no verdict reads:
+           APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N
+         for the Calculator connection's pid: the wakeups the server queued for it (`mach event wake pid=P` debug lines of
+         `sugarplum_windowserver_base`, which the runner's `sugarplum_windowserver_base=debug` filter lets through), its
+         `GetPortStreamOutofline` calls (`mach event stream pid=P ...` lines, empty ones too) and the records they carried
+         (the `records=` of those lines). All 0 when there is no connection. After a run that clicked, `records` is the
+         events and notifications Calculator was sent.
 result   prints the last line of the run:
            APPLE_SKYLIGHT_RESULT ok reasons=none
            APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn,unhandled:A+B
@@ -94,6 +102,22 @@ def observe(lines, lists):
     }
 
 
+def events_line(lines, pid):
+    wakes = fetches = records = 0
+    if pid is not None:
+        wake = re.compile(r"mach event wake pid=%d(?:\s|$)" % pid)
+        fetch = re.compile(r"mach event stream pid=%d\s.*?\brecords=(\d+)" % pid)
+        for line in lines:
+            if wake.search(line):
+                wakes += 1
+            else:
+                match = fetch.search(line)
+                if match:
+                    fetches += 1
+                    records += int(match.group(1))
+    return "APPLE_SKYLIGHT_EVENTS wakes=%d fetches=%d records=%d" % (wakes, fetches, records)
+
+
 def yes(value):
     return "yes" if value else "no"
 
@@ -120,7 +144,7 @@ def result_line(lines, seen, expected):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=["window", "result"])
+    ap.add_argument("what", choices=["window", "events", "result"])
     ap.add_argument("wslog", type=Path)
     ap.add_argument("logdir", type=Path)
     ap.add_argument("--expect-unhandled", action="append", default=[], metavar="NAME")
@@ -130,7 +154,12 @@ def main(argv=None):
     except OSError:
         lines = []
     seen = observe(lines, listings(args.logdir))
-    print(window_line(seen) if args.what == "window" else result_line(lines, seen, args.expect_unhandled))
+    if args.what == "window":
+        print(window_line(seen))
+    elif args.what == "events":
+        print(events_line(lines, seen["pid"]))
+    else:
+        print(result_line(lines, seen, args.expect_unhandled))
     return 0
 
 

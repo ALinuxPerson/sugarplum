@@ -16,6 +16,10 @@
 //!   has been sent and `Open` after; if the compositor refuses, or the reply cannot be sent, the connection is torn
 //!   down whole (socket, ports, handles, pending requests).
 //!
+//! The compositor can also wake a client: [`MachWake`](sugarplum_protocol::ServerMessage::MachWake) on a connection's socket makes
+//! the relay send the bare id-0 wakeup message to the event port that connection's `NewConnectionPort` carried. A connection can
+//! name only a send right it holds; anything else, and any wake on the control socket, is refused.
+//!
 //! Receiving is one thread on a port set; each socket has a thread that reads replies. A reply is sent without
 //! waiting (a client that does not read its reply port never delays another), and a socket that closes answers every
 //! request still pending on it with `MIG_SERVER_DIED`.

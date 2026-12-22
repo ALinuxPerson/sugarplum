@@ -74,6 +74,87 @@ bitflags::bitflags! {
     }
 }
 
+/// `LMGetKbdType` for the ANSI keyboard the evdev tables describe. A real Mac ANSI keyboard reports 40; the
+/// reference VM's posted events carried 46, the default event source's.
+pub const KEYBOARD_TYPE: u8 = 40;
+
+// Event flag bits, from Quartz's `CGEventFlags` and IOKit's `hidsystem/IOLLEvent.h` (the `NX_DEVICE*` masks).
+const FLAG_ALPHA_SHIFT: u32 = 0x1_0000;
+const FLAG_SHIFT: u32 = 0x2_0000;
+const FLAG_CONTROL: u32 = 0x4_0000;
+const FLAG_ALTERNATE: u32 = 0x8_0000;
+const FLAG_COMMAND: u32 = 0x10_0000;
+const NX_DEVICELCTLKEYMASK: u32 = 0x0001;
+const NX_DEVICELSHIFTKEYMASK: u32 = 0x0002;
+const NX_DEVICERSHIFTKEYMASK: u32 = 0x0004;
+const NX_DEVICELCMDKEYMASK: u32 = 0x0008;
+const NX_DEVICERCMDKEYMASK: u32 = 0x0010;
+const NX_DEVICELALTKEYMASK: u32 = 0x0020;
+const NX_DEVICERALTKEYMASK: u32 = 0x0040;
+const NX_DEVICERCTLKEYMASK: u32 = 0x2000;
+
+impl Modifiers {
+    /// The modifier part of an event's flags word as Big Sur carries it: the device-independent masks (Shift,
+    /// Control, Option, Command, Caps Lock) and the device-dependent bit of each side held. Both the Rust SkyLight
+    /// overlay (as `CGEventFlags`) and WindowServer's event stream (field 59) use it, so they cannot disagree.
+    #[must_use]
+    pub const fn event_flags(self) -> u32 {
+        const SIDES: [(Modifiers, u32, u32); 8] = [
+            (Modifiers::LEFT_SHIFT, FLAG_SHIFT, NX_DEVICELSHIFTKEYMASK),
+            (Modifiers::RIGHT_SHIFT, FLAG_SHIFT, NX_DEVICERSHIFTKEYMASK),
+            (Modifiers::LEFT_CONTROL, FLAG_CONTROL, NX_DEVICELCTLKEYMASK),
+            (Modifiers::RIGHT_CONTROL, FLAG_CONTROL, NX_DEVICERCTLKEYMASK),
+            (Modifiers::LEFT_OPTION, FLAG_ALTERNATE, NX_DEVICELALTKEYMASK),
+            (
+                Modifiers::RIGHT_OPTION,
+                FLAG_ALTERNATE,
+                NX_DEVICERALTKEYMASK,
+            ),
+            (Modifiers::LEFT_COMMAND, FLAG_COMMAND, NX_DEVICELCMDKEYMASK),
+            (Modifiers::RIGHT_COMMAND, FLAG_COMMAND, NX_DEVICERCMDKEYMASK),
+        ];
+        let mut flags = 0;
+        let mut index = 0;
+        while index < SIDES.len() {
+            let (bit, mask, side) = SIDES[index];
+            if self.contains(bit) {
+                flags |= mask | side;
+            }
+            index += 1;
+        }
+        if self.contains(Modifiers::CAPS_LOCK) {
+            flags |= FLAG_ALPHA_SHIFT;
+        }
+        flags
+    }
+}
+
+/// The Big Sur virtual keycode (`kVK_*`) of a modifier key, or `None` for any other key.
+#[must_use]
+pub const fn modifier_virtual_keycode(code: EvdevCode) -> Option<u16> {
+    const KEY_LEFTCTRL: u32 = KeyCode::KEY_LEFTCTRL.code() as u32;
+    const KEY_LEFTSHIFT: u32 = KeyCode::KEY_LEFTSHIFT.code() as u32;
+    const KEY_RIGHTSHIFT: u32 = KeyCode::KEY_RIGHTSHIFT.code() as u32;
+    const KEY_LEFTALT: u32 = KeyCode::KEY_LEFTALT.code() as u32;
+    const KEY_CAPSLOCK: u32 = KeyCode::KEY_CAPSLOCK.code() as u32;
+    const KEY_RIGHTCTRL: u32 = KeyCode::KEY_RIGHTCTRL.code() as u32;
+    const KEY_RIGHTALT: u32 = KeyCode::KEY_RIGHTALT.code() as u32;
+    const KEY_LEFTMETA: u32 = KeyCode::KEY_LEFTMETA.code() as u32;
+    const KEY_RIGHTMETA: u32 = KeyCode::KEY_RIGHTMETA.code() as u32;
+    Some(match code.0 {
+        KEY_LEFTMETA => 55,
+        KEY_RIGHTMETA => 54,
+        KEY_LEFTSHIFT => 56,
+        KEY_RIGHTSHIFT => 60,
+        KEY_CAPSLOCK => 57,
+        KEY_LEFTALT => 58,
+        KEY_RIGHTALT => 61,
+        KEY_LEFTCTRL => 59,
+        KEY_RIGHTCTRL => 62,
+        _ => return None,
+    })
+}
+
 /// A modifier key by its index in IOKit's `NX_MODIFIERKEY_*` numbering, which is what
 /// `SLSInputModifierKeyState` takes. Only index 4 (Command) is confirmed by a run on macOS Big Sur;
 /// the others follow IOKit's `hidsystem/ev_keymap.h`. The left and right keys of a pair count as one.
@@ -222,6 +303,35 @@ mod tests {
         assert_eq!(XkbKeycode(38).evdev(), Some(EvdevCode(30)));
         assert_eq!(XkbKeycode::from(EvdevCode(30)), XkbKeycode(38));
         assert_eq!(XkbKeycode(7).evdev(), None);
+    }
+
+    #[test]
+    fn event_flags_carry_the_mask_and_the_side_of_each_held_modifier() {
+        assert_eq!(Modifiers::empty().event_flags(), 0);
+        assert_eq!(Modifiers::LEFT_SHIFT.event_flags(), 0x2_0002);
+        assert_eq!(Modifiers::RIGHT_SHIFT.event_flags(), 0x2_0004);
+        assert_eq!(
+            (Modifiers::LEFT_SHIFT | Modifiers::RIGHT_SHIFT).event_flags(),
+            0x2_0006
+        );
+        assert_eq!(Modifiers::RIGHT_CONTROL.event_flags(), 0x4_2000);
+        assert_eq!(Modifiers::LEFT_OPTION.event_flags(), 0x8_0020);
+        assert_eq!(Modifiers::RIGHT_COMMAND.event_flags(), 0x10_0010);
+        assert_eq!(Modifiers::CAPS_LOCK.event_flags(), 0x1_0000);
+        assert_eq!(
+            (Modifiers::LEFT_COMMAND | Modifiers::LEFT_CONTROL).event_flags(),
+            0x14_0009
+        );
+    }
+
+    #[test]
+    fn modifier_keys_have_virtual_keycodes_and_other_keys_none() {
+        let code = |key| modifier_virtual_keycode(EvdevCode::from_key(key));
+        assert_eq!(code(KeyCode::KEY_LEFTSHIFT), Some(56));
+        assert_eq!(code(KeyCode::KEY_RIGHTMETA), Some(54));
+        assert_eq!(code(KeyCode::KEY_CAPSLOCK), Some(57));
+        assert_eq!(code(KeyCode::KEY_A), None);
+        assert_eq!(modifier_virtual_keycode(EvdevCode(9999)), None);
     }
 
     #[test]

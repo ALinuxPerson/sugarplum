@@ -35,3 +35,10 @@ pub const MAX_HOT_KEYS_PER_CONNECTION: usize = 256;
 pub const MAX_SERVICE_REQUESTS_PER_TARGET: usize = 256;
 /// The bytes of a window title, as the socket path carries them (a frame's text field).
 pub const MAX_TITLE_BYTES: usize = sugarplum_protocol::Frame::TEXT_MAX;
+/// Records queued for one Mach client's event stream before the oldest are dropped. The recordings never hold more than
+/// 12 in one reply.
+pub const MAX_QUEUED_EVENTS: usize = 256;
+/// The encoded bytes queued for one Mach client's event stream (a record is 300 to 400 bytes). Observed: 1720 in one reply.
+pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
+/// The bytes one `GetPortStreamOutofline` reply carries (about 45 records; the largest recorded reply is 1720); what is left stays queued and wakes the client again.
+pub const MAX_STREAM_REPLY_BYTES: usize = 16 * 1024;

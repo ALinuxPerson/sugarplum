@@ -20,6 +20,7 @@ macro_rules! peer_warn {
 
 mod background;
 mod backing;
+mod events;
 mod groups;
 mod input;
 pub mod limits;
@@ -158,6 +159,9 @@ pub struct WindowServer<B> {
     structural:
         std::collections::BTreeMap<sugarplum_models::StructuralRegionId, mach::StructuralRegion>,
     next_structural_id: sugarplum_models::StructuralRegionId,
+    /// The latest time the caller gave the server, host monotonic nanoseconds: the timestamp of events that no input
+    /// stamped, such as an app's activation.
+    clock_ns: u64,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -183,6 +187,7 @@ impl<B: Backings> WindowServer<B> {
             presenters: std::collections::HashMap::new(),
             structural: std::collections::BTreeMap::new(),
             next_structural_id: sugarplum_models::StructuralRegionId(1),
+            clock_ns: 0,
         }
     }
 
@@ -313,6 +318,7 @@ impl<B: Backings> WindowServer<B> {
     /// Move the fades to `now_ns`, a monotonic time. The first call after a fade began is when it
     /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
     pub fn tick(&mut self, now_ns: u64) -> bool {
+        self.clock_ns = self.clock_ns.max(now_ns);
         let mut changed = false;
         for win in self.windows.iter_mut() {
             if win.is_fading() {
@@ -414,6 +420,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Remove a client and its windows.
     pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
+        let mut fx = self.disconnect_client(client);
+        self.route_mach(&mut fx);
+        fx
+    }
+
+    fn disconnect_client(&mut self, client: ConnectionId) -> Effects {
         let mut fx = Effects::default();
         self.memory.forget(client);
         self.presenters.remove(&client);

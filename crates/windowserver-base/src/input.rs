@@ -193,6 +193,13 @@ impl<B: Backings> WindowServer<B> {
 
     /// Route input that happened at `timestamp_ns`, in the host's monotonic time.
     pub fn input(&mut self, input: Input, timestamp_ns: u64) -> Effects {
+        self.clock_ns = self.clock_ns.max(timestamp_ns);
+        let mut fx = self.route_input(input, timestamp_ns);
+        self.route_mach(&mut fx);
+        fx
+    }
+
+    fn route_input(&mut self, input: Input, timestamp_ns: u64) -> Effects {
         let mut fx = Effects::default();
         let before = self.input_state();
         match input {

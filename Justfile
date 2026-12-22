@@ -15,6 +15,7 @@ check:
     python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
     python3 harness/tools/skylight-mig-table.py --check-rust crates/mig/src/table.rs
     python3 harness/macos-probe/mig-samples.py --self-test
+    python3 harness/macos-probe/event-stream.py --self-test
     python3 harness/macos-probe/mig-fixture.py --self-test
     python3 harness/tools/symbolize-frames.py --self-test
     bash harness/tests/test-relay-harness.sh

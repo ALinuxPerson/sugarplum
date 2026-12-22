@@ -114,7 +114,7 @@ done
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p' "$native")"
+eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p' "$native")"
 [[ ${#apple_skylight_expected_unhandled[@]} == 4 ]] || fail 'the expected-unhandled list is not the four routines'
 for name in GetNextToFrontProcess GetSymbolicHotKeyValue HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
     [[ " ${apple_skylight_expected_unhandled[*]} " == *" $name "* ]] || fail "$name is not in the expected-unhandled list"
@@ -137,12 +137,30 @@ WARN sugarplum_windowserver_base::mach: unhandled routine=CopyBestManagedDisplay
 LOG
 }
 window() { apple_skylight_window_line "$logs/windowserver.log"; }
+events() { apple_skylight_events_line "$logs/windowserver.log"; }
 result() { apple_skylight_result_line "$logs/windowserver.log"; }
 rm -f "$logs"/aw-*.json
 list "$logs/aw-deadline.json" 200 100 true 232 321
 base_log > "$logs/windowserver.log"
 [[ $(window) == 'APPLE_SKYLIGHT_WINDOW visible=yes drawn=yes frames=2 wid=100 size=232x321 ordered_in=yes onscreen=yes' ]] || fail "good run window line: $(window)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "good run result: $(result)"
+# The informational events line counts the Calculator pid's wakes, fetches (empty ones too) and records, nobody else's.
+[[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=0 fetches=0 records=0' ]] || fail "no event lines: $(events)"
+{
+    base_log
+    cat <<'LOG'
+DEBUG sugarplum_windowserver_base::events: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=3 bytes=1020 left=false
+DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=0 bytes=0 left=false
+DEBUG sugarplum_windowserver_base::events: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_base::events: mach event wake pid=2000 cid=65540
+DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=2000 cid=65540 records=9 bytes=1 left=true
+DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
+LOG
+} > "$logs/windowserver.log"
+[[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "event lines change the verdict: $(result)"
+base_log > "$logs/windowserver.log"
 # Mapped but never drawn: no accepted frame, or no texture upload, is not drawn, and the run is degraded.
 grep -v 'window flushed' <(base_log) > "$logs/windowserver.log"
 [[ $(window) == *'visible=yes drawn=no frames=0 '* ]] || fail "no frame: $(window)"

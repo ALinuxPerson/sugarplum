@@ -30,8 +30,8 @@ RECORD = re.compile(r"^(\d+) (req|rep|ool|rool|send)(?: (\w+))? (.*)$")
 
 
 class Record:
-    def __init__(self, kind, name, fields):
-        self.kind, self.name, self.fields = kind, name, fields
+    def __init__(self, kind, name, fields, ms=0):
+        self.kind, self.name, self.fields, self.ms = kind, name, fields, ms
         self.data = bytearray()
 
 
@@ -46,7 +46,7 @@ def parse(text):
         match = RECORD.match(line)
         if match:
             fields = dict(re.findall(r"(\w+)=(\S+)", match.group(4)))
-            current = Record(match.group(2), (match.group(3) or "")[2:] if match.group(3) else "", fields)
+            current = Record(match.group(2), (match.group(3) or "")[2:] if match.group(3) else "", fields, int(match.group(1)))
             records.append(current)
     return records
 

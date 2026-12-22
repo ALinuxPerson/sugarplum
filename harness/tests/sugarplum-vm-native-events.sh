@@ -12,6 +12,10 @@
 # frame the server accepted for that window in this run and the compositor's texture upload of it) and, as the very last
 # line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if the connection was made, the window is
 # visible and drawn, and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
+# After the window is up the mode clicks Calculator's 2, +, 3 and = (SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips it) and
+# takes apple-skylight-result.png; `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` (informational, printed just before
+# the result line) says how many wakeups, event fetches and records the server had for Calculator. Nothing reads the
+# screenshot or the events line: the verdict is the window line and the result line above.
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 # `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 # compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
@@ -83,6 +87,10 @@ ws=$logs/wayland.log
 # One greppable line: is the app's window in the server's window list, on screen, drawn? (sugarplum-vm-apple-skylight.py)
 apple_skylight_window_line() {
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" window "$1" "$logs"
+}
+# Informational: how many wakeups, event fetches and records the server had for Calculator (no verdict reads it).
+apple_skylight_events_line() {
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" events "$1" "$logs"
 }
 # The last line of the run: ok or degraded, and why.
 apple_skylight_result_line() {
@@ -232,6 +240,7 @@ cleanup() {
         tail -n 6 "$logs/setup.log" || true
     fi
     if [[ $mode == calculator-apple-skylight ]]; then
+        apple_skylight_events_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
         apple_skylight_result_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
     fi
     exit "$rc"
@@ -426,8 +435,31 @@ keys() {
 }
 if [[ $mode == calculator-apple-skylight ]]; then
     # Exploratory: whatever Calculator does, the report says. Give it time to ask for routines, then record the end.
-    start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321' \
-        || echo 'Calculator did not show its window on Apple SkyLight (expected while routines are missing)'
+    window_up=0
+    if start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'; then
+        window_up=1
+    else
+        echo 'Calculator did not show its window on Apple SkyLight (expected while routines are missing)'
+    fi
+    # Click 2 + 3 = like the standalone control does (the window is 232x321 points at calculator_position; the centres are
+    # the button grid: columns 87, 145, 203, rows 249 and 297, measured on review-fixes/native-events-20261221-215035.996LL6/
+    # apple-skylight-deadline.png). Only when the window is up; informational, a failing click does not fail the run.
+    if [[ ${SUGARPLUM_HARNESS_CALCULATOR_CLICKS:-1} != 0 && $window_up == 1 ]]; then
+        aqua_backend_maximize || true
+        sleep 1
+        calc_x= calc_y=
+        read -r calc_x calc_y <<< "$(calculator_position)" || true
+        if [[ -n $calc_x ]]; then
+            for button in 87,249 203,249 145,249 203,297; do
+                mouse "$((calc_x + ${button%,*})),$((calc_y + ${button#*,}))" || echo "Calculator click $button failed"
+                sleep .4
+            done
+            sleep 1
+            aqua_snap "$sock" apple-skylight-result || true
+        else
+            echo 'Calculator clicks skipped: no window position in the compositor log'
+        fi
+    fi
     sleep 8
     snapshot_windows_and_screen deadline
     [[ -f $logs/calculator-1/failed-processes.txt ]] || snapshot_processes "$logs/calculator-1/failed-processes.txt"

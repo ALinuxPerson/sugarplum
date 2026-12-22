@@ -127,6 +127,15 @@ pub enum ServerMessage {
         /// The object.
         handle: PortHandle,
     },
+    /// Wake a Mach client: send the bare 24-byte message with id 0 that tells it to fetch its events
+    /// (`GetPortStreamOutofline`) to the send right the relay holds under `port`. `port` is the handle the
+    /// client's `NewConnectionPort` named as its event port, and the relay refuses any handle that is not a
+    /// send right it holds for this connection. The send never blocks: a full queue means a wakeup is already
+    /// pending, and a dead port means the client is gone, so neither is an error.
+    MachWake {
+        /// The event port's handle on this connection.
+        port: PortHandle,
+    },
     /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. With
     /// [`ServerMessage::WindowGone`] and the display reply, all that a presenter is ever sent.
     FrameAccepted {
@@ -334,6 +343,10 @@ impl Encode for ServerMessage {
                 frame.wid.set(handle.0);
                 Opcode::MachMemoryDestroy
             }
+            Self::MachWake { port } => {
+                frame.wid.set(port.0);
+                Opcode::MachWake
+            }
             Self::FrameAccepted {
                 wid,
                 generation,
@@ -466,6 +479,9 @@ impl Decode for ServerMessage {
             },
             Opcode::MachMemoryDestroy => Self::MachMemoryDestroy {
                 handle: PortHandle(frame.wid.get()),
+            },
+            Opcode::MachWake => Self::MachWake {
+                port: PortHandle(frame.wid.get()),
             },
             Opcode::FrameAccepted => Self::FrameAccepted {
                 wid: WindowId(frame.wid.get()),

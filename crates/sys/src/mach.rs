@@ -33,7 +33,9 @@ use sugarplum_models::{MessageId, Pid};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use mach2::kern_return::KERN_SUCCESS;
-use mach2::message::{MACH_MSG_TYPE_COPY_SEND, MACH_SEND_TIMED_OUT, mach_msg_header_t};
+use mach2::message::{
+    MACH_MSG_TYPE_COPY_SEND, MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT, mach_msg_header_t,
+};
 use mach2::port::mach_port_t;
 
 pub use memory::{Access, Mapping, MemoryObject, OutOfBounds, mapped_bytes, port_name_count};
@@ -133,6 +135,14 @@ impl MachError {
     }
 }
 
+impl MachError {
+    /// Whether a send failed because the destination is a dead name: its port was destroyed.
+    #[must_use]
+    pub const fn is_dead_destination(&self) -> bool {
+        matches!(self, Self::Message { code, .. } if code.0 == MACH_SEND_INVALID_DEST.cast_unsigned())
+    }
+}
+
 const fn check(call: &'static str, code: i32) -> Result<(), MachError> {
     if code == KERN_SUCCESS {
         Ok(())
@@ -166,11 +176,13 @@ pub fn allocate_with_send() -> Result<PortName, MachError> {
     Ok(name)
 }
 
-/// Send an empty message with `id` to the send right `port` without blocking.
+/// Send an empty message with `id` to the send right `port` without blocking, and say how it went.
 ///
-/// A full queue counts as success: the reader already has a wake-up pending. Returns whether the message
-/// is, or already was, queued.
-pub fn wake(port: PortName, id: MessageId) -> bool {
+/// # Errors
+///
+/// Returns the kernel's error. [`MachError::is_send_timeout`] says the queue was full (a wake-up is already pending)
+/// and [`MachError::is_dead_destination`] that the port is gone.
+pub fn try_wake(port: PortName, id: MessageId) -> Result<(), MachError> {
     let header = Header {
         bits: MACH_MSG_TYPE_COPY_SEND,
         size: HEADER_LEN as u32,
@@ -179,7 +191,15 @@ pub fn wake(port: PortName, id: MessageId) -> bool {
         voucher: 0,
         id: id.0,
     };
-    match message::send_raw(header.as_bytes(), Duration::ZERO) {
+    message::send_raw(header.as_bytes(), Duration::ZERO)
+}
+
+/// Send an empty message with `id` to the send right `port` without blocking.
+///
+/// A full queue counts as success: the reader already has a wake-up pending. Returns whether the message
+/// is, or already was, queued.
+pub fn wake(port: PortName, id: MessageId) -> bool {
+    match try_wake(port, id) {
         Ok(()) => true,
         Err(error) => error.is_send_timeout(),
     }

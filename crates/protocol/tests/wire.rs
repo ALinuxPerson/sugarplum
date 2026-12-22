@@ -544,6 +544,12 @@ fn mach_memory_messages_have_fixed_frames() {
             ServerMessage::MachMemoryDestroy { handle },
             (119, handle.0, 0, 0, 0, 0, 0, 9),
         ),
+        (
+            ServerMessage::MachWake {
+                port: PortHandle(7),
+            },
+            (122, 7, 0, 0, 0, 0, 0, 9),
+        ),
     ];
     for (message, golden) in cases {
         let frame = message.encode(HEADER);

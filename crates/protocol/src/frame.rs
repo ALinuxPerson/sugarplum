@@ -231,6 +231,8 @@ pub enum Opcode {
     FrameAccepted = 120,
     /// A window of a presenter's process is gone, see [`ServerMessage::WindowGone`](crate::ServerMessage::WindowGone).
     WindowGone = 121,
+    /// Send a bare wakeup message to a port the relay holds, see [`ServerMessage::MachWake`](crate::ServerMessage::MachWake).
+    MachWake = 122,
 }
 
 /// Why a frame is not a message.

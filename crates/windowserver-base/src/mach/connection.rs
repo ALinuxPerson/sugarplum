@@ -53,6 +53,8 @@ pub struct MachConnection {
     pub service_requests: std::collections::VecDeque<ServiceRequest>,
     /// `SetKeyTranslationTable`: the table as sent (5032 bytes in the recordings, at most [`crate::limits::MAX_KEY_TABLE_BYTES`]).
     pub key_table: Vec<u8>,
+    /// The records queued for the client's next `GetPortStreamOutofline`, and whether it was woken for them.
+    pub(crate) events: crate::events::EventQueue,
 }
 
 /// A structural region (a hit-test or tracking area) a client added to one of its windows. Stored for the events
@@ -108,6 +110,7 @@ impl MachConnection {
             properties: std::collections::BTreeMap::new(),
             service_requests: std::collections::VecDeque::new(),
             key_table: Vec::new(),
+            events: crate::events::EventQueue::new(),
         }
     }
 }

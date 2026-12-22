@@ -16,6 +16,7 @@
 //! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering) and the field and reply
 //!   types they share.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties).
+//! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
 //! - [`region`]: the serialized region format and a typed [`region::Region`].
 //! - [`plist`]: the one reader and writer of binary property lists.
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
@@ -32,6 +33,7 @@
 pub use sugarplum_models::{MessageId, WindowId};
 
 pub mod connection;
+pub mod event_stream;
 pub mod handshake;
 pub mod message;
 pub mod plist;

@@ -75,6 +75,15 @@ mod imp {
     const GIVE_MEMORY_RW: MessageId = MessageId(29317);
     /// Answered with a reply that names the right of the last `DELAYED` request that carried one.
     const NAME_OTHER: MessageId = MessageId(29318);
+    /// The compositor wakes the connection's event port, eight times in a row.
+    const WAKE_EVENT_PORT: MessageId = MessageId(29319);
+    /// Carries a send-once right; the compositor keeps its handle.
+    const KEEP_ONCE: MessageId = MessageId(29320);
+    /// The compositor asks the relay for wakes it must refuse, on a connection socket: a handle that was never made, the
+    /// null handle, one a pending request on the control socket holds, and a send-once right of this connection.
+    const WAKE_REFUSED: MessageId = MessageId(29321);
+    /// The compositor asks for a wake of this connection's event port on the control socket, which may not wake.
+    const WAKE_ON_CONTROL: MessageId = MessageId(29322);
     const MEMORY_A: &[u8] = b"memory pattern A";
     const MEMORY_B: &[u8] = b"client wrote B";
     const B_AT: usize = 16;
@@ -135,6 +144,10 @@ mod imp {
         delay_new_connection: AtomicBool,
         /// The handle of the right the last `DELAYED` request carried.
         delayed_right: AtomicU32,
+        /// The handle of the event port the last `NewConnectionPort` carried.
+        event_handle: AtomicU32,
+        /// The handle of the send-once right the last `KEEP_ONCE` carried.
+        once_handle: AtomicU32,
     }
 
     impl Shared {
@@ -200,6 +213,25 @@ mod imp {
                         send(&mut out, &write, MEMORY_A);
                     }
                     CHECK_MEMORY => memory_ok = memory_checks(&mut stream, &writer, &mut decoder),
+                    WAKE_EVENT_PORT | WAKE_ON_CONTROL => {
+                        let port = PortHandle(shared.event_handle.load(Ordering::SeqCst));
+                        let times = if msgh_id == WAKE_EVENT_PORT { 8 } else { 1 };
+                        let mut out = lock(&writer);
+                        for _ in 0..times {
+                            send(&mut out, &ServerMessage::MachWake { port }, &[]);
+                        }
+                    }
+                    WAKE_REFUSED => {
+                        let mut out = lock(&writer);
+                        for port in [
+                            PortHandle(0x3fff_fff0),
+                            PortHandle::NULL,
+                            PortHandle(shared.delayed_right.load(Ordering::SeqCst)),
+                            PortHandle(shared.once_handle.load(Ordering::SeqCst)),
+                        ] {
+                            send(&mut out, &ServerMessage::MachWake { port }, &[]);
+                        }
+                    }
                     _ => {}
                 }
                 let answer = respond(
@@ -359,6 +391,9 @@ mod imp {
             id if id == NewConnectionPort::ID => {
                 let ok = matches!(message.descriptors[..], [WireDescriptor::Port { handle, .. }] if handle != PortHandle::NULL);
                 assert!(ok, "the event port must arrive as a handle");
+                shared
+                    .event_handle
+                    .store(right_handle().0, Ordering::SeqCst);
                 let reply = MessageBuilder::reply_to(id)
                     .port(PortHandle::CONNECTION, Disposition::MakeSend)
                     .body(&ndr(&(connection as u32 + 100).to_le_bytes()))
@@ -414,7 +449,11 @@ mod imp {
                 }
                 return Answer::Later(retcode(0, &[]), 25);
             }
-            KEEP_RIGHT => retcode(0, &[]),
+            KEEP_RIGHT | WAKE_EVENT_PORT | WAKE_REFUSED | WAKE_ON_CONTROL => retcode(0, &[]),
+            KEEP_ONCE => {
+                shared.once_handle.store(right_handle().0, Ordering::SeqCst);
+                retcode(0, &[])
+            }
             NAME_TWICE => {
                 let handle = right_handle();
                 MessageBuilder::reply_to(id)
@@ -1189,7 +1228,125 @@ mod imp {
             Mapping::map(&read_write, 4096, true)
                 .map_err(|e| format!("a read-write object cannot be mapped writable: {e}"))?;
         }
+        wakes(name, &alive)?;
         println!("SCENARIOS PASS");
+        Ok(())
+    }
+
+    /// How many messages are queued on `port`, waiting a moment for them.
+    fn queued(port: &ReceiveRight) -> Vec<ReceivedMessage> {
+        let mut found = Vec::new();
+        while let Ok(message) = kernel::receive(port, Some(Duration::from_millis(100))) {
+            found.push(message);
+        }
+        found
+    }
+
+    /// Scenario 11, `MachWake`: the compositor wakes a client's event port through the relay. The bare id-0 message arrives, and a
+    /// full queue and a dead port are not errors. A handle that is not a send right of this connection (unknown, null,
+    /// another request's, a send-once right) and any wake on the control socket are refused and deliver nothing.
+    fn wakes(name: &str, alive: &impl Fn() -> Result<(), String>) -> Result<(), String> {
+        let client = Client::new(name)?;
+        let session = session_right(&client)?;
+        let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let event_send = event.make_send().map_err(|e| e.to_string())?;
+        let mut new = outgoing(
+            &new_connection_request(),
+            &session,
+            Some((&client.reply, true)),
+        );
+        new.copy_right(0, &event_send).map_err(|e| e.to_string())?;
+        new.send(WAIT).map_err(|e| e.to_string())?;
+        let mut answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
+        let Ok(Descriptor::Send(connection)) = answer.take_descriptor(0) else {
+            return Err("no connection port".into());
+        };
+        let ok = |reply: &ReceivedMessage, id| match retcode(reply, id)? {
+            0 => Ok(()),
+            code => Err(format!("status {code}")),
+        };
+
+        // Eight wakes: the queue holds fewer, the relay does not wait for room, and a bare id-0 message arrives.
+        let wake = request(WAKE_EVENT_PORT).body(&ndr(&[])).build();
+        ok(&client.call(&connection, &wake, PROMPT)?, WAKE_EVENT_PORT)?;
+        let arrived = queued(&event);
+        if arrived.is_empty() || arrived.len() > 8 {
+            return Err(format!("{} wakes arrived for 8 sent", arrived.len()));
+        }
+        if arrived
+            .iter()
+            .any(|m| m.id() != MessageId(0) || m.size() != 24)
+        {
+            return Err("a wake is not the bare 24-byte id-0 message".into());
+        }
+        println!(
+            "11: {} of 8 wakes arrived, the rest found the queue full",
+            arrived.len()
+        );
+
+        // A send-once right of this connection, a right a request on the control socket holds, and the refusals.
+        let once_port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let keep = request(KEEP_ONCE)
+            .port(PortHandle(1), Disposition::MakeSendOnce)
+            .body(&ndr(&[]))
+            .build();
+        let mut message = outgoing(&keep, &connection, Some((&client.reply, true)));
+        message
+            .make_send_once(0, &once_port)
+            .map_err(|e| e.to_string())?;
+        message.send(WAIT).map_err(|e| e.to_string())?;
+        let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+        ok(&reply, KEEP_ONCE)?;
+        let held = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let waiting = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let pending = request(DELAYED)
+            .port(PortHandle(1), Disposition::MoveSend)
+            .body(&ndr(&[]))
+            .build();
+        let mut message = outgoing(&pending, &session, Some((&waiting, true)));
+        message
+            .move_right(0, held.make_send().map_err(|e| e.to_string())?)
+            .map_err(|e| e.to_string())?;
+        message.send(WAIT).map_err(|e| e.to_string())?;
+        thread::sleep(Duration::from_millis(5));
+        let refused = request(WAKE_REFUSED).body(&ndr(&[])).build();
+        ok(&client.call(&connection, &refused, PROMPT)?, WAKE_REFUSED)?;
+        let on_control = request(WAKE_ON_CONTROL).body(&ndr(&[])).build();
+        ok(
+            &client.call(&client.service, &on_control, PROMPT)?,
+            WAKE_ON_CONTROL,
+        )?;
+        for (label, port) in [
+            ("the event port", &event),
+            ("the send right of a pending request", &held),
+            ("the send-once right", &once_port),
+        ] {
+            let stray = queued(port);
+            if !stray.is_empty() {
+                return Err(format!(
+                    "a refused wake reached {label}: {} message(s)",
+                    stray.len()
+                ));
+            }
+        }
+        ok(
+            &kernel::receive(&waiting, Some(PROMPT)).map_err(|e| e.to_string())?,
+            DELAYED,
+        )?;
+        // The refusals changed nothing: the event port still wakes.
+        ok(&client.call(&connection, &wake, PROMPT)?, WAKE_EVENT_PORT)?;
+        if queued(&event).is_empty() {
+            return Err("the event port stopped waking after refusals".into());
+        }
+        println!(
+            "11: wakes of unknown, null, foreign and send-once handles and on the control socket were refused"
+        );
+
+        // A client that went away: its event port is dead, which is not an error, and the relay goes on.
+        drop(event);
+        ok(&client.call(&connection, &wake, PROMPT)?, WAKE_EVENT_PORT)?;
+        alive()?;
+        println!("11: a wake of a dead port was ignored");
         Ok(())
     }
 

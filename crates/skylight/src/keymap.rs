@@ -4,74 +4,15 @@ use evdev::KeyCode;
 use sugarplum_models::Modifiers;
 use sugarplum_sys::coregraphics::CGEventFlags;
 
-// Device-dependent modifier flags from IOKit's hidsystem/IOLLEvent.h.
-const NX_DEVICELCTLKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0001);
-const NX_DEVICELSHIFTKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0002);
-const NX_DEVICERSHIFTKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0004);
-const NX_DEVICELCMDKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0008);
-const NX_DEVICERCMDKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0010);
-const NX_DEVICELALTKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0020);
-const NX_DEVICERALTKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x0040);
-const NX_DEVICERCTLKEYMASK: CGEventFlags = CGEventFlags::from_bits_retain(0x2000);
-
 const ARROW_FLAGS: CGEventFlags = CGEventFlags::MaskNumericPad.union(CGEventFlags::MaskSecondaryFn);
 
 /// `LMGetKbdType` for the ANSI keyboard the evdev table describes.
-pub const KEYBOARD_TYPE: u8 = 40;
+pub const KEYBOARD_TYPE: u8 = sugarplum_models::KEYBOARD_TYPE;
 
-/// Map a WindowServer snapshot to Core Graphics flags.
+/// Map a WindowServer snapshot to Core Graphics flags: the shared modifier mapping
+/// ([`Modifiers::event_flags`], also what WindowServer's event stream carries) and the non-coalesced bit.
 pub fn modifier_flags(snapshot: Modifiers) -> CGEventFlags {
-    let mut flags = CGEventFlags::MaskNonCoalesced;
-    for (bit, flag, side) in [
-        (
-            Modifiers::LEFT_SHIFT,
-            CGEventFlags::MaskShift,
-            NX_DEVICELSHIFTKEYMASK,
-        ),
-        (
-            Modifiers::RIGHT_SHIFT,
-            CGEventFlags::MaskShift,
-            NX_DEVICERSHIFTKEYMASK,
-        ),
-        (
-            Modifiers::LEFT_CONTROL,
-            CGEventFlags::MaskControl,
-            NX_DEVICELCTLKEYMASK,
-        ),
-        (
-            Modifiers::RIGHT_CONTROL,
-            CGEventFlags::MaskControl,
-            NX_DEVICERCTLKEYMASK,
-        ),
-        (
-            Modifiers::LEFT_OPTION,
-            CGEventFlags::MaskAlternate,
-            NX_DEVICELALTKEYMASK,
-        ),
-        (
-            Modifiers::RIGHT_OPTION,
-            CGEventFlags::MaskAlternate,
-            NX_DEVICERALTKEYMASK,
-        ),
-        (
-            Modifiers::LEFT_COMMAND,
-            CGEventFlags::MaskCommand,
-            NX_DEVICELCMDKEYMASK,
-        ),
-        (
-            Modifiers::RIGHT_COMMAND,
-            CGEventFlags::MaskCommand,
-            NX_DEVICERCMDKEYMASK,
-        ),
-    ] {
-        if snapshot.contains(bit) {
-            flags |= flag | side;
-        }
-    }
-    if snapshot.contains(Modifiers::CAPS_LOCK) {
-        flags |= CGEventFlags::MaskAlphaShift;
-    }
-    flags
+    CGEventFlags::MaskNonCoalesced | CGEventFlags::from_bits_retain(snapshot.event_flags().into())
 }
 
 /// What an evdev key maps to.
@@ -255,3 +196,33 @@ pub const KEYS: [Option<Key>; KEY_COUNT] = keymap! {
     KEY_LEFTMETA => modifier(55),
     KEY_RIGHTMETA => modifier(54),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use sugarplum_models::{EvdevCode, modifier_virtual_keycode};
+
+    #[test]
+    fn modifier_flags_keep_the_mapping_the_overlay_always_had() {
+        assert_eq!(modifier_flags(Modifiers::empty()).bits(), 0x100);
+        assert_eq!(modifier_flags(Modifiers::LEFT_SHIFT).bits(), 0x20102);
+        assert_eq!(
+            modifier_flags(Modifiers::LEFT_SHIFT | Modifiers::RIGHT_SHIFT).bits(),
+            0x20106
+        );
+        assert_eq!(modifier_flags(Modifiers::CAPS_LOCK).bits(), 0x10100);
+        assert_eq!(
+            modifier_flags(Modifiers::RIGHT_COMMAND | Modifiers::RIGHT_CONTROL).bits(),
+            0x142110
+        );
+    }
+
+    #[test]
+    fn modifier_keycodes_agree_with_the_shared_table() {
+        for (code, key) in KEYS.iter().enumerate() {
+            let shared = modifier_virtual_keycode(EvdevCode(code as u32));
+            let own = key.filter(|key| key.modifier).map(|key| key.code);
+            assert_eq!(shared, own, "evdev code {code}");
+        }
+    }
+}

@@ -1,5 +1,6 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
+use rustc_hash::FxHashSet;
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber};
 
 use crate::mach::MachConnection;
@@ -17,9 +18,9 @@ struct Client {
     /// What a Mach client said about itself, once it has connected.
     mach: Option<MachConnection>,
     /// Message ids of unhandled Mach routines already logged for this client.
-    unhandled: HashSet<MessageId>,
+    unhandled: FxHashSet<MessageId>,
     /// The kinds of peer-triggered warning already logged for this client.
-    warned: HashSet<&'static str>,
+    warned: FxHashSet<&'static str>,
 }
 
 /// The connected clients and what is remembered about their processes.
@@ -28,9 +29,9 @@ pub(crate) struct Sessions {
     clients: BTreeMap<ConnectionId, Client>,
     next: ConnectionId,
     /// Apps that never own the menu bar.
-    ui_elements: HashSet<Pid>,
+    ui_elements: FxHashSet<Pid>,
     /// Apps already told the keyboard layout.
-    layout_sent: HashSet<Pid>,
+    layout_sent: FxHashSet<Pid>,
     /// The front app: it has the menu bar and, unless [`Sessions::key_focus`] says otherwise, the keyboard.
     pub active: Option<Pid>,
     /// A window whose app gets the keys although the app is not the front one, such as a
@@ -46,8 +47,8 @@ impl Default for Sessions {
         Self {
             clients: BTreeMap::new(),
             next: FIRST_CONNECTION,
-            ui_elements: HashSet::new(),
-            layout_sent: HashSet::new(),
+            ui_elements: FxHashSet::default(),
+            layout_sent: FxHashSet::default(),
             active: None,
             key_focus: None,
             pending_click: None,

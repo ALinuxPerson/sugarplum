@@ -1,6 +1,5 @@
 //! The IPC connection to WindowServer.
 
-use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -9,6 +8,8 @@ use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
+
+use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{ConnectionId, DisplayConfig, Pid, Seq};
 use sugarplum_protocol::{
@@ -34,7 +35,7 @@ pub(crate) trait Host: Copy + Send + 'static {
 }
 
 /// Where each awaited reply goes, by the request's sequence number.
-type Waiters = HashMap<Seq, SyncSender<Delivery>>;
+type Waiters = FxHashMap<Seq, SyncSender<Delivery>>;
 
 /// The requests waiting for a reply, shared by a connection and its reader
 /// thread. `None` once the reader has stopped.
@@ -43,7 +44,7 @@ struct Replies(Arc<Mutex<Option<Waiters>>>);
 
 impl Replies {
     fn new() -> Self {
-        Self(Arc::new(Mutex::new(Some(HashMap::new()))))
+        Self(Arc::new(Mutex::new(Some(FxHashMap::default()))))
     }
 
     /// Where `seq`'s reply will arrive. `None` if nothing more will be read.

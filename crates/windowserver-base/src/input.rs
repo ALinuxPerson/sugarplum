@@ -1,8 +1,9 @@
 //! Routing keyboard and pointer input to windows.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use evdev::KeyCode;
+use rustc_hash::FxHashSet;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
     MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
@@ -134,7 +135,7 @@ pub(crate) struct Keyboard {
     modifiers: Modifiers,
     caps_lock: bool,
     /// Keys kept from apps as hotkeys, whose release is kept too.
-    swallowed: HashSet<XkbKeycode>,
+    swallowed: FxHashSet<XkbKeycode>,
     hotkeys: bool,
 }
 
@@ -144,7 +145,7 @@ impl Keyboard {
             held: BTreeMap::new(),
             modifiers: Modifiers::empty(),
             caps_lock: false,
-            swallowed: HashSet::new(),
+            swallowed: FxHashSet::default(),
             hotkeys,
         }
     }

@@ -1,10 +1,10 @@
 //! The requests Calculator on Apple's SkyLight makes beyond its window setup: a window's backing from the request for it to
 //! the published frame, on-screen window counts and lists, symbolic hot keys, color spaces, deferred ordering and the menu bar.
 
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use color::{AlphaColor, Rgba8};
+use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
@@ -38,7 +38,7 @@ use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, W
 
 /// Backings as the compositor keeps them, in memory: stored rows, which a mapping or unmapping replaces.
 #[derive(Default)]
-struct Pixels(HashMap<WindowKey, (PixelSize, Vec<u8>)>);
+struct Pixels(FxHashMap<WindowKey, (PixelSize, Vec<u8>)>);
 
 impl Backings for Pixels {
     fn map(&mut self, key: WindowKey) {

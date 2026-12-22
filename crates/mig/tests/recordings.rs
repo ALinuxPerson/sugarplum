@@ -12,8 +12,9 @@
 //! of a message and 4096 of an out-of-line region) is skipped and counted. A request the server itself refused (the recorded
 //! reply carries the same error as our rejection) counts as refused, not as a failure.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
+use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::BackingCall;
 use sugarplum_mig::connection::ConnectionCall;
 use sugarplum_mig::request::{Call, decode};
@@ -32,7 +33,7 @@ const SCENARIOS: [&str; 4] = [
 struct Record {
     kind: String,
     name: String,
-    fields: HashMap<String, String>,
+    fields: FxHashMap<String, String>,
     data: Vec<u8>,
 }
 
@@ -107,7 +108,7 @@ struct Orphans {
 
 fn exchanges(records: Vec<Record>, orphans: &mut Orphans) -> Vec<Exchange> {
     let mut result: Vec<Exchange> = Vec::new();
-    let mut open: HashMap<String, usize> = HashMap::new();
+    let mut open: FxHashMap<String, usize> = FxHashMap::default();
     for record in records {
         let tid = record.fields.get("tid").cloned().unwrap_or_default();
         match record.kind.as_str() {

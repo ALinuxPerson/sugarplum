@@ -6,8 +6,7 @@
 //! WindowServer built; recorded bytes only, with the requests the recording cut short listed in its header. Only the
 //! window id and the connection id are rewritten, from Big Sur's to the ones this server allocates.
 
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
@@ -188,7 +187,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     let pid = 4321;
     let client = connect(&mut server, pid, "com.apple.calculator");
     // Big Sur's id of each window, by our id, as CreateWindow's reply gives them in the recording.
-    let mut ours: HashMap<u32, WindowId> = HashMap::new();
+    let mut ours: FxHashMap<u32, WindowId> = FxHashMap::default();
     let mut created = Vec::new();
     for (token, recorded) in fixture().iter().enumerate() {
         let token = token as u32 + 2;
@@ -980,8 +979,8 @@ struct Files(std::rc::Rc<std::cell::RefCell<FilesState>>);
 #[derive(Default)]
 struct FilesState {
     /// The files that exist, by window key.
-    files: HashMap<WindowKey, Vec<u8>>,
-    mapped: HashMap<WindowKey, Vec<u8>>,
+    files: FxHashMap<WindowKey, Vec<u8>>,
+    mapped: FxHashMap<WindowKey, Vec<u8>>,
     /// The path each `map` call opened.
     opened: Vec<(WindowKey, String)>,
 }

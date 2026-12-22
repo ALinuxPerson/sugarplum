@@ -1,7 +1,6 @@
 //! The operations added to each SkyLight transaction, until `SLSTransactionCommit` sends them.
 
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use sugarplum_protocol::transaction::{MAX_OPERATIONS, Operation};
 
 /// One buffer of operations per transaction object, keyed by the object's address.
@@ -10,7 +9,7 @@ use sugarplum_protocol::transaction::{MAX_OPERATIONS, Operation};
 /// allocator hands out the same address for a new transaction, which then starts empty.
 #[derive(Default)]
 pub struct Transactions {
-    buffers: HashMap<usize, Vec<Operation>>,
+    buffers: FxHashMap<usize, Vec<Operation>>,
 }
 
 impl Transactions {

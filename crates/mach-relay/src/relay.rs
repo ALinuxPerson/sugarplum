@@ -27,7 +27,6 @@
 //! The compositor trusts the pid in a forwarded frame from any peer of its socket, as it always has for the socket
 //! protocol; the relay stamps the sender's audit-token pid, and that is the only check there is.
 
-use std::collections::{HashMap, HashSet};
 use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -36,6 +35,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::message::{self, EncodeError, MigError};
 use sugarplum_mig::routine::RequestMessage;
@@ -163,7 +163,7 @@ struct Connection {
     port: Option<ReceiveRight>,
     notify: Option<ReceiveRight>,
     /// Handles of rights received on this connection's behalf, released when it closes or the server moves them out.
-    handles: HashSet<PortHandle>,
+    handles: FxHashSet<PortHandle>,
     /// The memory objects made on this connection's socket.
     memory: memory::Objects,
 }
@@ -181,13 +181,13 @@ struct Pending {
 struct State {
     handles: HandleTable<HeldRight>,
     control_memory: memory::Objects,
-    connections: HashMap<ConnectionNumber, Connection>,
-    ports: HashMap<PortName, Owner>,
-    pending: HashMap<Seq, Pending>,
+    connections: FxHashMap<ConnectionNumber, Connection>,
+    ports: FxHashMap<PortName, Owner>,
+    pending: FxHashMap<Seq, Pending>,
     next_token: u32,
     next_connection: u64,
     /// Refusals already logged at `warn`, by connection (`None` for the control side) and kind: the rest are `debug`.
-    refusals: HashSet<(Option<ConnectionNumber>, &'static str)>,
+    refusals: FxHashSet<(Option<ConnectionNumber>, &'static str)>,
 }
 
 /// The control socket, if it is up, and when the relay last tried to bring it up.

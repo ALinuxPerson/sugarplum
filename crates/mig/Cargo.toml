@@ -17,3 +17,6 @@ num_enum.workspace = true
 plist.workspace = true
 thiserror.workspace = true
 zerocopy.workspace = true
+
+[dev-dependencies]
+rustc-hash.workspace = true

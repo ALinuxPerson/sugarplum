@@ -23,6 +23,7 @@ sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
 derive_more.workspace = true
+rustc-hash.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 

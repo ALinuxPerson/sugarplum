@@ -20,6 +20,7 @@ clap.workspace = true
 directories.workspace = true
 memmap2.workspace = true
 png.workspace = true
+rustc-hash.workspace = true
 rustix.workspace = true
 smithay.workspace = true
 tracing.workspace = true

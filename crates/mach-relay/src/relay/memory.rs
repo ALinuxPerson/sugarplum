@@ -6,8 +6,7 @@
 //! made on: the control socket's objects are session-wide, a connection's are its own and go with it. The client
 //! gets a right to map the object the way the server said when it made it ([`MemoryAccess`]).
 
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use sugarplum_models::{MemoryAccess, PortHandle, Seq};
 use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, Header};
 use sugarplum_sys::mach::{Access, MachError, MemoryObject, SendRight};
@@ -31,7 +30,7 @@ impl Slot {
 }
 
 /// The objects of one socket, by the handle WindowServer chose.
-pub(super) type Objects = HashMap<PortHandle, Slot>;
+pub(super) type Objects = FxHashMap<PortHandle, Slot>;
 
 impl State {
     /// The memory objects of the socket a message travelled on.

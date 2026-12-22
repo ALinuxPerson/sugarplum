@@ -500,8 +500,7 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::HashMap;
-
+    use rustc_hash::FxHashMap;
     use sugarplum_mig::handshake::{ClientFlags, GetCoreGraphicsServerVersion, GetSessionPort};
     use sugarplum_mig::message::{Descriptor, Disposition, Message, MessageBuilder};
     use sugarplum_mig::routine::RequestMessage;
@@ -829,10 +828,10 @@ mod tests {
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
-        let registered: HashMap<_, _> = server.sessions.registered().collect();
+        let registered: FxHashMap<_, _> = server.sessions.registered().collect();
         assert_eq!(
             registered,
-            HashMap::from([(socket, Pid(20)), (mach, Pid(30))])
+            FxHashMap::from_iter([(socket, Pid(20)), (mach, Pid(30))])
         );
         assert!(server.sessions.is_connected(Pid(30)));
 

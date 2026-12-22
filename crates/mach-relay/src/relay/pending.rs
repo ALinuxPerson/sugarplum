@@ -3,10 +3,10 @@
 //! A pending request owns its reply right. It leaves the table only through [`Inner::complete`], which sends the
 //! server's reply or `MIG_SERVER_DIED`; if that send fails the right is dropped, which wakes the client.
 
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
+use rustc_hash::FxHashSet;
 use sugarplum_mig::message::{self, DecodedReply, Disposition, MigError};
 use sugarplum_models::{MessageId, PortHandle, Seq};
 use sugarplum_sys::mach::{Destination, OutgoingMessage, ReplyRight};
@@ -253,7 +253,7 @@ impl Inner {
         transient: &[PortHandle],
         decoded: &DecodedReply,
     ) -> Result<Vec<PortAction>, &'static str> {
-        let mut seen: HashSet<PortHandle> = HashSet::new();
+        let mut seen: FxHashSet<PortHandle> = FxHashSet::default();
         let mut actions = Vec::with_capacity(decoded.ports.len());
         for port in &decoded.ports {
             let handle = port.handle;

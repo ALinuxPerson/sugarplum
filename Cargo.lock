@@ -1505,6 +1505,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "rustc-hash"
+version = "2.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2af34bff64b5830c0d8e220b4e63492bc310b6abc7a97cd7dd4e28899b98ffbf"
+
+[[package]]
 name = "rustc_version"
 version = "0.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1766,6 +1772,7 @@ name = "sugarplum-layer-readback"
 version = "0.1.0"
 dependencies = [
  "euclid",
+ "rustc-hash",
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-protocol",
@@ -1790,6 +1797,7 @@ name = "sugarplum-mach-relay"
 version = "0.1.0"
 dependencies = [
  "derive_more",
+ "rustc-hash",
  "sugarplum-logging",
  "sugarplum-mig",
  "sugarplum-models",
@@ -1808,6 +1816,7 @@ dependencies = [
  "euclid",
  "num_enum",
  "plist",
+ "rustc-hash",
  "sugarplum-models",
  "thiserror 2.0.21",
  "zerocopy",
@@ -1847,6 +1856,7 @@ name = "sugarplum-skylight"
 version = "0.1.0"
 dependencies = [
  "evdev",
+ "rustc-hash",
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-sys",
@@ -1900,6 +1910,7 @@ dependencies = [
  "directories",
  "memmap2",
  "png",
+ "rustc-hash",
  "rustix 1.1.6",
  "smithay",
  "sugarplum-logging",
@@ -1918,6 +1929,7 @@ dependencies = [
  "derive_more",
  "euclid",
  "evdev",
+ "rustc-hash",
  "serde_json",
  "sugarplum-mig",
  "sugarplum-models",

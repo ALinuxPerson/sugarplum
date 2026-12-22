@@ -1,12 +1,12 @@
 //! Sockets and connections: opening them, reading what the compositor sends, and tearing them down whole.
 
-use std::collections::HashSet;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::thread;
 use std::time::Instant;
 
+use rustc_hash::FxHashSet;
 use sugarplum_models::{MessageId, Pid, PortHandle};
 use sugarplum_protocol::{FrameDecoder, MAGIC, Packet, ServerMessage};
 use sugarplum_sys::mach::{self as kernel, ReceiveRight};
@@ -95,8 +95,8 @@ impl Inner {
                 stage: Stage::Opening,
                 port: None,
                 notify: None,
-                handles: HashSet::new(),
-                memory: super::memory::Objects::new(),
+                handles: FxHashSet::default(),
+                memory: super::memory::Objects::default(),
             },
         );
         tracing::info!(connection = %number, %pid, "opened a socket for a connection");

@@ -5,9 +5,10 @@
 //! answering a request on the relay's control connection is session-wide; one made on a client's connection is that
 //! client's and goes when it disconnects. Reads are answered later, by the relay, and are collected here.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::ops::Range;
 
+use rustc_hash::FxHashMap;
 use sugarplum_mig::shmem::Page;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
@@ -30,16 +31,16 @@ pub(super) struct BackingRead {
 #[derive(Default)]
 pub(crate) struct Memory {
     /// How many handles each connection has used.
-    issued: HashMap<ConnectionId, u32>,
+    issued: FxHashMap<ConnectionId, u32>,
     /// The page objects made on a socket for a process, so that a page is made once for each process: the relay's control
     /// socket carries many processes' requests, and each process gets pages of its own.
-    pages: HashMap<(ConnectionId, Pid, Page), PortHandle>,
+    pages: FxHashMap<(ConnectionId, Pid, Page), PortHandle>,
     /// Reads asked for, which the relay has not answered yet, by the token that names each.
-    reads: HashMap<(ConnectionId, Seq), BackingRead>,
+    reads: FxHashMap<(ConnectionId, Seq), BackingRead>,
     /// The latest token used.
     last_token: u32,
     /// Rows waiting for a read to be answered before they are asked for, one entry for each window, oldest first.
-    deferred: HashMap<ConnectionId, VecDeque<(WindowKey, Range<u32>)>>,
+    deferred: FxHashMap<ConnectionId, VecDeque<(WindowKey, Range<u32>)>>,
 }
 
 impl Memory {

@@ -1,8 +1,7 @@
 //! Ordering groups: windows of one connection attached to a parent window, which move with it
 //! (`SLSAddWindowToWindowOrderingGroup`). WindowServer owns them, as it owns the stacking.
 
-use std::collections::HashMap;
-
+use rustc_hash::FxHashMap;
 use sugarplum_models::GroupOrdering;
 
 use crate::WindowKey;
@@ -11,9 +10,9 @@ use crate::WindowKey;
 #[derive(Default)]
 pub(crate) struct OrderingGroups {
     /// Parent to children in the order they were attached.
-    children: HashMap<WindowKey, Vec<(WindowKey, GroupOrdering)>>,
+    children: FxHashMap<WindowKey, Vec<(WindowKey, GroupOrdering)>>,
     /// Child to parent. A window has at most one.
-    parent: HashMap<WindowKey, WindowKey>,
+    parent: FxHashMap<WindowKey, WindowKey>,
 }
 
 impl OrderingGroups {

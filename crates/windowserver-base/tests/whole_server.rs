@@ -1,10 +1,10 @@
 //! Whole-server behavior, with clients and window pixels held in memory.
 
 use std::cell::RefCell;
-use std::collections::HashMap;
 use std::time::Duration;
 
 use color::Rgba8;
+use rustc_hash::FxHashMap;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, EventMask, FrontOptions,
@@ -32,8 +32,8 @@ const fn at(nanos: u64) -> HostTime {
 /// server maps it on the flush, as it would an app's shared memory.
 #[derive(Default)]
 struct Memory {
-    staged: RefCell<HashMap<WindowKey, Vec<u8>>>,
-    mapped: HashMap<WindowKey, Vec<u8>>,
+    staged: RefCell<FxHashMap<WindowKey, Vec<u8>>>,
+    mapped: FxHashMap<WindowKey, Vec<u8>>,
 }
 
 impl Backings for Memory {

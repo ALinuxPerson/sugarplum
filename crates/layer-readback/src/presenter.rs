@@ -6,7 +6,6 @@
 //! goes. Each connection has one **reader thread** that takes what the compositor says; dropping a connection shuts the
 //! socket down, which ends that thread, and waits for it.
 
-use std::collections::HashMap;
 use std::io::{self, Read, Write};
 use std::net::Shutdown;
 use std::os::fd::AsFd;
@@ -17,6 +16,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use rustc_hash::FxHashMap;
 use sugarplum_models::{DisplayConfig, Pid, Seq, WindowId};
 use sugarplum_protocol::{
     ClientMessage, Connected, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
@@ -38,7 +38,7 @@ struct Inner {
     outbox: Outbox,
     display: Option<DisplayConfig>,
     /// The latest accepted frame of each window: its buffer generation and frame counter.
-    accepted: HashMap<WindowId, (u32, u32)>,
+    accepted: FxHashMap<WindowId, (u32, u32)>,
     /// Windows the compositor has said are gone, until the tick takes them.
     gone: Vec<WindowId>,
     /// The reader saw the connection end, or the compositor refused the hello.

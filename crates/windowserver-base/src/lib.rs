@@ -156,7 +156,7 @@ pub struct WindowServer<B> {
     /// The next number for a show or hide request queued for an application.
     next_service_request: u32,
     /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
-    presenters: std::collections::HashMap<ConnectionId, Pid>,
+    presenters: rustc_hash::FxHashMap<ConnectionId, Pid>,
     /// The structural regions clients added, by id, and the next id to hand out.
     structural:
         std::collections::BTreeMap<sugarplum_models::StructuralRegionId, mach::StructuralRegion>,
@@ -187,7 +187,7 @@ impl<B: Backings> WindowServer<B> {
             display_seed: 8,
             display_changed_seed: sugarplum_models::DisplayChangedSeed(4),
             next_service_request: 1,
-            presenters: std::collections::HashMap::new(),
+            presenters: rustc_hash::FxHashMap::default(),
             structural: std::collections::BTreeMap::new(),
             next_structural_id: sugarplum_models::StructuralRegionId(1),
             clock: HostTime::default(),

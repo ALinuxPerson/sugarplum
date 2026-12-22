@@ -6,7 +6,6 @@
 //! fit in memory. [`read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
 //! too big.
 
-use std::collections::HashMap;
 use std::io::Cursor;
 
 pub use ::plist::{Dictionary, Value};
@@ -66,8 +65,19 @@ struct SizeCheck<'a> {
     offset_width: usize,
     reference_width: usize,
     left: usize,
-    /// The cost of each object reached so far, by index; `None` while its children are being walked.
-    costs: HashMap<usize, Option<usize>>,
+    /// What is known of each object's cost, by index.
+    costs: Vec<Cost>,
+}
+
+/// What [`SizeCheck`] knows of an object's cost.
+#[derive(Clone, Copy)]
+enum Cost {
+    /// The object has not been reached yet.
+    Unknown,
+    /// Its children are being walked.
+    Walking,
+    /// The object and all it holds cost this much.
+    Known(usize),
 }
 
 impl<'a> SizeCheck<'a> {
@@ -93,7 +103,8 @@ impl<'a> SizeCheck<'a> {
             offset_width,
             reference_width,
             left: DECODED_BUDGET,
-            costs: HashMap::new(),
+            // `offsets` holds every object's offset, so there are no more objects than the plist has bytes.
+            costs: vec![Cost::Unknown; objects],
         };
         check.walk(root, 0)
     }
@@ -120,15 +131,16 @@ impl<'a> SizeCheck<'a> {
             rest.get(..count.checked_mul(width)?)
         }
 
-        match self.costs.get(&index) {
-            Some(Some(cost)) => {
-                self.left = self.left.checked_sub(*cost)?;
+        let cost = self.costs.get_mut(index)?;
+        match *cost {
+            Cost::Known(cost) => {
+                self.left = self.left.checked_sub(cost)?;
                 return Some(());
             }
             // Its own children lead back to it.
-            Some(None) => return None,
-            None => self.costs.insert(index, None),
-        };
+            Cost::Walking => return None,
+            Cost::Unknown => *cost = Cost::Walking,
+        }
         let before = self.left;
         let entry = self.offsets.get(index.checked_mul(self.offset_width)?..)?;
         let object = self.bytes.get(be(entry.get(..self.offset_width)?)?..)?;
@@ -152,7 +164,7 @@ impl<'a> SizeCheck<'a> {
                 self.walk(be(reference)?, depth + 1)?;
             }
         }
-        self.costs.insert(index, Some(before - self.left));
+        *self.costs.get_mut(index)? = Cost::Known(before - self.left);
         Some(())
     }
 }
@@ -414,6 +426,21 @@ mod tests {
         for levels in [MAX_DEPTH + 1, 60_000] {
             assert_eq!(read(&nested_arrays(levels, 1)), None);
             assert_eq!(read(&nested_dictionaries(levels, 1)), None);
+        }
+    }
+
+    #[test]
+    fn object_numbers_and_the_object_count_must_fit_the_offset_table() {
+        // `[true]`: two objects. The size check itself must refuse each change, not only the crate after it.
+        let plist = assemble(&[array(&[1]), vec![0x09]]);
+        assert!(SizeCheck::run(&plist).is_some());
+        assert!(SizeCheck::run(&assemble(&[array(&[2]), vec![0x09]])).is_none());
+        // The root's number is 16 bytes from the end and the object count 24: number 2, and then a third object.
+        for (back, number) in [(16, 2u64), (24, 3)] {
+            let mut plist = plist.clone();
+            let at = plist.len() - back;
+            plist[at..at + 8].copy_from_slice(&number.to_be_bytes());
+            assert!(SizeCheck::run(&plist).is_none(), "{number} at {back}");
         }
     }
 

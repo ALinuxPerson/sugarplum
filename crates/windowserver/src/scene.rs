@@ -1,8 +1,8 @@
 //! Shared scene composition: texture cache, dirty imports and drawing.
 
-use std::collections::HashMap;
 use std::time::Instant;
 
+use rustc_hash::FxHashMap;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
@@ -215,14 +215,14 @@ impl<T: Texture> Scene<T> {
 
 /// Textures of one renderer: one per window plus the cursor.
 pub struct Scene<T> {
-    textures: HashMap<WindowKey, T>,
+    textures: FxHashMap<WindowKey, T>,
     cursor: Option<T>,
 }
 
 impl<T> Default for Scene<T> {
     fn default() -> Self {
         Self {
-            textures: HashMap::new(),
+            textures: FxHashMap::default(),
             cursor: None,
         }
     }

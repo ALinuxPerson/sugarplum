@@ -44,6 +44,7 @@ objc2-foundation = { version = "0.3", default-features = false, features = ["std
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
 plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
+rustc-hash = "2"
 rustix = { version = "1.1", features = ["event", "time"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
@@ -64,6 +65,7 @@ unsafe_op_in_unsafe_fn = "warn"
 broken_intra_doc_links = "warn"
 
 [workspace.lints.clippy]
+disallowed_types = "warn"
 missing_const_for_fn = "warn"
 missing_errors_doc = "warn"
 missing_panics_doc = "warn"

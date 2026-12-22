@@ -1,7 +1,6 @@
 //! What both backends share: the server state, the client sockets, the window
 //! mappings and the screenshot requests waiting for a renderer.
 
-use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io;
 use std::os::fd::OwnedFd;
@@ -11,6 +10,7 @@ use std::time::Duration;
 use calloop::generic::Generic;
 use calloop::{InsertError, Interest, Mode};
 use memmap2::Mmap;
+use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
@@ -38,7 +38,7 @@ enum Pixels {
 
 /// The windows' pixels: mappings of shared files, and buffers for what was read out of a Mach client's backing.
 #[derive(Default)]
-pub struct Mappings(HashMap<WindowKey, Pixels>);
+pub struct Mappings(FxHashMap<WindowKey, Pixels>);
 
 impl Backings for Mappings {
     fn map(&mut self, key: WindowKey) {

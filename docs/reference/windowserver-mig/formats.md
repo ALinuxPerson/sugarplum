@@ -1,0 +1,120 @@
+# Shared formats
+
+Formats that several routines use. The [index](../windowserver-mig.md) explains the tags.
+
+## Regions
+
+An area made of rectangles, as an array of `i32` words. The code is [`region.rs`](../../../crates/mig/src/region.rs).
+
+`INT_MIN, band, y, band, y, …, band, INT_MAX`
+
+- A band is a count and then x coordinates. The count is 2 plus the number of x coordinates. [mac]
+- The x coordinates come in pairs, left and right edge. A band covers the rows between the y before it and the y after it. [mac]
+- One rectangle is 36 bytes. A 1280×24 window at (0, 0) is `INT_MIN, 2, 0, 4, 0, 1280, 24, 2, INT_MAX`. [mac]
+- An empty region is 12 bytes: `INT_MIN, 2, INT_MAX`. Some requests send 0 bytes instead. [mac]
+- The frame of the coordinates (window or desktop) depends on the routine, and the entry says which.
+
+## Property lists
+
+Property values, color spaces, device lists and session dictionaries are binary property lists (`bplist00`), out of line, with the byte count in the message. [mac] The code is [`plist.rs`](../../../crates/mig/src/plist.rs).
+
+## Connecting
+
+The order in which a client makes its first calls:
+
+1. `GetSessionPort` to the service port `com.apple.windowserver.active`. [run]
+2. `GetCoreGraphicsServerVersion`, `GetEventShmem` and `NewConnectionPort` to the session port. An AppKit app also calls `GetDisplayShmem` before `NewConnectionPort`. [run]
+3. On the new connection port: `SetConnectionNotifyInterests`, the two `PackagesEnableConnection…Notifications`, `CreateApplication` and `SetFrontProcess`, within 3 ms. [mac]
+
+A client got its connection id even when `GetEventShmem`, `SetProcessNotifyInterests` and `GetDevices` were refused with -303. [run] More in the [internals note](../../internals/windowserver-mig.md#connecting).
+
+## Wakeup
+
+A message that the server sends to the client's event port, the one from `NewConnectionPort`. It tells the client to call `GetPortStreamOutofline`.
+
+- 24 bytes, header only, id 0, remote disposition `COPY_SEND`. [mac]
+- Big Sur sends it with a voucher port and a send timeout. [mac] Ours has no voucher.
+- Our server sends one when it queues something for a connection that has no wakeup pending.
+
+## Event stream
+
+What `GetPortStreamOutofline` returns: records one after another, little-endian unless a row says otherwise. The code is [`event_stream.rs`](../../../crates/mig/src/event_stream.rs), and the [internals note](../../internals/windowserver-mig.md#events-the-wakeup-and-the-stream) says how the fields were worked out, which event types occur and what order they come in.
+
+Each record:
+
+| Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- |
+| 0 | u32 | kind: 0 event, 1 notification | [mac] |
+| 4 | u32 | length of what follows, in bytes | [mac] |
+| 8 | bytes | the event or the notification | [mac] |
+
+**Event**: a format word, 3 in every sample and big-endian, then fields until the end of the record. Each field is a `u32` key and its values. [mac]
+
+| Bits of the key | Meaning | Tag |
+| --- | --- | --- |
+| 0–13 | field id | [mac] |
+| 14–15 | value type: 0 an 8-byte integer, 1 a 4-byte integer, 3 a 4-byte **big-endian** float. 2 never occurs | [mac] |
+| 16–31 | number of values | [mac] |
+
+Fields that are understood. Fields that are always 0, or whose meaning is unknown, are left out; the [`field`](../../../crates/mig/src/event_stream.rs) module has them.
+
+| Field | In | Meaning | Tag |
+| --- | --- | --- | --- |
+| 0 | mouse | event number, 0 on events that a program posted | [mac] |
+| 1 | mouse | click state: 1 on press, release and drag, 0 on a move | [mac] |
+| 2 | mouse | pressure: 255 on press and drag, otherwise 0 | [mac] |
+| 3 | mouse | button number; only the left button (0) was recorded | [inferred] |
+| 8 | key, flags-changed | autorepeat, 0 in every sample | [inferred] |
+| 9 | key, flags-changed | virtual key code | [mac] |
+| 10 | key, flags-changed | keyboard type, 46 in every sample | [mac] |
+| 39 | all | receiver's psn, low word then high word | [mac] |
+| 40 | all | receiver's pid | [mac] |
+| 41, 43, 44 | all | pid, uid and gid of the process that posted the event, 0 if the server made it | [mac] |
+| 51 | all | window id, 0 for none | [mac] |
+| 52 | all | connection that owns the window, or the receiver's own; 0 on some server events | [mac] |
+| 55 | all | event type | [mac] |
+| 56 | all | pointer on the desktop, two floats, points from the top left | [mac] |
+| 57 | all | pointer relative to the window's top left, two floats | [mac] |
+| 58 | all | timestamp in nanoseconds | [mac] |
+| 59 | all | modifier flags | [mac] |
+| 61 | entered, exited | id of the tracking region | [mac] |
+| 64 | types 19, 20 and 21 | flags | [mac] |
+| 67 | types 19, 20 and 21 | psn of the process the event is about | [mac] |
+| 83 | type 13 | AppKit subtype | [mac] |
+| 84 | type 13 | 15 integers; `data1` and `data2` come first | [mac] |
+| 85 | all | connection that receives the event | [mac] |
+| 91, 92 | mouse | window id again | [mac] |
+| 105 | all | 1 if the receiver does not own the window (a background event) | [mac] |
+| 106 | all | height of the window, 0 for none | [mac] |
+| 107 | all | height of the display | [mac] |
+| 108 | mouse | 1 while a button is held | [mac] |
+| 169 | events the server made | timestamp again | [mac] |
+| 172 | posted events | audit token of the process that posted the event | [mac] |
+
+**Notification**: a `u32` type and a payload whose first 8 bytes are a sequence number, counted across the whole session. [mac] Types recorded: 818, 904 to 907, 912, 913, 1201, 1411, 1412, 1507 and 1508. 912 and 913 also carry a window id. What each one reports is not decoded.
+
+## Shared pages
+
+Memory that the server hands out as memory entries and the client maps. No field of any page is decoded, except the two generations under [Window backing](#window-backing). Our server makes each page zeroed. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
+
+| Page | From | Size we make | Bytes the client maps | Client access | Tag |
+| --- | --- | --- | --- | --- | --- |
+| Scoreboard | `GetEventShmem`, port 1 | 0x400 | 0x400 | read | [binary] |
+| Event source | `GetEventShmem`, port 2 | 0x3c8 | 0x3c8 | read | [binary] |
+| Display state | `GetDisplayShmem`, port 1 | 0x28 | 0x28 | read and write | [binary] |
+| Display info | `GetDisplayShmem`, port 2 | 0x17800 | 0x2f00 | read | [binary] |
+| Callbacks | `GetDisplayShmem`, port 3 | 0x1781c | 0x2f1c | read | [binary] |
+| Realtime display info | `GetRealtimeDisplayInfoShmem` | 0x1408 | unknown | unknown | [binary] |
+| Realtime display data | `GetRealtimeDisplayDataShmemPort` | 0x1000 | 0x40 | read | [binary] |
+
+The client requires that mapping the display state for writing succeeds. [binary] The last page's real size is unknown; 0x1000 is our choice.
+
+## Window backing
+
+How a client draws straight into memory that the server owns. In the recordings only menu bar windows (1280×24) do this. [mac] The [internals note](../../internals/windowserver-mig.md#window-backing-how-the-client-draws-into-server-memory) has the evidence.
+
+1. `GetWindowBackingInfo` gives a page whose first `u32` is a generation. `GetWindowBackingPort` gives the pixels. [binary]
+2. To draw, the client calls `SynchronizeWindowBackingStore`, draws, and then calls `FlushRegion`. [binary]
+3. Before each drawing it compares the generation with the one it saw last. If they differ, it asks for the pixels again. It does the same with the first word of the `CreateWindow` state page. [binary]
+
+So a server that replaces the pixels, for example on a resize, has to change the generation. [inferred]

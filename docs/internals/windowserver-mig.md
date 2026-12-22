@@ -1,5 +1,7 @@
 # WindowServer's Mach protocol
 
+To look up one routine's id, layout and what our server does with it, use the [protocol reference](../reference/windowserver-mig.md). This note has the evidence and how the parts work together.
+
 Build: Big Sur `20G1443`, Intel `x86_64`. What Apple's SkyLight client sends to WindowServer and what comes back, for [goal 27](../roadmap-backlog.md#27-apples-skylight-as-the-client). The **[mac]** facts are from one `paired` scenario on the reference VM (`GPU=off`), recorded on December 21, 2026 with [`ws-mig.d`](../../harness/macos-probe/ws-mig.d): 6,081 requests in about 35 s, with no DTrace errors. The recording has a known gap: the return probe never fires for two stubs (`SetProcessNotifyInterests`, `AppShowHideOp`), and the next request on that thread is then not recorded, about 50 per run. So every sample count below is a lower bound. Counts are from that run unless another is named.
 
 ## Message table
@@ -24,7 +26,7 @@ The port column is **[mac]** for the routines seen and **[inferred]** for the re
 - 588 routines accept exactly one request size, and 72 take an inline array or string and accept a range, padded to 4 bytes. Sizes exclude the trailer. 124 routines accept only a complex message. **[binary]** The table has these as `min_request_size`, `max_request_size`, `request_size_kind` and `request_complex`. Every variable stub also checks an upper bound. **[binary]**
 - `SessionQueueBarrier` and `ConnectionBarrier` check their size without a branch; both accept only a simple 24-byte request. **[binary]**
 - All 6,026 request and reply pairs of the recording agree with the table's ids, sizes and complex flags, over 152 routines (the two stubs with no reply record are not among the pairs). **[mac]**
-- Over all four recordings, 19,636 requests of the 103 routines typed so far decode and encode back to the recorded bytes ([`recordings.rs`](../../crates/mig/tests/recordings.rs)). **[mac]**
+- Over all four recordings, 20,944 requests of the 101 routines typed so far decode and encode back to the recorded bytes ([`recordings.rs`](../../crates/mig/tests/recordings.rs)). **[mac]**
 - `CGYEventTap` and `CGYSpinControl` both use ids 1 and 2, so an id alone does not name a routine; the port it arrives on decides the subsystem. **[binary]**
 
 ## Connecting
@@ -99,6 +101,25 @@ The real Calculator on Apple's SkyLight, against our server, on December 21, 202
 - **No separate notification messages were seen.** Apart from that wakeup, the event-tap callbacks to the probe (`CGYEventTap`, id 1) and a 36-byte message with id `0x73796e63` (34 times), everything WindowServer sent went to other services: IOKit, the Mach VM calls and the render server's own ids. **[mac]** So connection notifications are expected to travel in the fetched stream. **[inferred]**
 - **The shared memory is made of memory entries.** WindowServer called `mach_make_memory_entry` (id 4817) 104 times and `mach_vm_map` (id 4811) 236 times in that run. **[mac]** A relay under Darling can pass such an entry to the client and both see the same pages, but the pages cannot also be a host file that a Linux process maps ([Darling gaps](darling-gaps.md#kernel)). **[run]**
 - **Port rights from the client.** `ReenableUpdateForConnectionSync` carries two port descriptors, and `NewConnectionPort` one. **[mac]**
+
+## Window backing: how the client draws into server memory
+
+Read from the client and server sides of SkyLight, with the field values of four recordings.
+
+- **Who uses it.** Every `GetWindowBackingPort` reply in the recordings (96) describes a 1280×24 window: 0x1e000 bytes, 0x1400 bytes per row. These are the menu bar image windows. **[mac]** Under Darling, Calculator asks for the same kind of window (five of 1280×24). **[run]** Content drawn through a layer context does not come this way.
+- **Two objects per window.** `GetWindowBackingInfo` returns a memory entry the client maps read-only and reads one 32-bit word from. `GetWindowBackingPort` returns the pixels, mapped read-write, with their size, bytes per row and whether the window has alpha (1 in every sample; it is the bit `SetWindowHasAlpha` sets and `GetWindowHasAlpha` returns). **[binary]** **[mac]**
+- **The word is a generation.** Each time the client locks a window's backing it compares the word with the value it cached, and when they differ it asks for the port again and remaps. It does the same with the first word of the page `CreateWindow` returned. **[binary]** So a server that replaces the pixels, for example on a resize, only has to change the word. **[inferred]**
+- **Seen working under Darling.** Given both objects, Calculator drew into six 1280×24 windows and flushed each once, whole, with about 2,000 of 30,720 pixels not transparent. **[run]**
+- **A failed request is not fatal.** With no info port the client maps anonymous zeroed memory instead, and with no pixel port it draws nowhere. **[binary]** That is why Calculator ran while both were unhandled. **[run]**
+- **Access.** `GetWindowBackingPort` checks that the caller may write to the window; `GetWindowBackingInfo` checks only that the window exists. Both answer 1000 otherwise. **[binary]**
+- **Order of calls.** Lock (`SynchronizeWindowBackingStore`, then draw), unlock, `FlushRegion`. The synchronize call waits until the display is done with the backing, and answers 0 even for a window that does not exist. `FlushRegion` has no reply, and an empty region means the whole window. **[binary]**
+
+## Smaller routines
+
+- `GetOnScreenWindowCount` counts the ordered-in windows of one connection, or of all for connection 0. An unknown connection gives 0. **[binary]**
+- `IsSymbolicHotKeyEnabled` answers 0 for an id above `0xbd` and otherwise whether the key's disabled bit is clear. **[binary]**
+- `RegisterColorSpace` takes a color space as a property list and returns its identifier, never 0. The server keeps one list for all clients, and the client uses the identifier it gets back. **[binary]** The same profile had the same identifier in all 8 samples. **[mac]** How CoreGraphics derives it is not known: it is not the start of an MD5, SHA-1 or SHA-256 digest, a CRC-32 or an Adler-32 of the profile or the list.
+- `DoDeferredOrdering` has no reply. Its fields are the process serial number, a force flag, an activate flag, the window, the event time, the event number and an activation number. WindowServer brings the window to the front if the force flag is set or the event number is newer than the last one it handled, and then activates the process if the activate flag is set. If neither holds, the activate flag counts only for a window with a certain attribute, not identified. **[binary]** The event number is 0 in every sample, because the probe posts events without numbers. **[mac]**
 
 ## Events: the wakeup and the stream
 

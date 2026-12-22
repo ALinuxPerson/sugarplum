@@ -7,12 +7,13 @@
 //! reply from the server whatever this module could build: the relay passes a zero token.
 
 use sugarplum_models::{
-    MessageId, PortHandle, ProcessSerialNumber, SessionId, WindowId, WindowLocal,
+    ColorSpaceId, MessageId, PortHandle, ProcessSerialNumber, SessionId, SymbolicHotKey, WindowId,
+    WindowLocal,
 };
 
-use crate::message::{Disposition, Message, MessageBuilder, MigError};
+use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayReply;
+use crate::session::{ArrayReply, ArrayRoutine};
 use crate::window::{
     BoolReply, WordsReply, bare_request, inline_string, key_at, name_request, ndr_bytes,
     words_request,
@@ -65,7 +66,7 @@ words_request! {
     /// `SetSymbolicHotKeyWithOption` (29409): enable or disable a symbolic hot key (56 samples). Four words:
     /// `kind` (2 to 5), 0, the hot key number (`0xa3`, `0xa4`, `0xaf`, `0xb0`, `0xbd`: Big Sur's `CGSSymbolicHotKey`
     /// numbers) and an option (0 or 1). Their meanings are from the names and are not confirmed. Reply: a status.
-    SetSymbolicHotKeyWithOption = 29409 { kind: u32, zero: u32, hot_key: u32, option: u32 }
+    SetSymbolicHotKeyWithOption = 29409 { kind: u32, zero: u32, hot_key: SymbolicHotKey, option: u32 }
 }
 words_request! {
     /// `DisplayChangedSeedCheckValidity` (29672): whether a display-changed seed is still current (52 samples, seed 4).
@@ -80,16 +81,68 @@ words_request! {
 words_request! {
     /// `AppShowHideOp` (29343): ask another process to show or hide (10 samples). Three words: the operation (7 in 6
     /// requests, 2 in 4: not decoded), and the target's process serial number, high word (0) then low (`0x2f02f` TextEdit, `0x33033`
-    /// Calculator). No reply port in any of the 10 requests, so it is never answered. The server queues a service request for the
-    /// target.
+    /// Calculator). Reply: a status. All 10 requests have a reply port; the recordings have no `rep` for them. The server queues
+    /// a service request for the target.
     AppShowHideOp = 29343 { op: u32, psn: sugarplum_models::ProcessSerialNumber }
 }
 words_request! {
     /// `CopyColorSpace` (29854, session port): the serialized color space the client registered under an identifier
     /// (50 samples, two identifiers: `0x7ba06ee3` and `0xdf7d28d9`). Reply: [`ArrayReply`] of a binary plist (3834 and
     /// 61 bytes).
-    CopyColorSpace = 29854 { id: u32 }
+    CopyColorSpace = 29854 { id: ColorSpaceId }
 }
+words_request! {
+    /// `GetOnScreenWindowCount` (29268): how many of a connection's windows are on screen (96 samples; 36 bytes, the
+    /// connection id). Connection id 0 asks for all windows, and any client may ask about any connection. Reply:
+    /// [`WordsReply`] of one word, the count.
+    GetOnScreenWindowCount = 29268 { cid: sugarplum_models::ConnectionId }
+}
+words_request! {
+    /// `IsSymbolicHotKeyEnabled` (29813, session port): whether a symbolic hot key is enabled (29 samples, ids `0xa4` and
+    /// `0x3c`). Reply: [`WordsReply`] of one word: 1, or 0 for a disabled key and for an id above [`LAST_SYMBOLIC_HOT_KEY`].
+    IsSymbolicHotKeyEnabled = 29813 { hot_key: SymbolicHotKey }
+}
+/// The highest symbolic hot key id the stub of `IsSymbolicHotKeyEnabled` knows.
+pub const LAST_SYMBOLIC_HOT_KEY: SymbolicHotKey = SymbolicHotKey(0xbd);
+
+/// `RegisterColorSpace` (29853, session port): make the server know a serialized color space and name it (8 samples, one
+/// payload: the 3834-byte binary plist of an ICC profile, the same bytes [`recorded_color_space`] has for `0x7ba06ee3`).
+/// Complex, 56 bytes: one out-of-line descriptor, the NDR record and the byte count, which must be the descriptor's size.
+/// Reply: [`WordsReply`] of one word, the identifier, which `CopyColorSpace` then takes from any client.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RegisterColorSpace {
+    /// The color space, as the property list the client serialized it into.
+    pub plist: Vec<u8>,
+}
+
+impl RequestMessage for RegisterColorSpace {
+    const ID: MessageId = MessageId(29853);
+
+    /// Anything but one out-of-line region of the body's count of bytes is `MIG_TYPE_ERROR`.
+    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
+        let [Descriptor::Ool { .. }] = message.descriptors[..] else {
+            return Err(MigError::TypeError);
+        };
+        let [count] = crate::window::plain_words::<1>(message)?;
+        let plist = message
+            .region(0)
+            .filter(|bytes| bytes.len() == count as usize)
+            .ok_or(MigError::TypeError)?;
+        Ok(Self {
+            plist: plist.to_vec(),
+        })
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let mut body = ndr_bytes();
+        body.extend((self.plist.len() as u32).to_le_bytes());
+        MessageBuilder::request(Self::ID)
+            .region(&self.plist)
+            .body(&body)
+            .build()
+    }
+}
+
 bare_request! {
     /// `GetKeyFocusProcess` (29339): which process has the keyboard (45 samples). Reply: [`WordsReply`] of three words,
     /// the process serial number (high, low) and a one-byte boolean flag that is 1 in 41 of 45 replies and 0 in 4.
@@ -106,8 +159,8 @@ bare_request! {
     DequeueHideOrShowServiceReq = 29448
 }
 name_request! {
-    /// `IsCursorRegistered` (29329): whether a cursor name is registered (6 samples: `com.apple.coregraphics.Arrow`
-    /// true, `com.apple.cursor.34` false). Reply: [`BoolReply`].
+    /// `IsCursorRegistered` (29329): whether a cursor name is registered (24 samples: `com.apple.coregraphics.Arrow`
+    /// true in 16 and `com.apple.coregraphics.IBeam` in 4; `com.apple.cursor.34` false in 3 and true in 1). Reply: [`BoolReply`].
     IsCursorRegistered = 29329
 }
 name_request! {
@@ -197,16 +250,16 @@ bare_request! {
     GetPortStreamOutofline = 29317
 }
 words_request! {
-    /// `GetRealtimeDisplayDataShmemPort` (29703, connection port): a memory entry with the realtime display data (56
-    /// samples). One word, `0x5b81c5c0` in 56 of 56 (the same value the display system state's second field carries
-    /// in `SetMenuBars`: a display or space handle, not understood). Reply: a port (`COPY_SEND`). The page's size and
-    /// contents are not known.
+    /// `GetRealtimeDisplayDataShmemPort` (29703, connection port): a memory entry with the realtime display data (1235
+    /// samples). One word, `0x5b81c5c0` in all of them (the same value the display system state's second field carries
+    /// in `SetMenuBars`: a display or space handle, not understood). Reply: a port (`COPY_SEND`). The client maps
+    /// 0x40 bytes of the page read-only ([`crate::shmem::Page::access`]); their contents are not known.
     GetRealtimeDisplayDataShmemPort = 29703 { display: sugarplum_models::DisplayId }
 }
 words_request! {
     /// `DisplayGetRefreshTiming` (30023): the display's refresh timing (1235 samples, always right after the call
     /// above, with the same word). Reply: [`WordsReply`] of four words, `0 0 0x01fca055 0` in 56 of 56: a recorded
-    /// constant, probably a refresh interval in nanoseconds (33.29 ms on the reference VM, which has no GPU).
+    /// constant, probably a refresh interval in nanoseconds (33.33 ms, 30 Hz, on the reference VM, which has no GPU).
     DisplayGetRefreshTiming = 30023 { display: sugarplum_models::DisplayId }
 }
 words_request! {
@@ -379,13 +432,15 @@ impl RequestMessage for SetKeyTranslationTable {
 }
 
 /// `SetBackgroundEventMaskAndShape` (29253, 88 samples, no reply port): the events this connection wants from the whole
-/// screen (`SLSSetBackgroundEventMask`), with a shape out of line that is empty in all samples. Body: the mask, the
-/// shape's byte count and a word that is 0 in some requests and 1 in others (not understood).
+/// screen (`SLSSetBackgroundEventMask`), with a shape out of line: none (no bytes) in 54 samples and a region in 34. Body: the
+/// mask, the shape's byte count and a word that is 1 in 54 requests, every one with a shape among them, and 0 in 34 (not
+/// understood).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetBackgroundEventMaskAndShape {
     /// The mask.
     pub mask: u32,
-    /// The shape; empty in every sample, so its unit is not established.
+    /// The shape. The recorded ones are the whole 1280x800 display, its left and right edges, and part of its top edge, one
+    /// point wide: desktop points by the look of it, but with one display at the origin nothing rules out another unit.
     pub shape: crate::region::Region<crate::region::Unestablished>,
     /// The word after the byte count, carried as sent.
     pub undecoded: UndecodedWords<1>,
@@ -434,13 +489,14 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
 
 words_request! {
     /// `CopySpaces` (29524): the Space ids a mask selects (50 samples, mask `0x80007`: the `SpaceMask` of `SLSCopySpaces`).
-    /// Reply: [`ArrayReply`] of `u64` ids, the one Space `1` on the reference VM.
+    /// Reply: [`ArrayReply`] of `u64` ids, whose count is the number of ids: the one Space `1` on the reference VM.
     CopySpaces = 29524 { mask: u32 }
 }
 
 /// `CopySpacesForWindows` (29525): the Spaces that hold windows (42 samples). Request (complex, one out-of-line array of
 /// `u32` window ids): a mask (`0x10007` and `0x40007` in the samples) and the number of windows (1, equal to the array's
-/// size over four, else `MIG_BAD_ARGUMENTS`). Reply: [`ArrayReply`] of `u64` Space ids.
+/// size over four, else `MIG_BAD_ARGUMENTS`). Reply: [`ArrayReply`] of `u64` Space ids, whose count is the
+/// number of ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CopySpacesForWindows {
     /// The mask.
@@ -557,8 +613,8 @@ pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionU
 /// The recorded `CopyColorSpace` replies: the plist of `0x7ba06ee3` (3834 bytes) and of `0xdf7d28d9` (61 bytes), from
 /// the Big Sur reference VM. Recorded constants; the identifiers are `CGColorSpaceGetIdentifier` values.
 #[must_use]
-pub const fn recorded_color_space(id: u32) -> Option<&'static [u8]> {
-    match id {
+pub const fn recorded_color_space(id: ColorSpaceId) -> Option<&'static [u8]> {
+    match id.0 {
         0x7ba0_6ee3 => Some(include_bytes!("recorded/color-space-7ba06ee3.plist")),
         0xdf7d_28d9 => Some(include_bytes!("recorded/color-space-df7d28d9.plist")),
         _ => None,
@@ -566,11 +622,18 @@ pub const fn recorded_color_space(id: u32) -> Option<&'static [u8]> {
 }
 
 /// The color space identifiers of the recording, in the order of the table above.
-pub const RECORDED_COLOR_SPACES: [u32; 2] = [0x7ba0_6ee3, 0xdf7d_28d9];
+pub const RECORDED_COLOR_SPACES: [ColorSpaceId; 2] =
+    [ColorSpaceId(0x7ba0_6ee3), ColorSpaceId(0xdf7d_28d9)];
 
 /// A decoded connection-level call.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConnectionCall {
+    /// [`GetOnScreenWindowCount`].
+    OnScreenCount(GetOnScreenWindowCount),
+    /// [`IsSymbolicHotKeyEnabled`].
+    HotKeyEnabled(IsSymbolicHotKeyEnabled),
+    /// [`RegisterColorSpace`].
+    RegisterColorSpace(RegisterColorSpace),
     /// [`CoalesceEventsInMask`].
     Coalesce(CoalesceEventsInMask),
     /// [`DisableUpdateForConnection`].
@@ -649,6 +712,9 @@ impl ConnectionCall {
             };
         }
         pick! {
+            GetOnScreenWindowCount => OnScreenCount,
+            IsSymbolicHotKeyEnabled => HotKeyEnabled,
+            RegisterColorSpace => RegisterColorSpace,
             CoalesceEventsInMask => Coalesce,
             DisableUpdateForConnection => DisableUpdate,
             ReenableUpdateForConnectionSync => ReenableUpdate,
@@ -688,6 +754,9 @@ impl ConnectionCall {
     #[must_use]
     pub fn encode(&self) -> Vec<u8> {
         match self {
+            Self::OnScreenCount(r) => r.encode(),
+            Self::HotKeyEnabled(r) => r.encode(),
+            Self::RegisterColorSpace(r) => r.encode(),
             Self::Coalesce(r) => r.encode(),
             Self::DisableUpdate(r) => r.encode(),
             Self::ReenableUpdate(r) => r.encode(),
@@ -748,8 +817,43 @@ pub fn bool_reply<R: RequestMessage>(value: bool) -> Vec<u8> {
 
 /// An array reply for the request `R`.
 #[must_use]
-pub fn array_reply<R: RequestMessage>(bytes: Vec<u8>) -> Vec<u8> {
+pub fn array_reply<R: ArrayRoutine>(bytes: Vec<u8>) -> Vec<u8> {
     ReplyMessage::encode(&ArrayReply::<R>::new(bytes))
+}
+
+// The count is the number of `u64` ids: 1 for 8 bytes in 50 of 50 replies.
+impl ArrayRoutine for CopySpaces {
+    const BYTES_PER_COUNT: usize = size_of::<u64>();
+}
+// The count is the number of `u64` ids: 1 for 8 bytes in 38 of 42 replies, 0 for none in 4.
+impl ArrayRoutine for CopySpacesForWindows {
+    const BYTES_PER_COUNT: usize = size_of::<u64>();
+}
+// The count is the byte length: 3834 in 34 replies, 61 in 16.
+impl ArrayRoutine for CopyColorSpace {
+    const BYTES_PER_COUNT: usize = 1;
+}
+// The count is the byte length: 427 in 20 of 20 replies.
+impl ArrayRoutine for CopySessionClientDictionary {
+    const BYTES_PER_COUNT: usize = 1;
+}
+// The count is the byte length in all 1777 replies, 936 of them not empty.
+impl ArrayRoutine for GetPortStreamOutofline {
+    const BYTES_PER_COUNT: usize = 1;
+}
+// 0 for an empty array in 11 of 11 replies, which does not show the unit. Bytes, as for the other property lists.
+impl ArrayRoutine for GetConnectionProperty {
+    const BYTES_PER_COUNT: usize = 1;
+}
+
+impl crate::window::WordsRoutine for GetOnScreenWindowCount {
+    const REPLY_WORDS: usize = 1;
+}
+impl crate::window::WordsRoutine for IsSymbolicHotKeyEnabled {
+    const REPLY_WORDS: usize = 1;
+}
+impl crate::window::WordsRoutine for RegisterColorSpace {
+    const REPLY_WORDS: usize = 1;
 }
 impl crate::window::WordsRoutine for GetKeyFocusProcess {
     const REPLY_WORDS: usize = 3;

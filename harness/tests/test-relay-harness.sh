@@ -114,7 +114,7 @@ done
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p' "$native")"
+eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p' "$native")"
 [[ ${#apple_skylight_expected_unhandled[@]} == 4 ]] || fail 'the expected-unhandled list is not the four routines'
 for name in GetNextToFrontProcess GetSymbolicHotKeyValue HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
     [[ " ${apple_skylight_expected_unhandled[*]} " == *" $name "* ]] || fail "$name is not in the expected-unhandled list"
@@ -139,6 +139,7 @@ LOG
 window() { apple_skylight_window_line "$logs/windowserver.log"; }
 events() { apple_skylight_events_line "$logs/windowserver.log"; }
 result() { apple_skylight_result_line "$logs/windowserver.log"; }
+backing() { apple_skylight_backing_line "$logs/windowserver.log"; }
 rm -f "$logs"/aw-*.json
 list "$logs/aw-deadline.json" 200 100 true 232 321
 base_log > "$logs/windowserver.log"
@@ -160,6 +161,15 @@ LOG
 } > "$logs/windowserver.log"
 [[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "event lines change the verdict: $(result)"
+# The informational backing line counts the frames published for the Calculator pid's windows, nobody else's, and does not
+# change the verdict either.
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
+frame() { echo "DEBUG sugarplum_windowserver_base::mach::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
+{ base_log; frame 200 101 0; frame 200 101 0; frame 2000 102 7; } > "$logs/windowserver.log"
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
+{ base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=2 frames=3 opaque=yes' ]] || fail "backing frames: $(backing)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "backing lines change the verdict: $(result)"
 base_log > "$logs/windowserver.log"
 # Mapped but never drawn: no accepted frame, or no texture upload, is not drawn, and the run is degraded.
 grep -v 'window flushed' <(base_log) > "$logs/windowserver.log"

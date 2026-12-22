@@ -2,31 +2,86 @@
 //! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
 
 use sugarplum_mig::connection::{
-    ConnectionCall, DequeueHideOrShowServiceReq, array_reply, bool_reply, display_data_port_reply,
-    key_focus_reply, recorded_color_space,
+    ConnectionCall, DequeueHideOrShowServiceReq, GetOnScreenWindowCount, IsSymbolicHotKeyEnabled,
+    LAST_SYMBOLIC_HOT_KEY, RECORDED_COLOR_SPACES, RegisterColorSpace, array_reply, bool_reply,
+    display_data_port_reply, key_focus_reply, recorded_color_space,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{WordsReply, done};
-use sugarplum_models::{ConnectionId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId};
+use sugarplum_models::{
+    ColorSpaceId, ConnectionId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
+};
 
 use crate::limits::{
-    MAX_BLOB_BYTES, MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES,
-    MAX_HOT_KEYS_PER_CONNECTION, MAX_KEY_TABLE_BYTES, MAX_RESERVED_STRUCTURAL_IDS,
-    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
+    MAX_BLOB_BYTES, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES, MAX_CONNECTION_PROPERTIES,
+    MAX_CONNECTION_PROPERTY_BYTES, MAX_HOT_KEYS_PER_CONNECTION, MAX_KEY_TABLE_BYTES,
+    MAX_RESERVED_STRUCTURAL_IDS, MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
+    MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
 };
 
 use super::connection::ServiceRequest;
 use super::{Answer, Outcome};
 use crate::{Backings, Effects, WindowServer};
 
-/// The cursor names registered before any client registers one: the one the recording asked about and found.
-const SYSTEM_CURSORS: [&str; 1] = ["com.apple.coregraphics.Arrow"];
+/// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
+/// keeps them for good, as any client may later ask for one by its identifier.
+#[derive(Default)]
+pub(crate) struct ColorSpaces {
+    /// Each registered property list. Its identifier is its place here, counted from 1.
+    registered: Vec<Vec<u8>>,
+}
+
+impl ColorSpaces {
+    /// The identifier of the color space `plist` serializes, registering it if it is new; `None` once the registry is
+    /// full. A recorded color space keeps its recorded identifier. The identifiers given to others are provisional: Apple's
+    /// are `CGColorSpaceGetIdentifier` values, whose derivation is not known.
+    fn register(&mut self, plist: &[u8]) -> Option<ColorSpaceId> {
+        if let Some(&id) = RECORDED_COLOR_SPACES
+            .iter()
+            .find(|&&id| recorded_color_space(id) == Some(plist))
+        {
+            return Some(id);
+        }
+        let at = if let Some(at) = self.registered.iter().position(|held| held == plist) {
+            at
+        } else {
+            let held: usize = self.registered.iter().map(Vec::len).sum();
+            if self.registered.len() >= MAX_COLOR_SPACES
+                || held.saturating_add(plist.len()) > MAX_COLOR_SPACE_BYTES
+            {
+                return None;
+            }
+            self.registered.push(plist.to_vec());
+            self.registered.len() - 1
+        };
+        u32::try_from(at + 1).ok().map(ColorSpaceId)
+    }
+
+    /// The property list of the color space `id`.
+    fn get(&self, id: ColorSpaceId) -> Option<&[u8]> {
+        recorded_color_space(id).or_else(|| {
+            let at = usize::try_from(id.0.checked_sub(1)?).ok()?;
+            self.registered.get(at).map(Vec::as_slice)
+        })
+    }
+}
+
+/// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
+/// 4 replies). `com.apple.cursor.34`, found in 1 of 4, is not among them: TextEdit registers it itself where it is not found
+/// (`RegisterCursorImages`), and the one time it was found is in the recording made minutes after another TextEdit had.
+const SYSTEM_CURSORS: [&str; 2] = [
+    "com.apple.coregraphics.Arrow",
+    "com.apple.coregraphics.IBeam",
+];
 
 pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
     use ConnectionCall as C;
     match call {
-        C::SeedValid(_)
+        C::OnScreenCount(_)
+        | C::HotKeyEnabled(_)
+        | C::RegisterColorSpace(_)
+        | C::SeedValid(_)
         | C::KeyFocus(_)
         | C::CursorRegistered(_)
         | C::ColorSpace(_)
@@ -66,9 +121,35 @@ impl<B: Backings> WindowServer<B> {
         let reply = |bytes: Vec<u8>| Ok(Some(bytes));
         // A request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
         let refuse = |id| Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
-        // The session port (`CopyColorSpace`) is also served on sockets that have no connection yet.
+        // The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`) is also served on sockets
+        // that have no connection yet.
         match &call {
-            C::ColorSpace(request) => return Self::color_space(request.id),
+            C::ColorSpace(request) => return self.color_space(request.id),
+            C::RegisterColorSpace(request) => {
+                return Ok(Some(self.register_color_space(client, &request.plist)));
+            }
+            // Nothing in this server disables a symbolic hot key, so every one it knows of is enabled.
+            C::HotKeyEnabled(request) => {
+                let enabled = request.hot_key <= LAST_SYMBOLIC_HOT_KEY;
+                return reply(ReplyMessage::encode(&WordsReply::<
+                    IsSymbolicHotKeyEnabled,
+                    1,
+                >::new([u32::from(
+                    enabled,
+                )])));
+            }
+            // Any client may ask about any connection; 0 is all of them.
+            C::OnScreenCount(request) => {
+                let count = self
+                    .windows
+                    .iter()
+                    .filter(|win| request.cid == ConnectionId(0) || win.owner == request.cid)
+                    .filter(|win| win.is_ordered_in())
+                    .count();
+                return reply(ReplyMessage::encode(
+                    &WordsReply::<GetOnScreenWindowCount, 1>::new([count as u32]),
+                ));
+            }
             // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => {
                 let ids = self.spaces.list(sugarplum_models::SpaceMask(request.mask));
@@ -127,7 +208,12 @@ impl<B: Backings> WindowServer<B> {
                 }
                 mach.hot_keys.insert(
                     request.hot_key,
-                    [request.kind, request.zero, request.hot_key, request.option],
+                    [
+                        request.kind,
+                        request.zero,
+                        request.hot_key.0,
+                        request.option,
+                    ],
                 );
                 reply(done::<sugarplum_mig::connection::SetSymbolicHotKeyWithOption>())
             }
@@ -146,6 +232,16 @@ impl<B: Backings> WindowServer<B> {
                 // Queue it for the process it names; the target finds it with DequeueHideOrShowServiceReq. Nothing wakes
                 // the target yet: that needs the event path.
                 let psn = request.psn;
+                // The target gets another operation than the one asked for: 7 arrived as 3 (6 samples) and 2 as 2 (4). What the
+                // numbers mean, and how Big Sur derives one from the other, is not known.
+                let op = match request.op {
+                    7 => 3,
+                    2 => 2,
+                    unrecorded => {
+                        tracing::debug!(op = unrecorded, psn = %psn, "show or hide operation in no recording passed on as it is");
+                        unrecorded
+                    }
+                };
                 // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
                 let target = self.sessions.application(psn).map(|(target, _)| target);
                 let queued = target
@@ -156,11 +252,9 @@ impl<B: Backings> WindowServer<B> {
                         }
                         let id = self.next_service_request;
                         self.next_service_request = self.next_service_request.wrapping_add(1);
-                        target.service_requests.push_back(ServiceRequest {
-                            id,
-                            op: request.op,
-                            psn,
-                        });
+                        target
+                            .service_requests
+                            .push_back(ServiceRequest { id, op, psn });
                         true
                     });
                 if !queued {
@@ -168,7 +262,6 @@ impl<B: Backings> WindowServer<B> {
                 }
                 reply(done::<sugarplum_mig::connection::AppShowHideOp>())
             }
-            C::ColorSpace(request) => Self::color_space(request.id),
             C::KeyFocus(_) => {
                 let active = self.sessions.active;
                 let psn = active.and_then(|pid| self.sessions.psn_of(pid));
@@ -385,11 +478,11 @@ impl<B: Backings> WindowServer<B> {
                 mach.key_table = request.table;
                 reply(done::<sugarplum_mig::connection::SetKeyTranslationTable>())
             }
-            // The overlay's SLSSetBackgroundEventMask and this are one request to the server: the mask, and a shape that is
-            // empty in every sample (an empty shape keeps no area, as the socket path has it).
+            // The overlay's SLSSetBackgroundEventMask and this are one request to the server: the mask, and a shape
+            // (an empty one keeps no area, as the socket path has it).
             C::BackgroundMask(request) => {
-                // The shape's unit is not established by the samples (all empty); the socket path's `BackgroundEvents` carries
-                // desktop rectangles, and the overlay sends them, so it is read as desktop points.
+                // The recorded shapes fit the 1280x800 display, which does not establish their unit; the socket path's
+                // `BackgroundEvents` carries desktop rectangles, and the overlay sends them, so it is read as desktop points.
                 let rects: Vec<_> = request
                     .shape
                     .cast_unit::<sugarplum_models::Desktop>()
@@ -402,9 +495,14 @@ impl<B: Backings> WindowServer<B> {
                     sugarplum_mig::connection::SetBackgroundEventMaskAndShape,
                 >())
             }
-            C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => {
-                Err(MigError::BadArguments)
-            }
+            // Answered above, before the connection is looked up.
+            C::Spaces(_)
+            | C::SpacesForWindows(_)
+            | C::SessionDictionary(_)
+            | C::ColorSpace(_)
+            | C::RegisterColorSpace(_)
+            | C::HotKeyEnabled(_)
+            | C::OnScreenCount(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => {
                 if request.cid != client
                     || request.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
@@ -436,9 +534,41 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    /// The recorded serialized color space for an identifier.
-    fn color_space(id: u32) -> Answer {
-        match recorded_color_space(id) {
+    /// Register a color space and answer its identifier. An empty or unreadable property list, and one past the
+    /// registry's limits, get status 1000.
+    fn register_color_space(&mut self, client: ConnectionId, plist: &[u8]) -> Vec<u8> {
+        let refused = status_reply(RegisterColorSpace::ID, ReturnCode::CG_FAILURE);
+        // The size is checked before the bytes are read.
+        if plist.len() > MAX_COLOR_SPACE_BYTES || sugarplum_mig::plist::read(plist).is_none() {
+            peer_warn!(
+                self,
+                client,
+                "color space refused",
+                cid = client.0,
+                len = plist.len(),
+                "color space refused: not a property list this server reads"
+            );
+            return refused;
+        }
+        match self.color_spaces.register(plist) {
+            Some(id) => ReplyMessage::encode(&WordsReply::<RegisterColorSpace, 1>::new([id.0])),
+            None => {
+                peer_warn!(
+                    self,
+                    client,
+                    "color space limit",
+                    cid = client.0,
+                    len = plist.len(),
+                    "color space refused: over a limit"
+                );
+                refused
+            }
+        }
+    }
+
+    /// The serialized color space for an identifier: a recorded or a registered one.
+    fn color_space(&self, id: ColorSpaceId) -> Answer {
+        match self.color_spaces.get(id) {
             Some(plist) => Ok(Some(
                 array_reply::<sugarplum_mig::connection::CopyColorSpace>(plist.to_vec()),
             )),

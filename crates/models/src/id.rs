@@ -63,6 +63,14 @@ newtype! {
     StructuralRegionId(u64)
 }
 newtype! {
+    /// A color space's identifier, as `CGColorSpaceGetIdentifier` gives it.
+    ColorSpaceId(u32)
+}
+newtype! {
+    /// A system keyboard shortcut's id (`CGSSymbolicHotKey`).
+    SymbolicHotKey(u32)
+}
+newtype! {
     /// A Spaces ID (`CGSSpaceID`).
     SpaceId(u64)
 }

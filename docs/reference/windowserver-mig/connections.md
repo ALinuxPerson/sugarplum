@@ -1,0 +1,362 @@
+# Sessions, connections and processes
+
+The [index](../windowserver-mig.md) explains the terms, the tags and what the tables leave out.
+
+## Handshake and session
+
+### GetSessionPort
+
+`29010` · service port · request 24 bytes · reply 40 bytes · 145 samples
+
+Gets the session port from the bootstrap service. The first call a client makes.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | port | the session port (`MAKE_SEND`) | [mac] |
+
+- 6 of the 145 replies were the 36-byte error with status 1000. Why is unknown. [mac]
+
+Our server: answered. The relay's session port.
+
+### GetCoreGraphicsServerVersion
+
+`29000` · service and session ports · request 24 bytes · reply 60 bytes · 51 samples
+
+Gets the server's version. Served on both the service port (15 samples) and the session port (36).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | port | the session port (`MAKE_SEND`) | [mac] |
+| reply | 48 | u32 | 600 in every sample; the version, by the routine's name | [inferred] |
+| reply | 52 | u32 | 0 in every sample; unknown | [mac] |
+| reply | 56 | u8 | 1 in every sample; unknown | [mac] |
+
+Our server: recorded. The three constants, with the relay's session port. [#116](https://github.com/ALinuxPerson/sugarplum/issues/116).
+
+### NewConnectionPort
+
+`29800` · session port · request 68 to 1092 bytes (84 to 132 recorded) · reply 52 bytes · 69 samples
+
+Opens a connection. The request carries the port the server later wakes the client on.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | port | the client's event port (`MOVE_SEND`); see [Wakeup](formats.md#wakeup) | [mac] |
+| request | 48 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 52 | u32 | length of the name with its NUL, at most 1024 | [binary] |
+| request | 56 | str | bundle identifier, padded to 4 bytes | [mac] |
+| request | after | u32 | flag word 1; see below | [mac] |
+| request | after | u32 | flag word 2 | [mac] |
+| request | after | u32 | flag word 3 | [mac] |
+| reply | 28 | port | the connection port (`MAKE_SEND`) | [mac] |
+| reply | 48 | u32 | connection id: the port's name inside WindowServer | [mac] |
+
+- Flag words seen: (1, 0, 0) Dock; (0, 0, 1) most apps; (0, 1, 0) widget extensions; (0, 0, 0) XPC services and AppleSpell; (0, 0, 1), (1, 0, 1) and (1, 1, 1) Notification Center. Their meaning is unknown. [mac]
+
+Our server: answered. The connection id is the server's own id for the client's socket (first 65538). A second call on the same socket, or a request with no sender pid, gets -304. The flag words are not used.
+
+### ConnectionGetPIDAndVersion
+
+`29801` · session port · request 36 bytes · reply 44 bytes · 8 samples
+
+Gets the process behind a connection id.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id | [mac] |
+| reply | 36 | i32 | pid | [mac] |
+| reply | 40 | u32 | unknown; grows with the pid | [mac] |
+
+Our server: answered. The pid, and 0 for the second word. An unknown connection id gets -304.
+
+### SessionDeathWatchPort
+
+`29004` · session port · request 24 bytes · reply 40 bytes · 16 samples
+
+Gets a port, by the name one whose death tells the client that the session ended. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | port | the watch port (`MAKE_SEND`) | [mac] |
+
+Our server: provisional. Returns the relay's session port. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+
+### CopySessionClientDictionary
+
+`29016` · service port · request 44 bytes · reply 56 bytes · 20 samples
+
+Gets the login session's description.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | 100006 in every sample; the audit session id, which the reply's `kCGSSessionAuditIDKey` repeats | [mac] |
+| request | 36 | u32 | 501 in every sample; the user id | [mac] |
+| request | 40 | u32 | 0 in every sample; unknown | [mac] |
+| reply | 28 | ool | binary plist: a dictionary of 11 session keys (427 bytes recorded) | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+Our server: answered. The same 11 keys, built from the request and the configured session user.
+
+### GetWindowServerTimebase
+
+`29863` · session port · request 24 bytes · reply 44 bytes · 20 samples
+
+Gets the factor that turns the server's times into nanoseconds. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | numerator, 1 in every sample | [mac] |
+| reply | 40 | u32 | denominator, 1 in every sample | [mac] |
+
+Our server: answered. The constants 1 and 1.
+
+### GetDebugOptions
+
+`29803` · session port · request 24 bytes · reply 40 bytes · 16 samples
+
+Gets the server's debug option bits. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | options, 0 in every sample | [mac] |
+
+Our server: answered. The constant 0.
+
+## Connection state
+
+### GetConnectionProperty
+
+`29382` · connection port · request 44 to 172 bytes (68 recorded) · reply 56 bytes · 11 samples
+
+Reads a property of a connection.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id | [mac] |
+| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 40 | u32 | length of the key with its NUL | [mac] |
+| request | 44 | str | key, padded; only `ConnectionDefaultSpace` recorded | [mac] |
+| reply | 28 | ool | binary plist of the value; empty in every sample | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+Our server: answered. The stored value, or empty. A connection id other than the sender's gets 1000.
+
+### SetConnectionProperty
+
+`29381` · connection port · request 68 to 196 bytes (84 to 92 recorded) · one-way, no reply · 38 samples
+
+Sets a property of a connection.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist of the value (`true` in every sample) | [mac] |
+| request | 52 | u32 | connection id | [mac] |
+| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 60 | u32 | length of the key with its NUL | [mac] |
+| request | 64 | str | key, padded: `suspendResume` or `SetsCursorInBackground` | [mac] |
+| request | after | u32 | byte count of the plist | [mac] |
+
+Our server: stored. Read only by [GetConnectionProperty](#getconnectionproperty). At most 64 properties per connection, 4096 bytes each.
+
+### SetConnectionNotifyInterests
+
+`29579` · connection port · request 36 to 4132 bytes (40 to 132 recorded) · reply 36 bytes, status only · 688 samples
+
+Names the notification kinds the connection wants. The client sends the whole list again each time it grows.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | number of kinds; 1 to 24 recorded, at most 1024 by the request's size bound | [mac] |
+| request | 36 | u32[] | notification kinds | [mac] |
+
+- 26 kinds were recorded: 101 to 103, 115, 118, 119, 121, 125, 760 to 762, 902, 904 to 907, 912, 913, 1200, 1201, 1205, 1308, 1401, 1500, 1501 and 1504. [mac] Those that also occur as types in the [event stream](formats.md#event-stream) are 904 to 907, 912, 913 and 1201, so the two share one numbering. [inferred]
+
+Our server: stored. No notification is sent yet.
+
+### PackagesEnableConnectionWindowModificationNotifications
+
+`29472` · connection port · request 36 bytes · reply 40 bytes · 34 samples
+
+Turns on notifications about changes to the connection's windows. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | 1 to turn on (every sample) | [mac] |
+| reply | 36 | u8 | 1 in every sample | [mac] |
+
+Our server: stored. Replies 1; no notification is sent yet.
+
+### PackagesEnableConnectionOcclusionNotifications
+
+`29470` · connection port · request 36 bytes · reply 40 bytes · 68 samples
+
+Turns on notifications about windows being covered. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | 1 to turn on (every sample) | [mac] |
+| reply | 36 | u8 | 0 in every sample | [mac] |
+
+Our server: stored. Replies 0; no notification is sent yet.
+
+### DisableUpdateForConnection
+
+`29236` · connection port · request 36 bytes · one-way, no reply · 279 samples
+
+Holds back screen updates until the matching [ReenableUpdateForConnectionSync](#reenableupdateforconnectionsync). [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | 1 in every sample; unknown | [mac] |
+
+Our server: stored. Only counted; drawing is not held back.
+
+### ReenableUpdateForConnectionSync
+
+`29238` · connection port · request 64 bytes · one-way, no reply · 279 samples
+
+Ends a [DisableUpdateForConnection](#disableupdateforconnection). The two always came in equal numbers (279 each).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | port | null in every sample (`MOVE_SEND`) | [mac] |
+| request | 40 | port | a send right (`MOVE_SEND`); its purpose is unknown | [mac] |
+| request | 60 | u32 | unknown; varies | [mac] |
+
+Our server: stored. Lowers the count of [DisableUpdateForConnection](#disableupdateforconnection). The ports and the word are not used.
+
+## Processes
+
+A process serial number (psn) is two words, high then low. The high word was 0 in every sample.
+
+### CreateApplication
+
+`29483` · connection port · request 76 to 204 bytes (84 to 124 recorded) · reply 36 bytes, status only · 34 samples
+
+Registers the process as an app.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | 100006 in every sample; equals the audit session id | [inferred] |
+| request | 44 | u32 | 0x2030 in every sample; unknown | [mac] |
+| request | 48 | u32 | 3 in every sample; unknown | [mac] |
+| request | 52 | i32 | pid | [mac] |
+| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 60 | u32 | length of the name with its NUL, at most 128 | [binary] |
+| request | 64 | str | app name, padded | [mac] |
+| request | after | u32 | 0 in every sample; unknown | [mac] |
+| request | after | u32 | 0 in every sample; unknown | [mac] |
+| request | after | u32 | 16 in every sample; unknown | [mac] |
+
+Our server: stored. Keeps the psn and the name. A pid that is not the sender's, a reserved psn, or one that another connection registered gets -304.
+
+### SetProcessNotifyInterests
+
+`29578` · connection port · request 40 to 4136 bytes (112 to 144 recorded) · reply 36 bytes, status only · 192 samples
+
+Names the notification kinds the client wants about processes.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | option: 2 in 124 samples, 0 in 68; unknown | [mac] |
+| request | 36 | u32 | number of kinds; 18 to 26 recorded, at most 1024 by the request's size bound | [mac] |
+| request | 40 | u32[] | notification kinds | [mac] |
+
+- The recordings hold no reply because the probe misses this stub, not because there is none: a client that gets no reply waits forever. [run]
+
+Our server: stored. No notification is sent yet.
+
+### SetNotifications
+
+`29319` · connection port · request 48 bytes · reply 40 bytes · 95 samples
+
+Changes a process's word of notification bits and returns the new word.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | bits to set | [mac] |
+| request | 44 | u32 | bits to clear | [mac] |
+| reply | 36 | u32 | the new word | [mac] |
+
+- `new = (set & 0x24d01e) | ((~clear | 0xffdb2fe1) & old)`, starting from 0x10. All 95 replies follow it. [mac] What each bit means is unknown.
+
+Our server: stored. The same formula. An unknown psn gets -600, and one of another connection gets -50.
+
+### SetFrontProcess
+
+`29318` · connection port · request 48 bytes · reply 36 bytes, status only · 10 samples
+
+Makes a process the front one.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word; {0, 2} is `kCurrentProcess`, the sender | [binary] |
+| request | 40 | u32 | options, 0 in every sample | [mac] |
+| request | 44 | i32 | window number, 0 in every sample | [binary] |
+
+Our server: answered. Activates the app and queues its [activation events](formats.md#event-stream). An unknown psn gets -600.
+
+### GetKeyFocusProcess
+
+`29339` · connection port · request 24 bytes · reply 48 bytes · 45 samples
+
+Gets the process that has the key focus.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | psn, high word | [mac] |
+| reply | 40 | u32 | psn, low word | [mac] |
+| reply | 44 | u8 | 1 in 41 samples, 0 in 4; whether the psn is valid | [inferred] |
+
+Our server: answered. The active app and 1, or zeros when there is none.
+
+### AppShowHideOp
+
+`29343` · connection port · request 44 bytes · reply 36 bytes, status only · 10 samples
+
+Asks another process to show or hide itself. The target collects the request with [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | operation: 7 in 6 samples, 2 in 4. Which is show and which is hide is not decoded | [mac] |
+| request | 36 | u32 | target psn, high word | [mac] |
+| request | 40 | u32 | target psn, low word | [mac] |
+
+- The recordings hold no reply because the probe misses this stub; every request carries a reply port. [mac]
+
+Our server: stored. Queued for the target (at most 256), status 0 even when the target is unknown. The target is not woken. The operation reaches it as in the recordings: see [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq).
+
+### DequeueHideOrShowServiceReq
+
+`29448` · connection port · request 24 bytes · reply 52 bytes · 10 samples
+
+Takes the next show or hide request for this process.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | operation: 3 in 6 samples, 2 in 4 | [mac] |
+| reply | 40 | u32 | request id, passed to [CompleteServiceReq](#completeservicereq) | [mac] |
+| reply | 44 | u32 | psn, high word | [mac] |
+| reply | 48 | u32 | psn, low word | [mac] |
+
+- An [AppShowHideOp](#appshowhideop) of 7 arrived here as 3 and one of 2 as 2, for the same psns in the same order, in all 10. What the numbers mean and how one follows from the other is unknown. [mac]
+
+Our server: stored. The oldest queued request, or zeros when there is none. An operation of 7 is delivered as 3 and one of 2 as 2; any other is passed on unchanged and logged.
+
+### CompleteServiceReq
+
+`29341` · connection port · request 40 bytes · one-way, no reply · 10 samples
+
+Says that a show or hide request is done.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | request id from [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq) | [mac] |
+| request | 36 | u32 | 0 in every sample; unknown | [mac] |
+
+Our server: acknowledged. Dequeueing already removed the request. The server logs it as stored.

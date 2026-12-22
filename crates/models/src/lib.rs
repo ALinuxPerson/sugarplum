@@ -23,9 +23,9 @@ pub use geometry::{
     PixelSize, Stride, WindowBox, WindowLocal, WindowPoint, WindowSize, window_to_desktop,
 };
 pub use id::{
-    ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId, Pid,
-    PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
-    StructuralRegionId, SurfaceId, WindowId,
+    ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId,
+    Pid, PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
+    StructuralRegionId, SurfaceId, SymbolicHotKey, WindowId,
 };
 pub use input::{
     EvdevCode, InputSnapshot, KEYBOARD_TYPE, ModifierKey, Modifiers, MouseButton, XkbKeycode,

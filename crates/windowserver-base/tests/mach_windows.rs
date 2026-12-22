@@ -12,8 +12,8 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, MessageId, Pid, PixelScale,
-    PortHandle, PortKind, Seq, Stride, WindowId,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, MessageId,
+    Pid, PixelScale, PortHandle, PortKind, Seq, SpaceType, Stride, SymbolicHotKey, WindowId,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey, WindowServer};
@@ -30,6 +30,8 @@ impl Backings for NoPixels {
     fn discard(&mut self, key: WindowKey) {
         self.0.borrow_mut().push(("discard", key));
     }
+    fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
+
     fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
         None
     }
@@ -626,7 +628,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
             &mut server,
             SetWindowColorProfile {
                 wid,
-                color_space: 0x1234
+                color_space: ColorSpaceId(0x1234)
             }
             .encode()
         )),
@@ -664,7 +666,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     let mach = server.window((Pid(700), wid)).unwrap().mach().clone();
     assert_eq!(
         (mach.event_mask, mach.one_shot, mach.color_space),
-        (0xee5c_ffde, true, 0x1234)
+        (0xee5c_ffde, true, ColorSpaceId(0x1234))
     );
     // A title through the property route lands where the socket protocol's title does, and is listed.
     let title = SetWindowProperty {
@@ -999,6 +1001,8 @@ impl Backings for Files {
         self.0.borrow_mut().mapped.remove(&key);
     }
 
+    fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
+
     fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
         // The borrow cannot outlive this call, so the bytes are leaked for the test: a window's frame is small.
         self.0
@@ -1257,15 +1261,17 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
 #[test]
 fn the_spaces_are_answered_from_the_spaces_model() {
     use sugarplum_mig::connection::{CopySpaces, CopySpacesForWindows};
+    use sugarplum_models::SpaceId;
+    use sugarplum_protocol::spaces;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
     let ids = |answer: &[u8]| -> Vec<u64> {
         let message = Message::parse(answer).unwrap();
-        // The reply is an out-of-line array of u64 ids and then the NDR record and the array's length in bytes.
+        // The reply is an out-of-line array of u64 ids and then the NDR record and the number of ids.
         let bytes = message.region(0).unwrap();
         assert_eq!(
             u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
-            bytes.len()
+            bytes.len() / 8
         );
         bytes
             .as_chunks::<8>()
@@ -1297,6 +1303,37 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         &RequestMessage::encode(&request),
     ));
     assert_eq!(ids(&for_windows), [1]);
+    // A second Space that holds the window too: two ids.
+    let mut change = |request: spaces::Request| -> Vec<u8> {
+        let payload = spaces::encode(&request).unwrap();
+        let header = Header {
+            pid: Pid(1200),
+            seq: Seq(33),
+        };
+        let len = payload.len() as u32;
+        let mut fx = server.handle(client, header, ClientMessage::Spaces { len }, &payload);
+        fx.deliveries.pop().expect("a reply").payload
+    };
+    let second: SpaceId =
+        spaces::decode(&change(spaces::Request::Create(SpaceType::User))).unwrap();
+    change(spaces::Request::AddWindows {
+        windows: vec![wid],
+        spaces: vec![SpaceId::USER, second],
+    });
+    for payload in [
+        RequestMessage::encode(&CopySpaces { mask: 0x0008_0007 }),
+        RequestMessage::encode(&request),
+    ] {
+        let two = reply(&send(
+            &mut server,
+            client,
+            1200,
+            34,
+            PortKind::Connection,
+            &payload,
+        ));
+        assert_eq!(ids(&two), [SpaceId::USER.0, second.0]);
+    }
     // A count that disagrees with the array is refused.
     let mut bad = RequestMessage::encode(&request);
     let at = bad.len() - 4 - 4;
@@ -2072,7 +2109,7 @@ fn connection_state_is_bounded_and_keyed() {
         let hot = SetSymbolicHotKeyWithOption {
             kind: 2,
             zero: 0,
-            hot_key: 0xa3,
+            hot_key: SymbolicHotKey(0xa3),
             option,
         };
         assert_eq!(
@@ -2088,7 +2125,7 @@ fn connection_state_is_bounded_and_keyed() {
     }
     let held = server.mach_connection(client).unwrap();
     assert_eq!(held.hot_keys.len(), 1);
-    assert_eq!(held.hot_keys[&0xa3], [2, 0, 0xa3, 2]);
+    assert_eq!(held.hot_keys[&SymbolicHotKey(0xa3)], [2, 0, 0xa3, 2]);
     // The connection's own id only.
     let own = client;
     let property = |cid: ConnectionId, key: &str| SetConnectionProperty {
@@ -2240,6 +2277,70 @@ fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
             .len(),
         MAX_SERVICE_REQUESTS_PER_TARGET
     );
+}
+
+#[test]
+fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
+    use sugarplum_mig::connection::{AppShowHideOp, DequeueHideOrShowServiceReq};
+    use sugarplum_mig::session::{CreateApplication, Word};
+    let mut server = server();
+    let (client, _) = client_with_window(&mut server, 2150);
+    let psn = sugarplum_models::ProcessSerialNumber {
+        high: 0,
+        low: 0x2f02f,
+    };
+    let create = CreateApplication {
+        psn,
+        pid: Pid(2150),
+        name: "TextEdit".into(),
+        constants: [Word(0); 3],
+        trailer: [Word(0); 3],
+    };
+    let mut call = |payload: Vec<u8>| {
+        reply(&send(
+            &mut server,
+            client,
+            2150,
+            61,
+            PortKind::Connection,
+            &payload,
+        ))
+    };
+    assert_eq!(retcode(&call(create.encode())), 0);
+    // 7 and 2 are the operations of the recordings; 5 is in none and passes as it is.
+    for (asked, delivered) in [(7, 3), (2, 2), (5, 5)] {
+        // The request has a reply port in every sample: it is answered, with a status.
+        let answer = call(AppShowHideOp { op: asked, psn }.encode());
+        assert_eq!((answer.len(), retcode(&answer)), (36, 0));
+        let next = call(DequeueHideOrShowServiceReq.encode());
+        assert_eq!(
+            (word(&next, 12), word(&next, 20), word(&next, 24)),
+            (delivered, 0, 0x2f02f),
+            "operation {asked}"
+        );
+    }
+}
+
+#[test]
+fn the_cursors_the_recordings_always_find_are_registered_from_the_start() {
+    use sugarplum_mig::connection::IsCursorRegistered;
+    let mut server = server();
+    let (client, _) = client_with_window(&mut server, 2160);
+    for (name, registered) in [
+        ("com.apple.coregraphics.Arrow", 1),
+        ("com.apple.coregraphics.IBeam", 1),
+        ("com.apple.cursor.34", 0),
+    ] {
+        let request = IsCursorRegistered { name: name.into() };
+        let answer = ask(
+            &mut server,
+            client,
+            2160,
+            62,
+            &RequestMessage::encode(&request),
+        );
+        assert_eq!(word(&answer, 12) & 0xff, registered, "{name}");
+    }
 }
 
 #[test]

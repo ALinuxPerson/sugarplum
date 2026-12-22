@@ -5,21 +5,26 @@
 //! answering a request on the relay's control connection is session-wide; one made on a client's connection is that
 //! client's and goes when it disconnects. Reads are answered later, by the relay, and are collected here.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 
 use sugarplum_mig::shmem::Page;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
 
-use crate::{Backings, Delivery, Effects, WindowServer};
+use super::backing::BackingGeneration;
+use crate::{Backings, Delivery, Effects, WindowKey, WindowServer};
 
-/// A read the relay refused: the object is unknown or the range is outside it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
-#[error("the relay refused the memory read")]
-pub struct MemoryReadFailed;
-
-/// The bytes of a memory read, or the refusal.
-type ReadResult = Result<Vec<u8>, MemoryReadFailed>;
+/// What a read of a window's pixel object is for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct BackingRead {
+    /// The window.
+    pub key: WindowKey,
+    /// The backing's generation when the read was sent.
+    pub generation: BackingGeneration,
+    /// The rows asked for.
+    pub rows: Range<u32>,
+}
 
 /// The relay's memory objects as WindowServer knows them.
 #[derive(Default)]
@@ -29,10 +34,12 @@ pub(crate) struct Memory {
     /// The page objects made on a socket for a process, so that a page is made once for each process: the relay's control
     /// socket carries many processes' requests, and each process gets pages of its own.
     pages: HashMap<(ConnectionId, Pid, Page), PortHandle>,
-    /// Reads asked for, which the relay has not answered yet (`None`) or has (`Some`).
-    reads: HashMap<(ConnectionId, Seq), Option<ReadResult>>,
-    #[cfg(test)]
-    next_token: u32,
+    /// Reads asked for, which the relay has not answered yet, by the token that names each.
+    reads: HashMap<(ConnectionId, Seq), BackingRead>,
+    /// The latest token used.
+    last_token: u32,
+    /// Rows waiting for a read to be answered before they are asked for, one entry for each window, oldest first.
+    deferred: HashMap<ConnectionId, VecDeque<(WindowKey, Range<u32>)>>,
 }
 
 impl Memory {
@@ -41,6 +48,50 @@ impl Memory {
         self.issued.remove(&client);
         self.pages.retain(|&(owner, _, _), _| owner != client);
         self.reads.retain(|&(owner, _), _| owner != client);
+        self.deferred.remove(&client);
+    }
+
+    /// How many reads a connection has not had answered.
+    pub(super) fn outstanding(&self, client: ConnectionId) -> usize {
+        self.reads
+            .keys()
+            .filter(|&&(owner, _)| owner == client)
+            .count()
+    }
+
+    /// The read that `token` names, which is now answered.
+    pub(super) fn answered(&mut self, client: ConnectionId, token: Seq) -> Option<BackingRead> {
+        self.reads.remove(&(client, token))
+    }
+
+    /// Hold rows of a window back. A window's waiting rows are one range that covers all of them.
+    pub(super) fn defer(&mut self, client: ConnectionId, key: WindowKey, rows: Range<u32>) {
+        let waiting = self.deferred.entry(client).or_default();
+        match waiting.iter_mut().find(|(window, _)| *window == key) {
+            Some((_, held)) => {
+                *held = held.start.min(rows.start)..held.end.max(rows.end);
+            }
+            None => waiting.push_back((key, rows)),
+        }
+    }
+
+    /// Take the rows held back for a window.
+    pub(super) fn take_deferred(
+        &mut self,
+        client: ConnectionId,
+        key: WindowKey,
+    ) -> Option<Range<u32>> {
+        let waiting = self.deferred.get_mut(&client)?;
+        let at = waiting.iter().position(|(window, _)| *window == key)?;
+        waiting.remove(at).map(|(_, rows)| rows)
+    }
+
+    /// Take the rows that have waited longest.
+    pub(super) fn next_deferred(
+        &mut self,
+        client: ConnectionId,
+    ) -> Option<(WindowKey, Range<u32>)> {
+        self.deferred.get_mut(&client)?.pop_front()
     }
 }
 
@@ -107,38 +158,36 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Write `bytes` at `offset` of an object on `client`'s connection.
-    #[cfg(test)]
-    fn memory_write(
-        &mut self,
+    pub(super) fn memory_write(
+        &self,
         client: ConnectionId,
         handle: PortHandle,
         offset: u32,
         bytes: &[u8],
-    ) -> Effects {
-        let mut fx = Effects::default();
+        fx: &mut Effects,
+    ) {
         let write = ServerMessage::MachMemoryWrite {
             handle,
             offset,
             len: bytes.len() as u32,
         };
         fx.deliveries.push(command(client, write, bytes.to_vec()));
-        fx
     }
 
-    /// Ask for `len` bytes at `offset` of an object. The answer comes back from the relay as a message and is
-    /// kept for [`WindowServer::take_memory_read`]; the token names it.
-    #[cfg(test)]
-    fn memory_read(
+    /// Ask for `len` bytes at `offset` of an object. The answer comes back from the relay as a message
+    /// ([`WindowServer::memory_data`]) that names the read by its token.
+    pub(super) fn memory_read(
         &mut self,
         client: ConnectionId,
         handle: PortHandle,
         offset: u32,
         len: u32,
-    ) -> (Seq, Effects) {
-        let mut fx = Effects::default();
-        self.memory.next_token = self.memory.next_token.wrapping_add(1).max(1);
-        let token = Seq(self.memory.next_token);
-        self.memory.reads.insert((client, token), None);
+        purpose: BackingRead,
+        fx: &mut Effects,
+    ) {
+        self.memory.last_token = self.memory.last_token.wrapping_add(1).max(1);
+        let token = Seq(self.memory.last_token);
+        self.memory.reads.insert((client, token), purpose);
         let read = ServerMessage::MachMemoryRead {
             handle,
             offset,
@@ -146,36 +195,20 @@ impl<B: Backings> WindowServer<B> {
             token,
         };
         fx.deliveries.push(command(client, read, Vec::new()));
-        (token, fx)
-    }
-
-    /// The answer to a read, once the relay has sent it: `None` while it is outstanding or unknown.
-    #[cfg(test)]
-    fn take_memory_read(
-        &mut self,
-        client: ConnectionId,
-        token: Seq,
-    ) -> Option<Result<Vec<u8>, MemoryReadFailed>> {
-        let answered = self.memory.reads.get(&(client, token))?.is_some();
-        answered
-            .then(|| self.memory.reads.remove(&(client, token)))
-            .flatten()
-            .flatten()
     }
 
     /// Drop an object on `client`'s connection.
-    #[cfg(test)]
-    fn memory_destroy(&mut self, client: ConnectionId, handle: PortHandle) -> Effects {
-        let mut fx = Effects::default();
-        self.memory
-            .pages
-            .retain(|&(owner, _, _), &mut kept| owner != client || kept != handle);
+    pub(super) fn memory_destroy(
+        &self,
+        client: ConnectionId,
+        handle: PortHandle,
+        fx: &mut Effects,
+    ) {
         fx.deliveries.push(command(
             client,
             ServerMessage::MachMemoryDestroy { handle },
             Vec::new(),
         ));
-        fx
     }
 
     /// Drop the pages made for a process whose last connection is gone: the relay is told to destroy each, on the socket
@@ -199,114 +232,5 @@ impl<B: Backings> WindowServer<B> {
                 ));
             }
         }
-    }
-
-    /// The relay's answer to a read.
-    pub(crate) fn memory_data(&mut self, client: ConnectionId, token: Seq, ok: bool, bytes: &[u8]) {
-        match self.memory.reads.get_mut(&(client, token)) {
-            Some(slot @ None) => {
-                *slot = Some(if ok {
-                    Ok(bytes.to_vec())
-                } else {
-                    Err(MemoryReadFailed)
-                });
-            }
-            _ => {
-                peer_warn!(
-                    self,
-                    client,
-                    "memory data for no read",
-                    cid = client.0,
-                    token = token.0,
-                    "memory data for no read"
-                );
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use sugarplum_models::DesktopSize;
-    use sugarplum_protocol::{ClientMessage, Header};
-
-    use super::*;
-    use crate::{Config, WindowKey};
-
-    struct NoPixels;
-
-    impl Backings for NoPixels {
-        fn map(&mut self, _: WindowKey) {}
-        fn unmap(&mut self, _: WindowKey) {}
-        fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
-            None
-        }
-    }
-
-    fn server() -> WindowServer<NoPixels> {
-        let config = Config {
-            desktop: DesktopSize::new(1280, 800),
-            scale: sugarplum_models::DisplayScale::default(),
-            keyboard_layout: "us".to_string(),
-            hotkeys: false,
-            session_user: sugarplum_mig::connection::SessionUser::default(),
-        };
-        WindowServer::new(config, NoPixels)
-    }
-
-    #[test]
-    fn memory_is_written_and_read_back_through_the_relay() {
-        let mut server = server();
-        let client = server.connect().unwrap();
-        let handle = PortHandle::memory(0).unwrap();
-        let fx = server.memory_write(client, handle, 4, b"abc");
-        assert!(matches!(
-            fx.deliveries[..],
-            [Delivery { message: ServerMessage::MachMemoryWrite { offset: 4, len: 3, .. }, ref payload, .. }] if payload == b"abc"
-        ));
-        let (token, fx) = server.memory_read(client, handle, 4, 3);
-        assert!(
-            matches!(fx.deliveries[0].message, ServerMessage::MachMemoryRead { len: 3, token: t, .. } if t == token)
-        );
-        assert_eq!(
-            server.take_memory_read(client, token),
-            None,
-            "not answered yet"
-        );
-        let data = ClientMessage::MachMemoryData { ok: true, len: 3 };
-        let _ = server.handle(
-            client,
-            Header {
-                pid: Pid(0),
-                seq: token,
-            },
-            data,
-            b"abc",
-        );
-        assert_eq!(
-            server.take_memory_read(client, token),
-            Some(Ok(b"abc".to_vec()))
-        );
-        assert_eq!(server.take_memory_read(client, token), None, "taken once");
-        let (refused, _) = server.memory_read(client, handle, 1 << 20, 4);
-        let data = ClientMessage::MachMemoryData { ok: false, len: 0 };
-        let _ = server.handle(
-            client,
-            Header {
-                pid: Pid(0),
-                seq: refused,
-            },
-            data,
-            &[],
-        );
-        assert_eq!(
-            server.take_memory_read(client, refused),
-            Some(Err(MemoryReadFailed))
-        );
-        let fx = server.memory_destroy(client, handle);
-        assert!(matches!(
-            fx.deliveries[0].message,
-            ServerMessage::MachMemoryDestroy { .. }
-        ));
     }
 }

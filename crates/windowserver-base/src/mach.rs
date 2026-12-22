@@ -6,14 +6,16 @@
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
+mod backing;
 mod calls;
 mod connection;
 mod memory;
 mod windows;
 
+pub(crate) use backing::ClientBacking;
+pub(crate) use calls::ColorSpaces;
 pub use connection::{Application, MachConnection, StructuralRegion};
 pub(crate) use memory::Memory;
-pub use memory::MemoryReadFailed;
 
 use sugarplum_mig::handshake::{
     ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -94,6 +96,7 @@ impl Outcome {
             | Call::GetDisplaySystemState(_) => Self::Provisional,
             Call::Window(call) => windows::outcome(call),
             Call::Connection(call) => calls::outcome(call),
+            Call::Backing(call) => backing::outcome(call),
             Call::Unhandled(_) => Self::Unhandled,
         }
     }
@@ -368,6 +371,7 @@ impl<B: Backings> WindowServer<B> {
             }
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
+            Call::Backing(call) => self.backing_call(client, pid, call, fx),
             Call::Unhandled(routine) => {
                 let (name, id, pid) = (routine.name, routine.id, pid.0);
                 if self.sessions.first_unhandled(client, id) {
@@ -515,6 +519,7 @@ mod tests {
     impl Backings for NoPixels {
         fn map(&mut self, _: WindowKey) {}
         fn unmap(&mut self, _: WindowKey) {}
+        fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
         fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
             None
         }

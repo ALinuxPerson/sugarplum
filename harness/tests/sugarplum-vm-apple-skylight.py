@@ -4,6 +4,7 @@
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR
   sugarplum-vm-apple-skylight.py events WSLOG LOGDIR
+  sugarplum-vm-apple-skylight.py backing WSLOG LOGDIR
   sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--expect-unhandled NAME]...
 
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
@@ -21,6 +22,11 @@ events   prints one informational line, which no verdict reads:
          `GetPortStreamOutofline` calls (`mach event stream pid=P ...` lines, empty ones too) and the records they carried
          (the `records=` of those lines). All 0 when there is no connection. After a run that clicked, `records` is the
          events and notifications Calculator was sent.
+backing  prints one informational line, which no verdict reads:
+           APPLE_SKYLIGHT_BACKING windows=N frames=N opaque=yes|no
+         for the frames the server published from the Calculator process's Mach window backings (the `mach backing frame
+         pid=P wid=W ... opaque_pixels=N` debug lines): how many windows had one, how many there were, and whether any
+         had a pixel that is not fully transparent. `windows=0 frames=0 opaque=no` when there is none.
 result   prints the last line of the run:
            APPLE_SKYLIGHT_RESULT ok reasons=none
            APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn,unhandled:A+B
@@ -122,6 +128,19 @@ def yes(value):
     return "yes" if value else "no"
 
 
+def backing_line(lines, pid):
+    windows, frames, opaque = set(), 0, False
+    if pid is not None:
+        frame = re.compile(r"mach backing frame pid=%d wid=(\d+)\s.*?\bopaque_pixels=(\d+)" % pid)
+        for line in lines:
+            match = frame.search(line)
+            if match:
+                windows.add(int(match.group(1)))
+                frames += 1
+                opaque = opaque or int(match.group(2)) > 0
+    return "APPLE_SKYLIGHT_BACKING windows=%d frames=%d opaque=%s" % (len(windows), frames, yes(opaque))
+
+
 def window_line(seen):
     return "APPLE_SKYLIGHT_WINDOW visible=%s drawn=%s frames=%d wid=%d size=%s ordered_in=%s onscreen=%s" % (
         yes(seen["visible"]), yes(seen["drawn"]), seen["frames"], seen["wid"], seen["size"],
@@ -144,7 +163,7 @@ def result_line(lines, seen, expected):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=["window", "events", "result"])
+    ap.add_argument("what", choices=["window", "events", "backing", "result"])
     ap.add_argument("wslog", type=Path)
     ap.add_argument("logdir", type=Path)
     ap.add_argument("--expect-unhandled", action="append", default=[], metavar="NAME")
@@ -158,6 +177,8 @@ def main(argv=None):
         print(window_line(seen))
     elif args.what == "events":
         print(events_line(lines, seen["pid"]))
+    elif args.what == "backing":
+        print(backing_line(lines, seen["pid"]))
     else:
         print(result_line(lines, seen, args.expect_unhandled))
     return 0

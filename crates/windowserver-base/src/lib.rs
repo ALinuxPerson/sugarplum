@@ -43,7 +43,7 @@ use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
 pub use input::{Hotkey, Input, is_modifier};
-pub use mach::{Application, MachConnection, MemoryReadFailed, StructuralRegion};
+pub use mach::{Application, MachConnection, StructuralRegion};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use window::{MachWindow, Window, WindowKey};
@@ -145,6 +145,8 @@ pub struct WindowServer<B> {
     sessions: Sessions,
     menu_bars: MenuBars,
     memory: mach::Memory,
+    /// The color spaces clients registered, for the whole session.
+    color_spaces: mach::ColorSpaces,
     /// The seed of the display system state Apple's SkyLight caches: it sends back the one it has, and gets the
     /// state only when it differs. Starts at 8 (what the Big Sur reference VM answered) and is bumped by nothing yet:
     /// the display configuration does not change after the session starts.
@@ -181,6 +183,7 @@ impl<B: Backings> WindowServer<B> {
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
             memory: mach::Memory::default(),
+            color_spaces: mach::ColorSpaces::default(),
             display_seed: 8,
             display_changed_seed: sugarplum_models::DisplayChangedSeed(4),
             next_service_request: 1,
@@ -428,7 +431,9 @@ impl<B: Backings> WindowServer<B> {
     fn disconnect_client(&mut self, client: ConnectionId) -> Effects {
         let mut fx = Effects::default();
         self.memory.forget(client);
-        self.presenters.remove(&client);
+        if let Some(presenting) = self.presenters.remove(&client) {
+            self.client_backing_presenter_left(presenting);
+        }
         self.structural.retain(|_, region| region.owner != client);
         let mach = self.sessions.is_mach(client);
         let Some(pid) = self.sessions.disconnect(client) else {

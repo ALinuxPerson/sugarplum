@@ -7,8 +7,8 @@
 //! and which are recorded constants with their sample counts.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, MessageId, PixelScale, PortHandle,
-    ReturnCode, WindowId, WindowLevel, WindowLocal,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, MessageId, PixelScale,
+    PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal,
 };
 use zerocopy::little_endian::{I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -58,6 +58,17 @@ impl Words for sugarplum_models::ProcessSerialNumber {
     }
     fn write(&self, out: &mut Vec<u32>) {
         out.extend([self.high, self.low]);
+    }
+}
+
+/// A 64-bit value: its low word, then its high.
+impl Words for u64 {
+    const WORDS: usize = 2;
+    fn read(words: &[u32]) -> Self {
+        Self::from(words[0]) | (Self::from(words[1]) << 32)
+    }
+    fn write(&self, out: &mut Vec<u32>) {
+        out.extend([*self as u32, (*self >> 32) as u32]);
     }
 }
 
@@ -121,6 +132,22 @@ impl Field for sugarplum_models::DisplayId {
     }
 }
 impl Field for sugarplum_models::DisplayChangedSeed {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+impl Field for ColorSpaceId {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+impl Field for sugarplum_models::SymbolicHotKey {
     fn from_word(word: u32) -> Self {
         Self(word)
     }
@@ -369,23 +396,43 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
     }
 }
 
+words_request! {
+    /// `DoDeferredOrdering` (29368): `SLSDoDeferredOrdering(cid, wid, force, activate, time, event number, activation number)`,
+    /// with which the app finishes a click whose ordering the server left to it. 68 bytes and no reply port in any of the 29
+    /// samples: the client does not wait and the server never answers. The words are the process serial number (high, low),
+    /// `force`, `activate` (both tested against 0 as whole words by the stub), the window, the event's time (unaligned at 52),
+    /// its event number and its activation number. In all 29 samples `force` and the event number are 0 (the probe posts
+    /// events without numbers), and the activation number is 0 where `activate` is 0 and otherwise counts up (`0xa` to
+    /// `0x16`).
+    DoDeferredOrdering = 29368 {
+        psn: sugarplum_models::ProcessSerialNumber,
+        force: u32,
+        activate: u32,
+        wid: WindowId,
+        event_time: u64,
+        event_number: i32,
+        activation_number: u32,
+    }
+}
+
 window_request! {
     /// `SetWindowLevel` (29212): set a window's level. Request: the window and the level (24 in all 8 requests;
     /// the overlay's `SLSSetWindowLevel`). No reply port in any of its 8 recorded requests: it is never answered.
     SetWindowLevel = 29212 { level: WindowLevel }
 }
 window_request! {
-    /// `GetWindowLevel` (29213): a window's level (283 samples). Reply: [`WordsReply`] of one word, the level (0, 14, 17, 18, 19
-    /// recorded; the overlay's `SLSGetWindowLevel`).
+    /// `GetWindowLevel` (29213): a window's level (283 samples). Reply: [`WordsReply`] of one word, the level (0, 20, 23, 24, 25,
+    /// 2147483630, -2147483603, -2147483624 and -2147483626 recorded; the overlay's `SLSGetWindowLevel`).
     GetWindowLevel = 29213 {}
 }
 /// The most windows one `SetWindowListTags` names: the stub takes a count up to `0x400`.
 pub const MAX_LIST_WINDOWS: usize = 0x400;
 
-/// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 109
-/// samples of `goal27-mig-paired-3`; the stub takes 1 to `0x400` and a size of `0x30 + 4 * count`), the window ids, the tags as a
+/// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 436
+/// samples; the stub takes 1 to `0x400` and a size of `0x30 + 4 * count`), the window ids, the tags as a
 /// 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
-/// with 0, the same bits again with 1). The request has a reply port in every sample.
+/// with 0, the same bits again with 1). No reply port in any of its 436 recorded
+/// requests: it is never answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetWindowListTags {
     /// The windows.
@@ -555,7 +602,7 @@ window_request! {
 window_request! {
     /// `SetWindowColorProfile` (29452): the color space identifier of a window (8 samples, `0x7ba06ee3`). The same
     /// number `CGColorSpaceGetIdentifier` gives. No reply port in any of its 8 recorded requests: it is never answered.
-    SetWindowColorProfile = 29452 { color_space: u32 }
+    SetWindowColorProfile = 29452 { color_space: ColorSpaceId }
 }
 window_request! {
     /// `GetWindowColorProfile` (29453): the same (32 samples). Reply: [`WordsReply`] of one word, `0xdf7d28d9` in 8 of 8
@@ -837,25 +884,27 @@ struct CreateBody {
 }
 const _: () = assert!(size_of::<CreateBody>() == 32);
 
-/// `CreateWindow` (29463): make a window (the first of an app's windows is among its first calls; 22 samples). Request
-/// (complex, one out-of-line region): the backing type (2 in 6, 5 in 16; the stub accepts 2, 3 and 5), the region's byte
-/// count, a flags word (`0x20d` once, `0x94` in 5, 0 in 16; the stub masks it into WSWindowCreate's flags, not
-/// understood), a 64-bit tag word (0 in 22 of 22) and a word that goes to `WSCALayerBackingInitialize` (0 in 22 of 22).
-/// The region is the window's initial shape: the 12-byte encoded empty region in 16 and a 1x1 rectangle in 6, never the
-/// real frame, which a later `ShapeWindow` sets. The stub answers 1000 for a zero-size region (a null address) or bytes that
+/// `CreateWindow` (29463): make a window (the first of an app's windows is among its first calls; 80 samples). Request
+/// (complex, one out-of-line region): the backing type (2 in 48, 5 in 32; the stub accepts 2, 3 and 5), the region's byte
+/// count, a flags word (`0x20d` in 8, `0x94` in 40, 0 in 32; the stub masks it into WSWindowCreate's flags, not
+/// understood), a 64-bit tag word (0 in 80 of 80) and a word that goes to `WSCALayerBackingInitialize` (0 in 80 of 80).
+/// The region is the window's initial shape, whose bytes the dump kept in 60 samples: with flags `0x94` a 1280x24 rectangle
+/// (30 of 40: menu bar windows at their real size), with `0x20d` a 1x1 one (6 of 8) and with 0 the 12-byte encoded empty
+/// region (24 of 32). A later `ShapeWindow` sets the real frame of the last two. The stub answers 1000 for a zero-size region (a null address) or bytes that
 /// are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor that is not one
 /// out-of-line region of the body's count; `tests/stub_errors.rs` has each. Reply: [`CreateWindowReply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateWindow {
     /// The backing type.
     pub backing: BackingType,
-    /// The initial shape: empty or 1x1 at 0 0 in all 22 samples, which does not say what its coordinates are relative to.
+    /// The initial shape: empty, 1x1 or 1280x24, at 0 0 in every sample, which does not say what its coordinates are relative
+    /// to.
     pub shape: Region<Unestablished>,
     /// Not understood: `0x20d`, `0x94` or 0.
     pub flags: u32,
-    /// The initial tags, 0 in 22 of 22.
+    /// The initial tags, 0 in 80 of 80.
     pub tags: u64,
-    /// Not understood, 0 in 22 of 22.
+    /// Not understood, 0 in 80 of 80.
     pub extra: u32,
 }
 
@@ -924,8 +973,8 @@ struct CreateReplyBody {
 const _: () = assert!(size_of::<CreateReplyBody>() == 28);
 
 /// The reply to [`CreateWindow`] (68 bytes, complex): a send right to a memory entry, then the window id, the owner's
-/// connection id (0x1f423 for the connection with that id in 22 of 22), a word that is `0x30007` in 22 of 22 and not
-/// understood, a word that comes from the window (1 in 22 of 22, probably its resolution as an integer), and the
+/// connection id, a word that is `0x30007` in 80 of 80 and not
+/// understood, a word that comes from the window (1 in 80 of 80, probably its resolution as an integer), and the
 /// color space identifier (`0xdf7d28d9`, the same number `GetWindowColorProfile` answers). The memory entry is 0x28
 /// bytes of the window's state, made with `mach_make_memory_entry_64`; what is in it is not known.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -941,7 +990,7 @@ pub struct CreateWindowReply {
     /// Recorded constant 1.
     pub one: u32,
     /// The color space identifier.
-    pub color_space: u32,
+    pub color_space: ColorSpaceId,
 }
 
 /// The size of the window state page `CreateWindow`'s reply names.
@@ -957,7 +1006,7 @@ impl ReplyMessage for CreateWindowReply {
             connection: self.connection.0.into(),
             unknown: self.unknown.into(),
             one: self.one.into(),
-            color_space: self.color_space.into(),
+            color_space: self.color_space.0.into(),
         };
         MessageBuilder::reply_to(CreateWindow::ID)
             .port(self.state, Disposition::MoveSend)
@@ -994,7 +1043,7 @@ impl PropertyValue {
             Some(Value::Integer(number)) => Self::Real(number as f64),
             Some(Value::Real(number)) => Self::Real(number),
             Some(Value::String(text)) => Self::String(text),
-            Some(Value::Dictionary(_)) | None => Self::Other(bytes.to_vec()),
+            Some(Value::Dictionary(_) | Value::Data(_)) | None => Self::Other(bytes.to_vec()),
         }
     }
 
@@ -1221,8 +1270,8 @@ impl RequestMessage for WindowSetShadowProperties {
 }
 
 /// `SetWindowCornerMask` (29227): the mask that rounds a window's corners (16 samples, 104 bytes, one out-of-line region).
-/// Request: the window, the region's byte count, three more words (`0x17`, `0x17`, `0xf` in the samples) and four doubles
-/// (two pairs of equal values), carried as bytes;
+/// Request: the window, the region's byte count, three more words (`0x17`, `0x17`, `0xf` in 8 samples; the third is `0xf`
+/// in all) and four doubles (two pairs of equal values in 12 of 16; in the other 4 all four differ), carried as bytes;
 /// the out-of-line bytes are the mask. Stored as sent. No reply port in any of its 16 recorded requests: it is never answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetWindowCornerMask {
@@ -1265,8 +1314,8 @@ impl RequestMessage for SetWindowCornerMask {
     }
 }
 
-/// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (31 samples: `kPkgDragRegion`,
-/// `kPkgButtonRegion`, `kPkgActivationRegion`, `CGSSpecialRegion`...). Request: the window, the name as an inline string
+/// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (221 samples: `kPkgDragRegion`,
+/// `kPkgButtonRegion` and `kPkgActivationRegion`). Request: the window, the name as an inline string
 /// and the region as a byte count and the bytes of [`crate::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetWindowRegionInline {
@@ -1308,7 +1357,8 @@ impl RequestMessage for SetWindowRegionInline {
     }
 }
 
-/// `DeleteWindowRegion` (29355): remove a named region (447 samples). Request: the window and the name. No reply port in any of its 447 recorded requests: it is never answered.
+/// `DeleteWindowRegion` (29355): remove a named region (447 samples: the names of [`SetWindowRegionInline`], and
+/// `kCGSSpecialCommandRegion`, which no request sets). Request: the window and the name. No reply port in any of its 447 recorded requests: it is never answered.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteWindowRegion {
     /// The window.
@@ -1338,8 +1388,8 @@ impl RequestMessage for DeleteWindowRegion {
 
 /// `OrderFrontConditionally` (29369): `SLSOrderFrontConditionally(cid, wid, arg)` (20 samples). Request: a process serial
 /// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and the 64-bit argument that
-/// is 0 at launch and an event timestamp in nanoseconds on activation (`docs/internals/events-and-menus.md`). Reply: a
-/// status. The overlay orders the window in front whatever the argument; so does the server.
+/// is 0 at launch and an event timestamp in nanoseconds on activation (`docs/internals/events-and-menus.md`). No reply
+/// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the argument; so does the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderFrontConditionally {
     /// The sender's process serial number.
@@ -1381,15 +1431,15 @@ impl RequestMessage for OrderFrontConditionally {
 
 window_request! {
     /// `PackagesSetWindowConstraints` (29607, 44 samples, no reply port): a window's size constraints. The window and twelve
-    /// words that are six little-endian `f64`s in the samples (`0x406b8000_00000000` = 220.0, `0x40654000_00000000` = 168.0,
+    /// words that are six little-endian `f64`s in the samples (`0x406b8000_00000000` = 220.0, `0x40654000_00000000` = 170.0,
     /// ...: probably minimum and maximum width and height and two more); carried as words and stored.
     PackagesSetWindowConstraints = 29607 { w0: u32, w1: u32, w2: u32, w3: u32, w4: u32, w5: u32, w6: u32, w7: u32, w8: u32, w9: u32, w10: u32, w11: u32 }
 }
 
 /// `SetMenuBars` (29490, 112 bytes, one out-of-line region of 116 bytes): the app's menu bar description
 /// (`SLSSetMenuBars`). Not decoded: the region looks like an array of `CGSPerMenuBarData` (its words start `0x39 0 0 0x3a 0 0 2`:
-/// the app's two menu bar window ids 57 and 58 in the sample), and the body carries a count, a flag, a 16-byte all-ones
-/// identifier and three floats. Kept as bytes and acknowledged.
+/// the app's two menu bar window ids 57 and 58 in the sample), and the body carries a count, a flag, 12 bytes of ones and
+/// three floats. Kept as bytes and acknowledged.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetMenuBars {
     /// The body after the NDR record, as sent.
@@ -1430,6 +1480,8 @@ bare_request! {
 /// A decoded window routine.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WindowCall {
+    /// [`DoDeferredOrdering`].
+    DeferredOrdering(DoDeferredOrdering),
     /// [`CreateWindow`].
     Create(CreateWindow),
     /// [`ShapeWindow`].
@@ -1562,6 +1614,7 @@ impl WindowCall {
             ReorderWindows => Reorder,
             PackagesSetWindowConstraints => Constraints,
             SetMenuBars => MenuBars,
+            DoDeferredOrdering => DeferredOrdering,
         }
     }
 }
@@ -1609,6 +1662,7 @@ impl WindowCall {
             Self::Reorder(r) => r.encode(),
             Self::Constraints(r) => r.encode(),
             Self::MenuBars(r) => r.encode(),
+            Self::DeferredOrdering(r) => r.encode(),
         }
     }
 }
@@ -1711,7 +1765,7 @@ mod tests {
             connection: ConnectionId(0x1f423),
             unknown: 0x3_0007,
             one: 1,
-            color_space: 0xdf7d_28d9,
+            color_space: ColorSpaceId(0xdf7d_28d9),
         });
         assert_eq!(Message::parse(&ours).unwrap().header.size, 68);
         assert_eq!(Message::parse(&ours).unwrap().body[..8], message.body[..8]);
@@ -1831,7 +1885,9 @@ mod tests {
             }),
             ConnectionCall::CompleteService(CompleteServiceReq { id: 0xc, zero: 0 }),
             ConnectionCall::Dequeue(DequeueHideOrShowServiceReq),
-            ConnectionCall::ColorSpace(CopyColorSpace { id: 0x7ba0_6ee3 }),
+            ConnectionCall::ColorSpace(CopyColorSpace {
+                id: ColorSpaceId(0x7ba0_6ee3),
+            }),
             ConnectionCall::Spaces(crate::connection::CopySpaces { mask: 0x0008_0007 }),
             ConnectionCall::SpacesForWindows(crate::connection::CopySpacesForWindows {
                 mask: 0x0001_0007,
@@ -1857,11 +1913,11 @@ mod tests {
         }
         // The recorded color spaces are binary plists of the sizes the replies had.
         assert_eq!(
-            crate::connection::recorded_color_space(0x7ba0_6ee3).map(<[u8]>::len),
+            crate::connection::recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).map(<[u8]>::len),
             Some(3834)
         );
         assert_eq!(
-            crate::connection::recorded_color_space(0xdf7d_28d9).map(<[u8]>::len),
+            crate::connection::recorded_color_space(ColorSpaceId(0xdf7d_28d9)).map(<[u8]>::len),
             Some(61)
         );
     }

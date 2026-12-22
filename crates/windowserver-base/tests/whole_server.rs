@@ -39,6 +39,8 @@ impl Backings for Memory {
         self.mapped.remove(&key);
     }
 
+    fn store(&mut self, _: WindowKey, _: sugarplum_models::PixelSize, _: u32, _: &[u8]) {}
+
     fn pixels(&self, key: WindowKey) -> Option<&[u8]> {
         self.mapped.get(&key).map(Vec::as_slice)
     }

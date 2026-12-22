@@ -65,15 +65,15 @@ macro_rules! no_arguments {
 
 /// `SetProcessNotifyInterests` (29578): the notification kinds this client wants for its process.
 ///
-/// Request (simple): NDR, one `u32` option, the count, then the kinds. Calculator sent 18 to 36 kinds in 6
-/// requests, TextEdit 19 to 20; the kinds are Big Sur's numbers and not decoded. The option was 0, 1 or 2 in 76
-/// samples and is not understood. Reply: a bare status, 36 bytes ([`StatusReply`]). The recordings have no `rep` for it
+/// Request (simple): NDR, one `u32` option, the count, then the kinds. 18 to 26 kinds in 192 recorded
+/// requests; the kinds are Big Sur's numbers and not decoded. The option was 0 in 68 of them and 2 in 124, and is not
+/// understood. Reply: a bare status, 36 bytes ([`StatusReply`]). The recordings have no `rep` for it
 /// (the stub probably leaves through a tail jump), but the requests carry a reply port (remote disposition 0x12), the
 /// table gives it `max_reply_size` 36, and `_XSetProcessNotifyInterests` stores a return code and the NDR record in the
 /// reply on every path out and never returns `MIG_NO_REPLY` (0xfffffecf appears in no `_X` stub, only in `_CGXHandleMessage`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetProcessNotifyInterests {
-    /// Not understood: 0, 1 or 2 in the recordings.
+    /// Not understood: 0 or 2 in the recordings.
     pub option: Word,
     /// The kinds, in the order sent.
     pub kinds: Vec<NotifyKind>,
@@ -189,8 +189,9 @@ impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
 
 /// `SetGestureEventSubmask` (29451): which gesture events this connection wants, as a 64-bit mask.
 ///
-/// Request (simple, 40 bytes): NDR and the mask as one little-endian `u64`: 477 recorded requests, the high word
-/// `0x20000000` or `0x60000000` and the low word 0 to `0x400120`. The mask is carried, not decoded.
+/// Request (simple, 40 bytes): NDR and the mask as one little-endian `u64`: 954 recorded requests, the high word
+/// 0, `0x20000000`, `0x60000000`, `0x60000001`, `0x68000001` or `0x68000081` and the low word 0 to `0x410120`. The mask is
+/// carried, not decoded.
 /// No reply port in any of its 954 recorded requests: it is never answered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetGestureEventSubmask {
@@ -516,8 +517,8 @@ impl RequestMessage for CreateApplication {
 /// `SetFrontProcess` (29318): make a process the front one.
 ///
 /// Request (simple, 48 bytes): NDR, the process serial number (`CreateApplication`'s), a flags word and a signed
-/// word that the stub passes to `_CPXSetFrontProcess` as the window number: both 0 in 6 of 6. Reply: a status,
-/// 0 in 6 of 6; an unknown process number is refused with `MIG_BAD_ARGUMENTS`.
+/// word that the stub passes to `_CPXSetFrontProcess` as the window number: both 0 in 10 of 10. Reply: a status,
+/// 0 in 10 of 10; our server answers an unknown process number with -600 (`procNotFound`), which no recording shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetFrontProcess {
     /// The process.
@@ -815,9 +816,16 @@ no_arguments! {
     GetDevices = 29655
 }
 
-/// The reply of the routines that return an out-of-line array, `GetDevices` and `GetDisplaySystemState`: one
-/// out-of-line descriptor, the NDR record and the array's length. Big Sur's replies carried 827 bytes of devices
-/// and, once, 2534 bytes of state (then empty ones); their content is not decoded.
+/// A routine whose reply is an out-of-line array and a count ([`ArrayReply`]). Big Sur counts bytes in some of these
+/// replies and elements in others, so each routine states its own unit.
+pub trait ArrayRoutine: RequestMessage {
+    /// How many bytes of the array one unit of the reply's count stands for: 1 where the count is the byte length, the size
+    /// of an element where it is the number of elements.
+    const BYTES_PER_COUNT: usize;
+}
+
+/// The reply of the routines that return an out-of-line array (56 bytes): one out-of-line descriptor, the NDR record and
+/// the array's length in the routine's own unit ([`ArrayRoutine::BYTES_PER_COUNT`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArrayReply<R> {
     /// The bytes, possibly none.
@@ -844,19 +852,29 @@ struct ArrayBody {
 }
 const _: () = assert!(size_of::<ArrayBody>() == 12);
 
-impl<R: RequestMessage> ReplyMessage for ArrayReply<R> {
+impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
     type Request = R;
 
     fn encode(&self) -> Vec<u8> {
         let body = ArrayBody {
             ndr: NdrRecord::LITTLE_ENDIAN,
-            count: (self.bytes.len() as u32).into(),
+            count: ((self.bytes.len() / R::BYTES_PER_COUNT) as u32).into(),
         };
         MessageBuilder::reply_to(R::ID)
             .region(&self.bytes)
             .fixed(&body)
             .build()
     }
+}
+
+// The count is the byte length: 827 in 11 of 11 replies.
+impl ArrayRoutine for GetDevices {
+    const BYTES_PER_COUNT: usize = 1;
+}
+
+// The count is the byte length: 2534 in 43 replies, 0 in 2430.
+impl ArrayRoutine for GetDisplaySystemState {
+    const BYTES_PER_COUNT: usize = 1;
 }
 
 /// The serialized display system state of the Big Sur reference VM (one 1280x800 display with nine modes), as
@@ -943,6 +961,8 @@ mod tests {
     use super::*;
     use crate::message::encode_request;
     use crate::request::{Call, decode};
+
+    use crate::connection::{CopySpaces, CopySpacesForWindows};
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of
     /// each kernel-delivered message, Calculator's connection where a routine has one) and the replies it built.
@@ -1119,6 +1139,18 @@ mod tests {
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3b, 0x74, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
             0xd0, 0x93, 0x51, 0x29, 0xa0, 0x7f, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x3b, 0x03,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3b, 0x03, 0x00, 0x00,
+        ];
+        pub(super) const SPACES_REPLY: [u8; 56] = [
+            0x12, 0x00, 0x00, 0x80, 0x38, 0x00, 0x00, 0x00, 0x4f, 0x17, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x73, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x4c, 0x5c, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x08, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const SPACES_FOR_WINDOWS_REPLY: [u8; 56] = [
+            0x12, 0x00, 0x00, 0x80, 0x38, 0x00, 0x00, 0x00, 0x37, 0x17, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb9, 0x73, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0xd0, 0x55, 0x5c, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x08, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
         ];
         pub(super) const DISPLAY_SYSTEM_STATE: [u8; 40] = [
             0x12, 0x11, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x03, 0x43, 0x01, 0x00, 0x03, 0x21,
@@ -1428,6 +1460,38 @@ mod tests {
         assert_eq!(message.header.size, 56);
         assert_eq!(message.header.id, MessageId(29755));
         assert_eq!(recorded::DEVICES_REPLY.len(), 56);
+    }
+
+    #[test]
+    fn an_array_replys_count_is_in_the_unit_of_its_routine() {
+        /// The reply with what depends on the sender's own memory and ports (the header's bits and reply port, the
+        /// region's address and deallocate flag) as in `recorded`.
+        fn ours<R: ArrayRoutine>(bytes: Vec<u8>, recorded: &[u8; 56]) -> Vec<u8> {
+            let mut reply = ReplyMessage::encode(&ArrayReply::<R>::new(bytes));
+            reply.truncate(recorded.len());
+            for owned in [0..4, 8..20, 28..37] {
+                reply[owned.clone()].copy_from_slice(&recorded[owned]);
+            }
+            reply
+        }
+        // One `u64` id: 8 bytes out of line and a count of 1.
+        let one = 1u64.to_le_bytes().to_vec();
+        assert_eq!(
+            ours::<CopySpaces>(one.clone(), &recorded::SPACES_REPLY),
+            recorded::SPACES_REPLY
+        );
+        assert_eq!(
+            ours::<CopySpacesForWindows>(one, &recorded::SPACES_FOR_WINDOWS_REPLY),
+            recorded::SPACES_FOR_WINDOWS_REPLY
+        );
+        // 827 bytes of property list and a count of 827.
+        assert_eq!(
+            ours::<GetDevices>(RECORDED_DEVICES.to_vec(), &recorded::DEVICES_REPLY),
+            recorded::DEVICES_REPLY
+        );
+        // Two ids, which no recording has: 16 bytes and a count of 2.
+        let two = ours::<CopySpaces>([1u64, 2].as_bytes().to_vec(), &recorded::SPACES_REPLY);
+        assert_eq!((two[40], two[52]), (16, 2));
     }
 
     #[test]

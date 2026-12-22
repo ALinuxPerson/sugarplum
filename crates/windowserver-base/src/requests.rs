@@ -63,8 +63,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if let ClientMessage::MachMemoryData { ok, .. } = message {
             // The relay answers a memory read; it names no process.
-            self.memory_data(client, header.seq, ok, payload);
-            return Effects::default();
+            return self.memory_data(client, header.seq, ok, payload);
         }
         if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
             // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
@@ -406,6 +405,9 @@ impl<B: Backings> WindowServer<B> {
             }
             let accepted = self.apply(presenting, header.seq, message.clone(), &mut fx);
             fx.redraw = accepted;
+            if accepted {
+                self.client_backing_presented((presenting, message.wid()));
+            }
             if !accepted {
                 tracing::debug!(pid = presenting.0, "presenter frame refused");
             }
@@ -655,13 +657,8 @@ impl<B: Backings> WindowServer<B> {
                     self.backings.unmap(key);
                 }
                 win.generation = generation;
-                win.backing_size = size;
-                win.stride = effective_stride;
+                win.take_frame(size, effective_stride);
                 self.backings.map(key);
-                win.dirty = true;
-                if win.ordered != Some(false) {
-                    win.mapped = true;
-                }
                 tracing::info!(
                     pid = pid.0,
                     wid = wid.0,
@@ -680,7 +677,8 @@ impl<B: Backings> WindowServer<B> {
                     .windows
                     .get(key)
                     .is_some_and(|win| self.sessions.is_mach(win.owner));
-                if self.windows.remove(key).is_some() {
+                if let Some(win) = self.windows.remove(key) {
+                    self.release_client_backing(&win, fx);
                     self.spaces.forget_window(wid);
                     if mach {
                         self.backings.discard(key);
@@ -866,6 +864,7 @@ impl<B: Backings> WindowServer<B> {
         if resized {
             self.layout_status(Some(key), fx);
         }
+        self.client_backing_resized(key, fx);
         changed
     }
 

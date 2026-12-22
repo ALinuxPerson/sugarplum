@@ -1,0 +1,635 @@
+# Windows
+
+The [index](../windowserver-mig.md) explains the terms, the tags and what the tables leave out.
+
+Our server treats a window id the same way in every routine here, unless the entry says otherwise. A window that does not exist gets status 1000. A `Get` routine and [WindowIsOrderedIn](#windowisorderedin) answer for any window; every other routine gets -304 for a window that the sender does not own.
+
+## Creation and attributes
+
+### CreateWindow
+
+`29463` · connection port · request 76 bytes · reply 68 bytes · 80 samples
+
+Makes a window. It is not on screen until it is ordered in.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | initial shape, a [region](formats.md#regions) | [mac] |
+| request | 52 | u32 | backing type: 2 in 48 samples, 5 in 32; the stub takes 2, 3 and 5 | [binary] |
+| request | 56 | u32 | byte count of the region | [mac] |
+| request | 60 | u32 | flags: 0x94 in 40 samples, 0 in 32, 0x20d in 8. Not decoded | [mac] |
+| request | 64 | u64 | window tags, 0 in every sample | [binary] |
+| request | 72 | u32 | 0 in every sample; goes to the window's layer backing | [binary] |
+| reply | 28 | port | memory entry of the window's state page (`MOVE_SEND`), 0x28 bytes; its first word is a [backing generation](formats.md#window-backing) | [binary] |
+| reply | 48 | u32 | window id | [mac] |
+| reply | 52 | u32 | connection id of the owner | [mac] |
+| reply | 56 | u32 | 0x30007 in every sample; unknown | [mac] |
+| reply | 60 | u32 | 1 in every sample; unknown | [mac] |
+| reply | 64 | u32 | color space id, 0xdf7d28d9 in every sample | [mac] |
+
+- Flags, backing type and shape go together: 0x94 with type 2 and 1280×24, 0x20d with type 2 and 1×1, 0 with type 5 and an empty region. [mac]
+- Errors: 1000 for a region that is missing or malformed, 1001 for another backing type, -300 for a wrong descriptor. [binary]
+
+Our server: recorded. The window, its id and its owner are real; 0x30007, 1 and the color space are constants. Flags 0x94 give the window alpha, any other value does not. The state page is zeroed and writable by the client. [#114](https://github.com/ALinuxPerson/sugarplum/issues/114).
+
+### GetWindowOwner
+
+`29270` · connection port · request 36 bytes · reply 48 bytes · 812 samples
+
+Gets the connection that owns a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u32 | connection id of the owner | [mac] |
+| reply | 40 | u32 | 0x10000 in every sample; unknown | [mac] |
+| reply | 44 | u32 | 1 in every sample; unknown | [mac] |
+
+- Window 0xffffffff got status 1000 in all 8 samples. [mac]
+
+Our server: recorded. The owner is real; the other two words are constants. [#117](https://github.com/ALinuxPerson/sugarplum/issues/117).
+
+### GetWindowDepth
+
+`29222` · connection port · request 36 bytes · reply 40 bytes · 48 samples
+
+Gets a window's depth.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u32 | depth, 4 in every sample; the unit is unknown | [mac] |
+
+Our server: recorded. The constant 4. [#115](https://github.com/ALinuxPerson/sugarplum/issues/115).
+
+### SetWindowResolution
+
+`29479` · connection port · request 40 bytes · one-way, no reply · 80 samples
+
+Sets the number of pixels per point of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | f32 | resolution, 1.0 in every sample | [mac] |
+
+Our server: answered.
+
+### GetWindowResolution
+
+`29480` · connection port · request 36 bytes · reply 40 bytes · 40 samples
+
+Gets the number of pixels per point of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | f32 | resolution, 1.0 in every sample | [mac] |
+
+Our server: answered.
+
+### SetWindowHasAlpha
+
+`29261` · connection port · request 40 bytes · one-way, no reply · 8 samples
+
+Sets whether a window has an alpha channel.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | 1 for alpha (every sample) | [mac] |
+
+Our server: answered.
+
+### GetWindowHasAlpha
+
+`29262` · connection port · request 36 bytes · reply 40 bytes · 48 samples
+
+Gets whether a window has an alpha channel.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u8 | 1 in 40 samples, 0 in 8 | [mac] |
+
+Our server: answered.
+
+### SetWindowIsOneShot
+
+`29256` · connection port · request 40 bytes · one-way, no reply · 8 samples
+
+Sets the one-shot attribute, by the name AppKit's `NSWindow` attribute of that name. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | flag | [mac] |
+
+Our server: stored. No effect.
+
+### SetWindowColorProfile
+
+`29452` · connection port · request 40 bytes · one-way, no reply · 8 samples
+
+Sets a window's color space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | color space id from [RegisterColorSpace](displays-and-spaces.md#registercolorspace), 0x7ba06ee3 in every sample | [mac] |
+
+Our server: stored. Returned by [GetWindowColorProfile](#getwindowcolorprofile); colors are not converted.
+
+### GetWindowColorProfile
+
+`29453` · connection port · request 36 bytes · reply 40 bytes · 32 samples
+
+Gets a window's color space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u32 | color space id, 0xdf7d28d9 (sRGB) in every sample | [mac] |
+
+Our server: stored. The id that was set, or 0xdf7d28d9.
+
+### SetWindowProperty
+
+`29248` · connection port · request 68 to 196 bytes (84 to 92 recorded) · one-way, no reply · 96 samples
+
+Sets a named property of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist of the value | [mac] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 60 | u32 | length of the key with its NUL | [mac] |
+| request | 64 | str | key, padded | [mac] |
+| request | after | u32 | byte count of the plist | [mac] |
+
+- Keys: `kCGSWindowTitle` (a string), `SpacesUnmovable`, `SetsCursorInBackground` and `CaptureOnlyEventRegion` (booleans). [mac]
+
+Our server: stored. The title, `FadeOnOrderOut` and `FadeDuration` also take effect. At most 256 properties per window, 2048 per connection and 4096 bytes each.
+
+### DeleteWindowProperty
+
+`29249` · connection port · request 44 to 172 bytes (68 recorded) · one-way, no reply · 16 samples
+
+Removes a named property of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 40 | u32 | length of the key with its NUL | [mac] |
+| request | 44 | str | key, padded: `kCGSActiveWindowLevel` or `kCGSInactiveWindowLevel` | [mac] |
+
+Our server: stored. Deleting the title or a fade key restores its default.
+
+### SetWindowListTags
+
+`29247` · connection port · request 48 to 4144 bytes (52 recorded) · one-way, no reply · 436 samples
+
+Sets or clears tag bits on a list of windows.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | number of windows, 1 in every sample; the stub takes 1 to 1024 | [binary] |
+| request | 36 | u32[] | window ids | [mac] |
+| request | after | u64 | tag bits, low word first | [mac] |
+| request | after | u32 | 0 to set (232 samples), 1 to clear (204) | [mac] |
+
+- Bits 15, 16, 19, 20 and 21 decide how a click activates the app; [`activation_tag`](../../../crates/models/src/window.rs) names them. [binary] The other bits are not decoded here.
+
+Our server: answered. Changes the windows that the sender owns and skips the rest; status 1000 if it owns none.
+
+### GetWindowTags
+
+`29246` · connection port · request 36 bytes · reply 44 bytes · 208 samples
+
+Gets a window's tag bits.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u64 | tag bits, low word first | [mac] |
+
+Our server: answered.
+
+### PackagesSetWindowConstraints
+
+`29607` · connection port · request 84 bytes · one-way, no reply · 44 samples
+
+Sets size limits of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | f64 | minimum width | [inferred] |
+| request | 44 | f64 | minimum height | [inferred] |
+| request | 52 | f64 | maximum width (100000 or the largest double when unlimited) | [inferred] |
+| request | 60 | f64 | maximum height | [inferred] |
+| request | 68 | f64 | current width | [inferred] |
+| request | 76 | f64 | current height | [inferred] |
+
+- Example: 220, 170, 100000, 100000, 232, 321 for a 232×321 window. [mac]
+
+Our server: stored. No effect.
+
+### PackagesEnableWindowOcclusionNotifications
+
+`29471` · connection port · request 40 bytes · reply 40 bytes · 32 samples
+
+Turns on notifications about a window being covered. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | 1 to turn on (every sample) | [mac] |
+| reply | 36 | u8 | 0 in every sample; probably whether the window is covered now | [inferred] |
+
+Our server: stored. Replies 0; no notification is sent yet.
+
+## Shadow and appearance
+
+### SetWindowShadowParametersWithStretch
+
+`29450` · connection port · request 64 bytes · one-way, no reply · 8 samples
+
+Sets a window's shadow.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32[6] | 0 in every sample; unknown | [mac] |
+| request | 60 | u32 | 4 in every sample; unknown | [mac] |
+
+Our server: stored. No effect.
+
+### WindowSetShadowProperties
+
+`29224` · connection port · request 60 bytes · one-way, no reply · 32 samples
+
+Sets a window's shadow from a dictionary.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist: `com.apple.WindowShadow…` keys for density, radius, rim and vertical offset (236, 1118 or 1140 bytes) | [mac] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | byte count | [mac] |
+
+Our server: stored. No effect.
+
+### WindowSetActiveShadowLegacy
+
+`29644` · connection port · request 40 bytes · one-way, no reply · 68 samples
+
+Chooses the active or the inactive shadow. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | flag | [mac] |
+
+Our server: stored. No effect.
+
+### SetWindowHasKeyAppearance
+
+`29378` · connection port · request 40 bytes · one-way, no reply · 60 samples
+
+Tells the server whether a window looks like the key window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | flag: 1 in 32 samples, 0 in 28 | [mac] |
+
+Our server: stored. No effect.
+
+### SetWindowHasMainAppearance
+
+`29379` · connection port · request 40 bytes · one-way, no reply · 48 samples
+
+Tells the server whether a window looks like the main window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | flag: 1 in 24 samples, 0 in 24 | [mac] |
+
+Our server: stored. No effect.
+
+### SetWindowCornerMask
+
+`29227` · connection port · request 104 bytes · one-way, no reply · 16 samples
+
+Sets the mask that rounds a window's corners.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | mask, one byte per pixel (529, 644 or 1452 bytes) | [inferred] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | byte count, equal to width times height | [mac] |
+| request | 60 | u32 | mask width: 23, 28 or 66 | [inferred] |
+| request | 64 | u32 | mask height: 23, 23 or 22 | [inferred] |
+| request | 68 | u32 | 15 in every sample; probably one bit per corner | [inferred] |
+| request | 72 | f64 | x of the part that stretches, as a fraction of the width | [inferred] |
+| request | 80 | f64 | y of that part | [inferred] |
+| request | 88 | f64 | width of that part | [inferred] |
+| request | 96 | f64 | height of that part | [inferred] |
+
+- Example: 23×23 with 10/23, 10/23, 3/23, 3/23. [mac]
+
+Our server: stored. No effect.
+
+## Geometry and regions
+
+### ShapeWindow
+
+`29442` · connection port · request 88 bytes · reply 36 bytes, status only · 92 samples
+
+Sets a window's size and shape. The region is in window coordinates, and the window's origin stays. [Details](../../internals/windowserver-mig.md#window-geometry-on-the-wire).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | shape, a [region](formats.md#regions) | [mac] |
+| request | 44 | ool | a second region, empty in every sample | [mac] |
+| request | 68 | u32 | window id | [mac] |
+| request | 72 | u32 | 5 in 84 samples, 1 in 8; unknown | [mac] |
+| request | 76 | u32 | 1 in 84 samples, 0 in 8, together with the word before; unknown | [mac] |
+| request | 80 | u32 | byte count of the first region | [mac] |
+| request | 84 | u32 | byte count of the second region | [mac] |
+
+Our server: answered. The size becomes the region's bounds. A size that does not fit the desktop's coordinates gets -304.
+
+### MoveWindowOnMatchingDisplayChangedSeed
+
+`29207` · connection port · request 48 bytes · one-way, no reply · 76 samples
+
+Moves a window, unless the display configuration changed since the client worked out the position.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | i32 | x on the desktop, points | [mac] |
+| request | 40 | i32 | y on the desktop, points | [mac] |
+| request | 44 | u32 | display-changed seed, 4 in every sample | [mac] |
+
+Our server: answered. Moves the window only if the seed is current.
+
+### GetWindowShapeBounds
+
+`29259` · connection port · request 36 bytes · reply 52 bytes · 207 samples
+
+Gets a window's frame on the desktop.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | i32 | x, points | [mac] |
+| reply | 40 | i32 | y, points | [mac] |
+| reply | 44 | i32 | width, points | [mac] |
+| reply | 48 | i32 | height, points | [mac] |
+
+Our server: answered.
+
+### SetWindowOpaqueShape
+
+`29225` · connection port · request 60 bytes · one-way, no reply · 172 samples
+
+Names the part of a window that is opaque.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | [region](formats.md#regions) in window coordinates; empty in 124 of 172 samples | [mac] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | byte count | [mac] |
+
+Our server: stored. Drawing does not use it.
+
+### SetWindowEventShape
+
+`29425` · connection port · request 60 bytes · one-way, no reply · 56 samples
+
+Names the part of a window that takes events.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | [region](formats.md#regions) in window coordinates; 4 points larger than the window on each side where decoded, and 0 bytes in 4 samples | [mac] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | byte count | [mac] |
+
+Our server: stored. Event routing does not use it.
+
+### SetWindowRegionInline
+
+`29462` · connection port · request 48 to 16560 bytes (100 to 292 recorded) · one-way, no reply · 221 samples
+
+Sets a named region of a window. The region is inline, not out of line.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 40 | u32 | length of the name with its NUL | [mac] |
+| request | 44 | str | name, padded: `kPkgDragRegion`, `kPkgButtonRegion` or `kPkgActivationRegion` | [mac] |
+| request | after | u32 | byte count of the region | [mac] |
+| request | after | bytes | [region](formats.md#regions) in window coordinates | [mac] |
+
+Our server: stored. At most 64 per window. Event routing does not use it.
+
+### DeleteWindowRegion
+
+`29355` · connection port · request 44 to 172 bytes (60 to 72 recorded) · one-way, no reply · 447 samples
+
+Removes a named region of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | 0 in every sample; the string's MIG offset word | [inferred] |
+| request | 40 | u32 | length of the name with its NUL | [mac] |
+| request | 44 | str | name, padded: the names of [SetWindowRegionInline](#setwindowregioninline), or `kCGSSpecialCommandRegion` | [mac] |
+
+Our server: stored. Removes the stored region.
+
+## Level and ordering
+
+### SetWindowLevel
+
+`29212` · connection port · request 40 bytes · one-way, no reply · 8 samples
+
+Sets a window's level.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | i32 | level, 24 in every sample | [mac] |
+
+Our server: answered.
+
+### GetWindowLevel
+
+`29213` · connection port · request 36 bytes · reply 40 bytes · 283 samples
+
+Gets a window's level.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | i32 | level: 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626 recorded | [mac] |
+
+Our server: answered.
+
+### WindowIsOrderedIn
+
+`29511` · connection port · request 36 bytes · reply 40 bytes · 331 samples
+
+Gets whether a window is ordered in.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u8 | 1 if ordered in | [mac] |
+
+Our server: answered. A window that is fading out counts as not ordered in.
+
+### OrderFrontConditionally
+
+`29369` · connection port · request 52 bytes · one-way, no reply · 20 samples
+
+Brings a window to the front, unless a newer ordering happened since the given time. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | window id | [mac] |
+| request | 44 | u64 | event time in nanoseconds, or 0 (15 of 20 samples) | [mac] |
+
+Our server: answered. Always brings the window to the front, whatever the time.
+
+### DoDeferredOrdering
+
+`29368` · connection port · request 68 bytes · one-way, no reply · 29 samples
+
+Finishes the ordering that a click on an inactive window put off. [inferred] [How WindowServer decides](../../internals/windowserver-mig.md#smaller-routines).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | force flag, 0 in every sample | [binary] |
+| request | 44 | u32 | activate flag: 1 in 14 samples, 0 in 15 | [binary] |
+| request | 48 | u32 | window id | [mac] |
+| request | 52 | u64 | event time | [binary] |
+| request | 60 | u32 | event number, 0 in every sample | [binary] |
+| request | 64 | u32 | activation number; 0 exactly when the activate flag is 0 | [binary] |
+
+Our server: answered. Completes the click that is pending on the window, if the sender owns it. The two flags, the time and the numbers are logged and not acted on.
+
+### ReorderWindows
+
+`29380` · connection port · request 24 bytes · one-way, no reply · 6 samples
+
+By the name, applies pending reordering. [inferred] No arguments.
+
+Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+
+### GetWindowMovementGroup
+
+`29387` · connection port · request 36 bytes · reply 56 bytes · 218 samples
+
+Gets the windows that move together with a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 28 | ool | `u32` window ids | [mac] |
+| reply | 52 | u32 | byte count: 0 in 206 samples, 4 in 12 | [mac] |
+
+- The answers fit AddWindowToWindowMovementGroup, which is [not typed](../windowserver-mig.md#recorded-but-not-typed): after a client added window 0x4b to 0x49, asking about 0x49 gave 0x4b. [mac]
+
+Our server: provisional. Always empty. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+
+### GetOnScreenWindowCount
+
+`29268` · connection port · request 36 bytes · reply 40 bytes · 96 samples
+
+Counts the windows that are ordered in.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id, or 0 for all connections | [binary] |
+| reply | 36 | u32 | count; 0 for an unknown connection | [binary] |
+
+- Counts of 0 (52 samples), 2 (36) and 3 (8) were recorded. [mac]
+
+Our server: answered.
+
+## Backing
+
+[Window backing](formats.md#window-backing) describes how these four routines fit together.
+
+### GetWindowBackingInfo
+
+`29283` · connection port · request 36 bytes · reply 40 bytes · 48 samples
+
+Gets the page that holds a window's backing generation.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 28 | port | memory entry (`MOVE_SEND`); the client maps it read-only and reads one `u32` | [binary] |
+
+- A window that does not exist gets 1000. [binary]
+
+Our server: answered. Makes a 4096-byte page on first use; the generation starts at 1. Only the owner gets it, otherwise 1000: the port handle belongs to the owner's connection.
+
+### GetWindowBackingPort
+
+`29284` · connection port · request 36 bytes · reply 64 bytes · 96 samples
+
+Gets a window's pixels.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 28 | port | memory entry of the pixels (`MOVE_SEND`), mapped read-write | [binary] |
+| reply | 48 | u64 | size in bytes, 0x1e000 in every sample; the high word was always 0 | [inferred] |
+| reply | 56 | u32 | bytes per row, 0x1400 in every sample | [mac] |
+| reply | 60 | u8 | whether the window has alpha, 1 in every sample | [binary] |
+
+- 0x1400 × 24 is 0x1e000: every sample is a 1280×24 menu bar window with 4 bytes per pixel. [mac]
+- The caller must be allowed to write to the window; otherwise it gets 1000. [binary]
+
+Our server: answered. Makes the memory on first use and again after the pixel size changes, in whole pages. Only the owner gets it. At most 16 MiB for a window and 64 MiB for a connection; past that, or for a window without a size, 1000.
+
+### SynchronizeWindowBackingStore
+
+`29286` · connection port · request 36 bytes · reply 36 bytes, status only · 960 samples
+
+Waits until the display is done with a window's backing, before the client draws.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+
+- The status is 0 even for a window that does not exist. [binary]
+
+Our server: answered. Replies at once: the relay has copied the rows of earlier flushes before it passes the reply on.
+
+### FlushRegion
+
+`29281` · connection port · request 60 bytes · one-way, no reply · 58 samples
+
+Shows what the client drew in a window's backing.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | [region](formats.md#regions) in window coordinates; empty means the whole window | [binary] |
+| request | 52 | u32 | window id | [mac] |
+| request | 56 | u32 | byte count, 36 in every sample | [mac] |
+
+Our server: answered. Copies the rows that the region covers and publishes them as the window's frame. Ignored for a window the sender does not own, that has no backing, or whose frames come from the readback library. Whether the client scales the region at a resolution above 1 is not known, so the rows cover both readings.

@@ -40,5 +40,18 @@ pub const MAX_TITLE_BYTES: usize = sugarplum_protocol::Frame::TEXT_MAX;
 pub const MAX_QUEUED_EVENTS: usize = 256;
 /// The encoded bytes queued for one Mach client's event stream (a record is 300 to 400 bytes). Observed: 1720 in one reply.
 pub const MAX_QUEUED_EVENT_BYTES: usize = 64 * 1024;
+/// The bytes of one window's pixel object (`GetWindowBackingPort`), and so the most one read of it returns: the protocol's
+/// payload limit. Observed: 122880.
+pub const MAX_BACKING_BYTES_PER_WINDOW: usize = sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
+/// The bytes of all of one connection's pixel objects, each of which the server keeps a copy of. Observed: 737280 (6
+/// windows).
+pub const MAX_BACKING_BYTES_PER_CONNECTION: usize = 64 * 1024 * 1024;
+/// Reads of flushed rows one connection may have outstanding; rows flushed past it wait, one range for each window. Ours:
+/// Apple's server reads nothing.
+pub const MAX_BACKING_READS_PER_CONNECTION: usize = 8;
+/// Color spaces registered in the session (`RegisterColorSpace`), besides the recorded ones. Observed: 1.
+pub const MAX_COLOR_SPACES: usize = 64;
+/// The bytes of all registered color spaces together. Observed: 3834.
+pub const MAX_COLOR_SPACE_BYTES: usize = 1024 * 1024;
 /// The bytes one `GetPortStreamOutofline` reply carries (about 45 records; the largest recorded reply is 1720); what is left stays queued and wakes the client again.
 pub const MAX_STREAM_REPLY_BYTES: usize = 16 * 1024;

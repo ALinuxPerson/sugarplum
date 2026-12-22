@@ -13,9 +13,11 @@
 # line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if the connection was made, the window is
 # visible and drawn, and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
 # After the window is up the mode clicks Calculator's 2, +, 3 and = (SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips it) and
-# takes apple-skylight-result.png; `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` (informational, printed just before
-# the result line) says how many wakeups, event fetches and records the server had for Calculator. Nothing reads the
-# screenshot or the events line: the verdict is the window line and the result line above.
+# takes apple-skylight-result.png. Two informational lines are printed, in this order, before the result line:
+# `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` says how many wakeups, event fetches and records the server had for
+# Calculator, and `APPLE_SKYLIGHT_BACKING windows=N frames=N opaque=yes|no` how many frames the server published from
+# Calculator's Mach window backings and whether any had a visible pixel. Nothing reads the screenshot or these two lines:
+# the verdict is the window line and the result line above.
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 # `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 # compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
@@ -91,6 +93,10 @@ apple_skylight_window_line() {
 # Informational: how many wakeups, event fetches and records the server had for Calculator (no verdict reads it).
 apple_skylight_events_line() {
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" events "$1" "$logs"
+}
+# Informational: the frames the server published from Calculator's Mach window backings (no verdict reads it).
+apple_skylight_backing_line() {
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" backing "$1" "$logs"
 }
 # The last line of the run: ok or degraded, and why.
 apple_skylight_result_line() {
@@ -241,6 +247,7 @@ cleanup() {
     fi
     if [[ $mode == calculator-apple-skylight ]]; then
         apple_skylight_events_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
+        apple_skylight_backing_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
         apple_skylight_result_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
     fi
     exit "$rc"

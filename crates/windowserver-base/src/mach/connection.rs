@@ -3,7 +3,7 @@
 //! The interests, masks and switches are stored and not used yet: they will drive which events a client is sent.
 
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
-use sugarplum_models::{PortHandle, ProcessSerialNumber};
+use sugarplum_models::{PortHandle, ProcessSerialNumber, SymbolicHotKey};
 
 /// An application a client registered with `CreateApplication`.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +41,7 @@ pub struct MachConnection {
     /// Nothing batches updates yet; the count is kept.
     pub updates_disabled: u32,
     /// `SetSymbolicHotKeyWithOption`, by hot key id: kind, zero, hot key, option. A repeat for an id replaces it.
-    pub hot_keys: std::collections::BTreeMap<u32, [u32; 4]>,
+    pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, [u32; 4]>,
     /// The structural region id ranges the connection reserved (`ReserveStructuralRegionIDRange`); its regions' ids lie in them.
     pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
     /// `SetRegisteredCursor`: the cursor the client made current.
@@ -82,7 +82,7 @@ pub struct StructuralRegion {
 pub struct ServiceRequest {
     /// The request number the client completes it by.
     pub id: u32,
-    /// The operation, as `AppShowHideOp` sent it (not decoded).
+    /// The operation as the target gets it, which is not always the one `AppShowHideOp` sent (not decoded).
     pub op: u32,
     /// The process that asked is not recorded; the target is the queue's owner.
     pub psn: ProcessSerialNumber,

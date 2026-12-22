@@ -2,6 +2,7 @@
 
 use sugarplum_models::{MessageId, PortKind};
 
+use crate::backing::BackingCall;
 use crate::connection::ConnectionCall;
 use crate::handshake::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
@@ -76,6 +77,8 @@ pub enum Call {
     Window(WindowCall),
     /// A connection-level routine, see [`connection`](crate::connection).
     Connection(ConnectionCall),
+    /// A routine of a window's backing, see [`backing`](crate::backing).
+    Backing(BackingCall),
     /// A routine the server has, valid in size and shape, that is not decoded yet.
     Unhandled(&'static Routine),
 }
@@ -112,6 +115,7 @@ impl Call {
             Self::GetDisplaySystemState(request) => Some(request.encode()),
             Self::Window(call) => Some(call.encode()),
             Self::Connection(call) => Some(call.encode()),
+            Self::Backing(call) => Some(call.encode()),
             Self::Unhandled(_) => None,
         }
     }
@@ -271,6 +275,8 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
                 Call::Window(call.map_err(arguments)?)
             } else if let Some(call) = ConnectionCall::decode(frame_id, &message) {
                 Call::Connection(call.map_err(arguments)?)
+            } else if let Some(call) = BackingCall::decode(frame_id, &message) {
+                Call::Backing(call.map_err(arguments)?)
             } else {
                 Call::Unhandled(routine)
             }
@@ -280,19 +286,113 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{ConnectionId, Pid, PortHandle};
+    use sugarplum_models::{
+        ColorSpaceId, ConnectionId, Pid, PortHandle, ProcessSerialNumber, Stride, SymbolicHotKey,
+        WindowId,
+    };
 
     use super::*;
+    use crate::backing::{
+        FlushRegion, GetWindowBackingInfo, GetWindowBackingInfoReply, GetWindowBackingPort,
+        GetWindowBackingPortReply, SynchronizeWindowBackingStore,
+    };
+    use crate::connection::{
+        GetOnScreenWindowCount, IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
+    };
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
         GetSessionPortReply, NewConnectionPortReply, UnknownWord,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
     use crate::routine::ReplyMessage;
+    use crate::session::StatusReply;
+    use crate::window::{DoDeferredOrdering, WordsReply};
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
     /// kernel-delivered message), and the replies it built.
     mod recorded {
+        pub(super) const ON_SCREEN_COUNT: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x3b, 0xa4, 0x01, 0x00, 0x0b, 0x68,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x54, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x0b, 0x68, 0x01, 0x00,
+        ];
+        pub(super) const ON_SCREEN_COUNT_REPLY: [u8; 40] = [
+            0x12, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x3b, 0xa4, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const HOT_KEY_ENABLED: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0xb3, 0x34, 0x00, 0x00, 0x03, 0x1c,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x75, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0xa4, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const HOT_KEY_ENABLED_REPLY: [u8; 40] = [
+            0x12, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0xb3, 0x34, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xd9, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const REGISTER_COLOR_SPACE: [u8; 56] = [
+            0x12, 0x11, 0x00, 0x80, 0x38, 0x00, 0x00, 0x00, 0xe3, 0x82, 0x01, 0x00, 0x03, 0x1c,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x9d, 0x74, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x50, 0xff, 0x0a, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0xfa, 0x0e,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xfa, 0x0e, 0x00, 0x00,
+        ];
+        pub(super) const REGISTER_COLOR_SPACE_REPLY: [u8; 40] = [
+            0x12, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0xe3, 0x82, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x75, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xe3, 0x6e, 0xa0, 0x7b,
+        ];
+        pub(super) const DEFERRED_ORDERING: [u8; 68] = [
+            0x00, 0x11, 0x00, 0x00, 0x44, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb8, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x2f, 0xf0, 0x02, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0xcb, 0xc8, 0xaa, 0x91,
+            0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const SYNCHRONIZE_BACKING: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0xab, 0x82, 0x01, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x66, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x39, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const SYNCHRONIZE_BACKING_REPLY: [u8; 36] = [
+            0x12, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0xab, 0x82, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xca, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const BACKING_INFO: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x1f, 0xba, 0x01, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x63, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x3a, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const BACKING_INFO_REPLY: [u8; 40] = [
+            0x12, 0x00, 0x00, 0x80, 0x28, 0x00, 0x00, 0x00, 0x1f, 0xba, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc7, 0x72, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x13, 0x82, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00,
+        ];
+        pub(super) const BACKING_PORT: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x17, 0x82, 0x01, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x64, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x3a, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const BACKING_PORT_REPLY: [u8; 64] = [
+            0x12, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0x00, 0x17, 0x82, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc8, 0x72, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x23, 0xba, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x11, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0xe0, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x14, 0x00, 0x00, 0x01, 0xaa, 0xaa, 0xaa,
+        ];
+        pub(super) const FLUSH_REGION: [u8; 60] = [
+            0x00, 0x11, 0x00, 0x80, 0x3c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x61, 0x72, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+            0x00, 0x50, 0xff, 0x0a, 0x01, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x01, 0x24, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x3a, 0x00, 0x00, 0x00,
+            0x24, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const FLUSH_REGION_BYTES: [u8; 36] = [
+            0x00, 0x00, 0x00, 0x80, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x00, 0x00, 0x18, 0x00, 0x00, 0x00,
+            0x02, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0x7f,
+        ];
         pub(super) const GET_SESSION_PORT: [u8; 24] = [
             0x12, 0x11, 0x00, 0x00, 0x18, 0x00, 0x00, 0x00, 0x87, 0x6c, 0x01, 0x00, 0x03, 0xbb,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x52, 0x71, 0x00, 0x00,
@@ -358,6 +458,252 @@ mod tests {
         message[..4].copy_from_slice(&recorded[..4]);
         message[8..20].copy_from_slice(&recorded[8..20]);
         message
+    }
+
+    /// The payload the relay forwards for a recorded request with out-of-line bytes.
+    fn forwarded_with(raw: &[u8], bytes: &[u8]) -> Vec<u8> {
+        encode_request::<()>(raw, |_, _, _| unreachable!(), |_, _, _| Ok(bytes.to_vec())).unwrap()
+    }
+
+    /// A recorded request's payload encodes back to the same bytes from what was decoded (the header's disposition bits,
+    /// which the encoders leave out, aside).
+    fn assert_round_trip(port: PortKind, id: i32, payload: &[u8]) -> Call {
+        let call = decode(port, MessageId(id), payload).unwrap();
+        let encoded = call.encode().unwrap();
+        let mut want = payload.to_vec();
+        want[..4].copy_from_slice(&encoded[..4]);
+        assert_eq!(encoded, want, "{id}");
+        call
+    }
+
+    #[test]
+    fn the_recorded_on_screen_count_hot_key_and_color_space_requests_and_replies() {
+        let call = assert_round_trip(
+            PortKind::Connection,
+            29268,
+            &forwarded(&recorded::ON_SCREEN_COUNT, 0),
+        );
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::OnScreenCount(GetOnScreenWindowCount {
+                cid: ConnectionId(0x1680b)
+            }))
+        );
+        assert_eq!(
+            as_recorded(
+                &ReplyMessage::encode(&WordsReply::<GetOnScreenWindowCount, 1>::new([3])),
+                &recorded::ON_SCREEN_COUNT_REPLY
+            ),
+            recorded::ON_SCREEN_COUNT_REPLY
+        );
+        let call = assert_round_trip(
+            PortKind::Session,
+            29813,
+            &forwarded(&recorded::HOT_KEY_ENABLED, 0),
+        );
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::HotKeyEnabled(IsSymbolicHotKeyEnabled {
+                hot_key: SymbolicHotKey(0xa4)
+            }))
+        );
+        assert_eq!(
+            as_recorded(
+                &ReplyMessage::encode(&WordsReply::<IsSymbolicHotKeyEnabled, 1>::new([1])),
+                &recorded::HOT_KEY_ENABLED_REPLY
+            ),
+            recorded::HOT_KEY_ENABLED_REPLY
+        );
+        let plist = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
+        let payload = forwarded_with(&recorded::REGISTER_COLOR_SPACE, plist);
+        let call = assert_round_trip(PortKind::Session, 29853, &payload);
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::RegisterColorSpace(RegisterColorSpace {
+                plist: plist.to_vec()
+            }))
+        );
+        assert_eq!(
+            as_recorded(
+                &ReplyMessage::encode(&WordsReply::<RegisterColorSpace, 1>::new([0x7ba0_6ee3])),
+                &recorded::REGISTER_COLOR_SPACE_REPLY
+            ),
+            recorded::REGISTER_COLOR_SPACE_REPLY
+        );
+    }
+
+    #[test]
+    fn the_recorded_deferred_ordering_decodes_every_field() {
+        let call = assert_round_trip(
+            PortKind::Connection,
+            29368,
+            &forwarded(&recorded::DEFERRED_ORDERING, 0),
+        );
+        assert_eq!(
+            call,
+            Call::Window(WindowCall::DeferredOrdering(DoDeferredOrdering {
+                psn: ProcessSerialNumber {
+                    high: 0,
+                    low: 0x2_f02f
+                },
+                force: 0,
+                activate: 1,
+                wid: WindowId(0x3f),
+                event_time: 0x0f_91aa_c8cb,
+                event_number: 0,
+                activation_number: 10,
+            }))
+        );
+    }
+
+    #[test]
+    fn the_recorded_backing_requests_and_replies() {
+        let port = PortKind::Connection;
+        let wid = WindowId(0x39);
+        let call = assert_round_trip(port, 29286, &forwarded(&recorded::SYNCHRONIZE_BACKING, 0));
+        assert_eq!(
+            call,
+            Call::Backing(BackingCall::Synchronize(SynchronizeWindowBackingStore {
+                wid
+            }))
+        );
+        let status = ReplyMessage::encode(&StatusReply::<SynchronizeWindowBackingStore>::success());
+        assert_eq!(
+            as_recorded(&status, &recorded::SYNCHRONIZE_BACKING_REPLY),
+            recorded::SYNCHRONIZE_BACKING_REPLY
+        );
+
+        let wid = WindowId(0x3a);
+        let call = assert_round_trip(port, 29283, &forwarded(&recorded::BACKING_INFO, 0));
+        assert_eq!(
+            call,
+            Call::Backing(BackingCall::Info(GetWindowBackingInfo { wid }))
+        );
+        let info = ReplyMessage::encode(&GetWindowBackingInfoReply {
+            info: PortHandle(0x1_8213),
+        });
+        assert_eq!(
+            as_recorded(&info, &recorded::BACKING_INFO_REPLY),
+            recorded::BACKING_INFO_REPLY
+        );
+
+        let call = assert_round_trip(port, 29284, &forwarded(&recorded::BACKING_PORT, 0));
+        assert_eq!(
+            call,
+            Call::Backing(BackingCall::Port(GetWindowBackingPort { wid }))
+        );
+        let pixels = ReplyMessage::encode(&GetWindowBackingPortReply {
+            pixels: PortHandle(0x1_ba23),
+            size: 0x1_e000,
+            row_bytes: Stride(0x1400),
+            has_alpha: true,
+        });
+        // The recording's three bytes after the last one are stack garbage; ours are zero.
+        let mut want = recorded::BACKING_PORT_REPLY;
+        want[61..].fill(0);
+        assert_eq!(as_recorded(&pixels, &want), want);
+
+        let payload = forwarded_with(&recorded::FLUSH_REGION, &recorded::FLUSH_REGION_BYTES);
+        let Call::Backing(BackingCall::Flush(flush)) = assert_round_trip(port, 29281, &payload)
+        else {
+            panic!("not a flush");
+        };
+        assert_eq!(flush.wid, wid);
+        let bounds = flush.shape.unwrap().bounds().unwrap();
+        assert_eq!(
+            (bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y),
+            (0, 0, 1280, 24)
+        );
+    }
+
+    #[test]
+    fn a_flush_of_no_bytes_is_the_whole_window() {
+        let all = FlushRegion {
+            wid: WindowId(7),
+            shape: None,
+        };
+        let payload = all.encode();
+        assert_eq!(payload.len(), 60);
+        assert_eq!(
+            decode(PortKind::Connection, FlushRegion::ID, &payload),
+            Ok(Call::Backing(BackingCall::Flush(all)))
+        );
+    }
+
+    #[test]
+    fn the_new_routines_refuse_wrong_sizes_complex_flags_and_counts_with_the_stubs_errors() {
+        /// The error a request the stub refuses is answered with.
+        fn refusal(port: PortKind, payload: &[u8]) -> MigError {
+            let id = Message::parse(payload).unwrap().header.id;
+            decode(port, id, payload).unwrap_err().error()
+        }
+
+        // A word too many, on every plain request: the stub's size check.
+        for (port, raw) in [
+            (PortKind::Connection, &recorded::ON_SCREEN_COUNT[..]),
+            (PortKind::Session, &recorded::HOT_KEY_ENABLED),
+            (PortKind::Connection, &recorded::DEFERRED_ORDERING),
+            (PortKind::Connection, &recorded::SYNCHRONIZE_BACKING),
+            (PortKind::Connection, &recorded::BACKING_INFO),
+            (PortKind::Connection, &recorded::BACKING_PORT),
+        ] {
+            let mut long = forwarded(raw, 0);
+            long.extend([0; 4]);
+            long[4..8].copy_from_slice(&(raw.len() as u32 + 4).to_le_bytes());
+            assert_eq!(refusal(port, &long), MigError::BadArguments);
+            // Marked complex: the stub refuses that too.
+            let mut complex = forwarded(raw, 0);
+            complex[3] |= 0x80;
+            assert_eq!(refusal(port, &complex), MigError::BadArguments);
+        }
+        let plist = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
+        for (port, payload) in [
+            (
+                PortKind::Session,
+                forwarded_with(&recorded::REGISTER_COLOR_SPACE, plist),
+            ),
+            (
+                PortKind::Connection,
+                forwarded_with(&recorded::FLUSH_REGION, &recorded::FLUSH_REGION_BYTES),
+            ),
+        ] {
+            // The byte count is the last word of the message; the blob follows it.
+            let size = u32::from_le_bytes(payload[4..8].try_into().unwrap()) as usize;
+            let mut miscounted = payload.clone();
+            miscounted[size - 4] ^= 4;
+            assert_eq!(refusal(port, &miscounted), MigError::TypeError);
+            // Not marked complex.
+            let mut plain = payload.clone();
+            plain[3] &= 0x7f;
+            assert!(matches!(
+                decode(port, Message::parse(&payload).unwrap().header.id, &plain),
+                Err(Rejection::Shape { .. } | Rejection::Malformed(_))
+            ));
+        }
+        // A port where the out-of-line region belongs.
+        for (id, size) in [(RegisterColorSpace::ID, 12), (FlushRegion::ID, 16)] {
+            let port = if id == FlushRegion::ID {
+                PortKind::Connection
+            } else {
+                PortKind::Session
+            };
+            let payload = MessageBuilder::request(id)
+                .port(PortHandle(3), Disposition::CopySend)
+                .body(&vec![0; size + 4])
+                .build();
+            assert!(matches!(
+                decode(port, id, &payload),
+                Err(Rejection::Arguments {
+                    error: MigError::TypeError,
+                    ..
+                })
+            ));
+        }
+        // Bytes that are not a region flush nothing.
+        let mut garbage = forwarded_with(&recorded::FLUSH_REGION, &recorded::FLUSH_REGION_BYTES);
+        let blob = garbage.len() - recorded::FLUSH_REGION_BYTES.len();
+        garbage[blob..blob + 4].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(refusal(PortKind::Connection, &garbage), MigError::CgFailure);
     }
 
     #[test]
@@ -553,14 +899,14 @@ mod tests {
 
     #[test]
     fn a_valid_routine_that_is_not_decoded_yet_is_unhandled() {
-        // `GetWindowBackingInfo` (29283): a valid 36-byte simple request on a connection port, left for the backing increment.
-        let request = MessageBuilder::request(MessageId(29283))
+        // `GetWindowShmemReference` (29282): a valid 36-byte simple request on a connection port that nothing types.
+        let request = MessageBuilder::request(MessageId(29282))
             .body(&[0; 12])
             .build();
-        let Ok(Call::Unhandled(routine)) = decode(PortKind::Connection, MessageId(29283), &request)
+        let Ok(Call::Unhandled(routine)) = decode(PortKind::Connection, MessageId(29282), &request)
         else {
             panic!("expected an unhandled routine");
         };
-        assert_eq!(routine.name, "GetWindowBackingInfo");
+        assert_eq!(routine.name, "GetWindowShmemReference");
     }
 }

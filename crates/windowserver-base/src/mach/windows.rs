@@ -20,7 +20,7 @@ use sugarplum_protocol::{ClientMessage, FadeProperty};
 
 use super::{Answer, Outcome};
 use crate::window::DEFAULT_COLOR_SPACE;
-use crate::{Backings, Effects, WindowServer};
+use crate::{Backings, Effects, Window, WindowServer};
 
 pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
@@ -36,6 +36,7 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::SetHasAlpha(_)
         | W::GetHasAlpha(_)
         | W::IsOrderedIn(_)
+        | W::DeferredOrdering(_)
         | W::ShapeBounds(_) => Outcome::Answered,
         W::OpaqueShape(_)
         | W::EventShape(_)
@@ -84,6 +85,22 @@ impl<B: Backings> WindowServer<B> {
         use WindowCall as W;
         let reply = |bytes: Vec<u8>| Ok(Some(bytes));
         let id = request_id(&call);
+        if let W::DeferredOrdering(request) = &call {
+            // Apple's server brings the window to the front if `force` is set or the event number is newer than the last one
+            // it handled, then activates the process if `activate` is set (docs/internals/windowserver-mig.md, "Smaller
+            // routines"). Ours completes the pending click only, as the socket path does, and does not act on the two flags.
+            tracing::debug!(
+                pid = pid.0,
+                wid = request.wid.0,
+                psn = %request.psn,
+                force = request.force,
+                activate = request.activate,
+                event_time = request.event_time,
+                event_number = request.event_number,
+                activation_number = request.activation_number,
+                "deferred ordering over Mach"
+            );
+        }
         // The status of a request that names no window of this server: nothing changes.
         let failure = status_reply(id, ReturnCode::CG_FAILURE);
         // A list of windows (`SetWindowListTags`): each one the sender owns is changed; if it owns none the request fails
@@ -151,6 +168,7 @@ impl<B: Backings> WindowServer<B> {
             W::DeleteRegion(r) => r.wid,
             W::OrderFront(r) => r.wid,
             W::Constraints(r) => r.wid,
+            W::DeferredOrdering(r) => r.wid,
         };
         let names_a_window = !matches!(call, W::Create(_) | W::Reorder(_) | W::MenuBars(_));
         // The getters answer for any window of any process, as SkyLight's do; everything else needs the sender to own it.
@@ -212,7 +230,7 @@ impl<B: Backings> WindowServer<B> {
         };
         match call {
             W::Create(request) => {
-                // The initial shape's unit is not established by the recordings (empty or 1x1 at 0 0); like the overlay's
+                // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0); like the overlay's
                 // `SLSNewWindow`, which takes the bounds of its region as the frame, it is read as desktop points.
                 let rect = request
                     .shape
@@ -381,7 +399,7 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<sugarplum_mig::window::SetWindowHasAlpha>())
             }
             W::GetHasAlpha(_) => {
-                let has_alpha = self.windows.get(key).is_some_and(|win| !win.opaque);
+                let has_alpha = self.windows.get(key).is_some_and(Window::has_alpha);
                 reply(ReplyMessage::encode(&BoolReply::<
                     sugarplum_mig::window::GetWindowHasAlpha,
                 >::new(has_alpha)))
@@ -393,10 +411,7 @@ impl<B: Backings> WindowServer<B> {
             >::new([4]))),
             W::IsOrderedIn(_) => {
                 // The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
-                let ordered = self
-                    .windows
-                    .get(key)
-                    .is_some_and(|win| win.ordered == Some(true));
+                let ordered = self.windows.get(key).is_some_and(Window::is_ordered_in);
                 reply(ReplyMessage::encode(&BoolReply::<
                     sugarplum_mig::window::WindowIsOrderedIn,
                 >::new(ordered)))
@@ -417,7 +432,7 @@ impl<B: Backings> WindowServer<B> {
                 reply(ReplyMessage::encode(&WordsReply::<
                     sugarplum_mig::window::GetWindowColorProfile,
                     1,
-                >::new([space])))
+                >::new([space.0])))
             }
             W::EnableOcclusion(request) => {
                 self.mach_window(key, |mach| mach.occlusion_notifications = request.enable);
@@ -426,7 +441,6 @@ impl<B: Backings> WindowServer<B> {
                     sugarplum_mig::window::PackagesEnableWindowOcclusionNotifications,
                 >::new(false)))
             }
-            // Provisional: the window itself, which 29 of 54 recorded replies list; the rest were empty.
             // Provisional: the group is empty in 206 of 218 recorded replies (`goal27-mig-paired*`); in the other 12 it holds one
             // window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b,
             // 0x4a gives 0x4c). Which windows join a group is not known, so the answer is the empty group.
@@ -568,6 +582,15 @@ impl<B: Backings> WindowServer<B> {
                     fx,
                 );
                 reply(done::<sugarplum_mig::window::OrderFrontConditionally>())
+            }
+            // `SLSDoDeferredOrdering`, as the socket path's `DeferredOrdering`.
+            W::DeferredOrdering(request) => {
+                apply(
+                    self,
+                    ClientMessage::DeferredOrdering { wid: request.wid },
+                    fx,
+                );
+                reply(done::<sugarplum_mig::window::DoDeferredOrdering>())
             }
             W::Constraints(request) => {
                 self.mach_window(key, |mach| {

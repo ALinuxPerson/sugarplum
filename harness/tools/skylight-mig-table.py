@@ -16,8 +16,9 @@ Usage:
 The last two render the checked-in table as the Rust routine table of `sugarplum-mig`
 (`crates/mig/src/table.rs`) and check that it is current. They read the TSV, so they need no Apple media.
 
-Needs `ipsw` (to extract SkyLight from the shared cache), `nm` and Apple's
-`objdump` (llvm-objdump, from the Command Line Tools). Nothing is installed or
+Needs `ipsw` (to extract SkyLight from the shared cache), `nm` and LLVM's
+`objdump`: the Command Line Tools' if present, else an `objdump` on PATH that
+says it is LLVM's (GNU's does not read these stubs). Nothing is installed or
 written outside a temporary directory; the output holds only ids, Apple symbol
 names and sizes. `--self-test` needs no Apple media.
 """
@@ -37,6 +38,7 @@ DEFAULT_CACHE = ROOT / "media/20G1443/dyld/dyld_shared_cache_x86_64"
 CACHE_UUID = UUID("189a6052-c484-3fd5-80ef-60e6747735c8")
 CACHE_SIZE = 2449473536
 BUILD = "20G1443"
+CLT_OBJDUMP = Path("/Library/Developer/CommandLineTools/usr/bin/objdump")
 
 SUBSYSTEM_HEADER = 32  # server u64, start u32, end u32, maxsize u32, pad u32, reserved u64
 ROUTINE_SIZE = 40  # impl u64, stub u64, argc u32, descr_count u32, arg_descr u64, max_reply u32, pad u32
@@ -213,9 +215,21 @@ def parse_objdump(text):
     return funcs
 
 
-def disassemble(image, names):
+def find_objdump():
+    """LLVM's objdump: the Command Line Tools', else one on PATH that says it is LLVM's."""
+    if CLT_OBJDUMP.exists():
+        return str(CLT_OBJDUMP)
+    found = shutil.which("objdump")
+    if found is None:
+        raise ToolError(f"no llvm-objdump: {CLT_OBJDUMP} is absent and there is no objdump on PATH")
+    if "LLVM" not in subprocess.run([found, "--version"], capture_output=True, text=True).stdout:
+        raise ToolError(f"no llvm-objdump: {CLT_OBJDUMP} is absent and {found} is not LLVM's")
+    return found
+
+
+def disassemble(objdump, image, names):
     proc = subprocess.run(
-        ["objdump", "-d", "--x86-asm-syntax=intel", "--disassemble-symbols=" + ",".join(names), str(image)],
+        [objdump, "-d", "--x86-asm-syntax=intel", "--disassemble-symbols=" + ",".join(names), str(image)],
         capture_output=True, text=True)
     funcs = parse_objdump(proc.stdout)
     missing = [n for n in names if not funcs.get(n)]
@@ -511,7 +525,7 @@ def render_rust(rows):
     return "\n".join(lines) + "\n"
 
 
-def generate(args, tmp):
+def generate(args, tmp, objdump):
     if args.image:
         image = Path(args.image)
         base = None
@@ -526,7 +540,7 @@ def generate(args, tmp):
     syms = nm_symbols(image)
     subsystems = parse_subsystems(data, segs, syms, base)
     names = sorted({s[2] for sub in subsystems for s in sub[3]})
-    funcs = disassemble(image, names)
+    funcs = disassemble(objdump, image, names)
     rows = build_rows(subsystems, funcs)
     ids = [(r[1]) for r in rows]
     if len(set((r[0], r[1]) for r in rows)) != len(rows) or len({r[3] for r in rows}) != len(rows):
@@ -718,11 +732,12 @@ def main():
             print(f"skip: {args.cache} is absent (media is not in git); not checking {args.check}", file=sys.stderr)
             return 0
         raise ToolError(f"cache not found: {args.cache}")
-    for tool in ("nm", "objdump") + (() if args.image else ("ipsw",)):
+    for tool in ("nm",) + (() if args.image else ("ipsw",)):
         if not shutil.which(tool):
             raise ToolError(f"{tool} not found on PATH")
+    objdump = find_objdump()
     with tempfile.TemporaryDirectory(prefix="skylight-mig-") as tmp:
-        text = generate(args, tmp)
+        text = generate(args, tmp, objdump)
     if args.check:
         want = Path(args.check).read_text()
         if text != want:

@@ -33,8 +33,9 @@ pub enum RegionError {
     Malformed(usize),
 }
 
-/// The unit of a region whose coordinates the recordings do not tie to a frame: `CreateWindow`'s initial shape (empty or a
-/// 1x1 rectangle at 0 0 in all 22 samples) and the shape of `SetBackgroundEventMaskAndShape` (empty in all 6). Convert
+/// The unit of a region whose coordinates the recordings do not tie to a frame: `CreateWindow`'s initial shape (empty,
+/// 1x1 or 1280x24, at 0 0 in every sample) and the shape of `SetBackgroundEventMaskAndShape` (absent in 54 of 88 samples; the
+/// others lie on the one 1280x800 display, whose origin is 0 0 in any unit). Convert
 /// with [`Region::cast_unit`], which names the unit asserted.
 #[derive(Clone, Copy, Debug)]
 pub enum Unestablished {}

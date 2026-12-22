@@ -14,11 +14,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use sugarplum_mig::backing::BackingCall;
 use sugarplum_mig::connection::ConnectionCall;
 use sugarplum_mig::request::{Call, decode};
 use sugarplum_mig::routine::routine_by_id;
 use sugarplum_mig::window::WindowCall;
-use sugarplum_models::{MessageId, PortKind};
+use sugarplum_models::{MessageId, PortKind, SymbolicHotKey, WindowId};
 
 const SCENARIOS: [&str; 4] = [
     "goal27-mig-paired",
@@ -235,12 +236,12 @@ fn forwarded(exchange: &Exchange) -> Forwarded {
 /// The largest amounts of state one recorded client made the server hold: the evidence for `windowserver-base`'s `limits`.
 #[derive(Default)]
 struct Maxima {
-    properties_by_window: BTreeMap<(String, String, u32), BTreeSet<String>>,
-    properties_by_connection: BTreeMap<(String, String), BTreeSet<(u32, String)>>,
+    properties_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,
+    properties_by_connection: BTreeMap<(String, String), BTreeSet<(WindowId, String)>>,
     connection_properties: BTreeMap<(String, String), BTreeSet<String>>,
-    regions_by_window: BTreeMap<(String, String, u32), BTreeSet<String>>,
+    regions_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,
     structural: BTreeMap<(String, String), BTreeSet<u64>>,
-    hot_keys: BTreeMap<(String, String), BTreeSet<u32>>,
+    hot_keys: BTreeMap<(String, String), BTreeSet<SymbolicHotKey>>,
     service_requests: BTreeMap<(String, u32, u32), usize>,
     max_reserve: u32,
     reserved_by_connection: BTreeMap<(String, String), u64>,
@@ -251,6 +252,10 @@ struct Maxima {
     corner_mask_bytes: usize,
     key_table_bytes: usize,
     title_bytes: usize,
+    /// The distinct payloads registered in one scenario (the registry is server-wide).
+    color_spaces: BTreeMap<String, BTreeSet<Vec<u8>>>,
+    /// The pixel object's size of each window of a connection, as the recorded reply gives it.
+    backings: BTreeMap<(String, String), BTreeMap<WindowId, u64>>,
 }
 
 impl Maxima {
@@ -265,7 +270,7 @@ impl Maxima {
         let region_len = |index: i64| exchange.ool.get(&index).map_or(0, Vec::len);
         match call {
             Call::Window(WindowCall::SetProperty(r)) => {
-                let window = (connection.0.clone(), connection.1.clone(), r.wid.0);
+                let window = (connection.0.clone(), connection.1.clone(), r.wid);
                 self.properties_by_window
                     .entry(window)
                     .or_default()
@@ -273,7 +278,7 @@ impl Maxima {
                 self.properties_by_connection
                     .entry(connection)
                     .or_default()
-                    .insert((r.wid.0, r.key.clone()));
+                    .insert((r.wid, r.key.clone()));
                 self.value_bytes = self.value_bytes.max(region_len(0));
                 if r.key == "kCGSWindowTitle"
                     && let sugarplum_mig::window::PropertyValue::String(title) = &r.value
@@ -282,7 +287,7 @@ impl Maxima {
                 }
             }
             Call::Window(WindowCall::SetRegion(r)) => {
-                let window = (connection.0, connection.1, r.wid.0);
+                let window = (connection.0, connection.1, r.wid);
                 self.regions_by_window
                     .entry(window)
                     .or_default()
@@ -328,6 +333,23 @@ impl Maxima {
                     .service_requests
                     .entry((connection.0, r.psn.high, r.psn.low))
                     .or_default() += 1;
+            }
+            Call::Connection(ConnectionCall::RegisterColorSpace(r)) => {
+                self.color_spaces
+                    .entry(connection.0)
+                    .or_default()
+                    .insert(r.plist.clone());
+            }
+            Call::Backing(BackingCall::Port(r)) => {
+                let size = exchange
+                    .reply
+                    .as_ref()
+                    .and_then(|reply| reply.data.get(48..56))
+                    .map_or(0, |bytes| u64::from_le_bytes(bytes.try_into().unwrap()));
+                self.backings
+                    .entry(connection)
+                    .or_default()
+                    .insert(r.wid, size);
             }
             _ => {}
         }
@@ -400,6 +422,32 @@ impl Maxima {
         eprintln!(
             "  shape bytes {} (complete records only), shadow properties bytes {}, corner mask bytes {}, key table bytes {}",
             self.shape_bytes, self.shadow_bytes, self.corner_mask_bytes, self.key_table_bytes
+        );
+        eprintln!(
+            "  registered color spaces {}, their bytes {}",
+            most(self.color_spaces.values().map(BTreeSet::len).collect()),
+            most(
+                self.color_spaces
+                    .values()
+                    .map(|set| set.iter().map(Vec::len).sum())
+                    .collect()
+            )
+        );
+        let backings = self.backings.values();
+        eprintln!(
+            "  backing bytes per window {}, per connection {} ({} windows)",
+            backings
+                .clone()
+                .flat_map(BTreeMap::values)
+                .max()
+                .copied()
+                .unwrap_or(0),
+            backings
+                .clone()
+                .map(|windows| windows.values().sum::<u64>())
+                .max()
+                .unwrap_or(0),
+            backings.map(BTreeMap::len).max().unwrap_or(0)
         );
     }
 }

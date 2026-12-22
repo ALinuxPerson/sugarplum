@@ -1,9 +1,10 @@
 //! Binary property lists (`bplist00`): the one reader and the one writer of this crate.
 //!
-//! The reader takes the top-level object of a plist of booleans, integers, reals, strings (ASCII and UTF-16) and
-//! dictionaries of those, which is what apps put in window and connection properties and what the session dictionary is.
-//! It treats its input as hostile: every offset and length is checked against the bytes, and an object it does not read
-//! is `None`, never a panic or a wrong value. The writer encodes the same set, with strings of any length and non-ASCII text, and
+//! The reader takes the top-level object of a plist of booleans, integers, reals, strings (ASCII and UTF-16), data and
+//! dictionaries of those, which is what apps put in window and connection properties, what a serialized color space is and
+//! what the session dictionary is.
+//! It treats its input as hostile: every offset and length is checked against the bytes, the work and memory of one read
+//! are bounded, and an object it does not read is `None`, never a panic or a wrong value. The writer encodes the same set, with strings of any length and non-ASCII text, and
 //! offsets as wide as the file needs.
 
 /// An object of a plist.
@@ -17,6 +18,8 @@ pub enum Value {
     Real(f64),
     /// A string.
     String(String),
+    /// Bytes.
+    Data(Vec<u8>),
     /// A dictionary with string keys, in file order.
     Dictionary(Vec<(String, Value)>),
 }
@@ -90,6 +93,12 @@ fn add(value: &Value, objects: &mut Vec<Vec<u8>>) -> usize {
         Value::Integer(number) => integer_object(*number),
         Value::Real(number) => [&[0x23][..], &number.to_be_bytes()].concat(),
         Value::String(text) => string_object(text),
+        Value::Data(bytes) => {
+            let mut out = Vec::new();
+            marker(0x40, bytes.len(), &mut out);
+            out.extend(bytes);
+            out
+        }
         Value::Dictionary(entries) => {
             let keys: Vec<usize> = entries
                 .iter()
@@ -173,6 +182,11 @@ pub fn write_dictionary(entries: &[(&str, Value)]) -> Vec<u8> {
 /// How deep dictionaries may nest before the reader gives up.
 const MAX_DEPTH: usize = 16;
 
+/// What one [`read`] may spend. Each object it visits costs 1, plus the length of its content: the bytes of a string or of
+/// data, the references of a dictionary. References may name one object any number of times, so the size of the input does
+/// not bound what it decodes to; this does.
+const READ_BUDGET: usize = 4 << 20;
+
 struct Plist<'a> {
     bytes: &'a [u8],
     offset_width: usize,
@@ -209,7 +223,14 @@ impl Plist<'_> {
         Some((be(self.bytes.get(start..end)?)?, end))
     }
 
-    fn value(&self, index: usize, depth: usize) -> Option<Value> {
+    fn value(&self, index: usize, depth: usize, left: &mut usize) -> Option<Value> {
+        /// Take `cost` from what a read has left, before it allocates or copies that much; `None` once it is spent.
+        fn charge(left: &mut usize, cost: usize) -> Option<()> {
+            *left = left.checked_sub(cost)?;
+            Some(())
+        }
+
+        charge(left, 1)?;
         let offset = self.offset_of(index)?;
         let marker = *self.bytes.get(offset)?;
         match marker >> 4 {
@@ -247,9 +268,16 @@ impl Plist<'_> {
                     _ => None,
                 }
             }
+            4 => {
+                let (length, start) = self.count_at(offset)?;
+                let data = self.bytes.get(start..start.checked_add(length)?)?;
+                charge(left, data.len())?;
+                Some(Value::Data(data.to_vec()))
+            }
             5 => {
                 let (length, start) = self.count_at(offset)?;
                 let text = self.bytes.get(start..start.checked_add(length)?)?;
+                charge(left, text.len())?;
                 Some(Value::String(String::from_utf8(text.to_vec()).ok()?))
             }
             6 => {
@@ -257,6 +285,7 @@ impl Plist<'_> {
                 let data = self
                     .bytes
                     .get(start..start.checked_add(length.checked_mul(2)?)?)?;
+                charge(left, data.len())?;
                 let units: Vec<u16> = data
                     .as_chunks::<2>()
                     .0
@@ -267,6 +296,10 @@ impl Plist<'_> {
             }
             0xd if depth < MAX_DEPTH => {
                 let (count, start) = self.count_at(offset)?;
+                // The keys' references and the values' must all be in the input, whatever the count says.
+                let references = count.checked_mul(2)?.checked_mul(self.reference_width)?;
+                self.bytes.get(start..start.checked_add(references)?)?;
+                charge(left, references)?;
                 let reference = |at: usize| -> Option<usize> {
                     let end = at.checked_add(self.reference_width)?;
                     be(self.bytes.get(at..end)?)
@@ -279,10 +312,11 @@ impl Plist<'_> {
                                 .checked_add(entry)?
                                 .checked_mul(self.reference_width)?,
                         )?;
-                        let Value::String(key) = self.value(reference(key_at)?, depth + 1)? else {
+                        let Value::String(key) = self.value(reference(key_at)?, depth + 1, left)?
+                        else {
                             return None;
                         };
-                        Some((key, self.value(reference(value_at)?, depth + 1)?))
+                        Some((key, self.value(reference(value_at)?, depth + 1, left)?))
                     })
                     .collect::<Option<Vec<_>>>()?;
                 Some(Value::Dictionary(entries))
@@ -292,7 +326,8 @@ impl Plist<'_> {
     }
 }
 
-/// The root object of a binary plist, or `None` if the bytes are not one this reader understands.
+/// The root object of a binary plist, or `None` if the bytes are not one this reader understands, or are one that would
+/// take more than a few MiB to decode.
 #[must_use]
 pub fn read(bytes: &[u8]) -> Option<Value> {
     if !bytes.starts_with(b"bplist00") {
@@ -310,7 +345,7 @@ pub fn read(bytes: &[u8]) -> Option<Value> {
         table: be(&trailer[24..32])?,
         objects: be(&trailer[8..16])?,
     };
-    plist.value(be(&trailer[16..24])?, 0)
+    plist.value(be(&trailer[16..24])?, 0, &mut { READ_BUDGET })
 }
 
 /// The entries of a binary plist whose root is a dictionary, in order; `None` for anything else.
@@ -330,6 +365,8 @@ mod tests {
     fn values_round_trip_including_long_and_non_ascii_strings() {
         let long = "a long string of more than fifteen ascii bytes".to_owned();
         let entries = vec![
+            ("data".to_owned(), Value::Data(vec![0, 1, 0xff])),
+            ("long data".to_owned(), Value::Data(vec![7; 300])),
             ("flag".to_owned(), Value::Bool(true)),
             ("off".to_owned(), Value::Bool(false)),
             ("small".to_owned(), Value::Integer(5)),
@@ -375,6 +412,84 @@ mod tests {
         let plist = write(&Value::Dictionary(big.clone()));
         assert!(plist.len() > 0x1_0000);
         assert_eq!(read(&plist), Some(Value::Dictionary(big)));
+    }
+
+    #[test]
+    fn objects_referenced_many_times_over_are_read_only_within_the_budget() {
+        /// A plist of these encoded objects, the first of them the root, with one-byte references.
+        fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
+            let mut out = b"bplist00".to_vec();
+            let mut offsets = Vec::new();
+            for object in objects {
+                offsets.push(u32::try_from(out.len()).unwrap());
+                out.extend(object);
+            }
+            let table = out.len() as u64;
+            out.extend(offsets.iter().flat_map(|offset| offset.to_be_bytes()));
+            out.extend([0, 0, 0, 0, 0, 0, 4, 1]);
+            out.extend((objects.len() as u64).to_be_bytes());
+            out.extend(0u64.to_be_bytes());
+            out.extend(table.to_be_bytes());
+            out
+        }
+
+        /// A dictionary of `count` entries that are all the same: the key is object `key`, the value object `value`.
+        fn repeated(count: usize, key: u8, value: u8) -> Vec<u8> {
+            let mut out = Vec::new();
+            marker(0xd0, count, &mut out);
+            out.extend(std::iter::repeat_n(key, count));
+            out.extend(std::iter::repeat_n(value, count));
+            out
+        }
+
+        /// `levels` dictionaries inside one another, each of `count` entries that all name the one below, and every key the one
+        /// string object: a few kilobytes that stand for `count` to the power of `levels` values.
+        fn shared_nest(levels: u8, count: usize) -> Vec<u8> {
+            let (key, leaf) = (levels, levels + 1);
+            let mut objects: Vec<Vec<u8>> = (0..levels)
+                .map(|level| {
+                    let below = if level + 1 == levels { leaf } else { level + 1 };
+                    repeated(count, key, below)
+                })
+                .collect();
+            objects.push(string_object("k"));
+            objects.push(vec![0x09]);
+            assemble(&objects)
+        }
+
+        // The same shape small: one object named many times is an ordinary plist.
+        let inner = Value::Dictionary(vec![("k".to_owned(), Value::Bool(true)); 3]);
+        assert_eq!(
+            read(&shared_nest(2, 3)),
+            Some(Value::Dictionary(vec![("k".to_owned(), inner); 3]))
+        );
+        // As deep as the reader goes: 100 to the power of 16 values, which would never finish.
+        let deepest = u8::try_from(MAX_DEPTH).unwrap();
+        assert_eq!(read(&shared_nest(deepest, 100)), None);
+
+        // One 64 KiB data object named by every entry: a few entries read, a thousand would be 64 MB.
+        let mut data = Vec::new();
+        marker(0x40, 0x1_0000, &mut data);
+        data.resize(data.len() + 0x1_0000, 7);
+        let shared = |count| assemble(&[repeated(count, 1, 2), string_object("k"), data.clone()]);
+        let entry = ("k".to_owned(), Value::Data(vec![7; 0x1_0000]));
+        assert_eq!(read(&shared(10)), Some(Value::Dictionary(vec![entry; 10])));
+        assert_eq!(read(&shared(1000)), None);
+        // The same with one long string as every key and value.
+        let text = string_object(&"x".repeat(0x1_0000));
+        assert_eq!(read(&assemble(&[repeated(1000, 1, 1), text])), None);
+        // A count of entries the input cannot hold.
+        let mut huge = Vec::new();
+        marker(0xd0, 1 << 40, &mut huge);
+        assert_eq!(read(&assemble(&[huge])), None);
+    }
+
+    #[test]
+    fn the_recorded_color_spaces_read() {
+        for id in crate::connection::RECORDED_COLOR_SPACES {
+            let plist = crate::connection::recorded_color_space(id).unwrap();
+            assert!(read(plist).is_some(), "color space {:#x}", id.0);
+        }
     }
 
     #[test]

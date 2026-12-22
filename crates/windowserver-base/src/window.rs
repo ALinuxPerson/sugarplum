@@ -5,10 +5,13 @@ use sugarplum_mig::region::Region;
 use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, Pid, PixelMap,
-    PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel, WindowLocal, WindowTags,
+    BackingType, ColorSpaceId, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
+    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel, WindowLocal,
+    WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
+
+use crate::mach::ClientBacking;
 
 /// The most windows one client may hold.
 const WINDOW_LIMIT: usize = 64;
@@ -52,6 +55,8 @@ pub struct Window {
     alpha: f32,
     /// What Apple's SkyLight set over Mach and the server has no other state for, stored so a getter returns it.
     pub(crate) mach: MachWindow,
+    /// The memory objects Apple's client draws the window into.
+    pub(crate) client_backing: ClientBacking,
 }
 
 /// State of a window that only Apple's SkyLight sets, kept typed on the window.
@@ -66,7 +71,7 @@ pub struct MachWindow {
     /// `SetWindowIsOneShot`.
     pub one_shot: bool,
     /// `SetWindowColorProfile`: a color space identifier.
-    pub color_space: u32,
+    pub color_space: ColorSpaceId,
     /// `PackagesEnableWindowOcclusionNotifications`.
     pub occlusion_notifications: bool,
     /// `SetWindowProperty`, by key. Title and the fade keys also take effect through their own state.
@@ -90,8 +95,8 @@ pub struct MachWindow {
 }
 
 /// The color space identifier of the Big Sur reference VM's default window color space: what `CreateWindow` and
-/// `GetWindowColorProfile` answered in all 22 and 8 recorded replies. A recorded constant.
-pub const DEFAULT_COLOR_SPACE: u32 = 0xdf7d_28d9;
+/// `GetWindowColorProfile` answered in all 80 and 32 recorded replies. A recorded constant.
+pub const DEFAULT_COLOR_SPACE: ColorSpaceId = ColorSpaceId(0xdf7d_28d9);
 
 impl Default for MachWindow {
     fn default() -> Self {
@@ -160,6 +165,7 @@ impl Window {
             fade: None,
             alpha: 1.0,
             mach: MachWindow::default(),
+            client_backing: ClientBacking::default(),
         }
     }
 
@@ -250,6 +256,28 @@ impl Window {
     /// Bytes per row of its pixels.
     pub const fn stride(&self) -> Stride {
         self.stride
+    }
+
+    /// Whether the window has an alpha channel: its pixels' alpha counts.
+    pub(crate) const fn has_alpha(&self) -> bool {
+        !self.opaque
+    }
+
+    /// Whether the window is ordered in: what was last asked of its order, or for a window nobody has ordered, whether
+    /// its first frame put it on screen.
+    pub(crate) fn is_ordered_in(&self) -> bool {
+        self.ordered.unwrap_or(self.mapped)
+    }
+
+    /// Take a new frame of `size` pixels, `stride` bytes a row: it is drawn at the next redraw, and the window is on
+    /// screen unless it was ordered out.
+    pub(crate) fn take_frame(&mut self, size: PixelSize, stride: Stride) {
+        self.backing_size = size;
+        self.stride = stride;
+        self.dirty = true;
+        if self.ordered != Some(false) {
+            self.mapped = true;
+        }
     }
 
     pub(crate) fn is_dock(&self) -> bool {

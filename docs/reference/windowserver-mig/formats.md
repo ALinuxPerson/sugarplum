@@ -16,7 +16,7 @@ An area made of rectangles, as an array of `i32` words. The code is [`region.rs`
 
 ## Property lists
 
-Property values, color spaces, device lists and session dictionaries are binary property lists (`bplist00`), out of line, with the byte count in the message. [mac] The code is [`plist.rs`](../../../crates/mig/src/plist.rs).
+Property values, color spaces, device lists and session dictionaries are binary property lists (`bplist00`), out of line, with the byte count in the message. [mac] The [`plist`](https://docs.rs/plist) crate reads and writes them. [`plist.rs`](../../../crates/mig/src/plist.rs) accepts only the binary format and, before decoding, refuses a list whose objects would take more than 4 MiB decoded: a list may name one object many times, so a small one can stand for a huge value.
 
 ## Connecting
 

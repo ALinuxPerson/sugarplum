@@ -1031,19 +1031,23 @@ pub enum PropertyValue {
 }
 
 impl PropertyValue {
-    /// Read the single top-level object of a binary plist (`bplist00`) with [`crate::plist::read`]. Booleans, integers, reals and
-    /// strings are decoded (an integer becomes a number); any other object, and a plist that does not parse, is
+    /// Read the root object of a binary plist (`bplist00`) with [`crate::plist::read`]. Booleans, integers, reals and
+    /// strings are decoded (an integer becomes a number); any other object, and a plist that does not read, is
     /// [`PropertyValue::Other`] with the bytes.
     #[must_use]
     pub fn from_plist(bytes: &[u8]) -> Self {
         use crate::plist::{Value, read};
         match read(bytes) {
-            Some(Value::Bool(flag)) => Self::Bool(flag),
+            Some(Value::Boolean(flag)) => Self::Bool(flag),
             // `FadeDuration` arrives as an integer when it is whole; it is a number all the same.
-            Some(Value::Integer(number)) => Self::Real(number as f64),
+            Some(Value::Integer(number)) => match (number.as_signed(), number.as_unsigned()) {
+                (Some(number), _) => Self::Real(number as f64),
+                (None, Some(number)) => Self::Real(number as f64),
+                (None, None) => Self::Other(bytes.to_vec()),
+            },
             Some(Value::Real(number)) => Self::Real(number),
             Some(Value::String(text)) => Self::String(text),
-            Some(Value::Dictionary(_) | Value::Data(_)) | None => Self::Other(bytes.to_vec()),
+            _ => Self::Other(bytes.to_vec()),
         }
     }
 
@@ -1053,7 +1057,7 @@ impl PropertyValue {
         use crate::plist::{Value, write};
         match self {
             Self::Other(bytes) => bytes.clone(),
-            Self::Bool(flag) => write(&Value::Bool(*flag)),
+            Self::Bool(flag) => write(&Value::Boolean(*flag)),
             Self::String(text) => write(&Value::String(text.clone())),
             Self::Real(real) => write(&Value::Real(*real)),
         }
@@ -1783,7 +1787,7 @@ mod tests {
         assert!(matches!(property.value, PropertyValue::String(_)));
     }
 
-    /// A one-object binary plist built by hand around `object`, independent of the crate's writer.
+    /// A one-object binary plist built by hand around `object`, independent of the writer.
     fn one_object(object: &[u8]) -> Vec<u8> {
         let mut plist = b"bplist00".to_vec();
         plist.extend_from_slice(object);
@@ -1814,6 +1818,11 @@ mod tests {
         real.extend_from_slice(&0.236_f64.to_be_bytes());
         assert_eq!(object(&real), PropertyValue::Real(0.236));
         assert_eq!(object(&[0x10, 0x07]), PropertyValue::Real(7.0));
+        let negative = [&[0x13][..], &(-7i64).to_be_bytes()].concat();
+        assert_eq!(object(&negative), PropertyValue::Real(-7.0));
+        // Past `i64::MAX`, which takes a 16-byte integer.
+        let unsigned = [&[0x14][..], &(1i128 << 63).to_be_bytes()].concat();
+        assert_eq!(object(&unsigned), PropertyValue::Real(2f64.powi(63)));
         // Not a plist, or an object that is not decoded: kept as bytes.
         assert_eq!(
             PropertyValue::from_plist(b"nope"),

@@ -1355,7 +1355,7 @@ fn the_spaces_are_answered_from_the_spaces_model() {
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
     use sugarplum_mig::connection::{CopySessionClientDictionary, SessionUser};
-    use sugarplum_mig::plist::{Value, read_dictionary};
+    use sugarplum_mig::plist::{Value, read};
     let config = |long_name: &str| Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(1),
@@ -1388,16 +1388,16 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
             plist.len()
         );
-        read_dictionary(plist).unwrap()
+        read(plist).unwrap().into_dictionary().unwrap()
     };
     let entries = ask(&mut WindowServer::new(
         config("Test User"),
         NoPixels::default(),
     ));
-    let int = |number: i64| Value::Integer(number);
+    let int = |number: i64| Value::from(number);
     let text = |text: &str| Value::String(text.into());
     let expected = [
-        ("kCGSSessionOnConsoleKey", Value::Bool(true)),
+        ("kCGSSessionOnConsoleKey", Value::Boolean(true)),
         ("kCGSSessionIDKey", int(257)),
         ("kSCSecuritySessionID", int(100_006)),
         ("kCGSSessionAuditIDKey", int(100_006)),
@@ -1405,9 +1405,9 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         ("kCGSSessionGroupIDKey", int(20)),
         ("kCGSSessionUserNameKey", text("tester")),
         ("kCGSessionLongUserNameKey", text("Test User")),
-        ("kCGSessionLoginDoneKey", Value::Bool(true)),
-        ("kCGSSessionSystemSafeBoot", Value::Bool(false)),
-        ("kCGSSessionLoginwindowSafeLogin", Value::Bool(false)),
+        ("kCGSessionLoginDoneKey", Value::Boolean(true)),
+        ("kCGSSessionSystemSafeBoot", Value::Boolean(false)),
+        ("kCGSSessionLoginwindowSafeLogin", Value::Boolean(false)),
     ];
     assert_eq!(entries.len(), expected.len());
     for ((key, value), (expected_key, expected_value)) in entries.iter().zip(expected) {
@@ -1416,8 +1416,8 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
     // With no full name the long name is the short one.
     let entries = ask(&mut WindowServer::new(config(""), NoPixels::default()));
     assert_eq!(
-        entries[7],
-        ("kCGSessionLongUserNameKey".to_owned(), text("tester"))
+        entries.iter().nth(7),
+        Some((&"kCGSessionLongUserNameKey".to_owned(), &text("tester")))
     );
 }
 

@@ -40,6 +40,7 @@ objc2-core-foundation = { version = "0.3", default-features = false, features = 
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGEventTypes", "CGImage"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
+plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
 rustix = { version = "1.1", features = ["event", "time"] }
 serde = { version = "1", features = ["derive"] }

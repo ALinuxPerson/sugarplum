@@ -570,44 +570,32 @@ pub struct SessionUser {
 /// login is done, and neither safe boot nor safe login is on.
 #[must_use]
 pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionUser) -> Vec<u8> {
-    use crate::plist::{Value, write_dictionary};
+    use crate::plist::{Dictionary, Value, write};
     let long_name = if user.long_name.is_empty() {
         &user.short_name
     } else {
         &user.long_name
     };
-    write_dictionary(&[
-        ("kCGSSessionOnConsoleKey", Value::Bool(true)),
-        (
-            "kCGSSessionIDKey",
-            Value::Integer(i64::from(SessionId::CONSOLE.0)),
-        ),
-        (
-            "kSCSecuritySessionID",
-            Value::Integer(i64::from(request.audit_session)),
-        ),
-        (
-            "kCGSSessionAuditIDKey",
-            Value::Integer(i64::from(request.audit_session)),
-        ),
-        (
-            "kCGSSessionUserIDKey",
-            Value::Integer(i64::from(request.uid)),
-        ),
-        ("kCGSSessionGroupIDKey", Value::Integer(i64::from(user.gid))),
+    let entries: Dictionary = [
+        ("kCGSSessionOnConsoleKey", Value::from(true)),
+        ("kCGSSessionIDKey", Value::from(SessionId::CONSOLE.0)),
+        ("kSCSecuritySessionID", Value::from(request.audit_session)),
+        ("kCGSSessionAuditIDKey", Value::from(request.audit_session)),
+        ("kCGSSessionUserIDKey", Value::from(request.uid)),
+        ("kCGSSessionGroupIDKey", Value::from(user.gid)),
         (
             "kCGSSessionUserNameKey",
-            Value::String(user.short_name.clone()),
+            Value::from(user.short_name.as_str()),
         ),
         // This key and the next really are spelled `kCGSession...`, without the second S.
-        (
-            "kCGSessionLongUserNameKey",
-            Value::String(long_name.clone()),
-        ),
-        ("kCGSessionLoginDoneKey", Value::Bool(true)),
-        ("kCGSSessionSystemSafeBoot", Value::Bool(false)),
-        ("kCGSSessionLoginwindowSafeLogin", Value::Bool(false)),
-    ])
+        ("kCGSessionLongUserNameKey", Value::from(long_name.as_str())),
+        ("kCGSessionLoginDoneKey", Value::from(true)),
+        ("kCGSSessionSystemSafeBoot", Value::from(false)),
+        ("kCGSSessionLoginwindowSafeLogin", Value::from(false)),
+    ]
+    .into_iter()
+    .collect();
+    write(&Value::from(entries))
 }
 
 /// The recorded `CopyColorSpace` replies: the plist of `0x7ba06ee3` (3834 bytes) and of `0xdf7d28d9` (61 bytes), from

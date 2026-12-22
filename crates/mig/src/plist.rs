@@ -1,523 +1,491 @@
-//! Binary property lists (`bplist00`): the one reader and the one writer of this crate.
+//! Binary property lists (`bplist00`), read and written by the `plist` crate.
 //!
-//! The reader takes the top-level object of a plist of booleans, integers, reals, strings (ASCII and UTF-16), data and
-//! dictionaries of those, which is what apps put in window and connection properties, what a serialized color space is and
-//! what the session dictionary is.
-//! It treats its input as hostile: every offset and length is checked against the bytes, the work and memory of one read
-//! are bounded, and an object it does not read is `None`, never a panic or a wrong value. The writer encodes the same set, with strings of any length and non-ASCII text, and
-//! offsets as wide as the file needs.
+//! Apps send these in window and connection properties and as serialized color spaces, so [`read`] treats its input as
+//! hostile. The crate checks offsets and lengths, refuses an object that contains itself and stops at 128 levels of
+//! nesting, but it decodes an object again for every reference to it, so a few kilobytes can stand for more values than
+//! fit in memory. [`read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
+//! too big.
 
-/// An object of a plist.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Value {
-    /// A boolean.
-    Bool(bool),
-    /// An integer.
-    Integer(i64),
-    /// A real number.
-    Real(f64),
-    /// A string.
-    String(String),
-    /// Bytes.
-    Data(Vec<u8>),
-    /// A dictionary with string keys, in file order.
-    Dictionary(Vec<(String, Value)>),
-}
+use std::collections::HashMap;
+use std::io::Cursor;
 
-/// The width in bytes of a big-endian unsigned number of at most 8 bytes.
-fn be(bytes: &[u8]) -> Option<usize> {
-    if bytes.len() > 8 {
-        return None;
-    }
-    let mut value = 0u64;
-    for &byte in bytes {
-        value = (value << 8) | u64::from(byte);
-    }
-    usize::try_from(value).ok()
-}
+pub use ::plist::{Dictionary, Value};
 
-/// How many bytes the smallest unsigned big-endian width that holds `value` takes: 1, 2, 4 or 8.
-const fn width_of(value: usize) -> usize {
-    if value <= 0xff {
-        1
-    } else if value <= 0xffff {
-        2
-    } else if value <= 0xffff_ffff {
-        4
-    } else {
-        8
-    }
-}
+/// What the root object may decode to, in bytes as [`SizeCheck`] counts them. Decoding allocates up to about twice this,
+/// because strings and dictionaries grow as they are filled.
+const DECODED_BUDGET: usize = 4 << 20;
 
-fn integer_object(value: i64) -> Vec<u8> {
-    if let Ok(byte) = u8::try_from(value) {
-        vec![0x10, byte]
-    } else if let Ok(word) = u16::try_from(value) {
-        [&[0x11][..], &word.to_be_bytes()].concat()
-    } else if let Ok(word) = u32::try_from(value) {
-        [&[0x12][..], &word.to_be_bytes()].concat()
-    } else {
-        [&[0x13][..], &value.to_be_bytes()].concat()
-    }
-}
+/// How deep the `plist` crate lets arrays and dictionaries nest.
+const MAX_DEPTH: usize = 128;
 
-/// A marker for `kind` with a count: in the marker if under 15, else `0xf` and an integer object after it.
-fn marker(kind: u8, count: usize, out: &mut Vec<u8>) {
-    if count < 15 {
-        out.push(kind | u8::try_from(count).unwrap_or(0));
-    } else {
-        out.push(kind | 0xf);
-        out.extend(integer_object(i64::try_from(count).unwrap_or(i64::MAX)));
-    }
-}
-
-fn string_object(text: &str) -> Vec<u8> {
-    let mut out = Vec::new();
-    if text.is_ascii() {
-        marker(0x50, text.len(), &mut out);
-        out.extend(text.as_bytes());
-    } else {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        marker(0x60, units.len(), &mut out);
-        out.extend(units.iter().flat_map(|unit| unit.to_be_bytes()));
-    }
-    out
-}
-
-/// Add `value` and its children to `objects`, children after it, returning its index.
-fn add(value: &Value, objects: &mut Vec<Vec<u8>>) -> usize {
-    let index = objects.len();
-    objects.push(Vec::new());
-    let encoded = match value {
-        Value::Bool(flag) => vec![if *flag { 0x09 } else { 0x08 }],
-        Value::Integer(number) => integer_object(*number),
-        Value::Real(number) => [&[0x23][..], &number.to_be_bytes()].concat(),
-        Value::String(text) => string_object(text),
-        Value::Data(bytes) => {
-            let mut out = Vec::new();
-            marker(0x40, bytes.len(), &mut out);
-            out.extend(bytes);
-            out
-        }
-        Value::Dictionary(entries) => {
-            let keys: Vec<usize> = entries
-                .iter()
-                .map(|(key, _)| add(&Value::String(key.clone()), objects))
-                .collect();
-            let values: Vec<usize> = entries
-                .iter()
-                .map(|(_, entry)| add(entry, objects))
-                .collect();
-            // References are filled in once the total is known (their width depends on it): placeholders now.
-            let mut out = Vec::new();
-            marker(0xd0, entries.len(), &mut out);
-            for reference in keys.iter().chain(&values) {
-                out.extend(reference.to_be_bytes());
-            }
-            out
-        }
-    };
-    objects[index] = encoded;
-    index
-}
-
-/// A binary plist whose root is `value`.
-#[must_use]
-pub fn write(value: &Value) -> Vec<u8> {
-    let mut objects = Vec::new();
-    add(value, &mut objects);
-    let reference_width = width_of(objects.len().saturating_sub(1));
-    // Dictionaries were written with 8-byte references; narrow them now that the width is known.
-    let objects: Vec<Vec<u8>> = objects
-        .into_iter()
-        .map(|object| {
-            if object.first().is_none_or(|marker| marker >> 4 != 0xd) {
-                return object;
-            }
-            let (count, header) = if object[0] & 0xf == 0xf {
-                let width = 1usize << (object[1] & 0xf);
-                (be(&object[2..2 + width]).unwrap_or(0), 2 + width)
-            } else {
-                (usize::from(object[0] & 0xf), 1)
-            };
-            let mut narrowed = object[..header].to_vec();
-            for chunk in object[header..].as_chunks::<8>().0 {
-                narrowed.extend(&chunk[8 - reference_width..]);
-            }
-            let _ = count;
-            narrowed
-        })
-        .collect();
-    let mut out = b"bplist00".to_vec();
-    let mut offsets = Vec::new();
-    for object in &objects {
-        offsets.push(out.len());
-        out.extend(object);
-    }
-    let table = out.len();
-    let offset_width = width_of(table);
-    for offset in &offsets {
-        out.extend(&offset.to_be_bytes()[8 - offset_width..]);
-    }
-    out.extend([0; 6]);
-    out.push(u8::try_from(offset_width).unwrap_or(8));
-    out.push(u8::try_from(reference_width).unwrap_or(8));
-    out.extend((objects.len() as u64).to_be_bytes());
-    out.extend(0u64.to_be_bytes());
-    out.extend((table as u64).to_be_bytes());
-    out
-}
-
-/// A binary plist whose root is a dictionary with these entries, in order.
-#[must_use]
-pub fn write_dictionary(entries: &[(&str, Value)]) -> Vec<u8> {
-    write(&Value::Dictionary(
-        entries
-            .iter()
-            .map(|(key, value)| ((*key).to_owned(), value.clone()))
-            .collect(),
-    ))
-}
-
-/// How deep dictionaries may nest before the reader gives up.
-const MAX_DEPTH: usize = 16;
-
-/// What one [`read`] may spend. Each object it visits costs 1, plus the length of its content: the bytes of a string or of
-/// data, the references of a dictionary. References may name one object any number of times, so the size of the input does
-/// not bound what it decodes to; this does.
-const READ_BUDGET: usize = 4 << 20;
-
-struct Plist<'a> {
-    bytes: &'a [u8],
-    offset_width: usize,
-    reference_width: usize,
-    table: usize,
-    objects: usize,
-}
-
-impl Plist<'_> {
-    fn offset_of(&self, index: usize) -> Option<usize> {
-        if index >= self.objects {
-            return None;
-        }
-        let at = self
-            .table
-            .checked_add(index.checked_mul(self.offset_width)?)?;
-        let offset = be(self.bytes.get(at..at.checked_add(self.offset_width)?)?)?;
-        (offset < self.bytes.len()).then_some(offset)
-    }
-
-    /// The count in an object's marker or in the integer object after it, and where the content starts.
-    fn count_at(&self, offset: usize) -> Option<(usize, usize)> {
-        let low = usize::from(self.bytes.get(offset)? & 0xf);
-        if low != 0xf {
-            return Some((low, offset.checked_add(1)?));
-        }
-        let int = *self.bytes.get(offset.checked_add(1)?)?;
-        if int >> 4 != 1 {
-            return None;
-        }
-        let width = 1usize.checked_shl(u32::from(int & 0xf))?;
-        let start = offset.checked_add(2)?;
-        let end = start.checked_add(width)?;
-        Some((be(self.bytes.get(start..end)?)?, end))
-    }
-
-    fn value(&self, index: usize, depth: usize, left: &mut usize) -> Option<Value> {
-        /// Take `cost` from what a read has left, before it allocates or copies that much; `None` once it is spent.
-        fn charge(left: &mut usize, cost: usize) -> Option<()> {
-            *left = left.checked_sub(cost)?;
-            Some(())
-        }
-
-        charge(left, 1)?;
-        let offset = self.offset_of(index)?;
-        let marker = *self.bytes.get(offset)?;
-        match marker >> 4 {
-            0 => match marker {
-                0x08 => Some(Value::Bool(false)),
-                0x09 => Some(Value::Bool(true)),
-                _ => None,
-            },
-            1 => {
-                let width = 1usize.checked_shl(u32::from(marker & 0xf))?;
-                let start = offset.checked_add(1)?;
-                let raw = self.bytes.get(start..start.checked_add(width)?)?;
-                // An 8-byte integer is signed; shorter ones are unsigned.
-                if width == 8 {
-                    Some(Value::Integer(i64::from_be_bytes(raw.try_into().ok()?)))
-                } else {
-                    Some(Value::Integer(i64::try_from(be(raw)?).ok()?))
-                }
-            }
-            2 => {
-                let start = offset.checked_add(1)?;
-                match marker & 0xf {
-                    2 => Some(Value::Real(f64::from(f32::from_be_bytes(
-                        self.bytes
-                            .get(start..start.checked_add(4)?)?
-                            .try_into()
-                            .ok()?,
-                    )))),
-                    3 => Some(Value::Real(f64::from_be_bytes(
-                        self.bytes
-                            .get(start..start.checked_add(8)?)?
-                            .try_into()
-                            .ok()?,
-                    ))),
-                    _ => None,
-                }
-            }
-            4 => {
-                let (length, start) = self.count_at(offset)?;
-                let data = self.bytes.get(start..start.checked_add(length)?)?;
-                charge(left, data.len())?;
-                Some(Value::Data(data.to_vec()))
-            }
-            5 => {
-                let (length, start) = self.count_at(offset)?;
-                let text = self.bytes.get(start..start.checked_add(length)?)?;
-                charge(left, text.len())?;
-                Some(Value::String(String::from_utf8(text.to_vec()).ok()?))
-            }
-            6 => {
-                let (length, start) = self.count_at(offset)?;
-                let data = self
-                    .bytes
-                    .get(start..start.checked_add(length.checked_mul(2)?)?)?;
-                charge(left, data.len())?;
-                let units: Vec<u16> = data
-                    .as_chunks::<2>()
-                    .0
-                    .iter()
-                    .map(|pair| u16::from_be_bytes(*pair))
-                    .collect();
-                Some(Value::String(String::from_utf16(&units).ok()?))
-            }
-            0xd if depth < MAX_DEPTH => {
-                let (count, start) = self.count_at(offset)?;
-                // The keys' references and the values' must all be in the input, whatever the count says.
-                let references = count.checked_mul(2)?.checked_mul(self.reference_width)?;
-                self.bytes.get(start..start.checked_add(references)?)?;
-                charge(left, references)?;
-                let reference = |at: usize| -> Option<usize> {
-                    let end = at.checked_add(self.reference_width)?;
-                    be(self.bytes.get(at..end)?)
-                };
-                let entries = (0..count)
-                    .map(|entry| {
-                        let key_at = start.checked_add(entry.checked_mul(self.reference_width)?)?;
-                        let value_at = start.checked_add(
-                            count
-                                .checked_add(entry)?
-                                .checked_mul(self.reference_width)?,
-                        )?;
-                        let Value::String(key) = self.value(reference(key_at)?, depth + 1, left)?
-                        else {
-                            return None;
-                        };
-                        Some((key, self.value(reference(value_at)?, depth + 1, left)?))
-                    })
-                    .collect::<Option<Vec<_>>>()?;
-                Some(Value::Dictionary(entries))
-            }
-            _ => None,
-        }
-    }
-}
-
-/// The root object of a binary plist, or `None` if the bytes are not one this reader understands, or are one that would
-/// take more than a few MiB to decode.
+/// The root object of a binary plist, or `None` if the bytes are not one, or are one that would take more than about
+/// 4 MiB decoded. XML and ASCII plists are refused.
 #[must_use]
 pub fn read(bytes: &[u8]) -> Option<Value> {
+    // The crate would try the other two formats.
     if !bytes.starts_with(b"bplist00") {
         return None;
     }
-    let trailer = bytes.get(bytes.len().checked_sub(32)?..)?;
-    let (offset_width, reference_width) = (usize::from(trailer[6]), usize::from(trailer[7]));
-    if !(1..=8).contains(&offset_width) || !(1..=8).contains(&reference_width) {
-        return None;
-    }
-    let plist = Plist {
-        bytes,
-        offset_width,
-        reference_width,
-        table: be(&trailer[24..32])?,
-        objects: be(&trailer[8..16])?,
-    };
-    plist.value(be(&trailer[16..24])?, 0, &mut { READ_BUDGET })
+    SizeCheck::run(bytes)?;
+    Value::from_reader(Cursor::new(bytes)).ok()
 }
 
-/// The entries of a binary plist whose root is a dictionary, in order; `None` for anything else.
+/// A binary plist whose root is `value`.
+///
+/// # Panics
+///
+/// Never: the crate's writer fails only if the output does, which a `Vec` does not, or if a dictionary key is not a
+/// string, which a [`Dictionary`] rules out.
 #[must_use]
-pub fn read_dictionary(bytes: &[u8]) -> Option<Vec<(String, Value)>> {
-    match read(bytes)? {
-        Value::Dictionary(entries) => Some(entries),
-        _ => None,
+pub fn write(value: &Value) -> Vec<u8> {
+    let mut out = Vec::new();
+    value
+        .to_writer_binary(&mut out)
+        .expect("a value is always writable to a Vec");
+    out
+}
+
+/// A big-endian unsigned number of at most 8 bytes.
+fn be(bytes: &[u8]) -> Option<usize> {
+    let value = bytes
+        .iter()
+        .fold(0u64, |value, &byte| (value << 8) | u64::from(byte));
+    usize::try_from(value).ok()
+}
+
+/// Works out what the root of a plist decodes to, without decoding it.
+///
+/// An object costs a [`Value`] and its content (the bytes of data or a string, the references of an array or a
+/// dictionary), and a collection also costs what each of its references names, every time it is named. The cost is taken
+/// from `left` as the objects are walked, and the walk stops when nothing is left. An object is walked once and its cost
+/// remembered, so every step takes at least a `Value` from the budget, which bounds the walk too.
+struct SizeCheck<'a> {
+    /// The plist up to its trailer.
+    bytes: &'a [u8],
+    offsets: &'a [u8],
+    offset_width: usize,
+    reference_width: usize,
+    left: usize,
+    /// The cost of each object reached so far, by index; `None` while its children are being walked.
+    costs: HashMap<usize, Option<usize>>,
+}
+
+impl<'a> SizeCheck<'a> {
+    /// `None` if the root costs more than [`DECODED_BUDGET`], or if the check meets something the crate refuses.
+    fn run(plist: &'a [u8]) -> Option<()> {
+        let (bytes, trailer) = plist.split_last_chunk::<32>()?;
+        let [offset_width, reference_width] = [trailer[6], trailer[7]].map(usize::from);
+        // The widths the crate reads.
+        if ![offset_width, reference_width]
+            .iter()
+            .all(|width| matches!(width, 1..=4 | 8))
+        {
+            return None;
+        }
+        let objects = be(&trailer[8..16])?;
+        let root = be(&trailer[16..24])?;
+        let offsets = bytes
+            .get(be(&trailer[24..32])?..)?
+            .get(..objects.checked_mul(offset_width)?)?;
+        let mut check = Self {
+            bytes,
+            offsets,
+            offset_width,
+            reference_width,
+            left: DECODED_BUDGET,
+            costs: HashMap::new(),
+        };
+        check.walk(root, 0)
+    }
+
+    /// Charge for the object at `index`, which is inside `depth` collections, and for all it holds.
+    fn walk(&mut self, index: usize, depth: usize) -> Option<()> {
+        /// The content of an object whose marker has a count of items of `width` bytes: in the marker if under 15, else in
+        /// an integer object after it.
+        fn content(object: &[u8], width: usize) -> Option<&[u8]> {
+            let (marker, rest) = object.split_first()?;
+            let (count, rest) = match marker & 0xf {
+                0xf => {
+                    let (integer, rest) = rest.split_first()?;
+                    // The crate looks only at the low two bits, so anything but an integer of 1, 2, 4 or 8 bytes is
+                    // refused here.
+                    if !matches!(integer, 0x10..=0x13) {
+                        return None;
+                    }
+                    let (count, rest) = rest.split_at_checked(1 << (integer & 0x3))?;
+                    (be(count)?, rest)
+                }
+                count => (usize::from(count), rest),
+            };
+            rest.get(..count.checked_mul(width)?)
+        }
+
+        match self.costs.get(&index) {
+            Some(Some(cost)) => {
+                self.left = self.left.checked_sub(*cost)?;
+                return Some(());
+            }
+            // Its own children lead back to it.
+            Some(None) => return None,
+            None => self.costs.insert(index, None),
+        };
+        let before = self.left;
+        let entry = self.offsets.get(index.checked_mul(self.offset_width)?..)?;
+        let object = self.bytes.get(be(entry.get(..self.offset_width)?)?..)?;
+        let (content, is_collection) = match object.first()? >> 4 {
+            // Booleans, integers, reals, dates and UIDs are all in the `Value`.
+            0x0..=0x3 | 0x8 => (&[][..], false),
+            // Data, ASCII strings and UTF-16 strings.
+            0x4 | 0x5 => (content(object, 1)?, false),
+            0x6 => (content(object, 2)?, false),
+            // Arrays, and dictionaries with a key and a value for each entry.
+            0xa => (content(object, self.reference_width)?, true),
+            0xd => (content(object, 2 * self.reference_width)?, true),
+            _ => return None,
+        };
+        self.left = self.left.checked_sub(size_of::<Value>() + content.len())?;
+        if is_collection {
+            if depth == MAX_DEPTH {
+                return None;
+            }
+            for reference in content.chunks_exact(self.reference_width) {
+                self.walk(be(reference)?, depth + 1)?;
+            }
+        }
+        self.costs.insert(index, Some(before - self.left));
+        Some(())
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::{Duration, UNIX_EPOCH};
+
+    use ::plist::{Date, Uid};
+
     use super::*;
+
+    /// An object of `kind` (the high half of its marker) with a count and its content.
+    fn counted(kind: u8, count: usize, content: &[u8]) -> Vec<u8> {
+        let mut out = match u8::try_from(count) {
+            Ok(count) if count < 15 => vec![kind | count],
+            _ => [&[kind | 0xf, 0x13][..], &(count as u64).to_be_bytes()].concat(),
+        };
+        out.extend(content);
+        out
+    }
+
+    fn references(indexes: impl IntoIterator<Item = usize>) -> Vec<u8> {
+        indexes
+            .into_iter()
+            .flat_map(|index| u16::try_from(index).unwrap().to_be_bytes())
+            .collect()
+    }
+
+    fn array(items: &[usize]) -> Vec<u8> {
+        counted(0xa0, items.len(), &references(items.iter().copied()))
+    }
+
+    fn dictionary(keys: &[usize], values: &[usize]) -> Vec<u8> {
+        assert_eq!(keys.len(), values.len());
+        let content = references(keys.iter().chain(values).copied());
+        counted(0xd0, keys.len(), &content)
+    }
+
+    fn string(text: &str) -> Vec<u8> {
+        counted(0x50, text.len(), text.as_bytes())
+    }
+
+    /// The key that [`keyed`] and the crafted dictionaries give to entry `n`.
+    fn key(n: usize) -> String {
+        format!("k{n}")
+    }
+
+    /// The dictionary of these values under the keys `k0`, `k1` and so on.
+    fn keyed(values: impl IntoIterator<Item = Value>) -> Value {
+        let entries = values.into_iter().enumerate();
+        Value::Dictionary(entries.map(|(n, value)| (key(n), value)).collect())
+    }
+
+    /// A plist of these encoded objects, the first of them the root, with an index for each of `indexes`: the position in
+    /// `objects` of the object it names. References are two bytes.
+    fn assemble_indexed(objects: &[Vec<u8>], indexes: impl IntoIterator<Item = usize>) -> Vec<u8> {
+        let mut out = b"bplist00".to_vec();
+        let mut offsets = Vec::new();
+        for object in objects {
+            offsets.push(u32::try_from(out.len()).unwrap());
+            out.extend(object);
+        }
+        let table = out.len();
+        for index in indexes {
+            out.extend(offsets[index].to_be_bytes());
+        }
+        let count = (out.len() - table) / 4;
+        out.extend([0, 0, 0, 0, 0, 0, 4, 2]);
+        out.extend((count as u64).to_be_bytes());
+        out.extend(0u64.to_be_bytes());
+        out.extend((table as u64).to_be_bytes());
+        out
+    }
+
+    /// A plist of these encoded objects, each with its own index and the first of them the root.
+    fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
+        assemble_indexed(objects, 0..objects.len())
+    }
+
+    /// `levels` arrays inside one another around `true`, each naming the one below `count` times.
+    fn nested_arrays(levels: usize, count: usize) -> Vec<u8> {
+        let mut objects: Vec<_> = (1..=levels)
+            .map(|below| array(&vec![below; count]))
+            .collect();
+        objects.push(vec![0x09]);
+        assemble(&objects)
+    }
+
+    /// The same of dictionaries, whose `count` keys are shared by all levels.
+    fn nested_dictionaries(levels: usize, count: usize) -> Vec<u8> {
+        let keys: Vec<_> = (levels + 1..=levels + count).collect();
+        let mut objects: Vec<_> = (1..=levels)
+            .map(|below| dictionary(&keys, &vec![below; count]))
+            .collect();
+        objects.push(vec![0x09]);
+        objects.extend((0..count).map(|n| string(&key(n))));
+        assemble(&objects)
+    }
+
+    /// `value` inside `levels` of the collections that `wrap` makes.
+    fn wrapped(levels: usize, wrap: impl Fn(Value) -> Value) -> Value {
+        (0..levels).fold(Value::Boolean(true), |value, _| wrap(value))
+    }
 
     #[test]
     fn values_round_trip_including_long_and_non_ascii_strings() {
-        let long = "a long string of more than fifteen ascii bytes".to_owned();
-        let entries = vec![
-            ("data".to_owned(), Value::Data(vec![0, 1, 0xff])),
-            ("long data".to_owned(), Value::Data(vec![7; 300])),
-            ("flag".to_owned(), Value::Bool(true)),
-            ("off".to_owned(), Value::Bool(false)),
-            ("small".to_owned(), Value::Integer(5)),
-            ("medium".to_owned(), Value::Integer(257)),
-            ("large".to_owned(), Value::Integer(100_000)),
-            ("huge".to_owned(), Value::Integer(5_000_000_000)),
-            ("negative".to_owned(), Value::Integer(-7)),
-            ("real".to_owned(), Value::Real(0.236)),
-            ("name".to_owned(), Value::String("tester".into())),
-            ("long".to_owned(), Value::String(long.clone())),
+        let long = "a long string of more than fifteen ascii bytes";
+        let date = UNIX_EPOCH + Duration::from_millis(1_600_000_000_500);
+        let entries: Dictionary = [
+            ("data", Value::Data(vec![0, 1, 0xff])),
+            ("long data", Value::Data(vec![7; 300])),
+            ("flag", Value::from(true)),
+            ("off", Value::from(false)),
+            ("small", Value::from(5)),
+            ("medium", Value::from(257)),
+            ("large", Value::from(100_000)),
+            ("huge", Value::from(5_000_000_000_i64)),
+            ("negative", Value::from(-7)),
+            ("unsigned", Value::from(u64::MAX)),
+            ("real", Value::from(0.236)),
+            ("name", Value::from("tester")),
+            ("long", Value::from(long)),
             (
-                "unicode".to_owned(),
-                Value::String("Tëst Üser, with more than fifteen units".into()),
+                "unicode",
+                Value::from("Tëst Üser, with more than fifteen units, one of them 🦀"),
             ),
+            ("date", Value::from(Date::from(date))),
+            ("uid", Value::Uid(Uid::new(70_000))),
             (
-                "nested".to_owned(),
-                Value::Dictionary(vec![("inner".to_owned(), Value::Bool(true))]),
+                "array",
+                Value::Array(vec![Value::from(1), Value::from(long), Value::from(1)]),
             ),
-        ];
-        let plist = write(&Value::Dictionary(entries.clone()));
-        assert_eq!(read(&plist), Some(Value::Dictionary(entries)));
-        assert_eq!(
-            read(&write(&Value::String(long.clone()))),
-            Some(Value::String(long))
-        );
-        assert_eq!(read(&write(&Value::Real(7.5))), Some(Value::Real(7.5)));
+            ("empty", Value::Array(Vec::new())),
+            ("nested", keyed([Value::from(true)])),
+        ]
+        .into_iter()
+        .collect();
+        let value = Value::from(entries);
+        assert_eq!(read(&write(&value)), Some(value));
+        for root in [Value::from(long), Value::from(7.5)] {
+            assert_eq!(read(&write(&root)), Some(root));
+        }
         // More than 14 entries use the long form of the count; and enough objects to need two-byte references.
-        let many: Vec<(String, Value)> = (0..200)
-            .map(|n| (format!("key{n}"), Value::Integer(n)))
-            .collect();
-        assert_eq!(
-            read(&write(&Value::Dictionary(many.clone()))),
-            Some(Value::Dictionary(many))
-        );
+        let many = keyed((0..200).map(Value::from));
+        assert_eq!(read(&write(&many)), Some(many));
     }
 
     #[test]
     fn the_offset_table_does_not_truncate_a_big_plist() {
-        // More than 64 KiB of objects: offsets need three or four bytes.
-        let big: Vec<(String, Value)> = (0..400)
-            .map(|n| (format!("key{n}"), Value::String("x".repeat(300))))
-            .collect();
-        let plist = write(&Value::Dictionary(big.clone()));
+        // More than 64 KiB of objects: offsets need three or four bytes. The strings differ, or the writer would store one.
+        let big = keyed((0..400).map(|n| Value::from(format!("{n:0300}"))));
+        let plist = write(&big);
         assert!(plist.len() > 0x1_0000);
-        assert_eq!(read(&plist), Some(Value::Dictionary(big)));
+        assert_eq!(read(&plist), Some(big));
     }
 
     #[test]
-    fn objects_referenced_many_times_over_are_read_only_within_the_budget() {
-        /// A plist of these encoded objects, the first of them the root, with one-byte references.
-        fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
-            let mut out = b"bplist00".to_vec();
-            let mut offsets = Vec::new();
-            for object in objects {
-                offsets.push(u32::try_from(out.len()).unwrap());
-                out.extend(object);
-            }
-            let table = out.len() as u64;
-            out.extend(offsets.iter().flat_map(|offset| offset.to_be_bytes()));
-            out.extend([0, 0, 0, 0, 0, 0, 4, 1]);
-            out.extend((objects.len() as u64).to_be_bytes());
-            out.extend(0u64.to_be_bytes());
-            out.extend(table.to_be_bytes());
-            out
-        }
-
-        /// A dictionary of `count` entries that are all the same: the key is object `key`, the value object `value`.
-        fn repeated(count: usize, key: u8, value: u8) -> Vec<u8> {
-            let mut out = Vec::new();
-            marker(0xd0, count, &mut out);
-            out.extend(std::iter::repeat_n(key, count));
-            out.extend(std::iter::repeat_n(value, count));
-            out
-        }
-
-        /// `levels` dictionaries inside one another, each of `count` entries that all name the one below, and every key the one
-        /// string object: a few kilobytes that stand for `count` to the power of `levels` values.
-        fn shared_nest(levels: u8, count: usize) -> Vec<u8> {
-            let (key, leaf) = (levels, levels + 1);
-            let mut objects: Vec<Vec<u8>> = (0..levels)
-                .map(|level| {
-                    let below = if level + 1 == levels { leaf } else { level + 1 };
-                    repeated(count, key, below)
-                })
-                .collect();
-            objects.push(string_object("k"));
-            objects.push(vec![0x09]);
-            assemble(&objects)
-        }
-
-        // The same shape small: one object named many times is an ordinary plist.
-        let inner = Value::Dictionary(vec![("k".to_owned(), Value::Bool(true)); 3]);
+    fn shared_collections_are_read_only_within_the_budget() {
+        // One object named many times is an ordinary plist.
+        let three = |value: Value| vec![value; 3];
         assert_eq!(
-            read(&shared_nest(2, 3)),
-            Some(Value::Dictionary(vec![("k".to_owned(), inner); 3]))
+            read(&nested_dictionaries(2, 3)),
+            Some(wrapped(2, |value| keyed(three(value))))
         );
-        // As deep as the reader goes: 100 to the power of 16 values, which would never finish.
-        let deepest = u8::try_from(MAX_DEPTH).unwrap();
-        assert_eq!(read(&shared_nest(deepest, 100)), None);
-
-        // One 64 KiB data object named by every entry: a few entries read, a thousand would be 64 MB.
-        let mut data = Vec::new();
-        marker(0x40, 0x1_0000, &mut data);
-        data.resize(data.len() + 0x1_0000, 7);
-        let shared = |count| assemble(&[repeated(count, 1, 2), string_object("k"), data.clone()]);
-        let entry = ("k".to_owned(), Value::Data(vec![7; 0x1_0000]));
-        assert_eq!(read(&shared(10)), Some(Value::Dictionary(vec![entry; 10])));
-        assert_eq!(read(&shared(1000)), None);
-        // The same with one long string as every key and value.
-        let text = string_object(&"x".repeat(0x1_0000));
-        assert_eq!(read(&assemble(&[repeated(1000, 1, 1), text])), None);
-        // A count of entries the input cannot hold.
-        let mut huge = Vec::new();
-        marker(0xd0, 1 << 40, &mut huge);
-        assert_eq!(read(&assemble(&[huge])), None);
+        assert_eq!(
+            read(&nested_arrays(2, 3)),
+            Some(wrapped(2, |value| Value::Array(three(value))))
+        );
+        // 100 to the power of 16 values, and 2 to the power of 128, which would never finish.
+        for (levels, count) in [(16, 100), (MAX_DEPTH, 2)] {
+            assert_eq!(read(&nested_dictionaries(levels, count)), None);
+            assert_eq!(read(&nested_arrays(levels, count)), None);
+        }
     }
 
     #[test]
-    fn the_recorded_color_spaces_read() {
+    fn a_big_object_is_read_only_as_often_as_the_budget_allows() {
+        const SIZE: usize = 0x1_0000;
+        let data = counted(0x40, SIZE, &[7; SIZE]);
+        let ascii = string(&"x".repeat(SIZE));
+        let utf16 = counted(0x60, SIZE / 2, &[0, b'x'].repeat(SIZE / 2));
+        // As the values of a dictionary: ten are read, a thousand would be 64 MB.
+        let shared = |count: usize| {
+            let keys: Vec<_> = (2..count + 2).collect();
+            let mut objects = vec![dictionary(&keys, &vec![1; count]), data.clone()];
+            objects.extend((0..count).map(|n| string(&key(n))));
+            assemble(&objects)
+        };
+        let value = Value::Data(vec![7; SIZE]);
+        assert_eq!(read(&shared(10)), Some(keyed(vec![value.clone(); 10])));
+        assert_eq!(read(&shared(1000)), None);
+        // In an array, up to the budget: 64 of them are 4 MiB, without the values that hold them.
+        for (object, value) in [
+            (&data, value),
+            (&ascii, Value::from("x".repeat(SIZE))),
+            (&utf16, Value::from("x".repeat(SIZE / 2))),
+        ] {
+            let items = |count| assemble(&[array(&vec![1; count]), object.clone()]);
+            assert_eq!(read(&items(63)), Some(Value::Array(vec![value; 63])));
+            assert_eq!(read(&items(64)), None);
+        }
+        // A repeated key leaves one entry, but it is decoded every time and so counted every time.
+        let repeated =
+            |count| assemble(&[dictionary(&vec![1; count], &vec![1; count]), ascii.clone()]);
+        let text = "x".repeat(SIZE);
+        let one: Dictionary = [(text.clone(), text)].into_iter().collect();
+        assert_eq!(read(&repeated(10)), Some(Value::from(one)));
+        assert_eq!(read(&repeated(1000)), None);
+    }
+
+    #[test]
+    fn many_indexes_of_one_array_are_read_only_within_the_budget() {
+        // The root names indexes 1 to `indexes`, all of one array, which names `true` (the last index) `items` times.
+        let shared = |indexes: usize, items: usize| {
+            let objects = [
+                array(&(1..=indexes).collect::<Vec<_>>()),
+                array(&vec![indexes + 1; items]),
+                vec![0x09],
+            ];
+            let named = std::iter::repeat_n(1, indexes);
+            assemble_indexed(&objects, [0].into_iter().chain(named).chain([2]))
+        };
+        let inner = Value::Array(vec![Value::from(true); 4]);
+        assert_eq!(read(&shared(3, 4)), Some(Value::Array(vec![inner; 3])));
+        // Reading every array once would already be 3.6 billion references.
+        assert_eq!(read(&shared(60_000, 60_000)), None);
+        // Arrays small enough that no single one is over the budget.
+        assert_eq!(read(&shared(60_000, 100)), None);
+    }
+
+    #[test]
+    fn collections_that_contain_themselves_are_refused() {
+        // `{k: root}`, `[root]`, and a longer way round: `[{k: [root]}]`.
+        assert_eq!(
+            read(&assemble(&[dictionary(&[1], &[0]), string("k")])),
+            None
+        );
+        assert_eq!(read(&assemble(&[array(&[0])])), None);
+        let around = [
+            array(&[1]),
+            dictionary(&[3], &[2]),
+            array(&[0]),
+            string("k"),
+        ];
+        assert_eq!(read(&assemble(&around)), None);
+    }
+
+    #[test]
+    fn nesting_stops_at_the_crates_limit() {
+        assert_eq!(
+            read(&nested_arrays(MAX_DEPTH, 1)),
+            Some(wrapped(MAX_DEPTH, |value| Value::Array(vec![value])))
+        );
+        assert_eq!(
+            read(&nested_dictionaries(MAX_DEPTH, 1)),
+            Some(wrapped(MAX_DEPTH, |value| keyed([value])))
+        );
+        for levels in [MAX_DEPTH + 1, 60_000] {
+            assert_eq!(read(&nested_arrays(levels, 1)), None);
+            assert_eq!(read(&nested_dictionaries(levels, 1)), None);
+        }
+    }
+
+    #[test]
+    fn counts_must_be_integers_and_fit_the_input() {
+        // Data, both kinds of string, an array and a dictionary.
+        for kind in [0x40, 0x50, 0x60, 0xa0, 0xd0] {
+            for count in [100, 1 << 40, 1 << 63, usize::MAX] {
+                let plist = assemble(&[counted(kind, count, &[])]);
+                assert_eq!(read(&plist), None, "{kind:#x} of {count}");
+            }
+            // An empty object whose count follows the marker, in an integer and then in what is not one.
+            let empty = |integer: u8, width: usize| {
+                assemble(&[[vec![kind | 0xf, integer], vec![0; width]].concat()])
+            };
+            for (integer, width) in [(0x10, 1), (0x11, 2), (0x12, 4), (0x13, 8)] {
+                assert!(
+                    read(&empty(integer, width)).is_some(),
+                    "{kind:#x} {integer:#x}"
+                );
+            }
+            for integer in [0x00, 0x14, 0x1f, 0x23, 0x24, 0x50, 0xff] {
+                assert_eq!(read(&empty(integer, 16)), None, "{kind:#x} {integer:#x}");
+            }
+        }
+    }
+
+    #[test]
+    fn the_recorded_color_spaces_and_devices_read() {
         for id in crate::connection::RECORDED_COLOR_SPACES {
             let plist = crate::connection::recorded_color_space(id).unwrap();
             assert!(read(plist).is_some(), "color space {:#x}", id.0);
+        }
+        assert!(read(crate::session::RECORDED_DEVICES).is_some());
+    }
+
+    #[test]
+    fn xml_and_ascii_plists_are_refused() {
+        for text in ["<plist><true/></plist>", "{ key = value; }"] {
+            assert!(Value::from_reader(Cursor::new(text)).is_ok(), "{text}");
+            assert_eq!(read(text.as_bytes()), None, "{text}");
         }
     }
 
     #[test]
     fn hostile_plists_are_refused_without_panicking() {
+        assert_eq!(read(b""), None);
         assert_eq!(read(b"nope"), None);
         assert_eq!(read(b"bplist00"), None);
-        // Offsets and lengths near the top of the range.
-        let mut plist = write(&Value::String("abc".into()));
-        let end = plist.len();
-        plist[end - 8..].copy_from_slice(&u64::MAX.to_be_bytes());
-        assert_eq!(read(&plist), None);
-        let mut plist = write(&Value::String("abc".into()));
-        plist[8] = 0x5f;
-        plist[9] = 0x13;
-        plist[10..18].copy_from_slice(&[0xff; 8]);
-        assert_eq!(read(&plist), None);
-        let mut plist = write(&Value::String("abc".into()));
-        let end = plist.len();
-        plist[end - 16..end - 8].copy_from_slice(&u64::MAX.to_be_bytes());
-        assert_eq!(read(&plist), None);
-        // A dictionary that contains itself stops at the depth limit and is refused.
-        let mut looped = write(&Value::Dictionary(vec![(
-            "a".to_owned(),
-            Value::Bool(true),
-        )]));
-        // The root is object 0 at offset 8: marker 0xd1, key reference 1, value reference 2. Point the value at the root.
-        assert_eq!(looped[8..11], [0xd1, 1, 2]);
-        looped[10] = 0;
-        assert_eq!(read(&looped), None);
+        // The object count, the root's index and the table's offset, near the top of the range.
+        let plist = write(&Value::from("abc"));
+        for back in [24, 16, 8] {
+            for number in [u64::MAX, 1 << 63, 1 << 32] {
+                let mut plist = plist.clone();
+                let at = plist.len() - back;
+                plist[at..at + 8].copy_from_slice(&number.to_be_bytes());
+                assert_eq!(read(&plist), None, "{number:#x} at {back} from the end");
+            }
+        }
+        // Widths of the offsets and of the references that the crate does not read.
+        for back in [26, 25] {
+            for width in [0, 5, 9, 0xff] {
+                let mut plist = plist.clone();
+                let at = plist.len() - back;
+                plist[at] = width;
+                assert_eq!(read(&plist), None, "width {width} at {back} from the end");
+            }
+        }
+        // Cut short anywhere.
+        let plist = crate::session::RECORDED_DEVICES;
+        for length in 0..plist.len() {
+            assert_eq!(read(&plist[..length]), None, "{length} bytes");
+        }
     }
 }

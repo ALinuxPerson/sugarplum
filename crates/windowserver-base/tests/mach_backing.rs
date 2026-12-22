@@ -938,7 +938,7 @@ fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, number: usize| {
-        let plist = write(&Value::Integer(number as i64));
+        let plist = write(&Value::from(number as i64));
         ask(server, client, &RegisterColorSpace { plist })
     };
     for number in 0..MAX_COLOR_SPACES {

@@ -298,6 +298,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
+name = "color"
+version = "0.3.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2ec7c5eb7a16992b1904d76c517d170ab353b0e0b3d5a0c81a8a0cd1037893cf"
+
+[[package]]
 name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1798,6 +1804,7 @@ name = "sugarplum-mig"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "color",
  "euclid",
  "num_enum",
  "plist",
@@ -1811,6 +1818,7 @@ name = "sugarplum-models"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "color",
  "derive_more",
  "euclid",
  "evdev",
@@ -1824,6 +1832,7 @@ name = "sugarplum-protocol"
 version = "0.1.0"
 dependencies = [
  "bitflags",
+ "color",
  "num_enum",
  "serde",
  "serde_json",
@@ -1848,6 +1857,7 @@ dependencies = [
 name = "sugarplum-skylight-ffi"
 version = "0.1.0"
 dependencies = [
+ "color",
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-protocol",
@@ -1862,6 +1872,7 @@ version = "0.1.0"
 dependencies = [
  "block2",
  "cc",
+ "color",
  "dispatch2",
  "euclid",
  "libc",
@@ -1903,6 +1914,7 @@ dependencies = [
 name = "sugarplum-windowserver-base"
 version = "0.1.0"
 dependencies = [
+ "color",
  "derive_more",
  "euclid",
  "evdev",

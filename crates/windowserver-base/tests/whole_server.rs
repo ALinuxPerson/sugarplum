@@ -3,6 +3,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
+use color::Rgba8;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, EventMask, FrontOptions,
@@ -2151,7 +2152,7 @@ fn menu_bars(image: WindowKey, highlight: Option<f32>) -> ClientMessage {
             width: 50.0,
             height: 24.0,
         }),
-        tint: Some([0, 112, 245, 255]),
+        tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
         ..MenuBarRecord::default()
     })
 }
@@ -2188,7 +2189,7 @@ fn the_bar_shows_the_owners_record_and_only_its_own_messages_redraw() {
         (view.image, highlight_x(&server)),
         (Some(a_image), Some(130.0))
     );
-    assert_eq!(view.tint, Some([0, 112, 245, 255]));
+    assert_eq!(view.tint.map(Rgba8::to_u8_array), Some([0, 112, 245, 255]));
     // The same record again changes nothing on screen.
     assert!(!send(&mut server, a, menu_bars(a_image, Some(130.0))).redraw);
     assert!(send(&mut server, a, menu_bars(a_image, None)).redraw);

@@ -1,5 +1,7 @@
 //! What an app tells WindowServer about its menu bar (`SLSSetMenuBars`).
 
+use color::Rgba8;
+
 use crate::{DesktopLength, WindowId};
 
 /// The height of the menu bar, in desktop points.
@@ -33,8 +35,8 @@ pub struct MenuBarRecord {
     pub revealed: bool,
     /// The first of `menuBarMenuTitlesArray`: the highlighted title, `None` when no menu is open.
     pub highlight: Option<MenuBarRect>,
-    /// `menuBarTitleMaterialTintColor` as 8-bit RGBA, from the attributes.
-    pub tint: Option<[u8; 4]>,
+    /// `menuBarTitleMaterialTintColor`, from the attributes.
+    pub tint: Option<Rgba8>,
     /// `kSLSMenuBarReduceTransparency`, from the attributes.
     pub reduce_transparency: bool,
     /// `kSLSMenuBarIncreasedContrast`, from the attributes.

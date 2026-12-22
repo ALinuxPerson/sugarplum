@@ -1,5 +1,6 @@
 //! The frames and messages on the wire.
 
+use color::Rgba8;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EventMask, FrontOptions,
@@ -80,7 +81,7 @@ const fn open_menu_bar() -> MenuBarRecord {
             width: 50.5,
             height: 24.0,
         }),
-        tint: Some([0, 112, 245, 255]),
+        tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
         reduce_transparency: true,
         increased_contrast: false,
         rtl: false,

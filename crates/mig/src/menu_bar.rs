@@ -3,6 +3,7 @@
 //! The layout is from the disassembly of the client's `SLSSetMenuBars` and the server's stub in SkyLight 20G1443, and
 //! agrees with the 42 samples of the Big Sur recordings, 32 of which have the array of bars.
 
+use color::{AlphaColor, Srgb};
 use sugarplum_models::{
     DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, MessageId, SpaceId, WindowId,
 };
@@ -72,8 +73,8 @@ pub struct MenuBarAttributes {
     pub inactive_material: i32,
     /// `menuBarTitleMaterial`, -1 for none.
     pub title_material: i32,
-    /// `menuBarTitleMaterialTintColor`: sRGB red, green, blue and alpha, all 0 if the app gave no color.
-    pub title_tint: [f32; 4],
+    /// `menuBarTitleMaterialTintColor`, all 0 if the app gave no color.
+    pub title_tint: AlphaColor<Srgb>,
     /// `kSLSMenuBarHasHiddenUserspaceBarKey`.
     pub hidden_userspace_bar: bool,
     /// `menuBarRTL`.
@@ -211,11 +212,8 @@ impl SetMenuBars {
     #[must_use]
     pub fn record(&self) -> MenuBarRecord {
         // All 0 is no color.
-        let tint = (self.attributes.title_tint != [0.0; 4]).then(|| {
-            self.attributes
-                .title_tint
-                .map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
-        });
+        let title_tint = self.attributes.title_tint;
+        let tint = (title_tint.components != [0.0; 4]).then(|| title_tint.to_rgba8());
         let attributes = MenuBarRecord {
             tint,
             reduce_transparency: self.attributes.reduce_transparency,
@@ -277,7 +275,7 @@ impl RequestMessage for SetMenuBars {
                 active_material: body.active_material.get(),
                 inactive_material: body.inactive_material.get(),
                 title_material: body.title_material.get(),
-                title_tint: body.title_tint.map(F32::get),
+                title_tint: AlphaColor::new(body.title_tint.map(F32::get)),
                 hidden_userspace_bar: body.hidden_userspace_bar.get(),
                 rtl: body.rtl.get(),
                 increased_contrast: body.increased_contrast.get(),
@@ -300,7 +298,7 @@ impl RequestMessage for SetMenuBars {
                 active_material: attributes.active_material.into(),
                 inactive_material: attributes.inactive_material.into(),
                 title_material: attributes.title_material.into(),
-                title_tint: attributes.title_tint.map(F32::new),
+                title_tint: attributes.title_tint.components.map(F32::new),
                 hidden_userspace_bar: attributes.hidden_userspace_bar.into(),
                 rtl: attributes.rtl.into(),
                 increased_contrast: attributes.increased_contrast.into(),
@@ -312,6 +310,7 @@ impl RequestMessage for SetMenuBars {
 
 #[cfg(test)]
 mod tests {
+    use color::Rgba8;
     use sugarplum_models::PortKind;
 
     use super::*;
@@ -394,7 +393,7 @@ mod tests {
                     active_material: -1,
                     inactive_material: -1,
                     title_material: -1,
-                    title_tint: [0.0, 0.439_215_7, 0.960_784_3, 1.0],
+                    title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
                     hidden_userspace_bar: false,
                     rtl: false,
                     increased_contrast: false,
@@ -414,7 +413,7 @@ mod tests {
                 width: 52.0,
                 height: 24.0,
             }),
-            tint: Some([0, 112, 245, 255]),
+            tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
             reduce_transparency: true,
             increased_contrast: false,
             rtl: false,
@@ -502,8 +501,8 @@ mod tests {
             ),
             (0x4f4e_4d4c, 0x5352_5150, 0x5756_5554)
         );
-        assert_eq!(attributes.title_tint[0].to_bits(), 0x5b5a_5958);
-        assert_eq!(attributes.title_tint[3].to_bits(), 0x6766_6564);
+        assert_eq!(attributes.title_tint.components[0].to_bits(), 0x5b5a_5958);
+        assert_eq!(attributes.title_tint.components[3].to_bits(), 0x6766_6564);
         assert_eq!(
             (attributes.hidden_userspace_bar, attributes.rtl),
             (true, false)
@@ -559,7 +558,7 @@ mod tests {
         assert_eq!(
             decoded.record(),
             MenuBarRecord {
-                tint: Some([0, 112, 245, 255]),
+                tint: Some(Rgba8::from_u8_array([0, 112, 245, 255])),
                 reduce_transparency: true,
                 ..MenuBarRecord::default()
             }
@@ -571,14 +570,17 @@ mod tests {
         let mut request = typed(&request(&hex(&[BAR, TITLE, NULL_RECT].concat()), 1));
         request.bars[0].available_space = -1;
         request.bars[0].reveal = 0.0;
-        request.attributes.title_tint = [0.0; 4];
+        request.attributes.title_tint = AlphaColor::new([0.0; 4]);
         let record = request.record();
         assert_eq!(
             (record.available_space, record.revealed, record.tint),
             (None, false, None)
         );
-        request.attributes.title_tint = [-1.0, 2.0, f32::NAN, 0.5];
-        assert_eq!(request.record().tint, Some([0, 255, 0, 128]));
+        request.attributes.title_tint = AlphaColor::new([-1.0, 2.0, f32::NAN, 0.5]);
+        assert_eq!(
+            request.record().tint.map(Rgba8::to_u8_array),
+            Some([0, 255, 0, 128])
+        );
         for odd in [f64::NAN, f64::NEG_INFINITY, 1e300] {
             request.bars[0].titles[0] = [158.0, 0.0, odd, 24.0];
             assert_eq!(request.record().highlight, None, "{odd}");

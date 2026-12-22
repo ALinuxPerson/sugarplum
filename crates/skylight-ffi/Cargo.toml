@@ -17,4 +17,5 @@ sugarplum-protocol.workspace = true
 sugarplum-skylight.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
+color.workspace = true
 tracing.workspace = true

@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 bitflags.workspace = true
+color.workspace = true
 derive_more.workspace = true
 euclid.workspace = true
 evdev.workspace = true

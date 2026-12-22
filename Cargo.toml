@@ -26,6 +26,7 @@ block2 = "0.6"
 calloop = { version = "0.14", features = ["signals"] }
 cc = "1"
 clap = { version = "4", features = ["derive", "env"] }
+color = "0.3.3"
 derive_more = { version = "2", features = ["debug", "display", "from", "into"] }
 directories = "6"
 dispatch2 = "0.3"

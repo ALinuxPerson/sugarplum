@@ -25,27 +25,23 @@ pub fn backing_scale(output_scale: f64) -> DisplayScale {
     })
 }
 
-const OUTPUT_BACKGROUND: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
-const DESKTOP_BACKGROUND: [f32; 4] = [0.12, 0.14, 0.18, 1.0];
-const MENUBAR_COLOR: [f32; 4] = [0.88, 0.90, 0.94, 1.0];
+const OUTPUT_BACKGROUND: Color32F = Color32F::BLACK;
+const DESKTOP_BACKGROUND: Color32F = Color32F::new(0.12, 0.14, 0.18, 1.0);
+const MENUBAR_COLOR: Color32F = Color32F::new(0.88, 0.90, 0.94, 1.0);
 /// The pill behind the highlighted title is the bar colour times 192/218: Big Sur in software
 /// rendering drew it gray (192, 192, 192) on a (218, 218, 218) bar. The tint the app sends is not
 /// used yet.
 const PILL_RATIO: f32 = 192.0 / 218.0;
-const PILL_COLOR: [f32; 4] = [
-    MENUBAR_COLOR[0] * PILL_RATIO,
-    MENUBAR_COLOR[1] * PILL_RATIO,
-    MENUBAR_COLOR[2] * PILL_RATIO,
-    1.0,
-];
 /// The pill's rows in points from the top of the bar as `(first, end, inset)`: a rounded rectangle of
 /// about 3 points radius, measured from a Big Sur capture. Each row is cut `inset` points at both
 /// ends.
 const PILL_ROWS: [(u32, u32, i32); 5] =
     [(0, 1, 3), (1, 3, 1), (3, 21, 0), (21, 23, 1), (23, 24, 3)];
 
-const fn color(rgba: [f32; 4]) -> Color32F {
-    Color32F::new(rgba[0], rgba[1], rgba[2], rgba[3])
+/// [`MENUBAR_COLOR`] times [`PILL_RATIO`], as opaque as the bar.
+fn pill_color() -> Color32F {
+    let [r, g, b, a] = MENUBAR_COLOR.components();
+    Color32F::new(r * PILL_RATIO, g * PILL_RATIO, b * PILL_RATIO, a)
 }
 
 /// A size in backing pixels as smithay's output size.
@@ -370,14 +366,10 @@ fn draw_menu_bar<F: Frame, B: Backings>(
 ) -> Result<(), F::Error> {
     let view = server.menu_bar();
     let strip = layout.rect_to_output(view.rect);
-    frame.draw_solid(
-        strip,
-        &[Rectangle::from_size(strip.size)],
-        color(MENUBAR_COLOR),
-    )?;
+    frame.draw_solid(strip, &[Rectangle::from_size(strip.size)], MENUBAR_COLOR)?;
     if let Some(highlight) = view.highlight {
         for span in pill_spans(layout, view.rect, highlight) {
-            frame.draw_solid(span, &[Rectangle::from_size(span.size)], color(PILL_COLOR))?;
+            frame.draw_solid(span, &[Rectangle::from_size(span.size)], pill_color())?;
         }
     }
     if let Some((win, dst)) = layout.bar_image(server)
@@ -424,13 +416,13 @@ pub fn draw<F: Frame, B: Backings>(
     cursor_at: Option<DesktopPoint>,
 ) -> Result<(), F::Error> {
     let full = Rectangle::<i32, Physical>::from_size(layout.output);
-    frame.clear(color(OUTPUT_BACKGROUND), &[full])?;
+    frame.clear(OUTPUT_BACKGROUND, &[full])?;
     let desktop = layout.desktop_rect();
     // Damage rectangles are relative to the destination rectangle.
     frame.draw_solid(
         desktop,
         &[Rectangle::from_size(desktop.size)],
-        color(DESKTOP_BACKGROUND),
+        DESKTOP_BACKGROUND,
     )?;
 
     draw_windows(frame, scene, layout, server.drawn_below_menu_bar())?;
@@ -556,11 +548,12 @@ mod tests {
     #[test]
     fn the_pill_is_the_bar_colour_in_gray() {
         // Big Sur: (192, 192, 192) on (218, 218, 218).
+        let (pill, bar) = (pill_color().components(), MENUBAR_COLOR.components());
         for channel in 0..3 {
-            let ratio = PILL_COLOR[channel] / MENUBAR_COLOR[channel];
+            let ratio = pill[channel] / bar[channel];
             assert!((ratio - 192.0 / 218.0).abs() < 1e-6);
         }
-        assert_eq!(PILL_COLOR[3], 1.0);
+        assert_eq!(pill[3], 1.0);
     }
 
     #[test]

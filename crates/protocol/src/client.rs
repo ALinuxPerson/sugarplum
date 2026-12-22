@@ -1,5 +1,6 @@
 //! Messages from apps to WindowServer.
 
+use color::Rgba8;
 use sugarplum_models::{
     BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
     MenuBarRecord, MenuBarRect, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
@@ -554,7 +555,7 @@ impl Encode for ClientMessage {
                         highlight.width.into(),
                         highlight.height.into(),
                     ],
-                    tint: record.tint.unwrap_or_default(),
+                    tint: record.tint.map_or([0; 4], Rgba8::to_u8_array),
                     unused: [0; 4],
                 });
                 frame.wid.set(record.image_window.0);
@@ -721,7 +722,7 @@ impl Decode for ClientMessage {
                         width,
                         height,
                     }),
-                    tint: has(bit::TINT).then_some(text.tint),
+                    tint: has(bit::TINT).then_some(Rgba8::from_u8_array(text.tint)),
                     reduce_transparency: has(bit::REDUCE_TRANSPARENCY),
                     increased_contrast: has(bit::INCREASED_CONTRAST),
                     rtl: has(bit::RTL),

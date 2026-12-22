@@ -62,10 +62,14 @@ unsafe extern "C-unwind" fn release_pixels(info: Raw, _: Raw) {
     }
 }
 
-fn rgb() -> Option<CFRetained<CGColorSpace>> {
+/// The sRGB color space, or `None` if CoreGraphics does not have it.
+pub(crate) fn srgb() -> Option<CFRetained<CGColorSpace>> {
     // SAFETY: the linked framework initializes its constant before use.
     CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
-        .or_else(CGColorSpace::new_device_rgb)
+}
+
+fn rgb() -> Option<CFRetained<CGColorSpace>> {
+    srgb().or_else(CGColorSpace::new_device_rgb)
 }
 
 /// The sRGB color space, falling back to device RGB.

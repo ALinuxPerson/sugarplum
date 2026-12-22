@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
+use color::{AlphaColor, Rgba8};
 use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
@@ -1082,7 +1083,7 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
             active_material: -1,
             inactive_material: -1,
             title_material: -1,
-            title_tint: [0.0, 0.439_215_7, 0.960_784_3, 1.0],
+            title_tint: AlphaColor::new([0.0, 0.439_215_7, 0.960_784_3, 1.0]),
             hidden_userspace_bar: false,
             rtl: false,
             increased_contrast: false,
@@ -1121,7 +1122,10 @@ fn the_front_apps_menu_bar_over_mach_is_the_one_shown() {
     assert!(fx.redraw);
     assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
     assert_eq!(shown_bar(&server), (Some((front.pid, image)), title(158.0)));
-    assert_eq!(server.menu_bar().tint, Some([0, 112, 245, 255]));
+    assert_eq!(
+        server.menu_bar().tint.map(Rgba8::to_u8_array),
+        Some([0, 112, 245, 255])
+    );
     // The same again changes nothing.
     assert!(!tell(&mut server, front, &menu_bars(image, Some(158.0))).redraw);
 

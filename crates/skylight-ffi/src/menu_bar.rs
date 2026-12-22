@@ -3,6 +3,7 @@
 //!
 //! Each signature was read from the Big Sur 20G1443 x86_64 disassembly (`SkyLight`).
 
+use color::Rgba8;
 use sugarplum_models::{ConnectionId, DesktopLength, MenuBarRecord, MenuBarRect, WindowId};
 use sugarplum_sys::{cf, darwin::Raw};
 
@@ -74,10 +75,10 @@ fn flags(object: Raw) -> u32 {
 }
 
 #[allow(unsafe_code)]
-fn color(object: Raw) -> Option<[u8; 4]> {
+fn color(object: Raw) -> Option<Rgba8> {
     // SAFETY: `object` is null or live, and the reader checks its type.
     let color = unsafe { cf::read_color(object) };
-    color.map(bytes)
+    color.map(|color| color.to_rgba8())
 }
 
 /// The first title's rectangle: a 32-byte CFData of four doubles, in menu bar points.
@@ -100,11 +101,6 @@ fn first_title(titles: Raw) -> Option<MenuBarRect> {
         width: next()? as f32,
         height: next()? as f32,
     })
-}
-
-/// A color's components as 8-bit RGBA.
-fn bytes(color: [f64; 4]) -> [u8; 4] {
-    color.map(|value| (value.clamp(0.0, 1.0) * 255.0).round() as u8)
 }
 
 /// What the first bar dictionary and the attributes say. Whatever is missing, or not the type it
@@ -145,7 +141,7 @@ abi! {
                 flags = record.flags,
                 revealed = record.revealed,
                 highlight = ?record.highlight,
-                tint = ?record.tint,
+                tint = ?record.tint.map(Rgba8::to_u8_array),
                 reduce_transparency = record.reduce_transparency,
                 increased_contrast = record.increased_contrast,
                 rtl = record.rtl,
@@ -243,11 +239,5 @@ mod tests {
         // A bar array that is not an array has no first element.
         let record = read_record(cf::string("x").as_raw(), cf::string("y").as_raw());
         assert_eq!(record, MenuBarRecord::default());
-    }
-
-    #[test]
-    fn colors_become_bytes() {
-        assert_eq!(bytes([0.0, 0.44, 0.96, 1.0]), [0, 112, 245, 255]);
-        assert_eq!(bytes([-1.0, 2.0, f64::NAN, 0.5]), [0, 255, 0, 128]);
     }
 }

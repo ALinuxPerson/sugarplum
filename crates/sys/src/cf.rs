@@ -1,11 +1,13 @@
 //! CoreFoundation ownership, value conversions and custom CF classes.
 
+use crate::coregraphics::srgb;
 use crate::darwin::Raw;
+use color::{AlphaColor, Srgb};
 use objc2_core_foundation::{
     CFArray, CFBoolean, CFBundle, CFData, CFDictionary, CFMachPort, CFMutableDictionary, CFNumber,
     CFRetained, CFString, CFType, CFUUID, Type,
 };
-use objc2_core_graphics::CGColor;
+use objc2_core_graphics::{CGColor, CGColorRenderingIntent};
 use std::marker::PhantomData;
 use std::ptr::{NonNull, null_mut};
 use std::sync::{Mutex, OnceLock};
@@ -243,28 +245,36 @@ pub unsafe fn dictionary_value(object: Raw, key: &str) -> Raw {
     unsafe { dictionary.value(key_ptr) }.cast_mut()
 }
 
-/// The components of a CGColor as RGBA: red, green, blue and alpha, or gray and alpha, or red, green and
-/// blue. `None` for null, another CF type or a color with other components.
+/// A CGColor of any color space, in sRGB. A color already in sRGB keeps its components (as `f32`), and
+/// CoreGraphics converts any other. `None` for null, another CF type, or a color CoreGraphics can't
+/// convert.
 ///
 /// # Safety
 /// `object` must be null or a live CF object.
-pub unsafe fn read_color(object: Raw) -> Option<[f64; 4]> {
+pub unsafe fn read_color(object: Raw) -> Option<AlphaColor<Srgb>> {
     // SAFETY: the caller's contract, for the duration of this call.
     let object = unsafe { borrow(object) }?;
     let color = object.downcast_ref::<CGColor>()?;
-    let count = CGColor::number_of_components(Some(color));
-    let components = CGColor::components(Some(color));
+    let srgb = srgb()?;
+    let color = if CGColor::color_space(Some(color)).as_ref() == Some(&srgb) {
+        color.retain()
+    } else {
+        let intent = CGColorRenderingIntent::RenderingIntentDefault;
+        // SAFETY: the options are the only argument with a requirement, and there are none.
+        unsafe {
+            CGColor::new_copy_by_matching_to_color_space(Some(&srgb), intent, Some(color), None)
+        }?
+    };
+    let count = CGColor::number_of_components(Some(&color));
+    let components = CGColor::components(Some(&color));
     if components.is_null() {
         return None;
     }
-    // SAFETY: CoreGraphics returns `count` components that live as long as the color.
-    let values = unsafe { std::slice::from_raw_parts(components, count) };
-    match *values {
-        [red, green, blue, alpha] => Some([red, green, blue, alpha]),
-        [gray, alpha] => Some([gray, gray, gray, alpha]),
-        [red, green, blue] => Some([red, green, blue, 1.0]),
-        _ => None,
-    }
+    // SAFETY: CoreGraphics returns `count` components that live as long as `color`, which this
+    // function holds.
+    let components = unsafe { std::slice::from_raw_parts(components, count) };
+    let components: [f64; 4] = components.try_into().ok()?;
+    Some(AlphaColor::new(components.map(|value| value as f32)))
 }
 
 /// A new array of the given objects.
@@ -452,21 +462,51 @@ mod tests {
         unsafe { read_i64_array(object) }
     }
 
-    fn color(object: Raw) -> Option<[f64; 4]> {
-        // SAFETY: every caller passes a live object or null.
-        unsafe { read_color(object) }
+    /// The components `read_color` gives for a color.
+    fn srgb_components(color: &CGColor) -> Option<[f32; 4]> {
+        let object = Object::from_retained(AsRef::<CFType>::as_ref(color).retain());
+        // SAFETY: `object` holds a live color.
+        unsafe { read_color(object.as_raw()) }.map(|color| color.components)
     }
 
     #[test]
-    fn a_color_reads_back_as_rgba() {
-        let accent = CGColor::new_generic_rgb(0.0, 0.5, 0.75, 1.0);
-        let accent = Object::from_retained(AsRef::<CFType>::as_ref(&*accent).retain());
-        assert_eq!(color(accent.as_raw()), Some([0.0, 0.5, 0.75, 1.0]));
-        let gray = CGColor::new_generic_gray(0.25, 0.5);
-        let gray = Object::from_retained(AsRef::<CFType>::as_ref(&*gray).retain());
-        assert_eq!(color(gray.as_raw()), Some([0.25, 0.25, 0.25, 0.5]));
-        assert_eq!(color(string("red").as_raw()), None);
-        assert_eq!(color(null_mut()), None);
+    fn an_srgb_color_reads_back_unchanged() {
+        let components = [0.0, 0.439_215_7, 0.960_784_3, 0.25];
+        let [red, green, blue, alpha] = components.map(f64::from);
+        let color = CGColor::new_srgb(red, green, blue, alpha);
+        assert_eq!(srgb_components(&color), Some(components));
+        // The comparison that keeps such a color away from the conversion.
+        assert_eq!(CGColor::color_space(Some(&color)), srgb());
+    }
+
+    #[test]
+    fn colors_of_other_spaces_are_converted_to_srgb() {
+        // Each differs from the color's own components by more than the tolerance.
+        for (color, expected) in [
+            (
+                CGColor::new_generic_rgb(0.0, 0.5, 0.75, 0.5),
+                [0.0, 0.576, 0.796, 0.5],
+            ),
+            (
+                CGColor::new_generic_gray(0.5, 0.5),
+                [0.572, 0.572, 0.572, 0.5],
+            ),
+        ] {
+            let converted = srgb_components(&color).expect("converts");
+            for (got, want) in converted.into_iter().zip(expected) {
+                assert!((got - want).abs() < 0.01, "{converted:?}, not {expected:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_colors_are_read_as_colors() {
+        let read = |object| {
+            // SAFETY: both callers below pass a live object or null.
+            unsafe { read_color(object) }
+        };
+        assert!(read(string("red").as_raw()).is_none());
+        assert!(read(null_mut()).is_none());
     }
 
     #[test]

@@ -218,6 +218,34 @@ mod tests {
         );
     }
 
+    /// The contents `constant_exports.c` gives an exported CFString. It is compiled into the overlay
+    /// only, not into this test, so its source is read.
+    fn exported_string(name: &str) -> Option<&'static str> {
+        include_str!("constant_exports.c").lines().find_map(|line| {
+            if let Some(rest) = line.strip_prefix("DEFINE_SKYLIGHT_CFSTR_VALUE(") {
+                let (exported, value) = rest.strip_suffix("\")")?.split_once(", \"")?;
+                return (exported == name).then_some(value);
+            }
+            let exported = line
+                .strip_prefix("DEFINE_SKYLIGHT_CFSTR(")?
+                .strip_suffix(')')?;
+            (exported == name).then_some(exported)
+        })
+    }
+
+    #[test]
+    fn the_exported_keys_are_the_ones_read_back() {
+        for (exported, key) in [
+            ("kSLMenuBarIsRevealedKey", REVEALED),
+            ("kSLMenuBarTitleMaterialTintColorKey", TINT),
+            ("kSLSMenuBarReduceTransparency", REDUCE_TRANSPARENCY),
+            ("kSLSMenuBarIncreasedContrast", INCREASED_CONTRAST),
+            ("kSLSMenuBarRTLKey", RTL),
+        ] {
+            assert_eq!(exported_string(exported), Some(key), "{exported}");
+        }
+    }
+
     #[test]
     fn missing_and_mistyped_keys_are_zero() {
         let bar = entries(&[

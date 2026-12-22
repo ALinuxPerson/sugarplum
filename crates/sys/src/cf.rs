@@ -8,9 +8,69 @@ use objc2_core_foundation::{
     CFRetained, CFString, CFType, CFUUID, Type,
 };
 use objc2_core_graphics::{CGColor, CGColorRenderingIntent};
+use std::ffi::{CStr, c_long, c_void};
 use std::marker::PhantomData;
 use std::ptr::{NonNull, null_mut};
 use std::sync::{Mutex, OnceLock};
+
+unsafe extern "C" {
+    /// The class of every constant CFString. Only its address is used.
+    static __CFConstantStringClassReference: c_void;
+}
+
+/// A CFString laid out at compile time, as clang does for `CFSTR`.
+///
+/// CoreFoundation never frees one, so retaining and releasing it do nothing. The static that holds it
+/// belongs in the `__DATA,__cfstring` section, and its characters in `__TEXT,__cstring`.
+#[repr(C)]
+pub struct ConstantString {
+    class: *const c_void,
+    flags: u32,
+    bytes: *const u8,
+    length: c_long,
+}
+
+// SAFETY: the string and its characters are immutable statics.
+unsafe impl Sync for ConstantString {}
+
+impl ConstantString {
+    /// The flags clang gives a constant string of 8-bit characters.
+    const EIGHT_BIT: u32 = 0x7c8;
+
+    /// The string whose characters are `bytes`, up to the NUL that ends them.
+    ///
+    /// # Panics
+    /// If `bytes` is not ASCII or has no NUL at the end, or has one before it. In a static this is a compile error.
+    pub const fn new(bytes: &'static [u8]) -> Self {
+        assert!(bytes.is_ascii(), "a constant CFString must be ASCII");
+        assert!(
+            CStr::from_bytes_with_nul(bytes).is_ok(),
+            "a constant CFString must end with its only NUL"
+        );
+        Self {
+            class: &raw const __CFConstantStringClassReference,
+            flags: Self::EIGHT_BIT,
+            bytes: bytes.as_ptr(),
+            length: (bytes.len() - 1) as c_long,
+        }
+    }
+}
+
+/// A `CFStringRef` to a [`ConstantString`], for exporting as data.
+#[repr(transparent)]
+pub struct ConstantStringRef(&'static ConstantString);
+
+impl ConstantStringRef {
+    /// A reference to `string`.
+    pub const fn new(string: &'static ConstantString) -> Self {
+        Self(string)
+    }
+
+    /// The string's address, which stays valid for the life of the process.
+    pub const fn as_raw(&self) -> Raw {
+        std::ptr::from_ref(self.0).cast_mut().cast()
+    }
+}
 
 /// A retained reference to any CF object.
 #[derive(Clone)]

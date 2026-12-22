@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Compare our SkyLight's exported constants with Big Sur's (build 20G1443).
 
-`crates/skylight-ffi/src/constant_exports.c` exports CFStrings and 32-bit integers under Apple's symbol names. Apps use
+`crates/skylight-ffi/src/constants.rs` exports CFStrings and 32-bit integers under Apple's symbol names. Apps use
 the values as dictionary keys and notification names, so a wrong one fails silently. This tool reads the same symbols
 from SkyLight in the pinned shared cache and prints every constant that differs.
 
 Usage:
-  skylight-constants.py [--cache PATH] [--source FILE.c]
+  skylight-constants.py [--cache PATH] [--source FILE.rs]
   skylight-constants.py --self-test
 
 Exits 1 if a constant differs or Apple's SkyLight has no such symbol, and 2 if the comparison can't be made. Needs
@@ -24,30 +24,35 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / "crates/skylight-ffi/src/constant_exports.c"
+SOURCE = ROOT / "crates/skylight-ffi/src/constants.rs"
 
 _spec = importlib.util.spec_from_file_location("mig_table", Path(__file__).with_name("skylight-mig-table.py"))
 mig = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(mig)
 ToolError = mig.ToolError
 
-NAMED = re.compile(r'DEFINE_SKYLIGHT_CFSTR\((\w+)\)')
-VALUED = re.compile(r'DEFINE_SKYLIGHT_CFSTR_VALUE\((\w+), "([^"\\]*)"\)')
-INTEGER = re.compile(r'const u?int32_t (\w+) = (-?\w+?)U?;')
+BLOCKS = ("cf_strings! {", "integers! {")  # The macros of constants.rs, each closed by a "}" line
+STRING = re.compile(r'(\w+)(?: = "([^"\\]*)")?;')  # With no value, the string is its own name
+INTEGER = re.compile(r'(\w+): [iu]32 = (-?\w+);')
 CFSTRING_ENCODINGS = {0x7C8: ("latin-1", 1), 0x7D0: ("utf-16-le", 2)}  # CFString flags: encoding, bytes per unit
 
 
 def parse_source(text):
     """{name: value} of every constant, a str or an int. A definition in any other form is an error, not skipped."""
-    constants = {}
+    constants, block = {}, None
     for number, line in enumerate(text.splitlines(), 1):
-        if not line.startswith(("DEFINE_SKYLIGHT_", "const ")):
+        if block is None:
+            block = line if line in BLOCKS else None
             continue
-        if m := NAMED.fullmatch(line):
-            name, value = m[1], m[1]
-        elif m := VALUED.fullmatch(line):
-            name, value = m[1], m[2]
-        elif m := INTEGER.fullmatch(line):
+        if line == "}":
+            block = None
+            continue
+        line = line.strip()
+        if not line or line.startswith("//"):
+            continue
+        if block == BLOCKS[0] and (m := STRING.fullmatch(line)):
+            name, value = m[1], m[1] if m[2] is None else m[2]
+        elif block == BLOCKS[1] and (m := INTEGER.fullmatch(line)):
             name, value = m[1], int(m[2], 0)
         else:
             raise ToolError(f"line {number}: unrecognized constant: {line}")
@@ -55,7 +60,7 @@ def parse_source(text):
             raise ToolError(f"line {number}: {name} is defined twice")
         constants[name] = value
     if not constants:
-        raise ToolError("the C file defines no constants")
+        raise ToolError("the source defines no constants")
     return constants
 
 
@@ -92,7 +97,7 @@ def compare(constants, data, segs, symbols, base):
             continue
         if isinstance(ours, str):
             apple = read_cfstring(data, segs, base, va)
-        else:  # Compared as bits: the C type's sign doesn't matter.
+        else:  # Compared as bits: the declared type's sign doesn't matter.
             ours &= 0xFFFFFFFF
             (apple,) = read(data, segs, va, "<I")
         if ours != apple:
@@ -101,19 +106,28 @@ def compare(constants, data, segs, symbols, base):
 
 
 def self_test():
-    source = """#define DEFINE_SKYLIGHT_CFSTR(name) \\
-    const CFStringRef name = CFSTR(#name);
-const uint32_t kNumber = 0x12cU;
-const int32_t kNegative = -1;
-DEFINE_SKYLIGHT_CFSTR(kSame)
-DEFINE_SKYLIGHT_CFSTR_VALUE(kOther, "com.example.other")
-DEFINE_SKYLIGHT_CFSTR_VALUE(kWide, "caf\u00e9")
+    source = """macro_rules! cf_strings {
+    ($($name:ident;)*) => {};
+}
+
+integers! {
+    // A comment.
+    kNumber: u32 = 0x12c;
+    kNegative: i32 = -1;
+}
+
+cf_strings! {
+    kSame;
+
+    kOther = "com.example.other";
+    kWide = "caf\u00e9";
+}
 """
     constants = parse_source(source)
     assert constants == {
         "kNumber": 300, "kNegative": -1, "kSame": "kSame", "kOther": "com.example.other", "kWide": "caf\u00e9"}
-    for bad in ("", "// no constants\n", 'DEFINE_SKYLIGHT_CFSTR_VALUE(kA, "a\\n")\n', "const int64_t kB = 1;\n",
-                "DEFINE_SKYLIGHT_CFSTR(kA)\nDEFINE_SKYLIGHT_CFSTR(kA)\n"):
+    for bad in ("", "// no constants\n", 'cf_strings! {\n    kA = "a\\n";\n}\n', "integers! {\n    kB: i64 = 1;\n}\n",
+                "integers! {\n    kC;\n}\n", "cf_strings! {\n    kA;\n    kA;\n}\n"):
         try:
             parse_source(bad)
         except ToolError:
@@ -147,7 +161,7 @@ DEFINE_SKYLIGHT_CFSTR_VALUE(kWide, "caf\u00e9")
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--cache", type=Path, default=mig.DEFAULT_CACHE, help="Big Sur 20G1443 dyld_shared_cache_x86_64")
-    ap.add_argument("--source", type=Path, default=SOURCE, help="the C file that defines our constants")
+    ap.add_argument("--source", type=Path, default=SOURCE, help="the Rust file that defines our constants")
     ap.add_argument("--self-test", action="store_true", help="offline test with synthetic data")
     args = ap.parse_args()
     if args.self_test:

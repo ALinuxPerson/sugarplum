@@ -90,7 +90,7 @@ rust_build() {
 sky_exports="$project_root/crates/skylight-ffi/exports.txt"
 awk '{print $2}' "$sky_exports" > "$tmp_extract/skylight-export-names"
 rust_build -p sugarplum-skylight-ffi
-build_sky "$project_root/crates/skylight-ffi/src/constant_exports.c" -Wl,-dead_strip \
+build_sky -Wl,-dead_strip \
     -Wl,-exported_symbols_list,"$tmp_extract/skylight-export-names" \
     -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_skylight_ffi.a" \
     -o "$sky_out"

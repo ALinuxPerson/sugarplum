@@ -359,4 +359,4 @@ Says that a show or hide request is done.
 | request | 32 | u32 | request id from [DequeueHideOrShowServiceReq](#dequeuehideorshowservicereq) | [mac] |
 | request | 36 | u32 | 0 in every sample; unknown | [mac] |
 
-Our server: acknowledged. Dequeueing already removed the request. The server logs it as stored.
+Our server: stored, in name only: it keeps nothing, as dequeueing already removed the request.

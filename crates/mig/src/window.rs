@@ -13,6 +13,7 @@ use sugarplum_models::{
 use zerocopy::little_endian::{I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
+use crate::menu_bar::SetMenuBars;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -1438,40 +1439,6 @@ window_request! {
     /// words that are six little-endian `f64`s in the samples (`0x406b8000_00000000` = 220.0, `0x40654000_00000000` = 170.0,
     /// ...: probably minimum and maximum width and height and two more); carried as words and stored.
     PackagesSetWindowConstraints = 29607 { w0: u32, w1: u32, w2: u32, w3: u32, w4: u32, w5: u32, w6: u32, w7: u32, w8: u32, w9: u32, w10: u32, w11: u32 }
-}
-
-/// `SetMenuBars` (29490, 112 bytes, one out-of-line region of 116 bytes): the app's menu bar description
-/// (`SLSSetMenuBars`). Not decoded: the region looks like an array of `CGSPerMenuBarData` (its words start `0x39 0 0 0x3a 0 0 2`:
-/// the app's two menu bar window ids 57 and 58 in the sample), and the body carries a count, a flag, 12 bytes of ones and
-/// three floats. Kept as bytes and acknowledged.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetMenuBars {
-    /// The body after the NDR record, as sent.
-    pub body: Vec<u8>,
-    /// The out-of-line array, as sent.
-    pub array: Vec<u8>,
-}
-
-impl RequestMessage for SetMenuBars {
-    const ID: MessageId = MessageId(29490);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let body = message.body.get(8..).ok_or(MigError::BadArguments)?;
-        let array = message.region(0).ok_or(MigError::BadArguments)?;
-        Ok(Self {
-            body: body.to_vec(),
-            array: array.to_vec(),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let mut body = ndr_bytes();
-        body.extend(&self.body);
-        MessageBuilder::request(Self::ID)
-            .region(&self.array)
-            .body(&body)
-            .build()
-    }
 }
 
 bare_request! {

@@ -3,8 +3,8 @@
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
-    FrontOptions, GroupOrdering, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, Stride,
-    WindowId, WindowLevel,
+    FrontOptions, GroupOrdering, MenuBarRecord, OrderPlace, Pid, PixelSize, ScreenshotError, Seq,
+    Stride, WindowId, WindowLevel,
 };
 use sugarplum_protocol::spaces::Error as SpaceError;
 use sugarplum_protocol::transaction::{self, Operation};
@@ -181,22 +181,7 @@ impl<B: Backings> WindowServer<B> {
                 let mask = self.background_mask(client, cid);
                 ServerMessage::Reply(Reply::new(seq, &BackgroundMask { mask }))
             }
-            C::MenuBars(record) => {
-                // Whoever sends it, the record is kept; only the owner's changes the screen.
-                let changed = self.menu_bars.set(client, record);
-                if changed {
-                    self.layout_status(None, fx);
-                }
-                tracing::debug!(
-                    pid = pid.0,
-                    cid = client.0,
-                    owner = self.menu_bars.owner() == Some(client),
-                    image = record.image_window.0,
-                    highlighted = record.highlight.is_some(),
-                    "menu bar record"
-                );
-                return changed;
-            }
+            C::MenuBars(record) => return self.set_menu_bar(client, pid, record, fx),
             C::DockBounds if request => ServerMessage::Reply(Reply::new(seq, &self.dock_bounds())),
             C::Transaction { .. } => {
                 let operations = transaction::decode(payload);
@@ -269,6 +254,31 @@ impl<B: Backings> WindowServer<B> {
                 ServerMessage::InputState { buttons, modifiers },
             );
         }
+        changed
+    }
+
+    /// Keep what `client` says about its menu bar. Shared by the socket protocol's `MenuBars` and Apple's `SetMenuBars`.
+    /// Returns whether the screen changed.
+    pub(crate) fn set_menu_bar(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        record: MenuBarRecord,
+        fx: &mut Effects,
+    ) -> bool {
+        // Whoever sends it, the record is kept; only the owner's changes the screen.
+        let changed = self.menu_bars.set(client, record);
+        if changed {
+            self.layout_status(None, fx);
+        }
+        tracing::debug!(
+            pid = pid.0,
+            cid = client.0,
+            owner = self.menu_bars.owner() == Some(client),
+            image = record.image_window.0,
+            highlighted = record.highlight.is_some(),
+            "menu bar record"
+        );
         changed
     }
 

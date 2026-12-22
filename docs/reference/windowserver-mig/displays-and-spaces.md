@@ -247,19 +247,41 @@ Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/su
 
 `29490` · connection port · request 112 bytes · one-way, no reply · 42 samples
 
-Describes the app's menu bar to the server. Mostly not decoded.
+Describes the app's menu bar to the server: the two arguments of `SLSSetMenuBars(cid, bars, attributes)`, flattened. The server draws the bar ([Menu bar](../../internals/events-and-menus.md#menu-bar)).
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 28 | ool | 116 bytes: the app's two menu bar window ids at bytes 0 and 12, the display id at byte 28, the rest unknown | [mac] |
-| request | 52 | u32 | 1 in every sample; unknown | [mac] |
-| request | 56 | u32[3] | 0 in every sample; unknown | [mac] |
-| request | 68 | u32[3] | 0xffffffff in every sample; unknown | [mac] |
-| request | 80 | u32 | 0 in every sample; unknown | [mac] |
-| request | 84 | f32 | 0.4392 (112/255) in every sample; unknown | [mac] |
-| request | 88 | f32 | 0.9608 (245/255) in every sample; unknown | [mac] |
-| request | 92 | f32 | 1.0 in every sample; unknown | [mac] |
-| request | 96 | u32[3] | 0 in every sample; unknown | [mac] |
-| request | 108 | u32 | 1 in every sample; unknown | [mac] |
+| request | 28 | ool | the bars, 116 bytes each, below; one in every sample | [binary] |
+| request | 52 | u32 | number of bars; the stub refuses the request if it is not the region's size divided by 116 | [binary] |
+| request | 56 | u32 | `menuBarFullScreenFillWindow`, a window id; 0 in every sample | [binary] |
+| request | 60 | u32 | `menuBarFullScreenAppleWindow`, a window id; 0 in every sample | [binary] |
+| request | 64 | u32 | `menuBarFilter`; 0 in every sample | [binary] |
+| request | 68 | i32 | `menuBarActiveMaterial`, -1 for none (every sample) | [binary] |
+| request | 72 | i32 | `menuBarInactiveMaterial`, -1 for none (every sample) | [binary] |
+| request | 76 | i32 | `menuBarTitleMaterial`, -1 for none (every sample) | [binary] |
+| request | 80 | f32[4] | `menuBarTitleMaterialTintColor` as sRGB red, green, blue, alpha; all 0 without one. (0, 0.4392, 0.9608, 1) in every sample | [binary] |
+| request | 96 | bool | `kSLSMenuBarHasHiddenUserspaceBarKey`; 0 in every sample | [binary] |
+| request | 100 | bool | `menuBarRTL`; 0 in every sample | [binary] |
+| request | 104 | bool | `kSLSMenuBarIncreasedContrast`; 0 in every sample | [binary] |
+| request | 108 | bool | `kSLSMenuBarReduceTransparency`; 1 in every sample | [binary] |
 
-Our server: acknowledged. Nothing is kept, so the menu bar stays empty. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+The booleans are one byte and three zero bytes. Each bar, with the keys of its dictionary:
+
+| Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- |
+| 0 | u32 | `menuBarImageWindow`, the window with the titles | [binary] |
+| 4, 8 | u32 | `kSLMenuBarImageWindowLight` and `Dark`; 0 in every sample | [binary] |
+| 12 | u32 | `menuBarInactiveImageWindow` | [binary] |
+| 16, 20 | u32 | `kSLMenuBarInactiveImageWindowLight` and `Dark`; 0 in every sample | [binary] |
+| 24 | u32 | `menuBarFlags`; 2 in every sample | [binary] |
+| 28 | u32 | `menuBarDisplayID`; 0x5b81c5c0 in every sample | [binary] |
+| 32 | u64 | `menuBarSpaceID`; 0 in every sample | [binary] |
+| 40 | f32 | how far the bar is revealed: 1 or 0 from `kSLMenuBarIsRevealedKey`, else `menuBarReveal`; 1 in every sample | [binary] |
+| 44 | f32 | `kSLMenuBarRevealDurationKey`; 0 in every sample | [binary] |
+| 48 | i32 | `menuBarStatusBarAvailableSpace`, -1 if absent: 758 for Calculator, 844 for TextEdit | [binary] |
+| 52 | f64[4] | the first rectangle of `menuBarMenuTitlesArray`, x, y, width, height in bar points: the highlighted title. `CGRectNull` (infinity, infinity, 0, 0) when no menu is open | [binary] |
+| 84 | f64[4] | the second rectangle, filled only if the array has exactly two; `CGRectNull` in every sample | [binary] |
+
+- With no bars the server forgets what the connection said before. [binary]
+
+Our server: answered. Reads the first bar only, as there is one display. Not used: the light and dark windows, the full-screen windows, the materials, the filter, the space, the display id and the second title ([#69](https://github.com/ALinuxPerson/sugarplum/issues/69)).

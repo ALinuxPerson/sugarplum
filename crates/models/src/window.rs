@@ -289,6 +289,11 @@ impl WindowTags {
             .all(|(tag, mask)| tag & mask == mask)
     }
 
+    /// Whether any bit of `mask` is set.
+    pub fn intersects(&self, mask: Self) -> bool {
+        self.0.iter().zip(mask.0).any(|(tag, mask)| tag & mask != 0)
+    }
+
     /// The tags as one 128-bit little-endian value.
     pub const fn as_u128(&self) -> u128 {
         u128::from_le_bytes(self.0)
@@ -379,6 +384,16 @@ mod tests {
         let both = WindowTags::from_prefix(&[0, 0b1000_0001, 1]);
         assert!(!tags.contains(both));
         assert!(WindowTags::default().contains(WindowTags::default()));
+    }
+
+    #[test]
+    fn intersects_needs_one_bit() {
+        let tags = WindowTags::from_prefix(&[0b0011, 0, 0, 0, 0, 1]);
+        assert!(tags.intersects(WindowTags::from_prefix(&[0b0110])));
+        assert!(tags.intersects(WindowTags::bit(40)));
+        assert!(!tags.intersects(WindowTags::from_prefix(&[0b1100, 0xff])));
+        assert!(!tags.intersects(WindowTags::default()));
+        assert!(!WindowTags::default().intersects(tags));
     }
 
     #[test]

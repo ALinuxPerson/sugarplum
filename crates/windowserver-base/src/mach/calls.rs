@@ -2,15 +2,18 @@
 //! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
 
 use sugarplum_mig::connection::{
-    ConnectionCall, DequeueHideOrShowServiceReq, GetOnScreenWindowCount, IsSymbolicHotKeyEnabled,
-    LAST_SYMBOLIC_HOT_KEY, RECORDED_COLOR_SPACES, RegisterColorSpace, array_reply, bool_reply,
-    display_data_port_reply, key_focus_reply, recorded_color_space,
+    ConnectionCall, DequeueHideOrShowServiceReq, GetOnScreenWindowCount,
+    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply,
+    GetWindowListWithTagsReply, HotKeyKind, HotKeyRepresentation, IsSymbolicHotKeyEnabled,
+    LAST_SYMBOLIC_HOT_KEY, MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES, RegisterColorSpace,
+    array_reply, bool_reply, display_data_port_reply, key_focus_reply, recorded_color_space,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{WordsReply, done};
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
+    SymbolicHotKey, WindowTags,
 };
 
 use crate::limits::{
@@ -22,7 +25,7 @@ use crate::limits::{
 
 use super::connection::ServiceRequest;
 use super::{Answer, Outcome};
-use crate::{Backings, Effects, WindowServer};
+use crate::{Backings, Effects, Window, WindowServer};
 
 /// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
 /// keeps them for good, as any client may later ask for one by its identifier.
@@ -79,7 +82,9 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
     use ConnectionCall as C;
     match call {
         C::OnScreenCount(_)
+        | C::WindowList(_)
         | C::HotKeyEnabled(_)
+        | C::HotKeyRepresentation(_)
         | C::RegisterColorSpace(_)
         | C::SeedValid(_)
         | C::KeyFocus(_)
@@ -121,8 +126,8 @@ impl<B: Backings> WindowServer<B> {
         let reply = |bytes: Vec<u8>| Ok(Some(bytes));
         // A request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
         let refuse = |id| Ok(Some(status_reply(id, ReturnCode::CG_FAILURE)));
-        // The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`) is also served on sockets
-        // that have no connection yet.
+        // The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
+        // `GetSymbolicHotKeyRepresentation`) is also served on sockets that have no connection yet.
         match &call {
             C::ColorSpace(request) => return self.color_space(request.id),
             C::RegisterColorSpace(request) => {
@@ -140,15 +145,30 @@ impl<B: Backings> WindowServer<B> {
             }
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
-                let count = self
-                    .windows
-                    .iter()
-                    .filter(|win| request.cid == ConnectionId(0) || win.owner == request.cid)
-                    .filter(|win| win.is_ordered_in())
-                    .count();
+                let count = self.windows_by_order(request.cid, true).count();
                 return reply(ReplyMessage::encode(
                     &WordsReply::<GetOnScreenWindowCount, 1>::new([count as u32]),
                 ));
+            }
+            C::WindowList(request) => {
+                let any_set = WindowTags::from_prefix(&request.any_set.to_le_bytes());
+                let any_clear = WindowTags::from_prefix(&request.any_clear.to_le_bytes());
+                let windows = self
+                    .windows_by_order(request.cid, request.on_screen)
+                    // An empty mask takes every window.
+                    .filter(|win| {
+                        (any_set == WindowTags::default() || win.tags.intersects(any_set))
+                            && (any_clear == WindowTags::default() || !win.tags.contains(any_clear))
+                    })
+                    .take(request.max.min(MAX_LISTED_WINDOWS) as usize)
+                    .map(Window::wid)
+                    .collect();
+                return reply(ReplyMessage::encode(&GetWindowListWithTagsReply {
+                    windows,
+                }));
+            }
+            C::HotKeyRepresentation(request) => {
+                return Ok(Some(self.hot_key_representation(client, request.hot_key)));
             }
             // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => {
@@ -502,6 +522,8 @@ impl<B: Backings> WindowServer<B> {
             | C::ColorSpace(_)
             | C::RegisterColorSpace(_)
             | C::HotKeyEnabled(_)
+            | C::HotKeyRepresentation(_)
+            | C::WindowList(_)
             | C::OnScreenCount(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => {
                 if request.cid != client
@@ -515,6 +537,57 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<sugarplum_mig::connection::SetConnectionProperty>())
             }
         }
+    }
+
+    /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
+    fn windows_by_order(
+        &self,
+        cid: ConnectionId,
+        ordered_in: bool,
+    ) -> impl Iterator<Item = &Window> {
+        self.stacking
+            .front_to_back(&self.windows)
+            .into_iter()
+            .filter(move |win| cid == ConnectionId(0) || win.owner == cid)
+            .filter(move |win| win.is_ordered_in() == ordered_in)
+    }
+
+    /// How a symbolic hot key is pressed: its default, as nothing in this server changes one.
+    fn hot_key_representation(&mut self, client: ConnectionId, hot_key: SymbolicHotKey) -> Vec<u8> {
+        /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
+        /// server. Only `0xa4` is here, the one id a recorded client asks about.
+        const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
+            match hot_key.0 {
+                0xa4 => Some(HotKeyRepresentation {
+                    kind: HotKeyKind::Modifiers,
+                    parameters: [0x1e_0000, 0x80_0000, 0],
+                    flags: 8,
+                }),
+                _ => None,
+            }
+        }
+
+        if hot_key > LAST_SYMBOLIC_HOT_KEY {
+            return status_reply(
+                GetSymbolicHotKeyRepresentation::ID,
+                ReturnCode::CG_RANGE_CHECK,
+            );
+        }
+        if let Some(representation) = default_hot_key(hot_key) {
+            return ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
+                hot_key,
+                representation,
+            });
+        }
+        peer_warn!(
+            self,
+            client,
+            "symbolic hot key without a default",
+            cid = client.0,
+            hot_key = hot_key.0,
+            "GetSymbolicHotKeyRepresentation refused: this server has no default for the hot key"
+        );
+        status_reply(GetSymbolicHotKeyRepresentation::ID, ReturnCode::CG_FAILURE)
     }
 
     /// Change a structural region the client added.

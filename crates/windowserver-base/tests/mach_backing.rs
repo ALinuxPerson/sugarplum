@@ -1,5 +1,5 @@
 //! The requests Calculator on Apple's SkyLight makes beyond its window setup: a window's backing from the request for it to
-//! the published frame, on-screen window counts, symbolic hot keys, color spaces and deferred ordering.
+//! the published frame, on-screen window counts and lists, symbolic hot keys, color spaces, deferred ordering and the menu bar.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -8,23 +8,26 @@ use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
 use sugarplum_mig::connection::{
-    CopyColorSpace, GetOnScreenWindowCount, IsSymbolicHotKeyEnabled, RegisterColorSpace,
-    recorded_color_space,
+    CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
+    GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
+    RegisterColorSpace, recorded_color_space,
 };
+use sugarplum_mig::event_stream::{StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::plist::{Value, write};
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
-    SetWindowHasAlpha, SetWindowResolution, ShapeWindow, WindowIsOrderedIn,
+    SetWindowHasAlpha, SetWindowListTags, SetWindowResolution, ShapeWindow, WindowIsOrderedIn,
 };
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayChangedSeed, DisplayScale, EvdevCode, MemoryAccess, OrderPlace, Pid, PixelScale,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, Stride, SymbolicHotKey, WindowBox,
-    WindowId, WindowLocal,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, MemoryAccess, MenuBarRect, OrderPlace,
+    Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride,
+    SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::limits::{
@@ -241,12 +244,31 @@ fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -
 }
 
 fn order(server: &mut Server, client: Client, wid: WindowId, place: OrderPlace) {
+    order_against(server, client, wid, place, WindowId::NONE);
+}
+
+fn order_against(
+    server: &mut Server,
+    client: Client,
+    wid: WindowId,
+    place: OrderPlace,
+    relative_to: WindowId,
+) {
     let message = ClientMessage::Order {
         wid,
         place,
-        relative_to: WindowId::NONE,
+        relative_to,
     };
     let _ = socket_message(server, client, message);
+}
+
+fn activate(server: &mut Server, client: Client) {
+    let message = ClientMessage::ActivatePid {
+        target: client.pid,
+        options: sugarplum_models::FrontOptions::empty(),
+    };
+    let _ = socket_message(server, client, message);
+    assert_eq!(server.active_pid(), Some(client.pid));
 }
 
 /// What the server asked the relay to do with memory, without the reply.
@@ -880,6 +902,279 @@ fn symbolic_hot_keys_up_to_0xbd_are_enabled_on_the_session_port_with_or_without_
     }
 }
 
+/// The words of a reply after its NDR record.
+fn words(reply: &[u8]) -> Vec<u32> {
+    (32..reply.len())
+        .step_by(4)
+        .map(|at| word(reply, at))
+        .collect()
+}
+
+/// Every on-screen window of a connection.
+const fn on_screen(cid: ConnectionId) -> GetWindowListWithTags {
+    GetWindowListWithTags {
+        cid,
+        max: 100,
+        on_screen: true,
+        any_set: 0,
+        any_clear: 0,
+    }
+}
+
+/// The windows `GetWindowListWithTags` lists: the ids between a status of 0 and the two counts.
+fn listed(server: &mut Server, client: Client, request: &GetWindowListWithTags) -> Vec<WindowId> {
+    let words = words(&reply(&call(server, client, request)));
+    let [0, count, ref ids @ .., again] = words[..] else {
+        panic!("{words:x?}")
+    };
+    assert_eq!((count, again), (ids.len() as u32, ids.len() as u32));
+    ids.iter().copied().map(WindowId).collect()
+}
+
+#[test]
+fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame() {
+    let mut server = server_at(1);
+    let first = connect(&mut server, 100);
+    let second = connect(&mut server, 200);
+    let [parent, sibling, dock, menu, child, out] =
+        [(); 6].map(|()| window(&mut server, first, 10, 4));
+    let other = window(&mut server, second, 10, 4);
+    for (wid, level) in [(dock, WindowLevel::Dock), (menu, WindowLevel::PopUpMenu)] {
+        let _ = socket_message(&mut server, first, ClientMessage::Level { wid, level });
+    }
+    for wid in [menu, dock, parent, sibling, out] {
+        order(&mut server, first, wid, OrderPlace::Above);
+        server.mark_presented((first.pid, wid));
+    }
+    order(&mut server, second, other, OrderPlace::Above);
+    order(&mut server, first, out, OrderPlace::Out);
+    // Above its parent, below the parent's sibling, and never given a frame.
+    order_against(&mut server, first, child, OrderPlace::Above, parent);
+
+    let mut list = |request| listed(&mut server, second, &request);
+    let front_to_back = [menu, dock, sibling, child, parent];
+    assert_eq!(list(on_screen(first.id)), front_to_back);
+    assert_eq!(list(on_screen(second.id)), [other]);
+    assert_eq!(
+        list(on_screen(ConnectionId(0))),
+        [menu, dock, other, sibling, child, parent]
+    );
+    assert_eq!(list(on_screen(ConnectionId(9999))), []);
+    // The maximum keeps the front ones.
+    for (max, kept) in [(0, 0), (1, 1), (4, 4), (5, 5), (u32::MAX, 5)] {
+        let request = GetWindowListWithTags {
+            max,
+            ..on_screen(first.id)
+        };
+        assert_eq!(list(request), front_to_back[..kept], "at most {max}");
+    }
+    // The others: ordered out, and never ordered in.
+    let off_screen = |cid| GetWindowListWithTags {
+        on_screen: false,
+        ..on_screen(cid)
+    };
+    assert_eq!(list(off_screen(first.id)), [out]);
+    assert_eq!(list(off_screen(second.id)), []);
+    let hidden = window(&mut server, second, 10, 4);
+    assert_eq!(
+        listed(&mut server, second, &off_screen(second.id)),
+        [hidden]
+    );
+
+    for (cid, count) in [(first.id, 5), (second.id, 1), (ConnectionId(0), 6)] {
+        let counted = value(&reply(&call(
+            &mut server,
+            second,
+            &GetOnScreenWindowCount { cid },
+        )));
+        assert_eq!(counted, count, "{cid:?}");
+    }
+}
+
+#[test]
+fn the_window_list_takes_any_one_set_bit_of_one_mask_and_any_one_clear_bit_of_the_other() {
+    let mut server = server_at(1);
+    let client = connect(&mut server, 100);
+    let [both, low, high, none] = [(); 4].map(|()| {
+        let wid = window(&mut server, client, 10, 4);
+        order(&mut server, client, wid, OrderPlace::Below);
+        wid
+    });
+    for (wid, tags_low, tags_high) in [(both, 0b11, 0), (low, 0b01, 0), (high, 0, 0x100)] {
+        let tags = SetWindowListTags {
+            windows: vec![wid],
+            tags_low,
+            tags_high,
+            clear: false,
+        };
+        let _ = call(&mut server, client, &tags);
+    }
+    let mut list = |any_set, any_clear| {
+        let request = GetWindowListWithTags {
+            any_set,
+            any_clear,
+            ..on_screen(client.id)
+        };
+        listed(&mut server, client, &request)
+    };
+    assert_eq!(list(0, 0), [both, low, high, none]);
+    // Bit 2 is set in none of them: one of the two bits is enough.
+    assert_eq!(list(0b110, 0), [both]);
+    assert_eq!(list(0b011, 0), [both, low]);
+    assert_eq!(list(0x100_0000_0000, 0), [high]);
+    assert_eq!(list(0b100, 0), []);
+    // `low` has one of the two bits clear, which is enough.
+    assert_eq!(list(0, 0b11), [low, high, none]);
+    assert_eq!(list(0, 0b01), [high, none]);
+    assert_eq!(list(0, 0x100_0000_0000), [both, low, none]);
+    assert_eq!(list(0b01, 0b10), [low]);
+}
+
+#[test]
+fn a_symbolic_hot_keys_representation_is_its_default_on_the_session_port_with_or_without_a_connection()
+ {
+    let mut server = server_at(1);
+    let connected = connect(&mut server, 100);
+    let control = socket(&mut server, 200);
+    for client in [connected, control] {
+        let mut asked = |hot_key| {
+            let request = GetSymbolicHotKeyRepresentation {
+                hot_key: SymbolicHotKey(hot_key),
+            };
+            words(&ask(&mut server, client, &request))
+        };
+        assert_eq!(
+            asked(0xa4),
+            [0, 0xa4, 0x1e_0000, 0x80_0000, 0, 0, 0, 0, 0, 0, 0, 8, 3, 0]
+        );
+        // Known to Apple's server, and not to this one yet.
+        for hot_key in [0, 0x3c, 0xbd] {
+            assert_eq!(asked(hot_key), [1000], "{hot_key:#x}");
+        }
+        for hot_key in [0xbe, u32::MAX] {
+            assert_eq!(asked(hot_key), [1007], "{hot_key:#x}");
+        }
+    }
+}
+
+/// A `SetMenuBars` like the recorded ones: one bar with this image window, and a title highlighted at `highlight` if a menu
+/// is open.
+fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
+    let null = [f64::INFINITY, f64::INFINITY, 0.0, 0.0];
+    SetMenuBars {
+        bars: vec![MenuBar {
+            image: MenuBarImage {
+                window: image,
+                ..MenuBarImage::default()
+            },
+            inactive_image: MenuBarImage::default(),
+            flags: 2,
+            display: DisplayId(0x5b81_c5c0),
+            space: SpaceId(0),
+            reveal: 1.0,
+            reveal_duration: 0.0,
+            available_space: 844,
+            titles: [highlight.map_or(null, |x| [x, 0.0, 52.0, 24.0]), null],
+        }],
+        attributes: MenuBarAttributes {
+            full_screen_fill_window: WindowId::NONE,
+            full_screen_apple_window: WindowId::NONE,
+            filter: 0,
+            active_material: -1,
+            inactive_material: -1,
+            title_material: -1,
+            title_tint: [0.0, 0.439_215_7, 0.960_784_3, 1.0],
+            hidden_userspace_bar: false,
+            rtl: false,
+            increased_contrast: false,
+            reduce_transparency: true,
+        },
+    }
+}
+
+/// What the server's menu bar shows: the image window and the highlighted title.
+fn shown_bar(server: &Server) -> (Option<WindowKey>, Option<MenuBarRect>) {
+    let view = server.menu_bar();
+    (view.image, view.highlight)
+}
+
+const fn title(x: f32) -> Option<MenuBarRect> {
+    Some(MenuBarRect {
+        x,
+        y: 0.0,
+        width: 52.0,
+        height: 24.0,
+    })
+}
+
+#[test]
+fn the_front_apps_menu_bar_over_mach_is_the_one_shown() {
+    let mut server = server_at(1);
+    let front = connect(&mut server, 100);
+    let back = connect(&mut server, 200);
+    // Neither image window is ever ordered in.
+    let image = window(&mut server, front, 1280, 24);
+    let back_image = window(&mut server, back, 1280, 24);
+    activate(&mut server, front);
+    assert_eq!(shown_bar(&server), (None, None));
+
+    let fx = tell(&mut server, front, &menu_bars(image, Some(158.0)));
+    assert!(fx.redraw);
+    assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
+    assert_eq!(shown_bar(&server), (Some((front.pid, image)), title(158.0)));
+    assert_eq!(server.menu_bar().tint, Some([0, 112, 245, 255]));
+    // The same again changes nothing.
+    assert!(!tell(&mut server, front, &menu_bars(image, Some(158.0))).redraw);
+
+    // A background app's bar is kept, and shown once the app is in front.
+    assert!(!tell(&mut server, back, &menu_bars(back_image, Some(20.0))).redraw);
+    assert_eq!(shown_bar(&server), (Some((front.pid, image)), title(158.0)));
+    assert!(tell(&mut server, front, &menu_bars(image, None)).redraw);
+    assert_eq!(shown_bar(&server), (Some((front.pid, image)), None));
+    activate(&mut server, back);
+    assert_eq!(
+        shown_bar(&server),
+        (Some((back.pid, back_image)), title(20.0))
+    );
+}
+
+#[test]
+fn a_press_on_the_menu_bar_is_an_event_of_its_mach_owner_for_the_servers_bar_window() {
+    let mut server = server_at(1);
+    let front = connect(&mut server, 100);
+    let back = connect(&mut server, 200);
+    let image = window(&mut server, front, 1280, 24);
+    activate(&mut server, front);
+    let _ = tell(&mut server, front, &menu_bars(image, None));
+    let fetch = |server: &mut Server, client| {
+        let answered = reply(&call(server, client, &GetPortStreamOutofline));
+        let message = Message::parse(&answered).unwrap();
+        StreamRecord::decode_stream(message.region(0).unwrap()).unwrap()
+    };
+    let _ = server.input(Input::Motion(DesktopPoint::new(170, 10)), 1);
+    let _ = (fetch(&mut server, front), fetch(&mut server, back));
+    let _ = server.input(
+        Input::Button {
+            code: EvdevCode(272),
+            down: true,
+        },
+        2,
+    );
+    let records = fetch(&mut server, front);
+    let [event] = records
+        .iter()
+        .filter_map(StreamRecord::as_event)
+        .collect::<Vec<_>>()[..]
+    else {
+        panic!("{records:?}")
+    };
+    // A left mouse-down for window 3, `WindowId::MENU_BAR`.
+    assert_eq!(event.event_type(), Some(1));
+    assert_eq!(event.get_int(field::WINDOW), Some(3));
+    assert_eq!(event.get_int(field::OWNER_CONNECTION), Some(front.id.0));
+    assert!(fetch(&mut server, back).is_empty());
+}
+
 #[test]
 fn a_registered_color_space_can_be_copied_by_any_client() {
     let mut server = server_at(1);
@@ -977,15 +1272,7 @@ fn deferred_ordering_over_mach_completes_the_owners_pending_click_and_no_one_els
         };
         let _ = tell(&mut server, client, &moved);
     }
-    let _ = socket_message(
-        &mut server,
-        front,
-        ClientMessage::ActivatePid {
-            target: front.pid,
-            options: sugarplum_models::FrontOptions::empty(),
-        },
-    );
-    assert_eq!(server.active_pid(), Some(front.pid));
+    activate(&mut server, front);
     let _ = server.input(Input::Motion(DesktopPoint::new(150, 150)), 1);
     let _ = server.input(
         Input::Button {

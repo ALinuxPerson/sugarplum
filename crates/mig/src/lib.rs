@@ -15,8 +15,9 @@
 //! - [`shmem`]: the routines that return the shared pages Apple's client maps.
 //! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering) and the field and reply
 //!   types they share.
+//! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
-//!   color spaces).
+//!   color spaces, window lists).
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
 //! - [`region`]: the serialized region format and a typed [`region::Region`].
@@ -38,6 +39,7 @@ pub mod backing;
 pub mod connection;
 pub mod event_stream;
 pub mod handshake;
+pub mod menu_bar;
 pub mod message;
 pub mod plist;
 pub mod region;

@@ -297,7 +297,10 @@ mod tests {
         GetWindowBackingPortReply, SynchronizeWindowBackingStore,
     };
     use crate::connection::{
-        GetOnScreenWindowCount, IsSymbolicHotKeyEnabled, RegisterColorSpace, recorded_color_space,
+        GetOnScreenWindowCount, GetSymbolicHotKeyRepresentation,
+        GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
+        HotKeyKind, HotKeyRepresentation, IsSymbolicHotKeyEnabled, RegisterColorSpace,
+        recorded_color_space,
     };
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -330,6 +333,35 @@ mod tests {
             0x12, 0x00, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0xb3, 0x34, 0x00, 0x00, 0x00, 0x00,
             0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xd9, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
             0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
+        ];
+        // From `goal27-mig-paired-3`: two windows, a child in front of its parent.
+        pub(super) const WINDOW_LIST: [u8; 60] = [
+            0x12, 0x11, 0x00, 0x00, 0x3c, 0x00, 0x00, 0x00, 0xfb, 0x19, 0x02, 0x00, 0x93, 0x37,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x52, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x93, 0x37, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x01, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const WINDOW_LIST_REPLY: [u8; 52] = [
+            0x12, 0x00, 0x00, 0x00, 0x34, 0x00, 0x00, 0x00, 0xfb, 0x19, 0x02, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xb6, 0x72, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x49, 0x00,
+            0x00, 0x00, 0x3f, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00,
+        ];
+        // From `goal27-mig-paired-3`.
+        pub(super) const HOT_KEY_REPRESENTATION: [u8; 36] = [
+            0x12, 0x11, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0xbb, 0x34, 0x00, 0x00, 0x03, 0x1c,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x7e, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0xa4, 0x00, 0x00, 0x00,
+        ];
+        pub(super) const HOT_KEY_REPRESENTATION_REPLY: [u8; 88] = [
+            0x12, 0x00, 0x00, 0x00, 0x58, 0x00, 0x00, 0x00, 0xbb, 0x34, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xe2, 0x74, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa4, 0x00, 0x00, 0x00, 0xff, 0xff,
+            0xfb, 0xff, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x03, 0x00, 0x00, 0x00,
+            0x00, 0x00, 0x00, 0x00,
         ];
         pub(super) const REGISTER_COLOR_SPACE: [u8; 56] = [
             0x12, 0x11, 0x00, 0x80, 0x38, 0x00, 0x00, 0x00, 0xe3, 0x82, 0x01, 0x00, 0x03, 0x1c,
@@ -530,6 +562,88 @@ mod tests {
             ),
             recorded::REGISTER_COLOR_SPACE_REPLY
         );
+    }
+
+    #[test]
+    fn the_recorded_window_list_request_and_reply() {
+        let call = assert_round_trip(
+            PortKind::Connection,
+            29266,
+            &forwarded(&recorded::WINDOW_LIST, 0),
+        );
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::WindowList(GetWindowListWithTags {
+                cid: ConnectionId(0x3793),
+                max: 2,
+                on_screen: true,
+                any_set: 0,
+                any_clear: 0,
+            }))
+        );
+        let reply = GetWindowListWithTagsReply {
+            windows: vec![WindowId(0x49), WindowId(0x3f)],
+        };
+        assert_eq!(
+            as_recorded(&ReplyMessage::encode(&reply), &recorded::WINDOW_LIST_REPLY),
+            recorded::WINDOW_LIST_REPLY
+        );
+        // No windows: 44 bytes, both counts 0.
+        let none = ReplyMessage::encode(&GetWindowListWithTagsReply { windows: vec![] });
+        assert_eq!((none.len(), &none[32..]), (44, &[0; 12][..]));
+        // The masks are 64-bit values that are not aligned: A at 44, B at 52; and only a flag's first byte counts.
+        let mut masked = forwarded(&recorded::WINDOW_LIST, 0);
+        masked[40..44].copy_from_slice(&[0, 0xaa, 0xaa, 0xaa]);
+        for (value, byte) in (1..).zip(&mut masked[44..60]) {
+            *byte = value;
+        }
+        assert_eq!(
+            decode(PortKind::Connection, MessageId(29266), &masked).unwrap(),
+            Call::Connection(ConnectionCall::WindowList(GetWindowListWithTags {
+                cid: ConnectionId(0x3793),
+                max: 2,
+                on_screen: false,
+                any_set: 0x0807_0605_0403_0201,
+                any_clear: 0x100f_0e0d_0c0b_0a09,
+            }))
+        );
+    }
+
+    #[test]
+    fn the_recorded_hot_key_representation_request_and_reply() {
+        let call = assert_round_trip(
+            PortKind::Session,
+            29822,
+            &forwarded(&recorded::HOT_KEY_REPRESENTATION, 0),
+        );
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::HotKeyRepresentation(
+                GetSymbolicHotKeyRepresentation {
+                    hot_key: SymbolicHotKey(0xa4)
+                }
+            ))
+        );
+        let encoded = |kind, parameters, flags| {
+            ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
+                hot_key: SymbolicHotKey(0xa4),
+                representation: HotKeyRepresentation {
+                    kind,
+                    parameters,
+                    flags,
+                },
+            })
+        };
+        // The recorded machine's user settings had changed the default.
+        let reply = encoded(HotKeyKind::Modifiers, [0xfffb_ffff, 0x4_0000, 0], 8);
+        assert_eq!(
+            as_recorded(&reply, &recorded::HOT_KEY_REPRESENTATION_REPLY),
+            recorded::HOT_KEY_REPRESENTATION_REPLY
+        );
+        // The kind and the word after it, which is 1 for a mouse button only.
+        let tail = |kind| encoded(kind, [0; 3], 0)[80..].to_vec();
+        assert_eq!(tail(HotKeyKind::Key), [1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(tail(HotKeyKind::MouseButton), [2, 0, 0, 0, 1, 0, 0, 0]);
     }
 
     #[test]

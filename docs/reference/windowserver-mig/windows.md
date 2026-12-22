@@ -568,6 +568,28 @@ Counts the windows that are ordered in.
 
 Our server: answered.
 
+### GetWindowListWithTags
+
+`29266` · connection port · request 60 bytes · reply 44 bytes and 4 for each window · 44 samples
+
+Lists windows by owner and tag bits. In the recordings each one follows a [GetOnScreenWindowCount](#getonscreenwindowcount), whose count it passes as the maximum.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id, or 0 for all connections | [binary] |
+| request | 36 | u32 | the most windows to return; the server returns at most 0x400 | [binary] |
+| request | 40 | bool | 1 for windows on screen, 0 for the others only; 1 in every sample | [binary] |
+| request | 44 | u64 | tag mask: at least one of these bits must be set, or 0 for any window; 0 in every sample | [binary] |
+| request | 52 | u64 | tag mask: at least one of these bits must be clear, or 0 for any window; 0 in every sample | [binary] |
+| reply | 36 | u32 | number of windows | [binary] |
+| reply | 40 | u32[] | window ids, front to back | [mac] |
+| reply | after the ids | u32 | the number of windows again | [binary] |
+
+- The windows on screen come front to back: a child window is ahead of its parent, in the order [GetWindowOrderingGroup](../windowserver-mig.md#recorded-but-not-typed) gives. [mac] The order of the others is not known.
+- The number never exceeds the maximum, so a client cannot tell that windows were left out. [binary]
+
+Our server: answered.
+
 ## Backing
 
 [Window backing](formats.md#window-backing) describes how these four routines fit together.

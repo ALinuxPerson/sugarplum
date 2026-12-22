@@ -58,8 +58,6 @@ enum Outcome {
     Answered,
     /// Kept on the connection, to drive events later.
     Stored,
-    /// Accepted and answered, but nothing is stored or acted on yet.
-    Acknowledged,
     /// A stand-in: the content is not known yet.
     Provisional,
     /// Not written yet.

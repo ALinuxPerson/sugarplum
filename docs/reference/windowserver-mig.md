@@ -33,7 +33,6 @@ A routine is **typed** when [`sugarplum-mig`](../../crates/mig/src/lib.rs) decod
 | answered | Acts on the request, or answers from the server's own state or a fixed value we chose. |
 | recorded | Answers, at least in part, with values copied from a recording. Each has an issue under [#109](https://github.com/ALinuxPerson/sugarplum/issues/109). |
 | stored | Keeps what was sent. The entry says if anything uses it. |
-| acknowledged | Accepts the request and keeps nothing. |
 | provisional | Answers with a stand-in, such as a zeroed page or an empty list ([#108](https://github.com/ALinuxPerson/sugarplum/issues/108)). |
 | unhandled | Not typed. The request gets -303, and the server logs the first one of each id. |
 
@@ -139,6 +138,7 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29259 | [GetWindowShapeBounds](windowserver-mig/windows.md#getwindowshapebounds) |
 | 29261 | [SetWindowHasAlpha](windowserver-mig/windows.md#setwindowhasalpha) |
 | 29262 | [GetWindowHasAlpha](windowserver-mig/windows.md#getwindowhasalpha) |
+| 29266 | [GetWindowListWithTags](windowserver-mig/windows.md#getwindowlistwithtags) |
 | 29268 | [GetOnScreenWindowCount](windowserver-mig/windows.md#getonscreenwindowcount) |
 | 29270 | [GetWindowOwner](windowserver-mig/windows.md#getwindowowner) |
 | 29281 | [FlushRegion](windowserver-mig/windows.md#flushregion) |
@@ -211,6 +211,7 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29806 | [GetEventShmem](windowserver-mig/events.md#geteventshmem) |
 | 29807 | [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem) |
 | 29813 | [IsSymbolicHotKeyEnabled](windowserver-mig/events.md#issymbolichotkeyenabled) |
+| 29822 | [GetSymbolicHotKeyRepresentation](windowserver-mig/events.md#getsymbolichotkeyrepresentation) |
 | 29853 | [RegisterColorSpace](windowserver-mig/displays-and-spaces.md#registercolorspace) |
 | 29854 | [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) |
 | 29863 | [GetWindowServerTimebase](windowserver-mig/connections.md#getwindowservertimebase) |
@@ -231,7 +232,6 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29233 | SetWindowTransform | connection | 92 | 68, one-way | Flags 0x8000000 or 0x8000001 @32, 0 @36, window id @40, six `f32` of an affine transform @44 |
 | 29234 | GetWindowTransform | connection | 4 | 40, 64 | Window id @32, a byte 0 @36. Reply: 0 @36, six `f32` of the transform @40 |
 | 29264 | GetWindowSnappingRects2 | connection | 4 | 52, 208 | Window id @32, unknown words after. Reply: a count of 2 @36, then two rectangles of four `f64` from 40 (a window and the Dock), then more, not decoded |
-| 29266 | GetWindowListWithTags | connection | 44 | 60, 52 to 56 | Connection id @32, 2 or 3 @36 (the number of windows returned), 1 @40, 0 to the end. Reply: count @36, window ids @40, the count again |
 | 29288 | SetMouseFocusWindow | connection | 12 | 36, one-way | Window id @32 |
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
 | 29335 | GetCursorScale | connection | 3 | 24, 40 | Reply: `f32` 1.0 @36 |
@@ -270,7 +270,6 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29814 | SetSymbolicHotKeyEnabled | session | 8 | 40, 36 | Hot key id 0x9c @32, 0 @36 |
 | 29815 | GetSymbolicHotKeyValuesAndStates | session | 12 | 96, 292 | Count of 15 @32, hot key ids @36. Reply: four arrays of 15 `u32`, each after its count: characters, key codes, modifiers, states [inferred] |
 | 29818 | ObscureCursor | session | 100 | 36, 36 | Connection id @32 |
-| 29822 | GetSymbolicHotKeyRepresentation | session | 24 | 36, 88 | Hot key id 0xa4 @32. Reply: 52 bytes from 36, not decoded |
 | 29825 | PostFilteredEventTapData | session | 514 | 52 to 432, one-way | Sent by the recording probe's event tap. Carries an event in the [event stream](windowserver-mig/formats.md#event-stream) format |
 | 29828 | PlaceTap | session | 12 | 68, 44 | One port (`MOVE_SEND`); 1, 0, 0, 1 from 48; the low word of an event mask @64 [inferred]. Reply: tap id @36 |
 | 29830 | ReleaseEventTap | session | 8 | 36, 36 | Tap id @32 |
@@ -315,7 +314,7 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 - The fields of the [shared pages](windowserver-mig/formats.md#shared-pages).
 - What each notification kind reports, and the payloads of notifications in the event stream.
-- The array of SetMenuBars, the display state, and the packed data of TransactionCommitAsync and WindowQuery.
+- The display state and the packed data of TransactionCommitAsync and WindowQuery.
 - The flag words of NewConnectionPort, and the flags and state page of CreateWindow.
 
 ## Keeping this current

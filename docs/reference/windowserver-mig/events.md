@@ -132,6 +132,33 @@ Asks whether a system hot key is on.
 
 Our server: answered. 1 up to 0xbd: nothing here turns a hot key off yet.
 
+### GetSymbolicHotKeyRepresentation
+
+`29822` · session port · request 36 bytes · reply 88 bytes · 24 samples
+
+Asks what a system hot key is.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | hot key id: 0xa4 in every sample | [mac] |
+| reply | 36 | u32 | the id | [binary] |
+| reply | 40 | u32[3] | what it is, by kind, below | [binary] |
+| reply | 52 | u32[6] | 0 | [binary] |
+| reply | 76 | u32 | a word of the server's table; unknown. 8 in every sample | [binary] |
+| reply | 80 | u32 | kind: 1, 2 or 3; 3 in every sample | [binary] |
+| reply | 84 | u32 | 1 for kind 2, otherwise 0 | [binary] |
+
+| Kind | The three words |
+| --- | --- |
+| 1 | a key: character (0xffff for none), virtual key code, modifiers [inferred] |
+| 2 | a mouse button [inferred] |
+| 3 | modifiers alone: those that must be up, those that must be down, 0 [inferred] |
+
+- An id above 0xbd is answered 1007, and a kind above 3 is answered 1000. [binary]
+- The server reads the session's copy of a table of defaults, which clients can change. The default of 0xa4 is kind 3 with 0x1e0000 and 0x800000 (Fn alone). [binary] Every sample has 0xfffbffff and 0x40000 (Control) instead, so something on the reference VM had changed it. [mac]
+
+Our server: answered. It has the default of 0xa4 only; any other id up to 0xbd gets 1000 and a warning in the log. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+
 ### SetKeyTranslationTable
 
 `29426` · connection port · request 56 bytes · one-way, no reply · 17 samples

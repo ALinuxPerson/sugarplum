@@ -234,6 +234,8 @@ impl ReturnCode {
     pub const CG_FAILURE: Self = Self(1000);
     /// `kCGErrorIllegalArgument`: `CreateWindow`'s answer to a backing type it does not take.
     pub const CG_ILLEGAL_ARGUMENT: Self = Self(1001);
+    /// `kCGErrorRangeCheck`: `GetSymbolicHotKeyRepresentation`'s answer to an id past the last hot key.
+    pub const CG_RANGE_CHECK: Self = Self(1007);
     /// `procNotFound`: the Carbon status for a process serial number nobody registered.
     pub const PROC_NOT_FOUND: Self = Self(-600);
     /// `paramErr`.

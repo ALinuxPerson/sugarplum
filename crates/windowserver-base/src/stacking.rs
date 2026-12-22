@@ -216,6 +216,26 @@ impl Stacking {
         list
     }
 
+    /// Every window, front to back: those above the Dock's level, the Dock, then those below it, each from the top of the
+    /// stack down and then those never stacked. Unlike [`Stacking::listing`] it takes no account of whether a window is on
+    /// screen, so one that is ordered in has its place before its first frame.
+    pub fn front_to_back<'a>(&'a self, windows: &'a Windows) -> Vec<&'a Window> {
+        let mut list: Vec<&Window> = self
+            .order
+            .iter()
+            .rev()
+            .filter_map(|&key| windows.get(key))
+            .chain(
+                windows
+                    .iter()
+                    .filter(|win| !self.order.contains(&win.key())),
+            )
+            .collect();
+        // Stable: within a tier the order stays.
+        list.sort_by_key(|win| std::cmp::Reverse(win.level.cmp(&WindowLevel::Dock)));
+        list
+    }
+
     /// The windows to draw below the menu bar, bottom first, with those fading out: those below the
     /// Dock's level, then the Dock.
     pub fn drawn_below_menu_bar<'a>(
@@ -267,6 +287,23 @@ mod tests {
         // A window that is the only one of its level and lowest goes to the bottom side.
         stacking.raise_in_level(k[2], &windows);
         assert_eq!(stacking.order, [k[3], k[0], k[4], k[1], k[2]]);
+    }
+
+    #[test]
+    fn front_to_back_keeps_each_tiers_stack_and_ends_it_with_the_windows_never_stacked() {
+        use WindowLevel::{Dock, Floating, Normal, PopUpMenu};
+        // Bottom first, out of tier order; none has a frame.
+        let (stacking, mut windows, k) =
+            setup(&[PopUpMenu, Normal, Dock, Floating, PopUpMenu, Dock]);
+        let (above, below) = ((Pid(1), WindowId(20)), (Pid(1), WindowId(21)));
+        windows.entry(above).level = PopUpMenu;
+        windows.entry(below).level = Normal;
+        let keys: Vec<WindowKey> = stacking
+            .front_to_back(&windows)
+            .into_iter()
+            .map(Window::key)
+            .collect();
+        assert_eq!(keys, [k[4], k[0], above, k[5], k[2], k[3], k[1], below]);
     }
 
     #[test]

@@ -6,9 +6,10 @@
 //! the number of samples. A request that the recordings show without a reply port (header bits `0x1100`) gets no
 //! reply from the server whatever this module could build: the relay passes a zero token.
 
+use num_enum::IntoPrimitive;
 use sugarplum_models::{
-    ColorSpaceId, MessageId, PortHandle, ProcessSerialNumber, SessionId, SymbolicHotKey, WindowId,
-    WindowLocal,
+    ColorSpaceId, MessageId, PortHandle, ProcessSerialNumber, ReturnCode, SessionId,
+    SymbolicHotKey, WindowId, WindowLocal,
 };
 
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError};
@@ -102,8 +103,121 @@ words_request! {
     /// `0x3c`). Reply: [`WordsReply`] of one word: 1, or 0 for a disabled key and for an id above [`LAST_SYMBOLIC_HOT_KEY`].
     IsSymbolicHotKeyEnabled = 29813 { hot_key: SymbolicHotKey }
 }
-/// The highest symbolic hot key id the stub of `IsSymbolicHotKeyEnabled` knows.
+/// The highest symbolic hot key id the stubs of [`IsSymbolicHotKeyEnabled`] and [`GetSymbolicHotKeyRepresentation`] know.
 pub const LAST_SYMBOLIC_HOT_KEY: SymbolicHotKey = SymbolicHotKey(0xbd);
+
+words_request! {
+    /// `GetSymbolicHotKeyRepresentation` (29822, session port): what a symbolic hot key is pressed with (24 samples, all id
+    /// `0xa4`). Reply: [`GetSymbolicHotKeyRepresentationReply`], or status 1007 alone for an id above
+    /// [`LAST_SYMBOLIC_HOT_KEY`].
+    GetSymbolicHotKeyRepresentation = 29822 { hot_key: SymbolicHotKey }
+}
+
+/// What a symbolic hot key is pressed with, and so what the parameters of a [`HotKeyRepresentation`] are. The numbers and
+/// meanings are read from the server's binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive)]
+#[repr(u32)]
+pub enum HotKeyKind {
+    /// A key: its character, its virtual key code and the modifiers.
+    Key = 1,
+    /// A mouse button.
+    MouseButton = 2,
+    /// Modifiers alone: probably those that must be up, then those that must be down. The third parameter stays 0.
+    Modifiers = 3,
+}
+
+/// How a symbolic hot key is pressed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HotKeyRepresentation {
+    /// What it is pressed with.
+    pub kind: HotKeyKind,
+    /// Which key, button or modifiers, as [`HotKeyKind`] says.
+    pub parameters: [u32; 3],
+    /// A flags word, 8 for `0xa4`. Its meaning is not known.
+    pub flags: u32,
+}
+
+/// The reply to [`GetSymbolicHotKeyRepresentation`], 88 bytes: a status of 0 and a 52-byte structure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GetSymbolicHotKeyRepresentationReply {
+    /// The hot key asked about.
+    pub hot_key: SymbolicHotKey,
+    /// Its representation.
+    pub representation: HotKeyRepresentation,
+}
+
+impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
+    type Request = GetSymbolicHotKeyRepresentation;
+
+    fn encode(&self) -> Vec<u8> {
+        let HotKeyRepresentation {
+            kind,
+            parameters: [first, second, third],
+            flags,
+        } = self.representation;
+        // The last word is 1 for a mouse button and 0 for the other kinds.
+        let button = u32::from(kind == HotKeyKind::MouseButton);
+        let words = [
+            self.hot_key.0,
+            first,
+            second,
+            third,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            flags,
+            kind.into(),
+            button,
+        ];
+        ReplyMessage::encode(&WordsReply::<GetSymbolicHotKeyRepresentation, 13>::new(
+            words,
+        ))
+    }
+}
+
+words_request! {
+    /// `GetWindowListWithTags` (29266): a connection's windows by their tags, front to back (44 samples; 60 bytes, both masks
+    /// 0 and the on-screen flag 1 in every one). Connection id 0 asks for all windows, and any client may ask about any
+    /// connection. A window is listed if any one bit of `any_set` is set in its first 64 tags and any one bit of `any_clear`
+    /// is clear in them; a mask of 0 takes every window. Reply: [`GetWindowListWithTagsReply`].
+    GetWindowListWithTags = 29266 {
+        cid: sugarplum_models::ConnectionId,
+        max: u32,
+        on_screen: bool,
+        any_set: u64,
+        any_clear: u64,
+    }
+}
+
+/// The most windows the server lists in a [`GetWindowListWithTagsReply`], whatever the request's maximum.
+pub const MAX_LISTED_WINDOWS: u32 = 1024;
+
+/// The reply to [`GetWindowListWithTags`]: a status that is always 0, the number of windows, their ids inline and the number
+/// again (44 bytes and 4 for each window).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GetWindowListWithTagsReply {
+    /// The windows, front to back: at most [`MAX_LISTED_WINDOWS`].
+    pub windows: Vec<WindowId>,
+}
+
+impl ReplyMessage for GetWindowListWithTagsReply {
+    type Request = GetWindowListWithTags;
+
+    fn encode(&self) -> Vec<u8> {
+        let count = (self.windows.len() as u32).to_le_bytes();
+        let mut body = ndr_bytes();
+        body.extend(ReturnCode::SUCCESS.0.to_le_bytes());
+        body.extend(count);
+        body.extend(self.windows.iter().flat_map(|wid| wid.0.to_le_bytes()));
+        body.extend(count);
+        MessageBuilder::reply_to(GetWindowListWithTags::ID)
+            .body(&body)
+            .build()
+    }
+}
 
 /// `RegisterColorSpace` (29853, session port): make the server know a serialized color space and name it (8 samples, one
 /// payload: the 3834-byte binary plist of an ICC profile, the same bytes [`recorded_color_space`] has for `0x7ba06ee3`).
@@ -251,8 +365,8 @@ bare_request! {
 }
 words_request! {
     /// `GetRealtimeDisplayDataShmemPort` (29703, connection port): a memory entry with the realtime display data (1235
-    /// samples). One word, `0x5b81c5c0` in all of them (the same value the display system state's second field carries
-    /// in `SetMenuBars`: a display or space handle, not understood). Reply: a port (`COPY_SEND`). The client maps
+    /// samples). One word, `0x5b81c5c0` in all of them: the display id, which
+    /// [`SetMenuBars`](crate::menu_bar::SetMenuBars) carries too. Reply: a port (`COPY_SEND`). The client maps
     /// 0x40 bytes of the page read-only ([`crate::shmem::Page::access`]); their contents are not known.
     GetRealtimeDisplayDataShmemPort = 29703 { display: sugarplum_models::DisplayId }
 }
@@ -618,6 +732,10 @@ pub const RECORDED_COLOR_SPACES: [ColorSpaceId; 2] =
 pub enum ConnectionCall {
     /// [`GetOnScreenWindowCount`].
     OnScreenCount(GetOnScreenWindowCount),
+    /// [`GetWindowListWithTags`].
+    WindowList(GetWindowListWithTags),
+    /// [`GetSymbolicHotKeyRepresentation`].
+    HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
     /// [`IsSymbolicHotKeyEnabled`].
     HotKeyEnabled(IsSymbolicHotKeyEnabled),
     /// [`RegisterColorSpace`].
@@ -701,6 +819,8 @@ impl ConnectionCall {
         }
         pick! {
             GetOnScreenWindowCount => OnScreenCount,
+            GetWindowListWithTags => WindowList,
+            GetSymbolicHotKeyRepresentation => HotKeyRepresentation,
             IsSymbolicHotKeyEnabled => HotKeyEnabled,
             RegisterColorSpace => RegisterColorSpace,
             CoalesceEventsInMask => Coalesce,
@@ -743,6 +863,8 @@ impl ConnectionCall {
     pub fn encode(&self) -> Vec<u8> {
         match self {
             Self::OnScreenCount(r) => r.encode(),
+            Self::WindowList(r) => r.encode(),
+            Self::HotKeyRepresentation(r) => r.encode(),
             Self::HotKeyEnabled(r) => r.encode(),
             Self::RegisterColorSpace(r) => r.encode(),
             Self::Coalesce(r) => r.encode(),
@@ -836,6 +958,9 @@ impl ArrayRoutine for GetConnectionProperty {
 
 impl crate::window::WordsRoutine for GetOnScreenWindowCount {
     const REPLY_WORDS: usize = 1;
+}
+impl crate::window::WordsRoutine for GetSymbolicHotKeyRepresentation {
+    const REPLY_WORDS: usize = 13;
 }
 impl crate::window::WordsRoutine for IsSymbolicHotKeyEnabled {
     const REPLY_WORDS: usize = 1;

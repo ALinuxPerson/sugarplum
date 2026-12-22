@@ -37,6 +37,7 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::GetHasAlpha(_)
         | W::IsOrderedIn(_)
         | W::DeferredOrdering(_)
+        | W::MenuBars(_)
         | W::ShapeBounds(_) => Outcome::Answered,
         W::OpaqueShape(_)
         | W::EventShape(_)
@@ -47,7 +48,6 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::EnableOcclusion(_)
         | W::SetProperty(_)
         | W::DeleteProperty(_) => Outcome::Stored,
-        W::MenuBars(_) => Outcome::Acknowledged,
         W::Constraints(_) => Outcome::Stored,
         W::GetDepth(_) | W::MovementGroup(_) | W::ManagedDisplay(_) | W::Reorder(_) => {
             Outcome::Provisional
@@ -611,15 +611,9 @@ impl<B: Backings> WindowServer<B> {
                 });
                 reply(done::<sugarplum_mig::window::PackagesSetWindowConstraints>())
             }
-            // Stored and acknowledged: the menu bar description is not decoded, so the server's menu bar does not change
-            // (the owner draws no title highlight yet). What is missing is the layout of the 116-byte array and body.
             W::MenuBars(request) => {
-                tracing::debug!(
-                    body = request.body.len(),
-                    array = request.array.len(),
-                    "SetMenuBars stored, not decoded"
-                );
-                reply(done::<sugarplum_mig::window::SetMenuBars>())
+                fx.redraw |= self.set_menu_bar(client, pid, request.record(), fx);
+                reply(done::<sugarplum_mig::menu_bar::SetMenuBars>())
             }
             // Provisional: nothing says what it reorders.
             W::Reorder(_) => reply(done::<sugarplum_mig::window::ReorderWindows>()),

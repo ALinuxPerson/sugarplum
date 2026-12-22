@@ -28,8 +28,8 @@ pub use id::{
     StructuralRegionId, SurfaceId, SymbolicHotKey, WindowId,
 };
 pub use input::{
-    EvdevCode, InputSnapshot, KEYBOARD_TYPE, ModifierKey, Modifiers, MouseButton, XkbKeycode,
-    modifier_virtual_keycode,
+    EvdevCode, EventMask, InputSnapshot, KEYBOARD_TYPE, ModifierKey, Modifiers, MouseButton,
+    MouseButtons, XkbKeycode, modifier_virtual_keycode,
 };
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};

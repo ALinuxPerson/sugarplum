@@ -555,9 +555,11 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
+    use sugarplum_models::MouseButtons;
+
     use super::*;
 
-    fn button_field(action: InputAction, buttons: u32) -> u32 {
+    fn button_field(action: InputAction, buttons: MouseButtons) -> u32 {
         let recipient = Recipient {
             connection: ConnectionId(0x10001),
             pid: Pid(7),
@@ -598,7 +600,10 @@ mod tests {
             (MouseButton::Task, 7),
         ] {
             assert_eq!(button_field(button(pressed, true), pressed.mask()), number);
-            assert_eq!(button_field(button(pressed, false), 0), number);
+            assert_eq!(
+                button_field(button(pressed, false), MouseButtons::empty()),
+                number
+            );
         }
         // A drag carries the lowest held button, a move and the crossings none.
         let held = MouseButton::Right.mask() | MouseButton::Center.mask();
@@ -607,9 +612,9 @@ mod tests {
             button_field(InputAction::Motion, MouseButton::Center.mask()),
             2
         );
-        assert_eq!(button_field(InputAction::Motion, 0), 0);
+        assert_eq!(button_field(InputAction::Motion, MouseButtons::empty()), 0);
         assert_eq!(button_field(InputAction::Entered, held), 0);
-        assert_eq!(button_field(InputAction::Exited, 0), 0);
+        assert_eq!(button_field(InputAction::Exited, MouseButtons::empty()), 0);
     }
 
     fn record(tag: u8) -> Vec<u8> {

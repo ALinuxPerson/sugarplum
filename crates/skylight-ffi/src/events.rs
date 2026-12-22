@@ -1,6 +1,6 @@
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU8, Ordering};
-use sugarplum_models::{CgError, ConnectionId, MouseButton};
+use sugarplum_models::{CgError, ConnectionId, EventMask, MouseButton};
 use sugarplum_protocol::background;
 use sugarplum_skylight::input::{EventData, UNICODE_MAX, button_query, modifier_query};
 use sugarplum_sys::{
@@ -255,21 +255,21 @@ abi! {
             // SAFETY: the caller passes null or a live CGSRegion.
             let rects = unsafe { shape_rects(shape) };
             tracing::debug!(cid, mask = format_args!("{mask:#x}"), ?rects, "SLSSetBackgroundEventMaskAndShape");
-            skylight().set_background_events(cid.cast_unsigned(), mask, Some(rects));
+            skylight().set_background_events(cid.cast_unsigned(), EventMask::from_bits_retain(mask), Some(rects));
         });
         0
     }
     fn SLSSetBackgroundEventMask(cid: i32, mask: u32) -> i32 {
         with_logging(|| {
             tracing::debug!(cid, mask = format_args!("{mask:#x}"), "SLSSetBackgroundEventMask");
-            skylight().set_background_events(cid.cast_unsigned(), mask, None);
+            skylight().set_background_events(cid.cast_unsigned(), EventMask::from_bits_retain(mask), None);
         });
         0
     }
     fn SLSGetBackgroundEventMask(cid: i32, mask: *mut u32) -> i32 {
         let value = with_logging(|| skylight().background_event_mask(cid.cast_unsigned()));
         // SAFETY: the out-pointer is null or the caller's storage for this value.
-        unsafe { write_out(mask, value) };
+        unsafe { write_out(mask, value.bits()) };
         0
     }
     fn SLEventSourceButtonState(_: i32, button: u32) -> bool {

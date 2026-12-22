@@ -2,8 +2,8 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
-    DockOrientation, DockReason, InputSnapshot, Modifiers, PixelScale, RefreshRate, Seq, WindowId,
-    WindowLevel, WindowTags,
+    DockOrientation, DockReason, EventMask, InputSnapshot, Modifiers, MouseButtons, PixelScale,
+    RefreshRate, Seq, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::{F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -48,7 +48,7 @@ impl Encode for InputSnapshot {
     fn encode_into(&self, frame: &mut Frame) {
         frame.text = zerocopy::transmute!(SnapshotText {
             timestamp_ns: self.timestamp_ns.into(),
-            buttons: self.buttons.into(),
+            buttons: self.buttons.bits().into(),
             event_number: self.event_number.into(),
             click_count: self.click_count.into(),
             unused: [0; 4],
@@ -61,7 +61,7 @@ impl Decode for InputSnapshot {
         let text: SnapshotText = zerocopy::transmute!(frame.text);
         Ok(Self {
             timestamp_ns: text.timestamp_ns.get(),
-            buttons: text.buttons.get(),
+            buttons: MouseButtons::from_bits_retain(text.buttons.get()),
             event_number: text.event_number.get(),
             click_count: text.click_count.get(),
         })
@@ -282,22 +282,22 @@ impl Decode for PointerState {
 /// The background event mask an app last set.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackgroundMask {
-    /// One bit per `CGEventType` number; 0 if none is set.
-    pub mask: u32,
+    /// The events it wants, empty if it set none.
+    pub mask: EventMask,
 }
 
 impl ReplyBody for BackgroundMask {}
 
 impl Encode for BackgroundMask {
     fn encode_into(&self, frame: &mut Frame) {
-        frame.w.set(self.mask);
+        frame.w.set(self.mask.bits());
     }
 }
 
 impl Decode for BackgroundMask {
     fn decode(frame: &Frame) -> Result<Self, DecodeError> {
         Ok(Self {
-            mask: frame.w.get(),
+            mask: EventMask::from_bits_retain(frame.w.get()),
         })
     }
 }

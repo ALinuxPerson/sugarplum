@@ -27,7 +27,7 @@ use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, MemoryAccess, MenuBarRect, OrderPlace,
     Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride,
-    SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal,
+    SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::limits::{
@@ -220,7 +220,7 @@ fn window_with_flags(
         backing: BackingType::Buffered,
         shape: region(0, 0, 0, 0).cast_unit(),
         flags,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let created = reply(&call(server, client, &create));
@@ -916,8 +916,8 @@ const fn on_screen(cid: ConnectionId) -> GetWindowListWithTags {
         cid,
         max: 100,
         on_screen: true,
-        any_set: 0,
-        any_clear: 0,
+        any_set: WindowTags::from_low_u64(0),
+        any_clear: WindowTags::from_low_u64(0),
     }
 }
 
@@ -1000,19 +1000,18 @@ fn the_window_list_takes_any_one_set_bit_of_one_mask_and_any_one_clear_bit_of_th
         order(&mut server, client, wid, OrderPlace::Below);
         wid
     });
-    for (wid, tags_low, tags_high) in [(both, 0b11, 0), (low, 0b01, 0), (high, 0, 0x100)] {
+    for (wid, tags) in [(both, 0b11), (low, 0b01), (high, 0x100_0000_0000)] {
         let tags = SetWindowListTags {
             windows: vec![wid],
-            tags_low,
-            tags_high,
+            tags: WindowTags::from_low_u64(tags),
             clear: false,
         };
         let _ = call(&mut server, client, &tags);
     }
     let mut list = |any_set, any_clear| {
         let request = GetWindowListWithTags {
-            any_set,
-            any_clear,
+            any_set: WindowTags::from_low_u64(any_set),
+            any_clear: WindowTags::from_low_u64(any_clear),
             ..on_screen(client.id)
         };
         listed(&mut server, client, &request)

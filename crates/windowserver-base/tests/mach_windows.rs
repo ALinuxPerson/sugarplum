@@ -12,8 +12,9 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, MessageId,
-    Pid, PixelScale, PortHandle, PortKind, Seq, SpaceType, Stride, SymbolicHotKey, WindowId,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, EventMask,
+    MessageId, Pid, PixelScale, PortHandle, PortKind, Seq, SpaceMask, SpaceType, Stride,
+    SymbolicHotKey, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey, WindowServer};
@@ -415,7 +416,7 @@ fn a_mach_window_and_a_socket_window_stack_and_list_together() {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let created = reply(&send(
@@ -516,7 +517,7 @@ fn client_with_window(server: &mut WindowServer<NoPixels>, pid: u32) -> (Connect
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let created = reply(&send(
@@ -560,15 +561,13 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     // Tags: set two bits, clear one.
     let set = SetWindowListTags {
         windows: vec![wid],
-        tags_low: 0x3,
-        tags_high: 0x1,
+        tags: WindowTags::from_low_u64(0x1_0000_0003),
         clear: false,
     };
     assert_eq!(retcode(&call(&mut server, set.encode())), 0);
     let clear = SetWindowListTags {
         windows: vec![wid],
-        tags_low: 0x1,
-        tags_high: 0,
+        tags: WindowTags::from_low_u64(0x1),
         clear: true,
     };
     assert_eq!(retcode(&call(&mut server, clear.encode())), 0);
@@ -646,7 +645,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
             &mut server,
             SetWindowEventMask {
                 wid,
-                mask: 0xee5c_ffde
+                mask: EventMask::from_bits_retain(0xee5c_ffde)
             }
             .encode()
         )),
@@ -665,7 +664,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     );
     let mach = server.window((Pid(700), wid)).unwrap().mach().clone();
     assert_eq!(
-        (mach.event_mask, mach.one_shot, mach.color_space),
+        (mach.event_mask.bits(), mach.one_shot, mach.color_space),
         (0xee5c_ffde, true, ColorSpaceId(0x1234))
     );
     // A title through the property route lands where the socket protocol's title does, and is listed.
@@ -1095,7 +1094,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let created = reply(&call(
@@ -1286,12 +1285,14 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         1200,
         30,
         PortKind::Connection,
-        &RequestMessage::encode(&CopySpaces { mask: 0x0008_0007 }),
+        &RequestMessage::encode(&CopySpaces {
+            mask: SpaceMask(0x0008_0007),
+        }),
     ));
     assert_eq!(ids(&spaces), [1]);
     // A window that was never added to a Space is in the current one.
     let request = CopySpacesForWindows {
-        mask: 0x0001_0007,
+        mask: SpaceMask(0x0001_0007),
         windows: vec![wid],
     };
     let for_windows = reply(&send(
@@ -1321,7 +1322,9 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         spaces: vec![SpaceId::USER, second],
     });
     for payload in [
-        RequestMessage::encode(&CopySpaces { mask: 0x0008_0007 }),
+        RequestMessage::encode(&CopySpaces {
+            mask: SpaceMask(0x0008_0007),
+        }),
         RequestMessage::encode(&request),
     ] {
         let two = reply(&send(
@@ -1494,8 +1497,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         assert_eq!(retcode(&answer), 1000, "ShapeWindow on {named:?}");
         let tags = SetWindowListTags {
             windows: vec![named],
-            tags_low: 1,
-            tags_high: 0,
+            tags: WindowTags::from_low_u64(1),
             clear: false,
         };
         let answer = ask(&mut server, RequestMessage::encode(&tags));
@@ -1518,7 +1520,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let created = reply(&send(
@@ -1537,8 +1539,7 @@ fn a_list_of_tags_applies_to_each_owned_window_and_fails_if_it_owns_none() {
     let other = connect(&mut server, 821, "com.apple.textedit");
     let list = SetWindowListTags {
         windows: vec![first, second],
-        tags_low: 0x6,
-        tags_high: 0,
+        tags: WindowTags::from_low_u64(0x6),
         clear: false,
     };
     let answer = reply(&send(
@@ -1594,7 +1595,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
         backing: BackingType::from(backing),
         shape,
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     };
     let valid = RequestMessage::encode(&make(5, window_region(1, 1).cast_unit()));
@@ -2669,7 +2670,7 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
             backing: BackingType::Buffered,
             shape: window_region(0, 0).cast_unit(),
             flags,
-            tags: 0,
+            tags: WindowTags::default(),
             extra: 0,
         };
         let created = ask(

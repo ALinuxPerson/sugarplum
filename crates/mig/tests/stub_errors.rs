@@ -14,14 +14,14 @@ use sugarplum_mig::region::{Region, Unestablished};
 use sugarplum_mig::request::{Rejection, decode};
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::window::{CreateWindow, ShapeWindow};
-use sugarplum_models::{BackingType, PortKind, WindowId};
+use sugarplum_models::{BackingType, PortKind, WindowId, WindowTags};
 
 fn create(shape: Region<Unestablished>) -> Vec<u8> {
     CreateWindow {
         backing: BackingType::Other(5),
         shape,
         flags: 0,
-        tags: 0,
+        tags: WindowTags::default(),
         extra: 0,
     }
     .encode()

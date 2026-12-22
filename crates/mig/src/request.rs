@@ -288,7 +288,7 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
 mod tests {
     use sugarplum_models::{
         ColorSpaceId, ConnectionId, Pid, PortHandle, ProcessSerialNumber, Stride, SymbolicHotKey,
-        WindowId,
+        WindowId, WindowTags,
     };
 
     use super::*;
@@ -577,8 +577,8 @@ mod tests {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: true,
-                any_set: 0,
-                any_clear: 0,
+                any_set: WindowTags::default(),
+                any_clear: WindowTags::default(),
             }))
         );
         let reply = GetWindowListWithTagsReply {
@@ -603,8 +603,8 @@ mod tests {
                 cid: ConnectionId(0x3793),
                 max: 2,
                 on_screen: false,
-                any_set: 0x0807_0605_0403_0201,
-                any_clear: 0x100f_0e0d_0c0b_0a09,
+                any_set: WindowTags::from_low_u64(0x0807_0605_0403_0201),
+                any_clear: WindowTags::from_low_u64(0x100f_0e0d_0c0b_0a09),
             }))
         );
     }

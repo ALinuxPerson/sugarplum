@@ -3,24 +3,15 @@
 
 use std::collections::BTreeMap;
 
-use sugarplum_models::{ConnectionId, DesktopPoint, DesktopRect, MouseButton, WindowLevel};
+use sugarplum_models::{
+    ConnectionId, DesktopPoint, DesktopRect, EventMask, MouseButton, WindowLevel,
+};
 use sugarplum_protocol::{InputAction, ServerMessage};
 
 use crate::input::Target;
 use crate::stacking::Stacking;
 use crate::window::Windows;
 use crate::{Backings, Effects, Window, WindowKey, WindowServer};
-
-/// `CGEventType` numbers a mask has a bit for.
-const LEFT_MOUSE_DOWN: u32 = 1;
-const RIGHT_MOUSE_DOWN: u32 = 3;
-const MOUSE_MOVED: u32 = 5;
-const LEFT_MOUSE_DRAGGED: u32 = 6;
-const RIGHT_MOUSE_DRAGGED: u32 = 7;
-const MOUSE_ENTERED: u32 = 8;
-const MOUSE_EXITED: u32 = 9;
-const OTHER_MOUSE_DOWN: u32 = 25;
-const OTHER_MOUSE_DRAGGED: u32 = 27;
 
 /// Where the pointer must be for an app to get its background events.
 #[derive(Debug)]
@@ -34,7 +25,7 @@ enum Region {
 /// What one app set with `SLSSetBackgroundEventMaskAndShape`.
 #[derive(Debug)]
 struct Shape {
-    mask: u32,
+    mask: EventMask,
     region: Region,
     /// Whether the pointer was over the region the last time it was looked at.
     inside: bool,
@@ -53,8 +44,9 @@ impl Shape {
         }
     }
 
-    const fn wants(&self, event_type: u32) -> bool {
-        event_type < u32::BITS && self.mask & (1 << event_type) != 0
+    /// Whether the mask has `event`, which is one event type.
+    const fn wants(&self, event: EventMask) -> bool {
+        self.mask.contains(event)
     }
 }
 
@@ -87,39 +79,39 @@ fn open_menu_window(
         .map(Window::key)
 }
 
-/// The `CGEventType` an action is, if background events can carry it.
-fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<u32> {
+/// The one event type an action is, if background events can carry it.
+const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<EventMask> {
     Some(match action {
-        InputAction::Entered => MOUSE_ENTERED,
-        InputAction::Exited => MOUSE_EXITED,
+        InputAction::Entered => EventMask::MOUSE_ENTERED,
+        InputAction::Exited => EventMask::MOUSE_EXITED,
         InputAction::Motion => match pressed {
-            None => MOUSE_MOVED,
-            Some(MouseButton::Left) => LEFT_MOUSE_DRAGGED,
-            Some(MouseButton::Right) => RIGHT_MOUSE_DRAGGED,
-            Some(_) => OTHER_MOUSE_DRAGGED,
+            None => EventMask::MOUSE_MOVED,
+            Some(MouseButton::Left) => EventMask::LEFT_MOUSE_DRAGGED,
+            Some(MouseButton::Right) => EventMask::RIGHT_MOUSE_DRAGGED,
+            Some(_) => EventMask::OTHER_MOUSE_DRAGGED,
         },
-        InputAction::Button { button, down } => {
-            let base = match button {
-                MouseButton::Left => LEFT_MOUSE_DOWN,
-                MouseButton::Right => RIGHT_MOUSE_DOWN,
-                _ => OTHER_MOUSE_DOWN,
-            };
-            base + u32::from(!down)
-        }
+        InputAction::Button { button, down } => match (button, down) {
+            (MouseButton::Left, true) => EventMask::LEFT_MOUSE_DOWN,
+            (MouseButton::Left, false) => EventMask::LEFT_MOUSE_UP,
+            (MouseButton::Right, true) => EventMask::RIGHT_MOUSE_DOWN,
+            (MouseButton::Right, false) => EventMask::RIGHT_MOUSE_UP,
+            (_, true) => EventMask::OTHER_MOUSE_DOWN,
+            (_, false) => EventMask::OTHER_MOUSE_UP,
+        },
         InputAction::Key { .. } => return None,
     })
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// The mask `client` last set for `cid`, or 0.
-    pub(crate) fn background_mask(&self, client: ConnectionId, cid: u32) -> u32 {
+    /// The mask `client` last set for `cid`, empty if it set none.
+    pub(crate) fn background_mask(&self, client: ConnectionId, cid: u32) -> EventMask {
         self.background
             .shapes
             .get(&(client, cid))
-            .map_or(0, |shape| shape.mask)
+            .map_or(EventMask::empty(), |shape| shape.mask)
     }
 
-    /// Set, replace or (with a zero `mask`) clear an app's background events.
+    /// Set, replace or (with an empty `mask`) clear an app's background events.
     /// With no `rects`, the region already set stays, and an app with none gets the whole screen.
     ///
     /// A shape set under the pointer sends [`InputAction::Entered`] at once, as
@@ -128,18 +120,18 @@ impl<B: Backings> WindowServer<B> {
         &mut self,
         client: ConnectionId,
         cid: u32,
-        mask: u32,
+        mask: EventMask,
         rects: Option<Vec<DesktopRect>>,
         fx: &mut Effects,
     ) {
         tracing::debug!(
             client = client.0,
             cid,
-            mask,
+            mask = mask.bits(),
             rects = rects.as_ref().map(Vec::len),
             "background events"
         );
-        if mask == 0 {
+        if mask.is_empty() {
             self.background.shapes.remove(&(client, cid));
             return;
         }
@@ -227,7 +219,9 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn open_menu_motion_target(&self, target: Option<Target>) -> Option<WindowKey> {
         let client = self.owner_of(target)?;
         let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
-            owner == client && matches!(shape.region, Region::Screen) && shape.wants(MOUSE_MOVED)
+            owner == client
+                && matches!(shape.region, Region::Screen)
+                && shape.wants(EventMask::MOUSE_MOVED)
         });
         let menu = open_menu_window(&self.stacking, &self.windows, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)

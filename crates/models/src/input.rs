@@ -74,6 +74,62 @@ bitflags::bitflags! {
     }
 }
 
+bitflags::bitflags! {
+    /// A set of mouse buttons, one bit per [`MouseButton`] number ([`MouseButton::mask`]).
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MouseButtons: u32 {
+        /// [`MouseButton::Left`].
+        const LEFT = 1;
+        /// [`MouseButton::Right`].
+        const RIGHT = 1 << 1;
+        /// [`MouseButton::Center`].
+        const CENTER = 1 << 2;
+        /// [`MouseButton::Side`].
+        const SIDE = 1 << 3;
+        /// [`MouseButton::Extra`].
+        const EXTRA = 1 << 4;
+        /// [`MouseButton::Forward`].
+        const FORWARD = 1 << 5;
+        /// [`MouseButton::Back`].
+        const BACK = 1 << 6;
+        /// [`MouseButton::Task`].
+        const TASK = 1 << 7;
+    }
+}
+
+bitflags::bitflags! {
+    /// A set of event types: bit n is `CGEventType` n. Only the types this project acts on are
+    /// named. Apple's clients set others (`0xee5cffde` is recorded), so decode a mask with
+    /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventMask: u32 {
+        /// The left button went down.
+        const LEFT_MOUSE_DOWN = 1 << 1;
+        /// The left button went up.
+        const LEFT_MOUSE_UP = 1 << 2;
+        /// The right button went down.
+        const RIGHT_MOUSE_DOWN = 1 << 3;
+        /// The right button went up.
+        const RIGHT_MOUSE_UP = 1 << 4;
+        /// The pointer moved with no button held.
+        const MOUSE_MOVED = 1 << 5;
+        /// The pointer moved with the left button held.
+        const LEFT_MOUSE_DRAGGED = 1 << 6;
+        /// The pointer moved with the right button held.
+        const RIGHT_MOUSE_DRAGGED = 1 << 7;
+        /// The pointer entered a region.
+        const MOUSE_ENTERED = 1 << 8;
+        /// The pointer left a region.
+        const MOUSE_EXITED = 1 << 9;
+        /// Another button went down.
+        const OTHER_MOUSE_DOWN = 1 << 25;
+        /// Another button went up.
+        const OTHER_MOUSE_UP = 1 << 26;
+        /// The pointer moved with another button held.
+        const OTHER_MOUSE_DRAGGED = 1 << 27;
+    }
+}
+
 /// `LMGetKbdType` for the ANSI keyboard the evdev tables describe. A real Mac ANSI keyboard reports 40; the
 /// reference VM's posted events carried 46, the default event source's.
 pub const KEYBOARD_TYPE: u8 = 40;
@@ -226,10 +282,10 @@ impl MouseButton {
         EvdevCode(BTN_LEFT + self as u32)
     }
 
-    /// The button's bit in [`InputSnapshot::buttons`].
+    /// The set of this button alone.
     #[inline]
-    pub const fn mask(self) -> u32 {
-        1 << self as u32
+    pub const fn mask(self) -> MouseButtons {
+        MouseButtons::from_bits_retain(1 << self as u32)
     }
 
     /// The button's position in per-button tables.
@@ -244,8 +300,8 @@ impl MouseButton {
 pub struct InputSnapshot {
     /// Host monotonic time of the last input, in nanoseconds.
     pub timestamp_ns: u64,
-    /// Pressed buttons after this event, one [`MouseButton::mask`] bit each.
-    pub buttons: u32,
+    /// Pressed buttons after this event.
+    pub buttons: MouseButtons,
     /// The number assigned to this button sequence on mouse-down.
     pub event_number: u32,
     /// How many clicks this sequence is part of.
@@ -256,13 +312,13 @@ impl InputSnapshot {
     /// Whether `button` is held.
     #[inline]
     pub const fn is_pressed(self, button: MouseButton) -> bool {
-        self.buttons & button.mask() != 0
+        self.buttons.contains(button.mask())
     }
 
     /// The lowest numbered held button.
     #[inline]
     pub fn first_pressed(self) -> Option<MouseButton> {
-        MouseButton::try_from(self.buttons.trailing_zeros()).ok()
+        MouseButton::try_from(self.buttons.bits().trailing_zeros()).ok()
     }
 }
 
@@ -344,5 +400,31 @@ mod tests {
         assert!(!snapshot.is_pressed(MouseButton::Left));
         assert_eq!(snapshot.first_pressed(), Some(MouseButton::Right));
         assert_eq!(InputSnapshot::default().first_pressed(), None);
+        // A bit past the last button is no button, and does not hide one below it.
+        let unnamed = |bits| InputSnapshot {
+            buttons: MouseButtons::from_bits_retain(bits),
+            ..InputSnapshot::default()
+        };
+        assert_eq!(unnamed(1 << 8).first_pressed(), None);
+        assert_eq!(
+            unnamed(1 << 8 | 1 << 7).first_pressed(),
+            Some(MouseButton::Task)
+        );
+    }
+
+    #[test]
+    fn each_button_has_its_named_flag() {
+        for (button, flag) in [
+            (MouseButton::Left, MouseButtons::LEFT),
+            (MouseButton::Right, MouseButtons::RIGHT),
+            (MouseButton::Center, MouseButtons::CENTER),
+            (MouseButton::Side, MouseButtons::SIDE),
+            (MouseButton::Extra, MouseButtons::EXTRA),
+            (MouseButton::Forward, MouseButtons::FORWARD),
+            (MouseButton::Back, MouseButtons::BACK),
+            (MouseButton::Task, MouseButtons::TASK),
+        ] {
+            assert_eq!(button.mask(), flag, "{button:?}");
+        }
     }
 }

@@ -12,8 +12,8 @@ use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{WordsReply, done};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Pid, ProcessSerialNumber, ReturnCode, StructuralRegionId,
-    SymbolicHotKey, WindowTags,
+    ColorSpaceId, ConnectionId, EventMask, Pid, ProcessSerialNumber, ReturnCode,
+    StructuralRegionId, SymbolicHotKey, WindowTags,
 };
 
 use crate::limits::{
@@ -151,8 +151,7 @@ impl<B: Backings> WindowServer<B> {
                 ));
             }
             C::WindowList(request) => {
-                let any_set = WindowTags::from_prefix(&request.any_set.to_le_bytes());
-                let any_clear = WindowTags::from_prefix(&request.any_clear.to_le_bytes());
+                let (any_set, any_clear) = (request.any_set, request.any_clear);
                 let windows = self
                     .windows_by_order(request.cid, request.on_screen)
                     // An empty mask takes every window.
@@ -172,16 +171,15 @@ impl<B: Backings> WindowServer<B> {
             }
             // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => {
-                let ids = self.spaces.list(sugarplum_models::SpaceMask(request.mask));
+                let ids = self.spaces.list(request.mask);
                 return Ok(Some(array_reply::<sugarplum_mig::connection::CopySpaces>(
                     ids.iter().flat_map(|id| id.0.to_le_bytes()).collect(),
                 )));
             }
             C::SpacesForWindows(request) => {
-                let ids = self.spaces.spaces_for_windows(
-                    sugarplum_models::SpaceMask(request.mask),
-                    &request.windows,
-                );
+                let ids = self
+                    .spaces
+                    .spaces_for_windows(request.mask, &request.windows);
                 return Ok(Some(array_reply::<
                     sugarplum_mig::connection::CopySpacesForWindows,
                 >(
@@ -445,7 +443,7 @@ impl<B: Backings> WindowServer<B> {
                         wid: request.wid,
                         kind: request.kind,
                         shape: request.shape,
-                        event_mask: 0,
+                        event_mask: EventMask::empty(),
                         clipped_by: sugarplum_models::WindowId::NONE,
                         enabled: false,
                     },

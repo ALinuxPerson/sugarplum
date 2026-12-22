@@ -2,7 +2,7 @@
 
 use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
 use std::sync::atomic::{AtomicU32, Ordering};
-use sugarplum_models::{ModifierKey, Modifiers, MouseButton, XkbKeycode};
+use sugarplum_models::{ModifierKey, Modifiers, MouseButton, MouseButtons, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
@@ -21,14 +21,14 @@ pub struct InputStateCache {
 
 impl InputStateCache {
     /// Replace the copy with what WindowServer sent.
-    pub fn set(&self, buttons: u32, modifiers: Modifiers) {
-        self.buttons.store(buttons, Ordering::Release);
+    pub fn set(&self, buttons: MouseButtons, modifiers: Modifiers) {
+        self.buttons.store(buttons.bits(), Ordering::Release);
         self.modifiers.store(modifiers.bits(), Ordering::Release);
     }
 
     /// Whether `button` is held.
     pub fn button_pressed(&self, button: MouseButton) -> bool {
-        self.buttons.load(Ordering::Acquire) & button.mask() != 0
+        MouseButtons::from_bits_retain(self.buttons.load(Ordering::Acquire)).contains(button.mask())
     }
 
     /// Whether `key` is down (Caps Lock: on).
@@ -322,7 +322,7 @@ impl Input {
         let down = change.is_some_and(|(_, down)| down);
         use EventKind::*;
         use MouseButton::{Left, Right};
-        let kind = match (motion, snapshot.buttons != 0, button, down) {
+        let kind = match (motion, !snapshot.buttons.is_empty(), button, down) {
             (true, false, _, _) => MouseMoved,
             (true, true, Left, _) => LeftMouseDragged,
             (true, true, Right, _) => RightMouseDragged,
@@ -345,7 +345,10 @@ impl Input {
                 snapshot.click_count.into()
             },
         );
-        event.set_double(EventField::Pressure, f64::from(snapshot.buttons != 0));
+        event.set_double(
+            EventField::Pressure,
+            f64::from(!snapshot.buttons.is_empty()),
+        );
         event.set_integer(EventField::ButtonNumber, u32::from(button).into());
         event
     }
@@ -452,7 +455,7 @@ mod tests {
         assert!(cache.modifier_active(ModifierKey::Command));
         assert!(cache.modifier_active(ModifierKey::AlphaLock));
         assert!(!cache.modifier_active(ModifierKey::Shift));
-        cache.set(0, Modifiers::empty());
+        cache.set(MouseButtons::empty(), Modifiers::empty());
         assert!(!cache.button_pressed(MouseButton::Left));
         assert!(!cache.modifier_active(ModifierKey::Command));
     }
@@ -647,7 +650,7 @@ mod tests {
     #[test]
     fn pressure_reads_255_as_an_integer_and_1_as_a_double() {
         let held = InputSnapshot {
-            buttons: 1,
+            buttons: MouseButtons::LEFT,
             ..InputSnapshot::default()
         };
         let press = event(InputAction::Motion, Modifiers::empty(), held);
@@ -696,7 +699,7 @@ mod tests {
     fn window_fields_follow_the_event_kind() {
         let mut input = Input::new();
         let held = InputSnapshot {
-            buttons: 1,
+            buttons: MouseButtons::LEFT,
             ..InputSnapshot::default()
         };
         let fields = |data: &EventData| {
@@ -754,7 +757,7 @@ mod tests {
     fn mouse_delivery_uses_the_server_snapshot_in_any_client() {
         let press = InputSnapshot {
             timestamp_ns: 45,
-            buttons: 1,
+            buttons: MouseButtons::LEFT,
             event_number: 9,
             click_count: 2,
         };

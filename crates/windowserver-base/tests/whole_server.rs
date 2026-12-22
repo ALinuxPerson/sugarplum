@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, FrontOptions,
-    GroupOrdering, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelScale,
-    PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask,
-    SpaceOwner, SpaceType, Stride, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, EventMask, FrontOptions,
+    GroupOrdering, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons, OrderPlace,
+    Pid, PixelScale, PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq, SpaceId,
+    SpaceLevel, SpaceMask, SpaceOwner, SpaceType, Stride, WindowId, WindowLevel, WindowTags,
+    XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::transaction::{self, Operation};
@@ -357,7 +358,7 @@ fn clients_share_pointer_position_and_buttons_without_a_window() {
         assert!(!reply.input.is_pressed(MouseButton::Right));
     }
     let _ = server.input(Input::ReleaseAll, time + 4);
-    assert_eq!(pointer(&mut server, b).input.buttons, 0);
+    assert_eq!(pointer(&mut server, b).input.buttons, MouseButtons::empty());
 }
 
 #[test]
@@ -1013,11 +1014,14 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
     assert_eq!(dock_bounds.rect, rect(30, 896, 6, 4));
 }
 
+/// The mask of an app that asks only for the pointer entering and leaving its shape.
+const CROSSINGS: EventMask = EventMask::MOUSE_ENTERED.union(EventMask::MOUSE_EXITED);
+
 /// Set an app's background events, as SkyLight does.
 fn set_background(
     server: &mut Server,
     client: Client,
-    mask: u32,
+    mask: EventMask,
     rects: &[DesktopRect],
 ) -> Effects {
     let payload = sugarplum_protocol::background::encode(rects);
@@ -1035,7 +1039,7 @@ fn set_background(
 }
 
 /// Set an app's background mask without a shape, as HIToolbox does when menu tracking starts.
-fn set_background_mask(server: &mut Server, client: Client, mask: u32) -> Effects {
+fn set_background_mask(server: &mut Server, client: Client, mask: EventMask) -> Effects {
     let message = ClientMessage::BackgroundEvents {
         cid: 7,
         mask,
@@ -1067,7 +1071,7 @@ fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
     let (app, _) = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
-    let _ = set_background(&mut server, app, 0x300, &[hot]);
+    let _ = set_background(&mut server, app, CROSSINGS, &[hot]);
 
     let entered = move_pointer(&mut server, 210, 10, 1);
     assert_eq!(
@@ -1091,7 +1095,12 @@ fn background_masks_choose_the_events_delivered() {
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
     // Only moves and left button presses.
-    let _ = set_background(&mut server, app, (1 << 5) | (1 << 1), &[hot]);
+    let _ = set_background(
+        &mut server,
+        app,
+        EventMask::MOUSE_MOVED | EventMask::LEFT_MOUSE_DOWN,
+        &[hot],
+    );
     assert!(!inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
     let moved = move_pointer(&mut server, 211, 10, 2);
     assert_eq!(
@@ -1125,7 +1134,12 @@ fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_lef
     server.place_pointer(DesktopPoint::new(500, 500));
     let hot = rect(200, 0, 50, 50);
     // Left presses and releases.
-    let _ = set_background(&mut server, app, (1 << 1) | (1 << 2), &[hot]);
+    let _ = set_background(
+        &mut server,
+        app,
+        EventMask::LEFT_MOUSE_DOWN | EventMask::LEFT_MOUSE_UP,
+        &[hot],
+    );
     let _ = move_pointer(&mut server, 210, 10, 1);
     let press = |down| Input::Button {
         code: MouseButton::Left.evdev(),
@@ -1161,7 +1175,12 @@ fn a_window_owner_gets_each_event_once() {
         rect(200, 100, 100, 100),
     );
     server.place_pointer(DesktopPoint::new(500, 500));
-    let _ = set_background(&mut server, app, 0x320, &[rect(200, 100, 100, 100)]);
+    let _ = set_background(
+        &mut server,
+        app,
+        CROSSINGS | EventMask::MOUSE_MOVED,
+        &[rect(200, 100, 100, 100)],
+    );
     let entered = move_pointer(&mut server, 210, 110, 1);
     assert_eq!(
         actions(&entered, app.id),
@@ -1182,21 +1201,21 @@ fn a_mask_alone_keeps_the_shape_and_is_read_back() {
             .expect("mask")
             .mask
     };
-    assert_eq!(mask(&mut server), 0);
-    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
-    assert_eq!(mask(&mut server), 0x300);
+    assert_eq!(mask(&mut server).bits(), 0);
+    let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
+    assert_eq!(mask(&mut server).bits(), 0x300);
     let header = Header {
         pid: app.pid,
         seq: Seq::default(),
     };
     let keep = ClientMessage::BackgroundEvents {
         cid: 7,
-        mask: 0x320,
+        mask: CROSSINGS | EventMask::MOUSE_MOVED,
         keep_shape: true,
         len: 0,
     };
     let _ = server.handle(app.id, header, keep, &[]);
-    assert_eq!(mask(&mut server), 0x320);
+    assert_eq!(mask(&mut server).bits(), 0x320);
     let entered = move_pointer(&mut server, 210, 10, 1);
     assert_eq!(
         actions(&entered, app.id),
@@ -1213,14 +1232,14 @@ fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
     let (app, _) = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(210, 10));
     let hot = rect(200, 0, 50, 50);
-    let set = set_background(&mut server, app, 0x300, &[hot]);
+    let set = set_background(&mut server, app, CROSSINGS, &[hot]);
     assert_eq!(
         actions(&set, app.id),
         [(InputAction::Entered, WindowId::NONE)]
     );
     // Setting the same shape again is not a new crossing.
-    assert!(inputs(&set_background(&mut server, app, 0x300, &[hot])).is_empty());
-    assert!(inputs(&set_background(&mut server, app, 0, &[])).is_empty());
+    assert!(inputs(&set_background(&mut server, app, CROSSINGS, &[hot])).is_empty());
+    assert!(inputs(&set_background(&mut server, app, EventMask::empty(), &[])).is_empty());
     assert!(inputs(&move_pointer(&mut server, 500, 500, 1)).is_empty());
     assert!(inputs(&move_pointer(&mut server, 210, 10, 2)).is_empty());
 }
@@ -1230,13 +1249,13 @@ fn background_shapes_go_when_the_client_disconnects() {
     let mut server = server();
     let (app, _) = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
-    let _ = set_background(&mut server, app, 0x300, &[rect(200, 0, 50, 50)]);
+    let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
     let _ = server.disconnect(app.id);
     assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
 }
 
 /// The mask HIToolbox sets while it tracks a menu: mouse downs and ups, drags and moves.
-const TRACKING_MASK: u32 = 0x0240_00fe;
+const TRACKING_MASK: EventMask = EventMask::from_bits_retain(0x0240_00fe);
 
 fn events_to(fx: &Effects, to: ConnectionId) -> Vec<InputEvent> {
     inputs(fx)
@@ -1388,7 +1407,7 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
     let _ = server.input(left(false), 8);
 
     // Clearing the mask stops all of it.
-    let _ = set_background_mask(&mut server, tracker, 0);
+    let _ = set_background_mask(&mut server, tracker, EventMask::empty());
     assert!(events_to(&move_pointer(&mut server, 250, 150, 9), tracker.id).is_empty());
     assert!(events_to(&server.input(left(true), 10), tracker.id).is_empty());
     let _ = server.input(left(false), 11);
@@ -1449,7 +1468,12 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
         rect(200, 100, 300, 300),
     );
     let _ = move_pointer(&mut server, 900, 700, 1);
-    let _ = set_background(&mut server, dock, 1 << 5, &[rect(200, 100, 100, 100)]);
+    let _ = set_background(
+        &mut server,
+        dock,
+        EventMask::MOUSE_MOVED,
+        &[rect(200, 100, 100, 100)],
+    );
     let moved = move_pointer(&mut server, 250, 150, 2);
     let [event] = events_to(&moved, dock.id)[..] else {
         panic!("one move for the Dock");
@@ -1500,7 +1524,7 @@ fn every_client_reads_the_same_buttons_and_modifiers() {
     for client in [a, b] {
         let reply = pointer(&mut server, client);
         assert_eq!(reply.modifiers, Modifiers::CAPS_LOCK);
-        assert_eq!(reply.input.buttons, 0);
+        assert_eq!(reply.input.buttons, MouseButtons::empty());
     }
     let _ = server.input(key(caps, true), 8);
     let _ = server.input(key(caps, false), 9);
@@ -1889,7 +1913,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         [browser.1]
     );
     let _ = run(&mut server, order(finder, menu, OrderPlace::Above));
-    let _ = set_background_mask(&mut server, finder, 0);
+    let _ = set_background_mask(&mut server, finder, EventMask::empty());
     let moved = move_pointer(&mut server, 350, 270, 11);
     assert_eq!(
         for_finder(&moved)
@@ -1901,7 +1925,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
 }
 
 /// The `InputState` messages in `fx`, with their recipients.
-fn input_states(fx: &Effects) -> Vec<(ConnectionId, u32, Modifiers)> {
+fn input_states(fx: &Effects) -> Vec<(ConnectionId, MouseButtons, Modifiers)> {
     fx.deliveries
         .iter()
         .filter_map(|delivery| match delivery.message {
@@ -1953,7 +1977,7 @@ fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() 
     // Motion changes nothing, and a release clears the button.
     assert!(input_states(&move_pointer(&mut server, 20, 20, 3)).is_empty());
     let release = server.input(left(false), 4);
-    assert_eq!(input_states(&release)[0].1, 0);
+    assert_eq!(input_states(&release)[0].1, MouseButtons::empty());
     assert_eq!(input_states(&release).len(), 2);
 
     // Shift down and up, and Caps Lock on and off (which keeps its state after the key goes up).
@@ -2003,7 +2027,7 @@ fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_e
     assert!(
         states
             .iter()
-            .all(|&(_, buttons, modifiers)| buttons == 0 && modifiers.is_empty())
+            .all(|&(_, buttons, modifiers)| buttons.is_empty() && modifiers.is_empty())
     );
 }
 

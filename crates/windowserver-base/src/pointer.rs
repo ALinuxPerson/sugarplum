@@ -1,4 +1,6 @@
-use sugarplum_models::{DesktopPoint, DesktopSize, DesktopVector, InputSnapshot, MouseButton};
+use sugarplum_models::{
+    DesktopPoint, DesktopSize, DesktopVector, InputSnapshot, MouseButton, MouseButtons,
+};
 
 /// Presses closer together than this, and near each other, count as one sequence.
 const CLICK_INTERVAL_NS: u64 = 500_000_000;
@@ -19,7 +21,7 @@ pub(crate) struct Pointer {
     pub position: DesktopPoint,
     /// The position including movement smaller than a point.
     exact: (f64, f64),
-    buttons: u32,
+    buttons: MouseButtons,
     event_number: u32,
     numbers: [u32; MouseButton::COUNT],
     counts: [u32; MouseButton::COUNT],
@@ -60,7 +62,7 @@ impl Pointer {
     pub fn button(&mut self, button: MouseButton, pressed: bool, timestamp_ns: u64) {
         self.timestamp_ns = timestamp_ns;
         if pressed {
-            self.buttons |= button.mask();
+            self.buttons.insert(button.mask());
             let count = self
                 .last_click
                 .filter(|last| {
@@ -80,13 +82,13 @@ impl Pointer {
                 count,
             });
         } else {
-            self.buttons &= !button.mask();
+            self.buttons.remove(button.mask());
         }
     }
 
     /// Forget buttons and click sequences.
     pub fn reset(&mut self) {
-        self.buttons = 0;
+        self.buttons = MouseButtons::empty();
         self.last_click = None;
         self.numbers.fill(0);
         self.counts.fill(0);
@@ -110,7 +112,7 @@ mod tests {
             pointer.snapshot(Some(LEFT)),
             InputSnapshot {
                 timestamp_ns: 1050 * ms,
-                buttons: 0,
+                buttons: MouseButtons::empty(),
                 event_number: 1,
                 click_count: 1,
             }

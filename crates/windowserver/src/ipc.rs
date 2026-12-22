@@ -365,7 +365,7 @@ mod tests {
     use sugarplum_models::PortKind;
     use sugarplum_models::{
         BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, PixelSize, Seq, SpaceId,
-        SpaceMask, WindowId,
+        SpaceMask, WindowId, WindowTags,
     };
     use sugarplum_protocol::{Decode, Frame, Header, spaces};
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
@@ -728,7 +728,7 @@ mod tests {
             ])
             .unwrap(),
             flags: 0,
-            tags: 0,
+            tags: WindowTags::default(),
             extra: 0,
         };
         mach_request(

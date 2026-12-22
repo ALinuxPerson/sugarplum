@@ -7,8 +7,8 @@
 //! and which are recorded constants with their sample counts.
 
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, MessageId, PixelScale,
-    PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, EventMask, MessageId,
+    PixelScale, PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use zerocopy::little_endian::{I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -27,8 +27,8 @@ pub trait Field: Copy {
     fn word(self) -> u32;
 }
 
-/// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number or
-/// a structural region id is two.
+/// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
+/// a structural region id or a window's tags are two.
 pub trait Words: Sized {
     /// How many words the field takes.
     const WORDS: usize;
@@ -81,6 +81,17 @@ impl Words for sugarplum_models::StructuralRegionId {
     }
     fn write(&self, out: &mut Vec<u32>) {
         out.extend([self.0 as u32, (self.0 >> 32) as u32]);
+    }
+}
+
+/// The low 64 tag bits, which are all a message has room for: the low word, then the high.
+impl Words for WindowTags {
+    const WORDS: usize = 2;
+    fn read(words: &[u32]) -> Self {
+        Self::from_low_u64(u64::read(words))
+    }
+    fn write(&self, out: &mut Vec<u32>) {
+        self.low_u64().write(out);
     }
 }
 
@@ -154,6 +165,22 @@ impl Field for sugarplum_models::SymbolicHotKey {
     }
     fn word(self) -> u32 {
         self.0
+    }
+}
+impl Field for sugarplum_models::SpaceMask {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+impl Field for EventMask {
+    fn from_word(word: u32) -> Self {
+        Self::from_bits_retain(word)
+    }
+    fn word(self) -> u32 {
+        self.bits()
     }
 }
 impl Field for WindowId {
@@ -438,10 +465,8 @@ pub const MAX_LIST_WINDOWS: usize = 0x400;
 pub struct SetWindowListTags {
     /// The windows.
     pub windows: Vec<WindowId>,
-    /// The low tag word.
-    pub tags_low: u32,
-    /// The high tag word.
-    pub tags_high: u32,
+    /// The bits to change. Only the low 64 are sent.
+    pub tags: WindowTags,
     /// Clear the bits instead of setting them.
     pub clear: bool,
 }
@@ -465,8 +490,7 @@ impl RequestMessage for SetWindowListTags {
         let tags = 12 + 4 * count;
         Ok(Self {
             windows,
-            tags_low: word(tags)?,
-            tags_high: word(tags + 4)?,
+            tags: WindowTags::read(&[word(tags)?, word(tags + 4)?]),
             clear: word(tags + 8)? & 0xff != 0,
         })
     }
@@ -474,7 +498,8 @@ impl RequestMessage for SetWindowListTags {
     fn encode(&self) -> Vec<u8> {
         let mut words = vec![u32::try_from(self.windows.len()).unwrap_or(u32::MAX)];
         words.extend(self.windows.iter().map(|window| window.0));
-        words.extend([self.tags_low, self.tags_high, u32::from(self.clear)]);
+        self.tags.write(&mut words);
+        words.push(u32::from(self.clear));
         let mut body = ndr_bytes();
         body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
         MessageBuilder::request(Self::ID).body(&body).build()
@@ -487,9 +512,9 @@ window_request! {
 }
 window_request! {
     /// `SetWindowEventMask` (29251): which events a window receives (159 samples). Request: the window and a 32-bit mask
-    /// (`0x5c08`, `0xee5cffde`, `0xee5cfffe`, `0xee5effde`, ...: bits of Big Sur's `CGEventType` numbering, carried and
-    /// not decoded). No reply port in any of its 159 recorded requests: it is never answered.
-    SetWindowEventMask = 29251 { mask: u32 }
+    /// (`0x5c08`, `0xee5cffde`, `0xee5cfffe`, `0xee5effde`, ...). No reply port in any of its 159 recorded requests: it is
+    /// never answered.
+    SetWindowEventMask = 29251 { mask: EventMask }
 }
 /// `SetWindowResolution` (29479): a window's backing scale (80 samples). Request: the window and the scale as an `f32` on the
 /// wire (1.0 in 80 of 80; the overlay's `SLSSetWindowResolution` takes an `f64`). No reply port in any of its 80 recorded requests: it is never answered.
@@ -903,8 +928,8 @@ pub struct CreateWindow {
     pub shape: Region<Unestablished>,
     /// Not understood: `0x20d`, `0x94` or 0.
     pub flags: u32,
-    /// The initial tags, 0 in 80 of 80.
-    pub tags: u64,
+    /// The initial tags, none in 80 of 80. Only the low 64 are sent.
+    pub tags: WindowTags,
     /// Not understood, 0 in 80 of 80.
     pub extra: u32,
 }
@@ -938,7 +963,7 @@ impl RequestMessage for CreateWindow {
             ),
             shape: Region::decode(bytes).map_err(|_| MigError::CgFailure)?,
             flags: body.flags.get(),
-            tags: body.tags.get(),
+            tags: WindowTags::from_low_u64(body.tags.get()),
             extra: body.extra.get(),
         })
     }
@@ -950,7 +975,7 @@ impl RequestMessage for CreateWindow {
             backing: (i32::from(self.backing) as u32).into(),
             count: (bytes.len() as u32).into(),
             flags: self.flags.into(),
-            tags: self.tags.into(),
+            tags: self.tags.low_u64().into(),
             extra: self.extra.into(),
         };
         MessageBuilder::request(Self::ID)
@@ -1657,7 +1682,7 @@ words_routines! {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::PortKind;
+    use sugarplum_models::{PortKind, SpaceMask};
 
     use super::*;
     use crate::request::{Call, decode};
@@ -1725,7 +1750,7 @@ mod tests {
                 .bounds()
                 .is_none_or(|bounds| bounds.width() == 1 && bounds.height() == 1)
         );
-        assert_eq!((create.tags, create.extra), (0, 0));
+        assert_eq!((create.tags.low_u64(), create.extra), (0, 0));
         let message = Message::parse(reply).unwrap();
         assert_eq!(message.header.size, 68);
         assert_eq!(&message.body[16..20], &0x3_0007_u32.to_le_bytes());
@@ -1813,6 +1838,37 @@ mod tests {
     }
 
     #[test]
+    fn a_tag_list_sends_the_low_64_tags_low_word_first() {
+        let mut tags = WindowTags::from_low_u64(0x2000_0000_0040);
+        tags.insert(WindowTags::bit(64));
+        let request = SetWindowListTags {
+            windows: vec![WindowId(7)],
+            tags,
+            clear: true,
+        };
+        let bytes = request.encode();
+        let message = Message::parse(&bytes).unwrap();
+        // After the NDR record: the count, the window, the two tag words and the flag.
+        assert_eq!(plain_words(&message).unwrap(), [1, 7, 0x40, 0x2000, 1]);
+        assert_eq!(
+            SetWindowListTags::decode(&message).unwrap().tags,
+            WindowTags::from_low_u64(0x2000_0000_0040)
+        );
+    }
+
+    #[test]
+    fn event_types_without_a_name_survive_a_round_trip() {
+        let request = SetWindowEventMask {
+            wid: WindowId(7),
+            mask: EventMask::from_bits_retain(0xee5c_ffde),
+        };
+        let bytes = request.encode();
+        let message = Message::parse(&bytes).unwrap();
+        assert_eq!(plain_words(&message).unwrap(), [7, 0xee5c_ffde]);
+        assert_eq!(SetWindowEventMask::decode(&message), Ok(request));
+    }
+
+    #[test]
     fn the_routines_the_fixture_lacks_round_trip_too() {
         use crate::connection::{
             AppShowHideOp, CompleteServiceReq, ConnectionCall, CopyColorSpace,
@@ -1864,9 +1920,11 @@ mod tests {
             ConnectionCall::ColorSpace(CopyColorSpace {
                 id: ColorSpaceId(0x7ba0_6ee3),
             }),
-            ConnectionCall::Spaces(crate::connection::CopySpaces { mask: 0x0008_0007 }),
+            ConnectionCall::Spaces(crate::connection::CopySpaces {
+                mask: SpaceMask(0x0008_0007),
+            }),
             ConnectionCall::SpacesForWindows(crate::connection::CopySpacesForWindows {
-                mask: 0x0001_0007,
+                mask: SpaceMask(0x0001_0007),
                 windows: vec![WindowId(0x41)],
             }),
             ConnectionCall::SessionDictionary(crate::connection::CopySessionClientDictionary {

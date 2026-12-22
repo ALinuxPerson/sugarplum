@@ -6,8 +6,8 @@ use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
-    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel, WindowLocal,
-    WindowTags,
+    EventMask, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel,
+    WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -66,8 +66,8 @@ pub struct MachWindow {
     pub opaque_shape: Region<WindowLocal>,
     /// `SetWindowEventShape`, in window coordinates; nothing routes events from it yet.
     pub event_shape: Region<WindowLocal>,
-    /// `SetWindowEventMask`: Big Sur's `CGEventType` bits, not decoded.
-    pub event_mask: u32,
+    /// `SetWindowEventMask`; nothing routes events by it yet.
+    pub event_mask: EventMask,
     /// `SetWindowIsOneShot`.
     pub one_shot: bool,
     /// `SetWindowColorProfile`: a color space identifier.
@@ -103,7 +103,7 @@ impl Default for MachWindow {
         Self {
             opaque_shape: Region::default(),
             event_shape: Region::default(),
-            event_mask: 0,
+            event_mask: EventMask::empty(),
             one_shot: false,
             color_space: DEFAULT_COLOR_SPACE,
             occlusion_notifications: false,

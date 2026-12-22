@@ -8,8 +8,8 @@
 
 use num_enum::IntoPrimitive;
 use sugarplum_models::{
-    ColorSpaceId, MessageId, PortHandle, ProcessSerialNumber, ReturnCode, SessionId,
-    SymbolicHotKey, WindowId, WindowLocal,
+    ColorSpaceId, EventMask, MessageId, PortHandle, ProcessSerialNumber, ReturnCode, SessionId,
+    SpaceMask, SymbolicHotKey, WindowId, WindowLocal, WindowTags,
 };
 
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError};
@@ -21,8 +21,9 @@ use crate::window::{
 };
 
 words_request! {
-    /// `CoalesceEventsInMask` (29408): which event types the server may coalesce for this connection (34 samples,
-    /// `0x20000000` in 8 of 8: one bit of Big Sur's event type numbering, not decoded). Reply: a status.
+    /// `CoalesceEventsInMask` (29408): by its name, which events the server may coalesce for this connection (34 samples,
+    /// `0x20000000` in 8 of 8). The mask is not understood: nothing recorded shows that its bits are those of an
+    /// [`EventMask`]. Reply: a status.
     CoalesceEventsInMask = 29408 { mask: u32 }
 }
 words_request! {
@@ -187,8 +188,8 @@ words_request! {
         cid: sugarplum_models::ConnectionId,
         max: u32,
         on_screen: bool,
-        any_set: u64,
-        any_clear: u64,
+        any_set: WindowTags,
+        any_clear: WindowTags,
     }
 }
 
@@ -383,8 +384,8 @@ words_request! {
 }
 words_request! {
     /// `StructuralRegionSetEventMask` (29598, 1089 samples, no reply port): a structural region's event mask, the region's
-    /// `u64` id (low, high) and a 32-bit mask (`0x04400034` in the sample; bits of Big Sur's event numbering).
-    StructuralRegionSetEventMask = 29598 { id: sugarplum_models::StructuralRegionId, mask: u32 }
+    /// `u64` id (low, high) and a 32-bit mask (`0x04400034` in the sample).
+    StructuralRegionSetEventMask = 29598 { id: sugarplum_models::StructuralRegionId, mask: EventMask }
 }
 words_request! {
     /// `StructuralRegionSetClippedByWindow` (29599, 169 samples, no reply port): the region's id and a word that is 0 in
@@ -551,8 +552,8 @@ impl RequestMessage for SetKeyTranslationTable {
 /// understood).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetBackgroundEventMaskAndShape {
-    /// The mask.
-    pub mask: u32,
+    /// The events it wants. An empty mask clears them.
+    pub mask: EventMask,
     /// The shape. The recorded ones are the whole 1280x800 display, its left and right edges, and part of its top edge, one
     /// point wide: desktop points by the look of it, but with one display at the origin nothing rules out another unit.
     pub shape: crate::region::Region<crate::region::Unestablished>,
@@ -576,7 +577,7 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
             crate::region::Region::decode(bytes).map_err(|_| MigError::BadArguments)?
         };
         Ok(Self {
-            mask: words[0],
+            mask: EventMask::from_bits_retain(words[0]),
             shape,
             undecoded: UndecodedWords([words[2]]),
         })
@@ -590,7 +591,7 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
         };
         let mut body = ndr_bytes();
         body.extend(
-            [self.mask, shape.len() as u32, self.undecoded.0[0]]
+            [self.mask.bits(), shape.len() as u32, self.undecoded.0[0]]
                 .iter()
                 .flat_map(|word| word.to_le_bytes()),
         );
@@ -602,9 +603,9 @@ impl RequestMessage for SetBackgroundEventMaskAndShape {
 }
 
 words_request! {
-    /// `CopySpaces` (29524): the Space ids a mask selects (50 samples, mask `0x80007`: the `SpaceMask` of `SLSCopySpaces`).
+    /// `CopySpaces` (29524): the Space ids a mask selects (50 samples, mask `0x80007`).
     /// Reply: [`ArrayReply`] of `u64` ids, whose count is the number of ids: the one Space `1` on the reference VM.
-    CopySpaces = 29524 { mask: u32 }
+    CopySpaces = 29524 { mask: SpaceMask }
 }
 
 /// `CopySpacesForWindows` (29525): the Spaces that hold windows (42 samples). Request (complex, one out-of-line array of
@@ -613,8 +614,8 @@ words_request! {
 /// number of ids.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CopySpacesForWindows {
-    /// The mask.
-    pub mask: u32,
+    /// Which Spaces to report.
+    pub mask: SpaceMask,
     /// The windows.
     pub windows: Vec<WindowId>,
 }
@@ -636,7 +637,7 @@ impl RequestMessage for CopySpacesForWindows {
             .map(|chunk| WindowId(u32::from_le_bytes(*chunk)))
             .collect();
         Ok(Self {
-            mask: words[0],
+            mask: SpaceMask(words[0]),
             windows,
         })
     }
@@ -649,7 +650,7 @@ impl RequestMessage for CopySpacesForWindows {
             .collect();
         let mut body = ndr_bytes();
         body.extend(
-            [self.mask, self.windows.len() as u32]
+            [self.mask.0, self.windows.len() as u32]
                 .iter()
                 .flat_map(|word| word.to_le_bytes()),
         );

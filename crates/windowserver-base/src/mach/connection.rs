@@ -35,7 +35,7 @@ pub struct MachConnection {
     pub window_modification: bool,
     /// Whether the client asked for occlusion notifications.
     pub occlusion: bool,
-    /// `CoalesceEventsInMask`.
+    /// `CoalesceEventsInMask`, as sent: which numbering its bits use is not understood.
     pub coalesce_mask: u32,
     /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
     /// Nothing batches updates yet; the count is kept.
@@ -70,7 +70,7 @@ pub struct StructuralRegion {
     /// The shape in window coordinates.
     pub shape: sugarplum_mig::region::Region<sugarplum_models::WindowLocal>,
     /// `StructuralRegionSetEventMask`.
-    pub event_mask: u32,
+    pub event_mask: sugarplum_models::EventMask,
     /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.
     pub clipped_by: sugarplum_models::WindowId,
     /// `TrackingRegionSetIsEnabled`.

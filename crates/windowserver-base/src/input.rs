@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, HashSet};
 use evdev::KeyCode;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton,
-    Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    MouseButtons, Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -230,7 +230,7 @@ impl<B: Backings> WindowServer<B> {
                 })
                 .collect::<Vec<_>>();
             tracing::debug!(
-                buttons,
+                buttons = buttons.bits(),
                 modifiers = modifiers.bits(),
                 recipients = state.len(),
                 "input state"
@@ -242,7 +242,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The pressed buttons and the modifiers input events carry, which WindowServer sends every
     /// client whenever either changes.
-    pub(crate) fn input_state(&self) -> (u32, Modifiers) {
+    pub(crate) fn input_state(&self) -> (MouseButtons, Modifiers) {
         (
             self.pointer.snapshot(None).buttons,
             self.keyboard.reported_modifiers(),

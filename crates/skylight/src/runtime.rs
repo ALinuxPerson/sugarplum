@@ -3,7 +3,7 @@
 use crate::client::{self, Delivery, Host};
 use crate::{SkyLight, appkit, keyboard, lock, space};
 use sugarplum_models::{
-    ConnectionId, DesktopRect, DisplayConfig, FrontOptions, GroupOrdering, ModifierKey,
+    ConnectionId, DesktopRect, DisplayConfig, EventMask, FrontOptions, GroupOrdering, ModifierKey,
     MouseButton, Pid, WindowId,
 };
 use sugarplum_protocol::background;
@@ -96,7 +96,7 @@ impl SkyLight {
             ServerMessage::InputState { buttons, modifiers } => {
                 tracing::debug!(
                     target: "sugarplum_skylight::input_trace",
-                    buttons,
+                    buttons = buttons.bits(),
                     modifiers = modifiers.bits(),
                     "input state"
                 );
@@ -161,7 +161,7 @@ impl SkyLight {
         );
         if queued
             && (event.action != InputAction::Motion
-                || event.snapshot.buttons != 0
+                || !event.snapshot.buttons.is_empty()
                 || self.menu_tracking())
         {
             self.schedule_repaint();
@@ -169,9 +169,14 @@ impl SkyLight {
     }
 
     /// Ask WindowServer for the events in `mask` while the pointer is over
-    /// `shape`, or over the shape already set if `shape` is `None`. A zero mask
-    /// clears them.
-    pub fn set_background_events(&'static self, cid: u32, mask: u32, shape: Option<Vec<Rect>>) {
+    /// `shape`, or over the shape already set if `shape` is `None`. An empty
+    /// mask clears them.
+    pub fn set_background_events(
+        &'static self,
+        cid: u32,
+        mask: EventMask,
+        shape: Option<Vec<Rect>>,
+    ) {
         let keep_shape = shape.is_none();
         let rects: Vec<_> = shape.into_iter().flatten().map(background_rect).collect();
         let payload = background::encode(&rects);
@@ -184,10 +189,10 @@ impl SkyLight {
         lock(&self.client).send_with_payload(self, message, &payload);
     }
 
-    /// The mask WindowServer has for `cid`, or 0.
-    pub fn background_event_mask(&'static self, cid: u32) -> u32 {
+    /// The mask WindowServer has for `cid`, empty if it has none.
+    pub fn background_event_mask(&'static self, cid: u32) -> EventMask {
         self.request::<BackgroundMask>(ClientMessage::BackgroundMask { cid })
-            .map_or(0, |reply| reply.mask)
+            .map_or(EventMask::empty(), |reply| reply.mask)
     }
 
     /// Where WindowServer's pointer is.
@@ -309,7 +314,7 @@ fn trace_input(event: &InputEvent, point: Point, relative: Point, outcome: &str)
         y = point.y,
         relative_x = relative.x,
         relative_y = relative.y,
-        buttons = event.snapshot.buttons,
+        buttons = event.snapshot.buttons.bits(),
         outcome,
         "input"
     );

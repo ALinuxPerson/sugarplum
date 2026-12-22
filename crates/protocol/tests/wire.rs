@@ -2,10 +2,10 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayConfig, DisplayScale, DockOrientation, DockReason, FrontOptions, GroupOrdering,
-    InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, OrderPlace, Pid, PixelScale,
-    PixelSize, RefreshRate, ScreenshotFlags, Seq, Stride, WindowId, WindowLevel, WindowTags,
-    XkbKeycode,
+    DisplayConfig, DisplayScale, DockOrientation, DockReason, EventMask, FrontOptions,
+    GroupOrdering, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons,
+    OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotFlags, Seq, Stride, WindowId,
+    WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -156,8 +156,8 @@ fn client_messages_keep_their_frames() {
         (C::Spaces { len: 80 }, (19, 0, 0, 0, 80, 0, 0, 9), text(b"")),
         (C::PointerState, (20, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::DockBounds, (21, 0, 0, 0, 0, 0, 0, 9), text(b"")),
-        (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
-        (C::BackgroundEvents { cid: 5, mask: 0x302, keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
+        (C::BackgroundEvents { cid: 5, mask: EventMask::from_bits_retain(0x302), keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
+        (C::BackgroundEvents { cid: 5, mask: EventMask::from_bits_retain(0x302), keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
         (C::BackgroundMask { cid: 5 }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
         (C::MenuBars(MenuBarRecord::default()), (25, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::MenuBars(open_menu_bar()), (25, 120, 121, 758, 2, 0, 1 | 2 | 4 | 8 | 64, 9), open_menu_bar_text()),
@@ -183,7 +183,7 @@ fn server_messages_keep_their_frames() {
     use ServerMessage as S;
     let snapshot = InputSnapshot {
         timestamp_ns: 1,
-        buttons: 2,
+        buttons: MouseButtons::RIGHT,
         event_number: 3,
         click_count: 4,
     };
@@ -227,7 +227,7 @@ fn server_messages_keep_their_frames() {
         (input(InputAction::Exited), (111, 5, -1, 2, 0xEE90_0000, 0xFFFE_0008, -3, 0), input_text),
         (input(button), (101, 5, -1, 2, 0xEE90_0110, 0xFFFE_8008, -3, 0), input_text),
         (input(key), (102, 5, -1, 2, 0xEE90_0026, 0xFFFE_0008, -3, 0), input_text),
-        (S::InputState { buttons: 5, modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK }, (112, 0, 0, 0, 3, 5, 0, 0), text(b"")),
+        (S::InputState { buttons: MouseButtons::LEFT | MouseButtons::CENTER, modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK }, (112, 0, 0, 0, 3, 5, 0, 0), text(b"")),
         (S::AppActivate { active: true }, (103, 0, 0, 0, 0, 0, 1, 0), text(b"")),
         (S::KeyboardLayout { name: "de".into() }, (104, 0, 0, 0, 0, 0, 0, 0), text(b"de")),
         (S::Screenshot { seq: Seq(9), result: Ok(()), width: 1280, height: 800 }, (105, 0, 0, 0, 1280, 800, 0, 9), text(b"")),
@@ -247,6 +247,42 @@ fn server_messages_keep_their_frames() {
         let decoded = ServerMessage::decode(&frame).expect("decodes");
         assert_eq!(bytes(decoded.encode(Pid(258).into())), bytes(frame));
     }
+}
+
+#[test]
+fn bits_without_a_name_survive_the_wire() {
+    let mask = EventMask::from_bits_retain(0xee5c_ffde);
+    let message = ClientMessage::BackgroundEvents {
+        cid: 5,
+        mask,
+        keep_shape: true,
+        len: 0,
+    };
+    let frame = message.encode(Pid(258).into());
+    assert_eq!(frame.arg0.get().cast_unsigned(), 0xee5c_ffde);
+    assert_eq!(ClientMessage::decode(&frame), Ok(message));
+    let reply = BackgroundMask { mask };
+    assert_eq!(Reply::new(Seq(1), &reply).body(), Some(reply));
+
+    let buttons = MouseButtons::from_bits_retain(0x8000_0101);
+    let message = ServerMessage::InputState {
+        buttons,
+        modifiers: Modifiers::empty(),
+    };
+    let decoded = ServerMessage::decode(&message.encode(Pid(258).into()));
+    assert!(matches!(
+        decoded,
+        Ok(ServerMessage::InputState { buttons: read, .. }) if read == buttons
+    ));
+    let state = PointerState {
+        position: DesktopPoint::default(),
+        input: InputSnapshot {
+            buttons,
+            ..InputSnapshot::default()
+        },
+        modifiers: Modifiers::empty(),
+    };
+    assert_eq!(Reply::new(Seq(1), &state).body(), Some(state));
 }
 
 #[test]
@@ -306,12 +342,14 @@ fn reply_bodies_round_trip() {
     check(PointerState {
         position: DesktopPoint::new(1, 2),
         input: InputSnapshot {
-            buttons: 1,
+            buttons: MouseButtons::LEFT,
             ..InputSnapshot::default()
         },
         modifiers: Modifiers::LEFT_SHIFT | Modifiers::CAPS_LOCK,
     });
-    check(BackgroundMask { mask: 0x302 });
+    check(BackgroundMask {
+        mask: EventMask::from_bits_retain(0x302),
+    });
     check(DockBounds {
         rect: RECT,
         orientation: DockOrientation::Bottom,

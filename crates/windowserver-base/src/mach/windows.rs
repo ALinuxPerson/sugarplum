@@ -69,11 +69,6 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
 /// The `CreateWindow` flags word of the windows that Big Sur answers have an alpha channel (see the `W::Create` handler).
 const CREATE_FLAGS_WITH_ALPHA: u32 = 0x94;
 
-/// A word of the tag bits a request carries as a 64-bit value.
-fn tags_of(low: u32, high: u32) -> WindowTags {
-    WindowTags::from_prefix(&(u64::from(low) | (u64::from(high) << 32)).to_le_bytes())
-}
-
 impl<B: Backings> WindowServer<B> {
     pub(super) fn window_call(
         &mut self,
@@ -116,13 +111,12 @@ impl<B: Backings> WindowServer<B> {
                 return reply(failure);
             }
             for wid in owned {
-                let mask = tags_of(request.tags_low, request.tags_high);
                 let changed = self.apply(
                     pid,
                     Seq::default(),
                     ClientMessage::WindowTags {
                         wid,
-                        mask,
+                        mask: request.tags,
                         clear: request.clear,
                     },
                     fx,
@@ -261,13 +255,12 @@ impl<B: Backings> WindowServer<B> {
                         fx,
                     );
                 }
-                if request.tags != 0 {
-                    let tags = tags_of(request.tags as u32, (request.tags >> 32) as u32);
+                if request.tags != WindowTags::default() {
                     apply(
                         self,
                         ClientMessage::WindowTags {
                             wid,
-                            mask: tags,
+                            mask: request.tags,
                             clear: false,
                         },
                         fx,
@@ -356,7 +349,7 @@ impl<B: Backings> WindowServer<B> {
             }
             W::SetTags(_) => unreachable!("handled above"),
             W::GetTags(_) => {
-                let tags = self.windows.get(key).map_or(0, |win| win.tags.as_u128());
+                let tags = self.windows.get(key).map_or(0, |win| win.tags.low_u64());
                 reply(ReplyMessage::encode(&WordsReply::<
                     sugarplum_mig::window::GetWindowTags,
                     2,

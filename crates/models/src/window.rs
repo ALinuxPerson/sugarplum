@@ -299,6 +299,17 @@ impl WindowTags {
         u128::from_le_bytes(self.0)
     }
 
+    /// The tags whose low 64 bits are `bits`. The rest are unset.
+    pub const fn from_low_u64(bits: u64) -> Self {
+        Self((bits as u128).to_le_bytes())
+    }
+
+    /// The low 64 bits, which is all that Big Sur's window messages carry. Tags 64 to 127 are
+    /// dropped.
+    pub const fn low_u64(&self) -> u64 {
+        self.as_u128() as u64
+    }
+
     /// Tags from the leading bytes of a caller's buffer. The rest are unset.
     pub fn from_prefix(bytes: &[u8]) -> Self {
         let mut tags = [0; 16];
@@ -372,6 +383,20 @@ mod tests {
         assert_eq!(WindowTags::bit(127).0[15], 0x80);
         assert_eq!(WindowTags::bit(128), WindowTags::default());
         assert_eq!(WindowTags::bit(20).as_u128(), 1 << 20);
+    }
+
+    #[test]
+    fn the_low_64_bits_convert_and_the_high_half_is_dropped() {
+        assert_eq!(WindowTags::from_low_u64(1), WindowTags::bit(0));
+        assert_eq!(WindowTags::from_low_u64(1 << 40), WindowTags::bit(40));
+        let mut tags = WindowTags::bit(40);
+        tags.insert(WindowTags::bit(64));
+        tags.insert(WindowTags::bit(127));
+        assert_eq!(tags.low_u64(), 1 << 40);
+        assert_eq!(
+            WindowTags::from_low_u64(tags.low_u64()),
+            WindowTags::bit(40)
+        );
     }
 
     #[test]

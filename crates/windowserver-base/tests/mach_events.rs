@@ -15,7 +15,7 @@ use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode,
     OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, Seq, WindowBox, WindowId,
-    WindowLocal,
+    WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, WindowServer};
@@ -138,7 +138,7 @@ impl Rig {
             backing: BackingType::Buffered,
             shape: region(0, 0).cast_unit(),
             flags: 0,
-            tags: 0,
+            tags: WindowTags::default(),
             extra: 0,
         };
         let fx = self.send(

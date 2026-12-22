@@ -1,7 +1,7 @@
 //! Messages from apps to WindowServer.
 
 use sugarplum_models::{
-    BackingType, DesktopLength, DesktopPoint, DesktopRect, FrontOptions, GroupOrdering,
+    BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
     MenuBarRecord, MenuBarRect, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
     ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
 };
@@ -221,14 +221,14 @@ pub enum ClientMessage {
     DockBounds,
     /// Set an app's background event mask and shape, which gives it the events
     /// in `mask` while the pointer is over the shape, wherever the windows are.
-    /// A zero mask clears them. Followed on the socket by `len` bytes: the
+    /// An empty mask clears them. Followed on the socket by `len` bytes: the
     /// shape's rectangles, see [`background`](crate::background). With
     /// `keep_shape`, the payload is empty and the shape already set stays.
     BackgroundEvents {
         /// The connection ID the app set them for.
         cid: u32,
-        /// One bit per `CGEventType` number.
-        mask: u32,
+        /// The events it wants.
+        mask: EventMask,
         /// Whether to keep the shape already set instead of replacing it.
         keep_shape: bool,
         /// The payload's length.
@@ -522,7 +522,7 @@ impl Encode for ClientMessage {
             } => {
                 frame.x.set(cid.cast_signed());
                 frame.y.set(keep_shape.into());
-                frame.arg0.set(mask.cast_signed());
+                frame.arg0.set(mask.bits().cast_signed());
                 frame.w.set(len);
                 Opcode::BackgroundEvents
             }
@@ -696,7 +696,7 @@ impl Decode for ClientMessage {
             Opcode::DockBounds => Self::DockBounds,
             Opcode::BackgroundEvents => Self::BackgroundEvents {
                 cid: frame.x.get().cast_unsigned(),
-                mask: arg0.cast_unsigned(),
+                mask: EventMask::from_bits_retain(arg0.cast_unsigned()),
                 keep_shape: frame.y.get() != 0,
                 len: frame.w.get(),
             },

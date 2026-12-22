@@ -43,7 +43,6 @@ impl<B: Backings> WindowServer<B> {
             .enumerate()
             .map(|(index, (win, tier))| {
                 let rect = win.rect();
-                let tags = u64::from_le_bytes(win.tags.0[..8].try_into().unwrap_or_default());
                 json!({
                     "index": index,
                     "number": win.wid().0,
@@ -60,7 +59,7 @@ impl<B: Backings> WindowServer<B> {
                     "alpha": win.alpha(),
                     "ordered_in": win.mapped,
                     "onscreen": tier != "off_screen",
-                    "tags": format!("{tags:#x}"),
+                    "tags": format!("{:#x}", win.tags.low_u64()),
                     "title": win.title,
                     "menu_bar_image": self.is_bar_image(win),
                 })

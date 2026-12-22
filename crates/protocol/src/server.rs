@@ -2,7 +2,7 @@
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
-    PortHandle, ScreenshotError, Seq, WindowId, XkbKeycode,
+    MouseButtons, PortHandle, ScreenshotError, Seq, WindowId, XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -160,8 +160,8 @@ pub enum ServerMessage {
     /// The pointer's pressed buttons and the session's modifiers, sent to every client when either
     /// changes and once after it connects, ahead of the input event that changed them.
     InputState {
-        /// The pressed buttons, one [`MouseButton::mask`] bit each.
-        buttons: u32,
+        /// The pressed buttons.
+        buttons: MouseButtons,
         /// The session's modifiers as input events carry them.
         modifiers: Modifiers,
     },
@@ -384,7 +384,7 @@ impl Encode for ServerMessage {
             }
             Self::InputState { buttons, modifiers } => {
                 frame.w.set(modifiers.bits());
-                frame.h.set(buttons);
+                frame.h.set(buttons.bits());
                 Opcode::InputState
             }
             Self::AppActivate { active } => {
@@ -513,7 +513,7 @@ impl Decode for ServerMessage {
             Opcode::PointerEntered => input(InputAction::Entered)?,
             Opcode::PointerExited => input(InputAction::Exited)?,
             Opcode::InputState => Self::InputState {
-                buttons: frame.h.get(),
+                buttons: MouseButtons::from_bits_retain(frame.h.get()),
                 modifiers: Modifiers::from_bits_retain(frame.w.get()),
             },
             Opcode::AppActivate => Self::AppActivate { active: down },

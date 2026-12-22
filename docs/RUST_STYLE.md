@@ -38,6 +38,19 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.
 3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
 4. **Newtypes, flags, and typed geometry:** wrap IDs, UUIDs, codes and units in newtypes. Use a `#[repr(transparent)]` newtype directly in a C ABI signature when its inner type matches the ABI and every bit pattern is valid. Decode opaque inputs into Rust values at the FFI boundary. A value with its own meaning is a bare `String` or integer only where bytes or Apple's ABI are encoded and decoded. Use `derive_more` for conversions, `bitflags` for flag sets, and `euclid` for typed coordinates (desktop top-left, AppKit bottom-left, window-relative). `sugarplum-windowserver` uses Smithay's `Point`/`Rectangle` types.
+   - **The type says it, not the comment.** If a field's comment names a type, a unit, a set of bits or the meaning of each array element, that belongs in the field's type. Look in `sugarplum-models` first, and add the type if it is missing:
+
+     | Comment on a raw field | Type |
+     | --- | --- |
+     | "the `SpaceMask` of `SLSCopySpaces`" on a `u32` | the existing `SpaceMask` |
+     | "one `MouseButton::mask` bit each" on a `u32` | a `bitflags` set |
+     | "low tag word" and "high tag word" on two `u32`s | one `WindowTags` |
+     | "kind, zero, hot key, option" on a `[u32; 4]` | a struct with those fields |
+     | "a key, button or modifiers, as `kind` says" on a `[u32; 3]` | an enum whose variants hold the data |
+
+   - **Decoded messages count as decoded.** The public request and reply structs of `sugarplum-mig` and `sugarplum-protocol` carry typed fields. Only the private structs that mirror the wire bytes, and `abi!` signatures, hold raw words.
+   - **Keep what you don't recognize.** Decode flags with `from_bits_retain` and give enums a catch-all variant when Apple's software chooses the value, so an unknown one is carried as sent.
+   - **Raw is right** for counts, lengths and indexes, and for a value nobody understands yet. Say "not understood" or "as sent" in its comment, and give it a type once its meaning is known.
 5. **Crate boundaries:**
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-protocol`: wire `Frame`, opcodes, `Encode`/`Decode`, message enums, and sans-IO `FrameDecoder`.

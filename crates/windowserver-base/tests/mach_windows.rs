@@ -1013,7 +1013,7 @@ impl Backings for Files {
 }
 
 /// What the compositor's `Scene::import_dirty` does for every dirty window: take the pixels the backing holds, check they
-/// cover the frame (`packed_pixels`), and mark the window presented. Nothing is marked by hand.
+/// cover the frame (`Window::bitmap`), and mark the window presented. Nothing is marked by hand.
 fn import_dirty(server: &mut WindowServer<Files>) -> Vec<WindowKey> {
     let dirty: Vec<WindowKey> = server
         .dirty_windows()
@@ -1024,9 +1024,7 @@ fn import_dirty(server: &mut WindowServer<Files>) -> Vec<WindowKey> {
         let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key)) else {
             continue;
         };
-        let size = win.backing_size();
-        if pixels.len() < (size.width * size.height * 4) as usize || win.stride().0 < size.width * 4
-        {
+        if win.bitmap(pixels).is_none() {
             continue;
         }
         server.mark_presented(key);

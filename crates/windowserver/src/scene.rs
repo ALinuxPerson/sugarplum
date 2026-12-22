@@ -1,13 +1,11 @@
 //! Shared scene composition: texture cache, dirty imports and drawing.
 
-use std::borrow::Cow;
 use std::collections::HashMap;
 use std::time::Instant;
 
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
-use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::paths;
 use sugarplum_models::{
     DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect, PixelSize,
@@ -189,24 +187,6 @@ impl Layout {
     }
 }
 
-// GLES import_memory has no stride argument. Avoid a copy for SkyLight's
-// usual tightly packed buffers.
-fn packed_pixels(pixels: &[u8], size: PixelSize, stride: usize) -> Option<Cow<'_, [u8]>> {
-    let row = size.width as usize * BYTES_PER_PIXEL as usize;
-    if size.is_empty() || stride < row {
-        return None;
-    }
-    let pixels = pixels.get(..stride.checked_mul(size.height as usize)?)?;
-    if stride == row {
-        return Some(Cow::Borrowed(pixels));
-    }
-    let mut packed = Vec::with_capacity(row * size.height as usize);
-    for line in pixels.chunks_exact(stride) {
-        packed.extend_from_slice(&line[..row]);
-    }
-    Some(Cow::Owned(packed))
-}
-
 const fn fractional_upscale(src: i32, dst: i32) -> bool {
     src > 0 && dst > src && dst % src != 0
 }
@@ -274,7 +254,7 @@ impl<T> Scene<T> {
                 continue;
             };
             let size = win.backing_size();
-            let Some(data) = packed_pixels(pixels, size, win.stride().bytes()) else {
+            let Some(bitmap) = win.bitmap(pixels) else {
                 tracing::debug!(
                     pid = %key.0,
                     wid = %key.1,
@@ -286,6 +266,8 @@ impl<T> Scene<T> {
                 );
                 continue;
             };
+            // GLES import_memory has no stride argument.
+            let data = bitmap.packed();
             let started = Instant::now();
             match renderer.import_memory(&data, Fourcc::Argb8888, buffer_size(size), false) {
                 Ok(tex) => {
@@ -703,22 +685,6 @@ mod tests {
         assert!(!fractional_upscale(100, 300));
         assert!(!fractional_upscale(200, 400));
         assert!(!fractional_upscale(200, 150));
-    }
-
-    #[test]
-    fn upload_omits_padding_and_checks_length() {
-        let size = PixelSize::new(1, 2);
-        let data = [1, 2, 3, 4, 0, 0, 0, 0, 5, 6, 7, 8, 0, 0, 0, 0];
-        assert_eq!(
-            packed_pixels(&data, size, 8).unwrap().as_ref(),
-            &[1, 2, 3, 4, 5, 6, 7, 8]
-        );
-        assert!(matches!(
-            packed_pixels(&data, size, 4),
-            Some(Cow::Borrowed(_))
-        ));
-        assert!(packed_pixels(&data[..15], size, 8).is_none());
-        assert!(packed_pixels(&data, size, 3).is_none());
     }
 
     #[test]

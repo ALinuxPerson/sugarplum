@@ -625,6 +625,30 @@ fn dock_transparent_pixels_pass_through_to_window_below() {
 }
 
 #[test]
+fn a_dock_whose_buffer_is_shorter_than_its_frame_has_no_pixels() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let (dock, _) = connect(&mut server, 20);
+    let square = rect(0, 0, 100, 100);
+    let below = add_window(&mut server, app, "App", WindowLevel::Normal, square);
+    let window = add_window(&mut server, dock, "Dock", WindowLevel::Dock, square);
+    let mut present = |len: usize| {
+        let pixels = vec![255; len];
+        server.backings().staged.borrow_mut().insert(window, pixels);
+        let _ = send(&mut server, dock, flush(window.1.0, 100, 100));
+        let bounds: DockBounds = exchange(&mut server, app, ClientMessage::DockBounds)
+            .body()
+            .expect("dock bounds");
+        (server.window_at(DesktopPoint::new(50, 10)), bounds.rect)
+    };
+    let frame = 100 * 100 * 4;
+    assert_eq!(present(frame), (Some(window), square));
+    // The rows that are there do not count: the renderer does not draw such a frame either.
+    let no_dock = DesktopRect::new(0, 800, 1280, 0);
+    assert_eq!(present(frame - 1), (Some(below), no_dock));
+}
+
+#[test]
 fn clients_share_display_mode_and_visible_dock_bounds() {
     let mut server = server_with_size(1440, 900);
     let (app, app_connected) = connect(&mut server, 10);

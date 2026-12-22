@@ -3,6 +3,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod bitmap;
 pub mod display;
 pub mod env;
 pub mod geometry;
@@ -17,6 +18,7 @@ pub mod status;
 pub mod time;
 pub mod window;
 
+pub use bitmap::Bitmap;
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
 pub use geometry::{
     Desktop, DesktopBox, DesktopBox32, DesktopLength, DesktopOffset, DesktopPoint, DesktopRect,

@@ -11,9 +11,8 @@ use std::time::Duration;
 use calloop::generic::Generic;
 use calloop::{InsertError, Interest, Mode};
 use memmap2::Mmap;
-use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::paths;
-use sugarplum_models::{HostTime, PixelSize, ScreenshotError};
+use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
     Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
 };
@@ -86,7 +85,7 @@ impl Backings for Mappings {
     }
 
     fn store(&mut self, key: WindowKey, size: PixelSize, first_row: u32, rows: &[u8]) {
-        let row = size.width as usize * BYTES_PER_PIXEL as usize;
+        let row = Stride::packed(size.width).bytes();
         let blank = || Pixels::Owned {
             size,
             bytes: vec![0; row * size.height as usize],

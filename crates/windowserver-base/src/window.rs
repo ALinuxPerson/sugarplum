@@ -6,9 +6,9 @@ use sugarplum_mig::region::Region;
 use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
-    EventMask, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId,
-    WindowLevel, WindowLocal, WindowTags,
+    BackingType, Bitmap, ColorSpaceId, ConnectionId, DesktopBox, DesktopOffset, DesktopRect,
+    DesktopSize, EventMask, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride,
+    WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -260,6 +260,12 @@ impl Window {
         self.stride
     }
 
+    /// The latest frame in `pixels`, what [`Backings::pixels`](crate::Backings::pixels) has for the window. `None` if it
+    /// has no frame or `pixels` does not hold all of it.
+    pub fn bitmap<'a>(&self, pixels: &'a [u8]) -> Option<Bitmap<'a>> {
+        Bitmap::new(pixels, self.backing_size, self.stride)
+    }
+
     /// Whether the window has an alpha channel: its pixels' alpha counts.
     pub(crate) const fn has_alpha(&self) -> bool {
         !self.opaque
@@ -314,12 +320,12 @@ impl Window {
     }
 
     /// Whether the window takes a click at this point offset from its top left.
-    /// Only the Dock lets clicks through its transparent pixels.
+    /// Only the Dock lets clicks through its transparent pixels, and everywhere if `pixels` does not hold its frame.
     pub(crate) fn pixel_opaque(&self, pixels: Option<&[u8]>, offset: DesktopOffset) -> bool {
         if !self.is_dock() {
             return true;
         }
-        let Some(pixels) = pixels else {
+        let Some(bitmap) = pixels.and_then(|pixels| self.bitmap(pixels)) else {
             return false;
         };
         let Some(map) = PixelMap::new(self.rect.size, self.backing_size) else {
@@ -339,35 +345,14 @@ impl Window {
         let (px_lo, py_lo) = (low.x as usize, low.y as usize);
         let px_hi = next.x.max(low.x + 1).min(bw) as usize;
         let py_hi = next.y.max(low.y + 1).min(bh) as usize;
-        let stride = self.stride.bytes();
-        let bytes_per_pixel = BYTES_PER_PIXEL as usize;
-        for py in py_lo..py_hi {
-            let Some(row) = py.checked_mul(stride) else {
-                continue;
-            };
-            for px in px_lo..px_hi {
-                let Some(offset) = px
-                    .checked_mul(bytes_per_pixel)
-                    .and_then(|col| row.checked_add(col))
-                    .and_then(|pos| pos.checked_add(3))
-                else {
-                    continue;
-                };
-                if pixels.get(offset).is_some_and(|&alpha| alpha != 0) {
-                    return true;
-                }
-            }
-        }
-        false
+        (py_lo..py_hi)
+            .any(|py| (px_lo..px_hi).any(|px| bitmap.alpha(px, py).is_some_and(|alpha| alpha != 0)))
     }
 
-    /// The visible area of the window on the desktop, in points.
+    /// The visible area of the window on the desktop, in points. `None` if `pixels` does not hold its frame.
     pub(crate) fn pixel_bounds(&self, pixels: &[u8], desktop: DesktopSize) -> Option<DesktopBox> {
-        let stride = self.stride.bytes();
+        let bitmap = self.bitmap(pixels)?;
         let map = PixelMap::new(self.rect.size, self.backing_size)?;
-        if stride == 0 {
-            return None;
-        }
         let backing = map.pixels();
         let (bw, bh) = (i64::from(backing.width), i64::from(backing.height));
         let origin =
@@ -393,20 +378,11 @@ impl Window {
         }
         let bytes_per_pixel = BYTES_PER_PIXEL as usize;
         let columns = px_start * bytes_per_pixel..px_end * bytes_per_pixel;
-        if columns.end > stride {
-            return None;
-        }
 
         let (mut min_px, mut min_py) = (px_end, py_end);
         let (mut max_px_excl, mut max_py_excl) = (px_start, py_start);
-        for (row_offset, row_pixels) in pixels
-            .chunks_exact(stride)
-            .skip(py_start)
-            .take(py_end - py_start)
-            .enumerate()
-        {
-            let py = py_start + row_offset;
-            let mut alphas = row_pixels[columns.clone()][3..]
+        for py in py_start..py_end {
+            let mut alphas = bitmap.row(py)?[columns.clone()][3..]
                 .iter()
                 .step_by(bytes_per_pixel);
             if let Some(first) = alphas.position(|&alpha| alpha != 0) {

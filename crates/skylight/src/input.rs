@@ -1,8 +1,10 @@
 //! Compositor input transformed into native SkyLight events.
 
-use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
+use crate::keymap::{KEYBOARD_TYPE, event_flags, modifier_flags};
 use std::sync::atomic::{AtomicU32, Ordering};
-use sugarplum_models::{HostTime, ModifierKey, Modifiers, MouseButton, MouseButtons, XkbKeycode};
+use sugarplum_models::{
+    HostTime, Key, ModifierKey, Modifiers, MouseButton, MouseButtons, XkbKeycode,
+};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
@@ -197,16 +199,10 @@ impl EventData {
 /// The key's character fields from the US table, for a session without a layout:
 /// `(with only Shift applied, with all modifiers applied)`. Caps Lock capitalizes letters as it
 /// does in the typed text, and Control turns a letter into its control code (Control-A is 1).
-fn us_characters(key: crate::keymap::Key, flags: CGEventFlags) -> (u16, u16) {
+fn us_characters(key: Key, flags: CGEventFlags) -> (u16, u16) {
     let shift = flags.contains(CGEventFlags::MaskShift);
-    let shift_only = if shift { key.shifted } else { key.plain };
-    let capital = flags.contains(CGEventFlags::MaskAlphaShift)
-        && (u16::from(b'a')..=u16::from(b'z')).contains(&key.plain);
-    let all = if shift ^ capital {
-        key.shifted
-    } else {
-        key.plain
-    };
+    let shift_only = key.us_character(shift, false);
+    let all = key.us_character(shift, flags.contains(CGEventFlags::MaskAlphaShift));
     let all = if flags.contains(CGEventFlags::MaskControl) {
         control_code(all)
     } else {
@@ -262,8 +258,7 @@ impl Input {
     }
 
     fn key(&mut self, input: InputEvent, code: XkbKeycode, down: bool) -> Option<EventData> {
-        let code = code.evdev()?.0 as usize;
-        let key = KEYS.get(code).copied().flatten()?;
+        let key = Key::from_evdev(code.evdev()?)?;
         let kind = if key.modifier {
             EventKind::FlagsChanged
         } else if down {
@@ -275,10 +270,10 @@ impl Input {
         let mut event = EventData::new(kind, input.snapshot.timestamp);
         event.flags = flags;
         event.set_integer(EventField::Autorepeat, 0);
-        event.set_integer(EventField::Keycode, key.code.into());
-        event.set_integer(EventField::KeyboardType, KEYBOARD_TYPE.into());
+        event.set_integer(EventField::Keycode, key.code.0.into());
+        event.set_integer(EventField::KeyboardType, KEYBOARD_TYPE.0.into());
         if kind != EventKind::FlagsChanged {
-            event.flags |= key.extra;
+            event.flags |= event_flags(key.extra);
             let mut translated = [0; UNICODE_MAX];
             if let Some(length) =
                 self.keyboard
@@ -286,13 +281,10 @@ impl Input {
             {
                 event.set_unicode(&translated[..length]);
             } else {
-                let capital = flags.contains(CGEventFlags::MaskAlphaShift)
-                    && (u16::from(b'a')..=u16::from(b'z')).contains(&key.plain);
-                let character = if flags.contains(CGEventFlags::MaskShift) ^ capital {
-                    key.shifted
-                } else {
-                    key.plain
-                };
+                let character = key.us_character(
+                    flags.contains(CGEventFlags::MaskShift),
+                    flags.contains(CGEventFlags::MaskAlphaShift),
+                );
                 if character != 0 {
                     event.set_unicode(&[character]);
                 }

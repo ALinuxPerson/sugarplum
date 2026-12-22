@@ -4,9 +4,13 @@
 //! The reference for what a record holds is a mouse-down that Big Sur's WindowServer sent Calculator in the recording
 //! `goal27-mig-paired-3` (the bytes are in [`RECORDED_MOUSE_DOWN`]).
 
+#[path = "support/synthetic_layout.rs"]
+mod synthetic_layout;
+
 use std::time::Duration;
 
-use sugarplum_mig::connection::GetPortStreamOutofline;
+use evdev::KeyCode;
+use sugarplum_mig::connection::{GetPortStreamOutofline, SetKeyTranslationTable};
 use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
@@ -26,6 +30,9 @@ use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, W
 const EVENT_PORT: PortHandle = PortHandle(3);
 const LEFT: EvdevCode = EvdevCode(0x110);
 const MS: Duration = Duration::from_millis(1);
+
+/// The recorded event streams of `goal27-mig-paired-3`.
+const RECORDED_STREAMS: &str = include_str!("../../mig/src/recorded/event-streams-paired-3.txt");
 
 /// `goal27-mig-paired-3`: Calculator's first mouse-down, at (956, 68) over its window, which was at (840, 60), 232 by 321.
 const RECORDED_MOUSE_DOWN: &str = "00000000980100000000000335400100030000003640010000000000374001000100000038c00200446f00004288000039c0020042e80000410000003a000100cf2bcab70e0000003b400100000000003340010040000000344001003333000029400100f80200002b400100f50100002c40010014000000654001003c0000002a00010000000000000000002d40010000000000664001003f00000067400100000000006840010000000000570001000000000000000000ac400800f5010000f501000014000000f501000014000000f8020000a68601000507000028400100d4030000274002003330030000000000554001003333000069400100000000006a400100410100006b4001002003000007400100000000000040010000000000014001000100000002400100ff000000034001000000000004400100000000000540010000000000064001000000000059400100000000005a400100000000005b400100400000005c400100400000006c400100010000003c400100000000003d00010000000000000000003e00010000000000000000003f40010000000000";
@@ -221,6 +228,36 @@ impl Rig {
             &RequestMessage::encode(&front),
         );
         let _ = self.fetch(app);
+    }
+
+    /// `SetKeyTranslationTable`, which has no reply on the wire.
+    fn set_key_table(&mut self, app: &App, table: Vec<u8>) {
+        let _ = self.send(
+            app.client,
+            app.pid,
+            PortKind::Connection,
+            &RequestMessage::encode(&SetKeyTranslationTable { table }),
+        );
+    }
+
+    /// Press (`true`) and release keys, and fetch the events that gives the app.
+    fn keys(&mut self, app: &App, keys: &[(KeyCode, bool)]) -> Vec<EventRecord> {
+        for &(code, down) in keys {
+            let code = EvdevCode::from_key(code).xkb();
+            let _ = self.input(Input::Key { code, down }, 1000 * MS);
+        }
+        let (records, _) = self.fetch(app);
+        events(&records).into_iter().cloned().collect()
+    }
+
+    /// Press and release one key, and return the event of the press.
+    fn press(&mut self, app: &App, key: KeyCode) -> EventRecord {
+        let events = self.keys(app, &[(key, true), (key, false)]);
+        let [down, up] = &events[..] else {
+            panic!("{events:?}")
+        };
+        assert_eq!((down.event_type(), up.event_type()), (Some(10), Some(11)));
+        down.clone()
     }
 
     fn input(&mut self, input: Input, since_start: Duration) -> Effects {
@@ -476,64 +513,45 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     assert_eq!(ours.get_int(field::MOUSE_NUMBER), Some(1));
 }
 
+/// The layout-dependent fields of a key event: 76, 77, 78, 80 and 81, and the text of 82.
+fn characters(event: &EventRecord) -> ([u32; 5], Vec<u32>) {
+    let fields = [
+        field::KEY_CHARACTER_SET,
+        field::KEY_CHARACTER,
+        field::KEY_PLAIN_CHARACTER,
+        field::KEY_CONTENTS,
+        field::KEY_DEAD_STATE,
+    ];
+    let Some(FieldValue::Int(text)) = event.get(field::KEY_TEXT) else {
+        panic!("{event:?}")
+    };
+    (fields.map(|id| event.get_int(id).unwrap()), text.clone())
+}
+
+/// The fields of a key that types one character, the same with every modifier.
+fn typed(character: u32) -> ([u32; 5], Vec<u32>) {
+    ([252, character, character, 10, 0], vec![character])
+}
+
+/// A server with a front app, whose keys the app gets.
+fn typing() -> (Rig, App) {
+    let mut rig = Rig::new();
+    let app = rig.app(980, 0x33033);
+    rig.activate(&app, 0x33033);
+    (rig, app)
+}
+
 #[test]
-fn modifier_keys_become_flags_changed_events_and_other_keys_wait_for_the_next_increment() {
+fn modifier_keys_become_flags_changed_events() {
     let (mut rig, app, _) = calculator();
     // Activate, so the keys have an app to go to.
-    let front = SetFrontProcess {
-        psn: ProcessSerialNumber {
-            high: 0,
-            low: 0x33033,
-        },
-        options: Word(0),
-        window: Word(0),
+    rig.activate(&app, 0x33033);
+    let shift = KeyCode::KEY_LEFTSHIFT;
+    let changes = rig.keys(&app, &[(shift, true), (shift, false)]);
+    let [down, up] = &changes[..] else {
+        panic!("{changes:?}")
     };
-    let _ = rig.send(
-        app.client,
-        app.pid,
-        PortKind::Connection,
-        &RequestMessage::encode(&front),
-    );
-    let _ = rig.fetch(&app);
-    let shift = EvdevCode(42).xkb();
-    let a = EvdevCode(30).xkb();
-    let _ = rig.input(
-        Input::Key {
-            code: shift,
-            down: true,
-        },
-        100 * MS,
-    );
-    let _ = rig.input(
-        Input::Key {
-            code: a,
-            down: true,
-        },
-        110 * MS,
-    );
-    let _ = rig.input(
-        Input::Key {
-            code: a,
-            down: false,
-        },
-        120 * MS,
-    );
-    let _ = rig.input(
-        Input::Key {
-            code: shift,
-            down: false,
-        },
-        130 * MS,
-    );
-    let (records, _) = rig.fetch(&app);
-    assert_eq!(
-        types(&records),
-        [12, 12],
-        "the letter keys are not delivered yet"
-    );
-    let [down, up] = events(&records)[..] else {
-        unreachable!()
-    };
+    assert_eq!((down.event_type(), up.event_type()), (Some(12), Some(12)));
     assert_eq!(down.get_int(field::KEY_CODE), Some(56));
     assert_eq!(
         down.get_int(field::FLAGS),
@@ -544,10 +562,11 @@ fn modifier_keys_become_flags_changed_events_and_other_keys_wait_for_the_next_in
     assert_eq!(down.get_int(field::OWNER_CONNECTION), Some(app.client.0));
     assert_eq!(down.get_int(field::WINDOW), Some(0));
     assert_eq!(down.get_int(field::KEY_KEYBOARD_TYPE), Some(40));
+    assert_eq!(characters(down), ([0; 5], vec![]));
     // The flags a click carries are the same mapping.
     let _ = rig.input(
         Input::Key {
-            code: shift,
+            code: EvdevCode::from_key(shift).xkb(),
             down: true,
         },
         200 * MS,
@@ -559,6 +578,282 @@ fn modifier_keys_become_flags_changed_events_and_other_keys_wait_for_the_next_in
         .find(|e| e.event_type() == Some(1))
         .unwrap();
     assert_eq!(press.get_int(field::FLAGS), Some(0x2_0002));
+}
+
+#[test]
+fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
+    let (mut rig, app) = typing();
+    let _ = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 900 * MS);
+    rig.set_key_table(&app, synthetic_layout::synthetic_layout());
+    let _ = rig.fetch(&app);
+    let ours = rig.keys(&app, &[(KeyCode::KEY_Q, true), (KeyCode::KEY_Q, false)]);
+    let recorded = RECORDED_STREAMS
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .flat_map(|line| StreamRecord::decode_stream(&hex(line)).unwrap());
+    let recorded: Vec<StreamRecord> = recorded.collect();
+    assert_eq!(ours.len(), 2);
+    // The recording has Q (12) typed without modifiers, and the made-up layout has it in the same place.
+    for (ours, kind) in ours.iter().zip([10, 11]) {
+        let theirs = events(&recorded)
+            .into_iter()
+            .find(|event| {
+                event.event_type() == Some(kind)
+                    && event.get_int(field::KEY_CODE) == Some(12)
+                    && event.get_int(field::FLAGS) == Some(0)
+            })
+            .unwrap();
+        let ids = |event: &EventRecord| -> Vec<u16> {
+            let ids = event.fields.iter().map(|field| field.id);
+            ids.filter(|id| !POSTER_ONLY.contains(id)).collect()
+        };
+        assert_eq!(ids(ours), ids(theirs));
+        for field in &theirs.fields {
+            let differs = POSTER_ONLY.contains(&field.id)
+                || RUN_ONLY.contains(&field.id)
+                || [field::TARGET_PSN, field::LOCATION, field::KEY_KEYBOARD_TYPE]
+                    .contains(&field.id);
+            if !differs {
+                assert_eq!(ours.get(field.id), Some(&field.value), "field {}", field.id);
+            }
+        }
+        assert_eq!(
+            ours.get(field::LOCATION),
+            Some(&FieldValue::Float(vec![956.0, 68.0])),
+            "where the pointer is"
+        );
+        assert_eq!(ours.get_int(field::OWNER_CONNECTION), Some(app.client.0));
+    }
+}
+
+#[test]
+fn keys_before_any_table_use_the_us_keyboard_and_carry_no_text() {
+    let (mut rig, app) = typing();
+    let a = rig.press(&app, KeyCode::KEY_A);
+    assert_eq!(a.get_int(field::KEY_CODE), Some(0));
+    assert_eq!(characters(&a), ([0, 97, 97, 0x20, 0], vec![]));
+    let up = rig.press(&app, KeyCode::KEY_UP);
+    assert_eq!(
+        characters(&up),
+        ([252, 0xf700, 0xffff_f700, 0x22, 0], vec![])
+    );
+    let events = rig.keys(
+        &app,
+        &[
+            (KeyCode::KEY_LEFTSHIFT, true),
+            (KeyCode::KEY_1, true),
+            (KeyCode::KEY_LEFTCTRL, true),
+            (KeyCode::KEY_A, true),
+        ],
+    );
+    assert_eq!(characters(&events[1]), ([0, 33, 33, 0x20, 0], vec![]));
+    // Control counts in 77 only.
+    assert_eq!(characters(&events[3]), ([0, 1, 65, 0x20, 0], vec![]));
+}
+
+#[test]
+fn one_clients_table_serves_the_keys_of_another() {
+    let mut rig = Rig::new();
+    let first = rig.app(980, 0x33033);
+    let second = rig.app(981, 0x34034);
+    rig.activate(&second, 0x34034);
+    rig.set_key_table(&first, synthetic_layout::synthetic_layout());
+    // Option-A is U+00E5 in the made-up layout, and field 78 ignores Option.
+    let events = rig.keys(
+        &second,
+        &[(KeyCode::KEY_LEFTALT, true), (KeyCode::KEY_A, true)],
+    );
+    assert_eq!(characters(&events[1]), ([252, 0xe5, 97, 10, 0], vec![0xe5]));
+    // It outlives the client that sent it.
+    let _ = rig.server.disconnect(first.client);
+    let events = rig.keys(
+        &second,
+        &[(KeyCode::KEY_LEFTALT, false), (KeyCode::KEY_A, true)],
+    );
+    assert_eq!(characters(&events[1]), typed(97));
+}
+
+/// The made-up layout with another character for Q.
+fn layout_with_q(character: u8) -> Vec<u8> {
+    let mut layout = synthetic_layout::synthetic_layout();
+    let q = u32::from_le_bytes(layout[24..28].try_into().unwrap()) as usize;
+    let plain_table = u32::from_le_bytes(layout[q + 8..q + 12].try_into().unwrap()) as usize;
+    let q = plain_table + usize::from(synthetic_layout::Q) * 2;
+    assert_eq!(layout[q], b'q');
+    layout[q] = character;
+    layout
+}
+
+#[test]
+fn an_empty_table_falls_back_to_the_first_one_sent() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, Vec::new());
+    assert_eq!(
+        characters(&rig.press(&app, KeyCode::KEY_Q)),
+        ([0, 113, 113, 0x20, 0], vec![]),
+        "nothing to fall back to"
+    );
+    rig.set_key_table(&app, layout_with_q(b'1'));
+    rig.set_key_table(&app, layout_with_q(b'2'));
+    assert_eq!(characters(&rig.press(&app, KeyCode::KEY_Q)), typed(50));
+    rig.set_key_table(&app, Vec::new());
+    assert_eq!(characters(&rig.press(&app, KeyCode::KEY_Q)), typed(49));
+}
+
+#[test]
+fn a_table_that_cannot_be_read_leaves_the_session_with_the_default() {
+    let (mut rig, app) = typing();
+    let cut = |length| synthetic_layout::synthetic_layout()[..length].to_vec();
+    // One that comes first is no default.
+    for bad in [vec![0; 5032], vec![0xff; 3], cut(100)] {
+        rig.set_key_table(&app, bad);
+        let q = rig.press(&app, KeyCode::KEY_Q);
+        assert_eq!(characters(&q), ([0, 113, 113, 0x20, 0], vec![]));
+    }
+    rig.set_key_table(&app, layout_with_q(b'1'));
+    rig.set_key_table(&app, layout_with_q(b'2'));
+    rig.set_key_table(&app, cut(100));
+    assert_eq!(characters(&rig.press(&app, KeyCode::KEY_Q)), typed(49));
+}
+
+#[test]
+fn a_table_that_fails_at_a_key_is_dropped_there() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, layout_with_q(b'1'));
+    rig.set_key_table(&app, layout_with_q(b'2'));
+    assert_eq!(characters(&rig.press(&app, KeyCode::KEY_Q)), typed(50));
+    // The comma's state record is missing in both, so the session's table goes and then the default.
+    let comma = rig.press(&app, KeyCode::KEY_COMMA);
+    assert_eq!(characters(&comma), ([0, 44, 44, 0x20, 0], vec![]));
+    assert_eq!(
+        characters(&rig.press(&app, KeyCode::KEY_Q)),
+        ([0, 113, 113, 0x20, 0], vec![])
+    );
+    // The next table is the default again.
+    rig.set_key_table(&app, layout_with_q(b'3'));
+    rig.set_key_table(&app, Vec::new());
+    assert_eq!(characters(&rig.press(&app, KeyCode::KEY_Q)), typed(51));
+}
+
+#[test]
+fn function_and_keypad_keys_have_their_flags_and_fixed_characters() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, synthetic_layout::synthetic_layout());
+    // The made-up layout ends before these keys, so they type nothing.
+    for (key, code, flags, character) in [
+        (KeyCode::KEY_F1, 122, 0x80_0000, 0xf704),
+        (KeyCode::KEY_UP, 126, 0xa0_0000, 0xf700),
+        (KeyCode::KEY_NUMLOCK, 71, 0xa0_0000, 0xf739),
+        (KeyCode::KEY_DELETE, 117, 0x80_0000, 0xf728),
+    ] {
+        let event = rig.press(&app, key);
+        assert_eq!(event.get_int(field::KEY_CODE), Some(code));
+        assert_eq!(event.get_int(field::FLAGS), Some(flags), "{key:?}");
+        assert_eq!(
+            characters(&event),
+            ([252, character, 0xffff_0000 | character, 10, 0], vec![]),
+            "{key:?}"
+        );
+    }
+    let five = rig.press(&app, KeyCode::KEY_KP5);
+    assert_eq!(five.get_int(field::FLAGS), Some(0x20_0000));
+    // Backspace is fixed too, and types 8 as in the recordings, without the Fn flag.
+    let backspace = rig.press(&app, KeyCode::KEY_BACKSPACE);
+    assert_eq!(backspace.get_int(field::FLAGS), Some(0));
+    assert_eq!(characters(&backspace), ([252, 127, 127, 10, 0], vec![8]));
+}
+
+#[test]
+fn modifiers_change_the_characters_as_big_sur_has_it() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, synthetic_layout::synthetic_layout());
+    let mut last = |keys: &[(KeyCode, bool)]| rig.keys(&app, keys).pop().unwrap();
+    let (shift, control, command, caps_lock) = (
+        KeyCode::KEY_LEFTSHIFT,
+        KeyCode::KEY_LEFTCTRL,
+        KeyCode::KEY_LEFTMETA,
+        KeyCode::KEY_CAPSLOCK,
+    );
+    // Shift-Tab is a back tab in 77 and types a tab.
+    let tab = last(&[(shift, true), (KeyCode::KEY_TAB, true)]);
+    assert_eq!(characters(&tab), ([252, 25, 9, 10, 0], vec![9]));
+    // Control-Shift-A.
+    let a = last(&[(control, true), (KeyCode::KEY_A, true)]);
+    assert_eq!(characters(&a), ([252, 1, 65, 10, 0], vec![1]));
+    // Caps Lock counts in all three, and with Command in none; the event keeps its flag.
+    let a = last(&[
+        (control, false),
+        (shift, false),
+        (caps_lock, true),
+        (caps_lock, false),
+        (KeyCode::KEY_A, true),
+    ]);
+    assert_eq!(characters(&a), typed(65));
+    let a = last(&[(command, true), (KeyCode::KEY_A, true)]);
+    assert_eq!(characters(&a), typed(97));
+    assert_eq!(a.get_int(field::FLAGS), Some(0x11_0008));
+    // A function key takes the changed flags.
+    let up = last(&[(KeyCode::KEY_UP, true)]);
+    assert_eq!(up.get_int(field::FLAGS), Some(0xb0_0008));
+}
+
+#[test]
+fn a_dead_key_waits_for_the_next_key_until_one_goes_up() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, synthetic_layout::synthetic_layout());
+    let (dead, a) = (KeyCode::KEY_LEFTBRACE, KeyCode::KEY_A);
+    // The dead key has its own character in 77 and 78 and types nothing. A pressed before it is released combines.
+    let events = rig.keys(&app, &[(dead, true), (a, true), (a, false), (a, true)]);
+    assert_eq!(characters(&events[0]), ([252, 0xb4, 0xb4, 10, 1], vec![]));
+    assert_eq!(
+        characters(&events[1]),
+        ([252, 97, 97, 10, 0x1_0000], vec![0xe1])
+    );
+    assert_eq!(characters(&events[2]), typed(97));
+    assert_eq!(characters(&events[3]), typed(97));
+    // Its release is translated from the same state, as Big Sur does, which types it and ends the wait.
+    let events = rig.keys(&app, &[(dead, true), (dead, false), (a, true)]);
+    assert_eq!(
+        characters(&events[1]),
+        ([252, 0xb4, 0xb4, 10, 0], vec![0xb4])
+    );
+    assert_eq!(characters(&events[2]), typed(97));
+    // The state is the session's: another app gets the key that combines.
+    let _ = rig.keys(&app, &[(dead, true)]);
+    let other = rig.app(981, 0x34034);
+    rig.activate(&other, 0x34034);
+    let events = rig.keys(&other, &[(a, true)]);
+    assert_eq!(
+        characters(events.last().unwrap()),
+        ([252, 97, 97, 10, 0x1_0000], vec![0xe1])
+    );
+}
+
+#[test]
+fn a_key_that_types_several_characters_has_only_the_text() {
+    let (mut rig, app) = typing();
+    rig.set_key_table(&app, synthetic_layout::synthetic_layout());
+    let two = rig.press(&app, KeyCode::KEY_RIGHTBRACE);
+    assert_eq!(characters(&two), ([0, 0, 0, 8, 0], vec![99, 104]));
+    // 25 characters are cut to the 20 an event holds.
+    let many = rig.press(&app, KeyCode::KEY_BACKSLASH);
+    assert_eq!(characters(&many), ([0, 0, 0, 8, 0], vec![120; 20]));
+    let nothing = rig.press(&app, KeyCode::KEY_APOSTROPHE);
+    assert_eq!(characters(&nothing), ([252, 0, 0, 10, 0], vec![]));
+}
+
+#[test]
+fn a_key_that_no_mac_keyboard_has_is_dropped() {
+    let (mut rig, app) = typing();
+    let fx = rig.input(
+        Input::Key {
+            code: EvdevCode::from_key(KeyCode::KEY_MUTE).xkb(),
+            down: true,
+        },
+        1000 * MS,
+    );
+    assert_eq!(wakes(&fx, app.client), 0);
+    assert!(rig.fetch(&app).0.is_empty());
 }
 
 #[test]

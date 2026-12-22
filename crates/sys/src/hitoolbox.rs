@@ -1,5 +1,7 @@
 //! Text Input Sources, key translation and the Carbon menu bar.
 
+use sugarplum_models::{KeyAction, KeyboardType, VirtualKeycode};
+
 use crate::Unavailable;
 use crate::cf;
 use crate::darwin::Raw;
@@ -39,6 +41,11 @@ impl Layout {
         self.0.is_empty()
     }
 
+    /// The `uchr` data, padded with zeros to whole words.
+    pub fn to_bytes(&self) -> Vec<u8> {
+        self.0.iter().flat_map(|word| word.to_ne_bytes()).collect()
+    }
+
     /// Translate a virtual key code with `UCKeyTranslate`.
     ///
     /// `dead_state` carries dead keys between calls. Returns how much of
@@ -59,10 +66,10 @@ impl Layout {
         let status = unsafe {
             translate(
                 self.0.as_ptr(),
-                key.code,
-                u16::from(!key.down),
+                key.code.0,
+                key.action.into(),
                 key.modifiers,
-                key.keyboard_type,
+                key.keyboard_type.0,
                 u32::from(key.no_dead_keys),
                 dead_state,
                 buffer.len(),
@@ -78,13 +85,13 @@ impl Layout {
 #[derive(Clone, Copy, Debug)]
 pub struct Translation {
     /// The virtual key code.
-    pub code: u16,
-    /// Key down rather than up.
-    pub down: bool,
+    pub code: VirtualKeycode,
+    /// What the key does.
+    pub action: KeyAction,
     /// The Carbon modifier state shifted right by eight bits.
     pub modifiers: u32,
     /// The keyboard type.
-    pub keyboard_type: u32,
+    pub keyboard_type: KeyboardType,
     /// `kUCKeyTranslateNoDeadKeysMask`: a dead key gives its own character and leaves the dead
     /// state alone.
     pub no_dead_keys: bool,
@@ -104,6 +111,20 @@ impl InputSource {
         let source = unsafe { copy() };
         // SAFETY: a Copy function returns null or a +1 reference.
         Ok(unsafe { cf::Object::from_owned(source) }.map(Self))
+    }
+
+    /// Every source that is installed, enabled or not.
+    ///
+    /// # Errors
+    /// If Text Input Sources is not loaded.
+    pub fn installed() -> Result<Vec<Self>, Unavailable> {
+        let create = source_list()?;
+        // SAFETY: a null filter asks for every source.
+        let list = unsafe { create(std::ptr::null_mut(), 1) };
+        // SAFETY: a Create function returns null or a +1 reference.
+        let list = unsafe { cf::Object::from_owned(list) };
+        let items = list.as_ref().map(cf::items).unwrap_or_default();
+        Ok(items.into_iter().map(Self).collect())
     }
 
     /// The first installed or installable source with this input source ID.

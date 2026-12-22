@@ -80,6 +80,12 @@ Fields that are understood. Fields that are always 0, or whose meaning is unknow
 | 61 | entered, exited | id of the tracking region | [mac] |
 | 64 | types 19, 20 and 21 | flags | [mac] |
 | 67 | types 19, 20 and 21 | psn of the process the event is about | [mac] |
+| 76 | key | 252 when 77 and 78 were translated | [mac] |
+| 77 | key | character with all modifiers, 16 bits; how it is made is in [Key characters](../../internals/windowserver-mig.md#key-characters) | [mac] |
+| 78 | key | character with only Shift and Caps Lock, 16 bits sign-extended | [mac] |
+| 80 | key | flags: 2 for 77 and 78, 8 for 82, 32 for the built-in US map; 10 in every sample | [binary] |
+| 81 | key | dead-key state after the key, 0 in every sample | [binary] |
+| 82 | key | the string the key types, one integer per UTF-16 unit, at most 20 | [binary] |
 | 83 | type 13 | AppKit subtype | [mac] |
 | 84 | type 13 | 15 integers; `data1` and `data2` come first | [mac] |
 | 85 | all | connection that receives the event | [mac] |

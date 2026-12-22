@@ -11,9 +11,11 @@ workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
-evdev.workspace = true
 rustc-hash.workspace = true
 tracing.workspace = true
+
+[dev-dependencies]
+evdev.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-sys = { workspace = true, features = ["frameworks"] }

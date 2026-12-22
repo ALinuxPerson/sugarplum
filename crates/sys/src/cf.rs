@@ -344,16 +344,24 @@ pub fn array(items: &[&Object]) -> Object {
     Object(AsRef::<CFType>::as_ref(&*array).retain())
 }
 
+/// An array's elements. Empty for another CF type.
+pub fn items(array: &Object) -> Vec<Object> {
+    let Some(array) = array.0.downcast_ref::<CFArray>() else {
+        return Vec::new();
+    };
+    (0..array.count())
+        .filter_map(|index| {
+            // SAFETY: the index is in bounds.
+            let item = unsafe { array.value_at_index(index) }.cast_mut();
+            // SAFETY: the array holds live CF objects.
+            unsafe { Object::retain(item.cast()) }
+        })
+        .collect()
+}
+
 /// An array's first element, or `None` if it is empty or not an array.
 pub fn first(array: &Object) -> Option<Object> {
-    let array = array.0.downcast_ref::<CFArray>()?;
-    if array.count() == 0 {
-        return None;
-    }
-    // SAFETY: the index is in bounds.
-    let item = unsafe { array.value_at_index(0) }.cast_mut();
-    // SAFETY: the array holds live CF objects.
-    unsafe { Object::retain(item.cast()) }
+    items(array).into_iter().next()
 }
 
 /// A CFMachPort for `port`, without a callback.

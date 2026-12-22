@@ -1925,6 +1925,7 @@ dependencies = [
 name = "sugarplum-windowserver-base"
 version = "0.1.0"
 dependencies = [
+ "bitflags",
  "color",
  "derive_more",
  "euclid",
@@ -1934,9 +1935,12 @@ dependencies = [
  "sugarplum-mig",
  "sugarplum-models",
  "sugarplum-protocol",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
  "uuid",
+ "zerocopy",
 ]
 
 [[package]]

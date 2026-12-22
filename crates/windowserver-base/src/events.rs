@@ -5,7 +5,8 @@
 //! `NewConnectionPort`; the client then fetches the queue with `GetPortStreamOutofline` (see
 //! [`sugarplum_mig::event_stream`] for the record format). This module is that queue and the translation of the
 //! server's own input messages ([`ServerMessage::Input`], [`ServerMessage::AppActivate`]) into records. Socket clients
-//! (the Rust SkyLight overlay) are untouched: they still get the messages.
+//! (the Rust SkyLight overlay) are untouched: they still get the messages. What a key types is worked out here, with the
+//! session's keyboard layout (`key_translation`); a socket client does that itself.
 //!
 //! Where a message for a Mach connection is born does not matter: every entry point that returns [`Effects`] ends with
 //! [`WindowServer::route_mach`], which takes each delivery addressed to a Mach connection out of the effects and queues
@@ -18,13 +19,14 @@
 
 use std::collections::VecDeque;
 
-use sugarplum_mig::event_stream::{EventRecord, StreamRecord, field};
+use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_models::{
-    ConnectionId, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, WindowId,
-    modifier_virtual_keycode,
+    ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, Key, MouseButton, Pid, ProcessSerialNumber,
+    VirtualKeycode, WindowId,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
+use crate::key_translation::KeyCharacters;
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
 use crate::{Backings, Delivery, Effects, WindowServer};
 
@@ -39,6 +41,8 @@ mod etype {
     pub const RIGHT_DRAGGED: u32 = 7;
     pub const ENTERED: u32 = 8;
     pub const EXITED: u32 = 9;
+    pub const KEY_DOWN: u32 = 10;
+    pub const KEY_UP: u32 = 11;
     pub const FLAGS_CHANGED: u32 = 12;
     pub const KIT_DEFINED: u32 = 13;
     /// A process was deactivated: 12 samples, always at (0, 0), flags 64, with the process fields 64 to 75.
@@ -55,7 +59,7 @@ const TRACKING_63: u32 = 5;
 /// Pressure of a held button, field 2: 255 on every press and drag in 56 samples, 0 on releases and moves.
 const PRESSURE_HELD: u32 = 255;
 /// Flags (field 59) of the activation shapes: 64 in all 13 samples of kit subtype 1 and types 19 and 20.
-const ACTIVATION_FLAGS: u32 = 64;
+const ACTIVATION_FLAGS: EventFlags = EventFlags::from_bits_retain(64);
 /// AppKit-defined subtype 1, `NSApplicationActivatedEventType`: one sample, TextEdit's first activation.
 const KIT_ACTIVATED: u32 = 1;
 /// `data1` of that sample (the activation reason: 8 when the app activated itself; a click activation was 9 in the
@@ -181,7 +185,7 @@ impl Recipient {
         kind: u32,
         location: [f32; 2],
         window_location: [f32; 2],
-        flags: u32,
+        flags: EventFlags,
         window: WindowId,
         owner: ConnectionId,
         window_height: u32,
@@ -194,7 +198,7 @@ impl Recipient {
             .floats(field::LOCATION, &location)
             .floats(field::WINDOW_LOCATION, &window_location)
             .wide(field::TIMESTAMP, self.timestamp.as_nanos())
-            .int(field::FLAGS, flags)
+            .int(field::FLAGS, flags.bits())
             .int(field::WINDOW, window.0)
             .int(field::OWNER_CONNECTION, owner.0)
             .wide(field::TIMESTAMP_COPY, self.timestamp.as_nanos())
@@ -323,35 +327,44 @@ impl Recipient {
         (event, motion)
     }
 
-    /// The flags-changed event for a modifier key, or `None` for any other key.
-    fn flags_changed(&self, input: &InputEvent) -> Option<EventRecord> {
-        let InputAction::Key { code, .. } = input.action else {
-            return None;
-        };
-        let keycode = modifier_virtual_keycode(code.evdev()?)?;
+    /// A key-down, key-up or flags-changed event, which share their layout.
+    fn key(
+        &self,
+        kind: u32,
+        code: VirtualKeycode,
+        characters: &KeyCharacters,
+        input: &InputEvent,
+    ) -> EventRecord {
         let mut event = self.base(
-            etype::FLAGS_CHANGED,
+            kind,
             point(input.position),
             [0.0, 0.0],
-            input.modifiers.event_flags(),
+            characters.flags,
             WindowId::NONE,
             input.owner,
             0,
         );
         event
-            .int(field::KEY_CODE, u32::from(keycode))
+            .int(field::KEY_CODE, code.0.into())
+            // Nothing makes repeats yet.
             .int(field::KEY_AUTOREPEAT, 0)
-            .int(field::KEY_KEYBOARD_TYPE, u32::from(KEYBOARD_TYPE))
-            .int(76, 0)
-            .int(77, 0)
-            .int(78, 0)
-            .int(79, 0)
-            .int(80, 0)
-            .int(81, 0)
-            .int(127, 0)
-            .int(128, 0)
-            .ints(82, &[]);
-        Some(event)
+            .int(field::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
+            .int(field::KEY_CHARACTER_SET, characters.character_set.into())
+            .int(field::KEY_CHARACTER, characters.character.into())
+            .int(
+                field::KEY_PLAIN_CHARACTER,
+                i32::from(characters.plain_character.cast_signed()).cast_unsigned(),
+            )
+            .int(field::KEY_79, 0)
+            .int(field::KEY_CONTENTS, characters.contents.bits())
+            .int(field::KEY_DEAD_STATE, characters.dead_state.0)
+            .int(field::KEY_127, 0)
+            .int(field::KEY_128, 0)
+            .push(
+                field::KEY_TEXT,
+                FieldValue::Int(characters.text.iter().copied().map(u32::from).collect()),
+            );
+        event
     }
 
     /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
@@ -479,17 +492,24 @@ impl<B: Backings> WindowServer<B> {
         let mut recipient = self.recipient(to, pid);
         recipient.timestamp = event.snapshot.timestamp;
         let (record, motion) = match event.action {
-            InputAction::Key { .. } => match recipient.flags_changed(event) {
-                Some(record) => (record, None),
-                None => {
-                    // Key characters are the next increment: the table the app sent in `SetKeyTranslationTable` is not used yet.
+            InputAction::Key { code, down } => {
+                let Some(key) = code.evdev().and_then(Key::from_evdev) else {
                     tracing::debug!(
                         cid = to.0,
-                        "a key event for a Mach client is not delivered yet"
+                        code = code.0,
+                        "a key with no Mac key code is dropped"
                     );
                     return;
-                }
-            },
+                };
+                let flags = event.modifiers.event_flags();
+                let (kind, characters) = if key.modifier {
+                    (etype::FLAGS_CHANGED, KeyCharacters::none(flags))
+                } else {
+                    let kind = if down { etype::KEY_DOWN } else { etype::KEY_UP };
+                    (kind, self.key_translation.translate(&key, down, flags))
+                };
+                (recipient.key(kind, key.code, &characters, event), None)
+            }
             _ => recipient.mouse(event, self.event_window_height(event)),
         };
         self.queue_record(to, pid, StreamRecord::Event(record), motion, out);

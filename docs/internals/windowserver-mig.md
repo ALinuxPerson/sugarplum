@@ -136,7 +136,32 @@ Decoded with [`event-stream.py`](../../harness/macos-probe/event-stream.py) from
 - **Process events (19, 20, 21).** 19 and 20 share a layout: flags 64, no window, the receiver's own connection in 52, 65 = 64, the subject's serial number in 67 and a reason in 69. 20 came when an app became front through its own `SetFrontProcess` (69 = 8) and on a click that activated one (69 = 9); 19 came when another app took over (69 = 0), followed by AppKit-defined 22 and 23. In `-3` TextEdit's launch activation was instead an AppKit-defined event of subtype 1 with flags 64 and `data1` = 8, followed by a type 21; the other run has the type 20 form for the same step, and Calculator's launch had neither. Which shape AppKit needs is open (the server sends the subtype 1 form on activation and the type 19 form on deactivation until a VM run decides). 21 carries another process's serial number in 67 and pid in 73 and flags in 64 (16384, 32768, 2, ...), with no window and mostly 52 = 0, in 149 records of two runs, mostly to clients that registered with `SetProcessNotifyInterests`: probably a launch, quit or front-change notice for that process. **[mac]** **[inferred]**
 - **AppKit-defined subtypes.** 1 activated (`data1` 8), 4 window moved (at the window's new origin in 56, width and height as float bits in `data1` and `data2`), 9 an app was activated by a click (`data1` = 10, 11, 12 and 13 in the four activations of a run, so a counter), 20 and 21 around a drag of a window by its title area (20 at the press point just before the press, 21 at the window's new origin after the release), 22 and 23 a window gaining or losing key and main status (two of each after the first `SLSOrderFrontConditionally` of an app's window, one of each around an app switch). What 22 and 23 mean exactly is inferred from where they occur. **[mac]** **[inferred]**
 - **Order around a click.** On an active app: moved, left down, left up (plus entered events from tracking regions at the first move into a region). On an inactive app: notifications 1507 and 1508, kit 9, left down, entered, kit 22, kit 23, left up; the app calls `GetKeyFocusProcess` and `SetWindowEventMask` between the press and the 22. **[mac]** Calculator's clicks in the recordings were drags of its window (the click point is in the display area), not button presses.
-- **What is not in the stream.** The shared event pages (`GetEventShmem`) are still zeroed, and key events (fields 76 to 82) are not built yet: Big Sur translated them with the table the app sent in `SetKeyTranslationTable`.
+- **What is not in the stream.** The shared event pages (`GetEventShmem`) are still zeroed. How the character fields of key events are made is [below](#key-characters).
+
+## Key characters
+
+How Big Sur's WindowServer fills fields 76 to 82 of a key down or key up, from its SkyLight. **[binary]** unless tagged otherwise.
+
+- **One table per session.** `SetKeyTranslationTable` carries a `uchr` keyboard layout, the format `UCKeyTranslate` reads. The server keeps the latest one for the whole session, whichever client sent it; an empty one clears it. The first table it ever got also stays as a default for when the session has none. In each of the four recorded runs the app that launches first sends it twice, the second time when it becomes active again **[mac]**, so clients probably send it on activation **[inferred]**.
+- **When.** Once per key event, after the target app is chosen and before delivery. An event that already carries characters, such as one posted with `CGEventPost`, is not translated again: the poster's SkyLight did it with the same code. So the 72 recorded key events show this translation, with the poster's table.
+- **The fields.**
+
+  | Field | Holds |
+  | --- | --- |
+  | 76 | 252 when 77 and 78 came from the table or the special keys |
+  | 77 | the character with all modifiers |
+  | 78 | the character with only Shift and Caps Lock |
+  | 80 | flags: 2 = 77 and 78 are set, 8 = the string is set, 32 = the built-in US map was used |
+  | 81 | the dead-key state after this key: the low half is what the next press starts from, the high half what this one started from |
+  | 82 | the string the key types, up to 20 UTF-16 units; its count is the length |
+
+  76, 77 and 78 are 16-bit values. 78 is sign-extended when it is sent, so an arrow key's 0xf700 becomes 0xfffff700, and 77 is not.
+- **77 and 78** are translated without dead keys, so a dead key gives its own character. The string in 82 is translated with them, and the pending dead key is kept for the session, not per app. Releasing the dead key ends its wait, so 82 holds a composed character only if the next key goes down first; otherwise the release carries the accent. Apps do not depend on it: they [translate again themselves](events-and-menus.md#event-fields-on-delivery).
+- **Special keys** get fixed values in 77 and 78 whatever the table says: backspace 127, and the function, arrow and navigation keys AppKit's 0xf700 to 0xf746. All but backspace also get the Fn flag (0x800000) in field 59. Backspace is why 77 and 82 can differ: the recorded events have 127 and 8. **[mac]**
+- **Fixups, in 77 only.** Shift-Tab gives 25. With Control held, a letter or one of space, `-`, `[`, `\`, `]`, `_`, `{`, `|`, `}` keeps only its low five bits. Separately, with Command held Caps Lock is ignored in all three.
+- **Keys that type several characters** leave 76, 77 and 78 at 0, and 80 is 8 alone.
+- **Keyboard types.** `UCKeyTranslate` turns types 31 to 193 into 204 (ANSI), 205 (ISO) or 206 (JIS), in turn, before it looks for the layout's entry.
+- **A bad table** is dropped at the first key that fails with it, and the default is tried. With no table at all the server falls back to a built-in US map and sends no string.
 
 ## Not recorded yet
 

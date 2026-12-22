@@ -95,6 +95,21 @@ pub mod field {
     pub const PROCESS_FLAGS: u16 = 64;
     /// Process events: the subject's process serial number, low word.
     pub const PROCESS_PSN: u16 = 67;
+    /// Key events: 252 when 77 and 78 come from a keyboard layout or are a special key's; 0 on flags-changed events, as
+    /// are all the fields up to 82.
+    pub const KEY_CHARACTER_SET: u16 = 76;
+    /// Key events: the UTF-16 unit the key gives with every modifier (Control-A is 1).
+    pub const KEY_CHARACTER: u16 = 77;
+    /// Key events: the UTF-16 unit the key gives with only Shift and Caps Lock, sign-extended to 32 bits.
+    pub const KEY_PLAIN_CHARACTER: u16 = 78;
+    /// Key events: always 0.
+    pub const KEY_79: u16 = 79;
+    /// Key events: which of the character fields are set (10 in the samples: 2, 77 and 78 are; 8, 82 is).
+    pub const KEY_CONTENTS: u16 = 80;
+    /// Key events: `UCKeyTranslate`'s dead-key state after the key.
+    pub const KEY_DEAD_STATE: u16 = 81;
+    /// Key events: what the key types, one UTF-16 unit in each value. The count is the length.
+    pub const KEY_TEXT: u16 = 82;
     /// AppKit-defined events: the subtype.
     pub const SUBTYPE: u16 = 83;
     /// AppKit-defined events: 15 integers, `data1` and `data2` first.
@@ -119,6 +134,10 @@ pub mod field {
     pub const DISPLAY_HEIGHT: u16 = 107;
     /// Mouse events: 1 while a button is held, else 0.
     pub const MOUSE_BUTTON_DOWN: u16 = 108;
+    /// Key events: always 0.
+    pub const KEY_127: u16 = 127;
+    /// Key events: always 0.
+    pub const KEY_128: u16 = 128;
     /// The timestamp again, on events WindowServer made itself (an 8-byte field).
     pub const TIMESTAMP_COPY: u16 = 169;
     /// The posting process's audit token (eight integers), on posted events only.

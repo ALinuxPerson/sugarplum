@@ -23,6 +23,7 @@ mod backing;
 mod events;
 mod groups;
 mod input;
+mod key_translation;
 pub mod limits;
 mod mach;
 mod menu_bar;
@@ -32,6 +33,7 @@ mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
+pub mod uchr;
 mod window;
 mod window_list;
 
@@ -52,6 +54,7 @@ pub use window_list::WindowListRequest;
 use background::Background;
 use groups::OrderingGroups;
 use input::Keyboard;
+use key_translation::KeyTranslation;
 use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -141,6 +144,8 @@ pub struct WindowServer<B> {
     spaces: Spaces,
     pointer: Pointer,
     keyboard: Keyboard,
+    /// What keys type in the Mach clients' events.
+    key_translation: KeyTranslation,
     background: Background,
     sessions: Sessions,
     menu_bars: MenuBars,
@@ -179,6 +184,7 @@ impl<B: Backings> WindowServer<B> {
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
+            key_translation: KeyTranslation::default(),
             background: Background::default(),
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),

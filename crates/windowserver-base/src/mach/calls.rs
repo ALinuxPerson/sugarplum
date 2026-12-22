@@ -493,7 +493,17 @@ impl<B: Backings> WindowServer<B> {
                 if request.table.len() > MAX_KEY_TABLE_BYTES {
                     return refuse(sugarplum_mig::connection::SetKeyTranslationTable::ID);
                 }
-                mach.key_table = request.table;
+                if let Err(error) = self.key_translation.set_table(&request.table) {
+                    peer_warn!(
+                        self,
+                        client,
+                        "key translation table unusable",
+                        cid = client.0,
+                        bytes = request.table.len(),
+                        %error,
+                        "SetKeyTranslationTable: the table cannot be read, so the session has none"
+                    );
+                }
                 reply(done::<sugarplum_mig::connection::SetKeyTranslationTable>())
             }
             // The overlay's SLSSetBackgroundEventMask and this are one request to the server: the mask, and a shape

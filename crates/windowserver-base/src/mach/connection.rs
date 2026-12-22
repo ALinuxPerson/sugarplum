@@ -51,8 +51,6 @@ pub struct MachConnection {
     /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
     /// dequeues them.
     pub service_requests: std::collections::VecDeque<ServiceRequest>,
-    /// `SetKeyTranslationTable`: the table as sent (5032 bytes in the recordings, at most [`crate::limits::MAX_KEY_TABLE_BYTES`]).
-    pub key_table: Vec<u8>,
     /// The records queued for the client's next `GetPortStreamOutofline`, and whether it was woken for them.
     pub(crate) events: crate::events::EventQueue,
 }
@@ -109,7 +107,6 @@ impl MachConnection {
             current_cursor: None,
             properties: std::collections::BTreeMap::new(),
             service_requests: std::collections::VecDeque::new(),
-            key_table: Vec::new(),
             events: crate::events::EventQueue::new(),
         }
     }

@@ -9,6 +9,7 @@ pub mod env;
 pub mod geometry;
 pub mod id;
 pub mod input;
+pub mod keymap;
 pub mod mach;
 pub mod menu_bar;
 pub mod paths;
@@ -31,9 +32,10 @@ pub use id::{
     StructuralRegionId, SurfaceId, SymbolicHotKey, WindowId,
 };
 pub use input::{
-    EvdevCode, EventMask, InputSnapshot, KEYBOARD_TYPE, ModifierKey, Modifiers, MouseButton,
-    MouseButtons, XkbKeycode, modifier_virtual_keycode,
+    EvdevCode, EventFlags, EventMask, InputSnapshot, KEYBOARD_TYPE, KeyAction, KeyboardType,
+    ModifierKey, Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
 };
+pub use keymap::Key;
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use process::ProcessSerialNumber;

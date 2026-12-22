@@ -15,7 +15,7 @@ Fetches the queued events and notifications. The client calls it after a [wakeup
 | reply | 28 | ool | [event stream](formats.md#event-stream); empty in 841 of 1777 samples | [mac] |
 | reply | 52 | u32 | byte count | [mac] |
 
-Our server: answered. From the connection's own queue: mouse, entered, exited, flags-changed and activation events, but no key characters and no notifications. At most 16 KiB per reply, with another wakeup for the rest. The queue holds 256 records or 64 KiB. [#120](https://github.com/ALinuxPerson/sugarplum/issues/120).
+Our server: answered. From the connection's own queue: mouse, entered, exited, key, flags-changed and activation events, but no notifications. At most 16 KiB per reply, with another wakeup for the rest. The queue holds 256 records or 64 KiB. [#120](https://github.com/ALinuxPerson/sugarplum/issues/120).
 
 ### GetEventShmem
 
@@ -167,10 +167,12 @@ Gives the server the table that turns key codes into characters.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 28 | ool | table, 5032 bytes in every sample; not decoded here | [mac] |
+| request | 28 | ool | keyboard layout, 5032 bytes in every sample: `uchr` data as `UCKeyTranslate` reads it. Empty clears the table | [binary] |
 | request | 52 | u32 | byte count | [mac] |
 
-Our server: stored. Not used yet: key events carry no characters. At most 64 KiB.
+- The server keeps one table for the session, whichever client sent it, and fills the character fields of key events from it. [Key characters](../../internals/windowserver-mig.md#key-characters) has the rules. [binary]
+
+Our server: stored, one table for the session as Apple's, and used for the characters of every key event. The table's outline is checked when it arrives, and one that fails leaves the session without a table. Damage deeper inside is found by the first key that reaches it, which drops the table. Both log a warning. At most 64 KiB. Differences from Apple's: a key with no output has 0 in fields 77 and 78, where Apple's sends uninitialized memory; and with no table at all, some Control and Command with Caps Lock combinations may give other characters, because Apple's has a separate Control map. [binary]
 
 ## Cursors
 

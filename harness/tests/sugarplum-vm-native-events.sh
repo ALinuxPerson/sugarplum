@@ -12,11 +12,13 @@
 # frame the server accepted for that window in this run and the compositor's texture upload of it) and, as the very last
 # line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if the connection was made, the window is
 # visible and drawn, and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
-# After the window is up the mode clicks Calculator's 2, +, 3 and = (SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips it) and
-# takes apple-skylight-result.png. Two informational lines are printed, in this order, before the result line:
+# After the window is up the mode clicks Calculator's 2, +, 3 and = and takes apple-skylight-result.png (5), then types
+# Escape, 4, Shift+= (plus), 5 and = and takes apple-skylight-typed.png (9). SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips
+# both, and a click or key that fails does not fail the run. Two informational lines are printed, in this order, before
+# the result line:
 # `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` says how many wakeups, event fetches and records the server had for
 # Calculator, and `APPLE_SKYLIGHT_BACKING windows=N frames=N opaque=yes|no` how many frames the server published from
-# Calculator's Mach window backings and whether any had a visible pixel. Nothing reads the screenshot or these two lines:
+# Calculator's Mach window backings and whether any had a visible pixel. Nothing reads the screenshots or these two lines:
 # the verdict is the window line and the result line above.
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 # `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
@@ -466,6 +468,9 @@ if [[ $mode == calculator-apple-skylight ]]; then
         else
             echo 'Calculator clicks skipped: no window position in the compositor log'
         fi
+        # Escape clears the display, then 4 + 5 = by keyboard. Informational like the clicks.
+        if keys 1 -1 5 -5 42 13 -13 -42 6 -6 13 -13; then sleep 1; else echo 'Calculator typing failed'; fi
+        aqua_snap "$sock" apple-skylight-typed || true
     fi
     sleep 8
     snapshot_windows_and_screen deadline

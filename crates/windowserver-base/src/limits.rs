@@ -27,7 +27,8 @@ pub const MAX_RESERVED_STRUCTURAL_IDS: u64 = 16_384;
 /// The bytes of one shape, shadow-properties plist or corner mask (encoded region bytes or plist bytes). Observed: 68
 /// (shapes), 1140 (shadow properties), 1452 (corner mask).
 pub const MAX_BLOB_BYTES: usize = 65_536;
-/// The bytes of the key translation table (`SetKeyTranslationTable`). Observed: 5032.
+/// The bytes of the session's key translation table (`SetKeyTranslationTable`). Observed: 5032; the largest layout of
+/// macOS 27.2 is 18916.
 pub const MAX_KEY_TABLE_BYTES: usize = 65_536;
 /// Symbolic hot keys one connection sets, one per hot key id. Observed: 3.
 pub const MAX_HOT_KEYS_PER_CONNECTION: usize = 256;

@@ -1,6 +1,7 @@
 //! XKB-to-TIS layout selection and Big Sur dead-key translation.
 
 use crate::keymap::KEYBOARD_TYPE;
+use sugarplum_models::{KeyAction, VirtualKeycode};
 use sugarplum_sys::Unavailable;
 use sugarplum_sys::coregraphics::CGEventFlags;
 use sugarplum_sys::hitoolbox::{InputSource, Layout, Translation};
@@ -30,7 +31,7 @@ impl Keyboard {
     /// return their count. `None` without a layout or if translation fails.
     pub fn translate(
         &mut self,
-        key: u16,
+        key: VirtualKeycode,
         flags: CGEventFlags,
         down: bool,
         buffer: &mut [u16],
@@ -46,9 +47,9 @@ impl Keyboard {
         };
         let request = Translation {
             code: key,
-            down,
+            action: if down { KeyAction::Down } else { KeyAction::Up },
             modifiers,
-            keyboard_type: u32::from(KEYBOARD_TYPE),
+            keyboard_type: KEYBOARD_TYPE,
             no_dead_keys: !down,
         };
         layout.translate(request, dead_state, buffer).ok()?
@@ -59,16 +60,16 @@ impl Keyboard {
     /// [`character_code`]. Translated without dead keys, so a dead key gives its own character, and
     /// with a scratch dead state, so the pending dead key is neither used nor consumed. `None`
     /// without a layout or if translation fails.
-    pub fn characters(&self, key: u16, flags: CGEventFlags) -> Option<(u16, u16)> {
+    pub fn characters(&self, key: VirtualKeycode, flags: CGEventFlags) -> Option<(u16, u16)> {
         let layout = self.layout.as_ref()?;
         let character = |modifiers| {
             let mut scratch = 0;
             let mut buffer = [0; 8];
             let request = Translation {
                 code: key,
-                down: true,
+                action: KeyAction::Down,
                 modifiers,
-                keyboard_type: u32::from(KEYBOARD_TYPE),
+                keyboard_type: KEYBOARD_TYPE,
                 no_dead_keys: true,
             };
             let length = layout

@@ -4,6 +4,7 @@ use evdev::KeyCode;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 
 use crate::id::newtype;
+use crate::time::HostTime;
 
 /// XKB key codes are the evdev code plus this.
 const XKB_OFFSET: u32 = 8;
@@ -298,8 +299,8 @@ impl MouseButton {
 /// The pointer's button state at an input event or a pointer query.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct InputSnapshot {
-    /// Host monotonic time of the last input, in nanoseconds.
-    pub timestamp_ns: u64,
+    /// When the last input happened.
+    pub timestamp: HostTime,
     /// Pressed buttons after this event.
     pub buttons: MouseButtons,
     /// The number assigned to this button sequence on mouse-down.

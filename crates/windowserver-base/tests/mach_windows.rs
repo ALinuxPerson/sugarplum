@@ -13,7 +13,7 @@ use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, EventMask,
-    MessageId, Pid, PixelScale, PortHandle, PortKind, Seq, SpaceMask, SpaceType, Stride,
+    HostTime, MessageId, Pid, PixelScale, PortHandle, PortKind, Seq, SpaceMask, SpaceType, Stride,
     SymbolicHotKey, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
@@ -1144,7 +1144,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
         wid,
-        arg: 0,
+        event_time: HostTime::default(),
     };
     let _ = call(
         &mut server,
@@ -1781,7 +1781,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
         wid,
-        arg: 0,
+        event_time: HostTime::default(),
     };
     let answered = reply(&send(
         &mut server,
@@ -2417,7 +2417,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     let order = OrderFrontConditionally {
         psn: sugarplum_models::ProcessSerialNumber { high: 0, low: 1 },
         wid,
-        arg: 0,
+        event_time: HostTime::default(),
     };
     assert_eq!(
         retcode(&ask(

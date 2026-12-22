@@ -1,5 +1,7 @@
 //! Messages from apps to WindowServer.
 
+use std::time::Duration;
+
 use color::Rgba8;
 use sugarplum_models::{
     BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
@@ -324,8 +326,8 @@ struct TagsText {
 pub enum FadeProperty {
     /// `FadeOnOrderOut`: whether ordering the window out fades it.
     OnOrderOut(bool),
-    /// `FadeDuration`, in milliseconds.
-    DurationMs(u32),
+    /// `FadeDuration`: how long the fade lasts. The wire carries whole milliseconds.
+    Duration(Duration),
 }
 
 impl FadeProperty {
@@ -338,9 +340,9 @@ impl FadeProperty {
         match key {
             "FadeOnOrderOut" => Some(Self::OnOrderOut(flag.unwrap_or(false))),
             "FadeDuration" => {
-                // Over a minute is not a fade; clamp so the conversion is exact.
+                // Over a minute is not a fade; clamp so the conversion is exact. A NaN becomes 0.
                 let millis = (seconds? * 1000.0).round().clamp(0.0, 60_000.0);
-                Some(Self::DurationMs(millis as u32))
+                Some(Self::Duration(Duration::from_millis(millis as u64)))
             }
             _ => None,
         }
@@ -484,7 +486,9 @@ impl Encode for ClientMessage {
                 let (kind, millis) = match property {
                     FadeProperty::OnOrderOut(false) => (0, 0),
                     FadeProperty::OnOrderOut(true) => (1, 0),
-                    FadeProperty::DurationMs(millis) => (2, millis),
+                    FadeProperty::Duration(duration) => {
+                        (2, u32::try_from(duration.as_millis()).unwrap_or(u32::MAX))
+                    }
                 };
                 frame.arg0.set(kind);
                 frame.w.set(millis);
@@ -667,7 +671,7 @@ impl Decode for ClientMessage {
                 property: match arg0 {
                     0 => FadeProperty::OnOrderOut(false),
                     1 => FadeProperty::OnOrderOut(true),
-                    2 => FadeProperty::DurationMs(frame.w.get()),
+                    2 => FadeProperty::Duration(Duration::from_millis(frame.w.get().into())),
                     value => {
                         return Err(DecodeError::Value {
                             field: "fade property",

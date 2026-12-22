@@ -169,7 +169,7 @@ mod imp {
     enum Answer {
         Nothing,
         Now(Vec<u8>),
-        Later(Vec<u8>, u64),
+        Later(Vec<u8>, Duration),
     }
 
     fn serve(connection: usize, stream: UnixStream, events: Sender<Event>, shared: Arc<Shared>) {
@@ -264,9 +264,9 @@ mod imp {
                 match answer {
                     Answer::Nothing => {}
                     Answer::Now(reply) => deliver(reply),
-                    Answer::Later(reply, millis) => {
+                    Answer::Later(reply, delay) => {
                         thread::spawn(move || {
-                            thread::sleep(Duration::from_millis(millis));
+                            thread::sleep(delay);
                             deliver(reply);
                         });
                     }
@@ -399,7 +399,7 @@ mod imp {
                     .body(&ndr(&(connection as u32 + 100).to_le_bytes()))
                     .build();
                 if shared.delay_new_connection.load(Ordering::SeqCst) {
-                    return Answer::Later(reply, 60);
+                    return Answer::Later(reply, Duration::from_millis(60));
                 }
                 reply
             }
@@ -447,7 +447,7 @@ mod imp {
                 if handle != PortHandle::NULL {
                     shared.delayed_right.store(handle.0, Ordering::SeqCst);
                 }
-                return Answer::Later(retcode(0, &[]), 25);
+                return Answer::Later(retcode(0, &[]), Duration::from_millis(25));
             }
             KEEP_RIGHT | WAKE_EVENT_PORT | WAKE_REFUSED | WAKE_ON_CONTROL => retcode(0, &[]),
             KEEP_ONCE => {

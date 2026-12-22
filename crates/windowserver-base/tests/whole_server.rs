@@ -2,15 +2,16 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::time::Duration;
 
 use color::Rgba8;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, EventMask, FrontOptions,
-    GroupOrdering, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons, OrderPlace,
-    Pid, PixelScale, PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq, SpaceId,
-    SpaceLevel, SpaceMask, SpaceOwner, SpaceType, Stride, WindowId, WindowLevel, WindowTags,
-    XkbKeycode, activation_tag,
+    GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons,
+    OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq,
+    SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, Stride, WindowId, WindowLevel,
+    WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::transaction::{self, Operation};
@@ -21,6 +22,11 @@ use sugarplum_protocol::{
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, Hotkey, Input, Window, WindowKey, WindowServer,
 };
+
+/// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
+const fn at(nanos: u64) -> HostTime {
+    HostTime::from_nanos(nanos)
+}
 
 /// Window pixels held in memory. A test stages a window's next frame, and the
 /// server maps it on the flush, as it would an app's shared memory.
@@ -339,26 +345,25 @@ fn clients_share_pointer_position_and_buttons_without_a_window() {
         down,
     };
     server.place_pointer(DesktopPoint::new(640, 400));
-    let time = 1_000;
     assert!(
         server
-            .input(Input::Motion(DesktopPoint::new(150, 200)), time)
+            .input(Input::Motion(DesktopPoint::new(150, 200)), at(1_000))
             .moved
     );
     let first = pointer(&mut server, a);
     assert_eq!(first.position, DesktopPoint::new(150, 200));
-    assert_eq!(first.input.timestamp_ns, time);
-    let _ = server.input(button(MouseButton::Right, true), time + 1);
-    let _ = server.input(button(MouseButton::Center, true), time + 2);
-    let _ = server.input(button(MouseButton::Right, false), time + 3);
+    assert_eq!(first.input.timestamp, at(1_000));
+    let _ = server.input(button(MouseButton::Right, true), at(1_001));
+    let _ = server.input(button(MouseButton::Center, true), at(1_002));
+    let _ = server.input(button(MouseButton::Right, false), at(1_003));
     for client in [a, b] {
         let reply = pointer(&mut server, client);
         assert_eq!(reply.position, DesktopPoint::new(150, 200));
-        assert_eq!(reply.input.timestamp_ns, time + 3);
+        assert_eq!(reply.input.timestamp, at(1_003));
         assert!(reply.input.is_pressed(MouseButton::Center));
         assert!(!reply.input.is_pressed(MouseButton::Right));
     }
-    let _ = server.input(Input::ReleaseAll, time + 4);
+    let _ = server.input(Input::ReleaseAll, at(1_004));
     assert_eq!(pointer(&mut server, b).input.buttons, MouseButtons::empty());
 }
 
@@ -718,15 +723,15 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
         code: MouseButton::Left.evdev(),
         down,
     };
-    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), 1);
-    let press = server.input(left(true), 2);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), at(1));
+    let press = server.input(left(true), at(2));
     // The click activates at the release, not the press.
     assert!(!press.redraw);
     assert_eq!(server.active_pid(), Some(b.pid));
     // Dragging onto the other window still reports to the first.
-    let drag = server.input(Input::Motion(DesktopPoint::new(210, 110)), 3);
+    let drag = server.input(Input::Motion(DesktopPoint::new(210, 110)), at(3));
     assert_eq!(inputs(&drag)[0].0, a.id);
-    let release = server.input(left(false), 4);
+    let release = server.input(left(false), at(4));
     assert!(release.redraw);
     assert_eq!(server.active_pid(), Some(a.pid));
 
@@ -735,20 +740,20 @@ fn input_goes_to_the_clicked_window_and_is_released_there() {
         code: XkbKeycode::from(EvdevCode(42)),
         down: true,
     };
-    let typed = server.input(shift, 5);
+    let typed = server.input(shift, at(5));
     let [(to, event)] = inputs(&typed)[..] else {
         panic!("expected one event");
     };
     assert_eq!((to, event.wid), (a.id, WindowId::NONE));
 
-    let released = server.input(Input::ReleaseAll, 6);
+    let released = server.input(Input::ReleaseAll, at(6));
     let [(to, event)] = inputs(&released)[..] else {
         panic!("expected one release");
     };
     assert_eq!(to, a.id);
     assert!(matches!(event.action, InputAction::Key { down: false, .. }));
     assert!(event.modifiers.is_empty());
-    assert!(inputs(&server.input(Input::ReleaseAll, 7)).is_empty());
+    assert!(inputs(&server.input(Input::ReleaseAll, at(7))).is_empty());
 }
 
 #[test]
@@ -766,7 +771,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
     add_window(&mut server, a, "A", WindowLevel::Normal, bounds);
     let press = |server: &mut Server, evdev, down| {
         let code = XkbKeycode::from(EvdevCode(evdev));
-        server.input(Input::Key { code, down }, 1)
+        server.input(Input::Key { code, down }, at(1))
     };
     assert_eq!(inputs(&press(&mut server, 29, true)).len(), 1); // Ctrl
     assert_eq!(inputs(&press(&mut server, 56, true)).len(), 1); // Alt
@@ -775,7 +780,7 @@ fn hotkeys_are_reported_and_never_forwarded() {
     assert!(inputs(&hotkey).is_empty());
     assert!(inputs(&press(&mut server, 59, false)).is_empty());
     // Only the forwarded Ctrl and Alt need releasing.
-    assert_eq!(inputs(&server.input(Input::ReleaseAll, 2)).len(), 2);
+    assert_eq!(inputs(&server.input(Input::ReleaseAll, at(2))).len(), 2);
 }
 
 #[test]
@@ -1054,7 +1059,7 @@ fn set_background_mask(server: &mut Server, client: Client, mask: EventMask) -> 
     server.handle(client.id, header, message, &[])
 }
 
-fn move_pointer(server: &mut Server, x: i32, y: i32, time: u64) -> Effects {
+fn move_pointer(server: &mut Server, x: i32, y: i32, time: HostTime) -> Effects {
     server.input(Input::Motion(DesktopPoint::new(x, y)), time)
 }
 
@@ -1074,19 +1079,19 @@ fn background_shapes_send_entered_and_exited_as_the_pointer_crosses() {
     let hot = rect(200, 0, 50, 50);
     let _ = set_background(&mut server, app, CROSSINGS, &[hot]);
 
-    let entered = move_pointer(&mut server, 210, 10, 1);
+    let entered = move_pointer(&mut server, 210, 10, at(1));
     assert_eq!(
         actions(&entered, app.id),
         [(InputAction::Entered, WindowId::NONE)]
     );
     // Moving inside is not asked for by this mask.
-    assert!(inputs(&move_pointer(&mut server, 220, 10, 2)).is_empty());
-    let exited = move_pointer(&mut server, 500, 500, 3);
+    assert!(inputs(&move_pointer(&mut server, 220, 10, at(2))).is_empty());
+    let exited = move_pointer(&mut server, 500, 500, at(3));
     assert_eq!(
         actions(&exited, app.id),
         [(InputAction::Exited, WindowId::NONE)]
     );
-    assert!(inputs(&move_pointer(&mut server, 501, 500, 4)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 501, 500, at(4))).is_empty());
 }
 
 #[test]
@@ -1102,14 +1107,14 @@ fn background_masks_choose_the_events_delivered() {
         EventMask::MOUSE_MOVED | EventMask::LEFT_MOUSE_DOWN,
         &[hot],
     );
-    assert!(!inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
-    let moved = move_pointer(&mut server, 211, 10, 2);
+    assert!(!inputs(&move_pointer(&mut server, 210, 10, at(1))).is_empty());
+    let moved = move_pointer(&mut server, 211, 10, at(2));
     assert_eq!(
         actions(&moved, app.id),
         [(InputAction::Motion, WindowId::NONE)]
     );
     let press = |button, down| Input::Button { code: button, down };
-    let down = server.input(press(MouseButton::Left.evdev(), true), 3);
+    let down = server.input(press(MouseButton::Left.evdev(), true), at(3));
     assert!(matches!(
         actions(&down, app.id)[..],
         [(
@@ -1121,11 +1126,11 @@ fn background_masks_choose_the_events_delivered() {
         )]
     ));
     // The release and a right press are not in the mask.
-    assert!(inputs(&server.input(press(MouseButton::Left.evdev(), false), 4)).is_empty());
-    assert!(inputs(&server.input(press(MouseButton::Right.evdev(), true), 5)).is_empty());
-    let _ = server.input(press(MouseButton::Right.evdev(), false), 6);
+    assert!(inputs(&server.input(press(MouseButton::Left.evdev(), false), at(4))).is_empty());
+    assert!(inputs(&server.input(press(MouseButton::Right.evdev(), true), at(5))).is_empty());
+    let _ = server.input(press(MouseButton::Right.evdev(), false), at(6));
     // Outside the shape nothing is sent.
-    assert!(inputs(&move_pointer(&mut server, 500, 500, 7)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 500, 500, at(7))).is_empty());
 }
 
 #[test]
@@ -1141,15 +1146,15 @@ fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_lef
         EventMask::LEFT_MOUSE_DOWN | EventMask::LEFT_MOUSE_UP,
         &[hot],
     );
-    let _ = move_pointer(&mut server, 210, 10, 1);
+    let _ = move_pointer(&mut server, 210, 10, at(1));
     let press = |down| Input::Button {
         code: MouseButton::Left.evdev(),
         down,
     };
-    let down = server.input(press(true), 2);
+    let down = server.input(press(true), at(2));
     assert_eq!(actions(&down, app.id).len(), 1);
-    let _ = move_pointer(&mut server, 500, 500, 3);
-    let up = server.input(press(false), 4);
+    let _ = move_pointer(&mut server, 500, 500, at(3));
+    let up = server.input(press(false), at(4));
     assert!(matches!(
         actions(&up, app.id)[..],
         [(
@@ -1161,7 +1166,7 @@ fn a_background_release_reaches_the_app_that_got_the_press_after_the_pointer_lef
         )]
     ));
     // A later release with no press sent is not delivered.
-    assert!(inputs(&server.input(press(false), 5)).is_empty());
+    assert!(inputs(&server.input(press(false), at(5))).is_empty());
 }
 
 #[test]
@@ -1182,12 +1187,12 @@ fn a_window_owner_gets_each_event_once() {
         CROSSINGS | EventMask::MOUSE_MOVED,
         &[rect(200, 100, 100, 100)],
     );
-    let entered = move_pointer(&mut server, 210, 110, 1);
+    let entered = move_pointer(&mut server, 210, 110, at(1));
     assert_eq!(
         actions(&entered, app.id),
         [(InputAction::Entered, key.1), (InputAction::Motion, key.1)]
     );
-    let moved = move_pointer(&mut server, 220, 110, 2);
+    let moved = move_pointer(&mut server, 220, 110, at(2));
     assert_eq!(actions(&moved, app.id), [(InputAction::Motion, key.1)]);
 }
 
@@ -1217,7 +1222,7 @@ fn a_mask_alone_keeps_the_shape_and_is_read_back() {
     };
     let _ = server.handle(app.id, header, keep, &[]);
     assert_eq!(mask(&mut server).bits(), 0x320);
-    let entered = move_pointer(&mut server, 210, 10, 1);
+    let entered = move_pointer(&mut server, 210, 10, at(1));
     assert_eq!(
         actions(&entered, app.id),
         [
@@ -1241,8 +1246,8 @@ fn a_shape_set_under_the_pointer_enters_at_once_and_zero_clears() {
     // Setting the same shape again is not a new crossing.
     assert!(inputs(&set_background(&mut server, app, CROSSINGS, &[hot])).is_empty());
     assert!(inputs(&set_background(&mut server, app, EventMask::empty(), &[])).is_empty());
-    assert!(inputs(&move_pointer(&mut server, 500, 500, 1)).is_empty());
-    assert!(inputs(&move_pointer(&mut server, 210, 10, 2)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 500, 500, at(1))).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 210, 10, at(2))).is_empty());
 }
 
 #[test]
@@ -1252,7 +1257,7 @@ fn background_shapes_go_when_the_client_disconnects() {
     server.place_pointer(DesktopPoint::new(500, 500));
     let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
     let _ = server.disconnect(app.id);
-    assert!(inputs(&move_pointer(&mut server, 210, 10, 1)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 210, 10, at(1))).is_empty());
 }
 
 /// The mask HIToolbox sets while it tracks a menu: mouse downs and ups, drags and moves.
@@ -1285,11 +1290,11 @@ fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window
         WindowLevel::Normal,
         rect(200, 100, 300, 300),
     );
-    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
 
-    let _ = move_pointer(&mut server, 250, 150, 2);
-    let press = server.input(left(true), 3);
+    let _ = move_pointer(&mut server, 250, 150, at(2));
+    let press = server.input(left(true), at(3));
     let [event] = events_to(&press, tracker.id)[..] else {
         panic!("one event for the tracking app");
     };
@@ -1308,8 +1313,8 @@ fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window
     assert_eq!(own.window_position, DesktopPoint::new(50, 50));
 
     // The release follows, tagged with the same window, after the pointer moved elsewhere.
-    let _ = move_pointer(&mut server, 900, 700, 4);
-    let release = server.input(left(false), 5);
+    let _ = move_pointer(&mut server, 900, 700, at(4));
+    let release = server.input(left(false), at(5));
     let [event] = events_to(&release, tracker.id)[..] else {
         panic!("one release for the tracking app");
     };
@@ -1333,9 +1338,9 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
         WindowLevel::Desktop,
         rect(0, 0, 1280, 800),
     );
-    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = move_pointer(&mut server, 600, 500, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
-    let press = server.input(left(true), 2);
+    let press = server.input(left(true), at(2));
     let [event] = events_to(&press, tracker.id)[..] else {
         panic!("one event for the tracking app");
     };
@@ -1348,9 +1353,9 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
 fn a_press_no_window_receives_is_for_no_window() {
     let mut server = server();
     let (tracker, _) = connect(&mut server, 10);
-    let _ = move_pointer(&mut server, 600, 500, 1);
+    let _ = move_pointer(&mut server, 600, 500, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
-    let press = server.input(left(true), 2);
+    let press = server.input(left(true), at(2));
     let [event] = events_to(&press, tracker.id)[..] else {
         panic!("one event for the tracking app");
     };
@@ -1380,11 +1385,11 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
         WindowLevel::PopUpMenu,
         rect(600, 300, 100, 100),
     );
-    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
 
     // Over another app's window and over the empty desktop, moves are for the menu window.
-    for (time, (x, y)) in [(2, (250, 150)), (3, (900, 700))] {
+    for (time, (x, y)) in [(at(2), (250, 150)), (at(3), (900, 700))] {
         let moved = move_pointer(&mut server, x, y, time);
         let [event] = events_to(&moved, tracker.id)[..] else {
             panic!("one move for the tracking app at {x},{y}");
@@ -1394,25 +1399,25 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
         assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 300));
     }
     // Over its own window it gets only the move that window receives.
-    let own = move_pointer(&mut server, 650, 350, 4);
+    let own = move_pointer(&mut server, 650, 350, at(4));
     assert_eq!(events_to(&own, tracker.id).len(), 1);
 
     // A drag from another window's press is still sent for the menu window.
-    let _ = move_pointer(&mut server, 250, 150, 5);
-    let _ = server.input(left(true), 6);
-    let drag = move_pointer(&mut server, 900, 700, 7);
+    let _ = move_pointer(&mut server, 250, 150, at(5));
+    let _ = server.input(left(true), at(6));
+    let drag = move_pointer(&mut server, 900, 700, at(7));
     let [event] = events_to(&drag, tracker.id)[..] else {
         panic!("one drag for the tracking app");
     };
     assert_eq!(event.wid, menu.1);
-    let _ = server.input(left(false), 8);
+    let _ = server.input(left(false), at(8));
 
     // Clearing the mask stops all of it.
     let _ = set_background_mask(&mut server, tracker, EventMask::empty());
-    assert!(events_to(&move_pointer(&mut server, 250, 150, 9), tracker.id).is_empty());
-    assert!(events_to(&server.input(left(true), 10), tracker.id).is_empty());
-    let _ = server.input(left(false), 11);
-    assert!(events_to(&move_pointer(&mut server, 900, 700, 12), tracker.id).is_empty());
+    assert!(events_to(&move_pointer(&mut server, 250, 150, at(9)), tracker.id).is_empty());
+    assert!(events_to(&server.input(left(true), at(10)), tracker.id).is_empty());
+    let _ = server.input(left(false), at(11));
+    assert!(events_to(&move_pointer(&mut server, 900, 700, at(12)), tracker.id).is_empty());
 }
 
 #[test]
@@ -1434,18 +1439,18 @@ fn a_shape_set_after_a_shapeless_mask_replaces_the_whole_screen() {
         WindowLevel::PopUpMenu,
         rect(600, 300, 100, 100),
     );
-    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
     let _ = set_background(&mut server, tracker, TRACKING_MASK, &[rect(0, 100, 50, 50)]);
 
     // Outside the rectangle nothing is sent, and a mask alone keeps it.
-    assert!(events_to(&move_pointer(&mut server, 250, 150, 2), tracker.id).is_empty());
+    assert!(events_to(&move_pointer(&mut server, 250, 150, at(2)), tracker.id).is_empty());
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
-    assert!(events_to(&server.input(left(true), 3), tracker.id).is_empty());
-    let _ = server.input(left(false), 4);
+    assert!(events_to(&server.input(left(true), at(3)), tracker.id).is_empty());
+    let _ = server.input(left(false), at(4));
     // Inside it moves are for the window under the pointer, not the menu window.
-    let _ = move_pointer(&mut server, 900, 700, 5);
-    let inside = move_pointer(&mut server, 10, 110, 6);
+    let _ = move_pointer(&mut server, 900, 700, at(5));
+    let inside = move_pointer(&mut server, 10, 110, at(6));
     let [event] = events_to(&inside, tracker.id)[..] else {
         panic!("one move for the tracking app");
     };
@@ -1468,14 +1473,14 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
         WindowLevel::Normal,
         rect(200, 100, 300, 300),
     );
-    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background(
         &mut server,
         dock,
         EventMask::MOUSE_MOVED,
         &[rect(200, 100, 100, 100)],
     );
-    let moved = move_pointer(&mut server, 250, 150, 2);
+    let moved = move_pointer(&mut server, 250, 150, at(2));
     let [event] = events_to(&moved, dock.id)[..] else {
         panic!("one move for the Dock");
     };
@@ -1505,12 +1510,12 @@ fn every_client_reads_the_same_buttons_and_modifiers() {
         down,
     };
     let (shift, caps) = (42, 58);
-    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), 1);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 10)), at(1));
     assert_eq!(pointer(&mut server, b).modifiers, Modifiers::empty());
-    let _ = server.input(key(shift, true), 2);
-    let _ = server.input(key(caps, true), 3);
-    let _ = server.input(key(caps, false), 4);
-    let _ = server.input(left(true), 5);
+    let _ = server.input(key(shift, true), at(2));
+    let _ = server.input(key(caps, true), at(3));
+    let _ = server.input(key(caps, false), at(4));
+    let _ = server.input(left(true), at(5));
     for client in [a, b] {
         let reply = pointer(&mut server, client);
         assert_eq!(
@@ -1520,15 +1525,15 @@ fn every_client_reads_the_same_buttons_and_modifiers() {
         assert!(reply.input.is_pressed(MouseButton::Left));
     }
     // Releasing clears the held shift and button; Caps Lock stays on until toggled again.
-    let _ = server.input(left(false), 6);
-    let _ = server.input(key(shift, false), 7);
+    let _ = server.input(left(false), at(6));
+    let _ = server.input(key(shift, false), at(7));
     for client in [a, b] {
         let reply = pointer(&mut server, client);
         assert_eq!(reply.modifiers, Modifiers::CAPS_LOCK);
         assert_eq!(reply.input.buttons, MouseButtons::empty());
     }
-    let _ = server.input(key(caps, true), 8);
-    let _ = server.input(key(caps, false), 9);
+    let _ = server.input(key(caps, true), at(8));
+    let _ = server.input(key(caps, false), at(9));
     assert_eq!(pointer(&mut server, a).modifiers, Modifiers::empty());
 }
 
@@ -1640,9 +1645,9 @@ fn a_menu_of_an_app_with_only_a_desktop_window_does_not_activate_another_app() {
     );
     let popup = WindowLevel::PopUpMenu;
     let menu = add_window(&mut server, finder, "Menu", popup, rect(500, 400, 80, 80));
-    let _ = move_pointer(&mut server, 900, 700, 1);
-    let _ = server.input(left(true), 2);
-    let _ = server.input(left(false), 3);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
+    let _ = server.input(left(true), at(2));
+    let _ = server.input(left(false), at(3));
     assert_eq!(server.active_pid(), Some(finder.pid));
     let out = run(&mut server, order(finder, menu, OrderPlace::Out));
     assert!(activations(&out).is_empty());
@@ -1714,14 +1719,14 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
         request_front(finder.pid, FrontOptions::empty()),
     );
     assert_eq!(server.active_pid(), Some(finder.pid));
-    let pressed = server.input(key_event(1, true), 1);
+    let pressed = server.input(key_event(1, true), at(1));
     let [(to, event)] = inputs(&pressed)[..] else {
         panic!("one key event");
     };
     assert_eq!((to, event.wid), (finder.id, WindowId::NONE));
     // Nothing moves activation, and the release reaches the same app.
     assert_eq!(server.active_pid(), Some(finder.pid));
-    let released = server.input(key_event(1, false), 2);
+    let released = server.input(key_event(1, false), at(2));
     assert_eq!(
         inputs(&released)
             .iter()
@@ -1731,7 +1736,10 @@ fn the_active_app_gets_keys_with_only_a_menu_bar_desktop_or_pop_up_window() {
     );
     // Even with the menu gone.
     let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
-    assert_eq!(inputs(&server.input(key_event(1, true), 3))[0].0, finder.id);
+    assert_eq!(
+        inputs(&server.input(key_event(1, true), at(3)))[0].0,
+        finder.id
+    );
 }
 
 #[test]
@@ -1743,23 +1751,23 @@ fn keys_never_go_to_an_inactive_app_and_a_release_follows_the_press() {
     add_window(&mut server, a, "A", normal, rect(0, 100, 100, 100));
     add_window(&mut server, b, "B", normal, rect(200, 100, 100, 100));
     assert_eq!(server.active_pid(), Some(b.pid));
-    let down = server.input(key_event(30, true), 1);
+    let down = server.input(key_event(30, true), at(1));
     assert_eq!(
         inputs(&down).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
         [b.id]
     );
     // The user clicks A before letting go: the release still reaches B.
-    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), 2);
-    let _ = server.input(left(true), 3);
-    let _ = server.input(left(false), 4);
+    let _ = server.input(Input::Motion(DesktopPoint::new(10, 110)), at(2));
+    let _ = server.input(left(true), at(3));
+    let _ = server.input(left(false), at(4));
     assert_eq!(server.active_pid(), Some(a.pid));
-    let up = server.input(key_event(30, false), 5);
+    let up = server.input(key_event(30, false), at(5));
     assert_eq!(
         inputs(&up).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
         [b.id]
     );
     assert_eq!(server.active_pid(), Some(a.pid));
-    let next = server.input(key_event(30, true), 6);
+    let next = server.input(key_event(30, true), at(6));
     assert_eq!(
         inputs(&next).iter().map(|&(to, _)| to).collect::<Vec<_>>(),
         [a.id]
@@ -1792,13 +1800,13 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
         WindowLevel::Normal,
         rect(600, 300, 100, 100),
     );
-    let _ = move_pointer(&mut server, 900, 700, 1);
+    let _ = move_pointer(&mut server, 900, 700, at(1));
     let _ = set_background_mask(&mut server, tracker, TRACKING_MASK);
     let order =
         |server: &Server| -> Vec<WindowKey> { server.visible_windows().map(Window::key).collect() };
     // At level 0 the menu is an ordinary window under the menu bar, and moves are not for it.
     assert_eq!(order(&server).last(), Some(&banner));
-    let moved = move_pointer(&mut server, 250, 150, 2);
+    let moved = move_pointer(&mut server, 250, 150, at(2));
     assert!(
         events_to(&moved, tracker.id)
             .iter()
@@ -1811,7 +1819,7 @@ fn a_level_message_moves_a_window_to_the_top_tier_and_makes_it_the_open_menu() {
     };
     let _ = send(&mut server, tracker, level);
     assert_eq!(order(&server).last(), Some(&menu));
-    let moved = move_pointer(&mut server, 260, 160, 3);
+    let moved = move_pointer(&mut server, 260, 160, at(3));
     let [event] = events_to(&moved, tracker.id)[..] else {
         panic!("one move for the tracking app");
     };
@@ -1852,12 +1860,12 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         WindowLevel::Normal,
         rect(900, 400, 200, 200),
     );
-    let _ = move_pointer(&mut server, 1200, 700, 1);
+    let _ = move_pointer(&mut server, 1200, 700, at(1));
     let _ = set_background_mask(&mut server, finder, TRACKING_MASK);
     let for_finder = |fx: &Effects| events_to(fx, finder.id);
 
     // Over its own browser window and over its menu bar: once each, for the menu window.
-    for (time, (x, y)) in [(2, (350, 250)), (3, (200, 12))] {
+    for (time, (x, y)) in [(at(2), (350, 250)), (at(3), (200, 12))] {
         let moved = move_pointer(&mut server, x, y, time);
         let [event] = for_finder(&moved)[..] else {
             panic!("one move at {x},{y}");
@@ -1866,13 +1874,13 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
         assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 30));
     }
     // Over the menu itself nothing changes.
-    let moved = move_pointer(&mut server, 650, 60, 4);
+    let moved = move_pointer(&mut server, 650, 60, at(4));
     let [event] = for_finder(&moved)[..] else {
         panic!("one move over the menu");
     };
     assert_eq!(event.wid, menu.1);
     // A move over another app's window is still the background move, for the menu.
-    let moved = move_pointer(&mut server, 950, 450, 5);
+    let moved = move_pointer(&mut server, 950, 450, at(5));
     assert_eq!(
         for_finder(&moved)
             .iter()
@@ -1891,9 +1899,9 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     );
 
     // A drag stays with the window that got the press.
-    let _ = move_pointer(&mut server, 350, 250, 6);
-    let _ = server.input(left(true), 7);
-    let dragged = move_pointer(&mut server, 400, 300, 8);
+    let _ = move_pointer(&mut server, 350, 250, at(6));
+    let _ = server.input(left(true), at(7));
+    let dragged = move_pointer(&mut server, 400, 300, at(8));
     assert_eq!(
         for_finder(&dragged)
             .iter()
@@ -1901,11 +1909,11 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
             .collect::<Vec<_>>(),
         [browser.1]
     );
-    let _ = server.input(left(false), 9);
+    let _ = server.input(left(false), at(9));
 
     // With the menu ordered out, or the mask cleared, moves go to the window under the pointer.
     let _ = run(&mut server, order(finder, menu, OrderPlace::Out));
-    let moved = move_pointer(&mut server, 350, 260, 10);
+    let moved = move_pointer(&mut server, 350, 260, at(10));
     assert_eq!(
         for_finder(&moved)
             .iter()
@@ -1915,7 +1923,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
     );
     let _ = run(&mut server, order(finder, menu, OrderPlace::Above));
     let _ = set_background_mask(&mut server, finder, EventMask::empty());
-    let moved = move_pointer(&mut server, 350, 270, 11);
+    let moved = move_pointer(&mut server, 350, 270, at(11));
     assert_eq!(
         for_finder(&moved)
             .iter()
@@ -1950,11 +1958,11 @@ fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() 
         WindowLevel::Normal,
         rect(0, 0, 100, 100),
     );
-    let _ = move_pointer(&mut server, 10, 10, 1);
+    let _ = move_pointer(&mut server, 10, 10, at(1));
     let left_mask = MouseButton::Left.mask();
 
     // A press: both clients hear first, and a's own press event follows its state.
-    let press = server.input(left(true), 2);
+    let press = server.input(left(true), at(2));
     assert_eq!(
         input_states(&press),
         [
@@ -1976,30 +1984,30 @@ fn every_client_is_told_when_the_buttons_or_modifiers_change_before_the_event() 
     assert_eq!(first_event, 2);
 
     // Motion changes nothing, and a release clears the button.
-    assert!(input_states(&move_pointer(&mut server, 20, 20, 3)).is_empty());
-    let release = server.input(left(false), 4);
+    assert!(input_states(&move_pointer(&mut server, 20, 20, at(3))).is_empty());
+    let release = server.input(left(false), at(4));
     assert_eq!(input_states(&release)[0].1, MouseButtons::empty());
     assert_eq!(input_states(&release).len(), 2);
 
     // Shift down and up, and Caps Lock on and off (which keeps its state after the key goes up).
-    let shift = server.input(key_event(42, true), 5);
+    let shift = server.input(key_event(42, true), at(5));
     assert_eq!(input_states(&shift)[0].2, Modifiers::LEFT_SHIFT);
-    let shift_up = server.input(key_event(42, false), 6);
+    let shift_up = server.input(key_event(42, false), at(6));
     assert_eq!(input_states(&shift_up)[0].2, Modifiers::empty());
-    let caps = server.input(key_event(58, true), 7);
+    let caps = server.input(key_event(58, true), at(7));
     assert_eq!(input_states(&caps)[0].2, Modifiers::CAPS_LOCK);
-    assert!(input_states(&server.input(key_event(58, false), 8)).is_empty());
-    let caps_off = server.input(key_event(58, true), 9);
+    assert!(input_states(&server.input(key_event(58, false), at(8))).is_empty());
+    let caps_off = server.input(key_event(58, true), at(9));
     assert_eq!(input_states(&caps_off)[0].2, Modifiers::empty());
-    let _ = server.input(key_event(58, false), 10);
+    let _ = server.input(key_event(58, false), at(10));
 }
 
 #[test]
 fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_everyone() {
     let mut server = server();
     let (a, _) = connect(&mut server, 10);
-    let _ = server.input(key_event(42, true), 1);
-    let _ = server.input(left(true), 2);
+    let _ = server.input(key_event(42, true), at(1));
+    let _ = server.input(left(true), at(2));
 
     let late = open(&mut server, 20);
     let header = Header {
@@ -2019,7 +2027,7 @@ fn a_client_that_connects_gets_the_current_state_and_release_all_clears_it_for_e
             if *buttons == MouseButton::Left.mask() && *modifiers == Modifiers::LEFT_SHIFT
     ));
 
-    let cleared = server.input(Input::ReleaseAll, 3);
+    let cleared = server.input(Input::ReleaseAll, at(3));
     let states = input_states(&cleared);
     assert_eq!(
         states.iter().map(|&(to, ..)| to).collect::<Vec<_>>(),
@@ -2055,7 +2063,7 @@ fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
         rect(100, 100, 100, 100),
     );
     for property in [
-        FadeProperty::DurationMs(236),
+        FadeProperty::Duration(Duration::from_millis(236)),
         FadeProperty::OnOrderOut(on_order_out),
     ] {
         let _ = send(&mut server, app, fade_property(menu.1, property));
@@ -2063,7 +2071,7 @@ fn fading_menu(on_order_out: bool) -> (Server, Client, WindowKey, WindowKey) {
     (server, app, window, menu)
 }
 
-const MS: u64 = 1_000_000;
+const MS: Duration = Duration::from_millis(1);
 
 #[test]
 fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything_else() {
@@ -2082,15 +2090,15 @@ fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything
     assert!(server.fading());
 
     // The curve (1 + cos(pi t)) / 2: full, half, then gone at the duration.
-    assert!(server.tick(1_000 * MS));
+    assert!(server.tick(HostTime::new(1_000 * MS)));
     assert!((server.window(menu).unwrap().alpha() - 1.0).abs() < 1e-6);
-    assert!(server.tick(1_000 * MS + 118 * MS));
+    assert!(server.tick(HostTime::new(1_000 * MS + 118 * MS)));
     assert!((server.window(menu).unwrap().alpha() - 0.5).abs() < 1e-3);
-    let _ = server.tick(1_000 * MS + 236 * MS);
+    let _ = server.tick(HostTime::new(1_000 * MS + 236 * MS));
     assert!(!server.fading());
     assert!(!server.drawn_windows().any(|win| win.key() == menu));
     assert!(
-        !server.tick(2_000 * MS),
+        !server.tick(HostTime::new(2_000 * MS)),
         "nothing is fading, so nothing changes"
     );
 }
@@ -2099,8 +2107,8 @@ fn a_menu_ordered_out_with_the_fade_property_stays_drawn_but_gone_for_everything
 fn a_second_order_out_an_order_in_or_a_false_property_end_the_fade_at_once() {
     let (mut server, app, _, menu) = fading_menu(true);
     let _ = run(&mut server, order(app, menu, OrderPlace::Out));
-    let _ = server.tick(1_000 * MS);
-    let _ = server.tick(1_000 * MS + 100 * MS);
+    let _ = server.tick(HostTime::new(1_000 * MS));
+    let _ = server.tick(HostTime::new(1_000 * MS + 100 * MS));
     assert!(server.window(menu).unwrap().alpha() < 1.0);
     // The second order-out HIToolbox makes when its own timer ends.
     let _ = run(&mut server, order(app, menu, OrderPlace::Out));
@@ -2109,8 +2117,8 @@ fn a_second_order_out_an_order_in_or_a_false_property_end_the_fade_at_once() {
     // An order-in cancels the fade, shows the window at full opacity and hits it again.
     let (mut server, app, _, menu) = fading_menu(true);
     let _ = run(&mut server, order(app, menu, OrderPlace::Out));
-    let _ = server.tick(1_000 * MS);
-    let _ = server.tick(1_000 * MS + 100 * MS);
+    let _ = server.tick(HostTime::new(1_000 * MS));
+    let _ = server.tick(HostTime::new(1_000 * MS + 100 * MS));
     let _ = run(&mut server, order(app, menu, OrderPlace::Above));
     let shown = server.window(menu).unwrap();
     assert!(!shown.is_fading() && (shown.alpha() - 1.0).abs() < f32::EPSILON);
@@ -2376,8 +2384,8 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
     let (a, _) = bar_owner(&mut server, 10);
     let (b, _) = bar_owner(&mut server, 20);
     assert_eq!(server.active_pid(), Some(b.pid));
-    let _ = move_pointer(&mut server, 500, 10, 1);
-    let press = server.input(left(true), 2);
+    let _ = move_pointer(&mut server, 500, 10, at(1));
+    let press = server.input(left(true), at(2));
     let [(to, event)] = inputs(&press)[..] else {
         panic!("one event for the owner, got {:?}", inputs(&press));
     };
@@ -2396,7 +2404,7 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
     assert!(events_to(&press, a.id).is_empty());
 
     // The drag and the release stay with the bar, even off it and over another app's window.
-    let drag = move_pointer(&mut server, 150, 150, 3);
+    let drag = move_pointer(&mut server, 150, 150, at(3));
     let [(to, event)] = inputs(&drag)[..] else {
         panic!("one drag event");
     };
@@ -2405,7 +2413,7 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
         (b.id, WindowId::MENU_BAR, b.id)
     );
     assert_eq!(event.window_position, DesktopPoint::new(150, 150));
-    let release = server.input(left(false), 4);
+    let release = server.input(left(false), at(4));
     let [(to, event)] = inputs(&release)[..] else {
         panic!("one release");
     };
@@ -2420,7 +2428,7 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
 fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
     let mut server = server();
     let (a, _) = bar_owner(&mut server, 10);
-    let moved = move_pointer(&mut server, 300, 12, 1);
+    let moved = move_pointer(&mut server, 300, 12, at(1));
     let [(to, event)] = inputs(&moved)[..] else {
         panic!("one move");
     };
@@ -2431,7 +2439,7 @@ fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
     assert_eq!(event.window_position, DesktopPoint::new(300, 12));
     assert_eq!(event.action, InputAction::Motion);
     // Off the bar the move is for the window there.
-    let off = move_pointer(&mut server, 150, 150, 2);
+    let off = move_pointer(&mut server, 150, 150, at(2));
     assert_ne!(bar_events(&off), inputs(&off));
 
     // With a menu open and the whole-screen mask the app tracks, it is for the menu window.
@@ -2443,7 +2451,7 @@ fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
         rect(600, 300, 100, 100),
     );
     let _ = set_background_mask(&mut server, a, TRACKING_MASK);
-    let tracked = move_pointer(&mut server, 310, 12, 3);
+    let tracked = move_pointer(&mut server, 310, 12, at(3));
     let [event] = events_to(&tracked, a.id)[..] else {
         panic!("one move for the tracking app");
     };
@@ -2470,15 +2478,15 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         WindowLevel::PopUpMenu,
         rect(100, 5, 100, 100),
     );
-    let _ = move_pointer(&mut server, 1250, 10, 1);
-    let press = server.input(left(true), 2);
+    let _ = move_pointer(&mut server, 1250, 10, at(1));
+    let press = server.input(left(true), at(2));
     let [(to, event)] = inputs(&press)[..] else {
         panic!("one press");
     };
     assert_eq!((to, event.wid), (c.id, item.1));
-    let _ = server.input(left(false), 3);
-    let _ = move_pointer(&mut server, 120, 10, 4);
-    let press = server.input(left(true), 5);
+    let _ = server.input(left(false), at(3));
+    let _ = move_pointer(&mut server, 120, 10, at(4));
+    let press = server.input(left(true), at(5));
     let [(to, event)] = inputs(&press)[..] else {
         panic!("one press");
     };
@@ -2486,7 +2494,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         (to, event.wid, event.window_position),
         (a.id, menu.1, DesktopPoint::new(20, 5))
     );
-    let _ = server.input(left(false), 6);
+    let _ = server.input(left(false), at(6));
     // Windows at or below the Dock's level are under the bar.
     let (d, _) = connect(&mut server, 40);
     let dock = add_window(
@@ -2497,8 +2505,8 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
         rect(0, 0, 1280, 100),
     );
     assert!(server.window(dock).is_some());
-    let _ = move_pointer(&mut server, 700, 10, 7);
-    let press = server.input(left(true), 8);
+    let _ = move_pointer(&mut server, 700, 10, at(7));
+    let press = server.input(left(true), at(8));
     assert_eq!(bar_events(&press).len(), 1);
     assert!(events_to(&press, d.id).is_empty());
 }
@@ -2516,10 +2524,10 @@ fn a_bar_press_with_no_owner_is_dropped() {
         WindowLevel::Normal,
         rect(0, 0, 400, 400),
     );
-    let _ = move_pointer(&mut server, 10, 10, 1);
-    assert!(inputs(&server.input(left(true), 2)).is_empty());
-    assert!(inputs(&move_pointer(&mut server, 20, 10, 3)).is_empty());
-    assert!(inputs(&server.input(left(false), 4)).is_empty());
+    let _ = move_pointer(&mut server, 10, 10, at(1));
+    assert!(inputs(&server.input(left(true), at(2))).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 20, 10, at(3))).is_empty());
+    assert!(inputs(&server.input(left(false), at(4))).is_empty());
 }
 
 #[test]
@@ -2527,30 +2535,30 @@ fn a_drag_on_the_bar_stays_with_the_connection_that_got_the_press() {
     let mut server = server();
     let (a, _) = bar_owner(&mut server, 10);
     let (b, _) = bar_owner(&mut server, 20);
-    let _ = move_pointer(&mut server, 500, 10, 1);
-    assert_eq!(bar_events(&server.input(left(true), 2))[0].0, b.id);
+    let _ = move_pointer(&mut server, 500, 10, at(1));
+    assert_eq!(bar_events(&server.input(left(true), at(2)))[0].0, b.id);
     // The bar changes owner under the pointer.
     let activate = request_front(a.pid, FrontOptions::empty());
     let _ = send(&mut server, a, activate);
     assert_eq!(server.active_pid(), Some(a.pid));
-    let drag = move_pointer(&mut server, 520, 10, 3);
+    let drag = move_pointer(&mut server, 520, 10, at(3));
     assert_eq!(
         inputs(&drag).iter().map(|e| e.0).collect::<Vec<_>>(),
         [b.id]
     );
-    let release = server.input(left(false), 4);
+    let release = server.input(left(false), at(4));
     assert_eq!(bar_events(&release)[0].0, b.id);
     assert!(events_to(&release, a.id).is_empty());
     // The next press is the new owner's.
-    assert_eq!(bar_events(&server.input(left(true), 5))[0].0, a.id);
-    let _ = server.input(left(false), 6);
+    assert_eq!(bar_events(&server.input(left(true), at(5)))[0].0, a.id);
+    let _ = server.input(left(false), at(6));
 
     // If the connection is gone, the rest of the drag is dropped.
-    let _ = server.input(left(true), 7);
-    let _ = move_pointer(&mut server, 530, 10, 8);
+    let _ = server.input(left(true), at(7));
+    let _ = move_pointer(&mut server, 530, 10, at(8));
     let _ = server.disconnect(a.id);
-    assert!(inputs(&move_pointer(&mut server, 540, 10, 9)).is_empty());
-    assert!(inputs(&server.input(left(false), 10)).is_empty());
+    assert!(inputs(&move_pointer(&mut server, 540, 10, at(9))).is_empty());
+    assert!(inputs(&server.input(left(false), at(10))).is_empty());
 }
 
 #[test]
@@ -2563,8 +2571,8 @@ fn image_windows_take_no_events_and_are_not_visible() {
     assert_eq!(server.window_at(DesktopPoint::new(500, 10)), None);
     assert!(server.visible_windows().all(|win| win.key() != image));
     assert!(server.drawn_windows().all(|win| win.key() != image));
-    let _ = move_pointer(&mut server, 500, 10, 1);
-    let press = server.input(left(true), 2);
+    let _ = move_pointer(&mut server, 500, 10, at(1));
+    let press = server.input(left(true), at(2));
     assert_eq!(bar_events(&press).len(), 1);
     assert_eq!(inputs(&press).len(), 1);
 }
@@ -2742,7 +2750,7 @@ fn two_apps() -> (Server, Client, Client, WindowKey, WindowKey) {
 
 /// The pointer over A's visible part, away from B.
 fn point_at_a(server: &mut Server) {
-    let _ = move_pointer(server, 10, 110, 1);
+    let _ = move_pointer(server, 10, 110, at(1));
 }
 
 #[test]
@@ -2885,7 +2893,7 @@ fn a_windows_first_flush_or_order_in_does_not_activate_its_app() {
     assert!(activations(&fx).is_empty());
     assert_eq!(server.active_pid(), None);
     // Without an active app, the owner of the front window still gets keys, and a press activates it.
-    let _ = server.input(key_event(30, true), 1);
+    let _ = server.input(key_event(30, true), at(1));
     assert_eq!(server.active_pid(), Some(a.pid));
 }
 
@@ -2893,14 +2901,14 @@ fn a_windows_first_flush_or_order_in_does_not_activate_its_app() {
 fn a_left_press_activates_at_the_release_and_raises_the_window_then() {
     let (mut server, a, b, a_window, b_window) = two_apps();
     point_at_a(&mut server);
-    let press = server.input(left(true), 2);
+    let press = server.input(left(true), at(2));
     assert!(activations(&press).is_empty());
     assert!(!press.redraw);
     assert_eq!(server.active_pid(), Some(b.pid));
     assert_eq!(server.front_window(), Some(b_window));
     assert_eq!(events_to(&press, a.id).len(), 1);
 
-    let release = server.input(left(false), 3);
+    let release = server.input(left(false), at(3));
     assert_eq!(activations(&release), [(b.id, false), (a.id, true)]);
     assert!(release.redraw);
     assert_eq!(server.active_pid(), Some(a.pid));
@@ -2915,7 +2923,7 @@ fn a_left_press_activates_at_the_release_and_raises_the_window_then() {
 fn deferred_ordering_during_the_press_activates_at_once_and_the_release_does_nothing_more() {
     let (mut server, a, b, a_window, _) = two_apps();
     point_at_a(&mut server);
-    let _ = server.input(left(true), 2);
+    let _ = server.input(left(true), at(2));
     // Not the owner of the pending click: nothing happens.
     let stray = send(&mut server, b, deferred_ordering(a_window));
     assert!(activations(&stray).is_empty());
@@ -2929,7 +2937,7 @@ fn deferred_ordering_during_the_press_activates_at_once_and_the_release_does_not
 
     // Asking twice, or for a window without a pending click, does nothing.
     assert!(activations(&send(&mut server, a, deferred_ordering(a_window))).is_empty());
-    let release = server.input(left(false), 3);
+    let release = server.input(left(false), at(3));
     assert!(activations(&release).is_empty());
     assert!(!release.redraw);
     assert_eq!(events_to(&release, a.id).len(), 1);
@@ -2939,20 +2947,20 @@ fn deferred_ordering_during_the_press_activates_at_once_and_the_release_does_not
 fn a_new_press_replaces_the_pending_click_and_a_gone_window_cancels_it() {
     let (mut server, a, b, a_window, b_window) = two_apps();
     point_at_a(&mut server);
-    let _ = server.input(left(true), 2);
+    let _ = server.input(left(true), at(2));
     // A second press on B's window (the first release was lost) replaces the pending click on A.
-    let _ = move_pointer(&mut server, 250, 150, 3);
-    let _ = server.input(left(true), 4);
+    let _ = move_pointer(&mut server, 250, 150, at(3));
+    let _ = server.input(left(true), at(4));
     let stale = send(&mut server, a, deferred_ordering(a_window));
     assert!(activations(&stale).is_empty());
-    let _ = server.input(left(false), 5);
+    let _ = server.input(left(false), at(5));
     assert_eq!(server.active_pid(), Some(b.pid));
 
     // The window goes away before the release.
     point_at_a(&mut server);
-    let _ = server.input(left(true), 6);
+    let _ = server.input(left(true), at(6));
     let _ = run(&mut server, release(a, a_window));
-    let fx = server.input(left(false), 7);
+    let fx = server.input(left(false), at(7));
     assert!(activations(&fx).is_empty());
     assert_eq!(server.active_pid(), Some(b.pid));
     assert_eq!(server.front_window(), Some(b_window));
@@ -2963,9 +2971,9 @@ fn right_middle_and_command_left_presses_are_delivered_but_never_activate() {
     let (mut server, a, b, a_window, _) = two_apps();
     for button in [MouseButton::Right, MouseButton::Center] {
         point_at_a(&mut server);
-        let press = server.input(button_input(button, true), 2);
+        let press = server.input(button_input(button, true), at(2));
         assert_eq!(events_to(&press, a.id).len(), 1);
-        let release = server.input(button_input(button, false), 3);
+        let release = server.input(button_input(button, false), at(3));
         assert_eq!(events_to(&release, a.id).len(), 1);
         assert!(activations(&release).is_empty());
         assert_eq!(server.active_pid(), Some(b.pid));
@@ -2973,18 +2981,18 @@ fn right_middle_and_command_left_presses_are_delivered_but_never_activate() {
         assert!(activations(&send(&mut server, a, deferred_ordering(a_window))).is_empty());
     }
 
-    let _ = server.input(key_event(KEY_LEFTMETA, true), 4);
-    let press = server.input(left(true), 5);
+    let _ = server.input(key_event(KEY_LEFTMETA, true), at(4));
+    let press = server.input(left(true), at(5));
     assert_eq!(events_to(&press, a.id).len(), 1);
     assert!(activations(&send(&mut server, a, deferred_ordering(a_window))).is_empty());
-    let release = server.input(left(false), 6);
+    let release = server.input(left(false), at(6));
     assert_eq!(events_to(&release, a.id).len(), 1);
     assert!(activations(&release).is_empty());
-    let _ = server.input(key_event(KEY_LEFTMETA, false), 7);
+    let _ = server.input(key_event(KEY_LEFTMETA, false), at(7));
     assert_eq!(server.active_pid(), Some(b.pid));
     // A plain click then does.
-    let _ = server.input(left(true), 8);
-    let _ = server.input(left(false), 9);
+    let _ = server.input(left(true), at(8));
+    let _ = server.input(left(false), at(9));
     assert_eq!(server.active_pid(), Some(a.pid));
 }
 
@@ -3016,11 +3024,12 @@ fn panel_setup() -> (Server, Client, Client, WindowKey, WindowKey) {
     (server, a, b, panel, b_window)
 }
 
-fn click(server: &mut Server, x: i32, y: i32, time: u64) -> (Effects, Effects) {
+fn click(server: &mut Server, x: i32, y: i32, time: HostTime) -> (Effects, Effects) {
+    let later = |nanos| at(time.as_nanos() + nanos);
     let _ = move_pointer(server, x, y, time);
     (
-        server.input(left(true), time + 1),
-        server.input(left(false), time + 2),
+        server.input(left(true), later(1)),
+        server.input(left(false), later(2)),
     )
 }
 
@@ -3031,7 +3040,7 @@ fn key_targets(fx: &Effects) -> Vec<ConnectionId> {
 #[test]
 fn a_click_in_a_nonactivating_panel_gives_it_the_keys_while_the_front_app_keeps_the_front() {
     let (mut server, a, b, panel, b_window) = panel_setup();
-    let (press, release) = click(&mut server, 510, 110, 1);
+    let (press, release) = click(&mut server, 510, 110, at(1));
     assert!(activations(&press).is_empty() && activations(&release).is_empty());
     assert_eq!(server.active_pid(), Some(b.pid));
     assert_eq!(highlight_x(&server), Some(216.0));
@@ -3040,39 +3049,48 @@ fn a_click_in_a_nonactivating_panel_gives_it_the_keys_while_the_front_app_keeps_
     assert!(server.window(b_window).is_some());
 
     // Keys go to the panel's app, and never activate it.
-    let down = server.input(key_event(30, true), 5);
+    let down = server.input(key_event(30, true), at(5));
     assert_eq!(key_targets(&down), [a.id]);
     assert!(activations(&down).is_empty());
-    let up = server.input(key_event(30, false), 6);
+    let up = server.input(key_event(30, false), at(6));
     assert_eq!(key_targets(&up), [a.id]);
     assert_eq!(server.active_pid(), Some(b.pid));
     assert_eq!(highlight_x(&server), Some(216.0));
 
     // A click on the front app's own window returns the keys to it.
-    let (_, release) = click(&mut server, 150, 150, 10);
+    let (_, release) = click(&mut server, 150, 150, at(10));
     assert!(activations(&release).is_empty());
-    assert_eq!(key_targets(&server.input(key_event(30, true), 20)), [b.id]);
+    assert_eq!(
+        key_targets(&server.input(key_event(30, true), at(20))),
+        [b.id]
+    );
 }
 
 #[test]
 fn a_release_follows_the_press_when_the_keys_move_in_between() {
     let (mut server, a, b, _, _) = panel_setup();
-    let _ = click(&mut server, 510, 110, 1);
-    let down = server.input(key_event(30, true), 5);
+    let _ = click(&mut server, 510, 110, at(1));
+    let down = server.input(key_event(30, true), at(5));
     assert_eq!(key_targets(&down), [a.id]);
-    let _ = click(&mut server, 150, 150, 10);
-    let up = server.input(key_event(30, false), 20);
+    let _ = click(&mut server, 150, 150, at(10));
+    let up = server.input(key_event(30, false), at(20));
     assert_eq!(key_targets(&up), [a.id]);
-    assert_eq!(key_targets(&server.input(key_event(30, true), 21)), [b.id]);
+    assert_eq!(
+        key_targets(&server.input(key_event(30, true), at(21))),
+        [b.id]
+    );
 }
 
 #[test]
 fn the_panels_release_or_order_out_returns_the_keys_to_the_front_app() {
     for released in [false, true] {
         let (mut server, a, b, panel, _) = panel_setup();
-        let _ = click(&mut server, 510, 110, 1);
-        assert_eq!(key_targets(&server.input(key_event(30, true), 5)), [a.id]);
-        let _ = server.input(key_event(30, false), 6);
+        let _ = click(&mut server, 510, 110, at(1));
+        assert_eq!(
+            key_targets(&server.input(key_event(30, true), at(5))),
+            [a.id]
+        );
+        let _ = server.input(key_event(30, false), at(6));
         let message = if released {
             release(a, panel)
         } else {
@@ -3080,12 +3098,18 @@ fn the_panels_release_or_order_out_returns_the_keys_to_the_front_app() {
         };
         let _ = run(&mut server, message);
         assert_eq!(server.active_pid(), Some(b.pid));
-        assert_eq!(key_targets(&server.input(key_event(30, true), 7)), [b.id]);
-        let _ = server.input(key_event(30, false), 8);
+        assert_eq!(
+            key_targets(&server.input(key_event(30, true), at(7))),
+            [b.id]
+        );
+        let _ = server.input(key_event(30, false), at(8));
         // Ordering the panel in again does not bring the override back.
         if !released {
             let _ = run(&mut server, order(a, panel, OrderPlace::Above));
-            assert_eq!(key_targets(&server.input(key_event(30, true), 9)), [b.id]);
+            assert_eq!(
+                key_targets(&server.input(key_event(30, true), at(9))),
+                [b.id]
+            );
         }
     }
 }
@@ -3093,13 +3117,19 @@ fn the_panels_release_or_order_out_returns_the_keys_to_the_front_app() {
 #[test]
 fn a_front_request_ends_the_key_focus() {
     let (mut server, a, b, _, _) = panel_setup();
-    let _ = click(&mut server, 510, 110, 1);
-    assert_eq!(key_targets(&server.input(key_event(30, true), 5)), [a.id]);
-    let _ = server.input(key_event(30, false), 6);
+    let _ = click(&mut server, 510, 110, at(1));
+    assert_eq!(
+        key_targets(&server.input(key_event(30, true), at(5))),
+        [a.id]
+    );
+    let _ = server.input(key_event(30, false), at(6));
     let _ = send(&mut server, a, request_front(a.pid, FrontOptions::empty()));
     assert_eq!(server.active_pid(), Some(a.pid));
     let _ = send(&mut server, a, request_front(b.pid, FrontOptions::empty()));
-    assert_eq!(key_targets(&server.input(key_event(30, true), 7)), [b.id]);
+    assert_eq!(
+        key_targets(&server.input(key_event(30, true), at(7))),
+        [b.id]
+    );
 }
 
 #[test]
@@ -3124,7 +3154,7 @@ fn tag_bits_other_than_16_are_stored_but_change_nothing_about_a_click() {
         metadata.tags.as_u128(),
         (1 << 15) | (1 << 19) | (1 << 20) | (1 << 21)
     );
-    let _ = click(&mut server, 10, 110, 30);
+    let _ = click(&mut server, 10, 110, at(30));
     assert_eq!(server.active_pid(), Some(a.pid));
 }
 
@@ -3148,7 +3178,7 @@ fn a_click_on_a_desktop_window_activates_its_app_but_stays_below_app_windows() {
         rect(100, 100, 200, 200),
     );
     assert_eq!(server.active_pid(), Some(b.pid));
-    let _ = click(&mut server, 800, 500, 1);
+    let _ = click(&mut server, 800, 500, at(1));
     assert_eq!(server.active_pid(), Some(finder.pid));
     let order: Vec<_> = server.visible_windows().map(Window::key).collect();
     assert_eq!(order, [desktop, window]);
@@ -3193,19 +3223,19 @@ fn an_all_windows_request_raises_each_window_within_its_level() {
 fn key_events_carry_the_receiving_connection_as_owner_and_pointer_events_the_windows() {
     let (mut server, a, b, _, _) = two_apps();
     // B is active: its presses and releases name B's connection, never the default.
-    let down = server.input(key_event(30, true), 1);
+    let down = server.input(key_event(30, true), at(1));
     let [(to, event)] = inputs(&down)[..] else {
         panic!("one key event");
     };
     assert_eq!((to, event.owner), (b.id, b.id));
-    let up = server.input(key_event(30, false), 2);
+    let up = server.input(key_event(30, false), at(2));
     assert_eq!(inputs(&up)[0].1.owner, b.id);
     // Modifier keys are key events too.
-    let shift = server.input(key_event(42, true), 3);
+    let shift = server.input(key_event(42, true), at(3));
     assert_eq!(inputs(&shift)[0].1.owner, b.id);
 
     // A release synthesized by ReleaseAll goes to the app that got the press, with its connection.
-    let released = server.input(Input::ReleaseAll, 4);
+    let released = server.input(Input::ReleaseAll, at(4));
     let keys: Vec<_> = inputs(&released)
         .into_iter()
         .filter(|(_, event)| matches!(event.action, InputAction::Key { .. }))
@@ -3214,8 +3244,8 @@ fn key_events_carry_the_receiving_connection_as_owner_and_pointer_events_the_win
     assert_eq!((keys[0].0, keys[0].1.owner), (b.id, b.id));
 
     // A pointer event keeps the connection of the window's owner, not the receiver's.
-    let _ = move_pointer(&mut server, 10, 110, 5);
-    let press = server.input(left(true), 6);
+    let _ = move_pointer(&mut server, 10, 110, at(5));
+    let press = server.input(left(true), at(6));
     let [(to, event)] = inputs(&press)[..] else {
         panic!("one press");
     };

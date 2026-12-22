@@ -13,7 +13,7 @@ use calloop::{InsertError, Interest, Mode};
 use memmap2::Mmap;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::paths;
-use sugarplum_models::{PixelSize, ScreenshotError};
+use sugarplum_models::{HostTime, PixelSize, ScreenshotError};
 use sugarplum_windowserver_base::{
     Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
 };
@@ -22,6 +22,12 @@ use crate::ipc::IpcServer;
 
 /// How long the screen may go without being drawn again.
 pub const IDLE_REDRAW: Duration = Duration::from_millis(250);
+
+/// The present on the host's monotonic clock, which Darling's processes share.
+fn host_time() -> HostTime {
+    let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
+    HostTime::new(Duration::new(time.tv_sec as u64, time.tv_nsec as u32))
+}
 
 /// Where a window's pixels are.
 enum Pixels {
@@ -191,22 +197,14 @@ impl Compositor {
 
     /// Route input. The returned effects have no deliveries left in them.
     pub fn input(&mut self, input: Input) -> Effects {
-        // Stamp events in the host monotonic time domain shared with Darling.
-        fn event_time_ns() -> u64 {
-            let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-            time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64
-        }
-
-        let mut effects = self.server.input(input, event_time_ns());
+        let mut effects = self.server.input(input, host_time());
         self.deliver(&mut effects);
         effects
     }
 
     /// Move the window fades to the present, and return whether any is running.
     pub fn tick(&mut self) -> bool {
-        let time = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
-        let now = time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64;
-        self.server.tick(now)
+        self.server.tick(host_time())
     }
 
     /// Take the screenshot requests received so far.

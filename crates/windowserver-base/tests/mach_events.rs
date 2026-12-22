@@ -4,6 +4,8 @@
 //! The reference for what a record holds is a mouse-down that Big Sur's WindowServer sent Calculator in the recording
 //! `goal27-mig-paired-3` (the bytes are in [`RECORDED_MOUSE_DOWN`]).
 
+use std::time::Duration;
+
 use sugarplum_mig::connection::GetPortStreamOutofline;
 use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
@@ -13,7 +15,7 @@ use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, HostTime,
     OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, Seq, WindowBox, WindowId,
     WindowLocal, WindowTags,
 };
@@ -23,7 +25,7 @@ use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, W
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
 const LEFT: EvdevCode = EvdevCode(0x110);
-const MS: u64 = 1_000_000;
+const MS: Duration = Duration::from_millis(1);
 
 /// `goal27-mig-paired-3`: Calculator's first mouse-down, at (956, 68) over its window, which was at (840, 60), 232 by 321.
 const RECORDED_MOUSE_DOWN: &str = "00000000980100000000000335400100030000003640010000000000374001000100000038c00200446f00004288000039c0020042e80000410000003a000100cf2bcab70e0000003b400100000000003340010040000000344001003333000029400100f80200002b400100f50100002c40010014000000654001003c0000002a00010000000000000000002d40010000000000664001003f00000067400100000000006840010000000000570001000000000000000000ac400800f5010000f501000014000000f501000014000000f8020000a68601000507000028400100d4030000274002003330030000000000554001003333000069400100000000006a400100410100006b4001002003000007400100000000000040010000000000014001000100000002400100ff000000034001000000000004400100000000000540010000000000064001000000000059400100000000005a400100000000005b400100400000005c400100400000006c400100010000003c400100000000003d00010000000000000000003e00010000000000000000003f40010000000000";
@@ -221,8 +223,8 @@ impl Rig {
         let _ = self.fetch(app);
     }
 
-    fn input(&mut self, input: Input, at_ms: u64) -> Effects {
-        self.server.input(input, at_ms * MS)
+    fn input(&mut self, input: Input, since_start: Duration) -> Effects {
+        self.server.input(input, HostTime::new(since_start))
     }
 }
 
@@ -268,8 +270,8 @@ fn types(records: &[StreamRecord]) -> Vec<u32> {
 }
 
 /// A pointer at `point`, put there with no event sent: before any input the pointer is at the origin.
-fn click(rig: &mut Rig, point: DesktopPoint, down: u64) {
-    let _ = rig.input(Input::Motion(point), down - 20);
+fn click(rig: &mut Rig, point: DesktopPoint, down: Duration) {
+    let _ = rig.input(Input::Motion(point), down - 20 * MS);
     let _ = rig.input(
         Input::Button {
             code: LEFT,
@@ -282,7 +284,7 @@ fn click(rig: &mut Rig, point: DesktopPoint, down: u64) {
             code: LEFT,
             down: false,
         },
-        down + 50,
+        down + 50 * MS,
     );
 }
 
@@ -300,7 +302,7 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
     // The app is already front, so the click activates nothing.
     rig.activate(&app, 0x33033);
     let point = DesktopPoint::new(956, 68);
-    let first = rig.input(Input::Motion(point), 1000);
+    let first = rig.input(Input::Motion(point), 1000 * MS);
     assert_eq!(
         wakes(&first, app.client),
         1,
@@ -319,14 +321,14 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
             code: LEFT,
             down: true,
         },
-        1030,
+        1030 * MS,
     );
     let up = rig.input(
         Input::Button {
             code: LEFT,
             down: false,
         },
-        1080,
+        1080 * MS,
     );
     assert_eq!(
         (wakes(&down, app.client), wakes(&up, app.client)),
@@ -347,7 +349,7 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
         Some(&FieldValue::Float(vec![116.0, 8.0])),
         "relative to the window's top left"
     );
-    assert_eq!(down.get_wide(field::TIMESTAMP), Some(1030 * MS));
+    assert_eq!(down.get_wide(field::TIMESTAMP), Some(1_030_000_000));
     assert_eq!(down.get_int(field::WINDOW), Some(wid.0));
     assert_eq!(down.get_int(field::OWNER_CONNECTION), Some(app.client.0));
     assert_eq!(down.get_int(field::RECEIVER_CONNECTION), Some(app.client.0));
@@ -378,7 +380,7 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
         (Some(0), Some(0))
     );
     // A later input wakes again, because the fetch cleared the pending wakeup.
-    let again = rig.input(Input::Motion(DesktopPoint::new(957, 68)), 1200);
+    let again = rig.input(Input::Motion(DesktopPoint::new(957, 68)), 1200 * MS);
     assert_eq!(wakes(&again, app.client), 1);
     // A fetch with nothing queued answers an empty stream.
     let _ = rig.fetch(&app);
@@ -416,13 +418,13 @@ const RUN_ONLY: [u16; 8] = [
 #[test]
 fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     let (mut rig, app, _) = calculator();
-    let _ = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000);
+    let _ = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000 * MS);
     let _ = rig.input(
         Input::Button {
             code: LEFT,
             down: true,
         },
-        1030,
+        1030 * MS,
     );
     let (records, _) = rig.fetch(&app);
     let ours = events(&records)[1];
@@ -500,28 +502,28 @@ fn modifier_keys_become_flags_changed_events_and_other_keys_wait_for_the_next_in
             code: shift,
             down: true,
         },
-        100,
+        100 * MS,
     );
     let _ = rig.input(
         Input::Key {
             code: a,
             down: true,
         },
-        110,
+        110 * MS,
     );
     let _ = rig.input(
         Input::Key {
             code: a,
             down: false,
         },
-        120,
+        120 * MS,
     );
     let _ = rig.input(
         Input::Key {
             code: shift,
             down: false,
         },
-        130,
+        130 * MS,
     );
     let (records, _) = rig.fetch(&app);
     assert_eq!(
@@ -548,9 +550,9 @@ fn modifier_keys_become_flags_changed_events_and_other_keys_wait_for_the_next_in
             code: shift,
             down: true,
         },
-        200,
+        200 * MS,
     );
-    click(&mut rig, DesktopPoint::new(900, 100), 300);
+    click(&mut rig, DesktopPoint::new(900, 100), 300 * MS);
     let (records, _) = rig.fetch(&app);
     let press = events(&records)
         .into_iter()
@@ -567,7 +569,7 @@ fn leftovers_beyond_a_reply_wake_the_client_again_until_the_queue_is_empty() {
     for step in 0..120 {
         let point = DesktopPoint::new(900 + (step % 50), 100 + step / 50);
         woke += wakes(
-            &rig.input(Input::Motion(point), 1000 + step as u64),
+            &rig.input(Input::Motion(point), (1000 + step as u32) * MS),
             app.client,
         );
         let fx = rig.input(
@@ -575,7 +577,7 @@ fn leftovers_beyond_a_reply_wake_the_client_again_until_the_queue_is_empty() {
                 code: LEFT,
                 down: step % 2 == 0,
             },
-            1000 + step as u64,
+            (1000 + step as u32) * MS,
         );
         woke += wakes(&fx, app.client);
     }
@@ -603,14 +605,14 @@ fn leftovers_beyond_a_reply_wake_the_client_again_until_the_queue_is_empty() {
 fn a_flood_nobody_fetches_stays_within_the_queue_caps() {
     let (mut rig, app, _) = calculator();
     rig.activate(&app, 0x33033);
-    let _ = rig.input(Input::Motion(DesktopPoint::new(900, 100)), 900);
+    let _ = rig.input(Input::Motion(DesktopPoint::new(900, 100)), 900 * MS);
     for step in 0..2000 {
         let _ = rig.input(
             Input::Button {
                 code: LEFT,
                 down: step % 2 == 0,
             },
-            1000 + step as u64,
+            (1000 + step as u32) * MS,
         );
     }
     let mut records = 0;
@@ -636,13 +638,13 @@ fn a_connection_that_closes_loses_its_queue_and_another_connection_never_sees_it
     rig.window(&mut a, DesktopPoint::new(840, 60), (232, 321));
     rig.window(&mut b, DesktopPoint::new(100, 60), (232, 321));
     rig.activate(&a, 0x33033);
-    click(&mut rig, DesktopPoint::new(900, 100), 1000);
+    click(&mut rig, DesktopPoint::new(900, 100), 1000 * MS);
     let (b_records, _) = rig.fetch(&b);
     assert!(b_records.is_empty(), "b owns nothing under the pointer");
     let (a_records, _) = rig.fetch(&a);
     assert!(!a_records.is_empty());
     // A queue that is not fetched goes with the connection.
-    click(&mut rig, DesktopPoint::new(900, 100), 2000);
+    click(&mut rig, DesktopPoint::new(900, 100), 2000 * MS);
     assert!(rig.server.mach_connection(a.client).is_some());
     let fx = rig.server.disconnect(a.client);
     assert!(rig.server.mach_connection(a.client).is_none());
@@ -650,7 +652,7 @@ fn a_connection_that_closes_loses_its_queue_and_another_connection_never_sees_it
     // The front app went away, so b is next in line and is told it is front: that is all it hears.
     let (records, _) = rig.fetch(&b);
     assert_eq!(types(&records), [13]);
-    let fx = rig.input(Input::Motion(DesktopPoint::new(901, 100)), 3000);
+    let fx = rig.input(Input::Motion(DesktopPoint::new(901, 100)), 3000 * MS);
     assert!(
         fx.deliveries.is_empty(),
         "nobody is left to tell: {:?}",
@@ -678,7 +680,7 @@ fn a_socket_client_still_gets_messages_and_a_mach_client_only_records() {
             code: EvdevCode(42).xkb(),
             down: true,
         },
-        1000,
+        1000 * MS,
     );
     assert!(
         fx.deliveries
@@ -801,7 +803,7 @@ fn unfetched_wakes_are_not_repeated_and_a_record_is_never_split() {
     let mut total = 0;
     for step in 0..5 {
         total += wakes(
-            &rig.input(Input::Motion(DesktopPoint::new(900 + step, 100)), 1000),
+            &rig.input(Input::Motion(DesktopPoint::new(900 + step, 100)), 1000 * MS),
             app.client,
         );
     }
@@ -855,7 +857,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
             code: EvdevCode(42).xkb(),
             down: true,
         },
-        100,
+        100 * MS,
     );
     assert_eq!(
         wakes(&fx, first.client),

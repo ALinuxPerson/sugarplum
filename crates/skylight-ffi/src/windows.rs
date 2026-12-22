@@ -146,6 +146,8 @@ unsafe fn read_window_tags(tags: *const u64, bits: u32) -> Option<WindowTags> {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
     #[test]
@@ -160,12 +162,12 @@ mod tests {
         );
         assert_eq!(
             fade_property("FadeDuration", None, Some(0.236)),
-            Some(FadeProperty::DurationMs(236))
+            Some(FadeProperty::Duration(Duration::from_millis(236)))
         );
         assert_eq!(fade_property("FadeDuration", None, None), None);
         assert_eq!(
             fade_property("FadeDuration", None, Some(-1.0)),
-            Some(FadeProperty::DurationMs(0))
+            Some(FadeProperty::Duration(Duration::ZERO))
         );
         assert_eq!(
             fade_property("kCGSActiveWindowLevel", Some(true), Some(1.0)),

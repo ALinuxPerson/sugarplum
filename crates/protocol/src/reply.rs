@@ -2,8 +2,8 @@
 
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
-    DockOrientation, DockReason, EventMask, InputSnapshot, Modifiers, MouseButtons, PixelScale,
-    RefreshRate, Seq, WindowId, WindowLevel, WindowTags,
+    DockOrientation, DockReason, EventMask, HostTime, InputSnapshot, Modifiers, MouseButtons,
+    PixelScale, RefreshRate, Seq, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::{F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -47,7 +47,7 @@ struct SnapshotText {
 impl Encode for InputSnapshot {
     fn encode_into(&self, frame: &mut Frame) {
         frame.text = zerocopy::transmute!(SnapshotText {
-            timestamp_ns: self.timestamp_ns.into(),
+            timestamp_ns: self.timestamp.as_nanos().into(),
             buttons: self.buttons.bits().into(),
             event_number: self.event_number.into(),
             click_count: self.click_count.into(),
@@ -60,7 +60,7 @@ impl Decode for InputSnapshot {
     fn decode(frame: &Frame) -> Result<Self, DecodeError> {
         let text: SnapshotText = zerocopy::transmute!(frame.text);
         Ok(Self {
-            timestamp_ns: text.timestamp_ns.get(),
+            timestamp: HostTime::from_nanos(text.timestamp_ns.get()),
             buttons: MouseButtons::from_bits_retain(text.buttons.get()),
             event_number: text.event_number.get(),
             click_count: text.click_count.get(),

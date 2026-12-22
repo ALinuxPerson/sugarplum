@@ -26,9 +26,9 @@ use sugarplum_mig::window::{
 };
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, MemoryAccess, MenuBarRect, OrderPlace,
-    Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride,
-    SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, HostTime, MemoryAccess, MenuBarRect,
+    OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq,
+    SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::limits::{
@@ -1154,14 +1154,17 @@ fn a_press_on_the_menu_bar_is_an_event_of_its_mach_owner_for_the_servers_bar_win
         let message = Message::parse(&answered).unwrap();
         StreamRecord::decode_stream(message.region(0).unwrap()).unwrap()
     };
-    let _ = server.input(Input::Motion(DesktopPoint::new(170, 10)), 1);
+    let _ = server.input(
+        Input::Motion(DesktopPoint::new(170, 10)),
+        HostTime::from_nanos(1),
+    );
     let _ = (fetch(&mut server, front), fetch(&mut server, back));
     let _ = server.input(
         Input::Button {
             code: EvdevCode(272),
             down: true,
         },
-        2,
+        HostTime::from_nanos(2),
     );
     let records = fetch(&mut server, front);
     let [event] = records
@@ -1276,13 +1279,16 @@ fn deferred_ordering_over_mach_completes_the_owners_pending_click_and_no_one_els
         let _ = tell(&mut server, client, &moved);
     }
     activate(&mut server, front);
-    let _ = server.input(Input::Motion(DesktopPoint::new(150, 150)), 1);
+    let _ = server.input(
+        Input::Motion(DesktopPoint::new(150, 150)),
+        HostTime::from_nanos(1),
+    );
     let _ = server.input(
         Input::Button {
             code: EvdevCode(272),
             down: true,
         },
-        2,
+        HostTime::from_nanos(2),
     );
     assert_eq!(server.active_pid(), Some(front.pid), "not at once");
 
@@ -1294,7 +1300,7 @@ fn deferred_ordering_over_mach_completes_the_owners_pending_click_and_no_one_els
         force: 0,
         activate: 1,
         wid,
-        event_time: 0x0f_91aa_c8cb,
+        event_time: HostTime::from_nanos(0x0f_91aa_c8cb),
         event_number: 0,
         activation_number: 10,
     };

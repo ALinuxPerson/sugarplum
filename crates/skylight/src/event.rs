@@ -136,16 +136,17 @@ impl Events {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use sugarplum_models::HostTime;
     use sugarplum_sys::coregraphics::EventKind;
 
-    fn event(kind: u32, timestamp: u64) -> EventData {
+    fn event(kind: u32, timestamp: HostTime) -> EventData {
         EventData::new(EventKind::from(kind), timestamp)
     }
 
     #[test]
     fn payload_lives_as_long_as_the_cf_instance() {
         let events = Events::default();
-        let mut data = event(10, 42);
+        let mut data = event(10, HostTime::from_nanos(42));
         data.set_integer(9u32, 5);
         data.set_double(2u32, 0.5);
         data.set_unicode(&[0x61, 0x62]);
@@ -156,7 +157,7 @@ mod tests {
             event.flags = sugarplum_sys::coregraphics::CGEventFlags::MaskNonCoalesced;
             (
                 u32::from(event.kind),
-                event.timestamp,
+                event.timestamp.as_nanos(),
                 event.integer(9u32),
                 event.double(2u32),
                 event.unicode().to_vec(),
@@ -178,8 +179,8 @@ mod tests {
         let receive = |port: u32| mach::receive_id(PortName(port));
 
         // Input can arrive before HIToolbox asks for the port.
-        assert!(events.enqueue(event(1, 0)));
-        assert!(events.enqueue(event(2, 0)));
+        assert!(events.enqueue(event(1, HostTime::default())));
+        assert!(events.enqueue(event(2, HostTime::default())));
         let port = events.port(ConnectionId(0x10001)).expect("event port");
         assert_eq!(events.port(ConnectionId(0x10001)), Some(port));
         assert_eq!(receive(port), Some(WAKE_ID));
@@ -189,7 +190,7 @@ mod tests {
         assert_eq!(events.dequeue().and_then(kind), Some(2));
         assert!(events.dequeue().is_none());
 
-        assert!(events.enqueue(event(5, 0)));
+        assert!(events.enqueue(event(5, HostTime::default())));
         assert_eq!(receive(port), Some(WAKE_ID));
         assert_eq!(events.dequeue().and_then(kind), Some(5));
     }

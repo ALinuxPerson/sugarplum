@@ -7,6 +7,7 @@
 //! ones above the window's own layer context. The model has no FFI types and is
 //! generic over the bound context so it can be tested without CoreAnimation.
 
+use std::time::Duration;
 use sugarplum_models::{ContextId, PixelScale, SurfaceId, SurfacePlace};
 use sugarplum_sys::darwin::{Point, Rect, Size};
 
@@ -251,40 +252,40 @@ impl<C> Surfaces<C> {
 /// nothing new and returns to the minimum on a change.
 #[derive(Clone, Copy, Debug)]
 pub struct Backoff {
-    interval_ms: u64,
+    interval: Duration,
 }
 
 impl Backoff {
     /// The shortest interval, one frame at 60 Hz.
-    pub const MIN_MS: u64 = 16;
+    pub const MIN: Duration = Duration::from_millis(16);
     /// The longest interval.
-    pub const MAX_MS: u64 = 1000;
+    pub const MAX: Duration = Duration::from_millis(1000);
 
     /// Start at the shortest interval.
     pub const fn new() -> Self {
         Self {
-            interval_ms: Self::MIN_MS,
+            interval: Self::MIN,
         }
     }
 
     /// The current interval.
-    pub const fn interval_ms(&self) -> u64 {
-        self.interval_ms
+    pub const fn interval(&self) -> Duration {
+        self.interval
     }
 
     /// Return to the shortest interval.
     pub const fn reset(&mut self) {
-        self.interval_ms = Self::MIN_MS;
+        self.interval = Self::MIN;
     }
 
     /// Record a pass and return the next interval.
-    pub fn record(&mut self, changed: bool) -> u64 {
-        self.interval_ms = if changed {
-            Self::MIN_MS
+    pub fn record(&mut self, changed: bool) -> Duration {
+        self.interval = if changed {
+            Self::MIN
         } else {
-            (self.interval_ms * 2).min(Self::MAX_MS)
+            (self.interval * 2).min(Self::MAX)
         };
-        self.interval_ms
+        self.interval
     }
 }
 
@@ -294,13 +295,14 @@ impl Default for Backoff {
     }
 }
 
-/// Pass counters that report at most once per `SUMMARY_MS`.
+/// Pass counters that report at most once per [`Stats::SUMMARY_INTERVAL`].
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Stats {
     passes: u64,
     published: u64,
     skipped: u64,
-    reported_at: u64,
+    /// When the last summary was given, counted like [`Stats::summary`]'s argument.
+    reported_at: Duration,
 }
 
 /// Totals over one reporting period.
@@ -316,7 +318,7 @@ pub struct Summary {
 
 impl Stats {
     /// The shortest time between summaries.
-    pub const SUMMARY_MS: u64 = 10_000;
+    pub const SUMMARY_INTERVAL: Duration = Duration::from_secs(10);
 
     /// No passes yet.
     pub const fn new() -> Self {
@@ -324,7 +326,7 @@ impl Stats {
             passes: 0,
             published: 0,
             skipped: 0,
-            reported_at: 0,
+            reported_at: Duration::ZERO,
         }
     }
 
@@ -338,9 +340,10 @@ impl Stats {
         }
     }
 
-    /// The totals since the last summary, if `SUMMARY_MS` has passed by `now_ms`.
-    pub const fn summary(&mut self, now_ms: u64) -> Option<Summary> {
-        if now_ms.saturating_sub(self.reported_at) < Self::SUMMARY_MS {
+    /// The totals since the last summary, if [`SUMMARY_INTERVAL`](Self::SUMMARY_INTERVAL) has passed. `elapsed` is the
+    /// time since the first pass.
+    pub fn summary(&mut self, elapsed: Duration) -> Option<Summary> {
+        if elapsed.saturating_sub(self.reported_at) < Self::SUMMARY_INTERVAL {
             return None;
         }
         let summary = Summary {
@@ -349,7 +352,7 @@ impl Stats {
             skipped: self.skipped,
         };
         *self = Self {
-            reported_at: now_ms,
+            reported_at: elapsed,
             ..Self::new()
         };
         Some(summary)
@@ -522,13 +525,16 @@ mod tests {
     #[test]
     fn backoff_doubles_to_the_cap_and_resets_on_change() {
         let mut backoff = Backoff::new();
-        assert_eq!(backoff.interval_ms(), 16);
-        let steps: Vec<u64> = (0..8).map(|_| backoff.record(false)).collect();
-        assert_eq!(steps, [32, 64, 128, 256, 512, 1000, 1000, 1000]);
-        assert_eq!(backoff.record(true), 16);
+        assert_eq!(backoff.interval(), Duration::from_millis(16));
+        let steps: Vec<_> = (0..8).map(|_| backoff.record(false)).collect();
+        assert_eq!(
+            steps,
+            [32, 64, 128, 256, 512, 1000, 1000, 1000].map(Duration::from_millis)
+        );
+        assert_eq!(backoff.record(true), Duration::from_millis(16));
         backoff.record(false);
         backoff.reset();
-        assert_eq!(backoff.interval_ms(), 16);
+        assert_eq!(backoff.interval(), Duration::from_millis(16));
     }
 
     #[test]
@@ -536,9 +542,9 @@ mod tests {
         let mut stats = Stats::new();
         stats.record(0);
         stats.record(2);
-        assert_eq!(stats.summary(9_999), None);
+        assert_eq!(stats.summary(Duration::from_millis(9_999)), None);
         assert_eq!(
-            stats.summary(10_000),
+            stats.summary(Duration::from_millis(10_000)),
             Some(Summary {
                 passes: 2,
                 published: 2,
@@ -546,9 +552,9 @@ mod tests {
             })
         );
         stats.record(0);
-        assert_eq!(stats.summary(19_999), None);
+        assert_eq!(stats.summary(Duration::from_millis(19_999)), None);
         assert_eq!(
-            stats.summary(20_000),
+            stats.summary(Duration::from_millis(20_000)),
             Some(Summary {
                 passes: 1,
                 published: 0,

@@ -38,7 +38,7 @@ pub struct MenuBar {
     pub space: SpaceId,
     /// `menuBarReveal`, or 1 or 0 for `kSLMenuBarIsRevealedKey`.
     pub reveal: f32,
-    /// `kSLMenuBarRevealDurationKey`.
+    /// `kSLMenuBarRevealDurationKey`, as sent. Its unit is not established: it is 0 in every sample.
     pub reveal_duration: f32,
     /// `menuBarStatusBarAvailableSpace` in points, -1 if absent.
     pub available_space: i32,

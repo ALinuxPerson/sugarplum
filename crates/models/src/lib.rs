@@ -1,5 +1,5 @@
 //! Plain data shared by SkyLight and WindowServer: IDs, desktop geometry, the
-//! integer sets both sides use, runtime paths and environment variables.
+//! integer sets both sides use, times, runtime paths and environment variables.
 
 #![forbid(unsafe_code)]
 
@@ -14,6 +14,7 @@ pub mod paths;
 pub mod process;
 pub mod space;
 pub mod status;
+pub mod time;
 pub mod window;
 
 pub use display::{DisplayConfig, DisplayScale, DockOrientation, DockReason, RefreshRate};
@@ -36,6 +37,7 @@ pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use process::ProcessSerialNumber;
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
+pub use time::HostTime;
 pub use window::{
     BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderPlace, SurfacePlace,
     WindowLevel, WindowTags, activation_tag,

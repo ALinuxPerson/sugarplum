@@ -2,6 +2,7 @@
 
 use crate::{SkyLight, runtime};
 use std::sync::atomic::Ordering;
+use std::time::Duration;
 use sugarplum_models::WindowId;
 use sugarplum_sys::appkit::{self, Application, Event};
 use sugarplum_sys::darwin::{self, Point, RunLoopModes};
@@ -55,7 +56,7 @@ impl SkyLight {
                     REPAINTING.set(false);
                 })
             },
-            8,
+            Duration::from_millis(8),
         );
     }
 

@@ -2,7 +2,7 @@
 
 use crate::keymap::{KEYBOARD_TYPE, KEYS, modifier_flags};
 use std::sync::atomic::{AtomicU32, Ordering};
-use sugarplum_models::{ModifierKey, Modifiers, MouseButton, MouseButtons, XkbKeycode};
+use sugarplum_models::{HostTime, ModifierKey, Modifiers, MouseButton, MouseButtons, XkbKeycode};
 use sugarplum_protocol::{InputAction, InputEvent};
 use sugarplum_sys::coregraphics::{CGEventFlags, EventField, EventKind};
 use sugarplum_sys::darwin::Point;
@@ -86,8 +86,8 @@ pub struct EventData {
     pub window_location: Point,
     /// `CGEventFlags`.
     pub flags: CGEventFlags,
-    /// When it happened, in nanoseconds.
-    pub timestamp: u64,
+    /// When it happened.
+    pub timestamp: HostTime,
     fields: [Field; 256],
     unicode: [u16; UNICODE_MAX],
     unicode_len: usize,
@@ -95,7 +95,7 @@ pub struct EventData {
 
 impl EventData {
     /// An event with no location, flags, fields or text.
-    pub fn new(kind: EventKind, timestamp: u64) -> Self {
+    pub fn new(kind: EventKind, timestamp: HostTime) -> Self {
         Self {
             kind,
             timestamp,
@@ -272,7 +272,7 @@ impl Input {
             EventKind::KeyUp
         };
         let flags = modifier_flags(input.modifiers);
-        let mut event = EventData::new(kind, input.snapshot.timestamp_ns);
+        let mut event = EventData::new(kind, input.snapshot.timestamp);
         event.flags = flags;
         event.set_integer(EventField::Autorepeat, 0);
         event.set_integer(EventField::Keycode, key.code.into());
@@ -334,7 +334,7 @@ impl Input {
             (false, _, _, true) => OtherMouseDown,
             (false, _, _, false) => OtherMouseUp,
         };
-        let mut event = EventData::new(kind, snapshot.timestamp_ns);
+        let mut event = EventData::new(kind, snapshot.timestamp);
         event.flags = modifier_flags(input.modifiers);
         event.set_integer(EventField::MouseNumber, snapshot.event_number.into());
         event.set_integer(
@@ -391,10 +391,10 @@ mod tests {
         input: &mut Input,
         action: InputAction,
         modifiers: Modifiers,
-        now: u64,
+        now: HostTime,
     ) -> Option<EventData> {
         let snapshot = InputSnapshot {
-            timestamp_ns: now,
+            timestamp: now,
             ..InputSnapshot::default()
         };
         input.build(event(action, modifiers, snapshot), Point::default())
@@ -406,7 +406,12 @@ mod tests {
         down: bool,
         modifiers: Modifiers,
     ) -> Option<EventData> {
-        send(input, InputAction::Key { code, down }, modifiers, 0)
+        send(
+            input,
+            InputAction::Key { code, down },
+            modifiers,
+            HostTime::default(),
+        )
     }
 
     #[test]
@@ -424,7 +429,7 @@ mod tests {
             button: LEFT_BUTTON,
             down: true,
         };
-        let click = send(&mut second_app, press, left | right, 0).expect("click");
+        let click = send(&mut second_app, press, left | right, HostTime::default()).expect("click");
         assert_eq!(click.flags.bits(), 0x20106);
         let shifted = key(&mut second_app, KEY_A, true, right).expect("shifted a");
         assert_eq!(
@@ -546,7 +551,7 @@ mod tests {
         let build = |input: &mut Input, action, caps_lock: bool| {
             let mut modifiers = Modifiers::empty();
             modifiers.set(Modifiers::CAPS_LOCK, caps_lock);
-            send(input, action, modifiers, 0).expect("input")
+            send(input, action, modifiers, HostTime::default()).expect("input")
         };
         let press = |code| InputAction::Key { code, down: true };
         let caps = build(&mut first_app, press(KEY_CAPS_LOCK), true);
@@ -678,7 +683,7 @@ mod tests {
             (0, 0.0)
         );
         // Setting the integer stores the scaled double, and other fields are untouched.
-        let mut data = EventData::new(EventKind::LeftMouseDown, 0);
+        let mut data = EventData::new(EventKind::LeftMouseDown, HostTime::default());
         data.set_integer(EventField::Pressure, 255);
         assert_eq!(data.double(EventField::Pressure), 1.0);
         data.set_integer(EventField::Pressure, 0);
@@ -756,7 +761,7 @@ mod tests {
     #[test]
     fn mouse_delivery_uses_the_server_snapshot_in_any_client() {
         let press = InputSnapshot {
-            timestamp_ns: 45,
+            timestamp: HostTime::from_nanos(45),
             buttons: MouseButtons::LEFT,
             event_number: 9,
             click_count: 2,
@@ -772,7 +777,7 @@ mod tests {
             ),
             (1, 9, 2)
         );
-        assert_eq!(click.timestamp, 45);
+        assert_eq!(click.timestamp, HostTime::from_nanos(45));
         let drag = Input::mouse(pressed(press), None);
         assert_eq!(
             (u32::from(drag.kind), drag.integer(0u32), drag.double(2u32)),

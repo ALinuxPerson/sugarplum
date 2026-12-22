@@ -2,6 +2,8 @@
 
 pub use objc2_core_foundation::{CGPoint as Point, CGRect as Rect, CGSize as Size};
 use std::ffi::c_void;
+use std::time::Duration;
+use sugarplum_models::HostTime;
 
 /// An untyped pointer in a Darwin C ABI.
 pub type Raw = *mut c_void;
@@ -67,9 +69,8 @@ pub fn observe_before_waiting(order: isize, handler: impl Fn() + Send + Sync + '
     true
 }
 
-/// Run `operation` on the main queue after `delay_ms` milliseconds.
-pub fn main_after(operation: impl FnOnce() + Send + 'static, delay_ms: u64) {
-    let delay = std::time::Duration::from_millis(delay_ms);
+/// Run `operation` on the main queue after `delay`.
+pub fn main_after(operation: impl FnOnce() + Send + 'static, delay: Duration) {
     if let Ok(when) = dispatch2::DispatchTime::try_from(delay) {
         let _ = dispatch2::DispatchQueue::main().after(when, operation);
     }
@@ -120,8 +121,8 @@ pub fn autorelease_pool<T>(operation: impl FnOnce() -> T + objc2::rc::Autoreleas
     objc2::rc::autoreleasepool(|_| operation())
 }
 
-/// Monotonic time since boot in nanoseconds.
-pub fn mach_time_ns() -> u64 {
+/// The present on the host's monotonic clock, from `mach_absolute_time`.
+pub fn host_time() -> HostTime {
     use mach2::mach_time::{mach_absolute_time, mach_timebase_info, mach_timebase_info_data_t};
     static TIMEBASE: std::sync::OnceLock<mach_timebase_info_data_t> = std::sync::OnceLock::new();
     let base = TIMEBASE.get_or_init(|| {
@@ -132,7 +133,7 @@ pub fn mach_time_ns() -> u64 {
     });
     // SAFETY: takes no arguments.
     let ticks = unsafe { mach_absolute_time() };
-    ticks.saturating_mul(u64::from(base.numer)) / u64::from(base.denom.max(1))
+    HostTime::from_nanos(ticks.saturating_mul(u64::from(base.numer)) / u64::from(base.denom.max(1)))
 }
 
 /// The real user ID of this process.

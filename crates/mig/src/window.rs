@@ -7,8 +7,8 @@
 //! and which are recorded constants with their sample counts.
 
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, EventMask, MessageId,
-    PixelScale, PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowTags,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, EventMask, HostTime,
+    MessageId, PixelScale, PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use zerocopy::little_endian::{I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -28,7 +28,7 @@ pub trait Field: Copy {
 }
 
 /// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
-/// a structural region id or a window's tags are two.
+/// an event's time, a structural region id or a window's tags are two.
 pub trait Words: Sized {
     /// How many words the field takes.
     const WORDS: usize;
@@ -70,6 +70,17 @@ impl Words for u64 {
     }
     fn write(&self, out: &mut Vec<u32>) {
         out.extend([*self as u32, (*self >> 32) as u32]);
+    }
+}
+
+/// An event's time: its nanoseconds as a `u64`.
+impl Words for HostTime {
+    const WORDS: usize = 2;
+    fn read(words: &[u32]) -> Self {
+        Self::from_nanos(u64::read(words))
+    }
+    fn write(&self, out: &mut Vec<u32>) {
+        self.as_nanos().write(out);
     }
 }
 
@@ -437,7 +448,7 @@ words_request! {
         force: u32,
         activate: u32,
         wid: WindowId,
-        event_time: u64,
+        event_time: HostTime,
         event_number: i32,
         activation_number: u32,
     }
@@ -1417,17 +1428,17 @@ impl RequestMessage for DeleteWindowRegion {
 }
 
 /// `OrderFrontConditionally` (29369): `SLSOrderFrontConditionally(cid, wid, arg)` (20 samples). Request: a process serial
-/// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and the 64-bit argument that
-/// is 0 at launch and an event timestamp in nanoseconds on activation (`docs/internals/events-and-menus.md`). No reply
-/// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the argument; so does the server.
+/// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and a 64-bit
+/// event time in nanoseconds, 0 at launch (`docs/internals/events-and-menus.md`). No reply
+/// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the time; so does the server.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OrderFrontConditionally {
     /// The sender's process serial number.
     pub psn: sugarplum_models::ProcessSerialNumber,
     /// The window.
     pub wid: WindowId,
-    /// The argument.
-    pub arg: u64,
+    /// The time of the event that led to the order, or 0 where none did, as at launch.
+    pub event_time: HostTime,
 }
 
 impl RequestMessage for OrderFrontConditionally {
@@ -1441,18 +1452,13 @@ impl RequestMessage for OrderFrontConditionally {
                 low: words[1],
             },
             wid: WindowId(words[2]),
-            arg: u64::from(words[3]) | (u64::from(words[4]) << 32),
+            event_time: HostTime::read(&words[3..]),
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let words = [
-            self.psn.high,
-            self.psn.low,
-            self.wid.0,
-            self.arg as u32,
-            (self.arg >> 32) as u32,
-        ];
+        let mut words = vec![self.psn.high, self.psn.low, self.wid.0];
+        self.event_time.write(&mut words);
         let mut body = ndr_bytes();
         body.extend(words.iter().flat_map(|word| word.to_le_bytes()));
         MessageBuilder::request(Self::ID).body(&body).build()
@@ -1884,7 +1890,7 @@ mod tests {
                     low: 0x2f02f,
                 },
                 wid: WindowId(9),
-                arg: 0x12_7e19_cb79,
+                event_time: HostTime::from_nanos(0x12_7e19_cb79),
             }),
             WindowCall::SetRegion(SetWindowRegionInline {
                 wid: WindowId(3),

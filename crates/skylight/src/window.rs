@@ -29,8 +29,13 @@ thread_local! {
     static LARGE_PUBLISHED: Cell<Option<Instant>> = const { Cell::new(None) };
 }
 
-/// When, in milliseconds after a menu closes, the windows are read again for what its command changed.
-const SETTLING_REPAINTS_MS: [u64; 4] = [250, 600, 1000, 1500];
+/// How long after a menu closes the windows are read again for what its command changed.
+const SETTLING_REPAINTS: [Duration; 4] = [
+    Duration::from_millis(250),
+    Duration::from_millis(600),
+    Duration::from_millis(1000),
+    Duration::from_millis(1500),
+];
 
 /// How often the large windows are published while a menu is open.
 const LARGE_PUBLISH_INTERVAL: Duration = Duration::from_millis(250);
@@ -406,7 +411,7 @@ impl SkyLight {
     /// that follows (a new epoch) cancels its passes.
     fn schedule_settling_repaints(&'static self) {
         let epoch = self.settle_epoch.fetch_add(1, Ordering::AcqRel) + 1;
-        for delay_ms in SETTLING_REPAINTS_MS {
+        for delay in SETTLING_REPAINTS {
             let dispatch = tracing::dispatcher::get_default(Clone::clone);
             darwin::main_after(
                 move || {
@@ -418,7 +423,7 @@ impl SkyLight {
                         });
                     })
                 },
-                delay_ms,
+                delay,
             );
         }
     }
@@ -1019,7 +1024,7 @@ impl SkyLight {
         }
         let (due, delay) = {
             let mut state = lock(&self.observer.state);
-            let interval = Duration::from_millis(state.backoff.interval_ms());
+            let interval = state.backoff.interval();
             let now = Instant::now();
             let due = state
                 .last_pass
@@ -1046,7 +1051,8 @@ impl SkyLight {
                     darwin::autorelease_pool(|| self.observer_pass());
                 })
             },
-            delay.as_millis() as u64,
+            // Cut to whole milliseconds, so the pass may start up to 1 ms before it is due.
+            Duration::from_millis(delay.as_millis() as u64),
         );
     }
 
@@ -1057,18 +1063,17 @@ impl SkyLight {
         tracing::debug!(
             rendered,
             published,
-            next_interval_ms = next,
+            next_interval_ms = next.as_millis() as u64,
             "surface observer pass"
         );
         state.stats.record(published);
         let epoch = *state.epoch.get_or_insert_with(Instant::now);
-        let elapsed = u64::try_from(epoch.elapsed().as_millis()).unwrap_or(u64::MAX);
-        if let Some(summary) = state.stats.summary(elapsed) {
+        if let Some(summary) = state.stats.summary(epoch.elapsed()) {
             tracing::info!(
                 passes = summary.passes,
                 published = summary.published,
                 skipped = summary.skipped,
-                interval_ms = next,
+                interval_ms = next.as_millis() as u64,
                 "surface observer summary"
             );
         }

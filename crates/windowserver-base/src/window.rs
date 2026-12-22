@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 use euclid::Point2D;
 use sugarplum_mig::region::Region;
@@ -6,8 +7,8 @@ use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
-    EventMask, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel,
-    WindowLocal, WindowTags,
+    EventMask, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId,
+    WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
@@ -47,8 +48,8 @@ pub struct Window {
     pub(crate) status_hidden: bool,
     /// `FadeOnOrderOut`: ordering the window out fades it instead of removing it at once.
     pub(crate) fade_on_order_out: bool,
-    /// `FadeDuration`, in milliseconds.
-    pub(crate) fade_duration_ms: u32,
+    /// `FadeDuration`.
+    pub(crate) fade_duration: Duration,
     /// A fade in progress. The window is logically ordered out (it is not [`mapped`](Self::mapped)),
     /// but the renderer still draws it, with [`Window::alpha`].
     pub(crate) fade: Option<Fade>,
@@ -124,18 +125,19 @@ impl Default for MachWindow {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Fade {
     /// When the first frame of the fade was timed, which the first tick fills in.
-    pub started_ns: Option<u64>,
+    pub started: Option<HostTime>,
     /// How long it lasts.
-    pub duration_ms: u32,
+    pub duration: Duration,
 }
 
-/// The opacity `elapsed_ms` into a fade of `duration_ms`: `(1 + cos(pi t)) / 2`, the curve of
+/// The opacity `elapsed` into a fade of `duration`: `(1 + cos(pi t)) / 2`, the curve of
 /// Big Sur's window fade. 1 at the start, 0 at the end.
-pub(crate) fn fade_alpha(elapsed_ms: f64, duration_ms: f64) -> f32 {
-    if duration_ms <= 0.0 {
+pub(crate) fn fade_alpha(elapsed: Duration, duration: Duration) -> f32 {
+    if duration.is_zero() {
         return 0.0;
     }
-    let t = (elapsed_ms / duration_ms).clamp(0.0, 1.0);
+    let millis = |time: Duration| time.as_nanos() as f64 / 1_000_000.0;
+    let t = (millis(elapsed) / millis(duration)).clamp(0.0, 1.0);
     ((1.0 + (std::f64::consts::PI * t).cos()) / 2.0) as f32
 }
 
@@ -161,7 +163,7 @@ impl Window {
             presented: false,
             status_hidden: false,
             fade_on_order_out: false,
-            fade_duration_ms: 0,
+            fade_duration: Duration::ZERO,
             fade: None,
             alpha: 1.0,
             mach: MachWindow::default(),
@@ -191,12 +193,12 @@ impl Window {
 
     /// Start fading out, if it is told to and is on screen to fade. Returns whether it did.
     pub(crate) const fn start_fade(&mut self) -> bool {
-        if !self.fade_on_order_out || self.fade_duration_ms == 0 || !self.mapped {
+        if !self.fade_on_order_out || self.fade_duration.is_zero() || !self.mapped {
             return false;
         }
         self.fade = Some(Fade {
-            started_ns: None,
-            duration_ms: self.fade_duration_ms,
+            started: None,
+            duration: self.fade_duration,
         });
         self.alpha = 1.0;
         true
@@ -208,18 +210,18 @@ impl Window {
         self.fade.take().is_some()
     }
 
-    /// Move a fade to `now_ns`. Returns whether it ended.
-    pub(crate) fn advance_fade(&mut self, now_ns: u64) -> bool {
+    /// Move a fade to `now`. Returns whether it ended.
+    pub(crate) fn advance_fade(&mut self, now: HostTime) -> bool {
         let Some(fade) = &mut self.fade else {
             return false;
         };
-        let started = *fade.started_ns.get_or_insert(now_ns);
-        let elapsed_ms = now_ns.saturating_sub(started) as f64 / 1_000_000.0;
-        if elapsed_ms >= f64::from(fade.duration_ms) {
+        let started = *fade.started.get_or_insert(now);
+        let elapsed = now.saturating_duration_since(started);
+        if elapsed >= fade.duration {
             self.end_fade();
             return true;
         }
-        self.alpha = fade_alpha(elapsed_ms, f64::from(fade.duration_ms));
+        self.alpha = fade_alpha(elapsed, fade.duration);
         false
     }
 
@@ -513,23 +515,44 @@ mod tests {
 
     #[test]
     fn the_fade_curve_runs_from_one_to_zero_along_a_cosine() {
-        assert!((fade_alpha(0.0, 236.0) - 1.0).abs() < 1e-6);
-        assert!((fade_alpha(118.0, 236.0) - 0.5).abs() < 1e-6);
-        assert!(fade_alpha(236.0, 236.0).abs() < 1e-6);
+        let ms = Duration::from_millis;
+        let duration = ms(236);
+        assert!((fade_alpha(ms(0), duration) - 1.0).abs() < 1e-6);
+        assert!((fade_alpha(ms(118), duration) - 0.5).abs() < 1e-6);
+        assert!(fade_alpha(ms(236), duration).abs() < 1e-6);
         assert!(
-            fade_alpha(1_000.0, 236.0).abs() < 1e-6,
+            fade_alpha(ms(1_000), duration).abs() < 1e-6,
             "past the end stays at zero"
         );
         assert!(
-            (fade_alpha(-5.0, 236.0) - 1.0).abs() < 1e-6,
-            "before the start stays at one"
-        );
-        assert!(
-            fade_alpha(10.0, 0.0).abs() < f32::EPSILON,
+            fade_alpha(ms(10), ms(0)).abs() < f32::EPSILON,
             "no duration is over at once"
         );
         // Slow at both ends, fast in the middle.
-        assert!(fade_alpha(23.6, 236.0) > 0.97);
-        assert!(fade_alpha(212.4, 236.0) < 0.03);
+        assert!(fade_alpha(Duration::from_micros(23_600), duration) > 0.97);
+        assert!(fade_alpha(Duration::from_micros(212_400), duration) < 0.03);
+    }
+
+    #[test]
+    fn a_fade_ends_exactly_at_its_duration() {
+        let duration = Duration::from_millis(236);
+        let start = Duration::from_secs(1);
+        let mut window = Window::new(Pid(1), WindowId(100));
+        window.fade_on_order_out = true;
+        window.fade_duration = duration;
+        window.mapped = true;
+        assert!(window.start_fade());
+        assert!(
+            !window.advance_fade(HostTime::new(start)),
+            "the first tick starts it"
+        );
+        // A time before the start counts as the start.
+        assert!(!window.advance_fade(HostTime::new(start - Duration::from_millis(5))));
+        assert!((window.alpha() - 1.0).abs() < 1e-6);
+        let end = start + duration;
+        assert!(!window.advance_fade(HostTime::new(end - Duration::from_nanos(1))));
+        assert!(window.is_fading() && window.alpha() < 1e-6);
+        assert!(window.advance_fade(HostTime::new(end)));
+        assert!(!window.is_fading());
     }
 }

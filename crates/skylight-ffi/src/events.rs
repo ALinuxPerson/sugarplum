@@ -1,6 +1,6 @@
 use std::ptr::null_mut;
 use std::sync::atomic::{AtomicU8, Ordering};
-use sugarplum_models::{CgError, ConnectionId, EventMask, MouseButton};
+use sugarplum_models::{CgError, ConnectionId, EventMask, HostTime, MouseButton};
 use sugarplum_protocol::background;
 use sugarplum_skylight::input::{EventData, UNICODE_MAX, button_query, modifier_query};
 use sugarplum_sys::{
@@ -148,9 +148,18 @@ accessor!(
     window_location,
     Point
 );
-accessor!(SLEventGetTimestamp, SLEventSetTimestamp, timestamp, u64);
 
 abi! {
+    fn SLEventGetTimestamp(object: Raw) -> u64 {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
+        let value = unsafe { with_event(object, |event| event.timestamp.as_nanos()) };
+        with_logging(|| tracing::debug!(getter = "SLEventGetTimestamp", ?value, "event getter"));
+        value.unwrap_or_default()
+    }
+    fn SLEventSetTimestamp(object: Raw, nanos: u64) {
+        // SAFETY: the caller passes null or a live CoreFoundation object.
+        unsafe { with_event(object, |event| event.timestamp = HostTime::from_nanos(nanos)) };
+    }
     fn SLEventGetFlags(object: Raw) -> CGEventFlags {
         // SAFETY: the caller passes null or a live CoreFoundation object.
         unsafe { with_event(object, |event| event.flags) }.unwrap_or_else(CGEventFlags::empty)
@@ -161,7 +170,7 @@ abi! {
     }
     fn SLEventGetTypeID() -> usize { skylight().events.type_id() }
     fn SLEventCreate(_: Raw) -> Raw {
-        new_event(EventData::new(EventKind::Null, darwin::mach_time_ns()))
+        new_event(EventData::new(EventKind::Null, darwin::host_time()))
     }
     fn SLEventGetType(object: Raw) -> u32 {
         // SAFETY: the caller passes null or a live CoreFoundation object.
@@ -176,14 +185,14 @@ abi! {
         unsafe { with_event(source, |data| data.clone()) }.map_or(null_mut(), new_event)
     }
     fn SLEventCreateMouseEvent(_: Raw, kind: u32, point: Point, button: u32) -> Raw {
-        let mut data = EventData::new(EventKind::from(kind), darwin::mach_time_ns());
+        let mut data = EventData::new(EventKind::from(kind), darwin::host_time());
         data.location = point;
         data.set_integer(EventField::ButtonNumber, button.into());
         new_event(data)
     }
     fn SLEventCreateKeyboardEvent(_: Raw, code: u16, down: bool) -> Raw {
         let kind = if down { EventKind::KeyDown } else { EventKind::KeyUp };
-        let mut data = EventData::new(kind, darwin::mach_time_ns());
+        let mut data = EventData::new(kind, darwin::host_time());
         data.set_integer(EventField::Keycode, code.into());
         new_event(data)
     }

@@ -728,7 +728,7 @@ impl<B: Backings> WindowServer<B> {
                 if let Some(win) = self.windows.get_mut(key) {
                     match property {
                         FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
-                        FadeProperty::DurationMs(ms) => win.fade_duration_ms = ms,
+                        FadeProperty::Duration(duration) => win.fade_duration = duration,
                     }
                 }
                 false
@@ -996,7 +996,7 @@ impl<B: Backings> WindowServer<B> {
             tracing::debug!(
                 pid = key.0.0,
                 wid = key.1.0,
-                duration_ms = win.fade_duration_ms,
+                duration_ms = win.fade_duration.as_millis() as u64,
                 "fade started"
             );
         } else if was_fading {

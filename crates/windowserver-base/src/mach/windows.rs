@@ -5,6 +5,8 @@
 //! as one made over the socket, and the existing tests of `apply` cover both. What the socket protocol has no state
 //! for is stored on the window ([`MachWindow`](crate::window::MachWindow)) so a getter returns what was set.
 
+use std::time::Duration;
+
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -90,7 +92,7 @@ impl<B: Backings> WindowServer<B> {
                 psn = %request.psn,
                 force = request.force,
                 activate = request.activate,
-                event_time = request.event_time,
+                event_time_ns = request.event_time.as_nanos(),
                 event_number = request.event_number,
                 activation_number = request.activation_number,
                 "deferred ordering over Mach"
@@ -561,8 +563,8 @@ impl<B: Backings> WindowServer<B> {
                 });
                 reply(done::<sugarplum_mig::window::DeleteWindowRegion>())
             }
-            // As the overlay's SLSOrderFrontConditionally: order the window in front whatever the argument, which is 0
-            // at launch and an event timestamp later (docs/internals/events-and-menus.md); whether WindowServer skips
+            // As the overlay's SLSOrderFrontConditionally: order the window in front whatever the event time, which is 0
+            // at launch (docs/internals/events-and-menus.md); whether WindowServer skips
             // a stale one is not established.
             W::OrderFront(request) => {
                 apply(
@@ -624,7 +626,7 @@ impl<B: Backings> WindowServer<B> {
                     }),
                     "FadeDuration" => Some(ClientMessage::WindowFade {
                         wid: request.wid,
-                        property: FadeProperty::DurationMs(0),
+                        property: FadeProperty::Duration(Duration::ZERO),
                     }),
                     _ => None,
                 };

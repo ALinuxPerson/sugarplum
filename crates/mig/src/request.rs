@@ -663,7 +663,7 @@ mod tests {
                 force: 0,
                 activate: 1,
                 wid: WindowId(0x3f),
-                event_time: 0x0f_91aa_c8cb,
+                event_time: sugarplum_models::HostTime::from_nanos(0x0f_91aa_c8cb),
                 event_number: 0,
                 activation_number: 10,
             }))

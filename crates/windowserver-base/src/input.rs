@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashSet};
 
 use evdev::KeyCode;
 use sugarplum_models::{
-    ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, Modifiers, MouseButton,
-    MouseButtons, Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
+    MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -191,29 +191,29 @@ impl<B: Backings> WindowServer<B> {
         self.pointer.place(position);
     }
 
-    /// Route input that happened at `timestamp_ns`, in the host's monotonic time.
-    pub fn input(&mut self, input: Input, timestamp_ns: u64) -> Effects {
-        self.clock_ns = self.clock_ns.max(timestamp_ns);
-        let mut fx = self.route_input(input, timestamp_ns);
+    /// Route input that happened at `timestamp`.
+    pub fn input(&mut self, input: Input, timestamp: HostTime) -> Effects {
+        self.clock = self.clock.max(timestamp);
+        let mut fx = self.route_input(input, timestamp);
         self.route_mach(&mut fx);
         fx
     }
 
-    fn route_input(&mut self, input: Input, timestamp_ns: u64) -> Effects {
+    fn route_input(&mut self, input: Input, timestamp: HostTime) -> Effects {
         let mut fx = Effects::default();
         let before = self.input_state();
         match input {
             Input::Motion(position) => {
                 self.pointer.place(position);
-                self.motion_to(position, timestamp_ns, &mut fx);
+                self.motion_to(position, timestamp, &mut fx);
             }
             Input::MotionBy(delta) => {
                 let position = self.pointer.moved_by(delta, self.config.desktop);
-                self.motion_to(position, timestamp_ns, &mut fx);
+                self.motion_to(position, timestamp, &mut fx);
             }
-            Input::Button { code, down } => self.button(code, down, timestamp_ns, &mut fx),
-            Input::Key { code, down } => self.key(code, down, timestamp_ns, &mut fx),
-            Input::ReleaseAll => self.release_all(timestamp_ns, &mut fx),
+            Input::Button { code, down } => self.button(code, down, timestamp, &mut fx),
+            Input::Key { code, down } => self.key(code, down, timestamp, &mut fx),
+            Input::ReleaseAll => self.release_all(timestamp, &mut fx),
         }
         // Clients read the buttons and modifiers while they handle the event that changed them, so
         // they hear of the change first: the broadcast goes ahead of everything this input sent.
@@ -249,9 +249,9 @@ impl<B: Backings> WindowServer<B> {
         )
     }
 
-    fn motion_to(&mut self, position: DesktopPoint, timestamp_ns: u64, fx: &mut Effects) {
+    fn motion_to(&mut self, position: DesktopPoint, timestamp: HostTime, fx: &mut Effects) {
         self.pointer.position = position;
-        self.pointer.timestamp_ns = timestamp_ns;
+        self.pointer.timestamp = timestamp;
         tracing::debug!("pointer at {},{}", position.x, position.y);
         // A drag stays with the window it started in, or the menu bar's owner.
         let target = self
@@ -323,12 +323,12 @@ impl<B: Backings> WindowServer<B> {
         self.sessions.contains(owner).then_some(owner)
     }
 
-    fn button(&mut self, code: EvdevCode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
+    fn button(&mut self, code: EvdevCode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {
         tracing::debug!(code = code.0, pressed, "button");
         let Some(button) = MouseButton::from_evdev(code) else {
             return;
         };
-        self.pointer.button(button, pressed, timestamp_ns);
+        self.pointer.button(button, pressed, timestamp);
         let target = if pressed {
             self.target_at(self.pointer.position)
         } else {
@@ -390,8 +390,8 @@ impl<B: Backings> WindowServer<B> {
             .filter(|&key| self.windows.get(key).is_some_and(|win| win.mapped))
     }
 
-    fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp_ns: u64, fx: &mut Effects) {
-        self.pointer.timestamp_ns = timestamp_ns;
+    fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {
+        self.pointer.timestamp = timestamp;
         let evdev = code.evdev();
         if let Some(evdev) = evdev {
             self.keyboard.update_modifier(evdev, pressed);
@@ -449,17 +449,17 @@ impl<B: Backings> WindowServer<B> {
         self.notify(pid, ServerMessage::Input(event), fx);
     }
 
-    fn release_all(&mut self, timestamp_ns: u64, fx: &mut Effects) {
+    fn release_all(&mut self, timestamp: HostTime, fx: &mut Effects) {
         self.sessions.pending_click = None;
         for (press, target) in std::mem::take(&mut self.keyboard.held) {
-            self.pointer.timestamp_ns = timestamp_ns;
+            self.pointer.timestamp = timestamp;
             match press {
                 Press::Key(code) => {
                     if let Some(evdev) = code.evdev() {
                         self.keyboard.update_modifier(evdev, false);
                     }
                 }
-                Press::Button(button) => self.pointer.button(button, false, timestamp_ns),
+                Press::Button(button) => self.pointer.button(button, false, timestamp),
             }
             tracing::debug!("synthetic release {press:?} {target:?}");
             match (press, target) {

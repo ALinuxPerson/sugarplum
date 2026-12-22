@@ -20,7 +20,7 @@ use std::collections::VecDeque;
 
 use sugarplum_mig::event_stream::{EventRecord, StreamRecord, field};
 use sugarplum_models::{
-    ConnectionId, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, WindowId,
+    ConnectionId, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber, WindowId,
     modifier_virtual_keycode,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
@@ -169,7 +169,7 @@ struct Recipient {
     pid: Pid,
     psn: ProcessSerialNumber,
     display_height: u32,
-    timestamp_ns: u64,
+    timestamp: HostTime,
 }
 
 impl Recipient {
@@ -193,11 +193,11 @@ impl Recipient {
             .int(field::TYPE, kind)
             .floats(field::LOCATION, &location)
             .floats(field::WINDOW_LOCATION, &window_location)
-            .wide(field::TIMESTAMP, self.timestamp_ns)
+            .wide(field::TIMESTAMP, self.timestamp.as_nanos())
             .int(field::FLAGS, flags)
             .int(field::WINDOW, window.0)
             .int(field::OWNER_CONNECTION, owner.0)
-            .wide(field::TIMESTAMP_COPY, self.timestamp_ns)
+            .wide(field::TIMESTAMP_COPY, self.timestamp.as_nanos())
             // The poster's pid, uid and gid, which an event WindowServer makes itself leaves 0.
             .int(field::SOURCE_PID, 0)
             .int(field::SOURCE_UID, 0)
@@ -449,7 +449,7 @@ impl<B: Backings> WindowServer<B> {
             pid,
             psn: self.sessions.psn_of(pid).unwrap_or_default(),
             display_height: self.config.desktop.height,
-            timestamp_ns: self.clock_ns,
+            timestamp: self.clock,
         }
     }
 
@@ -477,7 +477,7 @@ impl<B: Backings> WindowServer<B> {
         out: &mut Vec<Delivery>,
     ) {
         let mut recipient = self.recipient(to, pid);
-        recipient.timestamp_ns = event.snapshot.timestamp_ns;
+        recipient.timestamp = event.snapshot.timestamp;
         let (record, motion) = match event.action {
             InputAction::Key { .. } => match recipient.flags_changed(event) {
                 Some(record) => (record, None),
@@ -565,7 +565,7 @@ mod tests {
             pid: Pid(7),
             psn: ProcessSerialNumber::default(),
             display_height: 800,
-            timestamp_ns: 1,
+            timestamp: HostTime::from_nanos(1),
         };
         let input = InputEvent {
             wid: WindowId(100),

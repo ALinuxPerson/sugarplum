@@ -1,12 +1,14 @@
 //! The frames and messages on the wire.
 
+use std::time::Duration;
+
 use color::Rgba8;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EventMask, FrontOptions,
-    GroupOrdering, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons,
-    OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotFlags, Seq, Stride, WindowId,
-    WindowLevel, WindowTags, XkbKeycode,
+    GroupOrdering, HostTime, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton,
+    MouseButtons, OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotFlags, Seq,
+    Stride, WindowId, WindowLevel, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -150,7 +152,7 @@ fn client_messages_keep_their_frames() {
         (C::WindowAt { point: DesktopPoint::new(-1, 2) }, (14, 0, -1, 2, 0, 0, 0, 9), text(b"")),
         (C::WindowMetadata { wid }, (15, 5, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::WindowFade { wid, property: FadeProperty::OnOrderOut(true) }, (24, 5, 0, 0, 0, 0, 1, 9), text(b"")),
-        (C::WindowFade { wid, property: FadeProperty::DurationMs(236) }, (24, 5, 0, 0, 236, 0, 2, 9), text(b"")),
+        (C::WindowFade { wid, property: FadeProperty::Duration(Duration::from_millis(236)) }, (24, 5, 0, 0, 236, 0, 2, 9), text(b"")),
         (C::WindowOpacity { wid, opaque: true }, (16, 5, 0, 0, 0, 0, 1, 9), text(b"")),
         (C::WindowResolution { wid, resolution: PixelScale::new(1.5) }, (17, 5, 0, 0, 0, 0, 0, 9), text(&1.5f64.to_le_bytes())),
         (C::WindowTags { wid, mask: WindowTags(tags), clear: true }, (18, 5, 0, 0, 0, 0, 1, 9), text(&tags)),
@@ -180,10 +182,38 @@ fn client_messages_keep_their_frames() {
 }
 
 #[test]
+fn fade_durations_are_whole_milliseconds_up_to_a_minute() {
+    for (seconds, millis) in [
+        (0.236, 236),
+        (0.2364, 236),
+        (0.2366, 237),
+        (-1.0, 0),
+        (f64::NAN, 0),
+        (f64::NEG_INFINITY, 0),
+        (60.001, 60_000),
+        (f64::INFINITY, 60_000),
+    ] {
+        assert_eq!(
+            FadeProperty::from_property("FadeDuration", None, Some(seconds)),
+            Some(FadeProperty::Duration(Duration::from_millis(millis))),
+            "{seconds}"
+        );
+    }
+    // A duration from the wire is any word, and goes back unchanged.
+    let longest = ClientMessage::WindowFade {
+        wid: WindowId(1),
+        property: FadeProperty::Duration(Duration::from_millis(u32::MAX.into())),
+    };
+    let frame = longest.encode(HEADER);
+    assert_eq!(frame.w.get(), u32::MAX);
+    assert_eq!(ClientMessage::decode(&frame), Ok(longest));
+}
+
+#[test]
 fn server_messages_keep_their_frames() {
     use ServerMessage as S;
     let snapshot = InputSnapshot {
-        timestamp_ns: 1,
+        timestamp: HostTime::from_nanos(1),
         buttons: MouseButtons::RIGHT,
         event_number: 3,
         click_count: 4,

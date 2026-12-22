@@ -39,6 +39,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `color`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
 4. **Newtypes, flags, and typed geometry:** wrap IDs, UUIDs, codes and units in newtypes. Use a `#[repr(transparent)]` newtype directly in a C ABI signature when its inner type matches the ABI and every bit pattern is valid. Decode opaque inputs into Rust values at the FFI boundary. A value with its own meaning is a bare `String` or integer only where bytes or Apple's ABI are encoded and decoded. Use `derive_more` for conversions, `bitflags` for flag sets, and `euclid` for typed coordinates (desktop top-left, AppKit bottom-left, window-relative). `sugarplum-windowserver` uses Smithay's `Point`/`Rectangle` types.
    - **Colors:** a single color is a `color` crate type, which records its color space and whether alpha is premultiplied: `AlphaColor<Srgb>`, or `Rgba8` for 8-bit sRGB. `sugarplum-windowserver` uses Smithay's `Color32F` for what it draws. Don't label a value sRGB unless its source says so or it was converted. Pixel buffers stay as bytes.
+   - **Time:** a length of time is a `std::time::Duration`, and a point on the host's monotonic clock is a `HostTime` from `sugarplum-models`. Don't hold either in an integer or put its unit in the name (`_ns`, `_ms`, `_secs`). Convert where bytes, Apple's ABI or an OS call are encoded or decoded. Private wire structs and log fields keep the unit in their names, because they hold plain numbers.
    - **The type says it, not the comment.** If a field's comment names a type, a unit, a set of bits or the meaning of each array element, that belongs in the field's type. Look in `sugarplum-models` first, and add the type if it is missing:
 
      | Comment on a raw field | Type |
@@ -46,6 +47,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | "the `SpaceMask` of `SLSCopySpaces`" on a `u32` | the existing `SpaceMask` |
      | "one `MouseButton::mask` bit each" on a `u32` | a `bitflags` set |
      | "low tag word" and "high tag word" on two `u32`s | one `WindowTags` |
+     | "in milliseconds" on a `u32`, or a name ending in `_ms` | `Duration` |
      | "kind, zero, hot key, option" on a `[u32; 4]` | a struct with those fields |
      | "a key, button or modifiers, as `kind` says" on a `[u32; 3]` | an enum whose variants hold the data |
 

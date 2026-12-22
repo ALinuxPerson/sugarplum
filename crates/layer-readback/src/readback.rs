@@ -23,7 +23,7 @@ thread_local! {
 
 /// How long after a context is set every tick outcome is logged, so a run shows what each tick did while the window is
 /// set up.
-const LOG_SECONDS: u64 = 5;
+const LOG_FOR: Duration = Duration::from_secs(5);
 
 /// The windows and when a context was last set.
 #[derive(Default)]
@@ -72,19 +72,18 @@ impl Library {
 
     /// Run the next tick on the main queue after `delay`.
     fn tick_later(&'static self, delay: Duration) {
-        let milliseconds = u64::try_from(delay.as_millis()).unwrap_or(u64::MAX);
         darwin::main_after(
             move || self.with_logging(|| darwin::autorelease_pool(|| self.tick())),
-            milliseconds,
+            delay,
         );
     }
 
-    /// Log what a tick did for a window, for [`LOG_SECONDS`] after a context was set.
+    /// Log what a tick did for a window, for [`LOG_FOR`] after a context was set.
     fn outcome(&self, id: WindowId, what: &str) {
         let recent = self
             .state()
             .context_set
-            .is_some_and(|at| at.elapsed().as_secs() < LOG_SECONDS);
+            .is_some_and(|at| at.elapsed() < LOG_FOR);
         if recent {
             tracing::debug!(wid = id.0, outcome = what, "readback tick");
         }

@@ -364,8 +364,8 @@ mod tests {
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::PortKind;
     use sugarplum_models::{
-        BackingType, DesktopPoint, DesktopRect, DesktopSize, Pid, PixelSize, Seq, SpaceId,
-        SpaceMask, WindowId, WindowTags,
+        BackingType, DesktopPoint, DesktopRect, DesktopSize, HostTime, Pid, PixelSize, Seq,
+        SpaceId, SpaceMask, WindowId, WindowTags,
     };
     use sugarplum_protocol::{Decode, Frame, Header, spaces};
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
@@ -491,7 +491,7 @@ mod tests {
         }
 
         fn input(&mut self, input: Input) {
-            for delivery in self.server.input(input, 1).deliveries {
+            for delivery in self.server.input(input, HostTime::from_nanos(1)).deliveries {
                 self.clients.deliver(delivery);
             }
         }

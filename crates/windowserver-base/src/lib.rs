@@ -36,8 +36,8 @@ mod window;
 mod window_list;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, Pid, PortHandle,
-    RefreshRate, ScreenshotError, Seq, WindowId,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, HostTime, Pid,
+    PortHandle, RefreshRate, ScreenshotError, Seq, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -161,9 +161,9 @@ pub struct WindowServer<B> {
     structural:
         std::collections::BTreeMap<sugarplum_models::StructuralRegionId, mach::StructuralRegion>,
     next_structural_id: sugarplum_models::StructuralRegionId,
-    /// The latest time the caller gave the server, host monotonic nanoseconds: the timestamp of events that no input
+    /// The latest time the caller gave the server: the timestamp of events that no input
     /// stamped, such as an app's activation.
-    clock_ns: u64,
+    clock: HostTime,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -190,7 +190,7 @@ impl<B: Backings> WindowServer<B> {
             presenters: std::collections::HashMap::new(),
             structural: std::collections::BTreeMap::new(),
             next_structural_id: sugarplum_models::StructuralRegionId(1),
-            clock_ns: 0,
+            clock: HostTime::default(),
         }
     }
 
@@ -318,15 +318,15 @@ impl<B: Backings> WindowServer<B> {
         self.windows.iter().any(Window::is_fading)
     }
 
-    /// Move the fades to `now_ns`, a monotonic time. The first call after a fade began is when it
+    /// Move the fades to `now`. The first call after a fade began is when it
     /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
-    pub fn tick(&mut self, now_ns: u64) -> bool {
-        self.clock_ns = self.clock_ns.max(now_ns);
+    pub fn tick(&mut self, now: HostTime) -> bool {
+        self.clock = self.clock.max(now);
         let mut changed = false;
         for win in self.windows.iter_mut() {
             if win.is_fading() {
                 changed = true;
-                if win.advance_fade(now_ns) {
+                if win.advance_fade(now) {
                     tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");
                 }
             }

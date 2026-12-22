@@ -23,28 +23,11 @@ Guidance for coding agents working on Sugarplum.
 
 ## Repository Layout
 
-- [`HANDOFF.md`](HANDOFF.md) — Active VM workflow, evidence links, and next step.
+- Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust: it sets crate boundaries, naming and where `unsafe` is allowed. Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
-- [`Cargo.toml`](Cargo.toml) — Rust 2024 workspace for `crates/*`, following [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md). Crates use the `sugarplum-` prefix; never name a crate, module, or directory `core`.
-- Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest. `unsafe` is allowed only in `sugarplum-sys`, `sugarplum-skylight-ffi`, `sugarplum-layer-readback` (its two C-ABI entry points and the pointer reads and writes in them, allowed per item), and the small smithay/`mmap` calls in `sugarplum-windowserver` (one unsafe op per block with `// SAFETY:`, enforced by clippy); every other crate uses `#![forbid(unsafe_code)]`.
-- [`crates/skylight/`](crates/skylight/Cargo.toml) — The SkyLight overlay (`sugarplum-skylight`): windows, shared-memory backing, input, native events, and AppKit activation. [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports its C ABI, limited to the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt). [`crates/layer-readback/`](crates/layer-readback/src/lib.rs) (`sugarplum-layer-readback`) is the small library inserted into apps that run on Apple's SkyLight: it interposes only the symbols of [`interposed.txt`](crates/layer-readback/interposed.txt) and reads layers back for pixels (reusing `sugarplum-skylight`'s `bitmap`). Darwin bindings live in [`crates/sys/`](crates/sys/src/lib.rs), logging in [`crates/logging/`](crates/logging/Cargo.toml) (`sugarplum-logging`), shared value types in [`crates/models/`](crates/models/src/lib.rs) (`sugarplum-models`), and the IPC wire format in [`crates/protocol/`](crates/protocol/src/lib.rs) (`sugarplum-protocol`).
-- [`crates/windowserver-base/`](crates/windowserver-base/src/lib.rs) — The WindowServer state machine (`sugarplum-windowserver-base`): windows, stacking, Spaces, input routing and sessions, with no I/O. It builds and tests on macOS. [`crates/mig/`](crates/mig/src/lib.rs) (`sugarplum-mig`) is Big Sur WindowServer's Mach (MIG) wire format, routine table and typed handshake routines, and [`crates/mach-relay/`](crates/mach-relay/src/lib.rs) the relay that forwards Mach messages to the compositor from inside Darling.
-- [`crates/windowserver/`](crates/windowserver/Cargo.toml) — Rust `smithay` (pinned `master` commit in [`Cargo.toml`](Cargo.toml)) nested Wayland compositor (`sugarplum-windowserver`) around it: [`ipc.rs`](crates/windowserver/src/ipc.rs) sockets, the winit and DRM backends and rendering, plus [`Dockerfile.build`](crates/windowserver/Dockerfile.build).
-- [`scripts/build-windowserver.sh`](scripts/build-windowserver.sh) — Cross-compiles `sugarplum-windowserver` to `x86_64-unknown-linux-gnu` ELF inside OrbStack Docker (`dist/windowserver/sugarplum-windowserver`).
-- [`scripts/cross-build-darling.sh`](scripts/cross-build-darling.sh) — Cross-builds pinned Darling in `sugarplum/cross-build:debian13` ([`scripts/container/Dockerfile.cross`](scripts/container/Dockerfile.cross), [`scripts/container/cross-build-inner.sh`](scripts/container/cross-build-inner.sh)).
+- [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports only the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt), and [`crates/layer-readback/`](crates/layer-readback/src/lib.rs) interposes only those in [`interposed.txt`](crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
-- [`scripts/bootstrap-debian13.sh`](scripts/bootstrap-debian13.sh) — Installs Darling on Debian 13 and runs a CLI smoke test.
-- [`config/cache-allowlists/`](config/cache-allowlists/) — Verified Big Sur shared-cache image allowlists ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt), `dock-images.txt`, `finder-images.txt`, `systemuiserver-images.txt`, `controlcenter-images.txt`); [`config/skylight-mig/`](config/skylight-mig/20G1443.tsv) holds the generated WindowServer MIG table.
-- [`patches/dyld/`](patches/dyld/) — [`build-probe.sh`](patches/dyld/build-probe.sh) & [`cache-probe-verified.patch`](patches/dyld/cache-probe-verified.patch) build `dist/dyld-cache-probe` using fast pinned header magic + 16-byte cache UUID (`189a6052-c484-3fd5-80ef-60e6747735c8`) + exact file size (`2449473536` bytes).
-- [`overlays/`](overlays/) — [`build-compat-overlays.sh`](overlays/build-compat-overlays.sh) builds `x86_64` Mach-O overlays into `dist/overlays/`. `SkyLight` (layered over `SkyLightStock`) comes from the Rust crate. Other overlays come from [`overlays/src/`](overlays/src/crash_trace.c):
-  - [`libsystem_eligibility_compat.c`](overlays/src/libsystem_eligibility_compat.c) — Eligibility stubs for Big Sur frameworks.
-  - [`crash_trace.c`](overlays/src/crash_trace.c) — `SA_ONSTACK` signal backtraces, `SIGTERM` handler, and per-thread `tl_in_os_log` recursion guard.
-  - [`SystemVersion.plist`](overlays/src/SystemVersion.plist) — Big Sur `11.7.11` (`20G1443`) identity inside experimental prefixes.
-  - [`app_startup_metadata_probe.c`](overlays/src/app_startup_metadata_probe.c) — Opt-in startup probe for the paired workflow.
-  - [`iosurface_service_probe.c`](overlays/src/iosurface_service_probe.c) — Standalone `IOSurfaceRoot` lookup diagnostic. [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is the superseded limit override, kept for the archive. [`memory_entry_probe.c`](overlays/src/memory_entry_probe.c) — Two-process Mach memory-entry sharing probe (`just vm-test memory-entry`).
-- [`harness/`](harness/README.md) — Organized into `vm/`, `tests/`, `shims/`, `tools/`, and `session/`. The README describes each script.
-- [`docs/internals/`](docs/internals/README.md) — Notes on macOS internals.
-- `logs/` — Gitignored local runtime (`logs/vm/`) and build (`logs/build/`) logs and screenshots.
+- [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
 - **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/*.tar.zst`.
 
 ## Build & Verification Workflows
@@ -73,8 +56,6 @@ Guidance for coding agents working on Sugarplum.
    ```bash
    bash scripts/build-windowserver.sh
    ```
-   - Cross-compiles inside native `arm64` Docker (`sugarplum/cross-build:debian13` base image) to `--target x86_64-unknown-linux-gnu` using `--network=host` (avoids BuildKit bridge download stalls).
-   - Output ELF goes to `dist/windowserver/sugarplum-windowserver` (~9 MB).
    - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries) or `--test` (`just test-linux`: the same, then every test binary in a `linux/amd64` container, nonzero exit on a failure); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
@@ -84,18 +65,13 @@ Guidance for coding agents working on Sugarplum.
 ## Wayland & IPC / SHM Contract
 
 - **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in WindowServer (`sugarplum-windowserver-base`). SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
-- **64-byte `Frame`**: Little-endian, `magic = 0x41515541U`, with compile-time size and alignment asserts. SkyLight and the compositor both use [`sugarplum-protocol`](crates/protocol/src/frame.rs).
-- **Socket & SHM path mapping across Darling chroot**:
-  - Resolve every runtime path through [`sugarplum_models::paths`](crates/models/src/paths.rs); everything shared is under host `/tmp/sugarplum/` (mode 1777).
-  - Host Linux `/tmp/sugarplum/windowserver.sock` <-> Darling `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`.
-  - Window buffers are `surfaces/<pid>-<wid>.shm`, debug pixel dumps `dumps/<wid>.bgra` and SkyLight logs `logs/skylight-<pid>.log` in the same directory.
-  - Note: Darling's `/tmp` resolves inside the prefix at `$DPREFIX/private/tmp`, whereas `/Volumes/SystemRoot/tmp` accesses host Linux `/tmp` directly.
-- **Pixel format**: `CGBitmapContextCreate(..., 8, w * 4, srgb, 0x2002)` (`kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little`) = Wayland `Fourcc::Argb8888`. `winit` GLES framebuffer compositing uses `Transform::Flipped180` in `renderer.render(...)` so `(0, 0)` maps top-left.
-- **QuartzCore readback**: `SLSSetWindowLayerContext(cid, wid, CAContext *)` passes an Objective-C `CAContext *` directly; software readback renders `[[ca_ctx layer] renderInContext:cg_ctx]` with a thread-local reentrancy guard in [`window.rs`](crates/skylight/src/window.rs).
+- **Wire format, paths and pixels**: read [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) before changing frames, sockets, shared memory, runtime paths, pixel formats or layer readback. Resolve every runtime path through [`sugarplum_models::paths`](crates/models/src/paths.rs).
 
 ## VM Test Constraints
 
-- **Native Wayland only**: Launch `sugarplum-windowserver` directly on KDE Wayland with `env -u DISPLAY XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland`. Capture screenshots using `QT_QPA_PLATFORM=wayland spectacle -b -n -o ...`. With `SUGARPLUM_HARNESS_BACKEND=drm`, the runners instead start it with `--backend drm` on vt8 under seatd (KDE stays on its own VT, which the harness finds at run time: tty2 under SDDM auto login, otherwise tty1), take screenshots through its `OP_SCREENSHOT` IPC, and must restore KDE's VT on every exit path through [`sugarplum-vm-vt.sh`](harness/tests/sugarplum-vm-vt.sh).
+**Read [`docs/VM_TESTING.md`](docs/VM_TESTING.md) before any VM run**: launch commands, the DRM backend, thermal checks, garbage collection and the required Big Sur AppKit settings.
+
+- **Native Wayland only**: never X11 or Xephyr. DRM runs must restore KDE's VT on every exit path.
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.
   - Changes confined to one app's runner or overlay (for example Finder): that app's mode only.
@@ -104,11 +80,10 @@ Guidance for coding agents working on Sugarplum.
   - Say which modes ran. A single pass shows that the change works, not that startup is reliable.
 - **Verify after every remote run**: compare the `/usr/local/libexec/darling/usr/lib/dyld` mtime before and after the test.
 - Keep probes bounded and clean up their background processes and sockets.
-- **Collect VM garbage**: after a task's VM runs, once the evidence you keep is in `logs/vm/`, and before a run if the VM has under 10 GB free, run [`sugarplum-vm-gc.sh`](harness/tests/sugarplum-vm-gc.sh) (`harness/vm/vm-ssh.sh 'bash ~/sugarplum-work/stage/sugarplum-vm-gc.sh'`; `just vm-stage` stages it). It only lists by default: check the list, then add `--apply`. Put a `.keep` file in a directory that must survive, add a runner's new prefix to its `keep_prefixes`, and delete your one-off copies when done.
-- **Check the host's thermal state**: The VM runs on a Mac (macOS) that throttles under thermal pressure, which slows the VM and everything in it. Use [`harness/host-thermal.sh`](harness/vm/host-thermal.sh) on the Mac for this. **Do not write your own thermal check or sampler**; if it is missing something, extend it. Run it before a run (no arguments for the full report) and note the state (`nominal`, `fair`, `serious`, `critical`). `just vm-test` already uses it to stream the state to the VM during the run; for other long runs use `--watch`. `nominal` and `fair` are not blockers: run, and do not wait or rerun just to reach `nominal`. Only `serious` and `critical` are significant: use `--wait` before starting or rerunning, which backs off exponentially until the state is `fair` or better, or times out. Do not read a timeout, slow startup, or missed deadline as a product failure, or a pass under light load as proof of reliability, without that context. If the state reached `serious` or `critical`, record it with the result, and rerun after the host cools before concluding a regression or a fix. Raw-run evidence in [`HANDOFF.md`](HANDOFF.md) should say what the thermal state was.
+- **Collect VM garbage** with [`sugarplum-vm-gc.sh`](harness/tests/sugarplum-vm-gc.sh) after a task's VM runs, and before a run if the VM has under 10 GB free. Check its list before adding `--apply`.
+- **Check the host's thermal state** with [`harness/host-thermal.sh`](harness/vm/host-thermal.sh) before a run. **Do not write your own thermal check or sampler.** Run at `nominal` or `fair`; at `serious` or `critical`, use `--wait`, record the state with the result, and rerun after the host cools before concluding a regression or a fix.
 - **Isolation**: Keep all experimental binaries, frameworks, resources (`Resources -> Versions/Current/Resources` symlinks), and logs inside `$DPREFIX` and `~/sugarplum-work/`.
-- **Required runtime settings for Big Sur AppKit**:
-  - `DYLD_SHARED_REGION=private`, `DYLD_SHARED_CACHE_DIR=.../media/20G1443/dyld`, `DARLING_DYLD_CACHE_PROBE_IMAGE=...`, `OBJC_DISABLE_PREOPTIMIZATION=YES` (never set `OBJC_DISABLE_TAGGED_POINTERS`), `DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib`.
+- Never set `OBJC_DISABLE_TAGGED_POINTERS`.
 - **Development VMs**: a Debian 13 VM for Darling runs (the default) and an x86_64 Big Sur VM with SIP and AMFI off for reference and debugging. Their folders, SSH endpoints and logins are in the gitignored `DEVELOPMENT_VM.md` and `.env`; select one with `SUGARPLUM_HARNESS_VM` or `--vm` (see [`harness/README.md`](harness/README.md)). Never commit VM credentials.
 
 ## Replacing Apple Components
@@ -143,9 +118,7 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
 
 The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/13) tracks status. [`ROADMAP.md`](ROADMAP.md) and its backlog still own plans and **Done** tests. The orchestrator keeps issues current with `gh`.
 
-- **Working**: set the issue **In progress** when you start and reference it in commits (`Refs #n`). Close it (or use `Closes #n`) only after its **Done** test is verified, with a short comment on what ran. Then move issues it was blocking out of **Blocked**.
-- **New work or defects**: check for an existing issue first. Give a new one a milestone (`0.1.0 Alpha`, `1.0.0-beta.1`, `After 1.0`; none for unscheduled defects), labels (`goal`, `release-gate`, `bug`, `enhancement`, `documentation`, `area:*`), and in the project a Status (Backlog, Ready, In progress, Blocked, Done), Priority (P0 current milestone, P1 next release requirement, P2 the rest), Size and, for goals, Roadmap order. Use sub-issues and "blocked by" for dependencies, and split a goal only when work on it starts.
-- **Roadmap changes**: update the matching issues, milestones, order and dependencies in the same task.
+- **Issues**: follow [`docs/GITHUB_WORKFLOW.md`](docs/GITHUB_WORKFLOW.md) when you start, file or close one. Close an issue only after its **Done** test is verified.
 - **"Finish session"**: when the user says this (or something like it) after a task or goal, wrap up: run the offline checks, commit and push the changes, then do the GitHub routine above: close, open or update the affected issues, milestones and project fields. Report what was pushed and what changed on GitHub.
 - Never put Apple files, raw logs or credentials in issues. Ask before deleting issues, milestones, labels, fields or views.
 

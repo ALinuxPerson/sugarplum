@@ -1,2 +1,1 @@
 @AGENTS.md
-@DEVELOPMENT_VM.md

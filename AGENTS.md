@@ -37,7 +37,7 @@ Guidance for coding agents working on Sugarplum.
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py` and `symbolize-frames.py`, and `test-relay-harness.sh`, `test-readiness.sh` and `test-vm-forward.sh`; they need Bash 5).
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py` and `symbolize-frames.py`, and `test-relay-harness.sh`, `test-readiness.sh` and `test-vm-forward.sh`; they need Bash 5).
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash

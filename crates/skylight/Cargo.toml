@@ -1,6 +1,6 @@
 [package]
 name = "sugarplum-skylight"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -8,10 +8,10 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-evdev.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
+evdev.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

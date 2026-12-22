@@ -1,6 +1,6 @@
 [package]
 name = "sugarplum-sys"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -29,10 +29,9 @@ link-frameworks = ["frameworks"]
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-models.workspace = true
 
-euclid.workspace = true
-
 block2 = { workspace = true, optional = true }
 dispatch2 = { workspace = true, optional = true }
+euclid.workspace = true
 libc = { workspace = true, optional = true }
 mach2.workspace = true
 memmap2 = { workspace = true, optional = true }

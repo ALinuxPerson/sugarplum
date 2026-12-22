@@ -1,6 +1,6 @@
 [package]
 name = "sugarplum-skylight-ffi"
-version = "0.1.0"
+version.workspace = true
 edition.workspace = true
 license.workspace = true
 
@@ -12,9 +12,9 @@ crate-type = ["staticlib"]
 
 [dependencies]
 sugarplum-logging.workspace = true
-sugarplum-skylight.workspace = true
-sugarplum-sys = { workspace = true, features = ["frameworks"] }
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
+sugarplum-skylight.workspace = true
+sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 tracing.workspace = true

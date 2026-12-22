@@ -53,7 +53,7 @@ Follow [ROADMAP.md](ROADMAP.md) for priorities and acceptance tests.
 ## Common commands
 
 Run `just` from the repository root for the [recipe list](Justfile):
-- `just check` — runs `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo doc` for macOS crates, and Markdown link checks.
+- `just check` — runs `cargo fmt --check`, `cargo clippy`, `cargo test` and `cargo doc` for macOS crates, and the Cargo manifest and Markdown link checks.
 - `just build-windowserver` — cross-compiles `sugarplum-windowserver` to `dist/windowserver/sugarplum-windowserver`.
 - `just build-windowserver --check` — Linux Clippy and rustdoc, plus test binaries in `dist/windowserver/tests/` to run on the VM. `just check` cannot build the compositor, so run this after changing it.
 - `just build-darling` — cross-builds Darling via `scripts/cross-build-darling.sh`.

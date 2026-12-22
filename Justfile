@@ -4,12 +4,14 @@ set positional-arguments
 default:
     @just --list
 
-# Run offline checks: formatting, clippy, macOS tests, rustdoc, Markdown links, and the harness tools' self-tests
+# Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, Markdown links, and the harness tools' self-tests
 check:
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
     RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
+    python3 scripts/check-cargo-manifests.py --self-test
+    python3 scripts/check-cargo-manifests.py
     python3 scripts/check-md-links.py
     python3 harness/tools/skylight-mig-table.py --self-test
     python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv

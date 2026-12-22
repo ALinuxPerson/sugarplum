@@ -6,10 +6,16 @@ Rules and conventions for all Rust crates under `crates/`.
 
 Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
 
-## Cargo Dependencies
+## Cargo Manifests
 
-- Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
-- In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
+[`scripts/check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) enforces everything in this section and runs in `just check`. It also checks the inherited lints, the `sugarplum-` prefix and that no crate directory is called `core`. It only reports, so fix the manifest by hand.
+
+- **Package fields:** every member uses `version.workspace = true`, `edition.workspace = true` and `license.workspace = true`.
+- **Root:** declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, with their versions, paths and features. This includes every workspace crate (`sugarplum-*`) and any build, dev and target-specific dependencies.
+- **Members:** inherit each dependency with `name.workspace = true` in the appropriate dependency table. Only two settings may be added:
+  - `optional = true`, which Cargo doesn't allow in the root: `objc2 = { workspace = true, optional = true }`.
+  - `features` on a workspace crate, to select features only that member needs: `sugarplum-sys = { workspace = true, features = ["frameworks"] }`. Members can't remove a feature set in the root, and `sugarplum-mach-relay` must not get `frameworks`.
+- **Order:** in the root and in each member dependency table, put the workspace crates first, then one blank line, then the external crates. Sort each group alphabetically, with no blank lines inside it.
 
 ## Naming
 

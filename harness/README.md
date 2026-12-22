@@ -65,6 +65,7 @@ There are two QEMU development VMs on the Mac, both reached over SSH on `127.0.0
 | [`vm-trees.sh`](vm/vm-trees.sh) | Sourced by `vm-stage.sh` and `vm-bootstrap.sh`: ssh and scp wrappers, tree signatures (`harness/tools/tree-sig.py`), `stage_tree` and the overlay tree layout. [`test-vm-trees.sh`](tests/test-vm-trees.sh) checks the layout and signatures offline. |
 | [`vm-migrate-workspace.sh`](vm/vm-migrate-workspace.sh) | Runs on the Debian VM before staging. Moves the idle workspace to `~/sugarplum-work` and leaves an alias for paths stored in existing prefixes. |
 | [`vm-askpass.sh`](vm/vm-askpass.sh) | Host `SSH_ASKPASS` helper: prints `SUGARPLUM_HARNESS_ASKPASS_PASSWORD`, which `vm-ssh.sh` and `vm-scp.sh` export for their ssh child only. The Debian VM's own `~/sugarplum-work/stage/vm-askpass.sh` (the scripts' `SUDO_ASKPASS`, because `sudo -n` has no cached ticket in a non-interactive session) is not this file: `vm-stage.sh` and `vm-bootstrap.sh` generate it from the VM password and write it with mode 700. |
+| [`check-cargo-manifests.py`](../scripts/check-cargo-manifests.py) | Checks the Cargo manifests against [`RUST_STYLE.md`](../docs/RUST_STYLE.md#cargo-manifests): inherited fields, where dependencies are declared, and their order. `just check` runs it. |
 | [`check-md-links.py`](../scripts/check-md-links.py) | Reports broken local links and heading anchors in the repository's Markdown files: `python3 harness/check-md-links.py`. Run it before committing. |
 
 ## Clean VM setup

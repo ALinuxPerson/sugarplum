@@ -21,7 +21,7 @@ Read the surrounding file, not just the hunk. Most of these rules depend on cont
 
 ## Where to spend your attention
 
-`[workspace.lints]` in the root `Cargo.toml` already covers part of the guide (missing docs, `const fn`, `mod.rs`, `SAFETY` comments, unsafe granularity), and `just check` fails on it. Don't run `just check` or Clippy yourself, and don't report what those lints would catch. Do look at any new `#[allow]` or `#[expect]` that silences one of them, and at whether a `SAFETY` comment gives the actual reason the invariants hold, which no lint can judge.
+`[workspace.lints]` in the root `Cargo.toml` already covers part of the guide (missing docs, `const fn`, `mod.rs`, `SAFETY` comments, unsafe granularity), and `scripts/check-cargo-manifests.py` covers its "Cargo Manifests" section. `just check` fails on both. Don't run `just check` or Clippy yourself, and don't report what those lints or that script would catch. Do look at any new `#[allow]` or `#[expect]` that silences one of them, and at whether a `SAFETY` comment gives the actual reason the invariants hold, which no lint can judge.
 
 What is left needs reading and searching:
 
@@ -31,7 +31,7 @@ What is left needs reading and searching:
 - **Crate boundaries**: whether the code sits in the crate the guide assigns it to, and whether a sans-IO crate has gained I/O.
 - **Global state and `unsafe` placement**: compare against the exact exceptions the guide lists. Similar code that already exists elsewhere is not an exception.
 - **Environment variables, runtime paths and logging**: reads that bypass `sugarplum_models::env`, paths that bypass `sugarplum_models::paths`, events with values formatted into the message instead of structured fields, and events at the wrong level.
-- **`#[inline]`, test layout, naming, and dependency declarations and their order.**
+- **`#[inline]`, test layout and naming.**
 
 Existing code doesn't settle what the guide means, but it is evidence. If the pattern you are about to report appears widely in code the change didn't touch, reread the rule. Then either drop the finding, or report it once as a place where the guide and the codebase disagree, instead of once per line.
 

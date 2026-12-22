@@ -11,10 +11,9 @@ Guidance for coding agents working on Sugarplum.
 ## Agent Roles (Orchestrator / Coder)
 
 - **Orchestrator**: does research, writes the spec, runs VM tests, and reviews results against [`HANDOFF.md`](HANDOFF.md). It owns evidence and handoff updates.
-- **Coder**: writes the project code (Rust crates, overlays, harness scripts) to the orchestrator's spec. It follows every build, verification, dependency, and harness convention in this file.
+- **Coder**: writes the project code (Rust crates, overlays, harness scripts) to the orchestrator's spec. It follows every build, verification, dependency, and harness convention in this file and [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md).
 - **Pick the roles by the model running the session**:
-  - **Claude Sonnet** is the main session: it plays both roles. Write code inline. Do **not** spawn a code-writing subagent.
-  - **Any other Claude model** (for example Opus or Fable) is the main session: it acts as orchestrator and delegates code writing to **one** reused Sonnet subagent. Reuse that subagent for follow-ups instead of spawning a new one.
+  - **Claude models**: see [`CLAUDE.md`](CLAUDE.md).
   - **GPT 6.3 Astra** is the main session: it acts as orchestrator, and **GPT 6.2 Sol** acts as coder.
   - **GPT 6.2 Sol** is the main session: it is the coder and writes code inline.
   - **Any other model**: write code inline unless the user assigns roles.
@@ -23,12 +22,12 @@ Guidance for coding agents working on Sugarplum.
 
 ## Repository Layout
 
-- Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust: it sets crate boundaries, naming and where `unsafe` is allowed. Inherit workspace lints with `[lints]` and `workspace = true` in every member manifest.
+- Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
 - [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports only the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt), and [`crates/layer-readback/`](crates/layer-readback/src/lib.rs) interposes only those in [`interposed.txt`](crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
-- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/*.tar.zst`.
+- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
 
 ## Build & Verification Workflows
 
@@ -103,16 +102,10 @@ Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling wor
   3. If it is a whole Darling subsystem, such as the ARM64 port, Metal on Vulkan or XPC shared memory, use upstream's work, patch only the blockers our runners hit, and record the dependency in [`ROADMAP.md`](ROADMAP.md). Taking over such a subsystem is a deliberate decision recorded in the roadmap, made only if upstream stalls and the roadmap cannot move without it.
 - **Third-party Mac apps** follow the same rules: a failure in a shared runtime piece our session depends on is in scope, preferably fixed upstream. A failure only in a Darling component we bypass is not.
 
-## Cargo Dependencies
-
-- Declare all dependencies in the root [`Cargo.toml`](Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
-- In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
-
 ## Runtime Logging
 
-- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
-- Send the same events to stderr and an append-only file. Use `SUGARPLUM_LOG` to filter both outputs, with `info` as the default. Set `SUGARPLUM_WINDOWSERVER_LOG_FILE` or `SUGARPLUM_SKYLIGHT_LOG_FILE` to override that component's log file. Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
-- WindowServer defaults to `$XDG_STATE_HOME/sugarplum/windowserver.log`. SkyLight uses a per-process host `/tmp/sugarplum/logs/skylight-<pid>.log`. Use the VM harness run directory for explicit file overrides.
+- Components send the same events to stderr and an append-only file. `SUGARPLUM_LOG` filters both, with `info` as the default. The code conventions are in [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md#logging).
+- WindowServer logs to `$XDG_STATE_HOME/sugarplum/windowserver.log` and SkyLight to a per-process host `/tmp/sugarplum/logs/skylight-<pid>.log`. Override them with `SUGARPLUM_WINDOWSERVER_LOG_FILE` and `SUGARPLUM_SKYLIGHT_LOG_FILE`; use the VM harness run directory for explicit overrides.
 
 ## GitHub Issues & Project
 
@@ -129,7 +122,6 @@ The private [Sugarplum project](https://github.com/users/ALinuxPerson/projects/1
   - Read by Darling, including our patches to it: `DARLING_*` (`DARLING_DSMOS_KEY`, `DARLING_DYLD_CACHE_PROBE_IMAGE`).
   - Read by Sugarplum: `SUGARPLUM_<CONSUMER>_*`, where the consumer is `WINDOWSERVER`, `SKYLIGHT`, `RBS` (the RunningBoard shim), `MACH_RELAY`, `LAYER_READBACK` (the readback library), `HARNESS` (`harness/`), `BUILD` (the overlay build) or `CROSS_BUILD` (the Darling cross-build container). A runner that only passes a component's variable through keeps the component's name.
   - Shared by the Rust components: `SUGARPLUM_LOG`, the log filter.
-  - Rust crates read every variable through [`sugarplum_models::env`](crates/models/src/env.rs).
   - Names owned by others stay as they are: `DPREFIX`, `STUB_VERBOSE` (Darling's stock stubs), `DYLD_*`, `XKB_*` and so on.
 - **Git on macOS**: Invoke `/Library/Developer/CommandLineTools/usr/bin/git` in agent/sandbox shells if `/usr/bin/git` fails with `xcrun_db` permission errors. Local repo has `commit.gpgsign=false`.
 - **Inspecting Big Sur shared cache**:

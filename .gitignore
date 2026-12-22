@@ -20,6 +20,12 @@ dist/*.tar.zst
 dist/mldr/
 dist/macos-probe/
 
+# Darling cross-build logs
+dist/logs/
+
+# Python bytecode
+__pycache__/
+
 # Local notes that stay off GitHub
 /private/
 /DEVELOPMENT_VM.md

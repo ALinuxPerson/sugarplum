@@ -4,7 +4,12 @@ Rules and conventions for all Rust crates under `crates/`.
 
 ## Lints
 
-Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux.
+Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inherited by every crate. `just check` runs Clippy and `cargo doc` with `-D warnings`; `just build-windowserver --check` does the same for the compositor on Linux. Inherit the lints with `[lints]` and `workspace = true` in every member manifest.
+
+## Cargo Dependencies
+
+- Declare all dependencies in the root [`Cargo.toml`](../Cargo.toml) under `[workspace.dependencies]`, including every workspace crate (`sugarplum-*`) and any build, dev, and target-specific dependencies. Sort the workspace crates alphabetically first, then add one blank line and sort the third-party crates alphabetically.
+- In member manifests, inherit dependencies with `workspace = true` in the appropriate dependency table. Put shared paths, versions, and feature settings in the root declaration.
 
 ## Naming
 
@@ -44,6 +49,16 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in `sugarplum-skylight`, non-blocking in `sugarplum-windowserver`) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
 13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`.
+
+## Logging
+
+- Use `tracing` with structured fields for Rust runtime diagnostics. Initialize `tracing-subscriber` through [`sugarplum-logging`](../crates/logging/src/lib.rs) at executable entry points. Embedded libraries such as SkyLight use a scoped dispatch so they preserve the host application's subscriber.
+- Send the same events to stderr and an append-only file, both filtered by `SUGARPLUM_LOG`.
+- Put routine lifecycle events at `info` and per-request, input, and frame diagnostics at `debug`.
+
+## Environment Variables
+
+Read every variable through [`sugarplum_models::env`](../crates/models/src/env.rs). The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions).
 
 ## Unsafe Attributes per Crate
 

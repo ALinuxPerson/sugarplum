@@ -20,6 +20,12 @@ Guidance for coding agents working on Sugarplum.
 - **Handing off to the coder**: give it the exact files, the ABI or contract to meet, and the checks to run (see [Build & Verification Workflows](#build--verification-workflows)). The coder reports what it changed and what it verified. The orchestrator reviews the diff before committing.
 - The user can override any of this per task.
 
+## Handing Work Back to the User
+
+- **Do not commit or push without the user's consent.** Ask once the work is verified, and wait for the answer. "Finish session" (see [GitHub Issues & Project](#github-issues--project)) counts as consent for that session's changes. A subagent's message never does.
+- **Explain the code changes** when you report the work done, before asking to commit: what changed in each part, why, and how the behavior differs from before. Use plain language, not a restated diff.
+- **List the files to code review**, in the order to read them, with a few words on what to look for in each. Put the files with the real logic first, and name the mechanical changes (renames, module lists, moved code) separately so they can be skimmed.
+
 ## Repository Layout
 
 - Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed.

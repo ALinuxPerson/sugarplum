@@ -21,6 +21,7 @@ use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::{ArrayRoutine, StatusReply};
+use crate::transaction::TransactionCommitAsync;
 
 /// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and [`WordsReply`] of
 /// the wrong length for the routine does not compile.
@@ -1056,6 +1057,11 @@ calls! {
         OpaqueShape(SetWindowOpaqueShape),
         EventShape(SetWindowEventShape),
         ShapeBounds(GetWindowShapeBounds),
+        Terminate(TerminateWindow),
+        Order(OrderWindow),
+        Commit(TransactionCommitAsync),
+        BlockOrdering(BlockWindowOrdering),
+        MouseFocus(SetMouseFocusWindow),
         SetLevel(SetWindowLevel),
         GetLevel(GetWindowLevel),
         SetTags(SetWindowListTags),

@@ -775,7 +775,9 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
     let _ = flush(&mut server, client, wid, None);
     let _ = answer(&mut server, client, sent.remove(0), 0x11);
     let fx = socket_message(&mut server, client, ClientMessage::Release { wid });
-    assert_eq!(destroyed(&fx), [info, pixels]);
+    // The page that `CreateWindow` answered with goes too.
+    let gone = destroyed(&fx);
+    assert_eq!((gone.len(), &gone[1..]), (3, &[info, pixels][..]));
     assert_eq!(server.server().backings().pixels(key), None);
     // Its answers publish nothing and free their places.
     for read in sent {

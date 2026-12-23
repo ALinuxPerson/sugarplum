@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DisplayChangedSeed, HostTime, Pid, PortHandle, ScreenshotError,
     Seq, StructuralRegionId,
@@ -38,6 +39,8 @@ pub struct MachWindowServer<B> {
     pub(crate) memory: Memory,
     /// The color spaces clients registered, for the whole session.
     pub(crate) color_spaces: ColorSpaces,
+    /// The opcodes of transaction operations that were met and are not read, each logged once.
+    pub(crate) unread_opcodes: FxHashSet<Opcode>,
     /// The seed of the display system state Apple's SkyLight caches: it sends back the one it has, and gets the
     /// state only when it differs. Starts at 8 (what the Big Sur reference VM answered) and is bumped by nothing yet:
     /// the display configuration does not change after the session starts.
@@ -67,6 +70,7 @@ impl<B: Backings> MachWindowServer<B> {
             key_translation: KeyTranslation::default(),
             memory: Memory::default(),
             color_spaces: ColorSpaces::default(),
+            unread_opcodes: FxHashSet::default(),
             display_seed: 8,
             display_changed_seed: DisplayChangedSeed(4),
             next_service_request: 1,
@@ -311,6 +315,9 @@ impl<B: Backings> MachWindowServer<B> {
     ) {
         let (pid, wid) = key;
         if let Some(state) = state {
+            if let Some(page) = state.state_page {
+                self.memory_destroy(owner, page, fx);
+            }
             self.release_client_backing(key, owner, &state.backing, fx);
         }
         // Only a window of a Mach connection has a presenter: a socket-path app's pixels never go through one.

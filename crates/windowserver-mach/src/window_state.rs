@@ -2,7 +2,7 @@
 
 use sugarplum_mig::region::Region;
 use sugarplum_mig::window::PropertyValue;
-use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, WindowLocal};
+use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, PortHandle, WindowLocal};
 
 use super::ClientBacking;
 
@@ -13,6 +13,8 @@ pub(crate) struct WindowState {
     pub owner: ConnectionId,
     /// What Apple's SkyLight set over Mach and the server has no other state for, stored so a getter returns it.
     pub attributes: MachWindow,
+    /// The page `CreateWindow` answered with, which goes with the window.
+    pub state_page: Option<PortHandle>,
     /// The memory objects Apple's client draws the window into.
     pub backing: ClientBacking,
 }
@@ -23,6 +25,7 @@ impl WindowState {
         Self {
             owner,
             attributes: MachWindow::default(),
+            state_page: None,
             backing: ClientBacking::default(),
         }
     }

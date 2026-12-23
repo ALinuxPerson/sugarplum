@@ -13,17 +13,18 @@ use sugarplum_mig::message::MigError;
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{
-    CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply, DeleteWindowProperty,
-    DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile, GetWindowDepth,
-    GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowTags,
+    BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
+    DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
+    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowTags,
     MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, OrderFrontConditionally,
     PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
-    ReorderWindows, ResolutionReply, SetWindowColorProfile, SetWindowCornerMask,
-    SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance,
-    SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel, SetWindowListTags,
-    SetWindowOpaqueShape, SetWindowProperty, SetWindowRegionInline, SetWindowResolution,
-    SetWindowShadowParametersWithStretch, ShapeBoundsReply, ShapeWindow, WINDOW_STATE_PAGE_SIZE,
-    WindowCall, WindowIsOrderedIn, WindowSetActiveShadowLegacy, WindowSetShadowProperties, done,
+    ReorderWindows, ResolutionReply, SetMouseFocusWindow, SetWindowColorProfile,
+    SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha,
+    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel,
+    SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty, SetWindowRegionInline,
+    SetWindowResolution, SetWindowShadowParametersWithStretch, ShapeBoundsReply, ShapeWindow,
+    TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn,
+    WindowSetActiveShadowLegacy, WindowSetShadowProperties, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
@@ -42,6 +43,9 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::Shape(_)
         | W::SetLevel(_)
         | W::GetLevel(_)
+        | W::Terminate(_)
+        | W::Order(_)
+        | W::Commit(_)
         | W::SetTags(_)
         | W::GetTags(_)
         | W::SetResolution(_)
@@ -62,9 +66,12 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::SetProperty(_)
         | W::DeleteProperty(_) => Outcome::Stored,
         W::Constraints(_) => Outcome::Stored,
-        W::GetDepth(_) | W::MovementGroup(_) | W::ManagedDisplay(_) | W::Reorder(_) => {
-            Outcome::Provisional
-        }
+        W::GetDepth(_)
+        | W::MovementGroup(_)
+        | W::ManagedDisplay(_)
+        | W::Reorder(_)
+        | W::BlockOrdering(_)
+        | W::MouseFocus(_) => Outcome::Provisional,
         W::Owner(_)
         | W::OrderFront(_)
         | W::MoveOnSeed(_)
@@ -111,8 +118,35 @@ impl<B: Backings> MachWindowServer<B> {
         }
         // The status of a request that names no window of this server: nothing changes.
         let failure = status_reply(id, ReturnCode::CG_FAILURE);
-        if let W::SetTags(request) = &call {
-            return self.set_window_list_tags(client, pid, request, failure, fx);
+        // The requests that name no window, or that have an answer of their own for one the sender may not change.
+        match &call {
+            W::SetTags(request) => {
+                return self.set_window_list_tags(client, pid, request, failure, fx);
+            }
+            W::Terminate(request) => return self.terminate_window(client, pid, request.wid, fx),
+            W::Order(request) => return self.order_window(client, pid, *request, fx),
+            W::Commit(request) => return self.commit_transaction(client, pid, request, fx),
+            // Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is
+            // ever held back.
+            W::BlockOrdering(request) => {
+                if request.number != 0 {
+                    tracing::debug!(
+                        pid = pid.0,
+                        number = request.number,
+                        "BlockWindowOrdering: not acted on"
+                    );
+                }
+                return words::<BlockWindowOrdering, _>([0]);
+            }
+            W::MouseFocus(request) => {
+                tracing::debug!(
+                    pid = pid.0,
+                    wid = request.wid.0,
+                    "SetMouseFocusWindow: not acted on"
+                );
+                return reply(done::<SetMouseFocusWindow>());
+            }
+            _ => {}
         }
         let window = named_window(&call);
         let names_a_window = !matches!(call, W::Create(_) | W::Reorder(_) | W::MenuBars(_));
@@ -195,7 +229,12 @@ impl<B: Backings> MachWindowServer<B> {
                     .map_or(0, |win| i32::from(win.level()));
                 words::<GetWindowLevel, _>([level.cast_unsigned()])
             }
-            W::SetTags(_) => unreachable!("handled in `window_call`"),
+            W::SetTags(_)
+            | W::Terminate(_)
+            | W::Order(_)
+            | W::Commit(_)
+            | W::BlockOrdering(_)
+            | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
                 let tags = self
                     .server
@@ -348,7 +387,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// Apply a message of the socket protocol for process `pid`, noting whether the screen changed.
-    fn apply_request(&mut self, pid: Pid, message: ClientMessage, fx: &mut Effects) {
+    pub(super) fn apply_request(&mut self, pid: Pid, message: ClientMessage, fx: &mut Effects) {
         let changed = self.apply(pid, Seq::default(), message, fx);
         fx.redraw |= changed;
     }
@@ -383,6 +422,27 @@ impl<B: Backings> MachWindowServer<B> {
         reply(done::<SetWindowListTags>())
     }
 
+    /// `TerminateWindow`, as the socket path's `Release`. It succeeds and does nothing for a window that is not the
+    /// sender's or does not exist.
+    fn terminate_window(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        wid: WindowId,
+        fx: &mut Effects,
+    ) -> Answer {
+        if self.server.owns_window(client, pid, wid) {
+            self.apply_request(pid, ClientMessage::Release { wid }, fx);
+        } else {
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                "TerminateWindow for no window of the sender's"
+            );
+        }
+        reply(done::<TerminateWindow>())
+    }
+
     /// `CreateWindow`: a window of the sender's, with the page its state goes in.
     fn create_client_window(
         &mut self,
@@ -405,7 +465,6 @@ impl<B: Backings> MachWindowServer<B> {
             return reply(status_reply(CreateWindow::ID, ReturnCode::CG_FAILURE));
         };
         fx.redraw |= changed;
-        self.window_state((pid, wid));
         // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
         // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
@@ -433,6 +492,9 @@ impl<B: Backings> MachWindowServer<B> {
         ) else {
             return Err(MigError::BadArguments);
         };
+        if let Some(kept) = self.window_state((pid, wid)) {
+            kept.state_page = Some(state);
+        }
         reply(ReplyMessage::encode(&CreateWindowReply {
             state,
             wid,
@@ -634,11 +696,19 @@ impl<B: Backings> MachWindowServer<B> {
     }
 }
 
-/// The window a request names: every routine but these four names one.
+/// The window a request names, for the requests that [`MachWindowServer::window_call`] looks one up for.
 const fn named_window(call: &WindowCall) -> WindowId {
     use WindowCall as W;
     match call {
-        W::Create(_) | W::Reorder(_) | W::MenuBars(_) | W::SetTags(_) => WindowId::NONE,
+        W::Create(_)
+        | W::Reorder(_)
+        | W::MenuBars(_)
+        | W::SetTags(_)
+        | W::Terminate(_)
+        | W::Order(_)
+        | W::Commit(_)
+        | W::BlockOrdering(_)
+        | W::MouseFocus(_) => WindowId::NONE,
         W::Shape(r) => r.wid,
         W::OpaqueShape(r) => r.wid,
         W::EventShape(r) => r.wid,

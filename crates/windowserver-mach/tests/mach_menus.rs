@@ -1,0 +1,345 @@
+//! What Calculator on Apple's SkyLight asks for while a menu opens and closes: ordering, finding the window at a point,
+//! Spaces, hot keys and closing windows.
+
+use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_mig::message::{Descriptor, Message};
+use sugarplum_mig::region::Region;
+use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
+use sugarplum_mig::window::{
+    BlockWindowOrdering, CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow,
+    SetMouseFocusWindow, ShapeWindow, TerminateWindow,
+};
+use sugarplum_models::{
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayScale, Pid,
+    PixelSize, PortHandle, PortKind, Seq, Stride, WindowBox, WindowId, WindowLevel, WindowTags,
+};
+use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
+use sugarplum_windowserver_mach::MachWindowServer;
+
+/// Backings with no pixels.
+#[derive(Default)]
+struct NoPixels;
+
+impl Backings for NoPixels {
+    fn map(&mut self, _: WindowKey) {}
+    fn unmap(&mut self, _: WindowKey) {}
+    fn store(&mut self, _: WindowKey, _: PixelSize, _: u32, _: &[u8]) {}
+    fn pixels(&self, _: WindowKey) -> Option<&[u8]> {
+        None
+    }
+}
+
+type Server = MachWindowServer<NoPixels>;
+
+fn server() -> Server {
+    let config = Config {
+        desktop: DesktopSize::new(1280, 800),
+        scale: DisplayScale::new(1),
+        keyboard_layout: "us".to_string(),
+        hotkeys: false,
+    };
+    MachWindowServer::new(config, SessionUser::default(), NoPixels)
+}
+
+/// A client's socket and process.
+#[derive(Clone, Copy)]
+struct Client {
+    id: ConnectionId,
+    pid: Pid,
+}
+
+fn send(server: &mut Server, client: Client, port: PortKind, seq: u32, payload: &[u8]) -> Effects {
+    let message = ClientMessage::MachRequest {
+        port,
+        msgh_id: Message::parse(payload).unwrap().header.id,
+        len: payload.len() as u32,
+    };
+    let header = Header {
+        pid: client.pid,
+        seq: Seq(seq),
+    };
+    server.handle(client.id, header, message, payload)
+}
+
+fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Effects {
+    let header = Header {
+        pid: client.pid,
+        seq: Seq::default(),
+    };
+    server.handle(client.id, header, message, &[])
+}
+
+fn socket(server: &mut Server, pid: u32) -> Client {
+    Client {
+        id: server.connect().unwrap(),
+        pid: Pid(pid),
+    }
+}
+
+fn connect(server: &mut Server, pid: u32) -> Client {
+    let client = socket(server, pid);
+    let hello = NewConnectionPort {
+        event_port: PortHandle(3),
+        bundle: "com.apple.calculator".into(),
+        flags: ClientFlags([0, 0, 1]),
+    };
+    let _ = send(server, client, PortKind::Session, 1, &hello.encode());
+    client
+}
+
+/// A socket that presents the windows of `client`'s process.
+fn presenter(server: &mut Server, client: Client) -> Client {
+    let presenter = socket(server, client.pid.0);
+    let _ = socket_message(server, presenter, ClientMessage::Present);
+    presenter
+}
+
+fn reply(fx: &Effects) -> Vec<u8> {
+    let mut replies = fx
+        .deliveries
+        .iter()
+        .filter(|delivery| matches!(delivery.message, ServerMessage::MachReply { .. }));
+    let (Some(delivery), None) = (replies.next(), replies.next()) else {
+        panic!("expected one reply in {:?}", fx.deliveries)
+    };
+    delivery.payload.clone()
+}
+
+/// The reply to a request on the connection port.
+fn call(server: &mut Server, client: Client, request: &impl RequestMessage) -> Vec<u8> {
+    let fx = send(server, client, PortKind::Connection, 9, &request.encode());
+    reply(&fx)
+}
+
+/// The words of a reply that is not complex, from the status on.
+fn words(reply: &[u8]) -> Vec<u32> {
+    assert!(!Message::parse(reply).unwrap().header.complex());
+    reply[32..]
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&word| u32::from_le_bytes(word))
+        .collect()
+}
+
+/// The status of a reply that has nothing else.
+fn status(reply: &[u8]) -> u32 {
+    let [status] = words(reply)[..] else {
+        panic!("more than a status in {reply:02x?}")
+    };
+    status
+}
+
+fn region(width: i32, height: i32) -> Region<sugarplum_models::WindowLocal> {
+    Region::from_box(WindowBox::new(
+        euclid::point2(0, 0),
+        euclid::point2(width, height),
+    ))
+}
+
+/// A new window and the page its state goes in.
+fn create(server: &mut Server, client: Client) -> (WindowId, PortHandle) {
+    let request = CreateWindow {
+        backing: BackingType::Buffered,
+        shape: region(0, 0).cast_unit(),
+        flags: 0x94,
+        tags: WindowTags::default(),
+        extra: 0,
+    };
+    let created = call(server, client, &request);
+    let message = Message::parse(&created).unwrap();
+    let [Descriptor::Port { handle, .. }] = message.descriptors[..] else {
+        panic!("expected one port in {created:02x?}")
+    };
+    // The id is the first word after the NDR record.
+    let wid = u32::from_le_bytes(message.body[8..12].try_into().unwrap());
+    (WindowId(wid), handle)
+}
+
+/// A window at a place, with a first frame, that is not ordered in.
+fn window(
+    server: &mut Server,
+    client: Client,
+    presenter: Client,
+    (x, y): (i32, i32),
+    (width, height): (i32, i32),
+) -> WindowId {
+    let (wid, _) = create(server, client);
+    let shape = ShapeWindow {
+        wid,
+        shape: region(width, height),
+        mode: 1,
+        flag: false,
+    };
+    assert_eq!(status(&call(server, client, &shape)), 0);
+    let place = MoveWindowOnMatchingDisplayChangedSeed {
+        wid,
+        point: DesktopPoint::new(x, y),
+        seed: DisplayChangedSeed(4),
+    };
+    let _ = call(server, client, &place);
+    draw(server, presenter, wid, width as u32, height as u32);
+    wid
+}
+
+fn draw(server: &mut Server, presenter: Client, wid: WindowId, width: u32, height: u32) {
+    let frame = ClientMessage::Flush {
+        wid,
+        size: PixelSize::new(width, height),
+        stride: Stride(width * 4),
+        generation: 1,
+        frame: 1,
+    };
+    let _ = socket_message(server, presenter, frame);
+    server.mark_presented((presenter.pid, wid));
+}
+
+fn order(server: &mut Server, client: Client, wid: WindowId, mode: i32, relative: WindowId) -> u32 {
+    let request = OrderWindow {
+        wid,
+        mode: mode.into(),
+        relative,
+    };
+    status(&call(server, client, &request))
+}
+
+fn commit(server: &mut Server, client: Client, list: Vec<u8>) {
+    let answered = call(server, client, &TransactionCommitAsync { list });
+    assert_eq!(status(&answered), 0);
+}
+
+/// The windows on screen, back to front.
+fn on_screen(server: &Server) -> Vec<WindowId> {
+    let windows = server.server().visible_windows();
+    windows.map(|win| win.wid()).collect()
+}
+
+#[test]
+fn only_a_windows_owner_orders_it_and_only_in_a_mode_that_exists() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = presenter(&mut server, app);
+    let wids @ [a, b, c] = [(); 3].map(|()| {
+        let wid = window(&mut server, app, presenting, (0, 100), (10, 10));
+        assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
+        wid
+    });
+    assert_eq!(on_screen(&server), wids);
+    assert_eq!(order(&mut server, other, a, 0, WindowId::NONE), 1000);
+    assert_eq!(order(&mut server, app, WindowId(9999), 1, a), 1000);
+    for mode in [3, -2, i32::MIN] {
+        assert_eq!(order(&mut server, app, a, mode, WindowId::NONE), 1001);
+    }
+    assert_eq!(on_screen(&server), wids);
+    assert_eq!(order(&mut server, app, a, 1, b), 0);
+    assert_eq!(on_screen(&server), [b, a, c]);
+    assert_eq!(order(&mut server, app, c, -1, b), 0);
+    assert_eq!(on_screen(&server), [c, b, a]);
+    assert_eq!(order(&mut server, app, c, 2, WindowId::NONE), 0);
+    assert_eq!(on_screen(&server), [b, a, c]);
+}
+
+#[test]
+fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let app_presents = presenter(&mut server, app);
+    let other_presents = presenter(&mut server, other);
+    let mine = window(&mut server, app, app_presents, (0, 100), (10, 10));
+    let theirs = window(&mut server, other, other_presents, (0, 100), (10, 10));
+    let show = |wid, mode: i32| Operation::Order {
+        wid,
+        mode: mode.into(),
+        relative: WindowId::NONE,
+    };
+    let level = |wid| Operation::SetLevel {
+        wid,
+        level: WindowLevel::Floating,
+    };
+    let list = OperationList::write(&[
+        show(theirs, 1),
+        level(theirs),
+        show(mine, 5),
+        level(WindowId(9999)),
+        level(mine),
+    ]);
+    commit(&mut server, app, list);
+    let levels = |server: &Server| {
+        [(app, mine), (other, theirs)]
+            .map(|(client, wid)| server.server().window((client.pid, wid)).unwrap().level())
+    };
+    assert_eq!(on_screen(&server), []);
+    assert_eq!(
+        levels(&server),
+        [WindowLevel::Floating, WindowLevel::Normal]
+    );
+    // What comes before an opcode that is not read is applied, and what comes after is not.
+    let mut list = OperationList::write(&[show(mine, 1)]);
+    list.pop();
+    list.push(0x3d);
+    list.extend(OperationList::write(&[show(mine, 0)]));
+    commit(&mut server, app, list);
+    assert_eq!(on_screen(&server), [mine]);
+}
+
+#[test]
+fn a_connection_can_make_and_end_any_number_of_windows() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let presenting = presenter(&mut server, app);
+    let mut last = None;
+    for round in 0..200 {
+        let (wid, page) = create(&mut server, app);
+        assert_ne!(last.replace(wid), Some(wid));
+        let shape = ShapeWindow {
+            wid,
+            shape: region(10, 10),
+            mode: 1,
+            flag: false,
+        };
+        assert_eq!(status(&call(&mut server, app, &shape)), 0, "{round}");
+        draw(&mut server, presenting, wid, 10, 10);
+        assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
+        assert_eq!(on_screen(&server), [wid]);
+        // Another connection's request succeeds and does nothing.
+        let end = TerminateWindow { wid };
+        assert_eq!(status(&call(&mut server, other, &end)), 0);
+        assert_eq!(on_screen(&server), [wid]);
+
+        // The app does not ask for a reply.
+        let fx = send(&mut server, app, PortKind::Connection, 0, &end.encode());
+        let [freed, gone] = &fx.deliveries[..] else {
+            panic!("expected two messages in {:?}", fx.deliveries)
+        };
+        assert_eq!((freed.to, gone.to), (app.id, presenting.id));
+        assert!(
+            matches!(freed.message, ServerMessage::MachMemoryDestroy { handle } if handle == page)
+        );
+        assert!(matches!(gone.message, ServerMessage::WindowGone { wid: gone } if gone == wid));
+        let key = (app.pid, wid);
+        assert!(server.server().window(key).is_none() && server.mach_window(key).is_none());
+        assert_eq!(server.server().window_list().1, 0);
+        assert_eq!(status(&call(&mut server, app, &end)), 0, "already gone");
+    }
+}
+
+#[test]
+fn what_nothing_is_behind_yet_is_accepted() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let (wid, _) = create(&mut server, app);
+    let mut asked = |request: Vec<u8>| {
+        let fx = send(&mut server, app, PortKind::Connection, 9, &request);
+        words(&reply(&fx))
+    };
+    for number in [0, 7] {
+        assert_eq!(asked(BlockWindowOrdering { number }.encode()), [0, 0]);
+    }
+    assert_eq!(asked(SetMouseFocusWindow { wid }.encode()), [0]);
+}

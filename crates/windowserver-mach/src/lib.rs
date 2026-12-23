@@ -29,6 +29,7 @@ mod events;
 mod key_translation;
 pub mod limits;
 mod memory;
+mod ordering;
 mod presenter;
 mod server;
 pub mod uchr;

@@ -193,20 +193,6 @@ impl From<OrderPlace> for i32 {
     }
 }
 
-/// The `place` argument of `SLSOrderSurface`.
-#[derive(
-    Clone, Copy, Debug, Eq, PartialEq, num_enum::IntoPrimitive, num_enum::TryFromPrimitive,
-)]
-#[repr(i32)]
-pub enum SurfacePlace {
-    /// Below the relative surface, or at the bottom.
-    Below = -1,
-    /// Ordered out.
-    Out = 0,
-    /// Above the relative surface, or at the top.
-    Above = 1,
-}
-
 /// A `CGSBackingType`: how a window's pixels are buffered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackingType {
@@ -310,14 +296,6 @@ impl WindowTags {
         self.as_u128() as u64
     }
 
-    /// Tags from the leading bytes of a caller's buffer. The rest are unset.
-    pub fn from_prefix(bytes: &[u8]) -> Self {
-        let mut tags = [0; 16];
-        let length = bytes.len().min(tags.len());
-        tags[..length].copy_from_slice(&bytes[..length]);
-        Self(tags)
-    }
-
     /// Set every bit of `mask`.
     pub fn insert(&mut self, mask: Self) {
         for (tag, mask) in self.0.iter_mut().zip(mask.0) {
@@ -369,17 +347,17 @@ mod tests {
 
     #[test]
     fn tags_set_and_clear_bits() {
-        let mut tags = WindowTags::from_prefix(&[0b0110, 1]);
-        tags.insert(WindowTags::from_prefix(&[0b0001]));
-        tags.remove(WindowTags::from_prefix(&[0b0010]));
-        assert_eq!(tags, WindowTags::from_prefix(&[0b0101, 1]));
+        let mut tags = WindowTags::from_low_u64(0x0106);
+        tags.insert(WindowTags::from_low_u64(1));
+        tags.remove(WindowTags::from_low_u64(2));
+        assert_eq!(tags, WindowTags::from_low_u64(0x0105));
     }
 
     #[test]
     fn single_bits_are_little_endian() {
-        assert_eq!(WindowTags::bit(0), WindowTags::from_prefix(&[1]));
-        assert_eq!(WindowTags::bit(16), WindowTags::from_prefix(&[0, 0, 1]));
-        assert_eq!(WindowTags::bit(21), WindowTags::from_prefix(&[0, 0, 0x20]));
+        assert_eq!(WindowTags::bit(0), WindowTags::from_low_u64(1));
+        assert_eq!(WindowTags::bit(16), WindowTags::from_low_u64(0x1_0000));
+        assert_eq!(WindowTags::bit(21), WindowTags::from_low_u64(0x20_0000));
         assert_eq!(WindowTags::bit(127).0[15], 0x80);
         assert_eq!(WindowTags::bit(128), WindowTags::default());
         assert_eq!(WindowTags::bit(20).as_u128(), 1 << 20);
@@ -406,17 +384,17 @@ mod tests {
         assert!(!tags.contains(WindowTags::bit(15)));
         tags.insert(WindowTags::bit(15));
         assert!(tags.contains(WindowTags::bit(15)));
-        let both = WindowTags::from_prefix(&[0, 0b1000_0001, 1]);
+        let both = WindowTags::from_low_u64(0x1_8100);
         assert!(!tags.contains(both));
         assert!(WindowTags::default().contains(WindowTags::default()));
     }
 
     #[test]
     fn intersects_needs_one_bit() {
-        let tags = WindowTags::from_prefix(&[0b0011, 0, 0, 0, 0, 1]);
-        assert!(tags.intersects(WindowTags::from_prefix(&[0b0110])));
+        let tags = WindowTags::from_low_u64(0x100_0000_0003);
+        assert!(tags.intersects(WindowTags::from_low_u64(0b0110)));
         assert!(tags.intersects(WindowTags::bit(40)));
-        assert!(!tags.intersects(WindowTags::from_prefix(&[0b1100, 0xff])));
+        assert!(!tags.intersects(WindowTags::from_low_u64(0xff0c)));
         assert!(!tags.intersects(WindowTags::default()));
         assert!(!WindowTags::default().intersects(tags));
     }

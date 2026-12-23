@@ -7,6 +7,11 @@ use crate::cf;
 use crate::darwin::Raw;
 use crate::late::{late_bound, late_constant};
 
+// HIToolbox is part of Carbon.
+#[cfg(feature = "link-frameworks")]
+#[link(name = "Carbon", kind = "framework")]
+unsafe extern "C" {}
+
 late_bound! {
     uc_key_translate = c"UCKeyTranslate": unsafe extern "C" fn(
         *const u32, u16, u16, u32, u32, u32, *mut u32, usize, *mut usize, *mut u16,

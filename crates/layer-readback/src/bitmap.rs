@@ -6,20 +6,9 @@ use std::sync::Arc;
 use sugarplum_models::display::{BYTES_PER_PIXEL, MAX_BACKING_SIDE};
 use sugarplum_models::paths;
 use sugarplum_models::{DesktopSize, Pid, PixelScale, PixelSize, Stride, WindowId};
-use sugarplum_sys::coregraphics::{self, Context};
-use sugarplum_sys::darwin::{Point, Rect, Size};
-use sugarplum_sys::quartzcore::{CaContext, Layer};
-use sugarplum_sys::{cf, shm::Pixels};
-
-/// How much a render draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Detail {
-    /// Everything.
-    Full,
-    /// Without layer shadows, which cost far more than the rest of a frame
-    /// because CoreGraphics blurs them on the CPU.
-    Fast,
-}
+use sugarplum_sys::coregraphics::Context;
+use sugarplum_sys::quartzcore::CaContext;
+use sugarplum_sys::shm::Pixels;
 
 /// A window's bitmap context and the pixels it draws into.
 #[derive(Clone)]
@@ -30,7 +19,6 @@ pub struct Bitmap {
     pub size: PixelSize,
     /// Backing pixels per logical point.
     pub scale: PixelScale,
-    logical: Size,
 }
 
 fn sanitize_scale(scale: PixelScale) -> PixelScale {
@@ -49,50 +37,39 @@ impl Bitmap {
         PixelSize::new(bounded(size.width), bounded(size.height))
     }
 
-    /// The pixel width and height as the `usize` pair CoreGraphics takes.
-    const fn cg_dimensions(&self) -> (usize, usize) {
-        (self.size.width as usize, self.size.height as usize)
-    }
-
     /// A bitmap for logical `size` points at `scale` backing pixels per point,
-    /// each side clamped to 1–`MAX_BACKING_SIDE` pixels. With a window ID its
-    /// pixels are shared with WindowServer; without one they are private.
-    pub fn new(size: DesktopSize, scale: PixelScale, id: Option<WindowId>) -> Option<Self> {
-        let scale = sanitize_scale(scale);
-        let pixel_size = Self::dimensions(size, scale);
-        let (width, height) = (pixel_size.width as usize, pixel_size.height as usize);
-        let bytes = width * height * BYTES_PER_PIXEL as usize;
-        // Only a window's bitmap is shared with the compositor.
-        let shared = id.and_then(|id| {
+    /// each side clamped to 1–`MAX_BACKING_SIDE` pixels. Its pixels are shared
+    /// with WindowServer, or private if the shared file cannot be made.
+    pub fn new(size: DesktopSize, scale: PixelScale, id: WindowId) -> Option<Self> {
+        Self::with_pixels(size, scale, |bytes| {
             let path = paths::backing(Pid::current(), id).to_darling();
             paths::create_runtime_dirs(paths::runtime_dir().to_darling())
                 .and_then(|()| Pixels::shared(path.as_ref(), bytes))
-                .inspect_err(|error| {
+                .unwrap_or_else(|error| {
                     tracing::warn!(wid = id.0, %error, "shared backing unavailable");
+                    Pixels::private(bytes)
                 })
-                .ok()
-        });
-        let pixels = Arc::new(shared.unwrap_or_else(|| Pixels::private(bytes)));
+        })
+    }
+
+    /// A bitmap drawing into the pixels that `make` returns for a length in bytes.
+    fn with_pixels(
+        size: DesktopSize,
+        scale: PixelScale,
+        make: impl FnOnce(usize) -> Pixels,
+    ) -> Option<Self> {
+        let scale = sanitize_scale(scale);
+        let size = Self::dimensions(size, scale);
+        let (width, height) = (size.width as usize, size.height as usize);
+        let pixels = Arc::new(make(width * height * BYTES_PER_PIXEL as usize));
         let context = Context::bitmap(&pixels, width, height)?;
         context.set_base_scale(scale);
         Some(Self {
             context,
             pixels,
-            size: pixel_size,
+            size,
             scale,
-            logical: Size {
-                width: f64::from(pixel_size.width) / scale.get(),
-                height: f64::from(pixel_size.height) / scale.get(),
-            },
         })
-    }
-
-    /// A fresh CoreGraphics bitmap context backed by the same pixels, scaled for
-    /// point-coordinate drawing callers such as `SLWindowContextCreate`.
-    pub fn drawing_context(&self) -> Option<cf::Object> {
-        let (width, height) = self.cg_dimensions();
-        let context = Context::bitmap_with_device_scale(&self.pixels, width, height, self.scale)?;
-        Some(context.object().clone())
     }
 
     /// Whether the bitmap already has the pixel dimensions and scale `(size, scale)` asks for.
@@ -132,80 +109,18 @@ impl Bitmap {
         true
     }
 
-    /// Clear the bitmap, draw the window's layer context (if any), then each
-    /// surface rect bottom to top. Surface rects are window-relative in logical
-    /// points with a top-left origin.
-    pub fn render(
-        &self,
-        context: Option<&CaContext>,
-        popup: bool,
-        surfaces: &[(Rect, CaContext)],
-        detail: Detail,
-    ) {
+    /// Clear the bitmap and draw the layer tree of `context`, if it has one.
+    pub fn render(&self, context: &CaContext) {
         self.pixels.clear();
-        let layer = context.and_then(CaContext::layer);
-        if layer.is_none() && surfaces.is_empty() {
-            return;
-        }
-        if let Some(layer) = layer {
-            self.context.saved(|| {
-                self.context.scale(self.scale);
-                self.draw_window_layer(&layer, popup, detail);
-            });
-        }
-        for (rect, context) in surfaces {
-            self.context.saved(|| {
-                self.context.scale(self.scale);
-                self.render_surface(*rect, context, detail);
-            });
-        }
-        self.context.flush();
-    }
-
-    fn draw_window_layer(&self, layer: &Layer, popup: bool, detail: Detail) {
-        layer.render_in(&self.context, detail == Detail::Full);
-        // Software readback omits the menu material behind the labels.
-        // Composite a neutral backdrop behind the text, inside the rounded edges.
-        if popup && self.logical.width > 12.0 && self.logical.height > 12.0 {
-            let inside = Rect {
-                origin: Point { x: 6.0, y: 6.0 },
-                size: Size {
-                    width: self.logical.width - 12.0,
-                    height: self.logical.height - 12.0,
-                },
-            };
-            self.context.fill_behind(inside, 0.925);
-        }
-    }
-
-    /// Draw one surface's `CAContext` layer tree, clipped to its rect.
-    ///
-    /// CoreGraphics' bitmap origin is bottom-left in scaled user-space points,
-    /// so the window-relative top-left point rect `(x, y, w, h)` maps to
-    /// `(x, logical.height - y - h)`.
-    fn render_surface(&self, rect: Rect, context: &CaContext, detail: Detail) {
-        if rect.size.width < 1.0 || rect.size.height < 1.0 {
-            return;
-        }
         let Some(layer) = context.layer() else {
             return;
         };
-        let device = Rect {
-            origin: Point {
-                x: rect.origin.x,
-                y: self.logical.height - rect.origin.y - rect.size.height,
-            },
-            size: rect.size,
-        };
-        self.context.clipped(device, || {
-            layer.render_in(&self.context, detail == Detail::Full)
+        self.context.saved(|| {
+            self.context.scale(self.scale);
+            layer.render_in(&self.context);
         });
+        self.context.flush();
     }
-}
-
-/// The sRGB color space window bitmaps use.
-pub fn color_space() -> Option<cf::Object> {
-    coregraphics::color_space()
 }
 
 #[cfg(test)]
@@ -214,8 +129,11 @@ mod tests {
 
     #[test]
     fn retina_bitmap_sizes_and_matches_by_scale() {
-        let one_x =
-            Bitmap::new(DesktopSize::new(100, 50), PixelScale::new(1.0), None).expect("1x bitmap");
+        let bitmap = |scale| {
+            let size = DesktopSize::new(100, 50);
+            Bitmap::with_pixels(size, PixelScale::new(scale), Pixels::private).expect("bitmap")
+        };
+        let one_x = bitmap(1.0);
         assert_eq!(
             (one_x.size, one_x.stride()),
             (PixelSize::new(100, 50), Stride(400))
@@ -223,16 +141,12 @@ mod tests {
         assert!(one_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
         assert!(!one_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
 
-        let two_x =
-            Bitmap::new(DesktopSize::new(100, 50), PixelScale::new(2.0), None).expect("2x bitmap");
+        let two_x = bitmap(2.0);
         assert_eq!(
             (two_x.size, two_x.stride()),
             (PixelSize::new(200, 100), Stride(800))
         );
         assert!(two_x.matches(DesktopSize::new(100, 50), PixelScale::new(2.0),));
         assert!(!two_x.matches(DesktopSize::new(100, 50), PixelScale::new(1.0),));
-        assert_eq!(two_x.logical.width, 100.0);
-        assert_eq!(two_x.logical.height, 50.0);
-        assert!(two_x.drawing_context().is_some());
     }
 }

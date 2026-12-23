@@ -81,19 +81,6 @@ pub mod harness {
     }
 }
 
-/// SkyLight's variables.
-pub mod skylight {
-    use super::{OsString, PathBuf, path};
-
-    variables! {
-        /// The compositor socket SkyLight connects to.
-        WINDOWSERVER_SOCK = "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK"
-            => fn windowserver_sock -> Option<PathBuf> = path;
-        /// SkyLight's log file.
-        LOG_FILE = "SUGARPLUM_SKYLIGHT_LOG_FILE" => fn log_file -> Option<PathBuf> = path;
-    }
-}
-
 /// The layer readback library's variables (`sugarplum-layer-readback`, inserted into apps that run on Apple's SkyLight).
 pub mod layer_readback {
     use super::{OsString, PathBuf, path};
@@ -179,7 +166,7 @@ mod tests {
     #[test]
     fn unset_variables_give_defaults() {
         with_vars(&[], || {
-            assert_eq!(skylight::windowserver_sock(), None);
+            assert_eq!(layer_readback::socket(), None);
             assert_eq!(xkb::default_layout(), None);
             assert_eq!(log_filter(), None);
         });
@@ -188,9 +175,12 @@ mod tests {
     #[test]
     fn empty_paths_count_as_unset() {
         with_vars(
-            &[(skylight::LOG_FILE, ""), (windowserver::LOG_FILE, "/x/y")],
+            &[
+                (layer_readback::LOG_FILE, ""),
+                (windowserver::LOG_FILE, "/x/y"),
+            ],
             || {
-                assert_eq!(skylight::log_file(), None);
+                assert_eq!(layer_readback::log_file(), None);
                 assert_eq!(windowserver::log_file().as_deref(), Some(Path::new("/x/y")));
             },
         );

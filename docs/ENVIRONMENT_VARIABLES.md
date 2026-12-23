@@ -1,6 +1,6 @@
 # Environment variables
 
-The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read them all through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
+The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum_models::env`](../crates/models/src/env.rs); the `SUGARPLUM_SKYLIGHT_*` ones are read only by the pinned build of our own SkyLight. Update this file when you add, rename or remove a variable.
 
 Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names. Rebuild and deploy SkyLight and WindowServer together so both use the same settings.
 

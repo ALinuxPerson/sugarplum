@@ -264,18 +264,6 @@ impl InputWords {
     }
 }
 
-impl ServerMessage {
-    /// The sequence number of the request this answers, if it is a reply.
-    /// Screenshot replies go to a tool, which reads them itself.
-    pub const fn reply_seq(&self) -> Option<Seq> {
-        match self {
-            Self::Reply(reply) | Self::FrameReply(reply) => Some(reply.seq()),
-            Self::SpacesReply { seq, .. } | Self::OrderingGroup { seq, .. } => Some(*seq),
-            _ => None,
-        }
-    }
-}
-
 impl Encode for ServerMessage {
     fn encode_into(&self, frame: &mut Frame) {
         let op = match *self {

@@ -103,21 +103,6 @@ pub fn dump(wid: WindowId) -> HostPath {
     in_runtime_dir(DUMPS, format!("{wid}.bgra"))
 }
 
-/// The socket SkyLight connects to: `SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK`, else [`socket`].
-#[must_use]
-pub fn skylight_socket() -> DarlingPath {
-    vars::skylight::windowserver_sock().map_or_else(|| socket().to_darling(), DarlingPath)
-}
-
-/// SkyLight's log file: `SUGARPLUM_SKYLIGHT_LOG_FILE`, else one per process.
-#[must_use]
-pub fn skylight_log(pid: Pid) -> DarlingPath {
-    vars::skylight::log_file().map_or_else(
-        || in_runtime_dir(LOGS, format!("skylight-{pid}.log")).to_darling(),
-        DarlingPath,
-    )
-}
-
 /// The socket the layer readback library presents on: `SUGARPLUM_LAYER_READBACK_SOCKET`, else [`socket`] as Darling names it.
 #[must_use]
 pub fn layer_readback_socket() -> DarlingPath {
@@ -213,12 +198,12 @@ mod tests {
     }
 
     #[test]
-    fn skylight_defaults() {
+    fn layer_readback_defaults() {
         vars::with_vars(&[], || {
-            assert_eq!(skylight_socket(), socket().to_darling());
+            assert_eq!(layer_readback_socket(), socket().to_darling());
             assert_eq!(
-                skylight_log(Pid(258)).as_ref(),
-                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/skylight-258.log")
+                layer_readback_log(Pid(258)).as_ref(),
+                Path::new("/Volumes/SystemRoot/tmp/sugarplum/logs/layer-readback-258.log")
             );
         });
     }
@@ -245,17 +230,17 @@ mod tests {
     #[test]
     fn overrides_win_unless_empty() {
         let set = [
-            (vars::skylight::WINDOWSERVER_SOCK, "/x/y"),
-            (vars::skylight::LOG_FILE, "/x/y"),
+            (vars::layer_readback::SOCKET, "/x/y"),
+            (vars::layer_readback::LOG_FILE, "/x/y"),
             (vars::windowserver::LOG_FILE, "/x/y"),
         ];
         vars::with_vars(&set, || {
-            assert_eq!(skylight_socket().as_ref(), Path::new("/x/y"));
-            assert_eq!(skylight_log(Pid(1)).as_ref(), Path::new("/x/y"));
+            assert_eq!(layer_readback_socket().as_ref(), Path::new("/x/y"));
+            assert_eq!(layer_readback_log(Pid(1)).as_ref(), Path::new("/x/y"));
             assert_eq!(windowserver_log(None).as_ref(), Path::new("/x/y"));
         });
-        vars::with_vars(&[(vars::skylight::WINDOWSERVER_SOCK, "")], || {
-            assert_eq!(skylight_socket(), socket().to_darling());
+        vars::with_vars(&[(vars::layer_readback::SOCKET, "")], || {
+            assert_eq!(layer_readback_socket(), socket().to_darling());
         });
     }
 

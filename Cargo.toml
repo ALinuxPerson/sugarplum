@@ -21,9 +21,7 @@ sugarplum-windowserver-mach = { path = "crates/windowserver-mach" }
 
 anyhow = "1"
 bitflags = "2"
-block2 = "0.6"
 calloop = { version = "0.14", features = ["signals"] }
-cc = "1"
 clap = { version = "4", features = ["derive", "env"] }
 color = "0.3.3"
 derive_more = { version = "2", features = ["debug", "display", "from", "into"] }
@@ -36,11 +34,10 @@ mach2 = "0.8"
 memmap2 = "0.9"
 num_enum = "0.7"
 objc2 = "0.6"
-objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSApplication", "NSApplicationScripting", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder", "NSView", "NSWindow"] }
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "objc2", "CFArray", "CFBase", "CFBundle", "CFCGTypes", "CFData", "CFDate", "CFDictionary", "CFMachPort", "CFNumber", "CFRunLoop", "CFString", "CFUUID"] }
-objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGEventTypes", "CGImage"] }
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSProcessInfo", "NSString"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFString"] }
+objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-graphics"] }
 plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
 rustc-hash = "2"

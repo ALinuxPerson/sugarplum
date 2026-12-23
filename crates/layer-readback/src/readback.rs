@@ -11,7 +11,7 @@ use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
 
 use crate::FAILURE;
-use crate::bitmap::{Bitmap, Detail};
+use crate::bitmap::Bitmap;
 use crate::present::plan;
 use crate::presenter::Presenter;
 use crate::table::{Drawn, Table};
@@ -162,7 +162,7 @@ impl Library {
         };
         let (bitmap, replaced) = match buffer {
             Some(bitmap) if bitmap.matches(plan.logical, plan.scale) => (bitmap, false),
-            _ => match Bitmap::new(plan.logical, plan.scale, Some(id)) {
+            _ => match Bitmap::new(plan.logical, plan.scale, id) {
                 Some(bitmap) => (bitmap, true),
                 None => {
                     tracing::debug!(wid = id.0, "no bitmap context for the window");
@@ -185,7 +185,7 @@ impl Library {
                 "new buffer"
             );
         }
-        bitmap.render(Some(context), false, &[], Detail::Full);
+        bitmap.render(context);
         let changed = replaced || bitmap.changed();
         let published = changed && bitmap.publish(id);
         if changed && !published {

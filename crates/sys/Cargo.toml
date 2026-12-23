@@ -8,17 +8,13 @@ license.workspace = true
 workspace = true
 
 [features]
-# The Objective-C, CoreFoundation, CoreGraphics and AppKit bindings. Without it the crate has only the
+# The Objective-C, CoreFoundation, CoreGraphics, QuartzCore and HIToolbox bindings. Without it the crate has only the
 # framework-free `mach` module, for processes that must not load Big Sur frameworks (the Mach relay).
 frameworks = [
-    "dep:block2",
-    "dep:color",
     "dep:dispatch2",
     "dep:libc",
     "dep:memmap2",
-    "dep:num_enum",
     "dep:objc2",
-    "dep:objc2-app-kit",
     "dep:objc2-core-foundation",
     "dep:objc2-core-graphics",
     "dep:objc2-foundation",
@@ -30,25 +26,18 @@ link-frameworks = ["frameworks"]
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-models.workspace = true
 
-block2 = { workspace = true, optional = true }
-color = { workspace = true, optional = true }
 dispatch2 = { workspace = true, optional = true }
 euclid.workspace = true
 libc = { workspace = true, optional = true }
 mach2.workspace = true
 memmap2 = { workspace = true, optional = true }
-num_enum = { workspace = true, optional = true }
 objc2 = { workspace = true, optional = true }
-objc2-app-kit = { workspace = true, optional = true }
 objc2-core-foundation = { workspace = true, optional = true }
 objc2-core-graphics = { workspace = true, optional = true }
 objc2-foundation = { workspace = true, optional = true }
 objc2-quartz-core = { workspace = true, optional = true }
 thiserror.workspace = true
 zerocopy.workspace = true
-
-[target.'cfg(target_os = "macos")'.build-dependencies]
-cc.workspace = true
 
 # The tests that count the task's port names and mapped memory run in one thread of their own process: another test's
 # threads would change the counts under them.

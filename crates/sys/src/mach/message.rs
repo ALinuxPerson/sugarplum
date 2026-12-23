@@ -827,7 +827,7 @@ fn allocate_region(bytes: &[u8]) -> Result<u64, MachError> {
 }
 
 /// Send a whole message from bytes without owning anything it names: only for messages that carry no moved right or
-/// region, with a destination the caller keeps ([`wake`](super::wake)).
+/// region, with a destination the caller keeps ([`try_wake`](super::try_wake)).
 pub(super) fn send_raw(message: &[u8], timeout: Duration) -> Result<(), MachError> {
     let (header, _) = Header::read_from_prefix(message).map_err(|_| MachError::Malformed)?;
     if header.size as usize != message.len() || header.bits & COMPLEX != 0 {
@@ -861,7 +861,7 @@ pub(super) fn send_raw(message: &[u8], timeout: Duration) -> Result<(), MachErro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mach::{Access, MemoryObject, receive_id, wake};
+    use crate::mach::{Access, MemoryObject, receive_id, try_wake};
 
     /// A bare message of `size` bytes: header only, then `payload`.
     fn simple(id: i32, payload: &[u8]) -> Vec<u8> {
@@ -960,17 +960,16 @@ mod tests {
     }
 
     #[test]
-    fn wake_and_receive_id_work_on_raw_names() {
+    fn try_wake_and_receive_id_work_on_raw_names() {
         let _serial = crate::mach::exclusive();
         let (receive, send) = queue();
-        assert!(wake(send.name(), MessageId(55)));
+        assert!(try_wake(send.name(), MessageId(55)).is_ok());
         assert_eq!(receive_id(receive.name()), Some(MessageId(55)));
         assert_eq!(receive_id(receive.name()), None);
     }
 
     #[test]
     fn a_wake_says_whether_the_queue_was_full_or_the_port_dead() {
-        use crate::mach::try_wake;
         let _serial = crate::mach::exclusive();
         let (receive, send) = queue();
         assert!(try_wake(send.name(), MessageId(0)).is_ok());
@@ -984,14 +983,9 @@ mod tests {
         }
         let full = full.expect("a queue fills up");
         assert!(full.is_send_timeout() && !full.is_dead_destination());
-        assert!(
-            wake(send.name(), MessageId(0)),
-            "a full queue counts as woken"
-        );
         drop(receive);
         let dead = try_wake(send.name(), MessageId(0)).unwrap_err();
         assert!(dead.is_dead_destination() && !dead.is_send_timeout());
-        assert!(!wake(send.name(), MessageId(0)));
     }
 
     #[test]

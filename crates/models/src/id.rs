@@ -124,11 +124,6 @@ newtype! {
     SpaceOwner(u32)
 }
 
-impl SurfaceId {
-    /// No surface: the top or bottom of the stack when ordering.
-    pub const NONE: Self = Self(0);
-}
-
 newtype! {
     /// A Mach message id (`msgh_id`): the routine a MIG request calls, or its reply's.
     MessageId(i32)
@@ -293,12 +288,6 @@ impl DisplayUuid {
         Self(Uuid::from_u128(
             0xa4da_117b_2067_4430_8001_0000_0000_0000 | display.0 as u8 as u128,
         ))
-    }
-
-    /// The bytes `CFUUIDCreateWithBytes` takes.
-    #[inline]
-    pub const fn into_bytes(self) -> [u8; 16] {
-        self.0.into_bytes()
     }
 }
 

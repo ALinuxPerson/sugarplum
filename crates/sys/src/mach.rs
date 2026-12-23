@@ -159,23 +159,6 @@ fn task() -> mach_port_t {
     unsafe { mach2::traps::mach_task_self() }
 }
 
-/// Allocate a receive right and give it a send right under the same name, like SkyLight's event port, and keep both
-/// for the life of the process: the name is returned for code that stores it as a number.
-///
-/// # Errors
-///
-/// Returns the kernel's error if the port or its send right cannot be made. A port without its send right
-/// is not left behind.
-pub fn allocate_with_send() -> Result<PortName, MachError> {
-    let receive = ReceiveRight::allocate()?;
-    let send = receive.make_send()?;
-    let name = receive.name();
-    // The caller keeps the name for good: neither right is released.
-    let _ = send.into_raw();
-    let _ = receive.into_raw();
-    Ok(name)
-}
-
 /// Send an empty message with `id` to the send right `port` without blocking, and say how it went.
 ///
 /// # Errors
@@ -192,17 +175,6 @@ pub fn try_wake(port: PortName, id: MessageId) -> Result<(), MachError> {
         id: id.0,
     };
     message::send_raw(header.as_bytes(), Duration::ZERO)
-}
-
-/// Send an empty message with `id` to the send right `port` without blocking.
-///
-/// A full queue counts as success: the reader already has a wake-up pending. Returns whether the message
-/// is, or already was, queued.
-pub fn wake(port: PortName, id: MessageId) -> bool {
-    match try_wake(port, id) {
-        Ok(()) => true,
-        Err(error) => error.is_send_timeout(),
-    }
 }
 
 /// Receive one pending message on the receive right `port` without blocking and return its id, or `None` if there is

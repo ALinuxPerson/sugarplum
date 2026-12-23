@@ -1,5 +1,6 @@
-//! The wire protocol between SkyLight and WindowServer: 64-byte [`Frame`]s, some
-//! followed by a payload.
+//! The socket protocol between WindowServer and its clients: 64-byte [`Frame`]s, some
+//! followed by a payload. The clients are the pinned build of our own SkyLight, the
+//! layer readback library and the Mach relay.
 //!
 //! Opcodes and the per-opcode meaning of the frame fields stay inside this
 //! crate. Both ends build and match on [`ClientMessage`] and [`ServerMessage`].

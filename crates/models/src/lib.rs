@@ -1,4 +1,4 @@
-//! Plain data shared by SkyLight and WindowServer: IDs, desktop geometry, the
+//! Plain data shared by WindowServer and its clients: IDs, desktop geometry, the
 //! integer sets both sides use, times, runtime paths and environment variables.
 
 #![forbid(unsafe_code)]
@@ -33,7 +33,7 @@ pub use id::{
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, InputSnapshot, KEYBOARD_TYPE, KeyAction, KeyboardType,
-    ModifierKey, Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
+    Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
 };
 pub use keymap::Key;
 pub use mach::{MemoryAccess, PortKind};
@@ -43,6 +43,6 @@ pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use time::HostTime;
 pub use window::{
-    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderPlace, SurfacePlace,
-    WindowLevel, WindowTags, activation_tag,
+    BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderPlace, WindowLevel,
+    WindowTags, activation_tag,
 };

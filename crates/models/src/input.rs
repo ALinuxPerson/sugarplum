@@ -254,38 +254,6 @@ impl Modifiers {
     }
 }
 
-/// A modifier key by its index in IOKit's `NX_MODIFIERKEY_*` numbering, which is what
-/// `SLSInputModifierKeyState` takes. Only index 4 (Command) is confirmed by a run on macOS Big Sur;
-/// the others follow IOKit's `hidsystem/ev_keymap.h`. The left and right keys of a pair count as one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive)]
-#[repr(i32)]
-pub enum ModifierKey {
-    /// `NX_MODIFIERKEY_ALPHALOCK`: Caps Lock is on.
-    AlphaLock = 0,
-    /// `NX_MODIFIERKEY_SHIFT`.
-    Shift = 1,
-    /// `NX_MODIFIERKEY_CONTROL`.
-    Control = 2,
-    /// `NX_MODIFIERKEY_ALTERNATE`, the Option key.
-    Alternate = 3,
-    /// `NX_MODIFIERKEY_COMMAND`.
-    Command = 4,
-}
-
-impl ModifierKey {
-    /// Whether the key is down (or, for Caps Lock, on) in `modifiers`.
-    #[inline]
-    pub const fn is_active(self, modifiers: Modifiers) -> bool {
-        modifiers.intersects(match self {
-            Self::AlphaLock => Modifiers::CAPS_LOCK,
-            Self::Shift => Modifiers::LEFT_SHIFT.union(Modifiers::RIGHT_SHIFT),
-            Self::Control => Modifiers::LEFT_CONTROL.union(Modifiers::RIGHT_CONTROL),
-            Self::Alternate => Modifiers::LEFT_OPTION.union(Modifiers::RIGHT_OPTION),
-            Self::Command => Modifiers::LEFT_COMMAND.union(Modifiers::RIGHT_COMMAND),
-        })
-    }
-}
-
 /// A Quartz mouse button. The variants follow evdev's `BTN_LEFT` through
 /// `BTN_TASK`, which is Quartz's numbering too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, IntoPrimitive, TryFromPrimitive)]
@@ -368,19 +336,6 @@ impl InputSnapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn modifier_keys_follow_nx_indexes_and_pair_both_sides() {
-        let key = |index| ModifierKey::try_from(index).ok();
-        assert_eq!(key(4), Some(ModifierKey::Command));
-        assert_eq!((key(5), key(8), key(-1)), (None, None, None));
-        let held = Modifiers::RIGHT_SHIFT | Modifiers::LEFT_COMMAND | Modifiers::CAPS_LOCK;
-        let active: Vec<_> = (0..5)
-            .map(|index| ModifierKey::try_from(index).unwrap().is_active(held))
-            .collect();
-        assert_eq!(active, [true, true, false, false, true]);
-        assert!(!ModifierKey::Shift.is_active(Modifiers::empty()));
-    }
 
     #[test]
     fn evdev_codes_number_buttons_from_btn_left() {

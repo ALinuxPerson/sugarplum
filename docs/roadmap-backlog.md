@@ -104,7 +104,9 @@ The audit's [rows by side](bigsur-reference-audit.md#rows-by-side-for-goals-27-a
 2. **Mach relay and the connection handshake.**
 3. **Calculator on Apple's SkyLight** with only the pixel override, TextEdit still on the Rust overlay.
 4. **Move the rest:** Finder, Dock, SystemUIServer and ControlCenter.
-5. **Remove our own SkyLight.** `crates/skylight` and `crates/skylight-ffi` went on December 23, ahead of step 4. Runners that have not moved yet use the pinned build, so WindowServer keeps every socket message it sends or receives. When the last runner has moved, remove those messages and their handlers, `scripts/build-legacy-skylight.sh`, the runtime paths and variables only it uses, and update the docs.
+5. **Remove our own SkyLight.** `crates/skylight` and `crates/skylight-ffi` went on December 23, ahead of step 4. Runners that have not moved yet use the pinned build, so WindowServer keeps every socket message it sends or receives. When the last runner has moved, remove those messages and their handlers, `scripts/build-legacy-skylight.sh`, the runtime paths and variables only it uses, and update the docs. Then rename two crates, in two commits that contain nothing else:
+   1. `sugarplum-protocol` becomes `sugarplum-ipc`. What is left in it is our own socket link: the relay, the harness's screenshots and window lists, and the readback library until [goal 28](#28-apples-render-server-behind-windowserver) removes it.
+   2. `sugarplum-mig` becomes `sugarplum-skylight-protocol`. It holds Big Sur WindowServer's own protocol, and MIG is only the tool Apple generates it with. The name `sugarplum-protocol` is not reused, so older commits and issues stay unambiguous.
 
 Questions: Does Big Sur's SkyLight map shared memory from the server (connection or window data, see audit E-5), and does Darling support that? How many routines does Calculator need for its first frame, and the paired apps? What does the extra hop (darlingserver, relay, socket) cost during menu tracking (#60)?
 

@@ -47,6 +47,11 @@ impl Spaces {
         }
     }
 
+    /// The managed display.
+    pub const fn display(&self) -> DisplayUuid {
+        self.display
+    }
+
     /// The current Space.
     pub const fn current(&self) -> SpaceId {
         self.current

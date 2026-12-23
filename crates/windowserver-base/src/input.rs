@@ -6,11 +6,12 @@ use evdev::KeyCode;
 use rustc_hash::FxHashSet;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
-    MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowTags, XkbKeycode, activation_tag,
+    MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
+    activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
-use crate::{Backings, Delivery, Effects, WindowKey, WindowServer};
+use crate::{Backings, Delivery, Effects, Window, WindowKey, WindowServer};
 
 use crate::menu_bar::bar_rect;
 
@@ -110,6 +111,44 @@ pub(crate) enum Target {
     /// when the press or move happened (none if nothing did, and then they are dropped). A drag and
     /// the release stay with that connection even if the bar changes owner meanwhile.
     Bar(Option<ConnectionId>),
+}
+
+/// Where [`WindowServer::hit_test`] starts. A window that is not ordered in means the front, and one that is but has not been
+/// drawn yet finds nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitStart {
+    /// At the front.
+    Front,
+    /// At this window.
+    At(WindowId),
+    /// At the window under this one.
+    Below(WindowId),
+}
+
+/// A window at a point, which may be the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowHit {
+    /// The window, or [`WindowId::MENU_BAR`].
+    pub wid: WindowId,
+    /// The connection that gets its events: a window's owner, or the owner of the menu bar if there is one.
+    pub owner: Option<ConnectionId>,
+    /// The point in the window's coordinates.
+    pub point: WindowPoint,
+}
+
+/// Something on screen that takes the pointer.
+enum Layer<'a> {
+    Window(&'a Window),
+    Bar,
+}
+
+impl Layer<'_> {
+    const fn wid(&self) -> WindowId {
+        match self {
+            Self::Window(win) => win.wid(),
+            Self::Bar => WindowId::MENU_BAR,
+        }
+    }
 }
 
 /// A key or button that can be held. Buttons sort first, so they are released first.
@@ -279,27 +318,79 @@ impl<B: Backings> WindowServer<B> {
     /// it and no window above the Dock's level is there. Everything at or below the Dock's level is
     /// under the bar.
     pub(crate) fn target_at(&self, point: DesktopPoint) -> Option<Target> {
-        let bar = bar_rect(self.config.desktop.width, self.config.desktop.height);
-        let on_bar = (0..i64::from(bar.size.width)).contains(&i64::from(point.x))
-            && (0..i64::from(bar.size.height)).contains(&i64::from(point.y));
-        let bar_target = Target::Bar(self.menu_bars.owner());
-        let mut under_bar = false;
-        for win in self.visible_windows().rev() {
-            if !under_bar && win.level <= WindowLevel::Dock {
-                under_bar = true;
-                if on_bar {
-                    return Some(bar_target);
-                }
+        self.layers_front_to_back()
+            .find(|layer| self.layer_hit(layer, point))
+            .map(|layer| match layer {
+                Layer::Window(win) => Target::Window(win.key()),
+                Layer::Bar => Target::Bar(self.menu_bars.owner()),
+            })
+    }
+
+    /// The front window at a point, the menu bar among them ([`WindowId::MENU_BAR`]), looking from `start` to the back. An
+    /// event at the point goes to the window found from the front.
+    pub fn hit_test(&self, point: DesktopPoint, start: HitStart) -> Option<WindowHit> {
+        let mut layers = self.layers_front_to_back();
+        let hits = |layer: &Layer<'_>| self.layer_hit(layer, point);
+        let hit = match start {
+            // A window that is not ordered in is nowhere in the order, so the search is from the front.
+            HitStart::At(wid) | HitStart::Below(wid)
+                if wid == WindowId::MENU_BAR
+                    || self.find_window(wid).is_some_and(Window::is_ordered_in) =>
+            {
+                let start_layer = layers.find(|layer| layer.wid() == wid)?;
+                let included = matches!(start, HitStart::At(_)).then_some(start_layer);
+                included.into_iter().chain(layers).find(hits)
             }
-            if self.hits(win, point) {
-                return Some(Target::Window(win.key()));
+            _ => layers.find(hits),
+        }?;
+        Some(match hit {
+            Layer::Window(win) => WindowHit {
+                wid: win.wid(),
+                owner: Some(win.owner),
+                point: WindowPoint::new(
+                    point.x.saturating_sub(win.rect.origin.x),
+                    point.y.saturating_sub(win.rect.origin.y),
+                ),
+            },
+            Layer::Bar => WindowHit {
+                wid: WindowId::MENU_BAR,
+                owner: self.menu_bars.owner(),
+                // The bar's top left corner is the desktop's.
+                point: WindowPoint::new(point.x, point.y),
+            },
+        })
+    }
+
+    /// What is on screen, front to back: the windows, with the menu bar above the first that is at or below the Dock's
+    /// level.
+    fn layers_front_to_back(&self) -> impl Iterator<Item = Layer<'_>> {
+        let mut windows = self.visible_windows().rev().peekable();
+        let mut bar = Some(Layer::Bar);
+        std::iter::from_fn(move || {
+            let above_bar = windows
+                .peek()
+                .is_some_and(|win| win.level > WindowLevel::Dock);
+            if !above_bar && let Some(bar) = bar.take() {
+                return Some(bar);
+            }
+            windows.next().map(Layer::Window)
+        })
+    }
+
+    /// Whether an event at this point is one on `layer`.
+    fn layer_hit(&self, layer: &Layer<'_>, point: DesktopPoint) -> bool {
+        match layer {
+            Layer::Window(win) => self.hits(win, point),
+            Layer::Bar => {
+                let bar = bar_rect(self.config.desktop.width, self.config.desktop.height);
+                (0..i64::from(bar.size.width)).contains(&i64::from(point.x))
+                    && (0..i64::from(bar.size.height)).contains(&i64::from(point.y))
             }
         }
-        (!under_bar && on_bar).then_some(bar_target)
     }
 
     /// Whether the window takes a click at this point.
-    pub(crate) fn hits(&self, win: &crate::Window, point: DesktopPoint) -> bool {
+    pub(crate) fn hits(&self, win: &Window, point: DesktopPoint) -> bool {
         let rect = win.rect();
         let dx = i64::from(point.x) - i64::from(rect.origin.x);
         let dy = i64::from(point.y) - i64::from(rect.origin.y);

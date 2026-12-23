@@ -227,10 +227,14 @@ impl ReturnCode {
     /// limit. Big Sur answers `GetWindowOwner` and `GetWindowRightHolder` for an unknown window with it (recording
     /// `goal27-mig-paired`); that the other window routines do the same is inferred.
     pub const CG_FAILURE: Self = Self(1000);
-    /// `kCGErrorIllegalArgument`: `CreateWindow`'s answer to a backing type it does not take.
+    /// `kCGErrorIllegalArgument`: `CreateWindow`'s answer to a backing type it does not take, and the Spaces and
+    /// transaction routines' to a display, Space, window or list that does not exist or is malformed.
     pub const CG_ILLEGAL_ARGUMENT: Self = Self(1001);
-    /// `kCGErrorRangeCheck`: `GetSymbolicHotKeyRepresentation`'s answer to an id past the last hot key.
+    /// `kCGErrorRangeCheck`: the answer of `GetSymbolicHotKeyRepresentation` and `GetSymbolicHotKeyValue` to an id past the
+    /// last hot key, and of `RemoveHotKey` to one that is not set.
     pub const CG_RANGE_CHECK: Self = Self(1007);
+    /// `kCGErrorInvalidOperation`: `SpaceGetType`'s answer to a Space that does not exist.
+    pub const CG_INVALID_OPERATION: Self = Self(1010);
     /// `procNotFound`: the Carbon status for a process serial number nobody registered.
     pub const PROC_NOT_FOUND: Self = Self(-600);
     /// `paramErr`.
@@ -283,11 +287,24 @@ uuid_newtype! {
 }
 
 impl DisplayUuid {
+    /// All ones: a client's name for the main display, whatever its UUID is.
+    pub const MAIN: Self = Self(Uuid::max());
+
     /// The UUID of a display.
     pub const fn of(display: DisplayId) -> Self {
         Self(Uuid::from_u128(
             0xa4da_117b_2067_4430_8001_0000_0000_0000 | display.0 as u8 as u128,
         ))
+    }
+
+    /// The UUID whose bytes are these, in the order it is written.
+    pub const fn from_bytes(bytes: [u8; 16]) -> Self {
+        Self(Uuid::from_bytes(bytes))
+    }
+
+    /// Its bytes, in the order it is written.
+    pub const fn into_bytes(self) -> [u8; 16] {
+        self.0.into_bytes()
     }
 }
 

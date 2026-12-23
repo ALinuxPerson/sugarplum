@@ -7,11 +7,11 @@ use color::Rgba8;
 use rustc_hash::FxHashMap;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayConfig, DisplayScale, DockOrientation, DockReason, EvdevCode, EventMask, FrontOptions,
-    GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, Modifiers, MouseButton, MouseButtons,
-    OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotError, ScreenshotFlags, Seq,
-    SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, Stride, WindowId, WindowLevel,
-    WindowTags, XkbKeycode, activation_tag,
+    DisplayConfig, DisplayId, DisplayScale, DisplayUuid, DockOrientation, DockReason, EvdevCode,
+    EventMask, FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, Modifiers,
+    MouseButton, MouseButtons, OrderPlace, Pid, PixelScale, PixelSize, RefreshRate,
+    ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
+    Stride, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode, activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::transaction::{self, Operation};
@@ -20,7 +20,7 @@ use sugarplum_protocol::{
     InputAction, InputEvent, Metadata, PointerState, Reply, ServerMessage,
 };
 use sugarplum_windowserver_base::{
-    Backings, Config, Effects, Hotkey, Input, Window, WindowKey, WindowServer,
+    Backings, Config, Effects, HitStart, Hotkey, Input, Window, WindowHit, WindowKey, WindowServer,
 };
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
@@ -585,6 +585,109 @@ fn visible_windows_use_four_tiers() {
     assert_eq!(ordered, vec![normal, dock, popup]);
     // A pop-up menu is on top but never where the keyboard goes.
     assert_eq!(server.front_window(), Some(normal));
+}
+
+#[test]
+fn a_hit_test_finds_the_window_or_the_menu_bar_from_where_it_starts() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let app = add_window(
+        &mut server,
+        a,
+        "App",
+        WindowLevel::Normal,
+        rect(100, 0, 200, 200),
+    );
+    let menu = add_window(
+        &mut server,
+        b,
+        "Menu",
+        WindowLevel::PopUpMenu,
+        rect(150, 10, 100, 100),
+    );
+    let on_all = DesktopPoint::new(160, 15);
+    let found = |server: &Server, point, start| server.hit_test(point, start).map(|hit| hit.wid);
+    let hit = |wid, owner, x, y| WindowHit {
+        wid,
+        owner,
+        point: WindowPoint::new(x, y),
+    };
+    // The menu is above the bar, and the bar above the app's window, whose owner has the bar.
+    assert_eq!(
+        server.hit_test(on_all, HitStart::Front),
+        Some(hit(menu.1, Some(b.id), 10, 5))
+    );
+    let bar = Some(hit(WindowId::MENU_BAR, Some(a.id), 160, 15));
+    for start in [HitStart::Below(menu.1), HitStart::At(WindowId::MENU_BAR)] {
+        assert_eq!(server.hit_test(on_all, start), bar, "{start:?}");
+    }
+    assert_eq!(
+        server.hit_test(on_all, HitStart::Below(WindowId::MENU_BAR)),
+        Some(hit(app.1, Some(a.id), 60, 15))
+    );
+    // The start window itself is looked at, and what is in front of it is not.
+    assert_eq!(found(&server, on_all, HitStart::At(menu.1)), Some(menu.1));
+    assert_eq!(found(&server, on_all, HitStart::At(app.1)), Some(app.1));
+    assert_eq!(found(&server, on_all, HitStart::Below(app.1)), None);
+    // Nothing is at the point.
+    let nowhere = DesktopPoint::new(900, 700);
+    assert_eq!(found(&server, nowhere, HitStart::Front), None);
+    // An unknown window, and one that is not ordered in, start at the front.
+    let _ = send(
+        &mut server,
+        a,
+        ClientMessage::Order {
+            wid: app.1,
+            place: OrderPlace::Out,
+            relative_to: WindowId::NONE,
+        },
+    );
+    for start in [HitStart::At(WindowId(9999)), HitStart::Below(app.1)] {
+        assert_eq!(found(&server, on_all, start), Some(menu.1), "{start:?}");
+    }
+    // One that is ordered in and has not been drawn is not on screen, so nothing is found.
+    let undrawn = geometry(&mut server, a, create(0, 10, 10)).unwrap().wid;
+    let _ = send(
+        &mut server,
+        a,
+        ClientMessage::Order {
+            wid: undrawn,
+            place: OrderPlace::Above,
+            relative_to: WindowId::NONE,
+        },
+    );
+    assert!(server.find_window(undrawn).unwrap().is_ordered_in());
+    assert_eq!(found(&server, on_all, HitStart::At(undrawn)), None);
+}
+
+#[test]
+fn the_managed_display_has_a_current_space_and_spaces_have_types() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let display = DisplayUuid::of(DisplayId::MAIN);
+    let fullscreen: SpaceId = exchange_space(
+        &mut server,
+        a,
+        spaces::Request::Create(SpaceType::Fullscreen),
+    )
+    .unwrap();
+    assert_eq!(server.space_type(SpaceId::USER), Some(SpaceType::User));
+    assert_eq!(server.space_type(fullscreen), Some(SpaceType::Fullscreen));
+    assert_eq!(server.space_type(SpaceId(99)), None);
+    for (named, space) in [
+        (DisplayUuid::MAIN, Some(SpaceId::USER)),
+        (display, Some(SpaceId::USER)),
+        (DisplayUuid::of(DisplayId(7)), None),
+    ] {
+        assert_eq!(server.current_space(named), space, "{named}");
+    }
+    let switch = spaces::Request::SetCurrent {
+        display,
+        space: fullscreen,
+    };
+    exchange_space::<()>(&mut server, a, switch).unwrap();
+    assert_eq!(server.current_space(DisplayUuid::MAIN), Some(fullscreen));
 }
 
 #[test]

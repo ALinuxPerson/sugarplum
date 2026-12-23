@@ -215,8 +215,9 @@ impl<B: Backings> WindowServer<B> {
 
     /// Apply a transaction's operations in order, as one step: one `fx`, so nothing is drawn in
     /// between. Each goes through the code of the single request it stands for. Operations on
-    /// windows the sender does not own are skipped.
-    fn transaction(
+    /// windows the sender does not own are skipped. Shared by the socket protocol's `Transaction` and Apple's
+    /// `TransactionCommitAsync`. Returns whether the screen changed.
+    pub fn transaction(
         &mut self,
         client: ConnectionId,
         pid: Pid,

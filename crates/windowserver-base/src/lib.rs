@@ -24,14 +24,14 @@ mod window;
 mod window_list;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, HostTime, Pid,
-    RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, WindowId,
+    ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
+    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
 pub use changes::{Change, ChangeKind};
-pub use input::{Hotkey, Input, is_modifier};
+pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use sessions::BufferOwner;
@@ -206,6 +206,22 @@ impl<B: Backings> WindowServer<B> {
         self.spaces.spaces_for_windows(mask, windows)
     }
 
+    /// A Space's type, or `None` if there is no such Space.
+    pub fn space_type(&self, space: SpaceId) -> Option<SpaceType> {
+        self.spaces.kind(space)
+    }
+
+    /// A Space's name, empty if it was given none, or `None` if there is no such Space.
+    pub fn space_name(&self, space: SpaceId) -> Option<&str> {
+        self.spaces.name(space).ok().map(Option::unwrap_or_default)
+    }
+
+    /// The Space a display shows, or `None` if there is no such display. [`DisplayUuid::MAIN`] is the one display too.
+    pub fn current_space(&self, display: DisplayUuid) -> Option<SpaceId> {
+        let known = display == DisplayUuid::MAIN || display == self.spaces.display();
+        known.then(|| self.spaces.current())
+    }
+
     /// Windows whose latest frame has not been presented.
     pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
         self.windows.iter().filter(|win| {
@@ -327,7 +343,8 @@ impl<B: Backings> WindowServer<B> {
             .map(Window::key)
     }
 
-    /// The window that receives a click at this point. The menu bar is not a window here.
+    /// The window that receives a click at this point. The menu bar is not a window here;
+    /// [`Self::hit_test`] has it.
     pub fn window_at(&self, point: DesktopPoint) -> Option<WindowKey> {
         self.visible_windows()
             .rev()

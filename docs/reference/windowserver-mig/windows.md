@@ -28,7 +28,7 @@ Makes a window. It is not on screen until it is ordered in.
 | reply | 64 | u32 | color space id, 0xdf7d28d9 in every sample | [mac] |
 
 - Flags, backing type and shape go together: 0x94 with type 2 and 1280×24, 0x20d with type 2 and 1×1, 0 with type 5 and an empty region. [mac]
-- Errors: 1000 for a region that is missing or malformed, 1001 for another backing type, -300 for a wrong descriptor. [binary]
+- Errors: 1000 for a region that is missing or malformed, 1001 for another backing type. [binary]
 
 Our server: recorded. The window, its id and its owner are real; 0x30007, 1 and the color space are constants. Flags 0x94 give the window alpha, any other value does not. The state page is zeroed and writable by the client. [#114](https://github.com/ALinuxPerson/sugarplum/issues/114).
 
@@ -168,7 +168,6 @@ Sets a named property of a window.
 | request | 64 | str | key, padded | [mac] |
 | request | after | u32 | byte count of the plist | [mac] |
 
-- Not exactly one descriptor is -304. A descriptor that is not `ool`, or whose size is not the byte count, is -300. [binary]
 - Keys: `kCGSWindowTitle` (a string), `SpacesUnmovable`, `SetsCursorInBackground` and `CaptureOnlyEventRegion` (booleans). [mac]
 
 Our server: stored. The title, `FadeOnOrderOut` and `FadeDuration` also take effect. At most 256 properties per window, 2048 per connection and 4096 bytes each.

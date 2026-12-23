@@ -156,8 +156,6 @@ Sets a property of a connection.
 | request | 64 | str | key, padded: `suspendResume` or `SetsCursorInBackground` | [mac] |
 | request | after | u32 | byte count of the plist | [mac] |
 
-- Not exactly one descriptor is -304. A descriptor that is not `ool`, or whose size is not the byte count, is -300. [binary]
-
 Our server: stored. Read only by [GetConnectionProperty](#getconnectionproperty). At most 64 properties per connection, 4096 bytes each.
 
 ### SetConnectionNotifyInterests

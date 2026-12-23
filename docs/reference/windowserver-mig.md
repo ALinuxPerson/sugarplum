@@ -83,6 +83,14 @@ An inline string is an offset word, a length that counts the NUL, and the bytes 
 
 Port dispositions are 17 `MOVE_SEND`, 19 `COPY_SEND` and 20 `MAKE_SEND`. Out-of-line memory is sent with copy option 1 (virtual copy). An empty region has address 0 and size 0. [mac]
 
+A request with descriptors is refused by these rules, in this order. All 18 typed routines that take descriptors follow them. [binary]
+
+1. -304 if the message is not complex, has another number of descriptors than the routine takes, or has the wrong size.
+2. -300 if a descriptor is of another kind: not `ool`, or not a port sent with `MOVE_SEND`.
+3. -300 if the size of an `ool` is not the count in the body. The count is in bytes, except for [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) (windows of 4 bytes) and [SetMenuBars](windowserver-mig/displays-and-spaces.md#setmenubars) (bars of 116 bytes). Those two divide the size and drop the remainder, so the bytes left over are ignored; our server refuses them for `SetMenuBars`.
+
+What the region holds is checked after that, and the error for it varies.
+
 ### Reading an entry
 
 - The first line has the id, the port, the sizes and the number of samples.
@@ -102,7 +110,7 @@ Port dispositions are 17 `MOVE_SEND`, 19 `COPY_SEND` and 20 `MAKE_SEND`. Out-of-
 | Code | Name | When |
 | --- | --- | --- |
 | 0 | success | |
-| -300 | `MIG_TYPE_ERROR` | a descriptor of the wrong kind or disposition [binary] |
+| -300 | `MIG_TYPE_ERROR` | a descriptor of the wrong kind, disposition or size [binary] |
 | -303 | `MIG_BAD_ID` | no such routine; also what our server says for an untyped one |
 | -304 | `MIG_BAD_ARGUMENTS` | wrong size or shape [binary]; in our server also a request the sender may not make |
 | -308 | `MIG_SERVER_DIED` | our relay cannot reach the server |

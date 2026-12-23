@@ -1,39 +1,49 @@
 //! What a stub takes and which errors it answers for a request that passes the table's size check but is wrong inside, read
-//! from the disassembly of `__XCreateWindow`, `__XShapeWindow` and the stubs named below in Big Sur's SkyLight (`20G1443`):
+//! from the disassembly of the stubs named below in Big Sur's SkyLight (`20G1443`):
 //!
-//! - `CreateWindow`: a descriptor that is not one out-of-line region, or a region whose size is not the body's count,
-//!   is `MIG_TYPE_ERROR`; a backing type outside 2, 3 and 5 is status 1001; a null or zero-size region, or one that
+//! - The requests with descriptors, `RegisterColorSpace`, `WindowSetShadowProperties`, `SetWindowOpaqueShape`,
+//!   `SetWindowEventShape`, `SetWindowCornerMask`, `SetBackgroundEventMaskAndShape`, `SetKeyTranslationTable`, `ShapeWindow`,
+//!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
+//!   `SetWindowProperty`, `SetConnectionProperty`, `SetMenuBars`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
+//!   in this order:
+//!   1. A message that is not complex, has another number of descriptors than the routine or has the wrong size is
+//!      `MIG_BAD_ARGUMENTS`.
+//!   2. A descriptor that is not out-of-line, or for the last two not a port sent with `MOVE_SEND`, is `MIG_TYPE_ERROR`.
+//!   3. An out-of-line region whose size is not the body's count is `MIG_TYPE_ERROR`. `CopySpacesForWindows` counts windows of
+//!      four bytes and ignores what is left of a size that is not a multiple of four.
+//! - `CreateWindow`, after those: a backing type outside 2, 3 and 5 is status 1001; a null or zero-size region, or one that
 //!   `CGSCreateRegionFromData` refuses, is status 1000. The 12-byte empty region is a region: Calculator sends it in 16 of 22
 //!   `CreateWindow` samples and gets a window.
-//! - `ShapeWindow`: a descriptor that is not out-of-line, or a size that is not its count, is `MIG_TYPE_ERROR`.
-//! - `NewConnectionPort`: a descriptor that is not a port is `MIG_TYPE_ERROR`.
 //! - The requests with an inline string, `SetWindowProperty`, `DeleteWindowProperty`, `SetWindowRegionInline`,
 //!   `DeleteWindowRegion`, `GetConnectionProperty`, `SetConnectionProperty`, `IsCursorRegistered`, `SetRegisteredCursor`,
 //!   `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
 //!   the string has a NUL and is at most `0x80` bytes with it (`NewConnectionPort`: `0x400`), else `MIG_BAD_ARGUMENTS`. It
 //!   ends at the first NUL, and the offset word before its count is not read.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
-//! - `SetWindowProperty` and `SetConnectionProperty`: not exactly one descriptor is `MIG_BAD_ARGUMENTS`; a descriptor that is
-//!   not out-of-line, or a size that is not the body's count, is `MIG_TYPE_ERROR`.
 //! - `SetWindowListTags`, `SetProcessNotifyInterests` and `SetConnectionNotifyInterests`: the count is at most `0x400` and
 //!   the message is exactly as long as it says, else `MIG_BAD_ARGUMENTS`. No windows, or no kinds, is a valid request.
 
 use euclid::{point2, size2};
+use sugarplum_mig::backing::FlushRegion;
 use sugarplum_mig::connection::{
-    ConnectionCall, GetConnectionProperty, IsCursorRegistered, SetConnectionProperty,
-    SetRegisteredCursor,
+    AddStructuralRegionOfType, ConnectionCall, CopySpacesForWindows, GetConnectionProperty,
+    IsCursorRegistered, ReenableUpdateForConnectionSync, RegisterColorSpace,
+    SetBackgroundEventMaskAndShape, SetConnectionProperty, SetKeyTranslationTable,
+    SetRegisteredCursor, StructuralRegionSetShape,
 };
 use sugarplum_mig::handshake::NewConnectionPort;
+use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::message::{Disposition, Message, MessageBuilder, MigError};
 use sugarplum_mig::region::{Region, Unestablished};
 use sugarplum_mig::request::{Call, Rejection, decode};
-use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::routine::{RequestMessage, RequestSize, routine_by_id};
 use sugarplum_mig::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
 use sugarplum_mig::window::{
-    CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowListTags, SetWindowProperty,
-    SetWindowRegionInline, ShapeWindow, WindowCall,
+    CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
+    SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
+    SetWindowRegionInline, ShapeWindow, WindowCall, WindowSetShadowProperties,
 };
 use sugarplum_models::{
     BackingType, MessageId, PortHandle, PortKind, WindowId, WindowLocal, WindowTags,
@@ -292,6 +302,11 @@ fn a_request_with_a_string_is_exactly_as_long_as_its_fields() {
         let longer = [named.after, &[0]].concat();
         named.build(named.descriptor.as_slice(), [0, 5], string, &longer)
     });
+    // A string's count that is too small. What follows is read from the wrong place, so an out-of-line value's count is wrong
+    // too, but the size is what the stubs compare first.
+    assert_each(&NAMED, Err(MigError::BadArguments), |named| {
+        named.request([0, 2], b"n\0\0\0\0\0\0\0")
+    });
 }
 
 #[test]
@@ -481,4 +496,411 @@ fn a_list_may_be_empty_and_fills_its_message() {
         decode(PortKind::Connection, SetWindowListTags::ID, &empty.encode()),
         Ok(Call::Window(WindowCall::SetTags(empty)))
     );
+}
+
+/// A request with descriptors: its fields, written as words so that a request can be malformed.
+struct Described {
+    routine: &'static str,
+    id: MessageId,
+    port: PortKind,
+    /// The bytes of each out-of-line region, or `None` for a port sent with `MOVE_SEND`.
+    descriptors: &'static [Option<&'static [u8]>],
+    /// How many bytes a region's count counts as one.
+    unit: usize,
+    /// The words between the NDR record and the counts of the regions.
+    before: &'static [u32],
+    /// The words after the counts.
+    after: &'static [u32],
+}
+
+/// A descriptor to build a request with.
+#[derive(Clone, Copy, Debug)]
+enum Sent<'a> {
+    Port(Disposition),
+    Region(&'a [u8]),
+}
+
+/// [`EMPTY_REGION`] as bytes.
+const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f];
+
+/// An inline string `name` as words: its offset, its count and its padded bytes.
+const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
+
+/// Every typed request with descriptors.
+static DESCRIBED: [Described; 18] = {
+    /// A request on the connection port with one out-of-line region.
+    const fn one(
+        routine: &'static str,
+        id: MessageId,
+        region: &'static [Option<&'static [u8]>; 1],
+        before: &'static [u32],
+        after: &'static [u32],
+    ) -> Described {
+        Described {
+            routine,
+            id,
+            port: PortKind::Connection,
+            descriptors: region,
+            unit: 1,
+            before,
+            after,
+        }
+    }
+    const BYTES: &[Option<&[u8]>; 1] = &[Some(VALUE)];
+    const SHAPE: &[Option<&[u8]>; 1] = &[Some(EMPTY_REGION_BYTES)];
+    const PROPERTY: &[u32] = &[
+        7,
+        NAME_WORDS[0],
+        NAME_WORDS[1],
+        NAME_WORDS[2],
+        NAME_WORDS[3],
+    ];
+    [
+        Described {
+            port: PortKind::Session,
+            ..one(
+                "RegisterColorSpace",
+                RegisterColorSpace::ID,
+                BYTES,
+                &[],
+                &[],
+            )
+        },
+        one(
+            "WindowSetShadowProperties",
+            WindowSetShadowProperties::ID,
+            BYTES,
+            &[7],
+            &[],
+        ),
+        one(
+            "SetWindowOpaqueShape",
+            SetWindowOpaqueShape::ID,
+            SHAPE,
+            &[7],
+            &[],
+        ),
+        one(
+            "SetWindowEventShape",
+            SetWindowEventShape::ID,
+            SHAPE,
+            &[7],
+            &[],
+        ),
+        one(
+            "SetWindowCornerMask",
+            SetWindowCornerMask::ID,
+            BYTES,
+            &[7],
+            &[0; 11],
+        ),
+        one(
+            "SetBackgroundEventMaskAndShape",
+            SetBackgroundEventMaskAndShape::ID,
+            SHAPE,
+            &[8],
+            &[1],
+        ),
+        one(
+            "SetKeyTranslationTable",
+            SetKeyTranslationTable::ID,
+            BYTES,
+            &[],
+            &[],
+        ),
+        Described {
+            descriptors: &[Some(EMPTY_REGION_BYTES), Some(b"")],
+            ..one("ShapeWindow", ShapeWindow::ID, SHAPE, &[7, 5, 1], &[])
+        },
+        one("CreateWindow", CreateWindow::ID, SHAPE, &[2], &[0; 4]),
+        one("FlushRegion", FlushRegion::ID, SHAPE, &[7], &[]),
+        Described {
+            descriptors: &[Some(&[7, 0, 0, 0, 8, 0, 0, 0])],
+            unit: 4,
+            ..one(
+                "CopySpacesForWindows",
+                CopySpacesForWindows::ID,
+                BYTES,
+                &[1],
+                &[],
+            )
+        },
+        one(
+            "AddStructuralRegionOfType",
+            AddStructuralRegionOfType::ID,
+            SHAPE,
+            &[1, 7, 0, 0, 0],
+            &[0, 9, 0],
+        ),
+        one(
+            "StructuralRegionSetShape",
+            StructuralRegionSetShape::ID,
+            SHAPE,
+            &[9, 0],
+            &[],
+        ),
+        one(
+            "SetWindowProperty",
+            SetWindowProperty::ID,
+            BYTES,
+            PROPERTY,
+            &[],
+        ),
+        one(
+            "SetConnectionProperty",
+            SetConnectionProperty::ID,
+            BYTES,
+            PROPERTY,
+            &[],
+        ),
+        Described {
+            descriptors: &[Some(&[0; 116])],
+            unit: 116,
+            ..one("SetMenuBars", SetMenuBars::ID, BYTES, &[], &[0; 14])
+        },
+        Described {
+            descriptors: &[None, None],
+            ..one(
+                "ReenableUpdateForConnectionSync",
+                ReenableUpdateForConnectionSync::ID,
+                BYTES,
+                &[3],
+                &[],
+            )
+        },
+        Described {
+            port: PortKind::Session,
+            descriptors: &[None],
+            ..one(
+                "NewConnectionPort",
+                NewConnectionPort::ID,
+                BYTES,
+                &NAME_WORDS,
+                &[0, 0, 1],
+            )
+        },
+    ]
+};
+
+impl Described {
+    /// The descriptors of a request that the stub takes.
+    fn sent(&self) -> Vec<Sent<'static>> {
+        self.descriptors
+            .iter()
+            .map(|region| region.map_or(Sent::Port(Disposition::MoveSend), Sent::Region))
+            .collect()
+    }
+
+    /// The counts of a request that the stub takes: one for each out-of-line region.
+    fn counts(&self) -> Vec<u32> {
+        self.descriptors
+            .iter()
+            .flatten()
+            .map(|region| (region.len() / self.unit) as u32)
+            .collect()
+    }
+
+    /// The request with these descriptors and counts. If the table has one size for the routine, the end of the body is cut
+    /// or filled up to that size, because the table's check comes before the routine's own.
+    fn build(&self, descriptors: &[Sent<'_>], counts: &[u32]) -> Vec<u8> {
+        let mut fields = body(&[&words(self.before), &words(counts), &words(self.after)]);
+        let start = 28
+            + descriptors
+                .iter()
+                .map(|sent| match sent {
+                    Sent::Port(_) => 12,
+                    Sent::Region(_) => 16,
+                })
+                .sum::<usize>();
+        if let RequestSize::Fixed(size) = routine_by_id(self.id).unwrap().size {
+            // Two regions alone are already longer than the smallest of these requests.
+            fields.resize((size as usize).saturating_sub(start), 0);
+        }
+        if descriptors.is_empty() {
+            // A complex message that says it has no descriptors.
+            fields.splice(..0, [0; 4]);
+        }
+        let mut payload = descriptors
+            .iter()
+            .fold(
+                MessageBuilder::request(self.id),
+                |message, sent| match *sent {
+                    Sent::Port(disposition) => message.port(PortHandle(3), disposition),
+                    Sent::Region(bytes) => message.region(bytes),
+                },
+            )
+            .body(&fields)
+            .build();
+        payload[3] |= 0x80;
+        payload
+    }
+}
+
+/// Check that each request is refused with `want` (`None`: is taken), and name every one that is not.
+fn assert_refusals(
+    want: Option<MigError>,
+    requests: impl IntoIterator<Item = (&'static Described, String, Vec<u8>)>,
+) {
+    let mut checked = 0;
+    let wrong: Vec<_> = requests
+        .into_iter()
+        .inspect(|_| checked += 1)
+        .map(|(described, what, payload)| {
+            // The refusal is the table's check or the routine's own.
+            let refusal = decode(described.port, described.id, &payload).err();
+            (described.routine, what, refusal.map(|r| r.error()))
+        })
+        .filter(|(.., got)| *got != want)
+        .collect();
+    assert!(wrong.is_empty(), "want {want:?}, got {wrong:#?}");
+    assert!(checked >= DESCRIBED.len() - 2, "only {checked} requests");
+}
+
+#[test]
+fn a_request_with_the_descriptors_of_its_routine_is_taken() {
+    assert_refusals(
+        None,
+        DESCRIBED.iter().map(|request| {
+            let payload = request.build(&request.sent(), &request.counts());
+            (request, String::new(), payload)
+        }),
+    );
+}
+
+#[test]
+fn another_number_of_descriptors_a_simple_message_or_a_wrong_size_is_bad_arguments() {
+    let bad = Some(MigError::BadArguments);
+    assert_refusals(
+        bad,
+        DESCRIBED.iter().flat_map(|request| {
+            let counts = request.counts();
+            let mut one_less = request.sent();
+            one_less.pop();
+            let more = |extra| [request.sent(), vec![extra]].concat();
+            [
+                vec![],
+                one_less,
+                more(Sent::Region(VALUE)),
+                more(Sent::Port(Disposition::MoveSend)),
+            ]
+            .map(|sent| {
+                let what = format!("{sent:?}");
+                (request, what, request.build(&sent, &counts))
+            })
+        }),
+    );
+    assert_refusals(
+        bad,
+        DESCRIBED.iter().map(|request| {
+            let mut payload = request.build(&request.sent(), &request.counts());
+            payload[3] &= 0x7f;
+            (request, "simple".into(), payload)
+        }),
+    );
+    assert_refusals(
+        bad,
+        DESCRIBED.iter().flat_map(|request| {
+            // A word more or less than the fields, between them and the regions.
+            let payload = request.build(&request.sent(), &request.counts());
+            let size = u32::from_le_bytes(payload[4..8].try_into().unwrap());
+            [size - 4, size + 4].map(|wrong| {
+                let mut message = payload[..size as usize].to_vec();
+                message.resize(wrong as usize, 0);
+                message[4..8].copy_from_slice(&wrong.to_le_bytes());
+                message.extend(&payload[size as usize..]);
+                (request, format!("{wrong} bytes for {size}"), message)
+            })
+        }),
+    );
+}
+
+#[test]
+fn a_descriptor_of_another_kind_is_a_type_error() {
+    assert_refusals(
+        Some(MigError::TypeError),
+        DESCRIBED.iter().flat_map(|request| {
+            let sent = request.sent();
+            (0..sent.len()).flat_map(move |index| {
+                let sent = request.sent();
+                let others = match sent[index] {
+                    Sent::Port(_) => vec![Sent::Port(Disposition::CopySend), Sent::Region(VALUE)],
+                    Sent::Region(_) => vec![Sent::Port(Disposition::MoveSend)],
+                };
+                others.into_iter().map(move |other| {
+                    let mut wrong = sent.clone();
+                    wrong[index] = other;
+                    let payload = request.build(&wrong, &request.counts());
+                    (request, format!("{other:?} at {index}"), payload)
+                })
+            })
+        }),
+    );
+}
+
+#[test]
+fn a_region_of_another_size_than_its_count_is_a_type_error() {
+    assert_refusals(
+        Some(MigError::TypeError),
+        DESCRIBED.iter().flat_map(|request| {
+            let counts = request.counts();
+            (0..counts.len()).flat_map(move |index| {
+                let counts = request.counts();
+                let right = counts[index];
+                let by_count = [0, right.wrapping_sub(1), right + 1, u32::MAX]
+                    .into_iter()
+                    .filter(move |&count| count != right)
+                    .map(move |count| {
+                        let mut counts = request.counts();
+                        counts[index] = count;
+                        let payload = request.build(&request.sent(), &counts);
+                        (
+                            request,
+                            format!("count {count} for {right} at {index}"),
+                            payload,
+                        )
+                    });
+                // The count stays and the region is one unit longer or shorter.
+                let whole = request.descriptors[index].unwrap();
+                let longer = [whole, &vec![0; request.unit]].concat();
+                let shorter = whole[..whole.len().saturating_sub(request.unit)].to_vec();
+                let by_size = [longer, shorter]
+                    .into_iter()
+                    .filter(move |bytes| bytes.len() != whole.len())
+                    .map(move |bytes| {
+                        let mut sent = request.sent();
+                        sent[index] = Sent::Region(&bytes);
+                        let payload = request.build(&sent, &counts);
+                        (
+                            request,
+                            format!("{} bytes at {index}", bytes.len()),
+                            payload,
+                        )
+                    });
+                by_count.chain(by_size)
+            })
+        }),
+    );
+}
+
+#[test]
+fn copy_spaces_for_windows_ignores_what_is_left_of_an_odd_size() {
+    let request = DESCRIBED
+        .iter()
+        .find(|request| request.id == CopySpacesForWindows::ID)
+        .unwrap();
+    let decoded = |bytes: &[u8]| {
+        let payload = request.build(&[Sent::Region(bytes)], &[1]);
+        match decode(request.port, request.id, &payload) {
+            Ok(Call::Connection(ConnectionCall::SpacesForWindows(request))) => Ok(request.windows),
+            Err(rejection) => Err(rejection.error()),
+            other => panic!("{other:?}"),
+        }
+    };
+    for size in 4..8 {
+        let bytes = &[7, 0, 0, 0, 8, 0, 0][..size];
+        assert_eq!(decoded(bytes), Ok(vec![WindowId(7)]), "{size} bytes");
+    }
+    for bytes in [&[7, 0, 0][..], &[7, 0, 0, 0, 8, 0, 0, 0]] {
+        assert_eq!(decoded(bytes), Err(MigError::TypeError));
+    }
 }

@@ -14,7 +14,7 @@ use zerocopy::little_endian::{U32, U64};
 use zerocopy::{Immutable, IntoBytes, KnownLayout};
 
 use crate::body::BodyReader;
-use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
+use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::window::words_request;
@@ -48,20 +48,13 @@ pub struct FlushRegion {
 impl RequestMessage for FlushRegion {
     const ID: MessageId = MessageId(29281);
 
-    /// Anything but one out-of-line region of the body's count of bytes is `MIG_TYPE_ERROR`; bytes that are not a region
-    /// flush nothing, so they are refused (status 1000, which a request without a reply port is never sent).
+    /// Bytes that are not a region flush nothing, so they are refused (status 1000, which a request without a reply port is
+    /// never sent).
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let [Descriptor::Ool { .. }] = message.descriptors[..] else {
-            return Err(MigError::TypeError);
-        };
-        let mut body = BodyReader::new(message)?;
+        let mut body = BodyReader::with_regions(message, 1)?;
         let wid = body.value()?;
-        let count: u32 = body.value()?;
+        let bytes = body.region(1)?;
         body.finish()?;
-        let bytes = message
-            .region(0)
-            .filter(|bytes| bytes.len() == count as usize)
-            .ok_or(MigError::TypeError)?;
         let shape = (!bytes.is_empty())
             .then(|| Region::decode(bytes))
             .transpose()
@@ -72,10 +65,9 @@ impl RequestMessage for FlushRegion {
     fn encode(&self) -> Vec<u8> {
         let bytes = self.shape.as_ref().map_or_else(Vec::new, Region::encode);
         MessageBuilder::request(Self::ID)
-            .region(&bytes)
             .ndr()
             .value(self.wid)
-            .value(bytes.len() as u32)
+            .counted_region(&bytes, 1)
             .build()
     }
 }

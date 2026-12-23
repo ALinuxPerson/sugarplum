@@ -22,7 +22,7 @@ The port column is **[mac]** for the routines seen and **[inferred]** for the re
 
 ## How a server stub checks a request
 
-- A stub rejects a request by storing `MIG_BAD_ARGUMENTS` (-304) in the reply's return-code slot at offset 32; a wrong descriptor type or count gives `MIG_TYPE_ERROR` (-300). **[binary]**
+- A stub rejects a request by storing `MIG_BAD_ARGUMENTS` (-304) in the reply's return-code slot at offset 32. That includes a wrong number of descriptors. A descriptor of the wrong type, or an out-of-line region whose size is not the count in the body, gives `MIG_TYPE_ERROR` (-300) ([the rules](../reference/windowserver-mig.md#message-layout)). **[binary]**
 - 588 routines accept exactly one request size, and 72 take an inline array or string and accept a range, padded to 4 bytes. Sizes exclude the trailer. 124 routines accept only a complex message. **[binary]** The table has these as `min_request_size`, `max_request_size`, `request_size_kind` and `request_complex`. Every variable stub also checks an upper bound. **[binary]**
 - `SessionQueueBarrier` and `ConnectionBarrier` check their size without a branch; both accept only a simple 24-byte request. **[binary]**
 - All 6,026 request and reply pairs of the recording agree with the table's ids, sizes and complex flags, over 152 routines (the two stubs with no reply record are not among the pairs). **[mac]**

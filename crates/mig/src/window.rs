@@ -10,12 +10,12 @@ use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, EventMask, HostTime,
     MessageId, PixelScale, PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
-use zerocopy::little_endian::{I32, U32, U64};
+use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::body::{BodyReader, MAX_NAME, Words};
 use crate::menu_bar::SetMenuBars;
-use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
+use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
@@ -460,28 +460,6 @@ impl ReplyMessage for MovementGroupReply {
 
 // ---------------------------------------------------------------------------------------------- regions
 
-/// `NDR`, the window and the byte count of the region that was sent out of line.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ShapeBody {
-    ndr: NdrRecord,
-    wid: U32,
-    count: U32,
-}
-const _: () = assert!(size_of::<ShapeBody>() == 16);
-
-fn out_of_line_region<U>(
-    message: &Message<'_>,
-    index: usize,
-    count: u32,
-) -> Result<Region<U>, MigError> {
-    let bytes = message.region(index).ok_or(MigError::BadArguments)?;
-    if bytes.len() != count as usize {
-        return Err(MigError::BadArguments);
-    }
-    Region::decode(bytes).map_err(|_| MigError::BadArguments)
-}
-
 /// `SetWindowOpaqueShape` (29225): the part of a window that is opaque (172 samples). Request (complex, one out-of-line
 /// region): the window and the region's byte count. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124
 /// of 172 and a 68-byte one (a rectangle with rounded corners) in 48. No reply port in any of its 172 recorded requests: it is never answered. Stored on the window; what the renderer
@@ -498,25 +476,12 @@ impl RequestMessage for SetWindowOpaqueShape {
     const ID: MessageId = MessageId(29225);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) =
-            ShapeBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        Ok(Self {
-            wid: WindowId(body.wid.get()),
-            shape: out_of_line_region(message, 0, body.count.get())?,
-        })
+        let (wid, shape) = decode_shape(message)?;
+        Ok(Self { wid, shape })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let bytes = self.shape.encode();
-        let body = ShapeBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            wid: self.wid.0.into(),
-            count: (bytes.len() as u32).into(),
-        };
-        MessageBuilder::request(Self::ID)
-            .region(&bytes)
-            .fixed(&body)
-            .build()
+        encode_shape(Self::ID, self.wid, &self.shape)
     }
 }
 
@@ -535,43 +500,34 @@ impl RequestMessage for SetWindowEventShape {
     const ID: MessageId = MessageId(29425);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let opaque = SetWindowOpaqueShape::decode_as(message)?;
-        Ok(Self {
-            wid: opaque.0,
-            shape: opaque.1,
-        })
+        let (wid, shape) = decode_shape(message)?;
+        Ok(Self { wid, shape })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let mut bytes = SetWindowOpaqueShape {
-            wid: self.wid,
-            shape: self.shape.clone(),
-        }
-        .encode();
-        bytes[20..24].copy_from_slice(&Self::ID.0.to_le_bytes());
-        bytes
+        encode_shape(Self::ID, self.wid, &self.shape)
     }
 }
 
-impl SetWindowOpaqueShape {
-    fn decode_as(message: &Message<'_>) -> Result<(WindowId, Region<WindowLocal>), MigError> {
-        let this = Self::decode(message)?;
-        Ok((this.wid, this.shape))
-    }
+/// The fields of `SetWindowOpaqueShape` and `SetWindowEventShape`, which have the same layout: the window and the byte count
+/// of the shape.
+fn decode_shape(message: &Message<'_>) -> Result<(WindowId, Region<WindowLocal>), MigError> {
+    let mut body = BodyReader::with_regions(message, 1)?;
+    let wid = body.value()?;
+    let shape = body.region(1)?;
+    body.finish()?;
+    let shape = Region::decode(shape).map_err(|_| MigError::BadArguments)?;
+    Ok((wid, shape))
 }
 
-/// `NDR`, the window, two words and the byte counts of the two regions.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ShapeWindowBody {
-    ndr: NdrRecord,
-    wid: U32,
-    mode: U32,
-    flag: U32,
-    shape_count: U32,
-    second_count: U32,
+/// The request `id` with the fields that [`decode_shape`] reads.
+fn encode_shape(id: MessageId, wid: WindowId, shape: &Region<WindowLocal>) -> Vec<u8> {
+    MessageBuilder::request(id)
+        .ndr()
+        .value(wid)
+        .counted_region(&shape.encode(), 1)
+        .build()
 }
-const _: () = assert!(size_of::<ShapeWindowBody>() == 28);
 
 /// `ShapeWindow` (29442): set a window's shape (92 samples). Request (complex, two out-of-line regions): the window, two
 /// words, and the byte counts of the regions. The first region is the shape in window coordinates: it starts at
@@ -593,60 +549,33 @@ pub struct ShapeWindow {
 impl RequestMessage for ShapeWindow {
     const ID: MessageId = MessageId(29442);
 
-    /// Two descriptors that are out-of-line regions whose sizes are the body's counts; anything else is
-    /// `MIG_TYPE_ERROR`, as in the stub.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let [Descriptor::Ool { .. }, Descriptor::Ool { .. }] = message.descriptors[..] else {
-            return Err(MigError::TypeError);
-        };
-        let (body, _) =
-            ShapeWindowBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let sized = |index: usize, count: u32| {
-            message
-                .region(index)
-                .filter(|bytes| bytes.len() == count as usize)
-                .ok_or(MigError::TypeError)
-        };
-        let shape = sized(0, body.shape_count.get())?;
-        sized(1, body.second_count.get())?;
+        let mut body = BodyReader::with_regions(message, 2)?;
+        let wid = body.value()?;
+        let mode = body.value()?;
+        let flag = body.value()?;
+        let shape = body.region(1)?;
+        let _second = body.region(1)?;
+        body.finish()?;
         Ok(Self {
-            wid: WindowId(body.wid.get()),
+            wid,
             shape: Region::decode(shape).map_err(|_| MigError::BadArguments)?,
-            mode: body.mode.get(),
-            flag: body.flag.get() & 0xff != 0,
+            mode,
+            flag,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let bytes = self.shape.encode();
-        let body = ShapeWindowBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            wid: self.wid.0.into(),
-            mode: self.mode.into(),
-            flag: u32::from(self.flag).into(),
-            shape_count: (bytes.len() as u32).into(),
-            second_count: 0.into(),
-        };
         MessageBuilder::request(Self::ID)
-            .region(&bytes)
-            .region(&[])
-            .fixed(&body)
+            .ndr()
+            .value(self.wid)
+            .value(self.mode)
+            .value(self.flag)
+            .counted_region(&self.shape.encode(), 1)
+            .counted_region(&[], 1)
             .build()
     }
 }
-
-/// `NDR`, then `CreateWindow`'s arguments.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct CreateBody {
-    ndr: NdrRecord,
-    backing: U32,
-    count: U32,
-    flags: U32,
-    tags: U64,
-    extra: U32,
-}
-const _: () = assert!(size_of::<CreateBody>() == 32);
 
 /// `CreateWindow` (29463): make a window (the first of an app's windows is among its first calls; 80 samples). Request
 /// (complex, one out-of-line region): the backing type (2 in 48, 5 in 32; the stub accepts 2, 3 and 5), the region's byte
@@ -655,7 +584,7 @@ const _: () = assert!(size_of::<CreateBody>() == 32);
 /// The region is the window's initial shape, whose bytes the dump kept in 60 samples: with flags `0x94` a 1280x24 rectangle
 /// (30 of 40: menu bar windows at their real size), with `0x20d` a 1x1 one (6 of 8) and with 0 the 12-byte encoded empty
 /// region (24 of 32). A later `ShapeWindow` sets the real frame of the last two. The stub answers 1000 for a zero-size region (a null address) or bytes that
-/// are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor that is not one
+/// are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor that is not an
 /// out-of-line region of the body's count; `tests/stub_errors.rs` has each. Reply: [`CreateWindowReply`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateWindow {
@@ -675,50 +604,39 @@ pub struct CreateWindow {
 impl RequestMessage for CreateWindow {
     const ID: MessageId = MessageId(29463);
 
-    /// The checks of the stub, in its order: one descriptor that is an out-of-line region whose size is the body's count
-    /// (else `MIG_TYPE_ERROR`), a backing type of 2, 3 or 5 (else status 1001), and a region that is present, not empty and
-    /// readable (else status 1000).
+    /// The checks of the stub after those of [`crate::body`], in its order: a backing type of 2, 3 or 5 (else status 1001), and
+    /// a region that is present, not empty and readable (else status 1000).
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let [Descriptor::Ool { .. }] = message.descriptors[..] else {
-            return Err(MigError::TypeError);
-        };
-        let (body, _) =
-            CreateBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let bytes = message.region(0).ok_or(MigError::TypeError)?;
-        if bytes.len() != body.count.get() as usize {
-            return Err(MigError::TypeError);
-        }
-        let backing = body.backing.get();
+        let mut body = BodyReader::with_regions(message, 1)?;
+        let backing: i32 = body.value()?;
+        let shape = body.region(1)?;
+        let flags = body.value()?;
+        let tags = body.value()?;
+        let extra = body.value()?;
+        body.finish()?;
         if !matches!(backing, 2 | 3 | 5) {
             return Err(MigError::CgIllegalArgument);
         }
-        if bytes.is_empty() {
+        if shape.is_empty() {
             return Err(MigError::CgFailure);
         }
         Ok(Self {
-            backing: BackingType::from(
-                i32::try_from(backing).map_err(|_| MigError::CgIllegalArgument)?,
-            ),
-            shape: Region::decode(bytes).map_err(|_| MigError::CgFailure)?,
-            flags: body.flags.get(),
-            tags: WindowTags::from_low_u64(body.tags.get()),
-            extra: body.extra.get(),
+            backing: BackingType::from(backing),
+            shape: Region::decode(shape).map_err(|_| MigError::CgFailure)?,
+            flags,
+            tags,
+            extra,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let bytes = self.shape.encode();
-        let body = CreateBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            backing: (i32::from(self.backing) as u32).into(),
-            count: (bytes.len() as u32).into(),
-            flags: self.flags.into(),
-            tags: self.tags.low_u64().into(),
-            extra: self.extra.into(),
-        };
         MessageBuilder::request(Self::ID)
-            .region(&bytes)
-            .fixed(&body)
+            .ndr()
+            .value(i32::from(self.backing))
+            .counted_region(&self.shape.encode(), 1)
+            .value(self.flags)
+            .value(self.tags)
+            .value(self.extra)
             .build()
     }
 }
@@ -855,39 +773,25 @@ impl RequestMessage for SetWindowProperty {
     }
 
     fn encode(&self) -> Vec<u8> {
-        let plist = self.value.to_plist();
         MessageBuilder::request(Self::ID)
-            .region(&plist)
             .ndr()
             .value(self.wid)
             .string(&self.key)
-            .value(plist.len() as u32)
+            .counted_region(&self.value.to_plist(), 1)
             .build()
     }
 }
 
 /// The fields of `SetWindowProperty` and `SetConnectionProperty`, which have the same layout: what the property belongs
 /// to, the key and the bytes of the value.
-///
-/// The two stubs refuse with the same errors: not exactly one descriptor is `MIG_BAD_ARGUMENTS`, and one that is not an
-/// out-of-line region of the body's count of bytes is `MIG_TYPE_ERROR`.
 pub(crate) fn decode_set_property<'a, T: Words>(
     message: &Message<'a>,
 ) -> Result<(T, String, &'a [u8]), MigError> {
-    match message.descriptors[..] {
-        [Descriptor::Ool { .. }] => {}
-        [Descriptor::Port { .. }] => return Err(MigError::TypeError),
-        _ => return Err(MigError::BadArguments),
-    }
-    let mut body = BodyReader::new(message)?;
+    let mut body = BodyReader::with_regions(message, 1)?;
     let owner = body.value()?;
     let key = body.string(MAX_NAME)?.to_utf8()?;
-    let count: u32 = body.value()?;
+    let plist = body.region(1)?;
     body.finish()?;
-    let plist = message
-        .region(0)
-        .filter(|bytes| bytes.len() == count as usize)
-        .ok_or(MigError::TypeError)?;
     Ok((owner, key, plist))
 }
 
@@ -1005,27 +909,18 @@ impl RequestMessage for WindowSetShadowProperties {
     const ID: MessageId = MessageId(29224);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) =
-            ShapeBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let plist = message
-            .region(0)
-            .filter(|bytes| bytes.len() == body.count.get() as usize)
-            .ok_or(MigError::BadArguments)?;
-        Ok(Self {
-            wid: WindowId(body.wid.get()),
-            plist: plist.to_vec(),
-        })
+        let mut body = BodyReader::with_regions(message, 1)?;
+        let wid = body.value()?;
+        let plist = body.region(1)?.to_vec();
+        body.finish()?;
+        Ok(Self { wid, plist })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let body = ShapeBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            wid: self.wid.0.into(),
-            count: (self.plist.len() as u32).into(),
-        };
         MessageBuilder::request(Self::ID)
-            .region(&self.plist)
-            .fixed(&body)
+            .ndr()
+            .value(self.wid)
+            .counted_region(&self.plist, 1)
             .build()
     }
 }
@@ -1044,32 +939,32 @@ pub struct SetWindowCornerMask {
     pub mask: Vec<u8>,
 }
 
+impl SetWindowCornerMask {
+    /// How long the parameters are: three words and four doubles.
+    const PARAMETERS: usize = 3 * size_of::<U32>() + 4 * size_of::<f64>();
+}
+
 impl RequestMessage for SetWindowCornerMask {
     const ID: MessageId = MessageId(29227);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, rest) =
-            ShapeBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let mask = message
-            .region(0)
-            .filter(|bytes| bytes.len() == body.count.get() as usize)
-            .ok_or(MigError::BadArguments)?;
+        let mut body = BodyReader::with_regions(message, 1)?;
+        let wid = body.value()?;
+        let mask = body.region(1)?.to_vec();
+        let parameters = body.fixed::<[u8; Self::PARAMETERS]>()?.to_vec();
+        body.finish()?;
         Ok(Self {
-            wid: WindowId(body.wid.get()),
-            parameters: rest.to_vec(),
-            mask: mask.to_vec(),
+            wid,
+            parameters,
+            mask,
         })
     }
 
     fn encode(&self) -> Vec<u8> {
-        let body = ShapeBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            wid: self.wid.0.into(),
-            count: (self.mask.len() as u32).into(),
-        };
         MessageBuilder::request(Self::ID)
-            .region(&self.mask)
-            .fixed(&body)
+            .ndr()
+            .value(self.wid)
+            .counted_region(&self.mask, 1)
             .body(&self.parameters)
             .build()
     }

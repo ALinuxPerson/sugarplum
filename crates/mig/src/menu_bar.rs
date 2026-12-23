@@ -10,7 +10,8 @@ use sugarplum_models::{
 use zerocopy::little_endian::{F32, F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use crate::message::{Descriptor, Message, MessageBuilder, MigError, NdrRecord};
+use crate::body::BodyReader;
+use crate::message::{Message, MessageBuilder, MigError};
 use crate::routine::RequestMessage;
 
 /// `SetMenuBars` (29490, 112 bytes, no reply port): the app's menu bars (`SLSSetMenuBars`). Complex: one out-of-line array
@@ -108,12 +109,10 @@ impl From<bool> for RawBool {
     }
 }
 
-/// The message body after the descriptor.
+/// The attributes: the message body after the number of bars.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-struct RawBody {
-    ndr: NdrRecord,
-    count: U32,
+struct RawAttributes {
     full_screen_fill_window: U32,
     full_screen_apple_window: U32,
     filter: U32,
@@ -126,7 +125,7 @@ struct RawBody {
     increased_contrast: RawBool,
     reduce_transparency: RawBool,
 }
-const _: () = assert!(size_of::<RawBody>() == 68);
+const _: () = assert!(size_of::<RawAttributes>() == 56);
 
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
@@ -251,35 +250,27 @@ impl SetMenuBars {
 impl RequestMessage for SetMenuBars {
     const ID: MessageId = MessageId(29490);
 
-    /// A descriptor that is not out of line, and a region that is not exactly the body's count of bars, are
-    /// `MIG_TYPE_ERROR`. (The stub lets a region end in part of a bar, which the client never sends.)
+    /// A region that ends in part of a bar is `MIG_TYPE_ERROR` too. (The stub lets it, but the client never sends one.)
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        match message.descriptors[..] {
-            [Descriptor::Ool { .. }] => {}
-            [Descriptor::Port { .. }] => return Err(MigError::TypeError),
-            _ => return Err(MigError::BadArguments),
-        }
-        let (body, _) =
-            RawBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        let bars = message
-            .region(0)
-            .and_then(|bytes| <[RawBar]>::ref_from_bytes(bytes).ok())
-            .filter(|bars| bars.len() == body.count.get() as usize)
-            .ok_or(MigError::TypeError)?;
+        let mut body = BodyReader::with_regions(message, 1)?;
+        let bars = body.region(size_of::<RawBar>())?;
+        let attributes: RawAttributes = body.fixed()?;
+        body.finish()?;
+        let bars = <[RawBar]>::ref_from_bytes(bars).map_err(|_| MigError::TypeError)?;
         Ok(Self {
             bars: bars.iter().map(MenuBar::from).collect(),
             attributes: MenuBarAttributes {
-                full_screen_fill_window: WindowId(body.full_screen_fill_window.get()),
-                full_screen_apple_window: WindowId(body.full_screen_apple_window.get()),
-                filter: body.filter.get(),
-                active_material: body.active_material.get(),
-                inactive_material: body.inactive_material.get(),
-                title_material: body.title_material.get(),
-                title_tint: AlphaColor::new(body.title_tint.map(F32::get)),
-                hidden_userspace_bar: body.hidden_userspace_bar.get(),
-                rtl: body.rtl.get(),
-                increased_contrast: body.increased_contrast.get(),
-                reduce_transparency: body.reduce_transparency.get(),
+                full_screen_fill_window: WindowId(attributes.full_screen_fill_window.get()),
+                full_screen_apple_window: WindowId(attributes.full_screen_apple_window.get()),
+                filter: attributes.filter.get(),
+                active_material: attributes.active_material.get(),
+                inactive_material: attributes.inactive_material.get(),
+                title_material: attributes.title_material.get(),
+                title_tint: AlphaColor::new(attributes.title_tint.map(F32::get)),
+                hidden_userspace_bar: attributes.hidden_userspace_bar.get(),
+                rtl: attributes.rtl.get(),
+                increased_contrast: attributes.increased_contrast.get(),
+                reduce_transparency: attributes.reduce_transparency.get(),
             },
         })
     }
@@ -288,10 +279,9 @@ impl RequestMessage for SetMenuBars {
         let bars: Vec<RawBar> = self.bars.iter().map(RawBar::from).collect();
         let attributes = &self.attributes;
         MessageBuilder::request(Self::ID)
-            .region(bars.as_bytes())
-            .fixed(&RawBody {
-                ndr: NdrRecord::LITTLE_ENDIAN,
-                count: (bars.len() as u32).into(),
+            .ndr()
+            .counted_region(bars.as_bytes(), size_of::<RawBar>())
+            .fixed(&RawAttributes {
                 full_screen_fill_window: attributes.full_screen_fill_window.0.into(),
                 full_screen_apple_window: attributes.full_screen_apple_window.0.into(),
                 filter: attributes.filter.into(),

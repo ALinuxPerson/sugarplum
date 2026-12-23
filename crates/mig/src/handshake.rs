@@ -10,7 +10,7 @@ use zerocopy::little_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::body::BodyReader;
-use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
+use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// A word the server sends or receives and nothing understands yet: its recorded values are kept so a
@@ -164,26 +164,12 @@ impl RequestMessage for NewConnectionPort {
     /// long, a size that does not fit it, or no NUL in it, and [`MigError::TypeError`] for a port that
     /// is not a moved send right.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let [descriptor] = message.descriptors[..] else {
-            return Err(MigError::BadArguments);
-        };
-        // One descriptor that is not a port is `MIG_TYPE_ERROR`, as the stub says.
-        let Descriptor::Port {
-            handle,
-            disposition,
-        } = descriptor
-        else {
-            return Err(MigError::TypeError);
-        };
-        if disposition != Disposition::MoveSend {
-            return Err(MigError::TypeError);
-        }
-        let mut body = BodyReader::new(message)?;
+        let ([event_port], mut body) = BodyReader::with_ports(message)?;
         let bundle = body.string(Self::MAX_BUNDLE)?.to_lossy();
         let flags = ClientFlags(body.fixed::<[U32; 3]>()?.map(U32::get));
         body.finish()?;
         Ok(Self {
-            event_port: handle,
+            event_port,
             bundle,
             flags,
         })

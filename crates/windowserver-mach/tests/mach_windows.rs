@@ -1371,7 +1371,8 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         PortKind::Connection,
         &bad,
     ));
-    assert_eq!(retcode(&refused), -304);
+    // MIG_TYPE_ERROR, as in the stub.
+    assert_eq!(retcode(&refused), -300);
 }
 
 #[test]

@@ -70,8 +70,8 @@ pub enum CopyOption {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error, IntoPrimitive, TryFromPrimitive)]
 #[repr(i32)]
 pub enum MigError {
-    /// `MIG_TYPE_ERROR`: a descriptor of the wrong kind or disposition.
-    #[error("a descriptor of the wrong kind or disposition (MIG_TYPE_ERROR)")]
+    /// `MIG_TYPE_ERROR`: a descriptor of the wrong kind, disposition or size.
+    #[error("a descriptor of the wrong kind, disposition or size (MIG_TYPE_ERROR)")]
     TypeError = -300,
     /// `MIG_BAD_ID`: a message id the server does not serve.
     #[error("no routine with this id (MIG_BAD_ID)")]

@@ -10,20 +10,35 @@
 //! | [`BodyReader::list`] | [`MessageBuilder::list`] | a count, then that many [`Words`] values |
 //! | [`BodyReader::bytes`] | [`MessageBuilder::bytes`] | a count, then that many bytes, padded to four |
 //! | [`BodyReader::string`] | [`MessageBuilder::string`] | an offset word, then counted bytes with a NUL in them |
+//! | [`BodyReader::region`] | [`MessageBuilder::counted_region`] | a count, whose bytes are in the next out-of-line descriptor |
+//!
+//! # Descriptors
+//!
+//! Every stub that takes descriptors refuses a request by the same three rules, in this order:
+//!
+//! 1. A message that is not complex, has another number of descriptors than the routine, or has the wrong size is
+//!    `MIG_BAD_ARGUMENTS`.
+//! 2. A descriptor of another kind than the routine's is `MIG_TYPE_ERROR`: one that is not out-of-line memory, or not a port
+//!    sent with `MOVE_SEND`.
+//! 3. An out-of-line region whose size is not the count in the body is `MIG_TYPE_ERROR`.
+//!
+//! [`BodyReader::with_regions`] and [`BodyReader::with_ports`] check the descriptors of rules 1 and 2, and
+//! [`BodyReader::finish`] the message's size and rule 3. What a region holds is the routine's own business, so a decoder
+//! looks at that last.
 //!
 //! A stub refuses a request that is not exactly as long as its fields say, so a decoder ends with
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `tests/stub_errors.rs` names the stubs and tests each rule.
 
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, HostTime,
+    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, HostTime, PortHandle,
     ProcessSerialNumber, SpaceMask, StructuralRegionId, SymbolicHotKey, WindowId, WindowLevel,
     WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
 
-use crate::message::{Message, MessageBuilder, MigError, NdrRecord};
+use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 
 /// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
 /// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).
@@ -230,16 +245,77 @@ impl Field for WindowLevel {
 #[derive(Clone, Debug)]
 pub struct BodyReader<'a> {
     rest: &'a [u8],
+    /// The out-of-line regions no field has taken yet: `None` for one that is not inside the message's blob.
+    regions: std::vec::IntoIter<Option<&'a [u8]>>,
+    /// Whether a region's size was not its count.
+    mismatched: bool,
 }
 
 impl<'a> BodyReader<'a> {
-    /// A reader at the first field of `message`. The NDR record before it is skipped: nothing reads its contents.
+    /// A reader at the first field of `message`, which has no descriptors. The NDR record before the field is skipped:
+    /// nothing reads its contents.
     ///
     /// # Errors
     ///
-    /// Returns [`MigError::BadArguments`] if the body has no room for an NDR record.
+    /// Returns [`MigError::BadArguments`] if the message has descriptors or no room for an NDR record.
     pub fn new(message: &Message<'a>) -> Result<Self, MigError> {
-        let mut body = Self { rest: message.body };
+        Self::with_regions(message, 0)
+    }
+
+    /// A reader at the first field of `message`, whose descriptors are `count` out-of-line regions for
+    /// [`region`](Self::region) to take.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigError::BadArguments`] if the message has another number of descriptors or no room for an NDR record, and
+    /// [`MigError::TypeError`] if a descriptor is not out-of-line memory.
+    pub fn with_regions(message: &Message<'a>, count: usize) -> Result<Self, MigError> {
+        Self::with_descriptors(message, count, |descriptor| {
+            matches!(descriptor, Descriptor::Ool { .. })
+        })
+    }
+
+    /// The ports of `message`, whose descriptors are `N` send rights, and a reader at its first field.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigError::BadArguments`] if the message has another number of descriptors or no room for an NDR record, and
+    /// [`MigError::TypeError`] if a descriptor is not a port sent with `MOVE_SEND`.
+    pub fn with_ports<const N: usize>(
+        message: &Message<'a>,
+    ) -> Result<([PortHandle; N], Self), MigError> {
+        let body = Self::with_descriptors(message, N, |descriptor| {
+            matches!(
+                descriptor,
+                Descriptor::Port {
+                    disposition: Disposition::MoveSend,
+                    ..
+                }
+            )
+        })?;
+        // Every descriptor is a port, so none is null here that was not sent as null.
+        let ports = std::array::from_fn(|index| message.port(index).unwrap_or(PortHandle::NULL));
+        Ok((ports, body))
+    }
+
+    /// A reader at the first field of a message with `count` descriptors that are all `wanted`.
+    fn with_descriptors(
+        message: &Message<'a>,
+        count: usize,
+        wanted: impl Fn(&Descriptor) -> bool,
+    ) -> Result<Self, MigError> {
+        if message.descriptors.len() != count {
+            return Err(MigError::BadArguments);
+        }
+        if !message.descriptors.iter().all(wanted) {
+            return Err(MigError::TypeError);
+        }
+        let regions: Vec<_> = (0..count).map(|index| message.region(index)).collect();
+        let mut body = Self {
+            rest: message.body,
+            regions: regions.into_iter(),
+            mismatched: false,
+        };
         body.fixed::<NdrRecord>()?;
         Ok(body)
     }
@@ -308,16 +384,40 @@ impl<'a> BodyReader<'a> {
         Ok(InlineString(&padded[..end]))
     }
 
-    /// End the body: a stub refuses a request that is longer than its fields.
+    /// The next out-of-line region, whose size the next field counts in units of `unit` bytes. A size that is not a multiple
+    /// of `unit` is rounded down, as the stub of `CopySpacesForWindows` does.
+    ///
+    /// A region of another size reads as no bytes and is refused by [`finish`](Self::finish), because the stubs compare the
+    /// message's size first. So call `finish` before refusing a region for what it holds.
     ///
     /// # Errors
     ///
-    /// Returns [`MigError::BadArguments`] if any bytes are left.
-    pub const fn finish(self) -> Result<(), MigError> {
-        if self.rest.is_empty() {
-            Ok(())
-        } else {
+    /// Returns [`MigError::BadArguments`] if the body ends before the count does.
+    pub fn region(&mut self, unit: usize) -> Result<&'a [u8], MigError> {
+        let count = self.value::<u32>()? as usize;
+        let bytes = self
+            .regions
+            .next()
+            .flatten()
+            .filter(|bytes| bytes.len() / unit == count);
+        self.mismatched |= bytes.is_none();
+        Ok(bytes.unwrap_or_default())
+    }
+
+    /// End the body: a stub refuses a request that is longer than its fields, and one with a region that is not as long as
+    /// its count.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MigError::BadArguments`] if any bytes are left, and then [`MigError::TypeError`] if the size of a
+    /// [`region`](Self::region) was not its count.
+    pub fn finish(self) -> Result<(), MigError> {
+        if !self.rest.is_empty() {
             Err(MigError::BadArguments)
+        } else if self.mismatched {
+            Err(MigError::TypeError)
+        } else {
+            Ok(())
         }
     }
 
@@ -402,6 +502,12 @@ impl MessageBuilder {
     #[must_use]
     pub fn string(self, text: &str) -> Self {
         self.value(0u32).bytes(&[text.as_bytes(), &[0]].concat())
+    }
+
+    /// Append an out-of-line region: a descriptor with the bytes, and a count of units of `unit` bytes in the body.
+    #[must_use]
+    pub fn counted_region(self, bytes: &[u8], unit: usize) -> Self {
+        self.region(bytes).value((bytes.len() / unit) as u32)
     }
 }
 

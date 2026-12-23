@@ -1,8 +1,9 @@
 use std::ptr::null_mut;
+use sugarplum_layer_readback::bitmap;
 use sugarplum_models::{
     CgError, ConnectionId, DisplayConfig, DisplayId, DisplayUuid, DockReason, WindowId,
 };
-use sugarplum_skylight::{bitmap, display};
+use sugarplum_skylight::display;
 use sugarplum_sys::{
     cf,
     darwin::{Point, Raw, Rect, Size},

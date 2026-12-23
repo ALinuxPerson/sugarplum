@@ -1,6 +1,5 @@
 //! Local rendering resources and IPC updates for WindowServer windows.
 
-use crate::bitmap::{Bitmap, Detail};
 use crate::surface::{Backoff, Error, Stats, Surfaces};
 use crate::{SkyLight, lock, runtime};
 use std::cell::Cell;
@@ -8,6 +7,7 @@ use std::collections::BTreeMap;
 use std::sync::atomic::Ordering;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
+use sugarplum_layer_readback::bitmap::{Bitmap, Detail};
 use sugarplum_models::{
     BackingType, ConnectionId, ContextId, DesktopPoint, DesktopRect, DesktopSize, MenuBarRecord,
     OrderPlace, PixelScale, SurfaceId, SurfacePlace, WindowId, WindowLevel, WindowTags,

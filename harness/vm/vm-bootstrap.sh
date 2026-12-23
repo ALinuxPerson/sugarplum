@@ -177,7 +177,7 @@ overlay_out=$root/dist/overlays/System/Library/PrivateFrameworks/SkyLight.framew
 # build (scripts/build-legacy-skylight.sh) and keeps its old time.
 overlay_built=$root/dist/overlays/relay/sugarplum-mach-relay
 overlay_sources=(overlays scripts/build-legacy-skylight.sh harness/tools/skylight-client-probe.c crates/layer-readback crates/mach-relay
-    crates/skylight crates/sys crates/models crates/logging crates/protocol crates/mig Cargo.toml Cargo.lock)
+    crates/sys crates/models crates/logging crates/protocol crates/mig Cargo.toml Cargo.lock)
 finder_out=$root/dist/overlays/finder/libsystem_eligibility.dylib
 probe_out=$root/dist/dyld-cache-probe
 ws_out=$root/dist/windowserver/sugarplum-windowserver

@@ -15,9 +15,6 @@ pub mod space;
 pub mod transaction;
 
 #[cfg(target_os = "macos")]
-pub mod bitmap;
-
-#[cfg(target_os = "macos")]
 pub mod surface;
 
 #[cfg(target_os = "macos")]

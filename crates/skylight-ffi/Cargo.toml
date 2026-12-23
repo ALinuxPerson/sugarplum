@@ -11,6 +11,7 @@ workspace = true
 crate-type = ["staticlib"]
 
 [dependencies]
+sugarplum-layer-readback.workspace = true
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true

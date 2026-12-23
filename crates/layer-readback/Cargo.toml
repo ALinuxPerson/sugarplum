@@ -14,7 +14,6 @@ crate-type = ["staticlib", "rlib"]
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
-sugarplum-skylight.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 euclid.workspace = true

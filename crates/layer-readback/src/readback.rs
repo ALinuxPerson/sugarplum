@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
 use sugarplum_models::{DisplayConfig, Pid, WindowId, paths};
-use sugarplum_skylight::bitmap::{Bitmap, Detail};
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::CaContext;
 
 use crate::FAILURE;
+use crate::bitmap::{Bitmap, Detail};
 use crate::present::plan;
 use crate::presenter::Presenter;
 use crate::table::{Drawn, Table};

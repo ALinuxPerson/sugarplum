@@ -18,6 +18,7 @@ tracing.workspace = true
 evdev.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
+sugarplum-layer-readback.workspace = true
 sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

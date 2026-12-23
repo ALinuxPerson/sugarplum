@@ -1776,7 +1776,6 @@ dependencies = [
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-protocol",
- "sugarplum-skylight",
  "sugarplum-sys",
  "tracing",
  "zerocopy",
@@ -1857,6 +1856,7 @@ version = "0.1.0"
 dependencies = [
  "evdev",
  "rustc-hash",
+ "sugarplum-layer-readback",
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-sys",
@@ -1868,6 +1868,7 @@ name = "sugarplum-skylight-ffi"
 version = "0.1.0"
 dependencies = [
  "color",
+ "sugarplum-layer-readback",
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-protocol",

@@ -58,6 +58,7 @@
 
 #![cfg(target_os = "macos")]
 
+pub mod bitmap;
 mod outbox;
 pub mod present;
 pub mod presenter;

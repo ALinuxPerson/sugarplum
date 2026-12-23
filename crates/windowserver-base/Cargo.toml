@@ -8,29 +8,15 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 
-bitflags.workspace = true
 color.workspace = true
-derive_more.workspace = true
 euclid.workspace = true
 evdev.workspace = true
 rustc-hash.workspace = true
 serde_json.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
-zerocopy.workspace = true
 
 [dev-dependencies]
-tracing-subscriber.workspace = true
 uuid.workspace = true
-
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
-
-# Text Input Sources only works on the main thread.
-[[test]]
-name = "key_layouts"
-harness = false

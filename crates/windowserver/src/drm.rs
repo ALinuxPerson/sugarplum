@@ -34,8 +34,9 @@ use smithay::utils::{DeviceFd, Physical, Point, Size, Transform};
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_models::{DesktopPoint, DisplayScale, ScreenshotError, XkbKeycode};
 use sugarplum_windowserver_base::{
-    Config, FADE_STEP, Hotkey, Input, MachWindowServer, ScreenshotRequest, is_modifier,
+    Config, FADE_STEP, Hotkey, Input, ScreenshotRequest, is_modifier,
 };
+use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;

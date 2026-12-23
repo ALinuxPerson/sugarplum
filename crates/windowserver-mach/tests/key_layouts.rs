@@ -1,4 +1,4 @@
-//! Compares [`sugarplum_windowserver_base::uchr`] with the Mac's own `UCKeyTranslate` over every keyboard layout macOS has,
+//! Compares [`sugarplum_windowserver_mach::uchr`] with the Mac's own `UCKeyTranslate` over every keyboard layout macOS has,
 //! and replays the key events Big Sur's WindowServer was recorded sending.
 //!
 //! The layouts are read from the Mac that runs the test, because they are Apple's. The test has its own `main`: Text Input
@@ -32,10 +32,11 @@ mod imp {
     };
     use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
     use sugarplum_sys::hitoolbox::{InputSource, Layout as HostLayout, Translation};
-    use sugarplum_windowserver_base::uchr::{
+    use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
+    use sugarplum_windowserver_mach::MachWindowServer;
+    use sugarplum_windowserver_mach::uchr::{
         CarbonModifiers, DeadKeyState, Keystroke, Layout, TranslateError,
     };
-    use sugarplum_windowserver_base::{Backings, Config, Input, MachWindowServer, WindowKey};
 
     const RECORDED: &str = include_str!("../../mig/src/recorded/event-streams-paired-3.txt");
     const US: &str = "com.apple.keylayout.US";

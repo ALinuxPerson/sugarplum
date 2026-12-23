@@ -7,26 +7,11 @@
 
 #![forbid(unsafe_code)]
 
-/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
-macro_rules! peer_warn {
-    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
-        if $server.clients.first_warning($client, $kind) {
-            tracing::warn!($($rest)+);
-        } else {
-            tracing::debug!($($rest)+);
-        }
-    };
-}
-
 mod background;
 mod backing;
 mod changes;
-mod events;
 mod groups;
 mod input;
-mod key_translation;
-pub mod limits;
-mod mach;
 mod menu_bar;
 mod operations;
 mod pointer;
@@ -35,7 +20,6 @@ mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
-pub mod uchr;
 mod window;
 mod window_list;
 
@@ -48,7 +32,6 @@ use sugarplum_protocol::ServerMessage;
 pub use backing::Backings;
 pub use changes::{Change, ChangeKind};
 pub use input::{Hotkey, Input, is_modifier};
-pub use mach::{Application, MachConnection, MachWindow, MachWindowServer, StructuralRegion};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use sessions::BufferOwner;

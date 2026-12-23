@@ -12,10 +12,10 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::shmem::Page;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
+use sugarplum_windowserver_base::{Backings, Delivery, Effects, WindowKey};
 
 use super::MachWindowServer;
 use super::backing::BackingGeneration;
-use crate::{Backings, Delivery, Effects, WindowKey};
 
 /// What a read of a window's pixel object is for.
 #[derive(Clone, Debug, PartialEq, Eq)]

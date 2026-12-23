@@ -19,6 +19,7 @@ sugarplum-skylight-ffi = { path = "crates/skylight-ffi" }
 sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }
+sugarplum-windowserver-mach = { path = "crates/windowserver-mach" }
 
 anyhow = "1"
 bitflags = "2"

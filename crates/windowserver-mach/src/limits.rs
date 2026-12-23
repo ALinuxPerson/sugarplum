@@ -34,8 +34,6 @@ pub const MAX_KEY_TABLE_BYTES: usize = 65_536;
 pub const MAX_HOT_KEYS_PER_CONNECTION: usize = 256;
 /// Show and hide requests waiting for one application to dequeue them. Observed: 2 for one target in a recording.
 pub const MAX_SERVICE_REQUESTS_PER_TARGET: usize = 256;
-/// The bytes of a window title, as the socket path carries them (a frame's text field).
-pub const MAX_TITLE_BYTES: usize = sugarplum_protocol::Frame::TEXT_MAX;
 /// Records queued for one Mach client's event stream before the oldest are dropped. The recordings never hold more than
 /// 12 in one reply.
 pub const MAX_QUEUED_EVENTS: usize = 256;

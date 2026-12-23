@@ -1918,11 +1918,27 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-windowserver-base",
+ "sugarplum-windowserver-mach",
  "tracing",
 ]
 
 [[package]]
 name = "sugarplum-windowserver-base"
+version = "0.1.0"
+dependencies = [
+ "color",
+ "euclid",
+ "evdev",
+ "rustc-hash",
+ "serde_json",
+ "sugarplum-models",
+ "sugarplum-protocol",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "sugarplum-windowserver-mach"
 version = "0.1.0"
 dependencies = [
  "bitflags",
@@ -1936,10 +1952,10 @@ dependencies = [
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-sys",
+ "sugarplum-windowserver-base",
  "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
- "uuid",
  "zerocopy",
 ]
 

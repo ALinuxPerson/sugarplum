@@ -36,8 +36,8 @@ if relay_probe_ids "$tmp/probe-short.log" > /dev/null; then fail 'a probe log wi
 # are prefixes of the probe's and must not match.
 ws=$tmp/windowserver.log
 cat > "$ws" <<'LOG'
-2026-12-21T12:00:01Z  INFO sugarplum_windowserver_base::mach: Mach connection pid=999 cid=65540 bundle=com.apple.other flags=0
-2026-12-21T12:00:02Z  INFO sugarplum_windowserver_base::mach: Mach connection pid=1234 cid=65538 bundle=org.sugarplum.probe flags=0
+2026-12-21T12:00:01Z  INFO sugarplum_windowserver_mach: Mach connection pid=999 cid=65540 bundle=com.apple.other flags=0
+2026-12-21T12:00:02Z  INFO sugarplum_windowserver_mach: Mach connection pid=1234 cid=65538 bundle=org.sugarplum.probe flags=0
 2026-12-21T12:00:05Z  INFO sugarplum_windowserver_base: window released at disconnect cid=65540 pid=999 windows=0
 2026-12-21T12:00:05Z  INFO sugarplum_windowserver::ipc: client disconnected (remaining=2)
 LOG
@@ -128,12 +128,12 @@ list() { # FILE PID WID ONSCREEN W H
 }
 base_log() {
     cat <<'LOG'
-INFO sugarplum_windowserver_base::mach: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
+INFO sugarplum_windowserver_mach: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
 INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
 INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
 DEBUG sugarplum_windowserver::scene: texture upload pid=200 wid=100 width=232 height=321 upload_us=40
-WARN sugarplum_windowserver_base::mach: unhandled routine=GetNextToFrontProcess id=29700
-WARN sugarplum_windowserver_base::mach: unhandled routine=CopyBestManagedDisplayForRect id=29701
+WARN sugarplum_windowserver_mach: unhandled routine=GetNextToFrontProcess id=29700
+WARN sugarplum_windowserver_mach: unhandled routine=CopyBestManagedDisplayForRect id=29701
 LOG
 }
 window() { apple_skylight_window_line "$logs/windowserver.log"; }
@@ -150,13 +150,13 @@ base_log > "$logs/windowserver.log"
 {
     base_log
     cat <<'LOG'
-DEBUG sugarplum_windowserver_base::events: mach event wake pid=200 cid=65538
-DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=3 bytes=1020 left=false
-DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=0 bytes=0 left=false
-DEBUG sugarplum_windowserver_base::events: mach event wake pid=200 cid=65538
-DEBUG sugarplum_windowserver_base::events: mach event wake pid=2000 cid=65540
-DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=2000 cid=65540 records=9 bytes=1 left=true
-DEBUG sugarplum_windowserver_base::mach::calls: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
+DEBUG sugarplum_windowserver_mach::events: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=200 cid=65538 records=3 bytes=1020 left=false
+DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=200 cid=65538 records=0 bytes=0 left=false
+DEBUG sugarplum_windowserver_mach::events: mach event wake pid=200 cid=65538
+DEBUG sugarplum_windowserver_mach::events: mach event wake pid=2000 cid=65540
+DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=2000 cid=65540 records=9 bytes=1 left=true
+DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
 LOG
 } > "$logs/windowserver.log"
 [[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
@@ -164,7 +164,7 @@ LOG
 # The informational backing line counts the frames published for the Calculator pid's windows, nobody else's, and does not
 # change the verdict either.
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
-frame() { echo "DEBUG sugarplum_windowserver_base::mach::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
+frame() { echo "DEBUG sugarplum_windowserver_mach::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
 { base_log; frame 200 101 0; frame 200 101 0; frame 2000 102 7; } > "$logs/windowserver.log"
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
 { base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"

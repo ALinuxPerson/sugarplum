@@ -14,8 +14,9 @@ use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
-    Backings, Effects, Input, MachWindowServer, ScreenshotRequest, WindowKey, WindowListRequest,
+    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest,
 };
+use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::ipc::IpcServer;
 

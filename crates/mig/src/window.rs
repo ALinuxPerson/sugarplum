@@ -1419,7 +1419,7 @@ mod tests {
     /// Calculator's window requests from the Big Sur recording `goal27-mig-paired-3`, in the relay's forwarded form
     /// (`harness/macos-probe/mig-fixture.py`); the same file the server's replay test uses.
     const FIXTURE: &str =
-        include_str!("../../windowserver-base/tests/fixtures/calculator-windows.txt");
+        include_str!("../../windowserver-mach/tests/fixtures/calculator-windows.txt");
 
     fn hex(text: &str) -> Vec<u8> {
         (0..text.len() / 2)

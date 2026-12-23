@@ -25,10 +25,11 @@ use sugarplum_models::{
     VirtualKeycode, WindowId,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
+use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
+use crate::MachWindowServer;
 use crate::key_translation::KeyCharacters;
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
-use crate::{Backings, Delivery, Effects, MachWindowServer};
 
 /// Event type numbers (field 55), from the recordings.
 mod etype {

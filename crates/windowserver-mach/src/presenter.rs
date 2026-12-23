@@ -3,9 +3,9 @@
 
 use sugarplum_models::{ConnectionId, Pid, Seq};
 use sugarplum_protocol::{ClientMessage, Connected, Header, Reply, ServerMessage};
+use sugarplum_windowserver_base::{Backings, Effects};
 
 use super::MachWindowServer;
-use crate::{Backings, Effects};
 
 impl<B: Backings> MachWindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the

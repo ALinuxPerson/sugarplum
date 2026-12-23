@@ -9,15 +9,15 @@ use sugarplum_models::{
     Seq, StructuralRegionId,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_windowserver_base::{
+    Backings, Change, ChangeKind, Config, Effects, Input, WindowKey, WindowListRequest,
+    WindowServer,
+};
 
 use super::connection::{Clients, MachConnection, StructuralRegion};
 use super::window_state::{MachWindow, WindowState};
 use super::{ColorSpaces, Memory};
 use crate::key_translation::KeyTranslation;
-use crate::{
-    Backings, Change, ChangeKind, Config, Effects, Input, WindowKey, WindowListRequest,
-    WindowServer,
-};
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
 /// socket protocol, and the state only Apple's SkyLight clients have, who speak Mach through the relay.

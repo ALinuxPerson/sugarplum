@@ -1,7 +1,7 @@
 //! Apple's window routines, answered by the same functions the socket protocol's window messages use.
 //!
 //! Each handler builds the [`ClientMessage`] the Rust SkyLight overlay would have sent for the same SkyLight call and
-//! applies it with [`WindowServer::apply`](crate::WindowServer::apply), or reads the window's state; so a window made
+//! applies it with [`WindowServer::apply`](sugarplum_windowserver_base::WindowServer::apply), or reads the window's state; so a window made
 //! over Mach is the same window as one made over the socket, and the existing tests of `apply` cover both. What the
 //! socket protocol has no state for is stored beside the window ([`MachWindow`]) so a getter returns what was set.
 
@@ -30,10 +30,10 @@ use sugarplum_models::{
     ReturnCode, Seq, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
+use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
 
 use super::window_state::{DEFAULT_COLOR_SPACE, MachWindow};
 use super::{Answer, MachWindowServer, Outcome, reply, words};
-use crate::{Backings, Effects, Window, WindowKey};
 
 pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;

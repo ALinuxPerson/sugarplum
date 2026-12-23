@@ -14,7 +14,8 @@ use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_models::{DisplayScale, ScreenshotError};
-use sugarplum_windowserver_base::{Config, FADE_STEP, Input, MachWindowServer};
+use sugarplum_windowserver_base::{Config, FADE_STEP, Input};
+use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;

@@ -26,6 +26,7 @@ use sugarplum_models::{
     ReturnCode, SpaceId, StructuralRegionId, SymbolicHotKey, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
+use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
 
 use crate::limits::{
     MAX_BLOB_BYTES, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES, MAX_CONNECTION_PROPERTIES,
@@ -36,7 +37,6 @@ use crate::limits::{
 
 use super::connection::{MachConnection, ServiceRequest};
 use super::{Answer, MachWindowServer, Outcome, reply, words};
-use crate::{Backings, Delivery, Effects, Window};
 
 /// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
 /// keeps them for good, as any client may later ask for one by its identifier.

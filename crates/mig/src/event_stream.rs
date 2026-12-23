@@ -33,7 +33,7 @@ pub const MAX_FIELD_ID: u16 = 0x3fff;
 pub const EVENT_FORMAT: u32 = 3;
 
 /// The ids of the fields the server fills. Where a field comes from and what a sample holds is stated with each; the
-/// ones the samples show as constants are in `sugarplum-windowserver-base`'s `events` module.
+/// ones the samples show as constants are in `sugarplum-windowserver-mach`'s `events` module.
 pub mod field {
     /// Mouse events: the event number (0 in every sample, because the probe posted the events).
     pub const MOUSE_NUMBER: u16 = 0;

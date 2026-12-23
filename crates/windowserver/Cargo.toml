@@ -13,6 +13,7 @@ sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
+sugarplum-windowserver-mach.workspace = true
 
 anyhow.workspace = true
 calloop.workspace = true

@@ -31,10 +31,11 @@ use sugarplum_models::{
     SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::limits::{
+use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
+use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, MachWindowServer, WindowKey};
 
 /// Backings as the compositor keeps them, in memory: stored rows, which a mapping or unmapping replaces.
 #[derive(Default)]
@@ -519,7 +520,7 @@ fn a_published_frame_is_logged_in_the_line_the_harness_reads() {
     let log = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
     // `harness/tests/test-relay-harness.sh` feeds this line to the runner's parser.
     let line = format!(
-        "DEBUG sugarplum_windowserver_base::mach::backing: mach backing frame pid=100 wid={} size=10x4 rows=1..3 opaque_pixels=20",
+        "DEBUG sugarplum_windowserver_mach::backing: mach backing frame pid=100 wid={} size=10x4 rows=1..3 opaque_pixels=20",
         wid.0
     );
     assert!(

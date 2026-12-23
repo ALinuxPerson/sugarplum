@@ -7,7 +7,7 @@
 mod synthetic_layout;
 
 use sugarplum_models::{EventFlags, KeyAction, KeyboardType, VirtualKeycode};
-use sugarplum_windowserver_base::uchr::{
+use sugarplum_windowserver_mach::uchr::{
     CarbonModifiers, DeadKeyState, Keystroke, Layout, LayoutError, TranslateError,
 };
 use synthetic_layout::{

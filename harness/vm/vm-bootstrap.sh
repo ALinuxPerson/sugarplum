@@ -191,7 +191,7 @@ check_builds() {
     build_stale 'Finder compatibility overlay' "$finder_out" overlays/src harness/shims/build-finder-compat.sh
     [[ -s $root/dist/overlays/finder/freadlink-probe && -s $root/dist/overlays/finder/finder-services-probe ]] || need 'build the Finder probes (harness/shims/build-finder-compat.sh)'
     build_stale 'dyld-cache-probe' "$probe_out" patches/dyld
-    build_stale 'sugarplum-windowserver' "$ws_out" crates/windowserver crates/windowserver-base crates/models crates/protocol crates/logging Cargo.toml Cargo.lock
+    build_stale 'sugarplum-windowserver' "$ws_out" crates/windowserver crates/windowserver-base crates/windowserver-mach crates/mig crates/models crates/protocol crates/logging Cargo.toml Cargo.lock
     return "$missing"
 }
 do_builds() {
@@ -207,7 +207,7 @@ do_builds() {
     if [[ ! -s $probe_out ]] || ((rebuild)) || newer_than "$probe_out" patches/dyld; then
         scripts/build-dyld-probe.sh --force
     fi
-    if [[ ! -s $ws_out ]] || ((rebuild)) || newer_than "$ws_out" crates/windowserver crates/windowserver-base crates/models crates/protocol crates/logging Cargo.toml Cargo.lock; then
+    if [[ ! -s $ws_out ]] || ((rebuild)) || newer_than "$ws_out" crates/windowserver crates/windowserver-base crates/windowserver-mach crates/mig crates/models crates/protocol crates/logging Cargo.toml Cargo.lock; then
         bash scripts/build-windowserver.sh
     fi
     out=$ws_out

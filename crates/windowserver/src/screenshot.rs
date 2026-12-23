@@ -12,7 +12,7 @@ use sugarplum_windowserver_base::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
 use crate::scene::{self, Layout, Scene, physical_size};
-use sugarplum_windowserver_base::MachWindowServer;
+use sugarplum_windowserver_mach::MachWindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the

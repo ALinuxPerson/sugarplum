@@ -19,10 +19,13 @@ use crate::{
 /// Where a new window goes on an axis if the app asks for a spot off screen.
 const OFF_SCREEN_PLACEMENT: i32 = 120;
 
-/// A title cut to what the socket path carries ([`crate::limits::MAX_TITLE_BYTES`]), at a character boundary.
+/// The bytes of a window title, as the socket path carries them (a frame's text field).
+const MAX_TITLE_BYTES: usize = sugarplum_protocol::Frame::TEXT_MAX;
+
+/// A title cut to what the socket path carries ([`MAX_TITLE_BYTES`]), at a character boundary.
 fn truncated_title(mut title: String) -> String {
-    if title.len() > crate::limits::MAX_TITLE_BYTES {
-        let mut end = crate::limits::MAX_TITLE_BYTES;
+    if title.len() > MAX_TITLE_BYTES {
+        let mut end = MAX_TITLE_BYTES;
         while !title.is_char_boundary(end) {
             end -= 1;
         }

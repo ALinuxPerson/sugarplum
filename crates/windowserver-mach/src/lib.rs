@@ -1,17 +1,37 @@
-//! The handlers for Mach requests the relay forwards: Big Sur's SkyLight asking WindowServer for a
+//! The half of WindowServer that Apple's SkyLight talks to, with no I/O: [`MachWindowServer`], which wraps the state machine
+//! both protocols share ([`sugarplum_windowserver_base::WindowServer`]) with what only Mach clients have.
+//!
+//! This file has the handlers for Mach requests the relay forwards: Big Sur's SkyLight asking WindowServer for a
 //! session, a connection, and who a connection is.
 //!
 //! `sugarplum-mig` validates each request the way the server's stubs do and decodes the routines that
-//! are written; this module decides what to answer from the session state. A routine that is valid but
+//! are written; this crate decides what to answer from the session state. A routine that is valid but
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
+
+#![forbid(unsafe_code)]
+
+/// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
+macro_rules! peer_warn {
+    ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
+        if $server.clients.first_warning($client, $kind) {
+            tracing::warn!($($rest)+);
+        } else {
+            tracing::debug!($($rest)+);
+        }
+    };
+}
 
 mod backing;
 mod calls;
 mod connection;
+mod events;
+mod key_translation;
+pub mod limits;
 mod memory;
 mod presenter;
 mod server;
+pub mod uchr;
 mod window_state;
 mod windows;
 
@@ -50,8 +70,7 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::spaces::MANAGEMENT_MODE;
 use sugarplum_protocol::{Header, ServerMessage};
-
-use crate::{Backings, BufferOwner, Delivery, Effects};
+use sugarplum_windowserver_base::{Backings, BufferOwner, Delivery, Effects};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -410,7 +429,7 @@ impl<B: Backings> MachWindowServer<B> {
         ))
     }
 
-    /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register`](crate::WindowServer::register)),
+    /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register`](sugarplum_windowserver_base::WindowServer::register)),
     /// keeping what it named besides its process. The connection id is the socket's [`ConnectionId`], nonzero
     /// and never repeated between sockets of either protocol.
     fn new_connection_port(
@@ -539,7 +558,7 @@ mod tests {
     use sugarplum_protocol::ClientMessage;
 
     use super::*;
-    use crate::{Config, WindowKey};
+    use sugarplum_windowserver_base::{Config, WindowKey};
 
     struct NoPixels;
 

@@ -1,5 +1,5 @@
 //! The Sugarplum window server: the client sockets, input devices and screen
-//! around [`sugarplum_windowserver_base`]'s state machine.
+//! around the state machine of [`sugarplum_windowserver_base`] and [`sugarplum_windowserver_mach`].
 
 #![allow(unsafe_code)]
 

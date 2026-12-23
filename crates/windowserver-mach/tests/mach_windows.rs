@@ -17,7 +17,8 @@ use sugarplum_models::{
     SymbolicHotKey, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, MachWindowServer, WindowKey};
+use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
+use sugarplum_windowserver_mach::MachWindowServer;
 
 /// Backings with no pixels, that note which windows were unmapped and which discarded (a Mach window's file goes with it).
 #[derive(Clone, Default)]
@@ -2025,7 +2026,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 
 #[test]
 fn reserved_ranges_and_regions_are_bounded() {
-    use sugarplum_windowserver_base::limits::{
+    use sugarplum_windowserver_mach::limits::{
         MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,
     };
     let mut server = server();
@@ -2063,7 +2064,7 @@ fn reserved_ranges_and_regions_are_bounded() {
 #[test]
 fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_socket_paths() {
     use sugarplum_mig::window::{PropertyValue, SetWindowProperty, SetWindowRegionInline};
-    use sugarplum_windowserver_base::limits::{
+    use sugarplum_windowserver_mach::limits::{
         MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
     };
     let mut server = server();
@@ -2170,7 +2171,7 @@ fn connection_state_is_bounded_and_keyed() {
         GetConnectionProperty, SetConnectionProperty, SetKeyTranslationTable,
         SetSymbolicHotKeyWithOption,
     };
-    use sugarplum_windowserver_base::limits::{MAX_CONNECTION_PROPERTIES, MAX_KEY_TABLE_BYTES};
+    use sugarplum_windowserver_mach::limits::{MAX_CONNECTION_PROPERTIES, MAX_KEY_TABLE_BYTES};
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2000);
     // Hot keys are kept by hot key id: the same id three times is one entry holding the last option.
@@ -2289,7 +2290,7 @@ fn connection_state_is_bounded_and_keyed() {
 fn show_hide_requests_are_queued_only_for_an_application_and_only_so_many() {
     use sugarplum_mig::connection::AppShowHideOp;
     use sugarplum_mig::session::CreateApplication;
-    use sugarplum_windowserver_base::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
+    use sugarplum_windowserver_mach::limits::MAX_SERVICE_REQUESTS_PER_TARGET;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2100);
     let create = CreateApplication {
@@ -2598,7 +2599,7 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
     use sugarplum_mig::window::{
         SetWindowCornerMask, SetWindowEventShape, SetWindowOpaqueShape, WindowSetShadowProperties,
     };
-    use sugarplum_windowserver_base::limits::MAX_BLOB_BYTES;
+    use sugarplum_windowserver_mach::limits::MAX_BLOB_BYTES;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
     let mut token = 100;

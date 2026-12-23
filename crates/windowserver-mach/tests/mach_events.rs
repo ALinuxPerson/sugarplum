@@ -24,7 +24,8 @@ use sugarplum_models::{
     WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, MachWindowServer, WindowKey};
+use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
+use sugarplum_windowserver_mach::MachWindowServer;
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);

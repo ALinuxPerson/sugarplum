@@ -22,6 +22,7 @@ use sugarplum_models::{
     ConnectionId, MemoryAccess, Pid, PixelScale, PixelSize, PortHandle, ReturnCode, Seq, Stride,
     WindowId, WindowLocal,
 };
+use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
 
 use super::memory::BackingRead;
 use super::{Answer, MachWindowServer, Outcome};
@@ -29,7 +30,6 @@ use crate::limits::{
     MAX_BACKING_BYTES_PER_CONNECTION, MAX_BACKING_BYTES_PER_WINDOW,
     MAX_BACKING_READS_PER_CONNECTION,
 };
-use crate::{Backings, Effects, Window, WindowKey};
 
 /// The size of an info page, and the unit a pixel object's size is rounded up to.
 const PAGE_SIZE: u32 = 0x1000;

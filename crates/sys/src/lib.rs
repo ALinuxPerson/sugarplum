@@ -4,12 +4,12 @@
 //! or no `unsafe`. Symbols that may not be loaded yet are resolved on first use
 //! and report [`Unavailable`] instead of being linked.
 //!
-//! The framework modules are behind the `frameworks` feature. [`mach`] is
-//! not, and links nothing but libSystem.
+//! The framework modules are behind the `frameworks` feature. [`mach`] and
+//! [`launch_services`] are not, and link nothing but libSystem.
 
 #![allow(unsafe_code)]
 
-#[cfg(all(target_os = "macos", feature = "frameworks"))]
+#[cfg(target_os = "macos")]
 mod late;
 
 #[cfg(all(target_os = "macos", feature = "frameworks"))]
@@ -25,7 +25,9 @@ pub mod quartzcore;
 #[cfg(all(target_os = "macos", feature = "frameworks"))]
 pub mod shm;
 
-#[cfg(all(target_os = "macos", feature = "frameworks"))]
-pub use late::Unavailable;
+#[cfg(target_os = "macos")]
+pub mod launch_services;
 #[cfg(target_os = "macos")]
 pub mod mach;
+#[cfg(target_os = "macos")]
+pub use late::Unavailable;

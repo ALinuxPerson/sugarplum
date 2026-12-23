@@ -192,6 +192,9 @@ impl Inner {
             }) => self.memory_read(origin, socket, handle, offset, len, token),
             Ok(ServerMessage::MachMemoryDestroy { handle }) => self.memory_destroy(origin, handle),
             Ok(ServerMessage::MachWake { port }) => self.wake(origin, port),
+            Ok(ServerMessage::MachFrontApp { psn, token }) => {
+                self.report_front_app(origin, socket, psn, token);
+            }
             Ok(other) => tracing::debug!(?origin, "ignoring {other:?}"),
             Err(error) => tracing::debug!(?origin, %error, "ignoring a frame"),
         }

@@ -59,7 +59,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
    - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
    - `sugarplum-protocol`: wire `Frame`, opcodes, `Encode`/`Decode`, message enums, and sans-IO `FrameDecoder`.
    - `sugarplum-mig`: Big Sur WindowServer's Mach (MIG) wire format: message layouts, the generated routine table, request validation and typed routines (no I/O; builds and tests on macOS and Linux).
-   - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors.
+   - `sugarplum-mach-relay`: forwards Mach messages between Darling and the compositor's socket; decodes nothing beyond descriptors. It also tells LaunchServices which app is in front, for WindowServer.
    - `sugarplum-windowserver-base`: sans-IO `WindowServer` state machine and the socket protocol's requests (no Smithay, no sockets; builds and tests on macOS). It knows nothing of Mach and does not depend on `sugarplum-mig`.
    - `sugarplum-windowserver-mach`: sans-IO `MachWindowServer`, the layer around `WindowServer` for Apple's SkyLight: Mach request handlers, event streams, window backings and presenters. It changes shared state only through `WindowServer`'s public operations, and hears of changes through `Effects::changes`.
 6. **Global state:** no new global state outside `sugarplum-layer-readback` (one `static LIBRARY` in `readback.rs`, because its two interposed C functions carry no context pointer; the window table, queue and presenter are plain values it holds). The only exceptions are thread-local reentrancy guards.
@@ -99,6 +99,7 @@ These stay explicit in `sugarplum-sys`.
 | Boundary | Why it stays explicit |
 | --- | --- |
 | HIToolbox | The installed generated bindings omit the TIS and `UCKeyTranslate` entry points, which only the key layout tests call. Resolve functions and exported pointer constants separately and cache only successes. |
+| LaunchServices | No public API reports the front app. The private `_LSSetFrontApplicationLong` is loaded on first use, so the Mach relay starts without the framework. |
 | Objective-C messages | The `msg_send!` calls read the private `CAContext`'s layer and `CALayer` properties. |
 | CoreFoundation and CoreGraphics | The private `CGContextSetBaseCTM`, borrowed objects and bitmap release callbacks need explicit validity and ownership checks. |
 | Darwin and shared memory | Mach messages, ports, libc calls and mapped pixels still cross raw pointer or synchronization boundaries. The safe wrappers own those checks. |

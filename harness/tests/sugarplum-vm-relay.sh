@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, and the calculator-apple-skylight and paired-mixed modes of
 # sugarplum-vm-native-events.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
-# relay_install PREFIX SOCKET LOGFILE   installs stage/sugarplum-mach-relay (and the client probe when staged) and the
-#                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot)
+# relay_install PREFIX SOCKET LOGFILE [IMAGES]  installs stage/sugarplum-mach-relay (and the client probe when staged) and the
+#                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot).
+#                                       With IMAGES (colon-separated) the relay gets those from the Big Sur cache in $work, as
+#                                       the apps do: it loads LaunchServices to report the front app, which must be the one
+#                                       that talks to Apple's launchservicesd. Without IMAGES it would load Darling's own
 # relay_wait LOGFILE [TRIES]            waits for the relay's `serving a service port` line (0.3 s per try)
 # relay_remove PREFIX                   removes the job plist again; every runner that installed it calls it on every exit path
 #                                       (an EXIT trap), so no later boot of the prefix loads a job that points at a dead socket
@@ -13,25 +16,38 @@
 # relay_sides WSLOG CALCULATOR_PID TEXTEDIT_PID  prints `SIDES calculator=mach textedit=socket`, and fails if Calculator's pid
 #                                       has no `Mach connection` line with its bundle id or TextEdit's pid has one
 # relay_errlog                          the job's stderr path inside the prefix
-# The caller supplies $stage. Boot Darling (any `darling shell`) after the compositor is up: launchd loads the job then.
+# The caller supplies $stage, and $work with IMAGES. Boot Darling (any `darling shell`) after the compositor is up: launchd
+# loads the job then.
 # shellcheck disable=SC2154
 relay_errlog=/var/log/sugarplum-mach-relay.stderr
 # The job's plist, relative to a prefix.
 relay_plist=System/Library/LaunchDaemons/org.sugarplum.mach-relay.plist
 
 relay_install() {
-    local prefix=$1 sock=$2 log=$3 relay=/usr/local/libexec/sugarplum-mach-relay
+    local prefix=$1 sock=$2 log=$3 images=${4:-} relay=/usr/local/libexec/sugarplum-mach-relay
+    local program=("$relay")
     mkdir -p "$prefix/usr/local/libexec" "$prefix/usr/local/bin" "$prefix/System/Library/LaunchDaemons" "$prefix/var/log"
     install -m 0755 "$stage/sugarplum-mach-relay" "$prefix$relay"
     if [[ -s $stage/skylight-client-probe ]]; then install -m 0755 "$stage/skylight-client-probe" "$prefix/usr/local/bin/skylight-client-probe"; fi
     rm -f "$prefix$relay_errlog" "$log"
-    python3 -I - "$prefix/$relay_plist" "$relay" "$relay_errlog" \
-        "/Volumes/SystemRoot$sock" "/Volumes/SystemRoot$log" <<'PY'
+    if [[ -n $images ]]; then
+        # launchd drops an image list this long from a job, so a wrapper exports it (as for launchservicesd in
+        # sugarplum-vm-apple-lsd.sh).
+        printf '%s\n' \
+            'export DYLD_SHARED_REGION=private' \
+            "export DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
+            "export DARLING_DYLD_CACHE_PROBE_IMAGE=$images" \
+            'export OBJC_DISABLE_PREOPTIMIZATION=YES' \
+            "exec $relay" > "$prefix$relay.sh"
+        program=(/bin/bash "$relay.sh")
+    fi
+    python3 -I - "$prefix/$relay_plist" "$relay_errlog" \
+        "/Volumes/SystemRoot$sock" "/Volumes/SystemRoot$log" "${program[@]}" <<'PY'
 import plistlib, sys
-target, relay, errlog, sock, log = sys.argv[1:]
+target, errlog, sock, log, *program = sys.argv[1:]
 job = {
     "Label": "org.sugarplum.mach-relay",
-    "ProgramArguments": [relay],
+    "ProgramArguments": program,
     "RunAtLoad": True,
     "KeepAlive": False,
     "StandardOutPath": errlog,

@@ -105,6 +105,17 @@ status=
 [[ ! -e $tmp/prefix-3/$relay_plist ]] || fail 'the plist is still in the prefix after a failed run'
 relay_install "$tmp/prefix-keep" "$tmp/s.sock" "$tmp/l.log"
 [[ -s $tmp/prefix-keep/$relay_plist ]] || fail 'relay_install wrote no plist'
+relay_program() { # PREFIX: the job's program and arguments
+    python3 -I -c 'import plistlib, sys; print(*plistlib.load(open(sys.argv[1], "rb"))["ProgramArguments"])' "$1/$relay_plist"
+}
+[[ $(relay_program "$tmp/prefix-keep") == /usr/local/libexec/sugarplum-mach-relay ]] || fail 'the job does not run the relay itself'
+# With an image list the job runs a wrapper, which exports the list and execs the relay.
+work=/home/tester/work relay_install "$tmp/prefix-cache" "$tmp/s.sock" "$tmp/l.log" /A/One:/B/Two
+[[ $(relay_program "$tmp/prefix-cache") == '/bin/bash /usr/local/libexec/sugarplum-mach-relay.sh' ]] || fail 'the job does not run the wrapper'
+wrapper=$tmp/prefix-cache/usr/local/libexec/sugarplum-mach-relay.sh
+[[ $(sed -n 's/^export DARLING_DYLD_CACHE_PROBE_IMAGE=//p' "$wrapper") == /A/One:/B/Two ]] || fail 'the wrapper lost the image list'
+[[ $(sed -n 's/^export DYLD_SHARED_CACHE_DIR=//p' "$wrapper") == /Volumes/SystemRoot/home/tester/work/media/dyld ]] || fail 'the wrapper has the wrong cache'
+[[ $(tail -1 "$wrapper") == 'exec /usr/local/libexec/sugarplum-mach-relay' ]] || fail 'the wrapper does not exec the relay'
 relay_remove "$tmp/prefix-keep"
 [[ ! -e $tmp/prefix-keep/$relay_plist ]] || fail 'relay_remove left the plist'
 relay_remove "$tmp/never-installed" # nothing to remove is not an error
@@ -119,7 +130,7 @@ guarded=$(sed -n '/^cleanup() {/,/^}/p' "$here/sugarplum-vm-native-events.sh" | 
 # shellcheck disable=SC2016 # the script's own text
 [[ $guarded == *'relay_remove "$DPREFIX"'* ]] || fail 'the native runner does not remove the relay plist in every mode that installs it'
 [[ $(grep -c 'relay_install' "$here/sugarplum-vm-native-events.sh") == 1 ]] || fail 'the native runner installs the relay in more than one place'
-grep -A2 '^if ((!apple_calculator)); then darling_setup; else' "$here/sugarplum-vm-native-events.sh" | grep -q 'relay_install' || fail 'the native runner does not install the relay with apple_calculator'
+grep -A3 '^if ((!apple_calculator)); then darling_setup; else' "$here/sugarplum-vm-native-events.sh" | grep -q 'relay_install' || fail 'the native runner does not install the relay with apple_calculator'
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh

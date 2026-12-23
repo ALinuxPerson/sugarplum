@@ -39,11 +39,14 @@ mod imp {
     };
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::paths::DarlingPath;
-    use sugarplum_models::{MemoryAccess, MessageId, PortHandle, PortKind, Seq};
-    use sugarplum_protocol::mach::MAX_PAYLOAD_LEN;
+    use sugarplum_models::{
+        MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
+    };
+    use sugarplum_protocol::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
     use sugarplum_protocol::{
         ClientMessage, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
     };
+    use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,
         ReceivedMessage, SendRight, mapped_bytes, port_name_count,
@@ -129,6 +132,8 @@ mod imp {
             token: u32,
         },
         Closed(usize),
+        /// The relay's answer to a front app report.
+        FrontApp(Seq, FrontAppOutcome),
     }
 
     /// What the compositor counts for the scenarios.
@@ -189,6 +194,9 @@ mod imp {
             decoder.push(&buffer[..n]);
             while let Ok(Some(packet)) = decoder.next_packet::<ClientMessage>() {
                 let header = packet.frame.header();
+                if let Ok(ClientMessage::MachFrontAppReported { outcome }) = packet.message {
+                    let _ = events.send(Event::FrontApp(header.seq, outcome));
+                }
                 let Ok(ClientMessage::MachRequest { port, msgh_id, .. }) = packet.message else {
                     continue;
                 };
@@ -526,12 +534,20 @@ mod imp {
         kernel::bootstrap_register_service(&name, &service_send).map_err(|e| e.to_string())?;
         let mut config = Config::new(DarlingPath::new(socket.clone()));
         config.reconnect_delay = Duration::from_millis(20);
-        let relay = Relay::new(config, vec![service]).map_err(|e| e.to_string())?;
+        // LaunchServices' part is played by `front_app_reports`: each call says what it was told and waits for its result.
+        let (calls_out, calls) = channel();
+        let (results, results_in) = channel();
+        let tell = Box::new(move |psn| {
+            let _ = calls_out.send(psn);
+            results_in.recv().unwrap_or(Ok(ReturnCode::SUCCESS))
+        });
+        let relay = Relay::new(config, vec![service], tell).map_err(|e| e.to_string())?;
         let relay = Arc::new(relay);
         let running = relay.clone();
         let relay_thread = thread::spawn(move || running.run());
 
         let result = steps_of_an_app(&name, &compositor)
+            .and_then(|()| front_app_reports(&name, &compositor, &calls, &results))
             .and_then(|()| scenarios(&name, &compositor, &relay_thread));
         relay.stop();
         let ran = relay_thread
@@ -585,7 +601,7 @@ mod imp {
                     pid,
                     token,
                 } => Some((connection, kind, id, pid, token)),
-                Event::Closed(_) => None,
+                Event::Closed(_) | Event::FrontApp(..) => None,
             })
             .collect();
         let find = |id: MessageId| requests.iter().filter(|r| r.2 == id).collect::<Vec<_>>();
@@ -822,6 +838,79 @@ mod imp {
         drop(connection);
         println!("f: dropped the connection port");
         println!("CLIENT PASS");
+        Ok(())
+    }
+
+    // ---------------------------------------------------------------- the front app
+
+    /// The compositor reports the front app several times while LaunchServices is slow: the relay goes on serving, tells it
+    /// of the newest app only, and answers every report.
+    fn front_app_reports(
+        name: &str,
+        compositor: &Compositor,
+        calls: &Receiver<ProcessSerialNumber>,
+        results: &Sender<Result<ReturnCode, launch_services::Error>>,
+    ) -> Result<(), String> {
+        let client = Client::new(name)?;
+        let psn = |low| ProcessSerialNumber { high: 0, low };
+        // The relay opens its control socket first, at start.
+        let report = |low, token| {
+            let message = ServerMessage::MachFrontApp {
+                psn: psn(low),
+                token: Seq(token),
+            };
+            send(&mut lock(&compositor.shared.streams)[0], &message, &[]);
+        };
+        let called = |low| match calls.recv_timeout(PROMPT) {
+            Ok(told) if told == psn(low) => Ok(()),
+            other => Err(format!(
+                "LaunchServices was told {other:?}, expected {:?}",
+                psn(low)
+            )),
+        };
+        let answered = |token, outcome| loop {
+            match compositor.events.recv_timeout(PROMPT) {
+                Ok(Event::FrontApp(got, what)) => {
+                    let want = (Seq(token), outcome);
+                    return if (got, what) == want {
+                        Ok(())
+                    } else {
+                        Err(format!("answer {got:?} {what:?}, expected {want:?}"))
+                    };
+                }
+                Ok(_) => {}
+                Err(_) => return Err(format!("report {token} was not answered")),
+            }
+        };
+        report(0x1001, 1);
+        called(0x1001)?;
+        report(0x2002, 2);
+        report(0x3003, 3);
+        report(0x4004, 4);
+        // The first call has not returned. A request still gets its reply, which comes after the reports on the same socket.
+        let ping = request(PING).body(&ndr(&1u32.to_le_bytes())).build();
+        client
+            .call(&client.service, &ping, PROMPT)
+            .map_err(|e| format!("a request during a front app call: {e}"))?;
+        let give = |result| results.send(result).map_err(|e| e.to_string());
+        give(Ok(ReturnCode::SUCCESS))?;
+        answered(1, FrontAppOutcome::Told(ReturnCode::SUCCESS))?;
+        answered(2, FrontAppOutcome::Superseded)?;
+        answered(3, FrontAppOutcome::Superseded)?;
+        called(0x4004)?;
+        give(Ok(ReturnCode::PROC_NOT_FOUND))?;
+        answered(4, FrontAppOutcome::Told(ReturnCode::PROC_NOT_FOUND))?;
+        report(0x5005, 5);
+        called(0x5005)?;
+        give(Err(launch_services::Error::NotLoaded(
+            "this is a test".into(),
+        )))?;
+        answered(5, FrontAppOutcome::Unavailable)?;
+        // Nothing but the newest of the three was passed on.
+        if let Ok(more) = calls.try_recv() {
+            return Err(format!("LaunchServices was told {more:?} too"));
+        }
+        println!("i: front app reports passed on in order, and all answered");
         Ok(())
     }
 

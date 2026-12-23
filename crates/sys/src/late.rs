@@ -42,6 +42,7 @@ pub(crate) use late_bound;
 
 /// Resolve an exported pointer constant once, retrying after missing or nil values.
 /// The declaring module must only name process-lifetime pointer constants.
+#[cfg(feature = "frameworks")]
 macro_rules! late_constant {
     ($($name:ident = $symbol:literal;)*) => {
         $(
@@ -63,9 +64,10 @@ macro_rules! late_constant {
     };
 }
 
+#[cfg(feature = "frameworks")]
 pub(crate) use late_constant;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "frameworks"))]
 mod tests {
     use super::Unavailable;
 

@@ -345,7 +345,8 @@ darling_setup() {
 # The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor when there is one.
 if ((!apple_calculator)); then darling_setup; else
     apple_skylight_forget_windows
-    relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log"
+    # The images of launchservicesd, from the same list: the relay tells it which app is in front.
+    relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$probe/calculator-boundary-selection.txt")"
 fi
 aqua_backend_enter "$logs/compositor.pid"
 SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug aqua_backend_exec "$windowserver" --socket "$sock" --width 1280 --height 800 > "$ws" 2>&1 &

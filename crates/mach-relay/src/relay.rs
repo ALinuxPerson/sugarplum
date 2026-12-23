@@ -20,6 +20,10 @@
 //! the relay send the bare id-0 wakeup message to the event port that connection's `NewConnectionPort` carried. A connection can
 //! name only a send right it holds; anything else, and any wake on the control socket, is refused.
 //!
+//! The compositor has the relay tell LaunchServices which app is in front
+//! ([`MachFrontApp`](sugarplum_protocol::ServerMessage::MachFrontApp) on the control socket). That call can block, so it has a
+//! thread of its own.
+//!
 //! Receiving is one thread on a port set; each socket has a thread that reads replies. A reply is sent without
 //! waiting (a client that does not read its reply port never delays another), and a socket that closes answers every
 //! request still pending on it with `MIG_SERVER_DIED`.
@@ -31,6 +35,7 @@ use std::io::{self, Write};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -51,10 +56,13 @@ use sugarplum_sys::mach::{
 use crate::handles::HandleTable;
 
 mod connection;
+mod front_app;
 mod memory;
 mod pending;
 
 use connection::OpenError;
+use front_app::FrontAppReport;
+pub use front_app::TellFrontApp;
 
 /// The bootstrap names the relay serves. Big Sur's SkyLight looks up `com.apple.windowserver.active`;
 /// add `com.apple.windowserver` here (and to the launchd job's `MachServices`) if a run shows a client
@@ -205,6 +213,8 @@ struct Inner {
     _services: Vec<ReceiveRight>,
     state: Mutex<State>,
     control: Mutex<Control>,
+    /// The front app reports for the thread that tells LaunchServices.
+    front_app: Sender<FrontAppReport>,
     stop: AtomicBool,
     fatal: Mutex<Option<String>>,
 }
@@ -220,12 +230,16 @@ pub struct Relay {
 
 impl Relay {
     /// A relay serving `services`, which are receive rights it owns (from `bootstrap_check_in`), and a
-    /// session port of its own.
+    /// session port of its own. `tell` is called, one call at a time, when another app comes to the front.
     ///
     /// # Errors
     ///
-    /// Returns an error if the ports cannot be allocated.
-    pub fn new(config: Config, services: Vec<ReceiveRight>) -> Result<Self, Error> {
+    /// Returns an error if the ports cannot be allocated or the thread that calls `tell` cannot be started.
+    pub fn new(
+        config: Config,
+        services: Vec<ReceiveRight>,
+        tell: TellFrontApp,
+    ) -> Result<Self, Error> {
         let set = PortSet::allocate()?;
         let session = ReceiveRight::allocate()?;
         set.add(&session)?;
@@ -245,6 +259,7 @@ impl Relay {
                 _services: services,
                 state: Mutex::new(state),
                 control: Mutex::new(Control::default()),
+                front_app: front_app::start(tell)?,
                 stop: AtomicBool::new(false),
                 fatal: Mutex::new(None),
             }),

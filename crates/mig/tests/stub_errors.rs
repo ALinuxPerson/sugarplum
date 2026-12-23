@@ -3,33 +3,39 @@
 //!
 //! - The requests with descriptors, `RegisterColorSpace`, `WindowSetShadowProperties`, `SetWindowOpaqueShape`,
 //!   `SetWindowEventShape`, `SetWindowCornerMask`, `SetBackgroundEventMaskAndShape`, `SetKeyTranslationTable`, `ShapeWindow`,
-//!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
+//!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `CopyWindowsWithOptionsAndTags`,
+//!   `SetPressureConfigurationOverride`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
 //!   `SetWindowProperty`, `SetConnectionProperty`, `SetMenuBars`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
 //!   in this order:
 //!   1. A message that is not complex, has another number of descriptors than the routine or has the wrong size is
 //!      `MIG_BAD_ARGUMENTS`.
 //!   2. A descriptor that is not out-of-line, or for the last two not a port sent with `MOVE_SEND`, is `MIG_TYPE_ERROR`.
 //!   3. An out-of-line region whose size is not the body's count is `MIG_TYPE_ERROR`. `CopySpacesForWindows` counts windows of
-//!      four bytes and ignores what is left of a size that is not a multiple of four.
+//!      four bytes and ignores what is left of a size that is not a multiple of four, and `CopyWindowsWithOptionsAndTags`
+//!      does the same with Spaces of eight.
+//! - `TransactionCommitAsync`, after those: the list of operations is in the message or out of line, and one that is in both
+//!   or neither is status 1001. In the message it is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `CreateWindow`, after those: a backing type outside 2, 3 and 5 is status 1001; a null or zero-size region, or one that
 //!   `CGSCreateRegionFromData` refuses, is status 1000. The 12-byte empty region is a region: Calculator sends it in 16 of 22
 //!   `CreateWindow` samples and gets a window.
 //! - The requests with an inline string, `SetWindowProperty`, `DeleteWindowProperty`, `SetWindowRegionInline`,
 //!   `DeleteWindowRegion`, `GetConnectionProperty`, `SetConnectionProperty`, `IsCursorRegistered`, `SetRegisteredCursor`,
-//!   `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
+//!   `SetActiveMenuBarDisplayIdentifier`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
 //!   the string has a NUL and is at most `0x80` bytes with it (`NewConnectionPort`: `0x400`), else `MIG_BAD_ARGUMENTS`. It
 //!   ends at the first NUL, and the offset word before its count is not read.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `SetWindowListTags`, `SetProcessNotifyInterests` and `SetConnectionNotifyInterests`: the count is at most `0x400` and
 //!   the message is exactly as long as it says, else `MIG_BAD_ARGUMENTS`. No windows, or no kinds, is a valid request.
+//!   `GetSymbolicHotKeyValuesAndStates` is the same with at most `0x100` hot keys.
 
 use euclid::{point2, size2};
 use sugarplum_mig::backing::FlushRegion;
 use sugarplum_mig::connection::{
     AddStructuralRegionOfType, ConnectionCall, CopySpacesForWindows, GetConnectionProperty,
-    IsCursorRegistered, ReenableUpdateForConnectionSync, RegisterColorSpace,
-    SetBackgroundEventMaskAndShape, SetConnectionProperty, SetKeyTranslationTable,
-    SetRegisteredCursor, StructuralRegionSetShape,
+    GetSymbolicHotKeyValuesAndStates, IsCursorRegistered, ReenableUpdateForConnectionSync,
+    RegisterColorSpace, SetBackgroundEventMaskAndShape, SetConnectionProperty,
+    SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
+    StructuralRegionSetShape,
 };
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::menu_bar::SetMenuBars;
@@ -40,13 +46,17 @@ use sugarplum_mig::routine::{RequestMessage, RequestSize, routine_by_id};
 use sugarplum_mig::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
+use sugarplum_mig::spaces::{
+    CopyWindowsWithOptionsAndTags, SetActiveMenuBarDisplayIdentifier, SpaceCall,
+};
+use sugarplum_mig::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
 use sugarplum_mig::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
     SetWindowEventShape, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
     SetWindowRegionInline, ShapeWindow, WindowCall, WindowSetShadowProperties,
 };
 use sugarplum_models::{
-    BackingType, MessageId, PortHandle, PortKind, WindowId, WindowLocal, WindowTags,
+    BackingType, MessageId, PortHandle, PortKind, SpaceId, WindowId, WindowLocal, WindowTags,
 };
 
 fn create(shape: Region<Unestablished>) -> Vec<u8> {
@@ -175,7 +185,7 @@ const VALUE_SIZE: u32 = VALUE.len() as u32;
 const EMPTY_REGION: [u32; 3] = [0x8000_0000, 2, 0x7fff_ffff];
 
 /// Every typed request with an inline string.
-const NAMED: [Named; 10] = {
+const NAMED: [Named; 11] = {
     const fn plain(routine: &'static str, id: MessageId, before: &'static [u32]) -> Named {
         Named {
             routine,
@@ -205,6 +215,14 @@ const NAMED: [Named; 10] = {
         plain("GetConnectionProperty", GetConnectionProperty::ID, &[7]),
         plain("IsCursorRegistered", IsCursorRegistered::ID, &[]),
         plain("SetRegisteredCursor", SetRegisteredCursor::ID, &[]),
+        Named {
+            after: &[0, 0],
+            ..plain(
+                "SetActiveMenuBarDisplayIdentifier",
+                SetActiveMenuBarDisplayIdentifier::ID,
+                &[],
+            )
+        },
         Named {
             after: &[0, 0, 0x10],
             ..plain("CreateApplication", CreateApplication::ID, &[0; 6])
@@ -271,6 +289,9 @@ impl Named {
             Ok(Call::Connection(ConnectionCall::SetProperty(request))) => Ok(request.key),
             Ok(Call::Connection(ConnectionCall::CursorRegistered(request))) => Ok(request.name),
             Ok(Call::Connection(ConnectionCall::SetCursor(request))) => Ok(request.name),
+            Ok(Call::Spaces(SpaceCall::ActiveMenuBarDisplay(request))) => {
+                Ok(request.display.to_string())
+            }
             Ok(Call::CreateApplication(request)) => Ok(request.name),
             Ok(Call::NewConnectionPort(request)) => Ok(request.bundle),
             Err(Rejection::Arguments { error, .. }) => Err(error),
@@ -527,7 +548,7 @@ const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff,
 const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
 
 /// Every typed request with descriptors.
-static DESCRIBED: [Described; 18] = {
+static DESCRIBED: [Described; 21] = {
     /// A request on the connection port with one out-of-line region.
     const fn one(
         routine: &'static str,
@@ -622,6 +643,35 @@ static DESCRIBED: [Described; 18] = {
                 CopySpacesForWindows::ID,
                 BYTES,
                 &[1],
+                &[],
+            )
+        },
+        Described {
+            descriptors: &[Some(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0])],
+            unit: 8,
+            ..one(
+                "CopyWindowsWithOptionsAndTags",
+                CopyWindowsWithOptionsAndTags::ID,
+                BYTES,
+                &[7],
+                &[0x2a2, 0, 0, 0, 0],
+            )
+        },
+        one(
+            "SetPressureConfigurationOverride",
+            SetPressureConfigurationOverride::ID,
+            BYTES,
+            &[0, 0],
+            &[],
+        ),
+        // The list in the message, so nothing out of line.
+        Described {
+            descriptors: &[Some(b"")],
+            ..one(
+                "TransactionCommitAsync",
+                TransactionCommitAsync::ID,
+                BYTES,
+                &[4, u32::MAX],
                 &[],
             )
         },
@@ -902,5 +952,106 @@ fn copy_spaces_for_windows_ignores_what_is_left_of_an_odd_size() {
     }
     for bytes in [&[7, 0, 0][..], &[7, 0, 0, 0, 8, 0, 0, 0]] {
         assert_eq!(decoded(bytes), Err(MigError::TypeError));
+    }
+}
+
+#[test]
+fn copy_windows_ignores_what_is_left_of_an_odd_size() {
+    let request = DESCRIBED
+        .iter()
+        .find(|request| request.id == CopyWindowsWithOptionsAndTags::ID)
+        .unwrap();
+    let decoded = |bytes: &[u8], count: u32| {
+        let payload = request.build(&[Sent::Region(bytes)], &[count]);
+        match decode(request.port, request.id, &payload) {
+            Ok(Call::Spaces(SpaceCall::Windows(request))) => Ok(request.spaces),
+            Err(rejection) => Err(rejection.error()),
+            other => panic!("{other:?}"),
+        }
+    };
+    let two = [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0];
+    for size in 8..16 {
+        assert_eq!(
+            decoded(&two[..size], 1),
+            Ok(vec![SpaceId(1)]),
+            "{size} bytes"
+        );
+    }
+    // No Spaces, which asks for all of them.
+    assert_eq!(decoded(&[], 0), Ok(vec![]));
+    for bytes in [&two[..7], &two] {
+        assert_eq!(decoded(bytes, 1), Err(MigError::TypeError));
+    }
+}
+
+#[test]
+fn a_transactions_list_is_in_the_message_or_out_of_line() {
+    let request = |inline: &[u8], out_of_line: &[u8]| {
+        let mut padded = inline.to_vec();
+        padded.resize(inline.len().next_multiple_of(4), 0xaa);
+        MessageBuilder::request(TransactionCommitAsync::ID)
+            .region(out_of_line)
+            .body(&body(&[
+                &words(&[inline.len() as u32]),
+                &padded,
+                &words(&[out_of_line.len() as u32]),
+            ]))
+            .build()
+    };
+    let list = [0x16, 0x10, 0x3f, 0xff, 0xff];
+    for (inline, out_of_line) in [(&list[..], &[][..]), (&[], &list)] {
+        let decoded = decode(
+            PortKind::Connection,
+            TransactionCommitAsync::ID,
+            &request(inline, out_of_line),
+        );
+        let want = TransactionCommitAsync {
+            list: list.to_vec(),
+        };
+        assert_eq!(decoded, Ok(Call::Window(WindowCall::Commit(want))));
+    }
+    // In both places, and in neither.
+    assert_eq!(refused(&request(&list, &list)), MigError::CgIllegalArgument);
+    assert_eq!(refused(&request(&[], &[])), MigError::CgIllegalArgument);
+    // The longest list the message takes, and one more byte, which the table's size check refuses first.
+    let id = TransactionCommitAsync::ID;
+    let longest = decode(
+        PortKind::Connection,
+        id,
+        &request(&vec![0xff; MAX_INLINE_LIST], &[]),
+    );
+    assert!(longest.is_ok());
+    let longer = decode(
+        PortKind::Connection,
+        id,
+        &request(&vec![0xff; MAX_INLINE_LIST + 1], &[]),
+    );
+    assert_eq!(longer.unwrap_err().error(), MigError::BadArguments);
+    // A count that does not fill the message.
+    let mut short = request(&list, &[]);
+    let at = body_at(&short) + 8;
+    short[at..at + 4].copy_from_slice(&4u32.to_le_bytes());
+    assert_eq!(refused(&short), MigError::BadArguments);
+}
+
+#[test]
+fn hot_key_values_are_asked_for_at_most_0x100_at_a_time() {
+    let request = |count: u32, hot_keys: usize| {
+        let payload = MessageBuilder::request(GetSymbolicHotKeyValuesAndStates::ID)
+            .body(&body(&[&words(&[count]), &words(&vec![7; hot_keys])]))
+            .build();
+        decode(
+            PortKind::Session,
+            GetSymbolicHotKeyValuesAndStates::ID,
+            &payload,
+        )
+        .map(|_| ())
+        .map_err(|rejection| rejection.error())
+    };
+    for count in [0, 1, 0x100] {
+        assert_eq!(request(count, count as usize), Ok(()));
+    }
+    for (count, hot_keys) in [(0, 1), (2, 1), (1, 2), (u32::MAX, 1), (0x101, 0x101)] {
+        assert_eq!(request(count, hot_keys), Err(MigError::BadArguments));
     }
 }

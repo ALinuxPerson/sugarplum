@@ -16,9 +16,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::BackingCall;
-use sugarplum_mig::connection::ConnectionCall;
+use sugarplum_mig::connection::{ConnectionCall, HotKeyId};
 use sugarplum_mig::request::{Call, decode};
 use sugarplum_mig::routine::routine_by_id;
+use sugarplum_mig::transaction::OperationList;
 use sugarplum_mig::window::WindowCall;
 use sugarplum_models::{MessageId, PortKind, SymbolicHotKey, WindowId};
 
@@ -243,6 +244,9 @@ struct Maxima {
     regions_by_window: BTreeMap<(String, String, WindowId), BTreeSet<String>>,
     structural: BTreeMap<(String, String), BTreeSet<u64>>,
     hot_keys: BTreeMap<(String, String), BTreeSet<SymbolicHotKey>>,
+    /// Every number a connection gave a hot key of its own, removed ones too.
+    own_hot_keys: BTreeMap<(String, String), BTreeSet<HotKeyId>>,
+    transaction_operations: usize,
     service_requests: BTreeMap<(String, u32, u32), usize>,
     max_reserve: u32,
     reserved_by_connection: BTreeMap<(String, String), u64>,
@@ -341,6 +345,20 @@ impl Maxima {
                     .or_default()
                     .insert(r.plist.clone());
             }
+            Call::Window(WindowCall::Commit(r)) => {
+                // Every recorded list has only operations this crate reads, and is written back as it was.
+                let list = OperationList::read(&r.list);
+                assert_eq!(list.unread_opcode, None, "{:02x?}", r.list);
+                assert_eq!(OperationList::write(&list.operations), r.list);
+                self.transaction_operations =
+                    self.transaction_operations.max(list.operations.len());
+            }
+            Call::Connection(ConnectionCall::SetHotKey(r)) => {
+                self.own_hot_keys
+                    .entry(connection)
+                    .or_default()
+                    .insert(r.id);
+            }
             Call::Backing(BackingCall::Port(r)) => {
                 let size = exchange
                     .reply
@@ -415,6 +433,11 @@ impl Maxima {
         eprintln!(
             "  hot key ids per connection {}",
             most(self.hot_keys.values().map(BTreeSet::len).collect())
+        );
+        eprintln!(
+            "  own hot keys per connection {}, operations in one transaction {}",
+            most(self.own_hot_keys.values().map(BTreeSet::len).collect()),
+            self.transaction_operations
         );
         eprintln!(
             "  show/hide requests per target psn {}",

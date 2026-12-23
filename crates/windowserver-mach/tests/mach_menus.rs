@@ -1,6 +1,10 @@
 //! What Calculator on Apple's SkyLight asks for while a menu opens and closes: ordering, finding the window at a point,
 //! Spaces, hot keys and closing windows.
+//!
+//! `fixtures/calculator-menu.txt` has the recorded requests of the first menu of `goal27-mig-menu3`, in the same form as
+//! `calculator-windows.txt`.
 
+use rustc_hash::FxHashMap;
 use sugarplum_mig::connection::{
     AcceleratorForDisplayNumber, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
@@ -24,9 +28,9 @@ use sugarplum_mig::window::{
 };
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, HostTime, OrderMode, OrderPlace, Pid, PixelSize,
-    PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, VirtualKeycode, WindowBox,
-    WindowId, WindowLevel, WindowTags,
+    DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
+    PixelSize, PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, VirtualKeycode,
+    WindowBox, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -283,6 +287,27 @@ fn on_screen(server: &Server) -> Vec<WindowId> {
     windows.map(|win| win.wid()).collect()
 }
 
+/// The recorded requests with their ids.
+fn recorded_menu() -> Vec<(MessageId, Vec<u8>)> {
+    let hex = |text: &str| -> Vec<u8> {
+        text.as_bytes()
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .map(|pair| u8::from_str_radix(str::from_utf8(pair).unwrap(), 16).unwrap())
+            .collect()
+    };
+    include_str!("fixtures/calculator-menu.txt")
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            let mut fields = line.split(' ');
+            let id = MessageId(fields.next().unwrap().parse().unwrap());
+            (id, hex(fields.next().unwrap()))
+        })
+        .collect()
+}
+
 #[test]
 fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
     let mut server = server();
@@ -363,6 +388,60 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         // The app orders it out again a moment later.
         assert_eq!(order(&mut server, app, menu, 0, WindowId::NONE), 0);
     }
+}
+
+#[test]
+fn the_recorded_menu_requests_open_and_close_the_menu() {
+    const ORDER_FRONT_CONDITIONALLY: i32 = 29369;
+    const COMMIT: i32 = 29629;
+    const ORDER_WINDOW: i32 = 29210;
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let main = window(&mut server, app, presenting, (840, 60), (232, 321));
+    let menu = window(&mut server, app, presenting, (200, 24), (230, 200));
+    // Big Sur's windows 0x44 and 0x4b are these two.
+    let ours = FxHashMap::from_iter([(0x44, main), (0x4b, menu)]);
+    let mut counts: FxHashMap<i32, usize> = FxHashMap::default();
+    for (id, mut request) in recorded_menu() {
+        // Where the window ids are, from the start of the message, and the sender's own process in one case.
+        let places: &[usize] = match id.0 {
+            ORDER_FRONT_CONDITIONALLY => &[40],
+            29288 | ORDER_WINDOW => &[32],
+            29573 => &[48],
+            _ => &[],
+        };
+        for &at in places {
+            let theirs = u32::from_le_bytes(request[at..at + 4].try_into().unwrap());
+            request[at..at + 4].copy_from_slice(&ours[&theirs].0.to_le_bytes());
+        }
+        if id.0 == COMMIT {
+            // The ids are packed in a list: write it again with ours.
+            let menu_level = Operation::SetLevel {
+                wid: menu,
+                level: WindowLevel::PopUpMenu,
+            };
+            let list = OperationList::write(&[menu_level, menu_level]);
+            request = TransactionCommitAsync { list }.encode();
+        }
+        let count = counts.entry(id.0).or_default();
+        *count += 1;
+        let fx = send(&mut server, app, PortKind::Connection, 9, &request);
+        assert_eq!(words(&reply(&fx))[0], 0, "routine {id}, time {count}");
+        let menu_is_open = on_screen(&server).contains(&menu);
+        match id.0 {
+            // The level comes after the menu is ordered in.
+            COMMIT => {
+                assert_eq!(on_screen(&server), [main, menu]);
+                let found = find(&mut server, app, 210, 30, FRONT);
+                assert_eq!(found, [10, 6, menu.0, app.id.0]);
+            }
+            ORDER_WINDOW => assert!(!menu_is_open),
+            _ => {}
+        }
+    }
+    assert_eq!(on_screen(&server), [main]);
+    assert_eq!((counts[&ORDER_WINDOW], counts[&COMMIT]), (2, 1));
 }
 
 #[test]

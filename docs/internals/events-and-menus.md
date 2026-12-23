@@ -62,6 +62,18 @@ Every input event carries a window, that window's owner connection and the point
 
 The mask and shape each live only in WindowServer, and SkyLight keeps no copy. `BackgroundEvents` sets both, or with its keep-shape flag only the mask (`SLSSetBackgroundEventMask`), and `BackgroundMask` asks for the mask back (`SLSGetBackgroundEventMask`). In the Debian 13 VM the Dock only called the shape form, hundreds of times during a hover sweep, and Calculator read the mask at startup. A compositor that does not know `BackgroundMask` never answers, so that read waits for SkyLight's request timeout. **[run]**
 
+### Which window is at a point
+
+`FindWindow` and `WindowRoutingRecordsForScreenLocation` share one search, `_WSFindWindow`:
+
+- It walks a list of windows from front to back and answers the first one that the point hits. The caller can start the walk at a window, or below it. **[binary]**
+- A start window that does not exist or is not ordered in counts as no start window: the walk starts at the front. One that is ordered in but not in the list finds nothing. **[binary]**
+- The walk skips one window that the session holds. Which one is not known. **[binary]**
+- The menu bar is in the list as window 3. It belongs to the server, but it is answered with the connection of the front app as its owner: `_WSWindowResolveActivationDependentOwnership` asks `_CGXForegroundAppConnection`. **[binary]** The app gets the bar's events by the same rule ([Menu bar](#menu-bar)). **[mac]**
+- An app that opens a menu does not ask for the window: the press already names window 3. **[mac]**
+
+Ours is `WindowServer::hit_test`, the same walk that decides where input goes. It has the bar between the windows above the Dock's level and the rest. **[inferred]**
+
 ## Activation
 
 - WindowServer tells an app it is active with an `NSEventTypeAppKitDefined` (13) event, subtype 1 activated or 2 deactivated. **[run]**

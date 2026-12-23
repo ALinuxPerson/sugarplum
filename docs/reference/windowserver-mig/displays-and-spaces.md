@@ -114,6 +114,24 @@ Gets the shared page of one display's realtime data. [Shared pages](formats.md#s
 
 Our server: provisional. A zeroed page. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
+### AcceleratorForDisplayNumber
+
+`32005` · session port · request 40 bytes · reply 52 bytes · 40 samples
+
+Gets the graphics accelerator (IOKit service) behind one unit of a display. The client asks once for each unit and keeps the answer.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | display id: 0x5b81c5c0, the main display, with unit 0; 0x3f003d to 0x3f0040, probably units with no screen, with units 1 to 4 | [mac] |
+| request | 36 | i32 | unit, which Apple calls the device alias | [binary] |
+| reply | 28 | port | the accelerator (`COPY_SEND`); null in every sample, as the reference VM has no GPU | [mac] |
+| reply | 48 | u32 | the accelerator's id; the request's unit in every sample | [binary] |
+
+- The id is not an echo. CoreDisplay fills it in from the display device (`CGXDisplayAcceleratorID`). A framebuffer without a GPU gets its unit number and this id from one counter, so there they differ only by a fixed offset, 0 on the reference VM. [binary]
+- A display with no device gets 1007, and a unit the device does not have gets 1001. [binary]
+
+Our server: provisional. A null port and the request's unit, for any display.
+
 ## Color
 
 ### CopyColorSpace
@@ -233,6 +251,70 @@ Gets the Spaces that hold any of the given windows.
 
 Our server: answered. Ignores the mask, so a request with mask 0x40007 gets a Space where Big Sur sent none.
 
+### SpaceCopyName
+
+`29533` · connection port · request 40 bytes · reply 48 bytes · 22 samples
+
+Gets the name of a Space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | Space id; 1 in every sample | [mac] |
+| reply | 36 | u32 | not initialized | [binary] |
+| reply | 40 | u32 | length of the name with its NUL, at most 0x400; 1 in every sample | [binary] |
+| reply | 44 | char[] | the name in UTF-8, padded to 4; empty in every sample | [mac] |
+
+- A Space that does not exist gets 1010, and one without a name object 1000. [binary]
+
+Our server: answered. A Space that was given no name has an empty one.
+
+### SpaceGetType
+
+`29535` · connection port · request 40 bytes · reply 40 bytes · 33 samples
+
+Gets the type of a Space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | Space id | [mac] |
+| reply | 36 | i32 | type; 0, a user Space, in every sample | [mac] |
+
+- A Space that does not exist gets 1010. [binary]
+
+Our server: answered.
+
+### ManagedDisplayGetCurrentSpace
+
+`29558` · connection port · request 48 bytes · reply 44 bytes · 15 samples
+
+Gets the Space that a display shows.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u8[16] | UUID of the display; all 0xff, the main one, in every sample | [mac] |
+| reply | 36 | u64 | Space id; 1 in every sample | [mac] |
+
+- A display that does not exist gets 1001. [binary]
+
+Our server: answered. It knows the one display, by its own UUID or as the main one.
+
+### ManagedDisplayCurrentSpaceAllowsWindow
+
+`29573` · connection port · request 52 bytes · reply 40 bytes · 4 samples
+
+Asks whether a window may be on the Space that a display shows.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u8[16] | UUID of the display; all 0xff, the main one, in every sample | [mac] |
+| request | 48 | u32 | window id | [mac] |
+| reply | 36 | u8 | 1 if it may (every sample) | [mac] |
+
+- A window that does not exist gets 1001, and a display that does not exist gets 1000. [binary]
+- A user Space allows every window, except that more rules apply to one with tag bit 42. They are not read. [binary]
+
+Our server: provisional. 1 for every window that exists, also one with tag bit 42.
+
 ### EnsureSpaceSwitchToActiveProcess
 
 `29650` · connection port · request 24 bytes · one-way, no reply · 8 samples
@@ -285,3 +367,33 @@ The booleans are one byte and three zero bytes. Each bar, with the keys of its d
 - With no bars the server forgets what the connection said before. [binary]
 
 Our server: answered. Reads the first bar only, as there is one display. Not used: the light and dark windows, the full-screen windows, the materials, the filter, the space, the display id and the second title ([#69](https://github.com/ALinuxPerson/sugarplum/issues/69)).
+
+### GetRevealedMenuBarBounds
+
+`29568` · connection port · request 40 bytes · reply 68 bytes · 3 samples (`goal27-mig-menu3`)
+
+Gets where the menu bar of a Space is when it is shown.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | Space id; 1 in every sample | [mac] |
+| reply | 36 | f64[4] | x, y, width, height: 0, 0, 1280, 24 in every sample | [mac] |
+
+- For a Space that does not exist the status is 0 as well, with the null rectangle: infinity, infinity, 0, 0. [binary]
+
+Our server: answered.
+
+### SetActiveMenuBarDisplayIdentifier
+
+`29567` · connection port · request 48 to 176 bytes (88 recorded) · one-way, no reply · 3 samples (`goal27-mig-menu3`)
+
+Says on which display the menu bar in use is. Calculator sends it when it opens a menu. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 36 | u32 | length of the string with its NUL, at most 128 | [binary] |
+| request | 40 | str | UUID of the display as text, padded; all F, the main one, in every sample | [mac] |
+| request | after | u64 | time in nanoseconds [inferred] | [mac] |
+
+Our server: provisional. Not acted on: there is one display.

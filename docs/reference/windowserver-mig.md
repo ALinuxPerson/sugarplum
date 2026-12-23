@@ -24,7 +24,7 @@ The tags are those of the [internals notes](../internals/README.md):
 
 A tag in a table covers the meaning in that row. Offsets, types and the sample counts come from the recordings.
 
-**Samples** are requests in the four recordings of the `paired` scenario (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, December 21, 2026): 24,450 requests of 155 routines. "Every sample" means these. They cover one scenario on one VM with a 1280×800 display and no GPU, so a constant here may vary elsewhere.
+**Samples** are requests in the four recordings of the `paired` scenario (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, December 21, 2026): 24,450 requests of 155 routines. "Every sample" means these. A few routines are only in a fifth one, `goal27-mig-menu3` (December 23, 2026: Calculator's View menu opened and closed three times by mouse), and there "every sample" means that one; their sample count names it. The recordings cover one scenario on one VM with a 1280×800 display and no GPU, so a constant here may vary elsewhere.
 
 A routine is **typed** when [`sugarplum-mig`](../../crates/mig/src/lib.rs) decodes its request. "Our server" starts with one of these words:
 
@@ -83,11 +83,11 @@ An inline string is an offset word, a length that counts the NUL, and the bytes 
 
 Port dispositions are 17 `MOVE_SEND`, 19 `COPY_SEND` and 20 `MAKE_SEND`. Out-of-line memory is sent with copy option 1 (virtual copy). An empty region has address 0 and size 0. [mac]
 
-A request with descriptors is refused by these rules, in this order. All 18 typed routines that take descriptors follow them. [binary]
+A request with descriptors is refused by these rules, in this order. All 21 typed routines that take descriptors follow them. [binary]
 
 1. -304 if the message is not complex, has another number of descriptors than the routine takes, or has the wrong size.
 2. -300 if a descriptor is of another kind: not `ool`, or not a port sent with `MOVE_SEND`.
-3. -300 if the size of an `ool` is not the count in the body. The count is in bytes, except for [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) (windows of 4 bytes) and [SetMenuBars](windowserver-mig/displays-and-spaces.md#setmenubars) (bars of 116 bytes). Those two divide the size and drop the remainder, so the bytes left over are ignored; our server refuses them for `SetMenuBars`.
+3. -300 if the size of an `ool` is not the count in the body. The count is in bytes, except for [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) (windows of 4 bytes), [CopyWindowsWithOptionsAndTags](windowserver-mig/windows.md#copywindowswithoptionsandtags) (Spaces of 8 bytes) and [SetMenuBars](windowserver-mig/displays-and-spaces.md#setmenubars) (bars of 116 bytes). Those three divide the size and drop the remainder, so the bytes left over are ignored; our server refuses them for `SetMenuBars`.
 
 What the region holds is checked after that, and the error for it varies.
 
@@ -116,12 +116,14 @@ What the region holds is checked after that, and the error for it varies.
 | -308 | `MIG_SERVER_DIED` | our relay cannot reach the server |
 | 1000 | `kCGErrorFailure` | for example, a window that does not exist [mac] |
 | 1001 | `kCGErrorIllegalArgument` | for example, an unknown backing type [binary] |
+| 1007 | `kCGErrorRangeCheck` | for example, a hot key id that is too high, or one that is not registered [binary] |
+| 1010 | `kCGErrorInvalidOperation` | for example, a Space that does not exist [binary] |
 | -600 | `procNotFound` | our server: unknown process |
 | -50 | `paramErr` | our server: a process of another connection |
 
 ## Routines by id
 
-The 101 routines that are typed. All of them are in the recordings.
+The 125 routines that are typed. All of them are in the recordings, eight only in `goal27-mig-menu3`.
 
 | Id | Routine |
 | --- | --- |
@@ -129,9 +131,12 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29004 | [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport) |
 | 29010 | [GetSessionPort](windowserver-mig/connections.md#getsessionport) |
 | 29016 | [CopySessionClientDictionary](windowserver-mig/connections.md#copysessionclientdictionary) |
+| 29205 | [TerminateWindow](windowserver-mig/windows.md#terminatewindow) |
 | 29207 | [MoveWindowOnMatchingDisplayChangedSeed](windowserver-mig/windows.md#movewindowonmatchingdisplaychangedseed) |
+| 29210 | [OrderWindow](windowserver-mig/windows.md#orderwindow) |
 | 29212 | [SetWindowLevel](windowserver-mig/windows.md#setwindowlevel) |
 | 29213 | [GetWindowLevel](windowserver-mig/windows.md#getwindowlevel) |
+| 29214 | [FindWindow](windowserver-mig/events.md#findwindow) |
 | 29222 | [GetWindowDepth](windowserver-mig/windows.md#getwindowdepth) |
 | 29224 | [WindowSetShadowProperties](windowserver-mig/windows.md#windowsetshadowproperties) |
 | 29225 | [SetWindowOpaqueShape](windowserver-mig/windows.md#setwindowopaqueshape) |
@@ -155,15 +160,18 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29283 | [GetWindowBackingInfo](windowserver-mig/windows.md#getwindowbackinginfo) |
 | 29284 | [GetWindowBackingPort](windowserver-mig/windows.md#getwindowbackingport) |
 | 29286 | [SynchronizeWindowBackingStore](windowserver-mig/windows.md#synchronizewindowbackingstore) |
+| 29288 | [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow) |
 | 29317 | [GetPortStreamOutofline](windowserver-mig/events.md#getportstreamoutofline) |
 | 29318 | [SetFrontProcess](windowserver-mig/connections.md#setfrontprocess) |
 | 29319 | [SetNotifications](windowserver-mig/connections.md#setnotifications) |
+| 29327 | [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive) |
 | 29328 | [SetRegisteredCursor](windowserver-mig/events.md#setregisteredcursor) |
 | 29329 | [IsCursorRegistered](windowserver-mig/events.md#iscursorregistered) |
 | 29339 | [GetKeyFocusProcess](windowserver-mig/connections.md#getkeyfocusprocess) |
 | 29341 | [CompleteServiceReq](windowserver-mig/connections.md#completeservicereq) |
 | 29343 | [AppShowHideOp](windowserver-mig/connections.md#appshowhideop) |
 | 29355 | [DeleteWindowRegion](windowserver-mig/windows.md#deletewindowregion) |
+| 29367 | [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering) |
 | 29368 | [DoDeferredOrdering](windowserver-mig/windows.md#dodeferredordering) |
 | 29369 | [OrderFrontConditionally](windowserver-mig/windows.md#orderfrontconditionally) |
 | 29376 | [GetAppearanceTheme](windowserver-mig/displays-and-spaces.md#getappearancetheme) |
@@ -173,6 +181,8 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29381 | [SetConnectionProperty](windowserver-mig/connections.md#setconnectionproperty) |
 | 29382 | [GetConnectionProperty](windowserver-mig/connections.md#getconnectionproperty) |
 | 29387 | [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup) |
+| 29400 | [SetHotKey](windowserver-mig/events.md#sethotkey) |
+| 29403 | [RemoveHotKey](windowserver-mig/events.md#removehotkey) |
 | 29408 | [CoalesceEventsInMask](windowserver-mig/events.md#coalesceeventsinmask) |
 | 29409 | [SetSymbolicHotKeyWithOption](windowserver-mig/events.md#setsymbolichotkeywithoption) |
 | 29425 | [SetWindowEventShape](windowserver-mig/windows.md#setwindoweventshape) |
@@ -196,18 +206,28 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29511 | [WindowIsOrderedIn](windowserver-mig/windows.md#windowisorderedin) |
 | 29524 | [CopySpaces](windowserver-mig/displays-and-spaces.md#copyspaces) |
 | 29525 | [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) |
+| 29526 | [CopyWindowsWithOptionsAndTags](windowserver-mig/windows.md#copywindowswithoptionsandtags) |
+| 29533 | [SpaceCopyName](windowserver-mig/displays-and-spaces.md#spacecopyname) |
+| 29535 | [SpaceGetType](windowserver-mig/displays-and-spaces.md#spacegettype) |
 | 29555 | [GetSpaceManagementMode](windowserver-mig/displays-and-spaces.md#getspacemanagementmode) |
+| 29558 | [ManagedDisplayGetCurrentSpace](windowserver-mig/displays-and-spaces.md#manageddisplaygetcurrentspace) |
+| 29567 | [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier) |
+| 29568 | [GetRevealedMenuBarBounds](windowserver-mig/displays-and-spaces.md#getrevealedmenubarbounds) |
 | 29571 | [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) |
+| 29573 | [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) |
 | 29578 | [SetProcessNotifyInterests](windowserver-mig/connections.md#setprocessnotifyinterests) |
 | 29579 | [SetConnectionNotifyInterests](windowserver-mig/connections.md#setconnectionnotifyinterests) |
 | 29588 | [ServerMightHaveAcceleration](windowserver-mig/displays-and-spaces.md#servermighthaveacceleration) |
+| 29592 | [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride) |
 | 29593 | [AddStructuralRegionOfType](windowserver-mig/events.md#addstructuralregionoftype) |
 | 29594 | [RemoveStructuralRegion](windowserver-mig/events.md#removestructuralregion) |
 | 29595 | [StructuralRegionSetShape](windowserver-mig/events.md#structuralregionsetshape) |
 | 29598 | [StructuralRegionSetEventMask](windowserver-mig/events.md#structuralregionseteventmask) |
 | 29599 | [StructuralRegionSetClippedByWindow](windowserver-mig/events.md#structuralregionsetclippedbywindow) |
 | 29601 | [TrackingRegionSetIsEnabled](windowserver-mig/events.md#trackingregionsetisenabled) |
+| 29604 | [WindowRoutingRecordsForScreenLocation](windowserver-mig/events.md#windowroutingrecordsforscreenlocation) |
 | 29607 | [PackagesSetWindowConstraints](windowserver-mig/windows.md#packagessetwindowconstraints) |
+| 29629 | [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) |
 | 29641 | [GetSystemUIHasRTLDirection](windowserver-mig/displays-and-spaces.md#getsystemuihasrtldirection) |
 | 29644 | [WindowSetActiveShadowLegacy](windowserver-mig/windows.md#windowsetactiveshadowlegacy) |
 | 29645 | [ReserveStructuralRegionIDRange](windowserver-mig/events.md#reservestructuralregionidrange) |
@@ -220,29 +240,30 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29803 | [GetDebugOptions](windowserver-mig/connections.md#getdebugoptions) |
 | 29806 | [GetEventShmem](windowserver-mig/events.md#geteventshmem) |
 | 29807 | [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem) |
+| 29811 | [GetSymbolicHotKeyValue](windowserver-mig/events.md#getsymbolichotkeyvalue) |
 | 29813 | [IsSymbolicHotKeyEnabled](windowserver-mig/events.md#issymbolichotkeyenabled) |
+| 29815 | [GetSymbolicHotKeyValuesAndStates](windowserver-mig/events.md#getsymbolichotkeyvaluesandstates) |
+| 29817 | [ShowCursor](windowserver-mig/events.md#showcursor) |
 | 29822 | [GetSymbolicHotKeyRepresentation](windowserver-mig/events.md#getsymbolichotkeyrepresentation) |
 | 29853 | [RegisterColorSpace](windowserver-mig/displays-and-spaces.md#registercolorspace) |
 | 29854 | [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) |
 | 29863 | [GetWindowServerTimebase](windowserver-mig/connections.md#getwindowservertimebase) |
 | 30023 | [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) |
 | 32003 | [GetDisplaySystemState](windowserver-mig/displays-and-spaces.md#getdisplaysystemstate) |
+| 32005 | [AcceleratorForDisplayNumber](windowserver-mig/displays-and-spaces.md#acceleratorfordisplaynumber) |
 | 32006 | [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem) |
 
 ## Recorded but not typed
 
-54 routines are in the recordings, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
+38 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
 
 | Id | Routine | Port | Samples | Request, reply (bytes) | What is known |
 | --- | --- | --- | --- | --- | --- |
 | 29003 | CopySessionList | service | 8 | 24, 56 | Binary plist: a list of session dictionaries, each like CopySessionClientDictionary's |
-| 29205 | TerminateWindow | connection | 24 | 36, one-way | Window id @32 |
-| 29214 | FindWindow | connection | 7 | 56, 52 | Request: 0 @32, 1 @36, a desktop point as two `u32` @40, 0 @48. Reply: the point inside the window @36, window id @44, owner's connection id @48. By the values, it finds the window under a point [inferred] |
 | 29216 | GetWindowRightHolder | connection | 81 | 40, 36 to 40 | Window id @32, right (1 or 4) @36. Reply: connection id @36. Status 1000 in 8 samples |
 | 29233 | SetWindowTransform | connection | 92 | 68, one-way | Flags 0x8000000 or 0x8000001 @32, 0 @36, window id @40, six `f32` of an affine transform @44 |
 | 29234 | GetWindowTransform | connection | 4 | 40, 64 | Window id @32, a byte 0 @36. Reply: 0 @36, six `f32` of the transform @40 |
 | 29264 | GetWindowSnappingRects2 | connection | 4 | 52, 208 | Window id @32, unknown words after. Reply: a count of 2 @36, then two rectangles of four `f64` from 40 (a window and the Dock), then more, not decoded |
-| 29288 | SetMouseFocusWindow | connection | 12 | 36, one-way | Window id @32 |
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
 | 29335 | GetCursorScale | connection | 3 | 24, 40 | Reply: `f32` 1.0 @36 |
 | 29337 | StealKeyFocusReturningID | connection | 4 | 36, 40 | 0x880 @32. Reply: an id @36 for ReleaseKeyFocusWithID |
@@ -262,23 +283,13 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29493 | RegisterCursorImages | connection | 3 | 152, 40 | Out-of-line pixels (8000 bytes), cursor name @60, sizes and hot spot. Reply: a cursor id @36 [inferred] |
 | 29519 | AddWindowsToSpaces | connection | 4 | 76, one-way | Out of line: `u32` window ids and `u64` Space ids. Their numbers @68 and @72 [inferred] |
 | 29522 | ShowSpaces | connection | 8 | 56, one-way | Out-of-line `u64` Space ids, their number @52 |
-| 29526 | CopyWindowsWithOptionsAndTags | connection | 50 | 80, 56 | Out-of-line `u64` Space ids; connection id @52, number of Spaces @56, options 0x2a2 or 0x282 @60, 0 to the end. Reply: out-of-line `u32` window ids, **number of ids** @52 |
 | 29528 | SpaceCreate | connection | 4 | 60, 44 | Out-of-line plist (`type`, `uuid`, `pid`), 1 @52, byte count @56. Reply: `u64` Space id @36 |
-| 29533 | SpaceCopyName | connection | 22 | 40, 48 | `u64` Space id @32. Reply: an empty string, its length 1 @40 |
-| 29535 | SpaceGetType | connection | 33 | 40, 40 | `u64` Space id @32. Reply: 0 @36 |
-| 29558 | ManagedDisplayGetCurrentSpace | connection | 15 | 48, 44 | 16 bytes of 0xff @32, the display. Reply: `u64` Space id 1 @36 |
 | 29562 | SpaceCopyManagedShape | connection | 4 | 40, 56 | `u64` Space id @32. Reply: out-of-line [region](windowserver-mig/formats.md#regions) of the whole display, byte count @52 |
 | 29563 | CopyPackagesPersistenceDictionary | connection | 8 | 24, 56 | Reply: binary plist (`Management Data`, `Space Properties`), byte count @52 |
-| 29573 | ManagedDisplayCurrentSpaceAllowsWindow | connection | 4 | 52, 40 | 16 bytes of 0xff @32, window id @48. Reply: a byte 1 @36 |
 | 29575 | ReassociateWindowsSpacesByGeometry | connection | 12 | 56, one-way | Out-of-line `u32` window ids, their number @52 |
-| 29592 | SetPressureConfigurationOverride | connection | 8 | 64, one-way | Out-of-line plist (`Version`, `Behaviors`), 0 @52, 0 @56, byte count @60 |
-| 29604 | WindowRoutingRecordsForScreenLocation | connection | 45 | 40, 56 | Desktop point as two `i32` @32. Reply: binary plist with a window id, connection id, context id and the point inside the window; byte count @52 |
-| 29629 | TransactionCommitAsync | connection | 84 | 68 to 92, one-way | Byte count @52, then a packed list of changes from 56; not decoded. Its out-of-line part was always empty |
 | 29633 | WindowSetResizeRegionShape | connection | 4 | 60, one-way | Out-of-line [region](windowserver-mig/formats.md#regions), empty in every sample; window id @52, byte count @56 |
 | 29673 | WindowQuery | connection | 16 | 48, 156 to 176 | 2 @32, 0 @36, byte count 4 @40, a packed query @44. Reply: a packed answer; neither is decoded |
-| 29811 | GetSymbolicHotKeyValue | session | 30 | 36, 48 | Hot key id 0x32 @32. Reply: 0x20 @36, 0x31 @40, 0x140000 @44: character, key code, modifier flags [inferred] |
 | 29814 | SetSymbolicHotKeyEnabled | session | 8 | 40, 36 | Hot key id 0x9c @32, 0 @36 |
-| 29815 | GetSymbolicHotKeyValuesAndStates | session | 12 | 96, 292 | Count of 15 @32, hot key ids @36. Reply: four arrays of 15 `u32`, each after its count: characters, key codes, modifiers, states [inferred] |
 | 29818 | ObscureCursor | session | 100 | 36, 36 | Connection id @32 |
 | 29825 | PostFilteredEventTapData | session | 514 | 52 to 432, one-way | Sent by the recording probe's event tap. Carries an event in the [event stream](windowserver-mig/formats.md#event-stream) format |
 | 29828 | PlaceTap | session | 12 | 68, 44 | One port (`MOVE_SEND`); 1, 0, 0, 1 from 48; the low word of an event mask @64 [inferred]. Reply: tap id @36 |
@@ -286,7 +297,6 @@ The 101 routines that are typed. All of them are in the recordings.
 | 29831 | EnableEventTap | session | 12 | 40, 36 | Tap id @32, 1 on or 0 off @36 |
 | 29833 | EventTapSendDataProcessedAck | session | 1116 | 44, one-way | Tap id @40 |
 | 29841 | CopyWindowDescriptionList | session | 103 | 40, 56 | 1 or 0 @32, 0 @36. Reply: binary plist, a list of dictionaries with the `kCGWindow…` keys; byte count @52 |
-| 32005 | AcceleratorForDisplayNumber | session | 40 | 40, 52 | Display id @32, index @36. Reply: a null port, the index @48 |
 
 Two more were seen only when Calculator ran on our server, and are in no recording:
 
@@ -316,6 +326,8 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 **Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
 
+**Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
+
 **Where our server differs from Big Sur** in what it answers:
 
 - [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) ignores the mask: with mask 0x40007 it sends a Space where Big Sur sent none, in all 4 samples.
@@ -324,7 +336,8 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 - The fields of the [shared pages](windowserver-mig/formats.md#shared-pages).
 - What each notification kind reports, and the payloads of notifications in the event stream.
-- The display state and the packed data of TransactionCommitAsync and WindowQuery.
+- The display state and the packed data of WindowQuery.
+- The operations of [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) other than four.
 - The flag words of NewConnectionPort, and the flags and state page of CreateWindow.
 
 ## Keeping this current

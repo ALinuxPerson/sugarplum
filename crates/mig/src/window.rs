@@ -1159,6 +1159,28 @@ mod tests {
     }
 
     #[test]
+    fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_bytes() {
+        /// What Calculator sends while its View menu opens and closes, from the Big Sur recording `goal27-mig-menu3`.
+        const MENU: &str =
+            include_str!("../../windowserver-mach/tests/fixtures/calculator-menu.txt");
+        let mut seen = std::collections::BTreeSet::new();
+        for line in MENU.lines().filter(|line| !line.starts_with('#')) {
+            let mut fields = line.split(' ');
+            let id = MessageId(fields.next().unwrap().parse().unwrap());
+            let request = hex(fields.next().unwrap());
+            let decoded =
+                decode(PortKind::Connection, id, &request).unwrap_or_else(|e| panic!("{id}: {e}"));
+            seen.insert(id.0);
+            assert_eq!(
+                decoded.encode(),
+                Some(request),
+                "encode of the decoded {id}"
+            );
+        }
+        assert_eq!(seen.len(), 14, "{seen:?}");
+    }
+
+    #[test]
     fn a_found_window_is_answered_as_recorded() {
         // The recorded replies: window 0x40 of connection 0x3333 at 116 8, and nothing.
         let found = FoundWindow {

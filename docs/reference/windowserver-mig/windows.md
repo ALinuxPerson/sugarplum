@@ -32,6 +32,20 @@ Makes a window. It is not on screen until it is ordered in.
 
 Our server: recorded. The window, its id and its owner are real; 0x30007, 1 and the color space are constants. Flags 0x94 give the window alpha, any other value does not. The state page is zeroed and writable by the client. [#114](https://github.com/ALinuxPerson/sugarplum/issues/114).
 
+### TerminateWindow
+
+`29205` · connection port · request 36 bytes · one-way, no reply · 24 samples
+
+Releases a window: it leaves the screen, and what the server keeps for it goes.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+
+- The status is 0 also for a window that does not exist or that the sender may not release; then nothing happens. [binary]
+
+Our server: answered. Releases a window of the sender's as the socket protocol's `Release` does, with its state page, backing and structural regions, and tells the process's presenter that it is gone.
+
 ### GetWindowOwner
 
 `29270` · connection port · request 36 bytes · reply 48 bytes · 812 samples
@@ -511,6 +525,24 @@ Brings a window to the front, unless a newer ordering happened since the given t
 
 Our server: answered. Always brings the window to the front, whatever the time.
 
+### OrderWindow
+
+`29210` · connection port · request 44 bytes · reply 36 bytes, status only · 5 samples (`goal27-mig-menu3`)
+
+Orders one window in or out. Calculator closes a menu with it.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | i32 | order mode: 0 out (every sample), 1 above, -1 below, 2 on top; [others are refused](../../internals/events-and-menus.md#ordering-on-real-macos) | [mac] |
+| request | 40 | u32 | the window it is placed against, 0 for none (every sample) | [binary] |
+
+- A window that does not exist, or that the sender may not order, gets 1000. [binary]
+- If the connection has a certain transaction open, the order is put in it instead. [binary]
+- Before it orders a menu out, the app sets the window's properties `FadeOnOrderOut` and `FadeDuration`, and orders the window out twice about 240 ms apart. [mac]
+
+Our server: answered, by the same code as TransactionCommitAsync and the socket protocol's `Order`. Only the owner may order a window, a mode that does not exist gets 1001, and an ordered-out window fades if its properties ask for it. An order is never put in an open transaction.
+
 ### DoDeferredOrdering
 
 `29368` · connection port · request 68 bytes · one-way, no reply · 29 samples
@@ -529,6 +561,47 @@ Finishes the ordering that a click on an inactive window put off. [inferred] [Ho
 | request | 64 | u32 | activation number; 0 exactly when the activate flag is 0 | [binary] |
 
 Our server: answered. Completes the click that is pending on the window, if the sender owns it. The two flags, the time and the numbers are logged and not acted on.
+
+### BlockWindowOrdering
+
+`29367` · connection port · request 36 bytes · reply 40 bytes · 2 samples (`goal27-mig-menu3`)
+
+Asks whether orderings are still to come. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | i32 | a number the server compares with a counter of the session; 0 in every sample | [binary] |
+| reply | 36 | i32 | 1 if the counter is below the number, and then two flags for pending orderings are cleared; otherwise 0 (every sample) | [binary] |
+
+Our server: provisional. Always 0: it has no such counter. A number other than 0 is logged at debug.
+
+### TransactionCommitAsync
+
+`29629` · connection port · request 60 to 16444 bytes (68 to 92 recorded) · one-way, no reply · 84 samples
+
+Applies a list of operations on windows as one step ([how AppKit uses it](../../internals/events-and-menus.md#window-levels-and-ordering-through-transactions)).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | the list, if it is not in the message; empty in every sample | [binary] |
+| request | 52 | u32 | byte count of the list in the message, at most 0x4000 | [binary] |
+| request | 56 | u8[] | the list, padded to 4 bytes | [binary] |
+| request | after | u32 | byte count of the out-of-line list | [binary] |
+
+- The list is in one of the two places. With both or neither the status is 1001. [binary]
+- An operation is an opcode byte and its operands. 0xff ends the list, and so do the end of the data, an opcode of 0 or above 0x3d, and an operand that is cut short. What was read before that is applied. [binary]
+- A packed integer is a tag byte and then as many bytes as its high nibble says, most significant first. The low bit of the tag is the sign: the value starts from all ones instead of 0. So `00` is 0, `01` is -1 and `10 47` is 0x47. [binary]
+
+Our server: answered. Applies the four operations below as one step, by the same code as the socket protocol's `Transaction`. An operation on a window of another connection or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
+
+| Opcode | Operation | Operands |
+| --- | --- | --- |
+| 0x01 | order a window | packed window id, mode in one signed byte, packed id of the window it is placed against |
+| 0x02 | order a window with its group | the same |
+| 0x06 | set a window's level | packed window id, packed level |
+| 0x16 | reset a window | packed window id |
+
+The opcodes are [binary] and the recorded lists use no others. [mac]
 
 ### ReorderWindows
 
@@ -590,6 +663,45 @@ Lists windows by owner and tag bits. In the recordings each one follows a [GetOn
 - The number never exceeds the maximum, so a client cannot tell that windows were left out. [binary]
 
 Our server: answered.
+
+### CopyWindowsWithOptionsAndTags
+
+`29526` · connection port · request 80 bytes · reply 56 bytes · 50 samples
+
+Lists the windows of some Spaces, front to back.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | `u64` Space ids, one in every sample; with none, every Space | [binary] |
+| request | 52 | u32 | keep only windows of this connection, 0 for all; the sender in every sample | [mac] |
+| request | 56 | u32 | number of Spaces | [binary] |
+| request | 60 | u32 | options, below; 0x2a2 or 0x282 | [binary] |
+| request | 64 | u64 | tag bits of which a window must have one, 0 for no test (every sample) | [binary] |
+| request | 72 | u64 | tag bits of which a window must have none, 0 for no test (every sample) | [binary] |
+| reply | 28 | ool | `u32` window ids | [mac] |
+| reply | 52 | u32 | **number of ids** | [mac] |
+
+- Space ids that do not exist are skipped. If none of those sent exists, the status is 1001. [binary]
+- A window at the level of the desktop icons is listed if and only if option 0x20 is set, whatever its tags. [binary]
+- A window is sticky if it has tag bit 11 and not 42, or if it has 44. The server also follows the parent of a window with tag bit 7, and has a rule for windows at the desktop levels. [binary]
+
+Our server: answered. Not modelled: the parent of a window with tag bit 7 (and so option 0x8), the rule for the desktop levels, and option 0x4. A connection has every right on its own windows and none on others.
+
+| Option | Meaning |
+| --- | --- |
+| 0x1 | also windows that are not ordered in |
+| 0x2 | also sticky windows |
+| 0x4 | also one more kind of window that is not ordered in; unknown which |
+| 0x8 | also the parent of a window with tag bit 7 |
+| 0x10 | also windows with tag bit 36 |
+| 0x20 | also windows at the level of the desktop icons |
+| 0x40, 0x80, 0x100 | keep the windows on which the connection has this right, instead of those it owns |
+| 0x200 | also windows with tag bit 44, which also need 0x2 |
+| 0x400 | a window must have all bits of the first mask, not one |
+| 0x800 | a window is dropped if it has all bits of the second mask, not one |
+| 0x80000000 | windows with tag bit 49 need no owner or right |
+
+The options are [binary].
 
 ## Backing
 

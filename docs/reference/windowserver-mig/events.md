@@ -102,6 +102,81 @@ Names the event types that may be merged. [inferred]
 
 Our server: stored. Events are not merged by it.
 
+### SetPressureConfigurationOverride
+
+`29592` · connection port · request 64 bytes · one-way, no reply · 8 samples
+
+By the name, changes how a trackpad with pressure sensing behaves. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist (`Version`, `Behaviors`), 88 bytes in every sample | [mac] |
+| request | 52 | u64 | must be 0, or the status is 1001 | [binary] |
+| request | 60 | u32 | byte count of the plist | [binary] |
+
+Our server: provisional. Checked and not acted on: there is no such trackpad.
+
+## Finding the window at a point
+
+[How the server searches](../../internals/events-and-menus.md#which-window-is-at-a-point).
+
+### FindWindow
+
+`29214` · connection port · request 56 bytes · reply 52 bytes · 7 samples
+
+Finds the front window at a point.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window to start from, 0 for the front (every sample) | [binary] |
+| request | 36 | i32 | -1 starts below that window, any other value at it; 1 in every sample | [binary] |
+| request | 40 | i32 | x of the point on the desktop | [mac] |
+| request | 44 | i32 | y of the point | [mac] |
+| request | 48 | u8 | a choice of hit test options; unknown | [binary] |
+| request | 52 | u8 | another one; unknown | [binary] |
+| reply | 36 | i32 | x of the point in the window, or 0x80000000 | [mac] |
+| reply | 40 | i32 | y of the point in the window, or 0x80000000 | [mac] |
+| reply | 44 | u32 | window id, or 0; 3 is the menu bar | [mac] |
+| reply | 48 | u32 | connection id of the owner, or 0 | [mac] |
+
+- Finding nothing is a success, with the second values above. [binary]
+- If the start window does not exist or is not ordered in, the search starts at the front. If it is ordered in but not in the list that is searched, nothing is found. [binary]
+
+Our server: answered, from the lookup that input uses. The two bytes at 48 and 52 are not acted on.
+
+### WindowRoutingRecordsForScreenLocation
+
+`29604` · connection port · request 40 bytes · reply 56 bytes · 45 samples
+
+Finds which connections get an event at a point.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | i32 | x of the point on the desktop | [mac] |
+| request | 36 | i32 | y of the point | [mac] |
+| reply | 28 | ool | binary plist, below | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+- The plist has `WindowID` and `Routing Records`, a list of dictionaries: `Connection ID`, `Context ID` (0 in every sample) and `Location`, the point in the window as the real numbers `X` and `Y`. [mac]
+- The window is the one FindWindow finds from the front. With none the status is 1000. [binary]
+- Records for structural regions drawn by other processes come before the one of the owner. [binary]
+
+Our server: answered, with the one record of the owner: no region here is drawn by another process.
+
+### SetMouseFocusWindow
+
+`29288` · connection port · request 36 bytes · one-way, no reply · 12 samples
+
+Makes a window the mouse focus window of the session. Calculator sends it for a menu it has just opened. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+
+- The server remembers the window and its event receiver. What reads them is not known. [binary]
+
+Our server: provisional. Not acted on.
+
 ## Keyboard and hot keys
 
 ### SetSymbolicHotKeyWithOption
@@ -157,7 +232,78 @@ Asks what a system hot key is.
 - An id above 0xbd is answered 1007, and a kind above 3 is answered 1000. [binary]
 - The server reads the session's copy of a table of defaults, which clients can change. The default of 0xa4 is kind 3 with 0x1e0000 and 0x800000 (Fn alone). [binary] Every sample has 0xfffbffff and 0x40000 (Control) instead, so something on the reference VM had changed it. [mac]
 
-Our server: answered. It has the default of 0xa4 only; any other id up to 0xbd gets 1000 and a warning in the log. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: answered. It has the defaults of the 16 ids that recorded clients ask for, here and in the two routines below; any other id up to 0xbd gets 1000 and a warning in the log. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+
+### GetSymbolicHotKeyValue
+
+`29811` · session port · request 36 bytes · reply 48 bytes · 30 samples
+
+Asks which key a system hot key is pressed with.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | hot key id: 0x32 in every sample | [mac] |
+| reply | 36 | u32 | character, 0xffff for none; 0x20 in every sample | [binary] |
+| reply | 40 | u32 | virtual key code; 0x31 in every sample | [binary] |
+| reply | 44 | u32 | modifiers; 0x140000 in every sample | [binary] |
+
+- An id above 0xbd, and a hot key that is not of kind 1, get 1007. [binary]
+
+Our server: answered, from the defaults of [GetSymbolicHotKeyRepresentation](#getsymbolichotkeyrepresentation).
+
+### GetSymbolicHotKeyValuesAndStates
+
+`29815` · session port · request 36 to 1060 bytes (96 recorded) · reply 52 to 4148 bytes (292 recorded) · 12 samples
+
+Asks which keys several system hot keys are pressed with, and which of them are on.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | number of ids, at most 256; 15 in every sample | [binary] |
+| request | 36 | u32[] | hot key ids | [mac] |
+| reply | 36 | u32 | number of characters, the number of ids | [binary] |
+| reply | 40 | u32[] | characters | [binary] |
+| reply | after | u32, u32[] | virtual key codes, after their number | [binary] |
+| reply | after | u32, u32[] | modifiers, after their number | [binary] |
+| reply | after | u32, u32[] | 1 for a hot key that is on (every sample), after their number | [binary] |
+
+- One id above 0xbd makes the status 1001, with no values. [binary]
+- The kind is not checked: the character and the key code are the low halves of the first two words of the hot key's representation, and the modifiers are the third. Hot key 0xa4, which is modifiers alone, has 0xffff, 0 and 0 in every sample. [binary]
+
+Our server: answered, from the defaults of [GetSymbolicHotKeyRepresentation](#getsymbolichotkeyrepresentation), all on. For 0xa4 the character is 0, because our default is not the changed value of the reference VM.
+
+### SetHotKey
+
+`29400` · connection port · request 56 bytes · reply 36 bytes, status only · 6 samples (`goal27-mig-menu3`)
+
+Registers a hot key of the client's own. Calculator registers Control-F4 and Control-F6 while a menu is open. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | the client's number for it | [mac] |
+| request | 40 | u16 | character, 0xffff for any (every sample) | [binary] |
+| request | 44 | u32 | virtual key code: 0x76 or 0x61 | [binary] |
+| request | 48 | u32 | modifiers, 0xffffffff for any; 0x40000 in every sample | [binary] |
+| request | 52 | u32 | options; bit 0 asks for the key alone. 0 in every sample | [binary] |
+
+- Modifiers outside 0xbe0000, not counting bit 21, get 1001. Key code 0x7f without a character gets 1010, and a key that another client has alone gets 1011. [binary]
+- A number that is used again replaces the hot key it had. [binary]
+
+Our server: stored. At most 256 per connection, then 1000. No event is sent for one yet, and 1010 and 1011 are never answered.
+
+### RemoveHotKey
+
+`29403` · connection port · request 40 bytes · reply 36 bytes, status only · 6 samples (`goal27-mig-menu3`)
+
+Removes a hot key of the client's own.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | the client's number for it | [mac] |
+
+- A number that the connection has not registered gets 1007. [binary]
+
+Our server: stored: it forgets the hot key.
 
 ### SetKeyTranslationTable
 
@@ -206,6 +352,33 @@ Sets the connection's cursor by name.
 | request | 40 | str | cursor name, padded; the three of [IsCursorRegistered](#iscursorregistered) | [mac] |
 
 Our server: stored. The cursor on screen does not change.
+
+### ForceWaitCursorActive
+
+`29327` · connection port · request 36 bytes · one-way, no reply · 6 samples (`goal27-mig-menu3`)
+
+Turns the wait cursor on or off for the connection. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u8 | 1 for on; 0 in every sample | [mac] |
+
+Our server: provisional. Not acted on: the compositor has no wait cursor.
+
+### ShowCursor
+
+`29817` · session port · request 40 bytes · one-way, no reply · 6 samples (`goal27-mig-menu3`)
+
+Shows the cursor again after `HideCursor` (29816, not recorded). The server counts the hides of each connection.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id; the sender's in every sample | [mac] |
+| request | 36 | u8 | 1 to set the count to 0 and show the cursor, 0 to take one off a count above 0; 1 in every sample | [binary] |
+
+- Nothing happens for connection 0 or one that does not exist. The status is always 0. [binary]
+
+Our server: provisional. Not acted on: no connection can hide the cursor.
 
 ## Structural and tracking regions
 

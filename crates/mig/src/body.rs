@@ -47,8 +47,9 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
-    EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceId,
-    SpaceMask, StructuralRegionId, SymbolicHotKey, WindowId, WindowLevel, WindowTags,
+    EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
+    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, VirtualKeycode, WindowId, WindowLevel,
+    WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -239,12 +240,29 @@ impl Field for bool {
         u32::from(self)
     }
 }
+/// A Mac virtual key code is the low half of its word, which is all the stubs read.
+impl Field for VirtualKeycode {
+    fn from_word(word: u32) -> Self {
+        Self(word as u16)
+    }
+    fn word(self) -> u32 {
+        self.0.into()
+    }
+}
 impl Field for OrderMode {
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
     }
     fn word(self) -> u32 {
         i32::from(self).word()
+    }
+}
+impl Field for EventFlags {
+    fn from_word(word: u32) -> Self {
+        Self::from_bits_retain(word)
+    }
+    fn word(self) -> u32 {
+        self.bits()
     }
 }
 impl Field for Pid {

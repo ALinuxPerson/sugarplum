@@ -8,7 +8,7 @@ use sugarplum_mig::connection::{
     DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, GetConnectionProperty,
     GetOnScreenWindowCount, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
     GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
-    HotKeyKind, HotKeyRepresentation, IsCursorRegistered, IsSymbolicHotKeyEnabled,
+    HotKeyRepresentation, HotKeyTrigger, IsCursorRegistered, IsSymbolicHotKeyEnabled,
     LAST_SYMBOLIC_HOT_KEY, MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES,
     ReenableUpdateForConnectionSync, RegisterColorSpace, RemoveStructuralRegion,
     ReserveStructuralRegionIDRange, SetBackgroundEventMaskAndShape, SetConnectionProperty,
@@ -22,8 +22,9 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::shmem::Page;
 use sugarplum_mig::window::{WordsReply, done};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventMask, Pid, ProcessSerialNumber,
-    ReturnCode, SpaceId, StructuralRegionId, SymbolicHotKey, WindowId, WindowTags,
+    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventFlags, EventMask, Pid,
+    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, SymbolicHotKey, WindowId,
+    WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
@@ -494,8 +495,10 @@ impl<B: Backings> MachWindowServer<B> {
         const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
             match hot_key.0 {
                 0xa4 => Some(HotKeyRepresentation {
-                    kind: HotKeyKind::Modifiers,
-                    parameters: [0x1e_0000, 0x80_0000, 0],
+                    trigger: HotKeyTrigger::Modifiers {
+                        up: EventFlags::from_bits_retain(0x1e_0000),
+                        down: EventFlags::SECONDARY_FN,
+                    },
                     flags: 8,
                 }),
                 _ => None,

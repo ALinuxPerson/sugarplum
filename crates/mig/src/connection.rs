@@ -6,14 +6,14 @@
 //! the number of samples. A request that the recordings show without a reply port (header bits `0x1100`) gets no
 //! reply from the server whatever this module could build: the relay passes a zero token.
 
-use num_enum::IntoPrimitive;
+use bitflags::bitflags;
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, MessageId, PortHandle,
-    ProcessSerialNumber, ReturnCode, SessionId, SpaceMask, StructuralRegionId, SymbolicHotKey,
-    WindowId, WindowLocal, WindowTags,
+    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventFlags, EventMask, MessageId,
+    PortHandle, ProcessSerialNumber, ReturnCode, SessionId, SpaceMask, StructuralRegionId,
+    SymbolicHotKey, VirtualKeycode, WindowId, WindowLocal, WindowTags,
 };
 
-use crate::body::{BodyReader, Name, OutOfLine, OutOfLineList, Words};
+use crate::body::{BodyReader, Field, List, Name, OutOfLine, OutOfLineList, Words};
 use crate::macros::{calls, request};
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
 use crate::region::{Region, Unestablished};
@@ -150,7 +150,7 @@ request! {
         hot_key: SymbolicHotKey,
     }
 }
-/// The highest symbolic hot key id the stubs of [`IsSymbolicHotKeyEnabled`] and [`GetSymbolicHotKeyRepresentation`] know.
+/// The highest symbolic hot key id the stubs of the symbolic hot key routines know.
 pub const LAST_SYMBOLIC_HOT_KEY: SymbolicHotKey = SymbolicHotKey(0xbd);
 
 request! {
@@ -164,26 +164,54 @@ request! {
     }
 }
 
-/// What a symbolic hot key is pressed with, and so what the parameters of a [`HotKeyRepresentation`] are. The numbers and
-/// meanings are read from the server's binary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive)]
-#[repr(u32)]
-pub enum HotKeyKind {
-    /// A key: its character, its virtual key code and the modifiers.
-    Key = 1,
-    /// A mouse button.
-    MouseButton = 2,
-    /// Modifiers alone: probably those that must be up, then those that must be down. The third parameter stays 0.
-    Modifiers = 3,
+/// What a symbolic hot key is pressed with. The meanings are read from the server's binary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HotKeyTrigger {
+    /// A key.
+    Key(KeyEquivalent),
+    /// A mouse button: its three words, which are not understood.
+    MouseButton([u32; 3]),
+    /// Modifiers alone.
+    Modifiers {
+        /// Probably those that must be up.
+        up: EventFlags,
+        /// Probably those that must be down.
+        down: EventFlags,
+    },
+}
+
+impl HotKeyTrigger {
+    /// The three words a representation has for it.
+    fn words(self) -> [u32; 3] {
+        match self {
+            Self::Key(key) => [
+                key.character.into(),
+                key.key_code.0.into(),
+                key.modifiers.bits(),
+            ],
+            Self::MouseButton(words) => words,
+            Self::Modifiers { up, down } => [up.bits(), down.bits(), 0],
+        }
+    }
+
+    /// Its words read as a key's: the character, the key code and the modifiers. They mean that for [`Key`](Self::Key) only,
+    /// but [`GetSymbolicHotKeyValuesAndStates`] reads every kind so.
+    #[must_use]
+    pub fn as_key(self) -> KeyEquivalent {
+        let [character, key_code, modifiers] = self.words();
+        KeyEquivalent {
+            character: character as u16,
+            key_code: VirtualKeycode(key_code as u16),
+            modifiers: EventFlags::from_bits_retain(modifiers),
+        }
+    }
 }
 
 /// How a symbolic hot key is pressed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HotKeyRepresentation {
     /// What it is pressed with.
-    pub kind: HotKeyKind,
-    /// Which key, button or modifiers, as [`HotKeyKind`] says.
-    pub parameters: [u32; 3],
+    pub trigger: HotKeyTrigger,
     /// A flags word, 8 for `0xa4`. Its meaning is not known.
     pub flags: u32,
 }
@@ -201,13 +229,14 @@ impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
     type Request = GetSymbolicHotKeyRepresentation;
 
     fn encode(&self) -> Vec<u8> {
-        let HotKeyRepresentation {
-            kind,
-            parameters: [first, second, third],
-            flags,
-        } = self.representation;
+        let HotKeyRepresentation { trigger, flags } = self.representation;
+        let [first, second, third] = trigger.words();
         // The last word is 1 for a mouse button and 0 for the other kinds.
-        let button = u32::from(kind == HotKeyKind::MouseButton);
+        let (kind, button) = match trigger {
+            HotKeyTrigger::Key(_) => (1, 0),
+            HotKeyTrigger::MouseButton(_) => (2, 1),
+            HotKeyTrigger::Modifiers { .. } => (3, 0),
+        };
         let words = [
             self.hot_key.0,
             first,
@@ -220,12 +249,225 @@ impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
             0,
             0,
             flags,
-            kind.into(),
+            kind,
             button,
         ];
         ReplyMessage::encode(&WordsReply::<GetSymbolicHotKeyRepresentation, 13>::new(
             words,
         ))
+    }
+}
+
+/// A key and the modifiers it is pressed with, as the hot key routines carry them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeyEquivalent {
+    /// The character the key types, or [`Self::ANY_CHARACTER`]. The stubs read the low half of its word.
+    pub character: u16,
+    /// The key.
+    pub key_code: VirtualKeycode,
+    /// The modifiers, or [`Self::ANY_MODIFIERS`].
+    pub modifiers: EventFlags,
+}
+
+impl KeyEquivalent {
+    /// The character of a hot key that only its key code decides.
+    pub const ANY_CHARACTER: u16 = 0xffff;
+    /// The modifiers of a hot key that is pressed whatever modifiers are held.
+    pub const ANY_MODIFIERS: EventFlags = EventFlags::from_bits_retain(u32::MAX);
+}
+
+/// The character, the key code and the modifiers, a word each.
+impl Words for KeyEquivalent {
+    const WORDS: usize = 3;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        Ok(Self {
+            character: body.value::<u32>()? as u16,
+            key_code: body.value()?,
+            modifiers: body.value()?,
+        })
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message
+            .value(u32::from(self.character))
+            .value(self.key_code)
+            .value(self.modifiers)
+    }
+}
+
+request! {
+    /// `GetSymbolicHotKeyValue` (29811, session port): the key a symbolic hot key is pressed with (30 samples). Reply:
+    /// [`GetSymbolicHotKeyValueReply`], or status 1007 for an id above [`LAST_SYMBOLIC_HOT_KEY`] and for a hot key that is not
+    /// a key ([`HotKeyTrigger::Key`]).
+    #[derive(Copy, Eq)]
+    GetSymbolicHotKeyValue = 29811 {
+        /// The hot key.
+        hot_key: SymbolicHotKey,
+    }
+}
+
+/// The reply to [`GetSymbolicHotKeyValue`], 48 bytes: a status of 0 and the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct GetSymbolicHotKeyValueReply {
+    /// The key.
+    pub key: KeyEquivalent,
+}
+
+impl ReplyMessage for GetSymbolicHotKeyValueReply {
+    type Request = GetSymbolicHotKeyValue;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetSymbolicHotKeyValue::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(self.key)
+            .build()
+    }
+}
+
+/// The most hot keys one [`GetSymbolicHotKeyValuesAndStates`] asks about: the stub takes a count up to `0x100`.
+pub const MAX_ASKED_HOT_KEYS: usize = 0x100;
+
+request! {
+    /// `GetSymbolicHotKeyValuesAndStates` (29815, session port): the keys of several symbolic hot keys and whether each is
+    /// enabled (12 samples of 15 ids). Reply: [`GetSymbolicHotKeyValuesAndStatesReply`], or status 1001 if any id is above
+    /// [`LAST_SYMBOLIC_HOT_KEY`].
+    #[derive(Eq)]
+    GetSymbolicHotKeyValuesAndStates = 29815 {
+        /// The hot keys.
+        hot_keys: Vec<SymbolicHotKey> as List<MAX_ASKED_HOT_KEYS>,
+    }
+}
+
+/// What [`GetSymbolicHotKeyValuesAndStates`] answers for one hot key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HotKeyState {
+    /// The key it is pressed with.
+    pub key: KeyEquivalent,
+    /// Whether it is enabled.
+    pub enabled: bool,
+}
+
+/// The reply to [`GetSymbolicHotKeyValuesAndStates`]: a status of 0 and four counted arrays, the characters, the key codes,
+/// the modifiers and the states (52 bytes and 16 for each hot key).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GetSymbolicHotKeyValuesAndStatesReply {
+    /// The hot keys asked about, in the order of the request.
+    pub hot_keys: Vec<HotKeyState>,
+}
+
+impl ReplyMessage for GetSymbolicHotKeyValuesAndStatesReply {
+    type Request = GetSymbolicHotKeyValuesAndStates;
+
+    fn encode(&self) -> Vec<u8> {
+        let column = |word: fn(&HotKeyState) -> u32| -> Vec<u32> {
+            self.hot_keys.iter().map(word).collect()
+        };
+        MessageBuilder::reply_to(GetSymbolicHotKeyValuesAndStates::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .list(&column(|state| state.key.character.into()))
+            .list(&column(|state| state.key.key_code.0.into()))
+            .list(&column(|state| state.key.modifiers.bits()))
+            .list(&column(|state| state.enabled.into()))
+            .build()
+    }
+}
+
+/// The number a client gives a hot key of its own, by which it removes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HotKeyId(pub u64);
+
+/// The number's low word, then its high.
+impl Words for HotKeyId {
+    const WORDS: usize = u64::WORDS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.0)
+    }
+}
+
+bitflags! {
+    /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HotKeyOptions: u32 {
+        /// No other connection may ask for the key.
+        const EXCLUSIVE = 0x1;
+        /// Kept by the server and not understood.
+        const UNDECODED = 0x2;
+    }
+}
+
+impl Field for HotKeyOptions {
+    fn from_word(word: u32) -> Self {
+        Self::from_bits_retain(word)
+    }
+    fn word(self) -> u32 {
+        self.bits()
+    }
+}
+
+request! {
+    /// `SetHotKey` (29400): ask for an event whenever a key is pressed, whichever app has the keyboard (6 samples in the
+    /// recording of Calculator's menu, `goal27-mig-menu3`: Control-F4 and Control-F6 while a menu is open). Reply: a status,
+    /// 1001 for modifiers that are none a hot key can have ([`Self::has_valid_modifiers`]).
+    #[derive(Copy, Eq)]
+    SetHotKey = 29400 {
+        /// The client's number for it. One that it has already set is replaced.
+        id: HotKeyId,
+        /// The key.
+        key: KeyEquivalent,
+        /// None in every sample.
+        options: HotKeyOptions,
+    }
+}
+
+impl SetHotKey {
+    /// Whether the modifiers are ones a hot key can have: any at all, or some of Shift, Control, Option, Command, the numeric
+    /// pad and Fn (`and ecx, 0xbe0000` in `__XSetHotKey`).
+    #[must_use]
+    pub const fn has_valid_modifiers(&self) -> bool {
+        const ALLOWED: EventFlags = EventFlags::SHIFT
+            .union(EventFlags::CONTROL)
+            .union(EventFlags::ALTERNATE)
+            .union(EventFlags::COMMAND)
+            .union(EventFlags::NUMERIC_PAD)
+            .union(EventFlags::SECONDARY_FN);
+        let modifiers = self.key.modifiers;
+        modifiers.bits() == KeyEquivalent::ANY_MODIFIERS.bits() || ALLOWED.contains(modifiers)
+    }
+}
+
+request! {
+    /// `RemoveHotKey` (29403): take back a hot key of [`SetHotKey`] (6 samples in `goal27-mig-menu3`, when the menu closes).
+    /// Reply: a status, 1007 for a number the connection has not set.
+    #[derive(Copy, Eq)]
+    RemoveHotKey = 29403 {
+        /// The client's number for it.
+        id: HotKeyId,
+    }
+}
+
+request! {
+    /// `ForceWaitCursorActive` (29327, no reply port): turn the wait cursor of the connection on or off (6 samples in
+    /// `goal27-mig-menu3`, all off, and none in the other recordings).
+    #[derive(Copy, Eq)]
+    ForceWaitCursorActive = 29327 {
+        /// Whether it is on.
+        active: bool,
+    }
+}
+
+request! {
+    /// `SetPressureConfigurationOverride` (29592, no reply port): what a trackpad with pressure sensing does while the app
+    /// handles events (8 samples). The configuration, a property list, is out of line.
+    #[derive(Eq)]
+    SetPressureConfigurationOverride = 29592 {
+        /// Must be 0, else the server answers 1001 and changes nothing.
+        reserved: u64,
+        /// The configuration as sent: a dictionary of `Version` and `Behaviors` in the samples, or nothing for none.
+        configuration: Vec<u8> as OutOfLine,
     }
 }
 
@@ -318,6 +560,17 @@ request! {
     }
 }
 request! {
+    /// `ShowCursor` (29817, session port, one-way): undo one `HideCursor` of a connection, or all of them (6 samples, only in
+    /// `goal27-mig-menu3`). The server counts a connection's hides. Its status is always 0.
+    #[derive(Copy, Eq)]
+    ShowCursor = 29817 {
+        /// The connection. Nothing is done for 0 or one that does not exist.
+        cid: ConnectionId,
+        /// Whether to forget every hide, instead of one: true in every sample.
+        force: bool,
+    }
+}
+request! {
     /// `GetConnectionProperty` (29382): a connection property by name (11 samples, `ConnectionDefaultSpace`). Request: the
     /// connection id (the sender's own in 3 of 3) and the key. Reply: [`ArrayReply`] of the value as a binary plist, empty
     /// (not set) in 3 of 3.
@@ -372,6 +625,18 @@ request! {
     DisplayGetRefreshTiming = 30023 {
         /// The display.
         display: DisplayId,
+    }
+}
+request! {
+    /// `AcceleratorForDisplayNumber` (32005, session port): the graphics accelerator behind one unit of a display, asked once
+    /// for each unit (40 samples). Reply: [`accelerator_reply`], or status 1007 for a display with no device and 1001 for a
+    /// unit the device does not have.
+    #[derive(Copy, Eq)]
+    AcceleratorForDisplayNumber = 32005 {
+        /// The display: the main one, `0x5b81c5c0`, and four others, `0x3f003d` to `0x3f0040`, in the samples.
+        display: DisplayId,
+        /// The unit, which Apple calls the display's device alias: 0 for the main display and 1 to 4 for the others.
+        unit: u32,
     }
 }
 request! {
@@ -652,6 +917,24 @@ pub fn display_data_port_reply(port: PortHandle) -> Vec<u8> {
         .build()
 }
 
+/// The server's number for a graphics accelerator (`CGXDisplayAcceleratorID`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct AcceleratorId(pub u32);
+
+/// The reply to [`AcceleratorForDisplayNumber`] that there is no accelerator, 52 bytes: complex with one null port
+/// (`COPY_SEND`), then the accelerator's id.
+///
+/// The id is the accelerator's own number, not the request's unit: for a framebuffer without a GPU both come from one
+/// counter, so they are equal in every sample.
+#[must_use]
+pub fn accelerator_reply(id: AcceleratorId) -> Vec<u8> {
+    MessageBuilder::reply_to(AcceleratorForDisplayNumber::ID)
+        .port(PortHandle::NULL, Disposition::CopySend)
+        .ndr()
+        .value(id.0)
+        .build()
+}
+
 /// The reply to [`GetKeyFocusProcess`] and [`DequeueHideOrShowServiceReq`] and the like, built from a process serial number.
 #[must_use]
 pub fn key_focus_reply(psn: ProcessSerialNumber, has_focus: bool) -> Vec<u8> {
@@ -722,4 +1005,112 @@ impl crate::window::WordsRoutine for DisplayGetRefreshTiming {
 }
 impl crate::window::WordsRoutine for ReserveStructuralRegionIDRange {
     const REPLY_WORDS: usize = 2;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Control-F4, which Calculator asks for while a menu is open.
+    const CONTROL_F4: KeyEquivalent = KeyEquivalent {
+        character: KeyEquivalent::ANY_CHARACTER,
+        key_code: VirtualKeycode(0x76),
+        modifiers: EventFlags::CONTROL,
+    };
+
+    /// The words of a reply after the NDR record.
+    fn words(reply: &[u8]) -> Vec<u32> {
+        let (words, rest) = Message::parse(reply).unwrap().body[8..].as_chunks();
+        assert!(rest.is_empty());
+        words.iter().map(|&word| u32::from_le_bytes(word)).collect()
+    }
+
+    #[test]
+    fn a_hot_keys_value_is_a_character_a_key_and_modifiers() {
+        // The recorded reply for `0x32`: Control-Command-Space.
+        let key = KeyEquivalent {
+            character: 0x20,
+            key_code: VirtualKeycode(0x31),
+            modifiers: EventFlags::CONTROL | EventFlags::COMMAND,
+        };
+        let reply = ReplyMessage::encode(&GetSymbolicHotKeyValueReply { key });
+        assert_eq!(reply.len(), 48);
+        assert_eq!(words(&reply), [0, 0x20, 0x31, 0x14_0000]);
+    }
+
+    #[test]
+    fn any_hot_keys_words_are_read_as_a_key() {
+        assert_eq!(HotKeyTrigger::Key(CONTROL_F4).as_key(), CONTROL_F4);
+        // The recorded `0xa4`, whose character is the low half of the modifiers that must be up.
+        let modifiers = HotKeyTrigger::Modifiers {
+            up: EventFlags::from_bits_retain(0xfffb_ffff),
+            down: EventFlags::CONTROL,
+        };
+        let read = KeyEquivalent {
+            character: 0xffff,
+            key_code: VirtualKeycode(0),
+            modifiers: EventFlags::empty(),
+        };
+        assert_eq!(modifiers.as_key(), read);
+    }
+
+    #[test]
+    fn no_accelerator_is_a_null_port_and_an_id() {
+        // The recorded reply for unit 2, but for its reply port's name.
+        let want = [52, 0, 0, 0, 32105, 1, 0, 0, 0x13_0000, 0, 1, 2];
+        let reply = accelerator_reply(AcceleratorId(2));
+        let words: Vec<_> = reply
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&word| u32::from_le_bytes(word))
+            .collect();
+        // The first word has the disposition of the reply port, which the relay fills in.
+        assert_eq!(words[1..], want);
+        assert!(Message::parse(&reply).unwrap().header.complex());
+    }
+
+    #[test]
+    fn hot_key_values_and_states_are_four_arrays() {
+        let hot_keys = [true, false]
+            .map(|enabled| HotKeyState {
+                key: CONTROL_F4,
+                enabled,
+            })
+            .to_vec();
+        let reply = ReplyMessage::encode(&GetSymbolicHotKeyValuesAndStatesReply { hot_keys });
+        assert_eq!(reply.len(), 52 + 2 * 16);
+        let (control, any) = (0x4_0000, 0xffff);
+        assert_eq!(
+            words(&reply),
+            [0, 2, any, any, 2, 0x76, 0x76, 2, control, control, 2, 1, 0]
+        );
+        let none = GetSymbolicHotKeyValuesAndStatesReply {
+            hot_keys: Vec::new(),
+        };
+        assert_eq!(words(&ReplyMessage::encode(&none)), [0; 5]);
+    }
+
+    #[test]
+    fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
+        let valid = |modifiers| {
+            let modifiers = EventFlags::from_bits_retain(modifiers);
+            SetHotKey {
+                id: HotKeyId(4),
+                key: KeyEquivalent {
+                    modifiers,
+                    ..CONTROL_F4
+                },
+                options: HotKeyOptions::empty(),
+            }
+            .has_valid_modifiers()
+        };
+        for modifiers in [0, 0x4_0000, 0xbe_0000, u32::MAX] {
+            assert!(valid(modifiers), "{modifiers:#x}");
+        }
+        // Caps Lock, the Help key's bit and a side's bit.
+        for modifiers in [0x1_0000, 0x40_0000, 0x4_0001] {
+            assert!(!valid(modifiers), "{modifiers:#x}");
+        }
+    }
 }

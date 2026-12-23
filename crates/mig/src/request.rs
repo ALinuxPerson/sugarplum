@@ -143,8 +143,8 @@ pub fn decode(port: PortKind, frame_id: MessageId, payload: &[u8]) -> Result<Cal
 #[cfg(test)]
 mod tests {
     use sugarplum_models::{
-        ColorSpaceId, ConnectionId, Pid, PortHandle, ProcessSerialNumber, Stride, SymbolicHotKey,
-        WindowId, WindowTags,
+        ColorSpaceId, ConnectionId, EventFlags, Pid, PortHandle, ProcessSerialNumber, Stride,
+        SymbolicHotKey, VirtualKeycode, WindowId, WindowTags,
     };
 
     use super::*;
@@ -155,8 +155,8 @@ mod tests {
     use crate::connection::{
         GetOnScreenWindowCount, GetSymbolicHotKeyRepresentation,
         GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
-        HotKeyKind, HotKeyRepresentation, IsSymbolicHotKeyEnabled, RegisterColorSpace,
-        recorded_color_space,
+        HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
+        RegisterColorSpace, recorded_color_space,
     };
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -480,26 +480,32 @@ mod tests {
                 }
             ))
         );
-        let encoded = |kind, parameters, flags| {
+        let encoded = |trigger, flags| {
             ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
                 hot_key: SymbolicHotKey(0xa4),
-                representation: HotKeyRepresentation {
-                    kind,
-                    parameters,
-                    flags,
-                },
+                representation: HotKeyRepresentation { trigger, flags },
             })
         };
         // The recorded machine's user settings had changed the default.
-        let reply = encoded(HotKeyKind::Modifiers, [0xfffb_ffff, 0x4_0000, 0], 8);
+        let modifiers = HotKeyTrigger::Modifiers {
+            up: EventFlags::from_bits_retain(0xfffb_ffff),
+            down: EventFlags::CONTROL,
+        };
+        let reply = encoded(modifiers, 8);
         assert_eq!(
             as_recorded(&reply, &recorded::HOT_KEY_REPRESENTATION_REPLY),
             recorded::HOT_KEY_REPRESENTATION_REPLY
         );
         // The kind and the word after it, which is 1 for a mouse button only.
-        let tail = |kind| encoded(kind, [0; 3], 0)[80..].to_vec();
-        assert_eq!(tail(HotKeyKind::Key), [1, 0, 0, 0, 0, 0, 0, 0]);
-        assert_eq!(tail(HotKeyKind::MouseButton), [2, 0, 0, 0, 1, 0, 0, 0]);
+        let tail = |trigger| encoded(trigger, 0)[80..].to_vec();
+        let key = HotKeyTrigger::Key(KeyEquivalent {
+            character: 0,
+            key_code: VirtualKeycode(0),
+            modifiers: EventFlags::empty(),
+        });
+        assert_eq!(tail(key), [1, 0, 0, 0, 0, 0, 0, 0]);
+        let button = HotKeyTrigger::MouseButton([0; 3]);
+        assert_eq!(tail(button), [2, 0, 0, 0, 1, 0, 0, 0]);
     }
 
     #[test]

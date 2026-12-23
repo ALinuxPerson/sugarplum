@@ -81,6 +81,8 @@ lines=$(grep -c '^SP_FN(' "$scratch/real-table.def")
 names=$(grep -vc '^#' "$trace/skylight-functions-20G1443.txt")
 wrapped=$(grep -c '^SP_INTERPOSE(' "$trace/trace_skylight.c")
 [[ $lines -eq $((names - wrapped)) ]]
+# Every signature line has its typed entry.
+[[ $(grep -c '^SP_FN(.*, ".\+")' "$scratch/real-table.def") -eq $(grep -c '^[^#]' "$trace/signatures.txt") ]]
 
 echo "=== trace-diff.py --self-test ==="
 python3 "$here/trace-diff.py" --self-test

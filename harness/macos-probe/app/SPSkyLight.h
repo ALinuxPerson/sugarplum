@@ -12,8 +12,8 @@ extern int SLSMainConnectionID(void);
 extern CFArrayRef SLSHWCaptureWindowList(int cid, const uint32_t *wids, uint32_t count, uint32_t options);
 // edi=cid; returns +1 CFArray of per-display dictionaries (Spaces).
 extern CFArrayRef SLSCopyManagedDisplaySpaces(int cid);
-// Window getters, prototypes from skylight-ffi's abi! blocks (not disassembled here): cid, window number, out pointer;
-// each returns a 32-bit CGError. `bits` is 64 for one uint64_t of tags.
+// Window getters, prototypes from our own SkyLight's C ABI (crates/skylight-ffi at commit 1dfc727, not disassembled
+// here): cid, window number, out pointer; each returns a 32-bit CGError. `bits` is 64 for one uint64_t of tags.
 extern int SLSGetWindowLevel(int cid, uint32_t wid, int32_t *level);
 extern int SLSGetWindowTags(int cid, uint32_t wid, uint64_t *tags, uint32_t bits);
 extern int SLSWindowIsOrderedIn(int cid, uint32_t wid, uint8_t *ordered);
@@ -31,8 +31,9 @@ extern CFStringRef SLSCopyActiveMenuBarDisplayIdentifier(int cid);
 extern int SLSGetProcessMenuBarWindowList(int cid, int unused, uint32_t capacity, uint32_t *list, uint32_t *count);
 
 // ---- raw window ordering (CommandsOrdering.m) ----
-// Sources: [abi] = skylight-ffi's abi! blocks (windows.rs), checked there against Big Sur; [readme] = the
-// "Verified prototypes" table; [guess] = declared here from the SDK .tbd names and classic CGS usage only.
+// Sources: [abi] = our own SkyLight's C ABI (crates/skylight-ffi/src/windows.rs at commit 1dfc727), checked there
+// against Big Sur; [readme] = the "Verified prototypes" table; [guess] = declared here from the SDK .tbd names and
+// classic CGS usage only.
 typedef void *SLSTransactionRef;   // a CF object on Big Sur (0x30-byte CF instance, see audit O-3)
 typedef void *CGSRegionRef;
 // [guess] CoreGraphics: `CGError CGSNewRegionWithRect(const CGRect *rect, CGSRegionRef *out)`, `void CGSReleaseRegion(CGSRegionRef)`

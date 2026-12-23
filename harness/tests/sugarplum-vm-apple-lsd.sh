@@ -20,6 +20,10 @@ case ${1:-native-events} in
         if [[ ${SUGARPLUM_HARNESS_MODE:-} == calculator-apple-skylight ]]; then
             layer=apple-skylight
             prefix=$work/prefix-apple-skylight
+        elif [[ ${SUGARPLUM_HARNESS_MODE:-} == paired-mixed ]]; then
+            # The same, with the Rust SkyLight installed too, for the app that stays on it.
+            layer=mixed-skylight
+            prefix=$work/prefix-mixed-skylight
         fi ;;
     paired|calculator|layout-de) runner=native-events; export SUGARPLUM_HARNESS_MODE=$1 ;;
     session) runner=session ;;
@@ -38,7 +42,7 @@ case ${1:-native-events} in
     *) exit 2 ;;
 esac
 attempts=2
-if [[ $layer == apple-skylight ]]; then attempts=1; fi
+if [[ $layer == apple-skylight || $layer == mixed-skylight ]]; then attempts=1; fi
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
 for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do

@@ -51,7 +51,7 @@ Read by the build that [`build-legacy-skylight.sh`](../scripts/build-legacy-skyl
 
 ## Layer readback library (`sugarplum-layer-readback`)
 
-Inserted into apps that run on Apple's SkyLight (`just vm-test calculator-apple-skylight`); it reads their `CAContext` layers back into the windows' shared buffers and presents them to the compositor. It logs through `sugarplum-logging` and obeys `SUGARPLUM_LOG`.
+Inserted into apps that run on Apple's SkyLight (`just vm-test calculator-apple-skylight`, and Calculator in `paired-mixed`); it reads their `CAContext` layers back into the windows' shared buffers and presents them to the compositor. It logs through `sugarplum-logging` and obeys `SUGARPLUM_LOG`.
 
 | Variable | Values and default |
 | --- | --- |
@@ -86,10 +86,10 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 | Variable | Values and default |
 | --- | --- |
 | `SUGARPLUM_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
-| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator`, `calculator-apple-skylight`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
-| `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`. |
+| `SUGARPLUM_HARNESS_MODE` | `paired` (default), `paired-mixed`, `calculator`, `calculator-apple-skylight`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM. `just vm-test` sets it from its argument. |
+| `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `5`, or `1` in `calculator-apple-skylight` and `paired-mixed`. |
 | `SUGARPLUM_HARNESS_COMPOSITOR_EXIT` | `1`, in `calculator-apple-skylight` only: once Calculator's window is drawn, stop the compositor, wait 3 s and print `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes\|no` (`skipped` if the window was not drawn). It shows from outside whether a write to the gone compositor's socket kills the app (`SO_NOSIGPIPE` under Darling). Forwarded by `just vm-test`. Default off. |
-| `SUGARPLUM_HARNESS_CALCULATOR_CLICKS` | `0` skips the clicks, the typing and the menu step in `calculator-apple-skylight`; by default, once Calculator's window is up, the runner clicks its `2`, `+`, `3` and `=` buttons (centres from the 232x321 window's button grid) and takes `apple-skylight-result.png`, then types Escape, `4`, `+`, `5` and `=` and takes `apple-skylight-typed.png`, then opens the View menu and chooses Scientific, opens it again and chooses Basic, and prints an `APPLE_SKYLIGHT_MENU` line after each of the four clicks. `APPLE_SKYLIGHT_RESULT` is degraded if a menu is not open or closed as it should be, and does not require menus with `0`. Nothing reads the screenshots; `APPLE_SKYLIGHT_EVENTS` shows what the server queued. Forwarded by `just vm-test`. Default on. |
+| `SUGARPLUM_HARNESS_CALCULATOR_CLICKS` | `0` skips the clicks, the typing and the menu step in `calculator-apple-skylight`; by default, once Calculator's window is up, the runner clicks its `2`, `+`, `3` and `=` buttons (centres from the 232x321 window's button grid) and takes `apple-skylight-result.png`, then types Escape, `4`, `+`, `5` and `=` and takes `apple-skylight-typed.png`, then opens the View menu and chooses Scientific, opens it again and chooses Basic, and prints an `APPLE_SKYLIGHT_MENU` line after each of the four clicks. `APPLE_SKYLIGHT_RESULT` is degraded if a menu is not open or closed as it should be, and does not require menus with `0`. Nothing reads the screenshots; `APPLE_SKYLIGHT_EVENTS` shows what the server queued. `paired-mixed` does not read it. Forwarded by `just vm-test`. Default on. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS` | Directory with the builds to install. Default `~/sugarplum-work/stage/native-events`. |
 | `SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP` | Where prior builds are saved. Default `~/sugarplum-work/backup-pre-native-events`. |
 | `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Compositor binary, also read by the DRM smoke. Default `~/sugarplum-work/bin/sugarplum-windowserver`. |

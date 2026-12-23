@@ -19,7 +19,8 @@ launch() {
     local inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
     trace_setup "$attempt_dir/trace" || return 1
     inserts+=$trace_inserts
-    # calculator-apple-skylight: the pixel readback library, after the crash tracer, and what it reads (socket and log).
+    # An app on Apple's SkyLight (the caller sets launch_readback=1): the pixel readback library, after the crash tracer, and
+    # what it reads (socket and log).
     local readback_env=()
     if [[ ${launch_readback:-} == 1 ]]; then
         inserts+=:/usr/lib/libsugarplum-layer-readback.dylib

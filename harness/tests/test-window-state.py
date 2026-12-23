@@ -68,6 +68,19 @@ def main():
     assert run(LIST, "level", "--wid", "103", "--pid", "7") == (0, ["3"])
     assert run(LIST, "level", "--wid", "110", "--pid", "7")[0] == 1
     assert run(LIST, "above", "--pid", "7")[0] == 2
+    # The front window at level 0, whoever owns it: not the sheet at level 3 or a menu above it.
+    assert run(LIST, "front") == (0, ["7 102"])
+    assert run([win(120, 9, tier="above_dock", level=101), win(110, 9), win(102, 7)], "front") == (0, ["9 110"])
+    none = [win(60, 7, bar=True), win(103, 7, level=3), win(50, 3, tier="dock", level=20), win(101, 7, tier="off_screen", ordered=False)]
+    assert run(none, "front") == (1, []), "none of these is an app window on screen at level 0"
+    assert run([], "front") == (1, [])
+    with contextlib.redirect_stderr(io.StringIO()):
+        try:
+            run(LIST, "windows")
+        except SystemExit as stopped:
+            assert stopped.code == 2
+        else:
+            raise AssertionError("only front may go without --pid")
     assert m.main(["windows", "--pid", "7", "/nonexistent.json"]) == 2
     print("window state tests ok")
 

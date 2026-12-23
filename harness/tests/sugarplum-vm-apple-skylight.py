@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The greppable verdict lines of `just vm-test calculator-apple-skylight`, from the compositor's log and the window lists.
+"""The greppable verdict lines of `just vm-test calculator-apple-skylight` and `paired-mixed`, from the compositor's log and the window lists.
 
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR

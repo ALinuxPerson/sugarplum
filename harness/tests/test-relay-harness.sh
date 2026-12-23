@@ -3,14 +3,15 @@
 # fake prefix directory. Each section runs the check on input it must accept and on input it must refuse:
 #  1. sugarplum-vm-relay.sh: a run passes only with the probe's own cid and pid in the server's `Mach connection` line and
 #     the disconnect of that same connection; the plist is removed on every exit path; the socket path is unique per run;
+#     paired-mixed passes only with Calculator's pid on the relay and TextEdit's not;
 #  2. sugarplum-vm-thermal.sh: the `THERMAL ... host_thermal=` line, with and without the stream;
 #  3. sugarplum-vm-apple-skylight.py and the wrappers in sugarplum-vm-native-events.sh: `drawn=` and
 #     `APPLE_SKYLIGHT_RESULT` with its startup and menu reasons, removing the saved window state inside the prefix only, and
-#     the compositor-exit step;
+#     the compositor-exit step; and paired-mixed's result line, its front-window and menu checks and its list labels;
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
 #     pattern B, fails the run.
 # Needs Bash 5.
-# shellcheck disable=SC2034,SC2154 # variables the functions eval'd from the runners read ($stage, $logs, $ws_pid, $app_pids)
+# shellcheck disable=SC2034,SC2154,SC2329 # variables and stubs the functions eval'd from the runners read ($stage, $logs, $ws_pid, $app_pids)
 set -Eeuo pipefail
 ((BASH_VERSINFO[0] >= 5)) || { echo "FAIL: needs Bash 5 (this is $BASH_VERSION); run it from the dev shell" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -61,6 +62,23 @@ if relay_server_disconnected "$tmp/ordered.log" 65538 1234 > /dev/null; then fai
 # No log at all is a failure, not an error of the check.
 if relay_server_connected "$tmp/missing.log" 1 2 > /dev/null; then fail 'a missing log passed'; fi
 
+# paired-mixed: Calculator (pid 12) on the relay and TextEdit (pid 34) not. Pids 123 and 340 are on it, with these as prefixes.
+sides=$tmp/sides.log
+cat > "$sides" <<'LOG'
+x INFO y: Mach connection pid=123 cid=65538 bundle=com.apple.calculator flags=0
+x INFO y: Mach connection pid=340 cid=65539 bundle=com.apple.TextEdit flags=0
+x INFO y: window created pid=34 wid=100
+LOG
+if relay_sides "$sides" 12 34 > /dev/null; then fail 'a pid that Calculator'"'"'s is a prefix of passed for it'; fi
+echo 'x INFO y: Mach connection pid=12 cid=65540 bundle=com.apple.calculatorhelper flags=0' >> "$sides"
+if relay_sides "$sides" 12 34 > /dev/null; then fail 'another bundle passed for Calculator'; fi
+echo 'x INFO y: Mach connection pid=12 cid=65541 bundle=com.apple.calculator flags=0' >> "$sides"
+[[ $(relay_sides "$sides" 12 34) == 'SIDES calculator=mach textedit=socket' ]] || fail "the right sides: $(relay_sides "$sides" 12 34)"
+if relay_sides "$sides" 12 '' > /dev/null; then fail 'an empty TextEdit pid passed'; fi
+if relay_sides "$sides" 12 340 > /dev/null; then fail 'a TextEdit on the relay passed'; fi
+if relay_sides "$tmp/missing.log" 12 34 > /dev/null; then fail 'a missing log passed the sides check'; fi
+grep -qE '^ *relay_sides .*\|\| \{ .*exit 1; \}$' "$here/sugarplum-vm-native-events.sh" || fail 'the native runner does not fail on the wrong sides'
+
 # The runner itself uses these, and not the old checks.
 grep -q 'relay_server_connected' "$here/sugarplum-vm-mach-relay.sh" || fail 'sugarplum-vm-mach-relay.sh does not call relay_server_connected'
 grep -q 'relay_server_disconnected' "$here/sugarplum-vm-mach-relay.sh" || fail 'sugarplum-vm-mach-relay.sh does not call relay_server_disconnected'
@@ -96,6 +114,12 @@ for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh; do
     [[ $body == *'relay_remove "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
     grep -q '^trap cleanup EXIT' "$here/$runner" || fail "$runner: cleanup is not the EXIT trap"
 done
+# The native runner removes it under the condition it installs it under, so in both modes with a Calculator on the relay.
+guarded=$(sed -n '/^cleanup() {/,/^}/p' "$here/sugarplum-vm-native-events.sh" | sed -n '/^    if ((apple_calculator)); then/,/^    fi/p')
+# shellcheck disable=SC2016 # the script's own text
+[[ $guarded == *'relay_remove "$DPREFIX"'* ]] || fail 'the native runner does not remove the relay plist in every mode that installs it'
+[[ $(grep -c 'relay_install' "$here/sugarplum-vm-native-events.sh") == 1 ]] || fail 'the native runner installs the relay in more than one place'
+grep -A2 '^if ((!apple_calculator)); then darling_setup; else' "$here/sugarplum-vm-native-events.sh" | grep -q 'relay_install' || fail 'the native runner does not install the relay with apple_calculator'
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
@@ -115,7 +139,8 @@ done
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p' "$native")"
+eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
+mode=calculator-apple-skylight
 [[ ${#apple_skylight_expected_unhandled[@]} == 3 ]] || fail 'the expected-unhandled list is not the three routines'
 for name in GetNextToFrontProcess HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
     [[ " ${apple_skylight_expected_unhandled[*]} " == *" $name "* ]] || fail "$name is not in the expected-unhandled list"
@@ -206,6 +231,9 @@ menu_steps false true false true
 [[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,menu:menu-chosen,menu:menu-reopened,menu:menu-basic' ]] || fail "bad menu steps: $(menu_result)"
 [[ $(unset SUGARPLUM_HARNESS_CALCULATOR_CLICKS; result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,'* ]] || fail 'bad menu steps passed with the clicks on by default'
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "menus required without clicks: $(result)"
+# paired-mixed does not do these steps, so it does not require them. It still requires the start.
+[[ $(mode=paired-mixed; menu_result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "menus required in paired-mixed: $(mode=paired-mixed; menu_result)"
+[[ $(mode=paired-mixed; window_up=0; menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=startup' ]] || fail 'a failed start passed in paired-mixed'
 menu_steps true false false false
 [[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-reopened' ]] || fail "a menu that does not open again: $(menu_result)"
 menu_steps true false true false
@@ -305,6 +333,66 @@ kill -0 "$ws_pid" 2>/dev/null || fail 'the compositor was stopped although the w
 kill "$ws_pid" 2>/dev/null || true
 wait "$ws_pid" 2>/dev/null || true
 unset -f sleep
+
+# paired-mixed's front-window check, with the real reader and a list client that hands out the list in $front_list.
+stage=$tmp/front-stage
+logs=$tmp/front-logs
+mkdir -p "$stage" "$logs"
+cp "$here/sugarplum-vm-window-state.py" "$here/sugarplum-vm-apple-skylight.py" "$stage/"
+cat > "$stage/sugarplum-vm-window-list.py" <<'PY'
+import os, shutil, sys
+shutil.copy(os.environ["front_list"], os.path.join(os.environ["front_logs"], sys.argv[2]))
+PY
+export front_list=$tmp/front.json front_logs=$logs
+sleep() { :; }
+aqua_snap() { echo "SNAP $2"; }
+front_window() { # PID LEVEL
+    printf '{"windows":[{"number":104,"owner_pid":%d,"level":%d,"tier":"below_dock","ordered_in":true},{"number":100,"owner_pid":34,"level":0,"tier":"below_dock","ordered_in":true}]}\n' "$1" "$2" > "$front_list"
+}
+mode=paired-mixed calc_pid=12 text_pid=34 sock=unused failed_checks=0
+front_window 12 0
+check_front a calculator > "$tmp/front.out"
+[[ $(cat "$tmp/front.out") == 'PASS front a expected=calculator pid=12 wid=104' && $failed_checks == 0 ]] || fail "Calculator in front: $(cat "$tmp/front.out")"
+check_front b textedit > "$tmp/front.out"
+[[ $(cat "$tmp/front.out") == $'FAIL front b expected=textedit pid=12 wid=104\nSNAP front-fail-b' && $failed_checks == 1 ]] || fail "TextEdit behind: $(cat "$tmp/front.out")"
+front_window 12 3
+check_front c textedit > "$tmp/front.out"
+[[ $(cat "$tmp/front.out") == 'PASS front c expected=textedit pid=34 wid=100' && $failed_checks == 1 ]] || fail "a panel above level 0: $(cat "$tmp/front.out")"
+# A list that cannot be fetched is a failure, also when an older one with the wanted answer is there.
+front_list=$tmp/no-such-list
+check_front c textedit > "$tmp/front.out" 2> /dev/null
+[[ $(cat "$tmp/front.out") == 'FAIL front c expected=textedit pid=none wid=none'* && $failed_checks == 2 ]] || fail "no list: $(cat "$tmp/front.out")"
+# The other modes share the calls and must not be affected.
+[[ -z $(mode=paired; check_front d calculator) ]] || fail 'check_front does something in paired'
+# The menu check, on the list its snapshot saved.
+base_log | sed 's/pid=200/pid=12/' > "$logs/windowserver.log"
+snapshot_windows_and_screen() { menu_list "aw-$1.json" 12 101 "$menu_onscreen"; }
+menu_onscreen=true failed_checks=0
+check_menu m yes > "$tmp/front.out"
+[[ $(cat "$tmp/front.out") == *$'\nPASS menu m expected=yes' && $failed_checks == 0 ]] || fail "an open menu: $(cat "$tmp/front.out")"
+check_menu m no > "$tmp/front.out"
+[[ $(cat "$tmp/front.out") == *$'\nFAIL menu m expected=no' && $failed_checks == 1 ]] || fail "a menu that stayed open: $(cat "$tmp/front.out")"
+snapshot_windows_and_screen() { :; }
+for expected in yes no; do
+    failed_checks=0
+    check_menu unsaved "$expected" > "$tmp/front.out"
+    [[ $(cat "$tmp/front.out") == *"FAIL menu unsaved expected=$expected" && $failed_checks == 1 ]] || fail "no menu list, $expected: $(cat "$tmp/front.out")"
+done
+unset -f sleep aqua_snap snapshot_windows_and_screen
+unset front_list front_logs
+# A failed check makes the run fail at its end.
+grep -A3 '^    if ((failed_checks)); then' "$native" | grep -q 'exit 1' || fail 'the runner does not fail on a failed check'
+# The list client refuses a name over 23 bytes, so `aw-<label>.json` leaves 15 for the label.
+labels=$(sed -nE 's/^ *(check_front|check_menu) ([a-z-]+) .*/\2/p' "$native")
+[[ $(wc -l <<< "$labels") -ge 7 ]] || fail "did not find the runner's list labels: $labels"
+while read -r label; do ((${#label} <= 15)) || fail "the list label $label is too long"; done <<< "$labels"
+# TextEdit autosaves unsaved text when it is deactivated, and fails (#105): the runner undoes the typing right before the
+# first switch to Calculator, and does not switch any more once it has typed again (the caps-lock step).
+paired_steps=$(sed -n '/^launch_readback=0 start_ready textedit /,$p' "$native")
+[[ $(grep -B1 -m1 '^raise_calculator$' <<< "$paired_steps" | head -1) == 'keys 125 44 -44 -125' ]] || fail 'the runner raises Calculator over unsaved text in TextEdit'
+if sed '1,/^check_front caps-lock /d' <<< "$paired_steps" | grep -q raise_calculator; then fail 'the runner raises Calculator after the last typing in TextEdit'; fi
+# TextEdit must not get the readback library that Calculator runs with.
+grep -q '^launch_readback=0 start_ready textedit ' "$native" || fail 'the paired TextEdit may get the readback library'
 
 # --- 4. the memory entry runner with a fake darling -----------------------------------------------------------------
 home=$tmp/home

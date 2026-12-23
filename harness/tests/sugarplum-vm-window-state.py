@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Reads a window list file that `sugarplum-vm-window-list.py` got from the compositor (stdlib only) and answers
 # questions about one app's windows, for the runners that assert on state instead of pixels
-# (`just vm-test textedit-windows`). The windows counted are those that are on screen as an app window: ordered
+# (`just vm-test textedit-windows`, `paired-mixed`). The windows counted are those that are on screen as an app window: ordered
 # in, in the "below_dock" tier (levels under the Dock's) and not a menu bar image. Window numbers are never
 # assumed; a runner learns them from the list.
 #
@@ -12,6 +12,8 @@
 #                                                            process) directly above WID in the stacking order;
 #                                                            exit 1 if there is none or WID is not on screen
 #   sugarplum-vm-window-state.py level --wid WID --pid PID FILE     print the level of one of PID's windows
+#   sugarplum-vm-window-state.py front FILE                  `PID WID` of the front app window at level 0, of any process;
+#                                                            exit 1 if there is none
 # Exit codes: 0 true, 1 false, 2 usage or an unreadable file.
 import argparse
 import json
@@ -39,12 +41,14 @@ def line(win):
 
 def main(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["windows", "present", "new", "above", "level"])
+    parser.add_argument("command", choices=["windows", "present", "new", "above", "level", "front"])
     parser.add_argument("--wid", type=int)
     parser.add_argument("file")
-    parser.add_argument("--pid", type=int, required=True)
+    parser.add_argument("--pid", type=int, help="required, except by front")
     parser.add_argument("--known", default="")
     args = parser.parse_args(argv)
+    if args.pid is None and args.command != "front":
+        parser.error("this command needs --pid")
     try:
         with open(args.file, encoding="utf-8") as handle:
             listing = json.load(handle)
@@ -52,6 +56,12 @@ def main(argv):
         print(f"window state: cannot read {args.file}: {error}", file=sys.stderr)
         return 2
     everything = app_windows(listing)
+    if args.command == "front":
+        for win in everything:
+            if win.get("level") == 0:
+                print(win["owner_pid"], win["number"])
+                return 0
+        return 1
     mine = owned(everything, args.pid)
     if args.command == "windows":
         for win in mine:

@@ -32,6 +32,9 @@ pub const MAX_BLOB_BYTES: usize = 65_536;
 pub const MAX_KEY_TABLE_BYTES: usize = 65_536;
 /// Symbolic hot keys one connection sets, one per hot key id. Observed: 3.
 pub const MAX_HOT_KEYS_PER_CONNECTION: usize = 256;
+/// Hot keys of its own one connection has set (`SetHotKey`). Observed: 2, in Calculator while a menu is open
+/// (`goal27-mig-menu3`).
+pub const MAX_OWN_HOT_KEYS_PER_CONNECTION: usize = 256;
 /// Show and hide requests waiting for one application to dequeue them. Observed: 2 for one target in a recording.
 pub const MAX_SERVICE_REQUESTS_PER_TARGET: usize = 256;
 /// Records queued for one Mach client's event stream before the oldest are dropped. The recordings never hold more than

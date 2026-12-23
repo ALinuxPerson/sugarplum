@@ -1060,7 +1060,7 @@ fn a_symbolic_hot_keys_representation_is_its_default_on_the_session_port_with_or
             [0, 0xa4, 0x1e_0000, 0x80_0000, 0, 0, 0, 0, 0, 0, 0, 8, 3, 0]
         );
         // Known to Apple's server, and not to this one yet.
-        for hot_key in [0, 0x3c, 0xbd] {
+        for hot_key in [0, 0x3b, 0xbd] {
             assert_eq!(asked(hot_key), [1000], "{hot_key:#x}");
         }
         for hot_key in [0xbe, u32::MAX] {

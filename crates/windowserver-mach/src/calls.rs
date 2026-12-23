@@ -2,19 +2,19 @@
 //! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
 
 use sugarplum_mig::connection::{
-    AddStructuralRegionOfType, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq,
-    ConnectionCall, CopyColorSpace, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
-    DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
-    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, GetConnectionProperty,
-    GetOnScreenWindowCount, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
-    GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
-    HotKeyRepresentation, HotKeyTrigger, IsCursorRegistered, IsSymbolicHotKeyEnabled,
+    AcceleratorId, AddStructuralRegionOfType, AppShowHideOp, CoalesceEventsInMask,
+    CompleteServiceReq, ConnectionCall, CopyColorSpace, CopySessionClientDictionary, CopySpaces,
+    CopySpacesForWindows, DequeueHideOrShowServiceReq, DisableUpdateForConnection,
+    DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess,
+    ForceWaitCursorActive, GetConnectionProperty, GetOnScreenWindowCount, GetPortStreamOutofline,
+    GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled,
     LAST_SYMBOLIC_HOT_KEY, MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES,
     ReenableUpdateForConnectionSync, RegisterColorSpace, RemoveStructuralRegion,
     ReserveStructuralRegionIDRange, SetBackgroundEventMaskAndShape, SetConnectionProperty,
-    SetKeyTranslationTable, SetRegisteredCursor, SetSymbolicHotKeyWithOption,
-    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
-    TrackingRegionSetIsEnabled, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
+    SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
+    SetSymbolicHotKeyWithOption, ShowCursor, StructuralRegionSetClippedByWindow,
+    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
+    accelerator_reply, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
     recorded_color_space, session_dictionary,
 };
 use sugarplum_mig::message::{MigError, status_reply};
@@ -22,9 +22,8 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::shmem::Page;
 use sugarplum_mig::window::{WordsReply, done};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventFlags, EventMask, Pid,
-    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, SymbolicHotKey, WindowId,
-    WindowTags,
+    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventMask, Pid, ProcessSerialNumber,
+    ReturnCode, SpaceId, StructuralRegionId, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
@@ -37,7 +36,7 @@ use crate::limits::{
 };
 
 use super::connection::{MachConnection, ServiceRequest};
-use super::{Answer, MachWindowServer, Outcome, reply, words};
+use super::{Answer, MachWindowServer, Outcome, hot_keys, reply, words};
 
 /// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
 /// keeps them for good, as any client may later ask for one by its identifier.
@@ -97,6 +96,8 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::WindowList(_)
         | C::HotKeyEnabled(_)
         | C::HotKeyRepresentation(_)
+        | C::HotKeyValue(_)
+        | C::HotKeyValues(_)
         | C::RegisterColorSpace(_)
         | C::SeedValid(_)
         | C::KeyFocus(_)
@@ -107,6 +108,8 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::DisableUpdate(_)
         | C::ReenableUpdate(_)
         | C::HotKey(_)
+        | C::SetHotKey(_)
+        | C::RemoveHotKey(_)
         | C::SetCursor(_)
         | C::SetProperty(_)
         | C::ShowHide(_)
@@ -114,7 +117,13 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::Dequeue(_) => Outcome::Stored,
         C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
         C::EventStream(_) => Outcome::Answered,
-        C::EnsureSpace(_) | C::DisplayDataPort(_) | C::RefreshTiming(_) => Outcome::Provisional,
+        C::EnsureSpace(_)
+        | C::DisplayDataPort(_)
+        | C::RefreshTiming(_)
+        | C::WaitCursor(_)
+        | C::ShowCursor(_)
+        | C::Accelerator(_)
+        | C::PressureConfiguration(_) => Outcome::Provisional,
         C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
         C::AddRegion(_)
         | C::RegionEventMask(_)
@@ -155,6 +164,29 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<ReenableUpdateForConnectionSync>())
             }
             C::HotKey(request) => set_hot_key(mach, &request),
+            C::SetHotKey(request) => hot_keys::set_own_hot_key(mach, request),
+            C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(mach, request),
+            // The compositor draws the cursor, and has no wait cursor.
+            C::WaitCursor(request) => {
+                tracing::debug!(
+                    active = request.active,
+                    "ForceWaitCursorActive: not acted on"
+                );
+                reply(done::<ForceWaitCursorActive>())
+            }
+            // There is no trackpad with pressure sensing.
+            C::PressureConfiguration(request) => {
+                tracing::debug!(
+                    bytes = request.configuration.len(),
+                    "SetPressureConfigurationOverride: not acted on"
+                );
+                let code = if request.reserved == 0 {
+                    ReturnCode::SUCCESS
+                } else {
+                    ReturnCode::CG_ILLEGAL_ARGUMENT
+                };
+                reply(status_reply(SetPressureConfigurationOverride::ID, code))
+            }
             C::SeedValid(request) => {
                 let current = request.seed == self.display_changed_seed;
                 reply(bool_reply::<DisplayChangedSeedCheckValidity>(current))
@@ -219,8 +251,12 @@ impl<B: Backings> MachWindowServer<B> {
             | C::RegisterColorSpace(_)
             | C::HotKeyEnabled(_)
             | C::HotKeyRepresentation(_)
+            | C::HotKeyValue(_)
+            | C::HotKeyValues(_)
             | C::WindowList(_)
-            | C::OnScreenCount(_) => Err(MigError::BadArguments),
+            | C::OnScreenCount(_)
+            | C::ShowCursor(_)
+            | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(mach, client, request),
         }
     }
@@ -228,7 +264,8 @@ impl<B: Backings> MachWindowServer<B> {
     /// Answer a routine that needs no connection of the sender's, or `None` for one that does.
     ///
     /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
-    /// `GetSymbolicHotKeyRepresentation`) is also served on sockets that have no connection yet.
+    /// `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
+    /// `ShowCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
     fn session_call(&mut self, client: ConnectionId, call: &ConnectionCall) -> Option<Answer> {
         use ConnectionCall as C;
         let ids = |ids: Vec<SpaceId>| ids.iter().flat_map(|id| id.0.to_le_bytes()).collect();
@@ -242,6 +279,17 @@ impl<B: Backings> MachWindowServer<B> {
                 let enabled = request.hot_key <= LAST_SYMBOLIC_HOT_KEY;
                 words::<IsSymbolicHotKeyEnabled, _>([u32::from(enabled)])
             }
+            // No connection can hide the cursor, so there is no hide to undo.
+            C::ShowCursor(request) => {
+                tracing::debug!(
+                    cid = request.cid.0,
+                    force = request.force,
+                    "ShowCursor: not acted on"
+                );
+                reply(done::<ShowCursor>())
+            }
+            // No display has an accelerator. Its id is the unit, as in every recorded reply.
+            C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit))),
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
                 let count = self.windows_by_order(request.cid, true).count();
@@ -251,6 +299,8 @@ impl<B: Backings> MachWindowServer<B> {
             C::HotKeyRepresentation(request) => {
                 reply(self.hot_key_representation(client, request.hot_key))
             }
+            C::HotKeyValue(request) => reply(self.hot_key_value(client, request.hot_key)),
+            C::HotKeyValues(request) => reply(self.hot_key_values(client, request)),
             // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self
                 .server
@@ -486,46 +536,6 @@ impl<B: Backings> MachWindowServer<B> {
             .into_iter()
             .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
             .filter(move |win| win.is_ordered_in() == ordered_in)
-    }
-
-    /// How a symbolic hot key is pressed: its default, as nothing in this server changes one.
-    fn hot_key_representation(&mut self, client: ConnectionId, hot_key: SymbolicHotKey) -> Vec<u8> {
-        /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
-        /// server. Only `0xa4` is here, the one id a recorded client asks about.
-        const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
-            match hot_key.0 {
-                0xa4 => Some(HotKeyRepresentation {
-                    trigger: HotKeyTrigger::Modifiers {
-                        up: EventFlags::from_bits_retain(0x1e_0000),
-                        down: EventFlags::SECONDARY_FN,
-                    },
-                    flags: 8,
-                }),
-                _ => None,
-            }
-        }
-
-        if hot_key > LAST_SYMBOLIC_HOT_KEY {
-            return status_reply(
-                GetSymbolicHotKeyRepresentation::ID,
-                ReturnCode::CG_RANGE_CHECK,
-            );
-        }
-        if let Some(representation) = default_hot_key(hot_key) {
-            return ReplyMessage::encode(&GetSymbolicHotKeyRepresentationReply {
-                hot_key,
-                representation,
-            });
-        }
-        peer_warn!(
-            self,
-            client,
-            "symbolic hot key without a default",
-            cid = client.0,
-            hot_key = hot_key.0,
-            "GetSymbolicHotKeyRepresentation refused: this server has no default for the hot key"
-        );
-        status_reply(GetSymbolicHotKeyRepresentation::ID, ReturnCode::CG_FAILURE)
     }
 
     /// Change a structural region the client added.

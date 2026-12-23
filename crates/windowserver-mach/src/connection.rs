@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
+use sugarplum_mig::connection::{HotKeyId, SetHotKey};
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
 use sugarplum_models::{
     ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
@@ -47,6 +48,8 @@ pub struct MachConnection {
     pub updates_disabled: u32,
     /// `SetSymbolicHotKeyWithOption`, by hot key id: kind, zero, hot key, option. A repeat for an id replaces it.
     pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, [u32; 4]>,
+    /// `SetHotKey`: the hot keys the client asked for itself, by the number it gave each. No event is sent for one yet.
+    pub own_hot_keys: std::collections::BTreeMap<HotKeyId, SetHotKey>,
     /// The structural region id ranges the connection reserved (`ReserveStructuralRegionIDRange`); its regions' ids lie in them.
     pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
     /// `SetRegisteredCursor`: the cursor the client made current.
@@ -108,6 +111,7 @@ impl MachConnection {
             coalesce_mask: 0,
             updates_disabled: 0,
             hot_keys: std::collections::BTreeMap::new(),
+            own_hot_keys: std::collections::BTreeMap::new(),
             structural_ranges: Vec::new(),
             current_cursor: None,
             properties: std::collections::BTreeMap::new(),

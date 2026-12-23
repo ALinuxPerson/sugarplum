@@ -1,7 +1,12 @@
 //! What Calculator on Apple's SkyLight asks for while a menu opens and closes: ordering, finding the window at a point,
 //! Spaces, hot keys and closing windows.
 
-use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::connection::{
+    AcceleratorForDisplayNumber, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
+    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
+    KeyEquivalent, RemoveHotKey, SessionUser, SetHotKey, SetPressureConfigurationOverride,
+    ShowCursor,
+};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::region::Region;
@@ -13,13 +18,14 @@ use sugarplum_mig::window::{
     WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayScale,
-    OrderMode, OrderPlace, Pid, PixelSize, PortHandle, PortKind, Seq, Stride, WindowBox, WindowId,
-    WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
+    DisplayScale, EventFlags, OrderMode, OrderPlace, Pid, PixelSize, PortHandle, PortKind, Seq,
+    Stride, SymbolicHotKey, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
 use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
 
 /// Backings with no pixels.
 #[derive(Default)]
@@ -114,6 +120,17 @@ fn reply(fx: &Effects) -> Vec<u8> {
 fn call(server: &mut Server, client: Client, request: &impl RequestMessage) -> Vec<u8> {
     let fx = send(server, client, PortKind::Connection, 9, &request.encode());
     reply(&fx)
+}
+
+/// The words of the reply to a request on the session port, after the NDR record.
+fn ask(server: &mut Server, client: Client, request: &impl RequestMessage) -> Vec<u32> {
+    words(&reply(&send(
+        server,
+        client,
+        PortKind::Session,
+        9,
+        &request.encode(),
+    )))
 }
 
 /// The words of a reply that is not complex, from the status on.
@@ -493,6 +510,106 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
 }
 
 #[test]
+fn symbolic_hot_keys_have_the_recorded_defaults() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let mut value = |hot_key| {
+        let hot_key = SymbolicHotKey(hot_key);
+        ask(&mut server, app, &GetSymbolicHotKeyValue { hot_key })
+    };
+    assert_eq!(value(0x32), [0, 0x20, 0x31, 0x14_0000]);
+    // Not pressed with a key; past the last one; and one this server has no default for.
+    assert_eq!(value(0xa4), [1007]);
+    assert_eq!(value(0xbe), [1007]);
+    assert_eq!(value(0xbd), [1000]);
+
+    let ids = [
+        0x07, 0x0d, 0x09, 0x0b, 0x0a, 0x1b, 0x33, 0x34, 0x61, 0x62, 0x3c, 0x3d, 0x5f, 0x60, 0xa4,
+    ];
+    let mut values = |ids: &[u32]| {
+        let hot_keys = ids.iter().copied().map(SymbolicHotKey).collect();
+        let request = GetSymbolicHotKeyValuesAndStates { hot_keys };
+        ask(&mut server, app, &request)
+    };
+    // As recorded: characters, key codes, modifiers and states, each with their number first. The last one, 0xa4, is not
+    // pressed with a key, and its parameters are read as if it were. Its character is 0xffff in the recording, where that hot
+    // key had been changed; the default gives 0.
+    let mut expected = vec![0];
+    for list in [
+        [
+            0xffff, 0xffff, 0xffff, 0xffff, 0xffff, 0x60, 0x27, 0x64, 0xf746, 0x2f, 0x20, 0x20,
+            0xffff, 0xffff, 0,
+        ],
+        [
+            0x78, 0x62, 0x76, 0x61, 0x60, 0x32, 0x32, 0x02, 0x72, 0x2c, 0x31, 0x31, 0x68, 0x66, 0,
+        ],
+        [
+            0x84_0000, 0x84_0000, 0x84_0000, 0x84_0000, 0x84_0000, 0x10_0000, 0x18_0000, 0x18_0000,
+            0x80_0000, 0x12_0000, 0x4_0000, 0xc_0000, 0, 0, 0,
+        ],
+        [1; 15],
+    ] {
+        expected.push(15);
+        expected.extend(list);
+    }
+    assert_eq!(values(&ids), expected);
+    assert_eq!(values(&[]), [0, 0, 0, 0, 0]);
+    assert_eq!(values(&[0x07, 0xbe]), [1001]);
+    assert_eq!(values(&[0x07, 0xbd]), [1000]);
+    let representation = GetSymbolicHotKeyRepresentation {
+        hot_key: SymbolicHotKey(0x32),
+    };
+    assert_eq!(
+        ask(&mut server, app, &representation)[..5],
+        [0, 0x32, 0x20, 0x31, 0x14_0000]
+    );
+}
+
+#[test]
+fn an_apps_own_hot_keys_are_kept_by_its_number_for_them() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let set = |id, modifiers| SetHotKey {
+        id: HotKeyId(id),
+        key: KeyEquivalent {
+            character: KeyEquivalent::ANY_CHARACTER,
+            key_code: VirtualKeycode(0x76),
+            modifiers,
+        },
+        options: HotKeyOptions::empty(),
+    };
+    let control = EventFlags::from_bits_retain(0x4_0000);
+    let mut ask = |client, request: Vec<u8>| {
+        status(&reply(&send(
+            &mut server,
+            client,
+            PortKind::Connection,
+            9,
+            &request,
+        )))
+    };
+    let remove = |id| RemoveHotKey { id: HotKeyId(id) }.encode();
+    assert_eq!(ask(app, remove(4)), 1007);
+    assert_eq!(ask(app, set(4, control).encode()), 0);
+    assert_eq!(ask(app, set(4, KeyEquivalent::ANY_MODIFIERS).encode()), 0);
+    let bad = EventFlags::from_bits_retain(1);
+    assert_eq!(ask(app, set(5, bad).encode()), 1001);
+    assert_eq!(ask(app, remove(5)), 1007);
+    assert_eq!(ask(other, remove(4)), 1007, "another connection's");
+    assert_eq!(ask(app, remove(4)), 0);
+    assert_eq!(ask(app, remove(4)), 1007);
+    // They are bounded, and one that is set again takes no more room.
+    for id in 0..MAX_OWN_HOT_KEYS_PER_CONNECTION as u64 {
+        assert_eq!(ask(app, set(id, control).encode()), 0);
+    }
+    assert_eq!(ask(app, set(1 << 40, control).encode()), 1000);
+    assert_eq!(ask(app, set(3, control).encode()), 0);
+    assert_eq!(ask(app, remove(3)), 0);
+    assert_eq!(ask(app, set(1 << 40, control).encode()), 0);
+}
+
+#[test]
 fn what_nothing_is_behind_yet_is_accepted() {
     let mut server = server();
     let app = connect(&mut server, 100);
@@ -505,4 +622,34 @@ fn what_nothing_is_behind_yet_is_accepted() {
         assert_eq!(asked(BlockWindowOrdering { number }.encode()), [0, 0]);
     }
     assert_eq!(asked(SetMouseFocusWindow { wid }.encode()), [0]);
+    let active = false;
+    assert_eq!(asked(ForceWaitCursorActive { active }.encode()), [0]);
+    for (reserved, status) in [(0, 0), (1, 1001)] {
+        let configuration = SetPressureConfigurationOverride {
+            reserved,
+            configuration: vec![1, 2, 3],
+        };
+        assert_eq!(asked(configuration.encode()), [status]);
+    }
+}
+
+#[test]
+fn the_session_port_shows_the_cursor_and_has_no_accelerators() {
+    let mut server = server();
+    // Neither needs a connection.
+    let client = socket(&mut server, 100);
+    for cid in [ConnectionId(0), client.id, ConnectionId(9999)] {
+        for force in [false, true] {
+            assert_eq!(ask(&mut server, client, &ShowCursor { cid, force }), [0]);
+        }
+    }
+    for (display, unit) in [(DisplayId::MAIN, 0), (DisplayId(0x3f_003d), 1)] {
+        let request = AcceleratorForDisplayNumber { display, unit };
+        let fx = send(&mut server, client, PortKind::Session, 9, &request.encode());
+        let reply = reply(&fx);
+        let message = Message::parse(&reply).unwrap();
+        assert_eq!(reply.len(), 52);
+        assert_eq!(message.port(0), Some(PortHandle::NULL));
+        assert_eq!(message.body[8..], unit.to_le_bytes());
+    }
 }

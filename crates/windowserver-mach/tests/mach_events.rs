@@ -12,7 +12,7 @@ use std::time::Duration;
 use evdev::KeyCode;
 use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
 use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
-use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
+use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
@@ -20,12 +20,13 @@ use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, HostTime,
-    OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, Seq, WindowBox, WindowId,
-    WindowLocal, WindowTags,
+    OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq, WindowBox,
+    WindowId, WindowLocal, WindowTags,
 };
+use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::{FRONT_REPORT_TIMEOUT, MachWindowServer};
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
@@ -1165,4 +1166,229 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
             .all(|d| d.to != socket || matches!(d.message, ServerMessage::InputState { .. })),
         "the newer connection gets no key"
     );
+}
+
+/// `SetFrontProcess` of the app registered under `psn`, by itself.
+fn set_front(rig: &mut Rig, app: &App, psn: u32) -> Effects {
+    let front = SetFrontProcess {
+        psn: ProcessSerialNumber { high: 0, low: psn },
+        options: Word(0),
+        window: Word(0),
+    };
+    rig.send(
+        app.client,
+        app.pid,
+        PortKind::Connection,
+        &RequestMessage::encode(&front),
+    )
+}
+
+/// The relay's control socket: the one that the requests with no connection of their own come on.
+fn relay(rig: &mut Rig) -> ConnectionId {
+    let client = rig.server.connect().unwrap();
+    let ask = RequestMessage::encode(&GetSessionPort);
+    let _ = rig.send(client, 980, PortKind::Session, &ask);
+    client
+}
+
+/// The front app reports in `fx`: who gets each, the serial number and the token.
+fn reports(fx: &Effects) -> Vec<(ConnectionId, u32, Seq)> {
+    fx.deliveries
+        .iter()
+        .filter_map(|d| match d.message {
+            ServerMessage::MachFrontApp { psn, token } => Some((d.to, psn.low, token)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The relay's answer to a front app report.
+fn answer(rig: &mut Rig, relay: ConnectionId, token: Seq, outcome: FrontAppOutcome) -> Effects {
+    let header = Header {
+        pid: Pid::default(),
+        seq: token,
+    };
+    let message = ClientMessage::MachFrontAppReported { outcome };
+    rig.server.handle(relay, header, message, &[])
+}
+
+const TOLD: FrontAppOutcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);
+
+#[test]
+fn an_app_hears_of_its_activation_after_launch_services_has() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let mut a = rig.app(980, 0x33033);
+    let mut b = rig.app(981, 0x34034);
+    rig.window(&mut a, DesktopPoint::new(840, 60), (232, 321));
+    rig.window(&mut b, DesktopPoint::new(100, 60), (232, 321));
+    let fx = set_front(&mut rig, &a, 0x33033);
+    let [(to, psn, first)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    assert_eq!((to, psn), (relay, 0x33033));
+    assert_ne!(first, Seq::default());
+    assert_eq!(wakes(&fx, a.client), 0);
+    assert!(rig.server.awaits_front_report());
+    assert!(rig.fetch(&a).0.is_empty());
+    let fx = answer(&mut rig, relay, first, TOLD);
+    assert_eq!(wakes(&fx, a.client), 1);
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(types(&rig.fetch(&a).0), [13]);
+
+    // A click activates b: its press was queued before that and is not held, the release and the move after it are.
+    click(&mut rig, DesktopPoint::new(200, 200), 1000 * MS);
+    let _ = rig.input(Input::Motion(DesktopPoint::new(210, 200)), 1060 * MS);
+    let lost = types(&rig.fetch(&a).0);
+    assert_eq!(lost.last(), Some(&19), "a is told at once: {lost:?}");
+    let before = types(&rig.fetch(&b).0);
+    assert_eq!(before.last(), Some(&1), "{before:?}");
+    // An answer to another token, or from a client that is not the relay, is none.
+    let second = Seq(first.0 + 1);
+    let _ = answer(&mut rig, relay, first, TOLD);
+    let _ = answer(&mut rig, a.client, second, TOLD);
+    assert!(rig.server.awaits_front_report());
+    assert!(rig.fetch(&b).0.is_empty());
+    // A failed report activates the app all the same, and keeps the order.
+    let failed = FrontAppOutcome::Told(ReturnCode(-600));
+    let fx = answer(&mut rig, relay, second, failed);
+    assert_eq!(wakes(&fx, b.client), 1);
+    assert_eq!(types(&rig.fetch(&b).0), [13, 2, 5]);
+    // The app that is already in front is not reported again.
+    assert!(reports(&set_front(&mut rig, &b, 0x34034)).is_empty());
+}
+
+#[test]
+fn a_socket_app_is_not_reported_to_launch_services_and_ends_the_wait_of_the_one_before() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let mach = rig.app(980, 0x33033);
+    let socket = rig.server.connect().unwrap();
+    let who = Header {
+        pid: Pid(500),
+        seq: Seq(1),
+    };
+    let _ = rig.server.handle(socket, who, ClientMessage::Connect, &[]);
+    let _ = set_front(&mut rig, &mach, 0x33033);
+    let activate = ClientMessage::ActivatePid {
+        target: Pid(500),
+        options: sugarplum_models::FrontOptions::empty(),
+    };
+    let fx = rig.server.handle(socket, who, activate, &[]);
+    assert!(reports(&fx).is_empty(), "{:?}", fx.deliveries);
+    let told = fx.deliveries.iter().any(|d| {
+        d.to == socket && matches!(d.message, ServerMessage::AppActivate { active: true })
+    });
+    assert!(told, "{:?}", fx.deliveries);
+    assert_eq!(wakes(&fx, mach.client), 1);
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(types(&rig.fetch(&mach).0), [13, 19]);
+    // An app that registered no serial number cannot be reported, and does not wait.
+    let nameless = rig.server.connect().unwrap();
+    let new = RequestMessage::encode(&NewConnectionPort {
+        event_port: EVENT_PORT,
+        bundle: "com.example.nameless".into(),
+        flags: ClientFlags([0, 0, 1]),
+    });
+    let _ = rig.send(nameless, 982, PortKind::Session, &new);
+    let front = SetFrontProcess {
+        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        options: Word(0),
+        window: Word(0),
+    };
+    let front = RequestMessage::encode(&front);
+    let fx = rig.send(nameless, 982, PortKind::Connection, &front);
+    assert!(reports(&fx).is_empty());
+    assert_eq!(wakes(&fx, nameless), 1);
+    assert_eq!(rig.server.server().pid_of(relay), None);
+}
+
+#[test]
+fn a_front_app_report_that_is_not_answered_holds_the_activation_for_a_while_only() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let app = rig.app(980, 0x33033);
+    let now = |since_start| HostTime::new(since_start);
+    // The wait starts at the time the server was last told.
+    let _ = rig.server.advance(now(5000 * MS));
+    let fx = set_front(&mut rig, &app, 0x33033);
+    let [(_, _, token)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    let fx = rig
+        .server
+        .advance(now(5000 * MS + FRONT_REPORT_TIMEOUT - MS));
+    assert!(fx.deliveries.is_empty());
+    assert!(rig.server.awaits_front_report());
+    let fx = rig.server.advance(now(5000 * MS + FRONT_REPORT_TIMEOUT));
+    assert_eq!(wakes(&fx, app.client), 1);
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(types(&rig.fetch(&app).0), [13]);
+    // The late answer changes nothing.
+    assert!(answer(&mut rig, relay, token, TOLD).deliveries.is_empty());
+    assert!(rig.fetch(&app).0.is_empty());
+}
+
+#[test]
+fn a_relay_or_an_app_that_leaves_ends_the_wait_for_launch_services() {
+    let mut rig = Rig::new();
+    let first = relay(&mut rig);
+    let a = rig.app(980, 0x33033);
+    let b = rig.app(981, 0x34034);
+    let _ = set_front(&mut rig, &a, 0x33033);
+    let fx = rig.server.disconnect(first);
+    assert_eq!(wakes(&fx, a.client), 1);
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(types(&rig.fetch(&a).0), [13]);
+    // With no relay there is nobody to wait for.
+    let fx = set_front(&mut rig, &b, 0x34034);
+    assert!(reports(&fx).is_empty());
+    assert_eq!(wakes(&fx, b.client), 1);
+    let _ = rig.fetch(&b);
+    let _ = rig.fetch(&a);
+    // The relay is back on another socket. The app it reports leaves before the answer, and what was held goes with it.
+    let second = relay(&mut rig);
+    let fx = set_front(&mut rig, &a, 0x33033);
+    let [(to, _, token)] = reports(&fx)[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    assert_eq!(to, second);
+    let fx = rig.server.disconnect(a.client);
+    assert!(fx.deliveries.iter().all(|d| d.to != a.client));
+    assert!(!rig.server.awaits_front_report());
+    assert!(answer(&mut rig, second, token, TOLD).deliveries.is_empty());
+}
+
+#[test]
+fn two_quick_switches_leave_only_the_newest_app_waiting() {
+    let mut rig = Rig::new();
+    let relay = relay(&mut rig);
+    let a = rig.app(980, 0x33033);
+    let b = rig.app(981, 0x34034);
+    let mut sent = reports(&set_front(&mut rig, &a, 0x33033));
+    // b takes over before the relay has answered: a hears of both changes at once, in order.
+    let fx = set_front(&mut rig, &b, 0x34034);
+    assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (1, 0));
+    assert_eq!(types(&rig.fetch(&a).0), [13, 19]);
+    sent.extend(reports(&fx));
+    // And back to a.
+    let fx = set_front(&mut rig, &a, 0x33033);
+    assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (0, 1));
+    assert_eq!(types(&rig.fetch(&b).0), [13, 19]);
+    sent.extend(reports(&fx));
+    let [(_, _, one), (_, _, two), (_, psn, three)] = sent[..] else {
+        panic!("{sent:?}")
+    };
+    assert!(one != two && two != three && one != three);
+    assert_eq!(psn, 0x33033);
+    // The relay passed on the newest only, and answers all three.
+    for token in [one, two] {
+        let fx = answer(&mut rig, relay, token, FrontAppOutcome::Superseded);
+        assert!(fx.deliveries.is_empty());
+        assert!(rig.fetch(&a).0.is_empty() && rig.fetch(&b).0.is_empty());
+    }
+    let fx = answer(&mut rig, relay, three, TOLD);
+    assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (1, 0));
+    assert_eq!(types(&rig.fetch(&a).0), [13]);
+    assert!(rig.fetch(&b).0.is_empty());
 }

@@ -136,6 +136,15 @@ impl EventQueue {
         warn
     }
 
+    /// Queue every record of `later` after these. Returns what [`Self::push`] does, for all of them.
+    pub(crate) fn append(&mut self, later: Self) -> bool {
+        let mut warn = false;
+        for Queued { bytes, motion } in later.records {
+            warn |= self.push(bytes, motion);
+        }
+        warn
+    }
+
     /// Remove the oldest queued move that a newer move for the same window follows at once. Returns whether there was one.
     fn coalesce(&mut self) -> bool {
         let at = (1..self.records.len()).find(|&next| {
@@ -422,6 +431,15 @@ impl Recipient {
     }
 }
 
+/// Log that a full queue lost records.
+pub(crate) fn warn_dropped(to: ConnectionId, pid: Pid) {
+    tracing::warn!(
+        cid = to.0,
+        pid = pid.0,
+        "a Mach client does not fetch its events: the oldest are dropped"
+    );
+}
+
 const fn point(point: sugarplum_models::DesktopPoint) -> [f32; 2] {
     [point.x as f32, point.y as f32]
 }
@@ -518,6 +536,11 @@ impl<B: Backings> MachWindowServer<B> {
         active: bool,
         out: &mut Vec<Delivery>,
     ) {
+        // An activation or deactivation ends the wait of the app that was in front until now.
+        self.release_held(out);
+        if active {
+            self.report_front_app(to, pid, out);
+        }
         let recipient = self.recipient(to, pid);
         let record = if active {
             recipient.activated()
@@ -527,7 +550,8 @@ impl<B: Backings> MachWindowServer<B> {
         self.queue_record(to, pid, StreamRecord::Event(record), None, out);
     }
 
-    /// Queue one record for a Mach connection and push the wakeup if it needs one.
+    /// Queue one record for a Mach connection and push the wakeup if it needs one. The records of an app whose activation
+    /// waits for LaunchServices are held instead ([`crate::front_report`]).
     fn queue_record(
         &mut self,
         to: ConnectionId,
@@ -546,13 +570,21 @@ impl<B: Backings> MachWindowServer<B> {
         let Some(mach) = self.clients.mach_mut(to) else {
             return;
         };
-        if mach.events.push(bytes, motion) {
-            tracing::warn!(
-                cid = to.0,
-                pid = pid.0,
-                "a Mach client does not fetch its events: the oldest are dropped"
-            );
+        let held = self.front_reports.queue_of(to);
+        let holding = held.is_some();
+        if held.unwrap_or(&mut mach.events).push(bytes, motion) {
+            warn_dropped(to, pid);
         }
+        if !holding {
+            self.wake_for_events(to, pid, out);
+        }
+    }
+
+    /// Push a wakeup for what is queued for a Mach connection, unless it has one pending.
+    pub(crate) fn wake_for_events(&mut self, to: ConnectionId, pid: Pid, out: &mut Vec<Delivery>) {
+        let Some(mach) = self.clients.mach_mut(to) else {
+            return;
+        };
         if !mach.events.wake_pending {
             mach.events.wake_pending = true;
             // One line per wakeup, which the apple-skylight runner counts.

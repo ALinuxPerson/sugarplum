@@ -299,7 +299,7 @@ Makes a process the front one.
 | request | 40 | u32 | options, 0 in every sample | [mac] |
 | request | 44 | i32 | window number, 0 in every sample | [binary] |
 
-Our server: answered. Activates the app and queues its [activation events](formats.md#event-stream). An unknown psn gets -600.
+Our server: answered. Activates the app and queues its [activation events](formats.md#event-stream), which wait until LaunchServices [has been told](../../internals/launch-services.md#becoming-frontmost). An unknown psn gets -600.
 
 ### GetKeyFocusProcess
 

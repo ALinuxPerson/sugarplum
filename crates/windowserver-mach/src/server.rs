@@ -18,6 +18,7 @@ use sugarplum_windowserver_base::{
 use super::connection::{Clients, MachConnection, StructuralRegion};
 use super::window_state::{MachWindow, WindowState};
 use super::{ColorSpaces, Memory};
+use crate::front_report::FrontReports;
 use crate::key_translation::KeyTranslation;
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
@@ -59,6 +60,8 @@ pub struct MachWindowServer<B> {
     /// The latest time the caller gave the server: the timestamp of events that no input
     /// stamped, such as an app's activation.
     pub(crate) clock: HostTime,
+    /// What LaunchServices is told about the front app, through the relay.
+    pub(crate) front_reports: FrontReports,
 }
 
 impl<B: Backings> MachWindowServer<B> {
@@ -81,6 +84,7 @@ impl<B: Backings> MachWindowServer<B> {
             next_structural_id: StructuralRegionId(1),
             disabled_hot_keys: BTreeSet::new(),
             clock: HostTime::default(),
+            front_reports: FrontReports::default(),
         }
     }
 
@@ -132,6 +136,10 @@ impl<B: Backings> MachWindowServer<B> {
             // The relay answers a memory read; it names no process.
             return self.memory_data(client, header.seq, ok, payload);
         }
+        if let ClientMessage::MachFrontAppReported { outcome } = message {
+            // As the relay's: it names no process.
+            return self.front_app_reported(client, header.seq, outcome);
+        }
         if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
             // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
             // processes and has no pid of its own; a connection socket has the pid its `NewConnectionPort` named. So a
@@ -146,7 +154,10 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// Remove a client and its windows.
     pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
+        let mut released = Vec::new();
+        self.front_report_client_left(client, &mut released);
         let mut fx = self.disconnect_client(client);
+        fx.deliveries.splice(0..0, released);
         self.route_mach(&mut fx);
         fx
     }

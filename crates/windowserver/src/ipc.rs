@@ -202,6 +202,7 @@ impl<T: Transport> Clients<T> {
                                 packet.message,
                                 Ok(ClientMessage::MachRequest { .. }
                                     | ClientMessage::MachMemoryData { .. }
+                                    | ClientMessage::MachFrontAppReported { .. }
                                     | ClientMessage::Present)
                             ) || presenting;
                             presenting |= matches!(packet.message, Ok(ClientMessage::Present));
@@ -696,6 +697,70 @@ mod tests {
         );
         assert!(replies.iter().all(|(_, payload)| *payload == want));
         assert_eq!(harness.server.server().visible_windows().count(), 0);
+    }
+
+    #[test]
+    fn a_front_app_report_goes_to_the_control_socket_and_its_answer_comes_back() {
+        use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
+        use sugarplum_models::{ProcessSerialNumber, ReturnCode};
+        use sugarplum_protocol::mach::FrontAppOutcome;
+        let mut harness = Harness::new();
+        let [control, app] = [(); 2].map(|()| {
+            let pipe = Pipe::default();
+            pipe.0.borrow_mut().room = usize::MAX;
+            harness
+                .clients
+                .add(harness.server.connect().unwrap(), pipe.clone());
+            pipe
+        });
+        let psn = ProcessSerialNumber {
+            high: 0,
+            low: 0x2002,
+        };
+        let create = CreateApplication {
+            psn,
+            pid: Pid(50),
+            name: "Calculator".into(),
+            constants: [Word(0x186a6), Word(0x2030), Word(3)],
+            trailer: [Word(0), Word(0), Word(0x10)],
+        };
+        let front = SetFrontProcess {
+            psn,
+            options: Word(0),
+            window: Word(0),
+        };
+        mach_request(&control, 50, 1, PortKind::Service, &get_session_port());
+        let new = new_connection_port("com.apple.calculator");
+        mach_request(&app, 50, 1, PortKind::Session, &new);
+        harness.poll();
+        assert_eq!(mach_replies(&control).len(), 1);
+        for request in [
+            RequestMessage::encode(&create),
+            RequestMessage::encode(&front),
+        ] {
+            mach_request(&app, 50, 2, PortKind::Connection, &request);
+        }
+        harness.poll();
+        assert!(harness.server.awaits_front_report());
+        harness.clients.flush(|_, _| {});
+        let token = match control.received()[..] {
+            [ServerMessage::MachFrontApp { psn: sent, token }] if sent == psn => token,
+            ref other => panic!("{other:?}"),
+        };
+        // The three requests are answered meanwhile.
+        assert_eq!(mach_replies(&app).len(), 3);
+        // The relay names no process in its answer, and that is no reason to drop it.
+        let outcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);
+        control.send(0, token.0, &ClientMessage::MachFrontAppReported { outcome });
+        harness.poll();
+        assert!(!harness.server.awaits_front_report());
+        harness.clients.flush(|_, _| {});
+        let got = app.received();
+        assert!(
+            got.iter()
+                .any(|message| matches!(message, ServerMessage::MachWake { .. })),
+            "{got:?}"
+        );
     }
 
     #[test]

@@ -20,6 +20,7 @@ Requests to `launchservicesd` are XPC dictionaries with a numeric `command`. **[
 | 360 | PID and bundle details |
 | 410 | Register for notifications |
 | 500 | Check-in **[inferred]** |
+| 910 | An app is now in front: `asn` and `session`, from `_LSSetFrontApplication` and `_LSSetFrontApplicationLong` **[binary]** |
 
 - Some replies are sent later from a global queue with `xpc_dictionary_send_reply`, so a client can block in `_RegisterApplication` if that call does nothing. **[run]**
 - The daemon takes an audit session ID from the client's audit token and from `getaudit_addr`, and aborts when they disagree. **[run]**
@@ -56,6 +57,14 @@ A 410 registration carries a listener endpoint, a `clientid`, a set of codes and
 1. The daemon sends the app `kLSNotifyBringForwardRequest`. **[run]**
 2. The app calls `_SLPSSetFrontProcessWithOptions(kCurrentProcess, 0, 0)` itself, which goes to WindowServer as one synchronous message. **[binary]** On Big Sur this is how `NSRunningApplication activateWithOptions:` from another app ends; at launch the app instead calls `SLPSSetFrontProcess` with its own PSN from `_RegisterApplication`. See [Front process and click activation](events-and-menus.md#front-process-and-click-activation-on-real-macos). **[mac]**
 3. LaunchServices hears of it through `_LSSetFrontApplication` (session `-2` is the default session). Only then does the app get the menu bar and, for TextEdit, open its document. **[run]**
+
+Who tells it:
+
+- On Big Sur it is WindowServer, whenever the front process changes: `_CPXSetFrontProcess` (`0x7fff24b37fef`) and `_SetFrontProcessRec` (`0x7fff24bf5177`) call `_LSSetFrontApplication(session, asn, 0)`, and the app does nothing. **[binary]**
+- Without it a click on the menu bar does nothing: HIToolbox takes a press for a menu bar press only in LaunchServices' front app ([Menu bar](events-and-menus.md#hitoolboxs-own-menu-bar-tracking)). With Calculator on Apple's SkyLight and TextEdit on ours, the daemon got command 910 five times for TextEdit and never for Calculator, and Calculator's View menu did not open. Once the relay reported Calculator, it did (December 23, 2026). A lone app is made front by the daemon at check-in, which hid this. **[run]**
+- `_LSSetFrontApplicationLong(session, high, low, options)` (`0x7fff20987161`) takes the serial number as two words, sends command 910 and waits for the reply. It returns 0, the daemon's `errno`, or -50 if the low word is 0 or the daemon cannot be reached. **[binary]**
+- Session `-2` is turned into the caller's own audit session, but only if `SessionGetInfo` says that session has graphics access; otherwise `-2` goes to the daemon as it is (`NormalizeLSSessionID`, `0x7fff208289b7`). `-1` is always the caller's own session. **[binary]** So `-2` suits a caller outside the login session, such as a LaunchDaemon. Under Darling it reaches the daemon as 100000, which is what `getaudit_addr` gives there, from the apps and from our relay's LaunchDaemon alike, and the relay's call returns 0 (December 23, 2026). **[run]**
+- Our WindowServer runs outside Darling and asks the [Mach relay](../../crates/mach-relay/src/relay/front_app.rs) to make the call for the apps on Apple's SkyLight. It holds the app's activation record, and what is queued after it, until the relay answers, for 250 ms at most. In a run with both kinds of app the relay's calls took 9 to 96 ms (December 23, 2026). **[run]** The pinned build of our own SkyLight makes the call in the app before AppKit hears of the activation. **[inferred]**
 
 - A check-in reply with `LSWantsToComeForwardAtRegistrationTimeKey` makes an app launched outside LaunchServices request activation itself. **[run]**
 - `_SLPSEqualProcess` must compare PSNs (through `_LSCompareASNsLong`). A stub returning "not equal" gives Dock duplicate tiles and stale running dots. **[run]**

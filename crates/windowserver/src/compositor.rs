@@ -167,6 +167,7 @@ impl Compositor {
 
     /// Serve the clients. Returns whether the screen changed.
     pub fn poll(&mut self) -> bool {
+        self.advance();
         let effects = self.ipc.poll(&mut self.server);
         self.screenshots.extend(effects.screenshots);
         for request in &effects.window_lists {
@@ -206,9 +207,22 @@ impl Compositor {
         effects
     }
 
-    /// Move the window fades to the present, and return whether any is running.
+    /// Move the window fades to the present, and return whether any is running. A front app report that has waited too long
+    /// for the relay is given up.
     pub fn tick(&mut self) -> bool {
+        self.advance();
         self.server.tick(host_time())
+    }
+
+    /// Whether anything waits for [`Compositor::tick`]: a window fade, or a front app report.
+    pub fn needs_ticks(&self) -> bool {
+        self.server.server().fading() || self.server.awaits_front_report()
+    }
+
+    /// Tell the server the time.
+    fn advance(&mut self) {
+        let mut effects = self.server.advance(host_time());
+        self.deliver(&mut effects);
     }
 
     /// Take the screenshot requests received so far.

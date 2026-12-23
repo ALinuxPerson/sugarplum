@@ -26,6 +26,7 @@ mod backing;
 mod calls;
 mod connection;
 mod events;
+mod front_report;
 mod hot_keys;
 mod key_translation;
 pub mod limits;
@@ -39,6 +40,7 @@ mod window_state;
 mod windows;
 
 pub use connection::{Application, MachConnection, StructuralRegion};
+pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use server::MachWindowServer;
 pub use window_state::MachWindow;
 
@@ -168,6 +170,12 @@ impl<B: Backings> MachWindowServer<B> {
                 "Mach request with an impossible message id dropped"
             );
             return fx;
+        }
+        // Only `NewConnectionPort` comes on the session port on an app's own socket.
+        if port == PortKind::Service
+            || (port == PortKind::Session && msgh_id != NewConnectionPort::ID)
+        {
+            self.front_reports.note_relay(client);
         }
         let answer = self.mach_answer(client, header.pid, port, msgh_id, payload, &mut fx);
         self.settle(&mut fx);
@@ -463,6 +471,7 @@ impl<B: Backings> MachWindowServer<B> {
         }
         self.clients
             .set_mach(client, pid, bundle.clone(), event_port);
+        self.front_reports.note_connection(client);
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
         Ok(ReplyMessage::encode(&NewConnectionPortReply {
             cid: client,

@@ -69,7 +69,7 @@ struct State {
     exit: Option<String>,
     signal: LoopSignal,
     handle: LoopHandle<'static, State>,
-    /// Whether the timer that steps window fades is armed. It is only while one runs.
+    /// Whether the timer that steps window fades is armed. It is only while one runs or a front app report waits.
     fade_timer: bool,
 }
 
@@ -313,12 +313,12 @@ impl State {
         self.signal.stop();
     }
 
-    /// Step the fades one frame, and keep stepping while any runs.
+    /// Step the fades one frame, and keep stepping while any runs or a front app report waits.
     fn fade_step(&mut self) -> TimeoutAction {
         if self.compositor.tick() {
             self.needs_redraw = true;
         }
-        if self.compositor.server.server().fading() {
+        if self.compositor.needs_ticks() {
             TimeoutAction::ToDuration(FADE_STEP)
         } else {
             self.fade_timer = false;
@@ -326,10 +326,10 @@ impl State {
         }
     }
 
-    /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
-    /// event driven, so nothing ticks when no window fades.
+    /// Arm the timer that steps fades and ends the wait for a front app report, when either has begun and none
+    /// is armed. The loop is otherwise event driven, so nothing ticks at other times.
     fn arm_fade_timer(&mut self) {
-        if self.fade_timer || !self.compositor.server.server().fading() {
+        if self.fade_timer || !self.compositor.needs_ticks() {
             return;
         }
         self.fade_timer = true;

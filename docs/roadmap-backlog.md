@@ -135,6 +135,70 @@ Questions: Does `CARenderServerStart` run with no Metal device and no display, a
 
 **Done:** Calculator shows `5` after `2 + 3 =` on the Debian VM with its pixels rendered by the render server and no client SkyLight override. Then every runner passes without the override.
 
+### 29. Split into repositories under SugarplumProject
+
+**Status:** not started, blocked by goal 27 ([#128](https://github.com/ALinuxPerson/sugarplum/issues/128)). Layout decided on December 23, 2026.
+
+Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules.
+
+| Repository | Holds | From here |
+| --- | --- | --- |
+| `sugarplum` (the metarepo) | Roadmap, handoff, agent rules, issues, the integration harness, the pinned versions of the others | This repository, transferred, with whatever is not listed below: the root docs and the rest of `docs/`, `harness/`, `overlays/`, `config/cache-allowlists/`, `scripts/extract-media.sh`, the scripts that build Darling and dyld, the Darling archive's manifest and checksum in `dist/`, `flake.nix`, `Justfile` |
+| `windowserver` | The compositor, its Mach relay and the readback library | `crates/` except `crates/mig`, the Cargo workspace files and `clippy.toml`, `scripts/build-windowserver.sh`, `docs/IPC_CONTRACT.md` |
+| `skylight-protocol` | Big Sur WindowServer's Mach protocol: the Rust types, the message table, the reference and the tools that record it | `crates/mig`, `config/skylight-mig/`, `docs/reference/`, `harness/macos-probe/`, `harness/tools/skylight-mig-table.py` |
+| `macos-internals` | Notes on how macOS works | `docs/internals/` |
+| `darling` | A GitHub fork of [darlinghq/darling](https://github.com/darlinghq/darling) with our fixes | The two `mldr` patches in `patches/darling/`, as commits |
+| `darlingserver`, `darling-iokitd`, `darling-dyld` | Forks of the three Darling submodules we change, under their upstream names | The patches to them, as commits |
+
+The Rust style guide, its checker agent and the two check scripts (`check-cargo-manifests.py`, `check-md-links.py`) serve more than one repository, so step 2 picks one home for each.
+
+- **Not before goal 27 ends.** Of the last 200 commits on December 23, about 100 touched `crates/`, and over 40 of those also touched `harness/`; 22 of the 27 that touched `crates/mig` also touched the server. Each of those would have been two or more linked commits. [Goal 27](#27-apples-skylight-as-the-client) also ends by removing the pinned SkyLight and renaming two crates: `crates/mig` is `sugarplum-skylight-protocol` by then.
+- **The harness stays in the metarepo**, because it tests the combination. So do `overlays/` and the scripts that build Darling: they are ours, not Darling's.
+- **Fork branches.** Each fork leaves upstream's default branch untouched and has a `sugarplum` branch: our pinned upstream commit plus one commit per fix, so that each fix can be offered upstream as a pull request. When the pin moves, the branch is rebased. The branch's old tip is tagged before every rebase, so that every submodule commit the metarepo ever pinned stays reachable. The [rules for Darling changes](../AGENTS.md#darling-changes) (small, temporary, upstream first) then apply to commits instead of patch files.
+- **Submodule URLs.** Darling's 159 submodules have relative URLs such as `../darlingserver.git`, which in our fork would point at repositories the organization does not have. On our branch, `.gitmodules` names our forks for the three we fork and upstream by absolute URL for the other 156. That commit is ours only and is not offered upstream.
+- **The dyld cache probe** is a separate branch of the `darling-dyld` fork, because the stock dyld must stay stock. The `darling` fork keeps pinning the stock one, so the metarepo pins the probe's commit separately.
+- **Shared types.** `sugarplum-mig` depends on `sugarplum-models`, which every other crate uses too. The types the protocol needs must move into its repository first, so that `windowserver` depends on `skylight-protocol` and never the other way round.
+
+1. **Transfer** this repository to the organization as it is, so that its history, issues and issue numbers stay together. Check what happens to the project board, which belongs to a user account.
+2. **Cut the dependencies in place:** the shared types, the test fixtures that `crates/mig` and `crates/windowserver-mach` read from each other, the overlay build, which stays in the metarepo but also compiles the readback library and the relay, and links and scripts that cross the future borders. Everything still passes from one repository.
+3. **Extract one repository at a time**, with its history, `skylight-protocol` first. Each gets its own checks, license notes and README, and the metarepo pins it.
+4. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README. The forks keep Darling's licenses, and the files we add keep their own headers.
+
+Questions: Where do issues live after the split? Do the Big Sur recording tools, and the internals note on the protocol, belong with the protocol or with the internals notes? Do `harness/shims/` and `harness/session/`, which are parts of the session and not tests, stay in the harness?
+
+**Done:** a fresh clone of the metarepo builds everything and passes `paired` on the Debian VM, each extracted repository passes its own checks without the others checked out beside it, and no code lives in two places. Darling built from the forks passes the same VM checks as the patched build, and `patches/` is gone.
+
+### 30. Protocol reference and internals notes as books
+
+**Status:** not started, blocked by goal 29 ([#129](https://github.com/ALinuxPerson/sugarplum/issues/129)).
+
+Publish the WindowServer protocol reference and the macOS internals notes as two [mdBook](https://rust-lang.github.io/mdBook/) sites, one from each repository of [goal 29](#29-split-into-repositories-under-sugarplumproject), so that people can read them without browsing the source. They stay plain Markdown, and the evidence tags, such as **[mac]** and **[binary]**, are explained at the front of each.
+
+**Done:** both books build in their repository's checks with no broken links and are published, with a chapter order and an introduction written for a reader who does not know this project.
+
+### 31. The test harness as a Python library
+
+**Status:** not started, blocked by goal 27 ([#130](https://github.com/ALinuxPerson/sugarplum/issues/130)).
+
+Rewrite the harness that tests `sugarplum-windowserver` on the VM as a Python library, so that a test is a short scenario: steps, and assertions on the server's state. Today `harness/tests` has 51 shell scripts (about 7,400 lines) and `harness/vm` 18 more, and 12 of them embed Python. [`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) holds six modes, and its offline test has to cut functions out of it with `sed` and `eval`. Many checks search log lines or are left to a person looking at screenshots: `paired` long had a step that clicked the wrong app's window and still passed, because nothing checked which window was in front.
+
+- **One package, one module per concern:** the VM and its transport, prefixes, the compositor (winit and DRM), launching apps and daemons, input, the server's state (window list, front window, menus, logs), evidence and reports.
+- **Assert on state**, not on pixels or log text, wherever the server can report the state.
+- **Keep what works:** prefixes assembled from declared layers, cleanup on every exit path, thermal handling, the stock dyld check, calibrated uinput input, window lists from the compositor, one evidence directory per run, and offline tests that include input a check must refuse.
+- **Same commands.** `just vm-test <mode>` keeps its mode names and its behavior from outside.
+- **Standard library first.** A dependency comes from the flake, and reaches the VM with the staged harness, never by a global install there.
+- **Not included:** `harness/macos-probe`, which goes with the protocol tools in [goal 29](#29-split-into-repositories-under-sugarplumproject). Scripts that run inside Darling or the SDDM session (`harness/session`, `harness/shims`) may stay shell.
+
+It starts after goal 27, because moving every runner to Apple's SkyLight and dropping the pinned one removes much of what would otherwise be ported. It and goal 29 do not block each other, since the harness stays in the metarepo, but doing this one first leaves fewer scripts to untangle there.
+
+1. **Answer the questions** below, then build the core modules with their offline tests in `just check`.
+2. **Port one mode at a time.** The Python version must pass on the VM, and fail on a deliberate break, before its shell version is removed in the same change.
+3. **Clean up:** remove the shared shell scripts nothing uses any more, and update the [harness README](../harness/README.md) and the [VM testing notes](VM_TESTING.md).
+
+Questions: pytest, or a small runner of our own? Does the library run on the Mac and drive the VM over SSH, or on the VM as the scripts do now? Which tests could run the compositor alone in the Linux container, without Darling? How much of `harness/vm`, which also sets up and starts the VMs, moves over?
+
+**Done:** every `just vm-test` mode still wanted runs from the library and passes on the Debian VM, the shell runners it replaces are gone, the library's own tests run in `just check`, and adding a scenario needs only a new test file.
+
 ### 8. Retina scaling
 
 WindowServer and SkyLight support both 1× and 2× HiDPI modes for the 1280×800 desktop (`--scale <1|2>` / `SUGARPLUM_WINDOWSERVER_SCALE`, auto-selecting `2` on outputs with scale `> 1.0`). [Stage 1](archive/checkpoints.md#retina-scaling-stage-1-on-winit) scales the desktop cleanly on HiDPI displays (`winit` via [`Layout::at_scale`](../crates/windowserver/src/scene.rs) and DRM via [`Layout::fit`](../crates/windowserver/src/scene.rs)), and [stage 2](archive/checkpoints.md#retina-scaling-stage-2) enables native 2× backing resolution (`2560×1600`) across AppKit, HIToolbox, Dock, and IPC screenshots.
@@ -401,12 +465,14 @@ Two releases are supported at once only because there are two architectures. Dur
 
 Keep one `main` branch that builds every supported setup. Most of the project is the same for every release: the windowserver, launchservicesd, the Linux bridges and the installer. Keep the version-specific layer thin, in one module per release: SkyLight's private call signatures, display mode layouts, cache pins and service shims. Choose the module at build time. Do not keep a long-lived branch per release, because the permanent Tahoe line would make every shared fix a cherry-pick between branches that drift further apart each year.
 
+After [goal 29](#29-split-into-repositories-under-sugarplumproject) this holds for each repository, and the metarepo's `main` pins the combination that builds every supported setup. A port's branch and tag in the [release workflow](#release-workflow) are then made in the metarepo and in each repository the port changes.
+
 ### Maintenance
 
 Maintenance covers:
 
 - **Linux updates.** New Debian releases, kernels, Mesa, Smithay, PipeWire and Wayland protocols can break things without any macOS change. The automated tests should catch this on the next merge.
-- **Darling updates.** Rebase the [patch series](../patches/darling/series) onto newer Darling from time to time, and upstream patches to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
+- **Darling updates.** Rebase our Darling changes (the [patch series](../patches/darling/series), or the fork branches after [goal 29](#29-split-into-repositories-under-sugarplumproject)) onto newer Darling from time to time, and upstream them to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
 - **Point updates.** Follow the current ARM64 release's security updates. Each one means extracting the new media, checking its cache identity and running the paired test and `finder-browse`. Frozen releases stay at their last point release, so network-facing apps such as Safari don't run with known holes.
 - **App compatibility.** Keep the [Apple app tiers](#apples-bundled-apps) current through the smoke test. Fix missing calls and services as third-party Mac apps turn them up, within the [Darling scope rules](../AGENTS.md#darling-changes). This work never ends, but it is fixes, not features.
 

@@ -42,6 +42,9 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 23. | [Idiomatic Rust](docs/roadmap-backlog.md#23-idiomatic-rust) | 25 | Medium. Mostly our own code. A refactor can change behavior at the IPC or ABI boundary. |
 | 27. | [Apple's SkyLight as the client](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) | 25 and 23 | Large. Our server learns Big Sur's Mach messages and our own SkyLight goes: its source is removed, and the runners not moved yet use a pinned build. The risks are the size of the message table and shared memory the client maps from the server. |
 | 28. | [Apple's render server behind WindowServer](docs/roadmap-backlog.md#28-apples-render-server-behind-windowserver) | 27, and 26 for shared memory | Large. Hosts QuartzCore's render server in Darling. Cross-process `IOSurface` is the blocker the spike hit. |
+| 29. | [Split into repositories under SugarplumProject](docs/roadmap-backlog.md#29-split-into-repositories-under-sugarplumproject) | 27 | Medium. No new behavior. Changes that cross repositories need linked commits and a new pin. |
+| 30. | [Protocol reference and internals notes as books](docs/roadmap-backlog.md#30-protocol-reference-and-internals-notes-as-books) | 29 | Small. Mostly editing, for readers new to the project. |
+| 31. | [The test harness as a Python library](docs/roadmap-backlog.md#31-the-test-harness-as-a-python-library) | 27 | Large. Our own code, moved one test mode at a time. A rewritten check can pass without testing anything. |
 | 8. | [Retina scaling](docs/roadmap-backlog.md#8-retina-scaling) | Stage 1 now, stage 2 after 5 | Small, then medium. Every place that mixes points and pixels. |
 | 9. | [Mac cursors](docs/roadmap-backlog.md#9-mac-cursors) | 5, alongside Retina stage 2 | Small to medium. Tracing AppKit's cursor calls. |
 | 10. | [loginwindow runs the session](docs/roadmap-backlog.md#10-loginwindow-runs-the-session) | 7 | Medium. Unknown set of private services. |
@@ -60,7 +63,7 @@ Most of these extend the desktop session after milestone 7, and the table says w
 | 21. | [macOS 27 Golden Gate on ARM64](docs/roadmap-backlog.md#21-macos-27-golden-gate-on-arm64) | 20 | Very large. A second architecture: an ARM64 Darling, arm64e Apple binaries and ARM64 Linux hardware. |
 
 
-See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–28, Apple's bundled app tiers, and post-1.0 maintenance.
+See [roadmap-backlog.md](docs/roadmap-backlog.md) for detailed plans for goals 8–31, Apple's bundled app tiers, and post-1.0 maintenance.
 
 ## Release stages
 

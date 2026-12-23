@@ -1062,6 +1062,8 @@ calls! {
         Commit(TransactionCommitAsync),
         BlockOrdering(BlockWindowOrdering),
         MouseFocus(SetMouseFocusWindow),
+        Find(FindWindow),
+        RoutingRecords(WindowRoutingRecordsForScreenLocation),
         SetLevel(SetWindowLevel),
         GetLevel(GetWindowLevel),
         SetTags(SetWindowListTags),

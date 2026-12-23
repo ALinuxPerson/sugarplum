@@ -1,13 +1,20 @@
-//! Apple's routines that order windows. They end in the functions that the socket protocol uses, so there is one order.
+//! Apple's routines that order and find windows. They end in the functions that the socket protocol and the pointer use, so
+//! there is one order and one answer to which window is at a point.
 
+use sugarplum_mig::connection::array_reply;
 use sugarplum_mig::message::status_reply;
-use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_mig::window::{OrderWindow, done};
-use sugarplum_models::{ConnectionId, OrderMode, Pid, ReturnCode};
+use sugarplum_mig::window::{
+    FindWindow, FindWindowReply, FoundWindow, OrderWindow, WindowRoutingRecordsForScreenLocation,
+    done, routing_records,
+};
+use sugarplum_models::{
+    ConnectionId, DesktopPoint, OrderMode, OrderPlace, Pid, ReturnCode, WindowId,
+};
 use sugarplum_protocol::ClientMessage;
 use sugarplum_protocol::transaction::{self, MAX_OPERATIONS};
-use sugarplum_windowserver_base::{Backings, Effects};
+use sugarplum_windowserver_base::{Backings, Effects, HitStart};
 
 use super::{Answer, MachWindowServer, reply};
 
@@ -115,5 +122,50 @@ impl<B: Backings> MachWindowServer<B> {
         self.settle(fx);
         fx.redraw |= changed;
         reply(done::<TransactionCommitAsync>())
+    }
+
+    /// `FindWindow`: the front window at a point, or the menu bar. The two flags are not understood and not acted on.
+    pub(super) fn find_window_at(&self, request: FindWindow) -> Answer {
+        let start = match (request.start, request.relation) {
+            (WindowId::NONE, _) => HitStart::Front,
+            (wid, OrderMode::Place(OrderPlace::Below)) => HitStart::Below(wid),
+            (wid, _) => HitStart::At(wid),
+        };
+        reply(ReplyMessage::encode(&FindWindowReply(
+            self.found_window(request.point, start),
+        )))
+    }
+
+    /// `WindowRoutingRecordsForScreenLocation`: who gets an event at a point. Every window here is drawn by its owner alone,
+    /// so there is one record.
+    pub(super) fn routing_records_at(
+        &self,
+        request: WindowRoutingRecordsForScreenLocation,
+    ) -> Answer {
+        reply(
+            self.found_window(request.point, HitStart::Front)
+                .map_or_else(
+                    || {
+                        let id = WindowRoutingRecordsForScreenLocation::ID;
+                        status_reply(id, ReturnCode::CG_FAILURE)
+                    },
+                    |found| {
+                        array_reply::<WindowRoutingRecordsForScreenLocation>(routing_records(
+                            &found,
+                        ))
+                    },
+                ),
+        )
+    }
+
+    /// The window at a point that input finds, as the two routines answer it.
+    fn found_window(&self, point: DesktopPoint, start: HitStart) -> Option<FoundWindow> {
+        let hit = self.server.hit_test(point, start)?;
+        Some(FoundWindow {
+            wid: hit.wid,
+            // Nobody owns the menu bar until an app is in front.
+            owner: hit.owner.unwrap_or(ConnectionId(0)),
+            point: hit.point,
+        })
     }
 }

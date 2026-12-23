@@ -8,12 +8,14 @@ use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{
-    BlockWindowOrdering, CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow,
-    SetMouseFocusWindow, ShapeWindow, TerminateWindow,
+    BlockWindowOrdering, CreateWindow, FindWindow, MoveWindowOnMatchingDisplayChangedSeed,
+    OrderWindow, SetMouseFocusWindow, ShapeWindow, TerminateWindow,
+    WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayScale, Pid,
-    PixelSize, PortHandle, PortKind, Seq, Stride, WindowBox, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayScale,
+    OrderMode, OrderPlace, Pid, PixelSize, PortHandle, PortKind, Seq, Stride, WindowBox, WindowId,
+    WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -211,10 +213,111 @@ fn commit(server: &mut Server, client: Client, list: Vec<u8>) {
     assert_eq!(status(&answered), 0);
 }
 
+/// `FindWindow`: the point in the window, the window and its owner, after a status that is always 0.
+fn find(server: &mut Server, client: Client, x: i32, y: i32, start: (WindowId, i32)) -> [u32; 4] {
+    let request = FindWindow {
+        start: start.0,
+        relation: start.1.into(),
+        point: DesktopPoint::new(x, y),
+        flag_a: true,
+        flag_b: false,
+    };
+    let [0, x, y, wid, owner] = words(&call(server, client, &request))[..] else {
+        panic!("not a FindWindow reply")
+    };
+    [x, y, wid, owner]
+}
+
+const FRONT: (WindowId, i32) = (WindowId::NONE, 0);
+/// What `FindWindow` answers when no window is at the point.
+const NOTHING: [u32; 4] = [0x8000_0000, 0x8000_0000, 0, 0];
+
 /// The windows on screen, back to front.
 fn on_screen(server: &Server) -> Vec<WindowId> {
     let windows = server.server().visible_windows();
     windows.map(|win| win.wid()).collect()
+}
+
+#[test]
+fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let main = window(&mut server, app, presenting, (200, 0), (232, 321));
+    assert_eq!(order(&mut server, app, main, 1, WindowId::NONE), 0);
+    let activate = ClientMessage::ActivatePid {
+        target: app.pid,
+        options: sugarplum_models::FrontOptions::empty(),
+    };
+    let _ = socket_message(&mut server, app, activate);
+    // The menu covers a part of the bar and a part of the app's window.
+    let menu = window(&mut server, app, presenting, (210, 10), (150, 100));
+    assert_eq!(on_screen(&server), [main]);
+    let own = |x, y, wid: WindowId| [x, y, wid.0, app.id.0];
+    for _ in 0..2 {
+        let open = [
+            Operation::SetLevel {
+                wid: menu,
+                level: WindowLevel::PopUpMenu,
+            },
+            Operation::Order {
+                wid: menu,
+                mode: OrderMode::Place(OrderPlace::Above),
+                relative: WindowId::NONE,
+            },
+        ];
+        commit(&mut server, app, OperationList::write(&open));
+        assert_eq!(on_screen(&server), [main, menu]);
+        let key = (app.pid, menu);
+        let level = server.server().window(key).unwrap().level();
+        assert_eq!(i32::from(level), 101);
+        // On the bar, and under it: the menu is hit in both, then what it covers.
+        assert_eq!(
+            find(&mut server, app, 220, 15, FRONT),
+            own(10, 5, menu),
+            "over the bar"
+        );
+        assert_eq!(find(&mut server, app, 220, 50, FRONT), own(10, 40, menu));
+        assert_eq!(
+            find(&mut server, app, 220, 15, (menu, -1)),
+            own(220, 15, WindowId::MENU_BAR)
+        );
+        assert_eq!(
+            find(&mut server, app, 220, 15, (WindowId::MENU_BAR, -1)),
+            own(20, 15, main)
+        );
+
+        let request = OrderWindow {
+            wid: menu,
+            mode: OrderMode::Place(OrderPlace::Out),
+            relative: WindowId::NONE,
+        };
+        let fx = send(&mut server, app, PortKind::Connection, 9, &request.encode());
+        assert_eq!(status(&reply(&fx)), 0);
+        assert!(fx.redraw);
+        // The window lives on, so its presenter is not told that it is gone.
+        assert!(
+            !fx.deliveries
+                .iter()
+                .any(|delivery| matches!(delivery.message, ServerMessage::WindowGone { .. }))
+        );
+        assert_eq!(on_screen(&server), [main]);
+        assert_eq!(
+            server
+                .server()
+                .drawn_windows()
+                .map(|win| win.wid())
+                .collect::<Vec<_>>(),
+            [main]
+        );
+        assert_eq!(find(&mut server, app, 220, 50, FRONT), own(20, 50, main));
+        assert_eq!(
+            find(&mut server, app, 220, 15, FRONT),
+            own(220, 15, WindowId::MENU_BAR)
+        );
+        // The app orders it out again a moment later.
+        assert_eq!(order(&mut server, app, menu, 0, WindowId::NONE), 0);
+    }
 }
 
 #[test]
@@ -326,6 +429,66 @@ fn a_connection_can_make_and_end_any_number_of_windows() {
         assert!(server.server().window(key).is_none() && server.mach_window(key).is_none());
         assert_eq!(server.server().window_list().1, 0);
         assert_eq!(status(&call(&mut server, app, &end)), 0, "already gone");
+    }
+}
+
+#[test]
+fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let routes = |server: &mut Server, x, y| {
+        let request = WindowRoutingRecordsForScreenLocation {
+            point: DesktopPoint::new(x, y),
+        };
+        let answered = call(server, app, &request);
+        let message = Message::parse(&answered).unwrap();
+        let [Descriptor::Ool { .. }] = &message.descriptors[..] else {
+            return Err(status(&answered));
+        };
+        assert_eq!(
+            message.body[8..12],
+            (message.blob.len() as u32).to_le_bytes()
+        );
+        let plist = sugarplum_mig::plist::read(message.blob).unwrap();
+        let plist = plist.as_dictionary().unwrap();
+        let [record] = &plist["Routing Records"].as_array().unwrap()[..] else {
+            panic!("expected one record in {plist:?}")
+        };
+        let record = record.as_dictionary().unwrap();
+        let location = record["Location"].as_dictionary().unwrap();
+        let [x, y] = ["X", "Y"].map(|axis| location[axis].as_real().unwrap());
+        let number = |value: &sugarplum_mig::plist::Value| value.as_unsigned_integer().unwrap();
+        assert_eq!(number(&record["Context ID"]), 0);
+        Ok((
+            number(&plist["WindowID"]),
+            number(&record["Connection ID"]),
+            (x, y),
+        ))
+    };
+    // Nobody is in front, so nobody owns the bar.
+    assert_eq!(find(&mut server, app, 7, 9, FRONT), [7, 9, 3, 0]);
+    assert_eq!(routes(&mut server, 7, 9), Ok((3, 0, (7.0, 9.0))));
+    assert_eq!(find(&mut server, app, 105, 106, FRONT), NOTHING);
+    assert_eq!(routes(&mut server, 105, 106), Err(1000));
+
+    let wid = window(&mut server, app, presenting, (100, 100), (10, 10));
+    let owner = app.id.0;
+    // Not ordered in: not found, and a search from it is one from the front.
+    assert_eq!(find(&mut server, app, 105, 106, FRONT), NOTHING);
+    assert_eq!(find(&mut server, app, 7, 9, (wid, -1)), [7, 9, 3, 0]);
+    assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
+    let hit = [5, 6, wid.0, owner];
+    assert_eq!(find(&mut server, app, 105, 106, FRONT), hit);
+    assert_eq!(
+        routes(&mut server, 105, 106),
+        Ok((u64::from(wid.0), u64::from(owner), (5.0, 6.0)))
+    );
+    // Below the window there is nothing. With any other relation the search starts at the window itself.
+    assert_eq!(find(&mut server, app, 105, 106, (wid, -1)), NOTHING);
+    for relation in [0, 1, 2] {
+        assert_eq!(find(&mut server, app, 105, 106, (wid, relation)), hit);
+        assert_eq!(find(&mut server, app, 7, 9, (wid, relation)), NOTHING);
     }
 }
 

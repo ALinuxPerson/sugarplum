@@ -46,6 +46,8 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::Terminate(_)
         | W::Order(_)
         | W::Commit(_)
+        | W::Find(_)
+        | W::RoutingRecords(_)
         | W::SetTags(_)
         | W::GetTags(_)
         | W::SetResolution(_)
@@ -126,6 +128,8 @@ impl<B: Backings> MachWindowServer<B> {
             W::Terminate(request) => return self.terminate_window(client, pid, request.wid, fx),
             W::Order(request) => return self.order_window(client, pid, *request, fx),
             W::Commit(request) => return self.commit_transaction(client, pid, request, fx),
+            W::Find(request) => return self.find_window_at(*request),
+            W::RoutingRecords(request) => return self.routing_records_at(*request),
             // Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is
             // ever held back.
             W::BlockOrdering(request) => {
@@ -233,6 +237,8 @@ impl<B: Backings> MachWindowServer<B> {
             | W::Terminate(_)
             | W::Order(_)
             | W::Commit(_)
+            | W::Find(_)
+            | W::RoutingRecords(_)
             | W::BlockOrdering(_)
             | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
@@ -707,6 +713,8 @@ const fn named_window(call: &WindowCall) -> WindowId {
         | W::Terminate(_)
         | W::Order(_)
         | W::Commit(_)
+        | W::Find(_)
+        | W::RoutingRecords(_)
         | W::BlockOrdering(_)
         | W::MouseFocus(_) => WindowId::NONE,
         W::Shape(r) => r.wid,

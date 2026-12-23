@@ -7,6 +7,7 @@
 //! window id and the connection id are rewritten, from Big Sur's to the ones this server allocates.
 
 use rustc_hash::FxHashMap;
+use sugarplum_mig::connection::SessionUser;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
@@ -16,7 +17,7 @@ use sugarplum_models::{
     SymbolicHotKey, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Effects, MachWindowServer, WindowKey};
 
 /// Backings with no pixels, that note which windows were unmapped and which discarded (a Mach window's file goes with it).
 #[derive(Clone, Default)]
@@ -37,15 +38,14 @@ impl Backings for NoPixels {
     }
 }
 
-fn server() -> WindowServer<NoPixels> {
+fn server() -> MachWindowServer<NoPixels> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(1),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
-        session_user: sugarplum_mig::connection::SessionUser::default(),
     };
-    WindowServer::new(config, NoPixels::default())
+    MachWindowServer::new(config, SessionUser::default(), NoPixels::default())
 }
 
 fn hex(text: &str) -> Vec<u8> {
@@ -78,7 +78,7 @@ fn fixture() -> Vec<Recorded> {
 }
 
 fn send(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     token: u32,
@@ -126,7 +126,7 @@ fn retcode(reply: &[u8]) -> i32 {
     i32::from_le_bytes(reply[32..36].try_into().unwrap())
 }
 
-fn connect(server: &mut WindowServer<NoPixels>, pid: u32, bundle: &str) -> ConnectionId {
+fn connect(server: &mut MachWindowServer<NoPixels>, pid: u32, bundle: &str) -> ConnectionId {
     let client = server.connect().unwrap();
     let new = NewConnectionPort {
         event_port: PortHandle(3),
@@ -309,7 +309,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         "Calculator makes seven windows in the recording"
     );
     // The windows exist as windows made through the overlay would: owned, listed, with the last shape set.
-    let (list, count) = server.window_list();
+    let (list, count) = server.server().window_list();
     assert_eq!(count as usize, created.len());
     let owners: Vec<_> = list["windows"]
         .as_array()
@@ -362,11 +362,14 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     let presenting = presenter(&mut server, pid);
     flush(&mut server, presenting, pid, main_id, 232, 321);
     assert!(
-        server.dirty_windows().any(|win| win.wid() == main_id),
+        server
+            .server()
+            .dirty_windows()
+            .any(|win| win.wid() == main_id),
         "the frame is waiting for the renderer"
     );
     server.mark_presented((Pid(pid), main_id));
-    let (list, _) = server.window_list();
+    let (list, _) = server.server().window_list();
     let main = find(&list).unwrap();
     assert_eq!(
         (main["ordered_in"].as_bool(), main["onscreen"].as_bool()),
@@ -378,7 +381,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     );
     // Disconnecting the socket takes the windows away, as for socket windows.
     let _ = server.disconnect(client);
-    assert_eq!(server.window_list().1, 0);
+    assert_eq!(server.server().window_list().1, 0);
 }
 
 #[test]
@@ -389,7 +392,7 @@ fn a_mach_window_and_a_socket_window_stack_and_list_together() {
     let mach = connect(&mut server, 500, "com.apple.calculator");
     // The socket client.
     let socket = server.connect().unwrap();
-    let hello = |server: &mut WindowServer<NoPixels>, message| {
+    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
         server.handle(
             socket,
             Header {
@@ -489,7 +492,7 @@ fn a_mach_window_and_a_socket_window_stack_and_list_together() {
         },
         &[],
     );
-    let (list, count) = server.window_list();
+    let (list, count) = server.server().window_list();
     assert_eq!(count, 2);
     let windows = list["windows"].as_array().unwrap();
     let ids: Vec<_> = windows
@@ -509,7 +512,10 @@ fn a_mach_window_and_a_socket_window_stack_and_list_together() {
 }
 
 /// A Mach client with one window, for the tests below.
-fn client_with_window(server: &mut WindowServer<NoPixels>, pid: u32) -> (ConnectionId, WindowId) {
+fn client_with_window(
+    server: &mut MachWindowServer<NoPixels>,
+    pid: u32,
+) -> (ConnectionId, WindowId) {
     use sugarplum_mig::window::CreateWindow;
     let client = connect(server, pid, "com.apple.calculator");
     let create = CreateWindow {
@@ -546,7 +552,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 700);
     let mut token = 10;
-    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -661,7 +667,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         )),
         0
     );
-    let mach = server.window((Pid(700), wid)).unwrap().mach().clone();
+    let mach = server.mach_window((Pid(700), wid)).unwrap().clone();
     assert_eq!(
         (mach.event_mask.bits(), mach.one_shot, mach.color_space),
         (0xee5c_ffde, true, ColorSpaceId(0x1234))
@@ -673,12 +679,14 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         value: PropertyValue::String("Calculator".into()),
     };
     assert_eq!(retcode(&call(&mut server, title.encode())), 0);
-    assert_eq!(server.window_list().0["windows"][0]["title"], "Calculator");
+    assert_eq!(
+        server.server().window_list().0["windows"][0]["title"],
+        "Calculator"
+    );
     assert!(
         server
-            .window((Pid(700), wid))
+            .mach_window((Pid(700), wid))
             .unwrap()
-            .mach()
             .properties
             .contains_key("kCGSWindowTitle")
     );
@@ -695,9 +703,8 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
     assert_eq!(retcode(&call(&mut server, delete.encode())), 0);
     assert!(
         !server
-            .window((Pid(700), wid))
+            .mach_window((Pid(700), wid))
             .unwrap()
-            .mach()
             .properties
             .contains_key("kCGSWindowTitle")
     );
@@ -736,7 +743,7 @@ fn a_connection_cannot_touch_another_connections_window() {
     ));
     assert_ne!(retcode(&answered), 0);
     assert_eq!(
-        i32::from(server.window((Pid(800), wid)).unwrap().level()),
+        i32::from(server.server().window((Pid(800), wid)).unwrap().level()),
         0
     );
 }
@@ -746,7 +753,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     use sugarplum_mig::session::GetDisplaySystemState;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 900);
-    let ask = |server: &mut WindowServer<NoPixels>, seed: u32, token: u32| {
+    let ask = |server: &mut MachWindowServer<NoPixels>, seed: u32, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
             first: sugarplum_mig::session::Word(seed),
             second: sugarplum_mig::session::Word(0),
@@ -775,7 +782,7 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
 }
 
 /// A socket that presents for `pid`, and what the server did with its hello.
-fn presenter(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
+fn presenter(server: &mut MachWindowServer<NoPixels>, pid: u32) -> ConnectionId {
     let socket = server.connect().unwrap();
     let _ = server.handle(
         socket,
@@ -790,7 +797,7 @@ fn presenter(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
 }
 
 fn flush<B: Backings>(
-    server: &mut WindowServer<B>,
+    server: &mut MachWindowServer<B>,
     from: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -847,14 +854,22 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(!server.is_presenter(client));
     flush(&mut server, presenting, 1000, wid, 232, 321);
     assert_eq!(
-        server.window((Pid(1000), wid)).unwrap().backing_size(),
+        server
+            .server()
+            .window((Pid(1000), wid))
+            .unwrap()
+            .backing_size(),
         sugarplum_models::PixelSize::new(232, 321)
     );
     // A frame for another process's window, even with that process's pid in the header, is refused: the presenter
     // presents for 1000 only.
     flush(&mut server, presenting, 1001, other, 232, 321);
     assert_eq!(
-        server.window((Pid(1001), other)).unwrap().backing_size(),
+        server
+            .server()
+            .window((Pid(1001), other))
+            .unwrap()
+            .backing_size(),
         sugarplum_models::PixelSize::default()
     );
     // Nor can it name a window of its own pid that it does not have, or send anything but frames.
@@ -870,13 +885,13 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     );
     assert!(fx.deliveries.is_empty());
     assert!(
-        server.window((Pid(1000), wid)).is_some(),
+        server.server().window((Pid(1000), wid)).is_some(),
         "a presenter cannot release windows"
     );
     // A process with no connection cannot present, and an app's own socket cannot become a presenter.
     let stranger = presenter(&mut server, 4242);
     assert!(!server.is_presenter(stranger));
-    let app_socket = |server: &mut WindowServer<NoPixels>| {
+    let app_socket = |server: &mut MachWindowServer<NoPixels>| {
         let _ = server.handle(
             client,
             Header {
@@ -891,10 +906,10 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     assert!(!app_socket(&mut server));
     // When the app's connection goes, its windows go with it, presenter or not.
     let _ = server.disconnect(client);
-    assert!(server.window((Pid(1000), wid)).is_none());
+    assert!(server.server().window((Pid(1000), wid)).is_none());
     // And the presenter's own disconnect leaves other windows alone.
     let _ = server.disconnect(presenting);
-    assert!(server.window((Pid(1001), other)).is_some());
+    assert!(server.server().window((Pid(1001), other)).is_some());
 }
 
 #[test]
@@ -905,7 +920,7 @@ fn a_shape_after_a_move_keeps_the_windows_origin() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1100);
     let mut token = 10;
-    let mut call = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut call = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -1013,14 +1028,18 @@ impl Backings for Files {
 
 /// What the compositor's `Scene::import_dirty` does for every dirty window: take the pixels the backing holds, check they
 /// cover the frame (`Window::bitmap`), and mark the window presented. Nothing is marked by hand.
-fn import_dirty(server: &mut WindowServer<Files>) -> Vec<WindowKey> {
+fn import_dirty(server: &mut MachWindowServer<Files>) -> Vec<WindowKey> {
     let dirty: Vec<WindowKey> = server
+        .server()
         .dirty_windows()
         .map(sugarplum_windowserver_base::Window::key)
         .collect();
     let mut imported = Vec::new();
     for key in dirty {
-        let (Some(win), Some(pixels)) = (server.window(key), server.backings().pixels(key)) else {
+        let (Some(win), Some(pixels)) = (
+            server.server().window(key),
+            server.server().backings().pixels(key),
+        ) else {
             continue;
         };
         if win.bitmap(pixels).is_none() {
@@ -1053,11 +1072,10 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         scale: sugarplum_models::DisplayScale::new(2),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
-        session_user: sugarplum_mig::connection::SessionUser::default(),
     };
-    let mut server = WindowServer::new(config, files.clone());
+    let mut server = MachWindowServer::new(config, SessionUser::default(), files.clone());
     let pid = 87;
-    let call = |server: &mut WindowServer<Files>, client, token, port, payload: &[u8]| {
+    let call = |server: &mut MachWindowServer<Files>, client, token, port, payload: &[u8]| {
         let id = Message::parse(payload).unwrap().header.id;
         let message = ClientMessage::MachRequest {
             port,
@@ -1151,7 +1169,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         &RequestMessage::encode(&order),
     );
     let key = (Pid(pid), wid);
-    let rect = server.window(key).unwrap().rect();
+    let rect = server.server().window(key).unwrap().rect();
     assert_eq!(
         (
             rect.origin.x,
@@ -1198,7 +1216,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     // A frame at the layer's own size is not the backing of a window on this display: refused, nothing is mapped, the
     // presenter is sent nothing, and the window stays off screen.
     stage(232, 321);
-    let flush = |server: &mut WindowServer<Files>, width, height| {
+    let flush = |server: &mut MachWindowServer<Files>, width, height| {
         let message = ClientMessage::Flush {
             wid,
             size: sugarplum_models::PixelSize::new(width, height),
@@ -1223,7 +1241,10 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     assert!(files.0.borrow().opened.is_empty());
     assert!(import_dirty(&mut server).is_empty());
-    assert_eq!(server.window_list().0["windows"][0]["onscreen"], false);
+    assert_eq!(
+        server.server().window_list().0["windows"][0]["onscreen"],
+        false
+    );
     // At the backing size it is accepted and acknowledged: the server opens the window's file, and the import puts it on screen.
     stage(464, 642);
     let fx = flush(&mut server, 464, 642);
@@ -1242,7 +1263,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     );
     assert_eq!(files.0.borrow().opened, [(key, expected_path)]);
     assert_eq!(import_dirty(&mut server), [key]);
-    let (list, _) = server.window_list();
+    let (list, _) = server.server().window_list();
     let main = &list["windows"][0];
     assert_eq!(
         (main["onscreen"].as_bool(), main["ordered_in"].as_bool()),
@@ -1354,20 +1375,23 @@ fn the_spaces_are_answered_from_the_spaces_model() {
 
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
-    use sugarplum_mig::connection::{CopySessionClientDictionary, SessionUser};
+    use sugarplum_mig::connection::CopySessionClientDictionary;
     use sugarplum_mig::plist::{Value, read};
-    let config = |long_name: &str| Config {
-        desktop: DesktopSize::new(1280, 800),
-        scale: sugarplum_models::DisplayScale::new(1),
-        keyboard_layout: "us".to_string(),
-        hotkeys: false,
-        session_user: SessionUser {
+    let server = |long_name: &str| {
+        let config = Config {
+            desktop: DesktopSize::new(1280, 800),
+            scale: sugarplum_models::DisplayScale::new(1),
+            keyboard_layout: "us".to_string(),
+            hotkeys: false,
+        };
+        let user = SessionUser {
             gid: 20,
             short_name: "tester".into(),
             long_name: long_name.into(),
-        },
+        };
+        MachWindowServer::new(config, user, NoPixels::default())
     };
-    let ask = |server: &mut WindowServer<NoPixels>| {
+    let ask = |server: &mut MachWindowServer<NoPixels>| {
         let socket = server.connect().unwrap();
         let request = CopySessionClientDictionary {
             audit_session: 100_006,
@@ -1390,10 +1414,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         );
         read(plist).unwrap().into_dictionary().unwrap()
     };
-    let entries = ask(&mut WindowServer::new(
-        config("Test User"),
-        NoPixels::default(),
-    ));
+    let entries = ask(&mut server("Test User"));
     let int = |number: i64| Value::from(number);
     let text = |text: &str| Value::String(text.into());
     let expected = [
@@ -1414,7 +1435,7 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         assert_eq!((key.as_str(), value), (expected_key, &expected_value));
     }
     // With no full name the long name is the short one.
-    let entries = ask(&mut WindowServer::new(config(""), NoPixels::default()));
+    let entries = ask(&mut server(""));
     assert_eq!(
         entries.iter().nth(7),
         Some((&"kCGSessionLongUserNameKey".to_owned(), &text("tester")))
@@ -1444,7 +1465,7 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
     let (client, wid) = client_with_window(&mut server, 810);
     let unknown = WindowId(wid.0 + 50);
     let mut token = 10;
-    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -1501,11 +1522,11 @@ fn window_zero_and_unknown_windows_are_answered_1000_and_change_nothing() {
         assert_eq!(retcode(&answer), 1000, "SetWindowListTags on {named:?}");
     }
     // Nothing was created or changed: still the one window, at level 0 and without the tag.
-    assert_eq!(server.window_list().1, 1);
-    let window = server.window((Pid(810), wid)).unwrap();
+    assert_eq!(server.server().window_list().1, 1);
+    let window = server.server().window((Pid(810), wid)).unwrap();
     assert_eq!(i32::from(window.level()), 0);
-    assert!(server.window((Pid(810), WindowId::NONE)).is_none());
-    assert!(server.window((Pid(810), unknown)).is_none());
+    assert!(server.server().window((Pid(810), WindowId::NONE)).is_none());
+    assert!(server.server().window((Pid(810), unknown)).is_none());
 }
 
 #[test]
@@ -1602,7 +1623,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     let mut server = server();
     let client = connect(&mut server, 830, "com.apple.calculator");
     let mut token = 1;
-    let mut ask = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut ask = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         reply(&send(
             server,
@@ -1638,7 +1659,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     let answer = ask(&mut server, resized);
     assert_eq!((answer.len(), retcode(&answer)), (36, -300));
     assert_eq!(
-        server.window_list().1,
+        server.server().window_list().1,
         0,
         "no refused request made a window"
     );
@@ -1646,7 +1667,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
 
 /// A Mach client of `pid` with a window shaped to `width` x `height`.
 fn shaped_client(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     pid: u32,
     width: i32,
     height: i32,
@@ -1670,7 +1691,7 @@ fn shaped_client(
     (client, wid)
 }
 
-fn present(server: &mut WindowServer<NoPixels>, socket: ConnectionId, pid: u32) {
+fn present(server: &mut MachWindowServer<NoPixels>, socket: ConnectionId, pid: u32) {
     let _ = server.handle(
         socket,
         Header {
@@ -1683,7 +1704,7 @@ fn present(server: &mut WindowServer<NoPixels>, socket: ConnectionId, pid: u32) 
 }
 
 fn flush_with_stride(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     from: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -1715,7 +1736,7 @@ fn a_presenter_never_flushes_a_window_of_a_socket_path_connection() {
     let mut server = server();
     let _mach = connect(&mut server, 1200, "com.apple.calculator");
     let socket = server.connect().unwrap();
-    let hello = |server: &mut WindowServer<NoPixels>, message| {
+    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
         server.handle(
             socket,
             Header {
@@ -1735,7 +1756,7 @@ fn a_presenter_never_flushes_a_window_of_a_socket_path_connection() {
             backing_type: BackingType::Buffered,
         },
     );
-    let (_, socket_window) = server.window_list().0["windows"]
+    let (_, socket_window) = server.server().window_list().0["windows"]
         .as_array()
         .unwrap()
         .iter()
@@ -1747,6 +1768,7 @@ fn a_presenter_never_flushes_a_window_of_a_socket_path_connection() {
     flush(&mut server, presenting, 1200, socket_window, 300, 200);
     assert_eq!(
         server
+            .server()
             .window((Pid(1200), socket_window))
             .unwrap()
             .backing_size(),
@@ -1768,12 +1790,20 @@ fn a_presenter_is_bound_once_and_there_is_one_per_process() {
     present(&mut server, presenting, 1301);
     flush(&mut server, presenting, 1301, second, 100, 100);
     assert_eq!(
-        server.window((Pid(1301), second)).unwrap().backing_size(),
+        server
+            .server()
+            .window((Pid(1301), second))
+            .unwrap()
+            .backing_size(),
         sugarplum_models::PixelSize::default()
     );
     flush(&mut server, presenting, 1300, first, 100, 100);
     assert_eq!(
-        server.window((Pid(1300), first)).unwrap().backing_size(),
+        server
+            .server()
+            .window((Pid(1300), first))
+            .unwrap()
+            .backing_size(),
         sugarplum_models::PixelSize::new(100, 100)
     );
     // A second socket cannot present for the same process.
@@ -1789,7 +1819,7 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
     let (client, wid) = shaped_client(&mut server, 1400, 100, 100);
     let presenting = presenter(&mut server, 1400);
     flush(&mut server, presenting, 1400, wid, 100, 100);
-    let window = server.window((Pid(1400), wid)).unwrap();
+    let window = server.server().window((Pid(1400), wid)).unwrap();
     assert_eq!(
         window.backing_size(),
         sugarplum_models::PixelSize::new(100, 100),
@@ -1814,7 +1844,13 @@ fn a_frame_for_a_window_that_is_not_ordered_in_is_stored_and_not_mapped() {
         &RequestMessage::encode(&order),
     ));
     assert_eq!(retcode(&answered), 0);
-    assert!(server.window((Pid(1400), wid)).unwrap().is_mapped());
+    assert!(
+        server
+            .server()
+            .window((Pid(1400), wid))
+            .unwrap()
+            .is_mapped()
+    );
 }
 
 #[test]
@@ -1838,7 +1874,11 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
         Stride(max.0 + 4),
     );
     assert_eq!(
-        server.window((Pid(1500), wid)).unwrap().backing_size(),
+        server
+            .server()
+            .window((Pid(1500), wid))
+            .unwrap()
+            .backing_size(),
         sugarplum_models::PixelSize::default()
     );
     flush_with_stride(
@@ -1849,9 +1889,15 @@ fn a_frames_stride_may_not_exceed_its_row_rounded_up_to_the_alignment() {
         (100, 100),
         Stride(u32::MAX),
     );
-    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), Stride(0));
+    assert_eq!(
+        server.server().window((Pid(1500), wid)).unwrap().stride(),
+        Stride(0)
+    );
     flush_with_stride(&mut server, presenting, 1500, wid, (100, 100), max);
-    assert_eq!(server.window((Pid(1500), wid)).unwrap().stride(), max);
+    assert_eq!(
+        server.server().window((Pid(1500), wid)).unwrap().stride(),
+        max
+    );
 }
 
 #[test]
@@ -1876,7 +1922,7 @@ fn the_presenter_goes_with_the_processs_last_mach_connection() {
 }
 
 fn ask(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     token: u32,
@@ -1893,13 +1939,13 @@ fn ask(
 }
 
 /// Send a request that has no reply port, as the relay forwards it (token 0): nothing comes back.
-fn tell(server: &mut WindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {
+fn tell(server: &mut MachWindowServer<NoPixels>, client: ConnectionId, pid: u32, request: &[u8]) {
     let fx = send(server, client, pid, 0, PortKind::Connection, request);
     assert!(fx.deliveries.is_empty());
 }
 
 fn reserve(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     count: u32,
@@ -1915,7 +1961,7 @@ fn reserve(
 }
 
 fn add_region(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     client: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -1945,7 +1991,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
     let other_range = reserve(&mut server, other, 1701, 100);
     let other_first = u64::from(word(&other_range, 12)) | (u64::from(word(&other_range, 16)) << 32);
     assert!(other_first >= first + 100, "ranges do not overlap");
-    let count = |server: &WindowServer<NoPixels>| server.structural_regions().count();
+    let count = |server: &MachWindowServer<NoPixels>| server.structural_regions().count();
     // An id inside the range, on the sender's window, and on window 0: kept.
     add_region(&mut server, client, 1700, wid, first);
     add_region(&mut server, client, 1700, WindowId::NONE, first + 1);
@@ -2022,7 +2068,7 @@ fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_s
     };
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1900);
-    let set = |server: &mut WindowServer<NoPixels>, key: String, value: PropertyValue| {
+    let set = |server: &mut MachWindowServer<NoPixels>, key: String, value: PropertyValue| {
         retcode(&ask(
             server,
             client,
@@ -2101,7 +2147,7 @@ fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_s
         )),
         0
     );
-    let (list, _) = server.window_list();
+    let (list, _) = server.server().window_list();
     let shown = list["windows"]
         .as_array()
         .unwrap()
@@ -2428,7 +2474,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     };
     let mut server = server();
     let (client, wid) = shaped_client(&mut server, 2300, 100, 100);
-    let ordered = |server: &mut WindowServer<NoPixels>| {
+    let ordered = |server: &mut MachWindowServer<NoPixels>| {
         let request = sugarplum_mig::window::WindowIsOrderedIn { wid };
         ask(server, client, 2300, 80, &RequestMessage::encode(&request))[36]
     };
@@ -2469,7 +2515,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
         "the out-of-line array is empty"
     );
     // Deleting a property the server acts on puts the state back: a fade set up and deleted does not fade the order-out.
-    let set = |server: &mut WindowServer<NoPixels>, key: &str, value| {
+    let set = |server: &mut MachWindowServer<NoPixels>, key: &str, value| {
         let request = SetWindowProperty {
             wid,
             key: key.into(),
@@ -2523,10 +2569,10 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
         &[],
     );
     assert!(
-        !server.fading(),
+        !server.server().fading(),
         "the fade properties are back to their defaults"
     );
-    let (list, _) = server.window_list();
+    let (list, _) = server.server().window_list();
     assert!(
         list["windows"]
             .as_array()
@@ -2556,7 +2602,7 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 2400);
     let mut token = 100;
-    let mut status = |server: &mut WindowServer<NoPixels>, request: Vec<u8>| {
+    let mut status = |server: &mut MachWindowServer<NoPixels>, request: Vec<u8>| {
         token += 1;
         retcode(&ask(server, client, 2400, token, &request))
     };
@@ -2615,8 +2661,8 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
         assert_eq!(status(&mut server, under), 0, "{label} under the limit");
     }
     // What was refused was not stored.
-    let window = server.window((Pid(2400), wid)).unwrap();
-    assert!(window.mach().opaque_shape.encode().len() <= MAX_BLOB_BYTES);
+    let window = server.mach_window((Pid(2400), wid)).unwrap();
+    assert!(window.opaque_shape.encode().len() <= MAX_BLOB_BYTES);
 }
 
 /// What a test subscriber saw: the level and message of each event.
@@ -2732,7 +2778,7 @@ fn gone_to(fx: &Effects, presenter: ConnectionId) -> Vec<Result<WindowId, String
 }
 
 fn release(
-    server: &mut WindowServer<NoPixels>,
+    server: &mut MachWindowServer<NoPixels>,
     from: ConnectionId,
     pid: u32,
     wid: WindowId,
@@ -2758,22 +2804,22 @@ fn a_released_mach_window_is_told_to_its_presenter_and_its_file_discarded() {
     let presenting = presenter(&mut server, 1700);
     let bystander = presenter(&mut server, 1701);
     // The shapes unmapped the (empty) buffers; only what the release does is of interest.
-    server.backings().0.borrow_mut().clear();
+    server.server().backings().0.borrow_mut().clear();
     let fx = release(&mut server, client, 1700, wid);
     assert_eq!(gone_to(&fx, presenting), [Ok(wid)]);
     assert!(
         gone_to(&fx, bystander).is_empty(),
         "another process's presenter is told nothing"
     );
-    assert!(server.window((Pid(1700), wid)).is_none());
+    assert!(server.server().window((Pid(1700), wid)).is_none());
     assert_eq!(
-        server.backings().0.borrow().as_slice(),
+        server.server().backings().0.borrow().as_slice(),
         [("discard", (Pid(1700), wid))]
     );
     // Releasing a window the server no longer has tells no one again.
     let fx = release(&mut server, client, 1700, wid);
     assert!(gone_to(&fx, presenting).is_empty());
-    assert!(server.window((Pid(1701), other)).is_some());
+    assert!(server.server().window((Pid(1701), other)).is_some());
 }
 
 #[test]
@@ -2783,7 +2829,7 @@ fn a_mach_connection_going_away_tells_the_presenter_of_each_of_its_windows() {
     let (first, first_window) = shaped_client(&mut server, 1710, 100, 100);
     let (second, second_window) = shaped_client(&mut server, 1710, 100, 100);
     let presenting = presenter(&mut server, 1710);
-    server.backings().0.borrow_mut().clear();
+    server.server().backings().0.borrow_mut().clear();
     // The process still has a connection after the first goes: the presenter stays and hears of that window only.
     let fx = server.disconnect(first);
     assert_eq!(gone_to(&fx, presenting), [Ok(first_window)]);
@@ -2793,7 +2839,7 @@ fn a_mach_connection_going_away_tells_the_presenter_of_each_of_its_windows() {
     assert_eq!(gone_to(&fx, presenting), [Ok(second_window)]);
     assert!(!server.is_presenter(presenting));
     assert_eq!(
-        server.backings().0.borrow().as_slice(),
+        server.server().backings().0.borrow().as_slice(),
         [
             ("discard", (Pid(1710), first_window)),
             ("discard", (Pid(1710), second_window))
@@ -2814,7 +2860,7 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
         generation: 1,
         frame: 1,
     };
-    let send_flush = |server: &mut WindowServer<NoPixels>, pid: u32, wid| {
+    let send_flush = |server: &mut MachWindowServer<NoPixels>, pid: u32, wid| {
         server.handle(
             presenting,
             Header {
@@ -2847,7 +2893,7 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
     let mut server = server();
     let (mach, mach_window) = shaped_client(&mut server, 1730, 100, 100);
     let socket = server.connect().unwrap();
-    let hello = |server: &mut WindowServer<NoPixels>, message| {
+    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
         server.handle(
             socket,
             Header {
@@ -2867,7 +2913,7 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
             backing_type: BackingType::Buffered,
         },
     );
-    let socket_window = server.window_list().0["windows"]
+    let socket_window = server.server().window_list().0["windows"]
         .as_array()
         .unwrap()
         .iter()
@@ -2875,7 +2921,7 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
         .find(|&wid| wid != mach_window)
         .unwrap();
     let presenting = presenter(&mut server, 1730);
-    server.backings().0.borrow_mut().clear();
+    server.server().backings().0.borrow_mut().clear();
     // A frame of the wrong size for the Mach window is refused, and a refusal is not an answer.
     let fx = server.handle(
         presenting,
@@ -2923,7 +2969,7 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
     let fx = server.disconnect(socket);
     assert!(presenter_deliveries(&fx, presenting).is_empty());
     assert_eq!(
-        server.backings().0.borrow().as_slice(),
+        server.server().backings().0.borrow().as_slice(),
         [("unmap", (Pid(1730), socket_window))]
     );
     // And a process with no presenter has nobody to tell.

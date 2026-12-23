@@ -35,8 +35,8 @@ use crate::limits::{
 };
 
 use super::connection::{MachConnection, ServiceRequest};
-use super::{Answer, Outcome, reply, words};
-use crate::{Backings, Delivery, Effects, Window, WindowServer};
+use super::{Answer, MachWindowServer, Outcome, reply, words};
+use crate::{Backings, Delivery, Effects, Window};
 
 /// The color spaces clients registered (`RegisterColorSpace`) besides the recorded ones. The registry is the session's and
 /// keeps them for good, as any client may later ask for one by its identifier.
@@ -125,7 +125,7 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
     }
 }
 
-impl<B: Backings> WindowServer<B> {
+impl<B: Backings> MachWindowServer<B> {
     pub(super) fn connection_call(
         &mut self,
         client: ConnectionId,
@@ -137,7 +137,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some(answer) = self.session_call(client, &call) {
             return answer;
         }
-        let Some(mach) = self.sessions.mach_mut(client) else {
+        let Some(mach) = self.clients.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         match call {
@@ -252,14 +252,14 @@ impl<B: Backings> WindowServer<B> {
             }
             // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self
-                .spaces
-                .list(request.mask)))),
+                .server
+                .spaces(request.mask)))),
             C::SpacesForWindows(request) => reply(array_reply::<CopySpacesForWindows>(ids(self
-                .spaces
+                .server
                 .spaces_for_windows(request.mask, &request.windows)))),
             // The server's own session: its user, and the request's audit session and uid, echoed.
             C::SessionDictionary(request) => reply(array_reply::<CopySessionClientDictionary>(
-                session_dictionary(request, &self.config.session_user),
+                session_dictionary(request, &self.session_user),
             )),
             _ => return None,
         })
@@ -272,8 +272,8 @@ impl<B: Backings> WindowServer<B> {
             .windows_by_order(request.cid, request.on_screen)
             // An empty mask takes every window.
             .filter(|win| {
-                (any_set == WindowTags::default() || win.tags.intersects(any_set))
-                    && (any_clear == WindowTags::default() || !win.tags.contains(any_clear))
+                (any_set == WindowTags::default() || win.tags().intersects(any_set))
+                    && (any_clear == WindowTags::default() || !win.tags().contains(any_clear))
             })
             .take(request.max.min(MAX_LISTED_WINDOWS) as usize)
             .map(Window::wid)
@@ -298,9 +298,9 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
-        let target = self.sessions.application(psn).map(|(target, _)| target);
+        let target = self.clients.application(psn).map(|(target, _)| target);
         let queued = target
-            .and_then(|target| self.sessions.mach_mut(target))
+            .and_then(|target| self.clients.mach_mut(target))
             .is_some_and(|target| {
                 if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
                     return false;
@@ -320,8 +320,8 @@ impl<B: Backings> WindowServer<B> {
 
     /// `GetKeyFocusProcess`: the front app, if it registered an application.
     fn key_focus_process(&self) -> Answer {
-        let active = self.sessions.active;
-        let psn = active.and_then(|pid| self.sessions.psn_of(pid));
+        let active = self.server.active_pid();
+        let psn = active.and_then(|pid| self.clients.psn_of(pid));
         reply(key_focus_reply(
             psn.unwrap_or(ProcessSerialNumber { high: 0, low: 0 }),
             psn.is_some(),
@@ -343,7 +343,7 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         request: &ReserveStructuralRegionIDRange,
     ) -> Answer {
-        let Some(mach) = self.sessions.mach_mut(client) else {
+        let Some(mach) = self.clients.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         let count = u64::from(request.count.max(1));
@@ -373,7 +373,7 @@ impl<B: Backings> WindowServer<B> {
         pid: Pid,
         request: AddStructuralRegionOfType,
     ) -> Answer {
-        let Some(mach) = self.sessions.mach(client) else {
+        let Some(mach) = self.clients.mach(client) else {
             return Err(MigError::BadArguments);
         };
         let in_range = mach
@@ -387,7 +387,7 @@ impl<B: Backings> WindowServer<B> {
             .count();
         let replaces = self.structural.contains_key(&request.id);
         let own_window =
-            request.wid == WindowId::NONE || self.owns_window(client, pid, request.wid);
+            request.wid == WindowId::NONE || self.server.owns_window(client, pid, request.wid);
         if !in_range
             || !own_window
             || (!replaces && holds >= MAX_STRUCTURAL_REGIONS_PER_CONNECTION)
@@ -469,7 +469,8 @@ impl<B: Backings> WindowServer<B> {
             .into_iter()
             .map(DesktopRect::from_box)
             .collect();
-        self.set_background(client, client.0, request.mask, Some(rects), fx);
+        self.server
+            .set_background(client, client.0, request.mask, Some(rects), fx);
         reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
@@ -479,10 +480,10 @@ impl<B: Backings> WindowServer<B> {
         cid: ConnectionId,
         ordered_in: bool,
     ) -> impl Iterator<Item = &Window> {
-        self.stacking
-            .front_to_back(&self.windows)
+        self.server
+            .windows_front_to_back()
             .into_iter()
-            .filter(move |win| cid == ConnectionId(0) || win.owner == cid)
+            .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
             .filter(move |win| win.is_ordered_in() == ordered_in)
     }
 

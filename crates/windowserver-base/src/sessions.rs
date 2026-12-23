@@ -1,26 +1,31 @@
 use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
-use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber};
-
-use crate::mach::MachConnection;
+use sugarplum_models::{ConnectionId, Pid};
 
 use crate::WindowKey;
 
 /// The first connection ID handed out.
 const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 
+/// Who removes the buffer files a connection's windows are drawn into, once the windows are gone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BufferOwner {
+    /// The client: the server only drops its mapping ([`Backings::unmap`](crate::Backings::unmap)).
+    #[default]
+    Client,
+    /// The server, at once ([`Backings::discard`](crate::Backings::discard)): what draws into them on the client's side
+    /// learns only later that a window is gone.
+    Server,
+}
+
 /// One client socket.
 #[derive(Default)]
 struct Client {
     registered: bool,
     pid: Option<Pid>,
-    /// What a Mach client said about itself, once it has connected.
-    mach: Option<MachConnection>,
-    /// Message ids of unhandled Mach routines already logged for this client.
-    unhandled: FxHashSet<MessageId>,
-    /// The kinds of peer-triggered warning already logged for this client.
-    warned: FxHashSet<&'static str>,
+    /// Set when it registers.
+    buffers: BufferOwner,
 }
 
 /// The connected clients and what is remembered about their processes.
@@ -77,79 +82,25 @@ impl Sessions {
                 .is_some_and(|client| *client.pid.get_or_insert(pid) == pid)
     }
 
-    /// Keep what a Mach client named when it connected.
-    pub fn set_mach(&mut self, id: ConnectionId, bundle: String, event_port: PortHandle) {
-        if let Some(client) = self.clients.get_mut(&id) {
-            client.mach = Some(MachConnection::new(bundle, event_port));
-        }
-    }
-
-    /// A Mach client's connection record.
-    pub fn mach(&self, id: ConnectionId) -> Option<&MachConnection> {
-        self.clients.get(&id)?.mach.as_ref()
-    }
-
-    /// The process serial number of the application a process registered over Mach.
-    pub fn psn_of(&self, pid: Pid) -> Option<ProcessSerialNumber> {
-        self.clients.values().find_map(|client| {
-            let app = client.mach.as_ref()?.application.as_ref()?;
-            (client.pid == Some(pid)).then_some(app.psn)
-        })
-    }
-
-    /// A Mach client's connection record, to change.
-    pub fn mach_mut(&mut self, id: ConnectionId) -> Option<&mut MachConnection> {
-        self.clients.get_mut(&id)?.mach.as_mut()
-    }
-
-    /// The connection and application registered under a process serial number.
-    pub fn application(&self, psn: ProcessSerialNumber) -> Option<(ConnectionId, Pid)> {
-        self.clients.iter().find_map(|(&id, client)| {
-            let app = client.mach.as_ref()?.application.as_ref()?;
-            (app.psn == psn).then_some((id, client.pid?))
-        })
-    }
-
-    /// The bundle identifier a Mach client named.
-    pub fn bundle_of(&self, id: ConnectionId) -> Option<&str> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.bundle.as_str())
-    }
-
-    /// The relay handle of the port a Mach client wants event wakeups on.
-    pub fn event_port_of(&self, id: ConnectionId) -> Option<PortHandle> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.event_port)
-    }
-
-    /// `true` the first time a connection calls an unhandled Mach routine.
-    pub fn first_unhandled(&mut self, id: ConnectionId, msgh_id: MessageId) -> bool {
-        self.clients
-            .get_mut(&id)
-            .is_none_or(|client| client.unhandled.insert(msgh_id))
-    }
-
-    /// `true` the first time a connection triggers a warning of this kind, so a peer cannot fill the log by repeating it.
-    pub fn first_warning(&mut self, id: ConnectionId, kind: &'static str) -> bool {
-        self.clients
-            .get_mut(&id)
-            .is_none_or(|client| client.warned.insert(kind))
-    }
-
     pub fn contains(&self, id: ConnectionId) -> bool {
         self.clients.contains_key(&id)
     }
 
-    pub fn register(&mut self, id: ConnectionId) {
-        if let Some(client) = self.clients.get_mut(&id) {
+    /// Mark a client as taking part in the session. What it said about its buffers the first time stays.
+    pub fn register(&mut self, id: ConnectionId, buffers: BufferOwner) {
+        if let Some(client) = self.clients.get_mut(&id)
+            && !client.registered
+        {
             client.registered = true;
+            client.buffers = buffers;
         }
+    }
+
+    /// Who removes the buffer files of a client's windows.
+    pub fn buffers_of(&self, id: ConnectionId) -> BufferOwner {
+        self.clients
+            .get(&id)
+            .map_or_else(BufferOwner::default, |client| client.buffers)
     }
 
     pub fn is_registered(&self, id: ConnectionId) -> bool {
@@ -177,20 +128,6 @@ impl Sessions {
     /// The process a connection named.
     pub fn pid_of(&self, id: ConnectionId) -> Option<Pid> {
         self.clients.get(&id)?.pid
-    }
-
-    /// Whether a process has a connection that connected over Mach (`NewConnectionPort`).
-    pub fn has_mach_connection(&self, pid: Pid) -> bool {
-        self.clients
-            .values()
-            .any(|client| client.pid == Some(pid) && client.mach.is_some())
-    }
-
-    /// Whether `id` is a connection that connected over Mach.
-    pub fn is_mach(&self, id: ConnectionId) -> bool {
-        self.clients
-            .get(&id)
-            .is_some_and(|client| client.mach.is_some())
     }
 
     pub fn is_connected(&self, pid: Pid) -> bool {

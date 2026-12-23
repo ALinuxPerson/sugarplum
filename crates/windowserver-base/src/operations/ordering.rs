@@ -7,7 +7,7 @@ use crate::{Backings, Effects, WindowKey, WindowServer};
 impl<B: Backings> WindowServer<B> {
     /// Make `target` the front app, as `requester` asked: `ActivatePid` from a socket client and
     /// `SetFrontProcess` from a Mach client both end here. Returns whether the screen changed.
-    pub(crate) fn request_activation(
+    pub fn request_activation(
         &mut self,
         pid: Pid,
         target: Pid,

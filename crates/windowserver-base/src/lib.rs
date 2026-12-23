@@ -10,7 +10,7 @@
 /// Log a warning a peer can trigger: the first of each kind on a connection at `warn`, the repeats at `debug`.
 macro_rules! peer_warn {
     ($server:expr, $client:expr, $kind:literal, $($rest:tt)+) => {
-        if $server.sessions.first_warning($client, $kind) {
+        if $server.clients.first_warning($client, $kind) {
             tracing::warn!($($rest)+);
         } else {
             tracing::debug!($($rest)+);
@@ -20,6 +20,7 @@ macro_rules! peer_warn {
 
 mod background;
 mod backing;
+mod changes;
 mod events;
 mod groups;
 mod input;
@@ -40,22 +41,23 @@ mod window_list;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, HostTime, Pid,
-    PortHandle, RefreshRate, ScreenshotError, Seq, WindowId,
+    RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, WindowId,
 };
 use sugarplum_protocol::ServerMessage;
 
 pub use backing::Backings;
+pub use changes::{Change, ChangeKind};
 pub use input::{Hotkey, Input, is_modifier};
-pub use mach::{Application, MachConnection, StructuralRegion};
+pub use mach::{Application, MachConnection, MachWindow, MachWindowServer, StructuralRegion};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
-pub use window::{MachWindow, Window, WindowKey};
+pub use sessions::BufferOwner;
+pub use window::{Window, WindowKey};
 pub use window_list::WindowListRequest;
 
 use background::Background;
 use groups::OrderingGroups;
 use input::Keyboard;
-use key_translation::KeyTranslation;
 use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -78,18 +80,6 @@ pub struct Config {
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
     /// forwarding them.
     pub hotkeys: bool,
-    /// The user the compositor runs as, which the session dictionary names (`CopySessionClientDictionary`). Base does no
-    /// I/O: the compositor looks it up.
-    pub session_user: sugarplum_mig::connection::SessionUser,
-}
-
-/// What a client of Apple's SkyLight names when it connects, besides its process.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct MachClient {
-    /// Its bundle identifier.
-    pub bundle: String,
-    /// The relay's handle for the port it wants event wakeups on.
-    pub event_port: PortHandle,
 }
 
 /// A message to put on a client's socket.
@@ -122,10 +112,13 @@ pub struct Effects {
     pub moved: bool,
     /// A compositor shortcut was pressed.
     pub hotkey: Option<Hotkey>,
+    /// What changed that a layer around the server may keep state of its own for, in order. Ignoring it is harmless.
+    pub changes: Vec<Change>,
 }
 
 impl Effects {
-    fn send(&mut self, to: ConnectionId, pid: Pid, message: ServerMessage) {
+    /// Add a message with no payload.
+    pub fn send(&mut self, to: ConnectionId, pid: Pid, message: ServerMessage) {
         self.deliveries.push(Delivery {
             to,
             pid,
@@ -145,31 +138,9 @@ pub struct WindowServer<B> {
     spaces: Spaces,
     pointer: Pointer,
     keyboard: Keyboard,
-    /// What keys type in the Mach clients' events.
-    key_translation: KeyTranslation,
     background: Background,
     sessions: Sessions,
     menu_bars: MenuBars,
-    memory: mach::Memory,
-    /// The color spaces clients registered, for the whole session.
-    color_spaces: mach::ColorSpaces,
-    /// The seed of the display system state Apple's SkyLight caches: it sends back the one it has, and gets the
-    /// state only when it differs. Starts at 8 (what the Big Sur reference VM answered) and is bumped by nothing yet:
-    /// the display configuration does not change after the session starts.
-    display_seed: u64,
-    /// The seed of the display configuration `DisplayChangedSeedCheckValidity` compares against: 4 as recorded.
-    display_changed_seed: sugarplum_models::DisplayChangedSeed,
-    /// The next number for a show or hide request queued for an application.
-    next_service_request: u32,
-    /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
-    presenters: rustc_hash::FxHashMap<ConnectionId, Pid>,
-    /// The structural regions clients added, by id, and the next id to hand out.
-    structural:
-        std::collections::BTreeMap<sugarplum_models::StructuralRegionId, mach::StructuralRegion>,
-    next_structural_id: sugarplum_models::StructuralRegionId,
-    /// The latest time the caller gave the server: the timestamp of events that no input
-    /// stamped, such as an app's activation.
-    clock: HostTime,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -185,19 +156,9 @@ impl<B: Backings> WindowServer<B> {
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
-            key_translation: KeyTranslation::default(),
             background: Background::default(),
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
-            memory: mach::Memory::default(),
-            color_spaces: mach::ColorSpaces::default(),
-            display_seed: 8,
-            display_changed_seed: sugarplum_models::DisplayChangedSeed(4),
-            next_service_request: 1,
-            presenters: rustc_hash::FxHashMap::default(),
-            structural: std::collections::BTreeMap::new(),
-            next_structural_id: sugarplum_models::StructuralRegionId(1),
-            clock: HostTime::default(),
         }
     }
 
@@ -233,6 +194,33 @@ impl<B: Backings> WindowServer<B> {
     /// The window with this key.
     pub fn window(&self, key: WindowKey) -> Option<&Window> {
         self.windows.get(key)
+    }
+
+    /// The window with this number, whichever process owns it.
+    pub fn find_window(&self, wid: WindowId) -> Option<&Window> {
+        self.windows.find(wid)
+    }
+
+    /// Whether `client` owns the window `wid` of process `pid`.
+    pub fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
+        self.windows
+            .get((pid, wid))
+            .is_some_and(|win| win.owner == client)
+    }
+
+    /// Every window, on screen or not, front to back.
+    pub fn windows_front_to_back(&self) -> Vec<&Window> {
+        self.stacking.front_to_back(&self.windows)
+    }
+
+    /// The Spaces that match a mask.
+    pub fn spaces(&self, mask: SpaceMask) -> Vec<SpaceId> {
+        self.spaces.list(mask)
+    }
+
+    /// The Spaces that match a mask and hold any of these windows.
+    pub fn spaces_for_windows(&self, mask: SpaceMask, windows: &[WindowId]) -> Vec<SpaceId> {
+        self.spaces.spaces_for_windows(mask, windows)
     }
 
     /// Windows whose latest frame has not been presented.
@@ -328,7 +316,6 @@ impl<B: Backings> WindowServer<B> {
     /// Move the fades to `now`. The first call after a fade began is when it
     /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
     pub fn tick(&mut self, now: HostTime) -> bool {
-        self.clock = self.clock.max(now);
         let mut changed = false;
         for win in self.windows.iter_mut() {
             if win.is_fading() {
@@ -376,83 +363,45 @@ impl<B: Backings> WindowServer<B> {
         self.sessions.identify(client, pid)
     }
 
-    /// The bundle identifier a Mach client named when it connected.
-    pub fn bundle_of(&self, client: ConnectionId) -> Option<&str> {
-        self.sessions.bundle_of(client)
-    }
-
-    /// The relay handle of the port a Mach client wants its event wakeups on.
-    pub fn event_port_of(&self, client: ConnectionId) -> Option<PortHandle> {
-        self.sessions.event_port_of(client)
-    }
-
-    /// What a Mach client has told the server and made it hold, or `None` for a connection that did not connect over Mach.
-    pub fn mach_connection(&self, client: ConnectionId) -> Option<&MachConnection> {
-        self.sessions.mach(client)
-    }
-
-    /// The structural regions clients added, in id order.
-    pub fn structural_regions(
-        &self,
-    ) -> impl Iterator<Item = (sugarplum_models::StructuralRegionId, &StructuralRegion)> {
-        self.structural.iter().map(|(&id, region)| (id, region))
-    }
-
-    /// Whether a connection is a presenter, which no app pid is bound to.
-    pub fn is_presenter(&self, client: ConnectionId) -> bool {
-        self.presenters.contains_key(&client)
-    }
-
     /// Whether a client socket has named this process and not yet closed.
     pub fn is_connected(&self, pid: Pid) -> bool {
         self.sessions.is_connected(pid)
     }
 
+    /// The process a connection named.
+    pub fn pid_of(&self, client: ConnectionId) -> Option<Pid> {
+        self.sessions.pid_of(client)
+    }
+
+    /// Whether a connection takes part in the session ([`WindowServer::register`]).
+    pub fn is_registered(&self, client: ConnectionId) -> bool {
+        self.sessions.is_registered(client)
+    }
+
+    /// The connections that take part in the session with the process each named, in connection order.
+    pub fn registered(&self) -> impl Iterator<Item = (ConnectionId, Pid)> {
+        self.sessions.registered()
+    }
+
     /// Register a client: bind it to the process it names, as every message does, and mark it as taking part
-    /// in the session. `Connect` and the Mach handshake's `NewConnectionPort` both do exactly this and
-    /// differ only in `mach`, what a Mach client names besides its process. `false` if the client names
-    /// another process than before, in which case nothing changed.
-    fn register_client(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        mach: Option<MachClient>,
-    ) -> bool {
+    /// in the session. Every protocol's handshake does exactly this and differs only in `buffers`, which the
+    /// first registration decides. `false` if the client names another process than before, in which case
+    /// nothing changed.
+    pub fn register(&mut self, client: ConnectionId, pid: Pid, buffers: BufferOwner) -> bool {
         if !self.identify(client, pid) {
             return false;
         }
-        self.sessions.register(client);
-        if let Some(MachClient { bundle, event_port }) = mach {
-            self.sessions.set_mach(client, bundle, event_port);
-        }
+        self.sessions.register(client, buffers);
         true
     }
 
     /// Remove a client and its windows.
     pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
-        let mut fx = self.disconnect_client(client);
-        self.route_mach(&mut fx);
-        fx
-    }
-
-    fn disconnect_client(&mut self, client: ConnectionId) -> Effects {
         let mut fx = Effects::default();
-        self.memory.forget(client);
-        if let Some(presenting) = self.presenters.remove(&client) {
-            self.client_backing_presenter_left(presenting);
-        }
-        self.structural.retain(|_, region| region.owner != client);
-        let mach = self.sessions.is_mach(client);
+        let buffers = self.sessions.buffers_of(client);
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
-        // The windows of a Mach connection are told to the process's presenter, which is still there at this point: it
-        // goes with the process's last Mach connection, just below.
-        let presenter = self.presenter_of(pid).filter(|_| mach);
-        // The presenter of a process goes with its last Mach connection.
-        if !self.sessions.has_mach_connection(pid) {
-            self.presenters.retain(|_, presenting| *presenting != pid);
-        }
         self.background.remove_client(client);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {
@@ -468,14 +417,8 @@ impl<B: Backings> WindowServer<B> {
         for &key in &released {
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
-            if mach {
-                self.backings.discard(key);
-            } else {
-                self.backings.unmap(key);
-            }
-            if let Some(presenter) = presenter {
-                fx.send(presenter, pid, ServerMessage::WindowGone { wid: key.1 });
-            }
+            self.drop_buffer(key, buffers);
+            fx.report(ChangeKind::WindowReleased { key, owner: client });
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);
@@ -486,7 +429,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if !self.sessions.is_connected(pid) {
             self.sessions.forget(pid);
-            self.drop_pages(pid, &mut fx);
+            fx.report(ChangeKind::ProcessLeft(pid));
             if self.sessions.active == Some(pid) {
                 self.sessions.active = None;
                 if let Some((next, _)) = self.front_window() {
@@ -496,6 +439,14 @@ impl<B: Backings> WindowServer<B> {
             }
         }
         fx
+    }
+
+    /// Drop the pixels of a window that is gone, and its buffer file if that is the server's to remove.
+    fn drop_buffer(&mut self, key: WindowKey, buffers: BufferOwner) {
+        match buffers {
+            BufferOwner::Client => self.backings.unmap(key),
+            BufferOwner::Server => self.backings.discard(key),
+        }
     }
 
     /// Answer a screenshot request.

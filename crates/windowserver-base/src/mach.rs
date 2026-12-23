@@ -10,12 +10,18 @@ mod backing;
 mod calls;
 mod connection;
 mod memory;
+mod presenter;
+mod server;
+mod window_state;
 mod windows;
 
-pub(crate) use backing::ClientBacking;
-pub(crate) use calls::ColorSpaces;
 pub use connection::{Application, MachConnection, StructuralRegion};
-pub(crate) use memory::Memory;
+pub use server::MachWindowServer;
+pub use window_state::MachWindow;
+
+use backing::ClientBacking;
+use calls::ColorSpaces;
+use memory::Memory;
 
 use sugarplum_mig::handshake::{
     ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -45,7 +51,7 @@ use sugarplum_models::{
 use sugarplum_protocol::spaces::MANAGEMENT_MODE;
 use sugarplum_protocol::{Header, ServerMessage};
 
-use crate::{Backings, Delivery, Effects, MachClient, WindowServer};
+use crate::{Backings, BufferOwner, Delivery, Effects};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -119,7 +125,7 @@ fn done<R: RequestMessage>() -> Answer {
 const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
 
-impl<B: Backings> WindowServer<B> {
+impl<B: Backings> MachWindowServer<B> {
     /// Handle a Mach request the relay forwarded on `client`'s socket. `payload` holds the message and its
     /// out-of-line blob. The reply, if the request has a token, is in the returned effects.
     pub(crate) fn mach_request(
@@ -141,6 +147,7 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         }
         let answer = self.mach_answer(client, header.pid, port, msgh_id, payload, &mut fx);
+        self.settle(&mut fx);
         let reply = match answer {
             Ok(Some(reply)) => reply,
             Ok(None) => return fx,
@@ -183,7 +190,7 @@ impl<B: Backings> WindowServer<B> {
         })?;
         // The connection port is the client's own: only the process that bound it may use it.
         if port == PortKind::Connection
-            && !(self.sessions.is_registered(client) && self.sessions.identify(client, pid))
+            && !(self.server.is_registered(client) && self.server.identify(client, pid))
         {
             peer_warn!(
                 self,
@@ -225,25 +232,25 @@ impl<B: Backings> WindowServer<B> {
             }
             // Stored on the connection.
             Call::SetProcessNotifyInterests(SetProcessNotifyInterests { option, kinds }) => {
-                if let Some(mach) = self.sessions.mach_mut(client) {
+                if let Some(mach) = self.clients.mach_mut(client) {
                     mach.process_interests = (option, kinds);
                 }
                 done::<SetProcessNotifyInterests>()
             }
             Call::SetConnectionNotifyInterests(SetConnectionNotifyInterests { kinds }) => {
-                if let Some(mach) = self.sessions.mach_mut(client) {
+                if let Some(mach) = self.clients.mach_mut(client) {
                     mach.connection_interests = kinds;
                 }
                 done::<SetConnectionNotifyInterests>()
             }
             Call::SetGestureEventSubmask(SetGestureEventSubmask { mask }) => {
-                if let Some(mach) = self.sessions.mach_mut(client) {
+                if let Some(mach) = self.clients.mach_mut(client) {
                     mach.gesture_mask = mask;
                 }
                 done::<SetGestureEventSubmask>()
             }
             Call::EnableWindowModificationNotifications(switch) => {
-                let Some(mach) = self.sessions.mach_mut(client) else {
+                let Some(mach) = self.clients.mach_mut(client) else {
                     return Err(MigError::BadArguments);
                 };
                 mach.window_modification = switch.enable != Word(0);
@@ -253,7 +260,7 @@ impl<B: Backings> WindowServer<B> {
                 ))
             }
             Call::EnableOcclusionNotifications(switch) => {
-                let Some(mach) = self.sessions.mach_mut(client) else {
+                let Some(mach) = self.clients.mach_mut(client) else {
                     return Err(MigError::BadArguments);
                 };
                 mach.occlusion = switch.enable != Word(0);
@@ -268,7 +275,7 @@ impl<B: Backings> WindowServer<B> {
             Call::SetFrontProcess(front) => self.set_front_process(client, pid, &front, fx),
             // Answered from state, as the Rust SkyLight overlay answers the matching call.
             Call::GetDockRectWithReason(_) => {
-                let dock = self.dock_bounds();
+                let dock = self.server.dock_bounds();
                 reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
                     rect: dock.rect,
                     reason: dock.reason,
@@ -318,7 +325,7 @@ impl<B: Backings> WindowServer<B> {
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
             Call::Unhandled(routine) => {
                 let (name, id, pid) = (routine.name, routine.id, pid.0);
-                if self.sessions.first_unhandled(client, id) {
+                if self.clients.first_unhandled(client, id) {
                     tracing::info!("unhandled routine={name} id={id} port={port:?} pid={pid}");
                 } else {
                     tracing::debug!("unhandled routine={name} id={id} port={port:?} pid={pid}");
@@ -360,7 +367,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// `SetNotifications`: change the notification word of the sender's own application.
     fn set_notifications(&mut self, client: ConnectionId, set: &SetNotifications) -> Answer {
-        let Some((owner, _)) = self.sessions.application(set.psn) else {
+        let Some((owner, _)) = self.clients.application(set.psn) else {
             return reply(ReplyMessage::encode(&SetNotificationsReply {
                 status: PROC_NOT_FOUND,
                 word: Word(0),
@@ -372,7 +379,7 @@ impl<B: Backings> WindowServer<B> {
                 word: Word(0),
             }));
         }
-        let Some(mach) = self.sessions.mach_mut(client) else {
+        let Some(mach) = self.clients.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         mach.notifications = set.apply(mach.notifications);
@@ -403,7 +410,7 @@ impl<B: Backings> WindowServer<B> {
         ))
     }
 
-    /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register_client`]),
+    /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register`](crate::WindowServer::register)),
     /// keeping what it named besides its process. The connection id is the socket's [`ConnectionId`], nonzero
     /// and never repeated between sockets of either protocol.
     fn new_connection_port(
@@ -422,14 +429,16 @@ impl<B: Backings> WindowServer<B> {
             return Err(MigError::BadArguments);
         }
         // A socket is one connection: a second `NewConnectionPort` on it is refused.
-        let mach = MachClient {
-            bundle: bundle.clone(),
-            event_port,
-        };
-        if self.sessions.is_registered(client) || !self.register_client(client, pid, Some(mach)) {
+        // Its readback library draws the windows into buffer files and learns only from `WindowGone` that one is gone, so
+        // the server removes them.
+        if self.server.is_registered(client)
+            || !self.server.register(client, pid, BufferOwner::Server)
+        {
             peer_warn!(self, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
             return Err(MigError::BadArguments);
         }
+        self.clients
+            .set_mach(client, pid, bundle.clone(), event_port);
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
         Ok(ReplyMessage::encode(&NewConnectionPortReply {
             cid: client,
@@ -443,9 +452,9 @@ impl<B: Backings> WindowServer<B> {
         ask: ConnectionGetPidAndVersion,
     ) -> Result<Vec<u8>, MigError> {
         let pid = self
-            .sessions
+            .server
             .pid_of(ask.cid)
-            .filter(|_| self.sessions.is_registered(ask.cid))
+            .filter(|_| self.server.is_registered(ask.cid))
             .ok_or(MigError::BadArguments)?;
         Ok(ReplyMessage::encode(&ConnectionGetPidAndVersionReply {
             pid,
@@ -467,14 +476,14 @@ impl<B: Backings> WindowServer<B> {
         if app.pid != pid
             || reserved
             || self
-                .sessions
+                .clients
                 .application(app.psn)
                 .is_some_and(|(owner, _)| owner != client)
         {
             peer_warn!(self, client, "CreateApplication refused", pid = pid.0, app_pid = app.pid.0, psn = %app.psn, "CreateApplication refused");
             return Err(MigError::BadArguments);
         }
-        let Some(mach) = self.sessions.mach_mut(client) else {
+        let Some(mach) = self.clients.mach_mut(client) else {
             return Err(MigError::BadArguments);
         };
         tracing::info!(pid = pid.0, psn = %app.psn, name = %app.name, "Mach application");
@@ -497,7 +506,7 @@ impl<B: Backings> WindowServer<B> {
         let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
             pid
         } else {
-            let Some((_, target)) = self.sessions.application(front.psn) else {
+            let Some((_, target)) = self.clients.application(front.psn) else {
                 peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
@@ -508,7 +517,7 @@ impl<B: Backings> WindowServer<B> {
             };
             target
         };
-        let changed = self.request_activation(
+        let changed = self.server.request_activation(
             pid,
             target,
             FrontOptions::from_bits_retain(front.options.0),
@@ -522,6 +531,7 @@ impl<B: Backings> WindowServer<B> {
 #[cfg(test)]
 mod tests {
     use rustc_hash::FxHashMap;
+    use sugarplum_mig::connection::SessionUser;
     use sugarplum_mig::handshake::{ClientFlags, GetCoreGraphicsServerVersion, GetSessionPort};
     use sugarplum_mig::message::{Descriptor, Disposition, Message, MessageBuilder};
     use sugarplum_mig::routine::RequestMessage;
@@ -542,15 +552,14 @@ mod tests {
         }
     }
 
-    fn server() -> WindowServer<NoPixels> {
+    fn server() -> MachWindowServer<NoPixels> {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::default(),
             keyboard_layout: "us".to_string(),
             hotkeys: false,
-            session_user: sugarplum_mig::connection::SessionUser::default(),
         };
-        WindowServer::new(config, NoPixels)
+        MachWindowServer::new(config, SessionUser::default(), NoPixels)
     }
 
     fn header(pid: u32, token: u32) -> Header {
@@ -570,7 +579,7 @@ mod tests {
 
     /// Send a request and return the one reply payload, as the relay would receive it.
     fn call(
-        server: &mut WindowServer<NoPixels>,
+        server: &mut MachWindowServer<NoPixels>,
         client: ConnectionId,
         who: Header,
         port: PortKind,
@@ -693,8 +702,8 @@ mod tests {
                 disposition: Disposition::MakeSend
             }]
         );
-        assert_eq!(server.sessions.pid_of(socket), Some(Pid(0x39c)));
-        assert!(server.sessions.is_registered(socket));
+        assert_eq!(server.server().pid_of(socket), Some(Pid(0x39c)));
+        assert!(server.server().is_registered(socket));
         assert_eq!(server.bundle_of(socket), Some("com.apple.calculator"));
         assert_eq!(server.event_port_of(socket), Some(PortHandle(3)));
 
@@ -757,7 +766,7 @@ mod tests {
         new[38] = Disposition::CopySend.into();
         let reply = call(&mut server, socket, header(9, 1), PortKind::Session, &new);
         assert_eq!(retcode(&reply), code(MigError::TypeError));
-        assert!(!server.sessions.is_registered(socket));
+        assert!(!server.server().is_registered(socket));
     }
 
     #[test]
@@ -828,10 +837,10 @@ mod tests {
             assert_eq!(&reply[20..24], &29911i32.to_le_bytes());
         }
         assert!(
-            !server.sessions.first_unhandled(socket, MessageId(29811)),
+            !server.clients.first_unhandled(socket, MessageId(29811)),
             "already seen"
         );
-        assert!(server.sessions.first_unhandled(socket, MessageId(29807)));
+        assert!(server.clients.first_unhandled(socket, MessageId(29807)));
     }
 
     #[test]
@@ -848,18 +857,18 @@ mod tests {
             PortKind::Session,
             &new_connection("com.apple.calculator"),
         );
-        let registered: FxHashMap<_, _> = server.sessions.registered().collect();
+        let registered: FxHashMap<_, _> = server.server().registered().collect();
         assert_eq!(
             registered,
             FxHashMap::from_iter([(socket, Pid(20)), (mach, Pid(30))])
         );
-        assert!(server.sessions.is_connected(Pid(30)));
+        assert!(server.server().is_connected(Pid(30)));
 
         // The relay closes the per-connection socket: the server forgets the client.
         let _ = server.disconnect(mach);
-        assert!(!server.sessions.contains(mach));
-        assert!(!server.sessions.is_connected(Pid(30)));
-        let registered: Vec<_> = server.sessions.registered().collect();
+        assert!(!server.clients.contains(mach));
+        assert!(!server.server().is_connected(Pid(30)));
+        let registered: Vec<_> = server.server().registered().collect();
         assert_eq!(registered, [(socket, Pid(20))]);
     }
 
@@ -876,14 +885,14 @@ mod tests {
                 &RequestMessage::encode(&GetSessionPort),
             );
         }
-        assert_eq!(server.sessions.pid_of(control), None);
-        assert!(!server.sessions.is_registered(control));
-        assert_eq!(server.sessions.registered().count(), 0);
+        assert_eq!(server.server().pid_of(control), None);
+        assert!(!server.server().is_registered(control));
+        assert_eq!(server.server().registered().count(), 0);
     }
 
     /// All the deliveries a Mach request leads to, in order.
     fn effects(
-        server: &mut WindowServer<NoPixels>,
+        server: &mut MachWindowServer<NoPixels>,
         client: ConnectionId,
         who: Header,
         port: PortKind,
@@ -899,7 +908,7 @@ mod tests {
     }
 
     /// A client of pid `pid` on a new socket, connected as `NewConnectionPort` connects it.
-    fn mach_client(server: &mut WindowServer<NoPixels>, pid: u32) -> ConnectionId {
+    fn mach_client(server: &mut MachWindowServer<NoPixels>, pid: u32) -> ConnectionId {
         let socket = server.connect().unwrap();
         let _ = call(
             server,
@@ -1087,7 +1096,7 @@ mod tests {
         assert_eq!(retcode(&reply), 0);
         assert_eq!(
             server
-                .sessions
+                .clients
                 .mach(client)
                 .unwrap()
                 .application
@@ -1116,7 +1125,7 @@ mod tests {
         );
         assert_eq!(retcode(&reply), code(MigError::BadArguments));
 
-        assert_eq!(server.active_pid(), None);
+        assert_eq!(server.server().active_pid(), None);
         let front = SetFrontProcess {
             psn: app.psn,
             options: Word(0),
@@ -1138,7 +1147,7 @@ mod tests {
         ));
         assert!(!server.mach_connection(client).unwrap().events.is_empty());
         assert_eq!(retcode(&fx.deliveries.last().unwrap().payload), 0);
-        assert_eq!(server.active_pid(), Some(Pid(30)));
+        assert_eq!(server.server().active_pid(), Some(Pid(30)));
         // An unknown number is refused, and kCurrentProcess names the sender.
         let unknown = SetFrontProcess {
             psn: ProcessSerialNumber { high: 0, low: 7 },
@@ -1167,7 +1176,7 @@ mod tests {
             PortKind::Connection,
             &RequestMessage::encode(&current),
         );
-        assert_eq!(server.active_pid(), Some(Pid(31)));
+        assert_eq!(server.server().active_pid(), Some(Pid(31)));
     }
 
     #[test]
@@ -1202,7 +1211,7 @@ mod tests {
             );
         }
         assert_eq!(
-            server.sessions.mach(client).unwrap().notifications,
+            server.clients.mach(client).unwrap().notifications,
             Word(0x20d010)
         );
         // An unknown process, and a process of another connection.
@@ -1261,7 +1270,7 @@ mod tests {
             panic!("expected the reply, got {:?}", fx.deliveries);
         };
         assert_eq!((reply.payload.len(), retcode(&reply.payload)), (36, 0));
-        let mach = server.sessions.mach(client).unwrap();
+        let mach = server.clients.mach(client).unwrap();
         assert_eq!(mach.connection_interests, interests.kinds);
         assert_eq!(mach.process_interests, (Word(2), process.kinds));
         let mask = SetGestureEventSubmask {
@@ -1274,10 +1283,7 @@ mod tests {
             PortKind::Connection,
             &RequestMessage::encode(&mask),
         );
-        assert_eq!(
-            server.sessions.mach(client).unwrap().gesture_mask,
-            mask.mask
-        );
+        assert_eq!(server.clients.mach(client).unwrap().gesture_mask, mask.mask);
     }
 
     #[test]
@@ -1306,7 +1312,7 @@ mod tests {
         use sugarplum_mig::session::{GetDockRectWithReason, GetSpaceManagementMode};
         let mut server = server();
         let client = mach_client(&mut server, 30);
-        let dock = server.dock_bounds();
+        let dock = server.server().dock_bounds();
         let reply = call(
             &mut server,
             client,

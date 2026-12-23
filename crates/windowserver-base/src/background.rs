@@ -116,7 +116,7 @@ impl<B: Backings> WindowServer<B> {
     ///
     /// A shape set under the pointer sends [`InputAction::Entered`] at once, as
     /// if the pointer had just arrived, if the mask asks for it.
-    pub(crate) fn set_background(
+    pub fn set_background(
         &mut self,
         client: ConnectionId,
         cid: u32,

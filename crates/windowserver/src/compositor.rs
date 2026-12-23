@@ -14,7 +14,7 @@ use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
 use sugarplum_windowserver_base::{
-    Backings, Effects, Input, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
+    Backings, Effects, Input, MachWindowServer, ScreenshotRequest, WindowKey, WindowListRequest,
 };
 
 use crate::ipc::IpcServer;
@@ -125,7 +125,7 @@ pub fn insert_error<T>(error: InsertError<T>) -> anyhow::Error {
 }
 
 pub struct Compositor {
-    pub server: WindowServer<Mappings>,
+    pub server: MachWindowServer<Mappings>,
     ipc: IpcServer,
     screenshots: Vec<ScreenshotRequest>,
     /// Where `OP_WINDOW_LIST` files go: the screenshot directory.
@@ -133,7 +133,11 @@ pub struct Compositor {
 }
 
 impl Compositor {
-    pub const fn new(server: WindowServer<Mappings>, ipc: IpcServer, debug_dir: PathBuf) -> Self {
+    pub const fn new(
+        server: MachWindowServer<Mappings>,
+        ipc: IpcServer,
+        debug_dir: PathBuf,
+    ) -> Self {
         Self {
             server,
             ipc,

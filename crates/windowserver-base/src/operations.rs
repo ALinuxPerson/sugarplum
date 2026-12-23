@@ -12,8 +12,8 @@ use sugarplum_models::{
 use sugarplum_protocol::{AppPolicy, ClientMessage, DockBounds, FadeProperty, ServerMessage};
 
 use crate::{
-    Backings, Effects, ScreenshotRequest, Window, WindowKey, WindowListRequest, WindowServer,
-    screenshot, window_list,
+    Backings, ChangeKind, Effects, ScreenshotRequest, Window, WindowKey, WindowListRequest,
+    WindowServer, screenshot, window_list,
 };
 
 /// Where a new window goes on an axis if the app asks for a spot off screen.
@@ -34,7 +34,7 @@ fn truncated_title(mut title: String) -> String {
 impl<B: Backings> WindowServer<B> {
     /// Keep what `client` says about its menu bar. Shared by the socket protocol's `MenuBars` and Apple's `SetMenuBars`.
     /// Returns whether the screen changed.
-    pub(crate) fn set_menu_bar(
+    pub fn set_menu_bar(
         &mut self,
         client: ConnectionId,
         pid: Pid,
@@ -86,16 +86,49 @@ impl<B: Backings> WindowServer<B> {
         Some((wid, changed))
     }
 
-    /// Whether `client` owns the window `wid` of process `pid`.
-    pub(crate) fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
-        self.windows
-            .get((pid, wid))
-            .is_some_and(|win| win.owner == client)
+    /// Create a window for `client`, its owner, where [`ClientMessage::Create`] would place it, but not ordered in until the
+    /// client orders it: a frame that arrives first is stored, not mapped. Returns the new window and whether the screen
+    /// changed, or `None` if the client has the most windows it may.
+    pub fn create_window_ordered_out(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        rect: DesktopRect,
+        backing_type: BackingType,
+        fx: &mut Effects,
+    ) -> Option<(WindowId, bool)> {
+        let (wid, changed) = self.create_window(client, pid, rect, backing_type, fx)?;
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.ordered = Some(false);
+        }
+        Some((wid, changed))
     }
 
-    /// Change the state as an accepted message says. Returns whether the screen
+    /// Keep whole rows of a window's `size` pixels, from row `first_row` ([`Backings::store`]), and take what is kept as
+    /// its next frame. Returns whether the screen changed: not if there is no such window.
+    pub fn store_frame(
+        &mut self,
+        key: WindowKey,
+        size: PixelSize,
+        first_row: u32,
+        rows: &[u8],
+    ) -> bool {
+        let Some(win) = self.windows.get_mut(key) else {
+            return false;
+        };
+        win.take_frame(size, Stride::packed(size.width));
+        self.backings.store(key, size, first_row, rows);
+        true
+    }
+
+    /// Change the state as an accepted message of process `pid` says. Returns whether the screen
     /// changed.
-    pub(crate) fn apply(
+    ///
+    /// This is where the requests of every protocol end. The caller has checked that the sender may make this one: `apply`
+    /// itself does not look at who owns the window. `seq` numbers the answer of the requests that are answered later (a
+    /// screenshot, a window list); no other request is answered here. Messages to clients and the
+    /// [changes](Effects::changes) a layer may follow are added to `fx`.
+    pub fn apply(
         &mut self,
         pid: Pid,
         seq: Seq,
@@ -142,6 +175,7 @@ impl<B: Backings> WindowServer<B> {
                     .is_some_and(|win| win.rect.size != rect.size),
                 _ => false,
             };
+        let size_before = self.windows.get(key).map(Window::pixel_size);
         let changed = match message {
             C::StatusItem { registered, .. } => {
                 self.register_status_item(key, registered, status, fx)
@@ -218,7 +252,12 @@ impl<B: Backings> WindowServer<B> {
         if resized {
             self.layout_status(Some(key), fx);
         }
-        self.client_backing_resized(key, fx);
+        if let Some(before) = size_before
+            && let Some(size) = self.windows.get(key).map(Window::pixel_size)
+            && size != before
+        {
+            fx.report(ChangeKind::WindowResized { key, size });
+        }
         changed
     }
 
@@ -404,21 +443,13 @@ impl<B: Backings> WindowServer<B> {
     fn release_window(&mut self, key: WindowKey, status: bool, fx: &mut Effects) -> bool {
         let (pid, wid) = key;
         let front = self.is_active_front(key);
-        let mach = self
-            .windows
-            .get(key)
-            .is_some_and(|win| self.sessions.is_mach(win.owner));
         if let Some(win) = self.windows.remove(key) {
-            self.release_client_backing(&win, fx);
+            fx.report(ChangeKind::WindowReleased {
+                key,
+                owner: win.owner,
+            });
             self.spaces.forget_window(wid);
-            if mach {
-                self.backings.discard(key);
-                self.tell_presenter_gone(pid, wid, fx);
-            } else {
-                self.backings.unmap(key);
-            }
-            // The window's structural regions go with it.
-            self.structural.retain(|_, region| region.wid != wid);
+            self.drop_buffer(key, self.sessions.buffers_of(win.owner));
         }
         if status {
             self.stacking.status.retain(|&k| k != key);
@@ -638,7 +669,8 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
-    pub(crate) fn dock_bounds(&self) -> DockBounds {
+    /// Where the Dock is: its visible pixels.
+    pub fn dock_bounds(&self) -> DockBounds {
         let desktop = self.config.desktop;
         // The Dock's window can cover the desktop. Only its visible pixels
         // occupy screen space, just as only those pixels receive clicks.

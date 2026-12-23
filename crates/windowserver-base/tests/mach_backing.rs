@@ -11,7 +11,7 @@ use sugarplum_mig::backing::{
 use sugarplum_mig::connection::{
     CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
     GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
-    RegisterColorSpace, recorded_color_space,
+    RegisterColorSpace, SessionUser, recorded_color_space,
 };
 use sugarplum_mig::event_stream::{StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
@@ -34,7 +34,7 @@ use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::limits::{
     MAX_BACKING_READS_PER_CONNECTION, MAX_COLOR_SPACE_BYTES, MAX_COLOR_SPACES,
 };
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Effects, Input, MachWindowServer, WindowKey};
 
 /// Backings as the compositor keeps them, in memory: stored rows, which a mapping or unmapping replaces.
 #[derive(Default)]
@@ -64,7 +64,7 @@ impl Backings for Pixels {
     }
 }
 
-type Server = WindowServer<Pixels>;
+type Server = MachWindowServer<Pixels>;
 
 fn server_at(scale: u32) -> Server {
     let config = Config {
@@ -72,9 +72,8 @@ fn server_at(scale: u32) -> Server {
         scale: DisplayScale::new(scale),
         keyboard_layout: "us".to_string(),
         hotkeys: false,
-        session_user: sugarplum_mig::connection::SessionUser::default(),
     };
-    WindowServer::new(config, Pixels::default())
+    MachWindowServer::new(config, SessionUser::default(), Pixels::default())
 }
 
 /// A Mach client: its socket and process. `token` numbers its requests.
@@ -269,7 +268,7 @@ fn activate(server: &mut Server, client: Client) {
         options: sugarplum_models::FrontOptions::empty(),
     };
     let _ = socket_message(server, client, message);
-    assert_eq!(server.active_pid(), Some(client.pid));
+    assert_eq!(server.server().active_pid(), Some(client.pid));
 }
 
 /// What the server asked the relay to do with memory, without the reply.
@@ -457,21 +456,27 @@ fn a_backing_goes_from_the_request_for_it_to_a_published_frame() {
         panic!("one read")
     };
     assert_eq!((read.handle, read.offset, read.len), (pixels, 0, 160));
-    assert_eq!(server.dirty_windows().count(), 0);
+    assert_eq!(server.server().dirty_windows().count(), 0);
 
     let fx = answer(&mut server, client, read, 0xff);
     assert!(fx.redraw);
-    let win = server.window(key).unwrap();
+    let win = server.server().window(key).unwrap();
     assert_eq!(
         (win.backing_size(), win.stride(), win.is_mapped()),
         (PixelSize::new(10, 4), Stride(40), false),
         "stored, and off screen until ordered in"
     );
-    assert_eq!(server.dirty_windows().count(), 1);
-    assert_eq!(server.backings().pixels(key), Some(&[0xff; 160][..]));
+    assert_eq!(server.server().dirty_windows().count(), 1);
+    assert_eq!(
+        server.server().backings().pixels(key),
+        Some(&[0xff; 160][..])
+    );
     // The answer to no read changes nothing.
     assert!(!answer(&mut server, client, read, 0x11).redraw);
-    assert_eq!(server.backings().pixels(key), Some(&[0xff; 160][..]));
+    assert_eq!(
+        server.server().backings().pixels(key),
+        Some(&[0xff; 160][..])
+    );
 }
 
 #[test]
@@ -535,7 +540,7 @@ fn a_partial_flush_leaves_the_other_rows_alone() {
     let _ = answer(&mut server, client, read, 0x22);
     let mut want = [0x11; 160];
     want[40..80].fill(0x22);
-    assert_eq!(server.backings().pixels(key), Some(&want[..]));
+    assert_eq!(server.server().backings().pixels(key), Some(&want[..]));
     // An empty region, and one outside the window, read nothing.
     for shape in [region(0, 0, 0, 0), region(0, 10, 10, 20)] {
         assert!(reads(&flush(&mut server, client, wid, Some(shape))).is_empty());
@@ -555,7 +560,7 @@ fn a_partial_flush_leaves_the_other_rows_alone() {
     let read = reads(&flush(&mut server, client, wid, None))[0];
     let fx = answer(&mut server, client, Read { len: 4, ..read }, 0x33);
     assert!(!fx.redraw);
-    assert_eq!(server.backings().pixels(key), Some(&want[..]));
+    assert_eq!(server.server().backings().pixels(key), Some(&want[..]));
 }
 
 #[test]
@@ -596,8 +601,8 @@ fn a_resize_bumps_the_generation_drops_the_pixel_object_and_the_read_in_flight()
 
     let fx = answer(&mut server, client, read, 0xff);
     assert!(!fx.redraw);
-    assert_eq!(server.backings().pixels(key), None);
-    assert_eq!(server.dirty_windows().count(), 0);
+    assert_eq!(server.server().backings().pixels(key), None);
+    assert_eq!(server.server().dirty_windows().count(), 0);
     // A flush before the client has asked for the new pixels reads nothing.
     assert!(reads(&flush(&mut server, client, wid, None)).is_empty());
     let (bigger, _, row) = backing_port(&mut server, client, wid);
@@ -660,7 +665,11 @@ fn flushes_in_flight_are_bounded_and_rows_past_the_bound_wait_as_one_range_for_e
     let _ = answer(&mut server, client, merged, 0x44);
     let _ = answer(&mut server, client, next, 0x55);
     assert_eq!(
-        &server.backings().pixels((client.pid, wid)).unwrap()[40..],
+        &server
+            .server()
+            .backings()
+            .pixels((client.pid, wid))
+            .unwrap()[40..],
         &[0x44; 120]
     );
 }
@@ -766,7 +775,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
     let _ = answer(&mut server, client, sent.remove(0), 0x11);
     let fx = socket_message(&mut server, client, ClientMessage::Release { wid });
     assert_eq!(destroyed(&fx), [info, pixels]);
-    assert_eq!(server.backings().pixels(key), None);
+    assert_eq!(server.server().backings().pixels(key), None);
     // Its answers publish nothing and free their places.
     for read in sent {
         let fx = answer(&mut server, client, read, 0x22);
@@ -776,7 +785,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
             fx.deliveries
         );
     }
-    assert_eq!(server.backings().pixels(key), None);
+    assert_eq!(server.server().backings().pixels(key), None);
 
     let wid = window(&mut server, client, 10, 4);
     let _ = backing_port(&mut server, client, wid);
@@ -789,7 +798,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
             .iter()
             .all(|delivery| delivery.to != client.id)
     );
-    assert_eq!(server.backings().pixels((client.pid, wid)), None);
+    assert_eq!(server.server().backings().pixels((client.pid, wid)), None);
 }
 
 #[test]
@@ -808,9 +817,9 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
     };
     let _ = socket_message(&mut server, presenter, frame);
     // The test's `map` drops what was stored, as opening the library's file does.
-    assert_eq!(server.backings().pixels(key), None);
+    assert_eq!(server.server().backings().pixels(key), None);
     assert!(!answer(&mut server, client, read, 0xff).redraw);
-    assert_eq!(server.backings().pixels(key), None);
+    assert_eq!(server.server().backings().pixels(key), None);
     assert!(flush(&mut server, client, wid, None).deliveries.is_empty());
     // With the library gone the client's flushes count again.
     let _ = server.disconnect(presenter.id);
@@ -853,7 +862,7 @@ fn on_screen_windows_are_counted_for_a_connection_or_all_and_any_client_may_ask(
     };
     let fx = server.handle(plain.id, header, create, &[]);
     assert!(
-        server.window((plain.pid, wid)).is_some(),
+        server.server().window((plain.pid, wid)).is_some(),
         "{:?}",
         fx.deliveries
     );
@@ -1094,7 +1103,7 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
 
 /// What the server's menu bar shows: the image window and the highlighted title.
 fn shown_bar(server: &Server) -> (Option<WindowKey>, Option<MenuBarRect>) {
-    let view = server.menu_bar();
+    let view = server.server().menu_bar();
     (view.image, view.highlight)
 }
 
@@ -1123,7 +1132,7 @@ fn the_front_apps_menu_bar_over_mach_is_the_one_shown() {
     assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
     assert_eq!(shown_bar(&server), (Some((front.pid, image)), title(158.0)));
     assert_eq!(
-        server.menu_bar().tint.map(Rgba8::to_u8_array),
+        server.server().menu_bar().tint.map(Rgba8::to_u8_array),
         Some([0, 112, 245, 255])
     );
     // The same again changes nothing.
@@ -1290,7 +1299,7 @@ fn deferred_ordering_over_mach_completes_the_owners_pending_click_and_no_one_els
         },
         HostTime::from_nanos(2),
     );
-    assert_eq!(server.active_pid(), Some(front.pid), "not at once");
+    assert_eq!(server.server().active_pid(), Some(front.pid), "not at once");
 
     let deferred = |wid| DoDeferredOrdering {
         psn: ProcessSerialNumber {
@@ -1308,8 +1317,8 @@ fn deferred_ordering_over_mach_completes_the_owners_pending_click_and_no_one_els
     for wid in [back_window, WindowId(back_window.0 + 40)] {
         let fx = tell(&mut server, front, &deferred(wid));
         assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
-        assert_eq!(server.active_pid(), Some(front.pid));
+        assert_eq!(server.server().active_pid(), Some(front.pid));
     }
     let _ = tell(&mut server, back, &deferred(back_window));
-    assert_eq!(server.active_pid(), Some(back.pid));
+    assert_eq!(server.server().active_pid(), Some(back.pid));
 }

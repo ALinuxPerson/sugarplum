@@ -194,13 +194,6 @@ impl<B: Backings> WindowServer<B> {
 
     /// Route input that happened at `timestamp`.
     pub fn input(&mut self, input: Input, timestamp: HostTime) -> Effects {
-        self.clock = self.clock.max(timestamp);
-        let mut fx = self.route_input(input, timestamp);
-        self.route_mach(&mut fx);
-        fx
-    }
-
-    fn route_input(&mut self, input: Input, timestamp: HostTime) -> Effects {
         let mut fx = Effects::default();
         let before = self.input_state();
         match input {

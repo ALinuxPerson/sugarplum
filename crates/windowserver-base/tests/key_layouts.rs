@@ -35,7 +35,7 @@ mod imp {
     use sugarplum_windowserver_base::uchr::{
         CarbonModifiers, DeadKeyState, Keystroke, Layout, TranslateError,
     };
-    use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
+    use sugarplum_windowserver_base::{Backings, Config, Input, MachWindowServer, WindowKey};
 
     const RECORDED: &str = include_str!("../../mig/src/recorded/event-streams-paired-3.txt");
     const US: &str = "com.apple.keylayout.US";
@@ -251,7 +251,7 @@ mod imp {
 
     /// A server whose front app is a Mach client.
     struct Session {
-        server: WindowServer<NoPixels>,
+        server: MachWindowServer<NoPixels>,
         client: ConnectionId,
     }
 
@@ -259,14 +259,14 @@ mod imp {
         const PID: Pid = Pid(980);
 
         fn new(layout: Vec<u8>) -> Self {
-            let mut server = WindowServer::new(
+            let mut server = MachWindowServer::new(
                 Config {
                     desktop: DesktopSize::new(1280, 800),
                     scale: DisplayScale::new(1),
                     keyboard_layout: "us".to_owned(),
                     hotkeys: false,
-                    session_user: SessionUser::default(),
                 },
+                SessionUser::default(),
                 NoPixels,
             );
             let client = server.connect().unwrap();

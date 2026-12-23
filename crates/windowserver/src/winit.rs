@@ -12,8 +12,9 @@ use smithay::backend::winit::{self, WinitEvent, WinitGraphicsBackend};
 use smithay::reexports::winit::dpi::LogicalSize;
 use smithay::reexports::winit::window::WindowAttributes;
 use smithay::utils::{Physical, Point, Transform};
+use sugarplum_mig::connection::SessionUser;
 use sugarplum_models::{DisplayScale, ScreenshotError};
-use sugarplum_windowserver_base::{Config, FADE_STEP, Input, WindowServer};
+use sugarplum_windowserver_base::{Config, FADE_STEP, Input, MachWindowServer};
 
 use crate::compositor::{Compositor, IDLE_REDRAW, Mappings, insert_error};
 use crate::input;
@@ -40,6 +41,7 @@ struct State {
 
 pub fn run(
     mut config: Config,
+    session_user: SessionUser,
     scale: Option<u32>,
     ipc: IpcServer,
     screenshot_dir: &Path,
@@ -62,7 +64,7 @@ pub fn run(
     config.scale = scale.map_or_else(|| scene::backing_scale(host_scale), DisplayScale::new);
     let backing_scale = config.scale.get();
     let layout = Layout::at_scale(backend.window_size(), desktop, host_scale);
-    let server = WindowServer::new(config, Mappings::default());
+    let server = MachWindowServer::new(config, session_user, Mappings::default());
     let compositor = Compositor::new(server, ipc, screenshot_dir.to_path_buf());
 
     handle
@@ -117,7 +119,7 @@ impl State {
         let host_scale = self.backend.scale_factor();
         let layout = Layout::at_scale(
             self.backend.window_size(),
-            self.compositor.server.desktop(),
+            self.compositor.server.server().desktop(),
             host_scale,
         );
         if layout != self.layout {
@@ -174,7 +176,7 @@ impl State {
         if self.compositor.tick() {
             self.needs_redraw = true;
         }
-        if self.compositor.server.fading() {
+        if self.compositor.server.server().fading() {
             TimeoutAction::ToDuration(FADE_STEP)
         } else {
             self.fade_timer = false;
@@ -185,7 +187,7 @@ impl State {
     /// Arm the timer that steps fades, when one has begun and none is armed. The loop is otherwise
     /// event driven, so nothing ticks when no window fades.
     fn arm_fade_timer(&mut self) {
-        if self.fade_timer || !self.compositor.server.fading() {
+        if self.fade_timer || !self.compositor.server.server().fading() {
             return;
         }
         self.fade_timer = true;
@@ -234,13 +236,13 @@ impl State {
             renderer.downscale_filter(TextureFilter::Linear)?;
             self.scene
                 .import_dirty(renderer, &mut self.compositor.server);
-            renderer.upscale_filter(self.scene.filter(&self.compositor.server, &layout))?;
+            renderer.upscale_filter(self.scene.filter(self.compositor.server.server(), &layout))?;
             let mut frame =
                 renderer.render(&mut framebuffer, layout.output, Transform::Flipped180)?;
             scene::draw(
                 &mut frame,
                 &self.scene,
-                &self.compositor.server,
+                self.compositor.server.server(),
                 &layout,
                 None,
             )?;
@@ -261,7 +263,9 @@ impl State {
                 ))
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = request.wants_cursor().then(|| server.pointer_position());
+                let cursor = request
+                    .wants_cursor()
+                    .then(|| server.server().pointer_position());
                 screenshot::render_desktop(self.backend.renderer(), &mut self.scene, server, cursor)
             };
             screenshot::complete(

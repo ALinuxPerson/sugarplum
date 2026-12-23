@@ -7,7 +7,7 @@ use sugarplum_protocol::{
     BackgroundMask, ClientMessage, Connected, Header, Hit, PointerState, Reply, ServerMessage,
 };
 
-use crate::{Backings, Delivery, Effects, WindowServer, spaces};
+use crate::{Backings, BufferOwner, Delivery, Effects, WindowServer, spaces};
 
 impl<B: Backings> WindowServer<B> {
     /// Handle one message from a client. `payload` holds the bytes that followed
@@ -19,35 +19,7 @@ impl<B: Backings> WindowServer<B> {
         message: ClientMessage,
         payload: &[u8],
     ) -> Effects {
-        let mut fx = self.handle_message(client, header, message, payload);
-        self.route_mach(&mut fx);
-        fx
-    }
-
-    fn handle_message(
-        &mut self,
-        client: ConnectionId,
-        header: Header,
-        message: ClientMessage,
-        payload: &[u8],
-    ) -> Effects {
-        if let ClientMessage::Present = message {
-            return self.attach_presenter(client, header);
-        }
-        if let Some(&presenting) = self.presenters.get(&client) {
-            return self.presenter_message(client, presenting, header, message);
-        }
-        if let ClientMessage::MachMemoryData { ok, .. } = message {
-            // The relay answers a memory read; it names no process.
-            return self.memory_data(client, header.seq, ok, payload);
-        }
-        if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
-            // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
-            // processes and has no pid of its own; a connection socket has the pid its `NewConnectionPort` named. So a
-            // Mach request is checked against the socket's pid (if it has one) in `mach_request`, and binds none.
-            return self.mach_request(client, header, port, msgh_id, payload);
-        }
-        // Every other message (the socket protocol) names the sender's process, which binds the socket to it.
+        // A message names the sender's process, which binds the socket to it.
         let mut fx = Effects::default();
         if self.identify(client, header.pid) {
             let changed = self.request(client, header, message, payload, &mut fx);
@@ -100,7 +72,7 @@ impl<B: Backings> WindowServer<B> {
                 return false;
             }
             C::Connect if seq != Seq::default() => {
-                self.register_client(client, pid, None);
+                self.register(client, pid, BufferOwner::Client);
                 ServerMessage::Reply(Reply::new(seq, &self.connected(client)))
             }
             C::Create {
@@ -238,156 +210,6 @@ impl<B: Backings> WindowServer<B> {
         Connected {
             connection: client,
             display: self.display(),
-        }
-    }
-
-    /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
-    /// process has a Mach connection, `client` is neither registered as an app nor already a presenter (a presenter
-    /// is bound once, to one pid), and no other connection presents for that process.
-    fn attach_presenter(&mut self, client: ConnectionId, header: Header) -> Effects {
-        let pid = header.pid;
-        let mut fx = Effects::default();
-        if pid != Pid::default()
-            && self.sessions.has_mach_connection(pid)
-            && !self.sessions.is_registered(client)
-            && !self.presenters.contains_key(&client)
-            && !self
-                .presenters
-                .values()
-                .any(|&presenting| presenting == pid)
-        {
-            tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
-            self.presenters.insert(client, pid);
-            // The presenter is told the session's display as a connecting socket is, in answer to its hello: the display's
-            // scale decides the backing size a frame must have. It is sent nothing else but frame acknowledgements.
-            if header.seq != Seq::default() {
-                let connected = self.connected(client);
-                fx.send(
-                    client,
-                    pid,
-                    ServerMessage::Reply(Reply::new(header.seq, &connected)),
-                );
-            }
-        } else {
-            peer_warn!(
-                self,
-                client,
-                "presenter refused",
-                cid = client.0,
-                pid = pid.0,
-                "presenter refused"
-            );
-            if header.seq != Seq::default() {
-                fx.send(client, pid, ServerMessage::Reply(Reply::failed(header.seq)));
-            }
-        }
-        fx
-    }
-
-    /// What a presenter may send: frames of its own process's windows, and nothing else.
-    fn presenter_message(
-        &mut self,
-        client: ConnectionId,
-        presenting: Pid,
-        header: Header,
-        message: ClientMessage,
-    ) -> Effects {
-        let mut fx = Effects::default();
-        // A flush for a window this server does not have is answered, not ignored: the presenter cannot see a window go,
-        // and without the answer it would send the same frame for ever.
-        if let ClientMessage::Flush { wid, .. } = message
-            && header.pid == presenting
-            && self.windows.get((presenting, wid)).is_none()
-        {
-            tracing::debug!(
-                pid = presenting.0,
-                wid = wid.0,
-                "presenter flushed an unknown window"
-            );
-            fx.send(client, presenting, ServerMessage::WindowGone { wid });
-            return fx;
-        }
-        if let ClientMessage::Flush { wid, .. } = message
-            && header.pid == presenting
-            && self.windows.get((presenting, wid)).is_some_and(|win| {
-                // The window belongs to a Mach connection of the same process, never to a socket-path connection.
-                self.sessions.pid_of(win.owner) == Some(presenting)
-                    && self.sessions.is_mach(win.owner)
-            })
-        {
-            if let ClientMessage::Flush {
-                size,
-                stride,
-                generation,
-                frame,
-                ..
-            } = message
-            {
-                tracing::debug!(
-                    pid = presenting.0,
-                    wid = message.wid().0,
-                    width = size.width,
-                    height = size.height,
-                    stride = %stride,
-                    generation,
-                    frame,
-                    buffer = %sugarplum_models::paths::backing(presenting, message.wid()).into_path_buf().display(),
-                    "presenter frame for a window of its process"
-                );
-            }
-            let accepted = self.apply(presenting, header.seq, message.clone(), &mut fx);
-            fx.redraw = accepted;
-            if accepted {
-                self.client_backing_presented((presenting, message.wid()));
-            }
-            if !accepted {
-                tracing::debug!(pid = presenting.0, "presenter frame refused");
-            }
-            // `apply` takes a frame only if it is the backing size of the window; say so, so the presenter can stop sending it.
-            if accepted
-                && let ClientMessage::Flush {
-                    wid,
-                    generation,
-                    frame,
-                    ..
-                } = message
-            {
-                fx.send(
-                    client,
-                    presenting,
-                    ServerMessage::FrameAccepted {
-                        wid,
-                        generation,
-                        frame,
-                    },
-                );
-            }
-        } else {
-            peer_warn!(
-                self,
-                client,
-                "presenter message refused",
-                cid = client.0,
-                pid = header.pid.0,
-                presenting = presenting.0,
-                "presenter message refused"
-            );
-        }
-        fx
-    }
-
-    /// The connection that presents for process `pid`, if any.
-    pub(crate) fn presenter_of(&self, pid: Pid) -> Option<ConnectionId> {
-        self.presenters
-            .iter()
-            .find_map(|(&client, &presenting)| (presenting == pid).then_some(client))
-    }
-
-    /// Tell the presenter of `pid` that its window `wid` no longer exists. Only a window of a Mach connection has a
-    /// presenter (a socket-path app's pixels never go through one), so callers check that first.
-    pub(crate) fn tell_presenter_gone(&self, pid: Pid, wid: WindowId, fx: &mut Effects) {
-        if let Some(presenter) = self.presenter_of(pid) {
-            fx.send(presenter, pid, ServerMessage::WindowGone { wid });
         }
     }
 

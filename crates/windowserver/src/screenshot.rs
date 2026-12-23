@@ -12,7 +12,7 @@ use sugarplum_windowserver_base::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
 use crate::scene::{self, Layout, Scene, physical_size};
-use sugarplum_windowserver_base::WindowServer;
+use sugarplum_windowserver_base::MachWindowServer;
 
 /// `glReadPixels` returns the row at GL y = 0 first. Smithay's `Transform::Normal` projection puts
 /// the top of the logical image on that row (the same memory layout scanout expects), so the
@@ -148,15 +148,15 @@ pub fn read_framebuffer(
 pub fn render_desktop(
     renderer: &mut GlesRenderer,
     scene: &mut Scene<GlesTexture>,
-    server: &mut WindowServer<Mappings>,
+    server: &mut MachWindowServer<Mappings>,
     cursor_at: Option<DesktopPoint>,
 ) -> Result<Shot, Failure> {
     let fail = |what: &str, e: &dyn std::fmt::Debug| {
         Failure::new(ScreenshotError::Render, format!("{what}: {e:?}"))
     };
-    let display = server.display();
+    let display = server.server().display();
     let pixel_size = physical_size(display.pixel_size());
-    let layout = Layout::at_scale(pixel_size, server.desktop(), display.scale().get());
+    let layout = Layout::at_scale(pixel_size, server.server().desktop(), display.scale().get());
     renderer
         .upscale_filter(TextureFilter::Nearest)
         .map_err(|e| fail("upscale filter", &e))?;
@@ -172,7 +172,8 @@ pub fn render_desktop(
         let mut frame = renderer
             .render(&mut target, pixel_size, Transform::Normal)
             .map_err(|e| fail("render", &e))?;
-        scene::draw(&mut frame, scene, server, &layout, cursor_at).map_err(|e| fail("draw", &e))?;
+        scene::draw(&mut frame, scene, server.server(), &layout, cursor_at)
+            .map_err(|e| fail("draw", &e))?;
         let sync = frame.finish().map_err(|e| fail("finish", &e))?;
         let _ = sync.wait();
     }

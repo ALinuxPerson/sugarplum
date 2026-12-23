@@ -123,12 +123,18 @@ fn main() -> anyhow::Result<()> {
         keyboard_layout: layout,
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
-        session_user: session_user(),
     };
 
     match signals {
-        Some(signals) => drm::run(config, args.scale, ipc, &screenshot_dir, signals),
-        None => winit::run(config, args.scale, ipc, &screenshot_dir),
+        Some(signals) => drm::run(
+            config,
+            session_user(),
+            args.scale,
+            ipc,
+            &screenshot_dir,
+            signals,
+        ),
+        None => winit::run(config, session_user(), args.scale, ipc, &screenshot_dir),
     }
 }
 

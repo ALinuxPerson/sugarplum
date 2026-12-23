@@ -13,8 +13,9 @@ use sugarplum_mig::shmem::Page;
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
 
+use super::MachWindowServer;
 use super::backing::BackingGeneration;
-use crate::{Backings, Delivery, Effects, WindowKey, WindowServer};
+use crate::{Backings, Delivery, Effects, WindowKey};
 
 /// What a read of a window's pixel object is for.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -105,7 +106,7 @@ fn command(to: ConnectionId, message: ServerMessage, payload: Vec<u8>) -> Delive
     }
 }
 
-impl<B: Backings> WindowServer<B> {
+impl<B: Backings> MachWindowServer<B> {
     /// The handle of `page` on `client`'s connection, asking the relay to make it (zeroed, then holding
     /// `contents` from its start) the first time. `None` once the connection has used all its handles.
     pub(crate) fn page(
@@ -176,7 +177,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Ask for `len` bytes at `offset` of an object. The answer comes back from the relay as a message
-    /// ([`WindowServer::memory_data`]) that names the read by its token.
+    /// ([`MachWindowServer::memory_data`]) that names the read by its token.
     pub(super) fn memory_read(
         &mut self,
         client: ConnectionId,
@@ -225,7 +226,7 @@ impl<B: Backings> WindowServer<B> {
         dropped.sort_by_key(|&((socket, _, _), handle)| (socket, handle.0));
         for (key, handle) in dropped {
             self.memory.pages.remove(&key);
-            if self.sessions.contains(key.0) {
+            if self.clients.contains(key.0) {
                 fx.deliveries.push(command(
                     key.0,
                     ServerMessage::MachMemoryDestroy { handle },

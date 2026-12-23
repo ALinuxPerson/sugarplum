@@ -15,7 +15,7 @@ use sugarplum_models::ConnectionId;
 use sugarplum_protocol::{
     ClientMessage, Encode, FRAME_LEN, FrameDecoder, InputAction, InputEvent, MAGIC, ServerMessage,
 };
-use sugarplum_windowserver_base::{Backings, Delivery, Effects, WindowServer};
+use sugarplum_windowserver_base::{Backings, Delivery, Effects, MachWindowServer};
 
 /// The most messages a client may leave unread before it is disconnected.
 const QUEUE_LIMIT: usize = 256;
@@ -170,7 +170,7 @@ impl<T: Transport> Clients<T> {
 
     /// Write what is queued, read what has arrived and let `server` handle it.
     /// The returned effects have no deliveries left in them.
-    pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Effects {
+    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Effects {
         let mut messages = Vec::new();
         let mut closed = Vec::new();
         let mut buffer = [0u8; 4096];
@@ -196,7 +196,7 @@ impl<T: Transport> Clients<T> {
                             };
                             let header = packet.frame.header();
                             // A relay forwards other processes' Mach requests on its sockets, so their
-                            // pids are checked per request (in `WindowServer::handle`), not bound here.
+                            // pids are checked per request (in `MachWindowServer::handle`), not bound here.
                             let forwarded = matches!(
                                 packet.message,
                                 Ok(ClientMessage::MachRequest { .. }
@@ -299,7 +299,7 @@ impl IpcServer {
     }
 
     /// Accept new clients, then [`Clients::poll`].
-    pub fn poll<B: Backings>(&mut self, server: &mut WindowServer<B>) -> Effects {
+    pub fn poll<B: Backings>(&mut self, server: &mut MachWindowServer<B>) -> Effects {
         while self.accepting {
             match self.listener.accept() {
                 Ok((stream, _)) => {
@@ -361,6 +361,7 @@ mod tests {
     use std::rc::Rc;
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
+    use sugarplum_mig::connection::SessionUser;
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::PortKind;
     use sugarplum_models::{
@@ -448,7 +449,7 @@ mod tests {
     }
 
     struct Harness {
-        server: WindowServer<Mappings>,
+        server: MachWindowServer<Mappings>,
         clients: Clients<Pipe>,
     }
 
@@ -459,10 +460,9 @@ mod tests {
                 scale: sugarplum_models::DisplayScale::default(),
                 keyboard_layout: "us".to_string(),
                 hotkeys: false,
-                session_user: sugarplum_mig::connection::SessionUser::default(),
             };
             Self {
-                server: WindowServer::new(config, Mappings::default()),
+                server: MachWindowServer::new(config, SessionUser::default(), Mappings::default()),
                 clients: Clients::default(),
             }
         }
@@ -605,7 +605,7 @@ mod tests {
             }
         }
         assert!(harness.poll());
-        assert!(harness.server.window(key).is_none());
+        assert!(harness.server.server().window(key).is_none());
         assert!(harness.clients.map.is_empty());
     }
 
@@ -694,7 +694,7 @@ mod tests {
             &sugarplum_mig::handshake::GetSessionPortReply,
         );
         assert!(replies.iter().all(|(_, payload)| *payload == want));
-        assert_eq!(harness.server.visible_windows().count(), 0);
+        assert_eq!(harness.server.server().visible_windows().count(), 0);
     }
 
     #[test]
@@ -741,12 +741,12 @@ mod tests {
         harness.poll();
         assert_eq!(mach_replies(&pipe).len(), 1);
         assert_eq!(
-            harness.server.window_list().1,
+            harness.server.server().window_list().1,
             1,
             "the window exists while the socket is open"
         );
         // The same socket then speaks the socket protocol as the same process: one session, one client.
-        assert!(harness.server.is_connected(Pid(50)));
+        assert!(harness.server.server().is_connected(Pid(50)));
         pipe.send(50, 2, &ClientMessage::Connect);
         // The reply is written at once, the input state that follows it on the next poll.
         harness.poll();
@@ -763,9 +763,9 @@ mod tests {
         pipe.0.borrow_mut().closed = true;
         harness.poll();
         assert!(harness.clients.map.is_empty());
-        assert!(!harness.server.is_connected(Pid(50)));
+        assert!(!harness.server.server().is_connected(Pid(50)));
         assert_eq!(
-            harness.server.window_list().1,
+            harness.server.server().window_list().1,
             0,
             "the window left with the socket"
         );
@@ -811,7 +811,7 @@ mod tests {
         app.0.borrow_mut().closed = true;
         harness.poll();
         assert!(
-            !harness.server.is_connected(Pid(60)),
+            !harness.server.server().is_connected(Pid(60)),
             "the app's session ends with its Mach socket; the presenter holds no pid"
         );
     }

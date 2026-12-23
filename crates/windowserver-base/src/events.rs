@@ -9,7 +9,7 @@
 //! session's keyboard layout (`key_translation`); a socket client does that itself.
 //!
 //! Where a message for a Mach connection is born does not matter: every entry point that returns [`Effects`] ends with
-//! [`WindowServer::route_mach`], which takes each delivery addressed to a Mach connection out of the effects and queues
+//! [`MachWindowServer::route_mach`], which takes each delivery addressed to a Mach connection out of the effects and queues
 //! it, adding one [`ServerMessage::MachWake`] when the connection has none pending.
 //!
 //! Every record is built from what the server knows and from constants that the recordings of Big Sur's own
@@ -28,7 +28,7 @@ use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
 use crate::key_translation::KeyCharacters;
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
-use crate::{Backings, Delivery, Effects, WindowServer};
+use crate::{Backings, Delivery, Effects, MachWindowServer};
 
 /// Event type numbers (field 55), from the recordings.
 mod etype {
@@ -425,7 +425,7 @@ const fn point(point: sugarplum_models::DesktopPoint) -> [f32; 2] {
     [point.x as f32, point.y as f32]
 }
 
-impl<B: Backings> WindowServer<B> {
+impl<B: Backings> MachWindowServer<B> {
     /// Take every delivery addressed to a Mach connection out of `fx` and queue it as stream records, waking the
     /// connection when it has no wakeup pending. What a Mach connection is sent besides these is a reply (kept) and
     /// the socket protocol's state messages (dropped: it has the flags in its events).
@@ -433,13 +433,13 @@ impl<B: Backings> WindowServer<B> {
         if !fx
             .deliveries
             .iter()
-            .any(|delivery| self.sessions.is_mach(delivery.to))
+            .any(|delivery| self.clients.is_mach(delivery.to))
         {
             return;
         }
         let mut out = Vec::with_capacity(fx.deliveries.len());
         for delivery in std::mem::take(&mut fx.deliveries) {
-            if !self.sessions.is_mach(delivery.to) {
+            if !self.clients.is_mach(delivery.to) {
                 out.push(delivery);
                 continue;
             }
@@ -460,8 +460,8 @@ impl<B: Backings> WindowServer<B> {
         Recipient {
             connection,
             pid,
-            psn: self.sessions.psn_of(pid).unwrap_or_default(),
-            display_height: self.config.desktop.height,
+            psn: self.clients.psn_of(pid).unwrap_or_default(),
+            display_height: self.server.desktop().height,
             timestamp: self.clock,
         }
     }
@@ -469,16 +469,11 @@ impl<B: Backings> WindowServer<B> {
     /// The height of the window an event names, which belongs to the connection `event.owner`, or the bar's.
     fn event_window_height(&self, event: &InputEvent) -> u32 {
         if event.wid == WindowId::MENU_BAR {
-            return crate::menu_bar::bar_rect(
-                self.config.desktop.width,
-                self.config.desktop.height,
-            )
-            .size
-            .height;
+            return self.server.menu_bar().rect.size.height;
         }
-        self.sessions
+        self.server
             .pid_of(event.owner)
-            .and_then(|pid| self.windows.get((pid, event.wid)))
+            .and_then(|pid| self.server.window((pid, event.wid)))
             .map_or(0, |win| win.rect().size.height)
     }
 
@@ -547,7 +542,7 @@ impl<B: Backings> WindowServer<B> {
                 return;
             }
         };
-        let Some(mach) = self.sessions.mach_mut(to) else {
+        let Some(mach) = self.clients.mach_mut(to) else {
             return;
         };
         if mach.events.push(bytes, motion) {

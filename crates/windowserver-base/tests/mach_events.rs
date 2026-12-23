@@ -10,7 +10,7 @@ mod synthetic_layout;
 use std::time::Duration;
 
 use evdev::KeyCode;
-use sugarplum_mig::connection::{GetPortStreamOutofline, SetKeyTranslationTable};
+use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
 use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
@@ -24,7 +24,7 @@ use sugarplum_models::{
     WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey, WindowServer};
+use sugarplum_windowserver_base::{Backings, Config, Effects, Input, MachWindowServer, WindowKey};
 
 /// The event port handle of every test client, and its connections' pids.
 const EVENT_PORT: PortHandle = PortHandle(3);
@@ -56,7 +56,7 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 struct Rig {
-    server: WindowServer<NoPixels>,
+    server: MachWindowServer<NoPixels>,
     token: u32,
 }
 
@@ -74,10 +74,9 @@ impl Rig {
             scale: sugarplum_models::DisplayScale::new(1),
             keyboard_layout: "us".to_string(),
             hotkeys: false,
-            session_user: sugarplum_mig::connection::SessionUser::default(),
         };
         Self {
-            server: WindowServer::new(config, NoPixels),
+            server: MachWindowServer::new(config, SessionUser::default(), NoPixels),
             token: 1,
         }
     }

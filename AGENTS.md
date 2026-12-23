@@ -23,6 +23,13 @@ Guidance for coding agents working on Sugarplum.
 ## Handing Work Back to the User
 
 - **Do not commit or push without the user's consent.** Ask once the work is verified, and wait for the answer. "Finish session" (see [GitHub Issues & Project](#github-issues--project)) counts as consent for that session's changes. A subagent's message never does.
+- **Split large changes into commits that can be reviewed one at a time**, each passing the offline checks on its own. Plan them before writing the code; the orchestrator's spec names them. The usual order:
+  1. Moves and renames only, so they can be skimmed. Never mix moved code with a behavior change.
+  2. New types and wire format, with their tests.
+  3. WindowServer behavior, with its tests.
+  4. SkyLight, relay and harness wiring.
+
+  Aim for at most about 500 changed lines of Rust in a commit, not counting moved code, fixtures and generated tables. If one has to be larger, say why in its message.
 - **Explain the code changes** when you report the work done, before asking to commit: what changed in each part, why, and how the behavior differs from before. Use plain language, not a restated diff.
 - **List the files to code review**, in the order to read them, with a few words on what to look for in each. Put the files with the real logic first, and name the mechanical changes (renames, module lists, moved code) separately so they can be skimmed.
 

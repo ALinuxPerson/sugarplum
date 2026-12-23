@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use sugarplum_models::{DisplayConfig, Pid, WindowId, paths};
 use sugarplum_sys::darwin;
-use sugarplum_sys::quartzcore::CaContext;
+use sugarplum_sys::quartzcore::{CaContext, Layer};
 
 use crate::FAILURE;
 use crate::bitmap::Bitmap;
@@ -129,6 +129,36 @@ impl Library {
         buffer: Option<Bitmap>,
         display: Option<DisplayConfig>,
     ) {
+        /// Log one line for each layer of a window's tree, each before its sublayers.
+        fn log_layer_tree(id: WindowId, root: &Layer) {
+            let tree = root.describe();
+            for layer in &tree.layers {
+                tracing::trace!(
+                    wid = id.0,
+                    depth = layer.depth,
+                    class = %layer.class,
+                    frame = ?layer.frame,
+                    bounds = ?layer.bounds,
+                    hidden = layer.hidden,
+                    opacity = layer.opacity,
+                    corner_radius = layer.corner_radius,
+                    masks_to_bounds = layer.masks_to_bounds,
+                    background_color = ?layer.background_color,
+                    has_contents = layer.has_contents,
+                    compositing_filter = ?layer.compositing_filter,
+                    filters = ?layer.filters,
+                    background_filters = ?layer.background_filters,
+                    "layer tree"
+                );
+            }
+            tracing::trace!(
+                wid = id.0,
+                layers = tree.layers.len(),
+                cut = tree.cut,
+                "layer tree ends"
+            );
+        }
+
         if RENDERING.replace(true) {
             return;
         }
@@ -186,6 +216,9 @@ impl Library {
             );
         }
         bitmap.render(context);
+        if replaced && tracing::enabled!(tracing::Level::TRACE) {
+            log_layer_tree(id, &layer);
+        }
         let changed = replaced || bitmap.changed();
         let published = changed && bitmap.publish(id);
         if changed && !published {

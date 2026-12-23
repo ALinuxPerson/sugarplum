@@ -1,5 +1,7 @@
 //! Which window is in front, and which app has the keyboard as a result.
 
+use std::cmp::Ordering;
+
 use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId};
 
 use crate::{Backings, Effects, WindowKey, WindowServer};
@@ -97,7 +99,8 @@ impl<B: Backings> WindowServer<B> {
 
     /// Order a window with the windows attached under it. Out orders them all out. Any other place
     /// puts the window where a single order would, then each attached window that is ordered in
-    /// directly above or below its parent, keeping group order; one that is ordered out stays out.
+    /// directly above or below its parent, keeping group order; one that is ordered out stays out. An
+    /// attached window of another level stays in it, at the end nearest to its parent.
     pub(crate) fn order_group(
         &mut self,
         key: WindowKey,
@@ -117,25 +120,39 @@ impl<B: Backings> WindowServer<B> {
 
     /// Put the windows attached under `parent` against it, and theirs against them.
     fn place_attached(&mut self, parent: WindowKey, fx: &mut Effects) {
-        let (mut above, mut below) = (parent, parent);
+        // The parent and what was placed on each side of it so far.
+        let (mut above, mut below) = (vec![parent], vec![parent]);
         for (child, ordering) in self.groups.children(parent).to_vec() {
-            if !self.windows.get(child).is_some_and(|win| win.mapped) {
+            let Some(child_win) = self.windows.get(child).filter(|win| win.mapped) else {
                 continue;
-            }
-            let (place, anchor) = match ordering {
-                GroupOrdering::Above => (OrderPlace::Above, above),
-                GroupOrdering::Below => (OrderPlace::Below, below),
             };
-            self.order_window(child, place, anchor.1, fx);
+            let level = child_win.level;
+            // The child goes beyond what was placed on its side, but not beyond a window whose level is
+            // further out than its own: that would send it to the end of its level, away from the parent.
+            let reachable = |placed: &[WindowKey], further: Ordering| -> Vec<WindowKey> {
+                let within = |key: &WindowKey| {
+                    self.windows
+                        .get(*key)
+                        .is_some_and(|win| win.mapped && win.level.cmp(&level) != further)
+                };
+                placed.iter().copied().filter(within).collect()
+            };
+            let (place, anchor, side) = match ordering {
+                GroupOrdering::Above => (
+                    OrderPlace::Above,
+                    self.stacking.highest(&reachable(&above, Ordering::Greater)),
+                    &mut above,
+                ),
+                GroupOrdering::Below => (
+                    OrderPlace::Below,
+                    self.stacking.lowest(&reachable(&below, Ordering::Less)),
+                    &mut below,
+                ),
+            };
+            side.push(child);
+            side.extend(self.groups.descendants(child));
+            self.order_window(child, place, anchor.unwrap_or(parent).1, fx);
             self.place_attached(child, fx);
-            // The next sibling goes beyond everything that was just placed with this one.
-            let mut placed = vec![child];
-            placed.extend(self.groups.descendants(child));
-            placed.retain(|&member| self.windows.get(member).is_some_and(|win| win.mapped));
-            match ordering {
-                GroupOrdering::Above => above = self.stacking.highest(&placed).unwrap_or(child),
-                GroupOrdering::Below => below = self.stacking.lowest(&placed).unwrap_or(child),
-            }
         }
     }
 

@@ -71,6 +71,43 @@ impl OrderingGroups {
         }
     }
 
+    /// The whole group `key` belongs to, bottom to top, as Big Sur stacks it: windows attached above a
+    /// window go over it in the order they were attached, each with its own subtree. One attached below
+    /// goes under everything of the group so far, also when its parent is itself attached. Only `key`
+    /// if it is in no group.
+    pub fn bottom_to_top(&self, key: WindowKey) -> Vec<WindowKey> {
+        let mut root = key;
+        while let Some(&parent) = self.parent.get(&root) {
+            root = parent;
+        }
+        let mut group = vec![root];
+        self.stack_children(root, &mut group);
+        group
+    }
+
+    /// Put everything attached under `key`, which is in `group`, around it. Returns the topmost window
+    /// of what is attached above `key`, or `key`.
+    fn stack_children(&self, key: WindowKey, group: &mut Vec<WindowKey>) -> WindowKey {
+        let mut top = key;
+        for &(child, ordering) in self.children(key) {
+            match ordering {
+                GroupOrdering::Above => {
+                    let over = group
+                        .iter()
+                        .position(|&member| member == top)
+                        .map_or(group.len(), |index| index + 1);
+                    group.insert(over, child);
+                    top = self.stack_children(child, group);
+                }
+                GroupOrdering::Below => {
+                    group.insert(0, child);
+                    self.stack_children(child, group);
+                }
+            }
+        }
+        top
+    }
+
     /// Whether `key` is attached somewhere under `ancestor`.
     fn is_descendant(&self, key: WindowKey, ancestor: WindowKey) -> bool {
         let mut current = key;
@@ -109,6 +146,33 @@ mod tests {
         // Attaching to a new parent moves the window, with what hangs under it.
         assert!(groups.attach(key(4), key(2), GroupOrdering::Above));
         assert_eq!(groups.descendants(key(1)), [key(4), key(2), key(3)]);
+    }
+
+    #[test]
+    fn a_group_is_listed_bottom_to_top_from_any_of_its_windows() {
+        use GroupOrdering::{Above, Below};
+        let listing = |links: &[(u32, u32, GroupOrdering)]| -> Vec<u32> {
+            let mut groups = OrderingGroups::default();
+            for &(parent, child, ordering) in links {
+                assert!(groups.attach(key(parent), key(child), ordering));
+            }
+            let listing = groups.bottom_to_top(key(1));
+            for &member in &listing {
+                assert_eq!(groups.bottom_to_top(member), listing);
+            }
+            listing.iter().map(|member| member.1.0).collect()
+        };
+        assert_eq!(listing(&[]), [1]);
+        // Above in the order they were attached, each with its own subtree.
+        assert_eq!(listing(&[(1, 2, Above), (1, 3, Above)]), [1, 2, 3]);
+        assert_eq!(
+            listing(&[(1, 2, Above), (1, 3, Above), (2, 4, Above)]),
+            [1, 2, 4, 3]
+        );
+        // Below goes under all of the group, whichever window it is attached to.
+        assert_eq!(listing(&[(1, 2, Below), (1, 3, Above)]), [2, 1, 3]);
+        assert_eq!(listing(&[(1, 2, Above), (2, 3, Below)]), [3, 1, 2]);
+        assert_eq!(listing(&[(1, 2, Below), (1, 3, Below)]), [3, 2, 1]);
     }
 
     #[test]

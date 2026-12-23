@@ -3667,8 +3667,377 @@ fn orders_without_a_relative_window_stay_in_their_level() {
     assert_eq!(stack(&server), [desktop, two, one, floating]);
     let _ = transaction(&mut server, a, &[with(one, OrderPlace::Above, desktop)]);
     assert_eq!(stack(&server), [desktop, one, two, floating]);
+    // Against a window of another level it stays in its own.
     let _ = transaction(&mut server, a, &[with(floating, OrderPlace::Below, two)]);
-    assert_eq!(stack(&server), [desktop, one, floating, two]);
+    assert_eq!(stack(&server), [desktop, one, two, floating]);
+}
+
+const fn level(window: WindowKey, level: WindowLevel) -> ClientMessage {
+    ClientMessage::Level {
+        wid: window.1,
+        level,
+    }
+}
+
+#[test]
+fn a_desktop_window_that_gets_its_level_after_its_first_frame_goes_behind_other_apps_windows() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let (b, _) = connect(&mut server, 20);
+    let normal = WindowLevel::Normal;
+    let calculator = add_window(
+        &mut server,
+        a,
+        "Calculator",
+        normal,
+        rect(100, 100, 232, 321),
+    );
+    let desktop = add_window_quietly(&mut server, b, "Desktop", normal, rect(0, 0, 1280, 800));
+    let point = DesktopPoint::new(150, 150);
+    assert_eq!(stack(&server), [calculator, desktop]);
+    assert_eq!(server.window_at(point), Some(desktop));
+
+    let fx = send(&mut server, b, level(desktop, WindowLevel::DesktopIcon));
+    assert!(fx.redraw);
+    assert_eq!(stack(&server), [desktop, calculator]);
+    assert_eq!(server.window_at(point), Some(calculator));
+    assert_eq!(server.active_pid(), Some(a.pid));
+    assert!(activations(&fx).is_empty());
+}
+
+#[test]
+fn a_level_change_puts_a_window_on_top_of_its_new_level() {
+    use WindowLevel::{BackstopMenu, Floating, Normal};
+    let add = |server: &mut Server, client, level| {
+        add_window_quietly(server, client, "W", level, rect(0, 0, 100, 100))
+    };
+    // By the direct message and in a transaction alike.
+    for in_transaction in [false, true] {
+        let mut server = server();
+        let (a, _) = connect(&mut server, 10);
+        let [low, one, two, three, high] =
+            [BackstopMenu, Normal, Normal, Normal, Floating].map(|at| add(&mut server, a, at));
+        let set = |server: &mut Server, window: WindowKey, to: WindowLevel| {
+            let _ = if in_transaction {
+                let wid = window.1;
+                transaction(server, a, &[Operation::SetLevel { wid, level: to }])
+            } else {
+                send(server, a, level(window, to))
+            };
+            stack(server)
+        };
+        assert_eq!(
+            set(&mut server, one, Floating),
+            [low, two, three, high, one]
+        );
+        assert_eq!(
+            set(&mut server, three, BackstopMenu),
+            [low, three, two, high, one]
+        );
+        // Back into a level that has a window, from above and from below.
+        assert_eq!(set(&mut server, one, Normal), [low, three, two, one, high]);
+        assert_eq!(
+            set(&mut server, three, Normal),
+            [low, two, one, three, high]
+        );
+        // The level it already has moves nothing.
+        assert_eq!(set(&mut server, two, Normal), [low, two, one, three, high]);
+    }
+}
+
+#[test]
+fn an_order_against_a_window_of_another_level_stays_in_the_windows_own() {
+    use WindowLevel::{BackstopMenu, Floating, Normal};
+    for place in [OrderPlace::Above, OrderPlace::Below] {
+        let mut server = server();
+        let (a, _) = connect(&mut server, 10);
+        let [low, one, two, three, high] = [BackstopMenu, Normal, Normal, Normal, Floating]
+            .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
+        let mut order = |window: WindowKey, relative: WindowKey| {
+            let order = Operation::Order {
+                wid: window.1,
+                place,
+                relative: relative.1,
+            };
+            let _ = transaction(&mut server, a, &[order]);
+            stack(&server)
+        };
+        assert_eq!(order(two, high), [low, one, three, two, high], "{place:?}");
+        assert_eq!(order(three, low), [low, three, one, two, high], "{place:?}");
+    }
+}
+
+/// One app's windows Q (below the normal level), A to E (normal) and X to Z (floating), all on screen, in
+/// ordering groups. Big Sur was recorded with the same windows, so its stacks can be compared as they are.
+struct Grouped {
+    server: Server,
+    client: Client,
+    keys: Vec<(char, WindowKey)>,
+}
+
+impl Grouped {
+    /// `links` are the parent, the child and where the child is attached, in order.
+    fn new(links: &[(char, char, GroupOrdering)]) -> Self {
+        let mut server = server();
+        let (client, _) = connect(&mut server, 10);
+        let keys = "QABCDEXYZ"
+            .chars()
+            .map(|name| {
+                let level = match name {
+                    'Q' => WindowLevel::Other(-1),
+                    'X'..='Z' => WindowLevel::Floating,
+                    _ => WindowLevel::Normal,
+                };
+                let square = rect(0, 0, 100, 100);
+                (
+                    name,
+                    add_window_quietly(&mut server, client, "W", level, square),
+                )
+            })
+            .collect();
+        let mut grouped = Self {
+            server,
+            client,
+            keys,
+        };
+        for &(parent, child, ordering) in links {
+            let message = ClientMessage::AddToOrderingGroup {
+                parent: grouped.key(parent).1,
+                child: grouped.key(child).1,
+                ordering,
+            };
+            let _ = send(&mut grouped.server, client, message);
+        }
+        assert_eq!(grouped.stack(), "ZYXEDCBAQ");
+        grouped
+    }
+
+    fn key(&self, name: char) -> WindowKey {
+        self.keys.iter().find(|&&(n, _)| n == name).unwrap().1
+    }
+
+    /// The windows on screen, front to back, as the recordings write them.
+    fn stack(&self) -> String {
+        let name = |window| self.keys.iter().find(|&&(_, key)| key == window).unwrap().0;
+        stack(&self.server).into_iter().rev().map(name).collect()
+    }
+
+    fn set_level(&mut self, window: char, to: WindowLevel) -> String {
+        let message = level(self.key(window), to);
+        let _ = send(&mut self.server, self.client, message);
+        self.stack()
+    }
+
+    fn order(&mut self, window: char, place: OrderPlace) {
+        let order = txn_order(self.key(window), place);
+        let _ = transaction(&mut self.server, self.client, &[order]);
+    }
+
+    fn order_group(&mut self, window: char, place: OrderPlace, relative: char) -> String {
+        let order = Operation::OrderGroup {
+            wid: self.key(window).1,
+            place,
+            relative: self.key(relative).1,
+        };
+        let _ = transaction(&mut self.server, self.client, &[order]);
+        self.stack()
+    }
+}
+
+/// The stacks are Big Sur's.
+#[test]
+fn a_level_change_takes_the_group_at_the_new_level_along_if_a_window_belongs_above() {
+    use GroupOrdering::{Above, Below};
+    use WindowLevel::{Floating, Normal};
+    for (links, window, to, expected) in [
+        // The topmost of the group at the new level moves alone.
+        (&[('A', 'X', Above)][..], 'X', Normal, "ZYXEDCBAQ"),
+        (
+            &[('A', 'B', Above), ('A', 'X', Above)],
+            'X',
+            Normal,
+            "ZYXEDCBAQ",
+        ),
+        (
+            &[('A', 'C', Above), ('C', 'X', Above)],
+            'X',
+            Normal,
+            "ZYXEDCBAQ",
+        ),
+        // Otherwise all of them move, those below the window too.
+        (
+            &[('A', 'X', Below), ('A', 'C', Above)],
+            'X',
+            Normal,
+            "ZYCAXEDBQ",
+        ),
+        (
+            &[('A', 'C', Above), ('C', 'X', Below)],
+            'X',
+            Normal,
+            "ZYCAXEDBQ",
+        ),
+        (
+            &[('A', 'X', Above), ('A', 'C', Above)],
+            'X',
+            Normal,
+            "ZYCXAEDBQ",
+        ),
+        (
+            &[('A', 'X', Above), ('X', 'B', Above)],
+            'X',
+            Normal,
+            "ZYBXAEDCQ",
+        ),
+        // A parent that goes to the level of its children.
+        (&[('A', 'X', Above)], 'A', Floating, "XAZYEDCBQ"),
+        (
+            &[('A', 'Z', Above), ('A', 'X', Above)],
+            'A',
+            Floating,
+            "XZAYEDCBQ",
+        ),
+        (
+            &[('A', 'X', Above), ('A', 'Y', Below)],
+            'A',
+            Floating,
+            "XAYZEDCBQ",
+        ),
+        // The level it has moves nothing, although its group is not together.
+        (&[('A', 'C', Above)], 'A', Normal, "ZYXEDCBAQ"),
+    ] {
+        let mut grouped = Grouped::new(links);
+        assert_eq!(
+            grouped.set_level(window, to),
+            expected,
+            "{links:?} {window} to {to}"
+        );
+    }
+}
+
+#[test]
+fn a_group_that_a_level_change_split_comes_together_at_the_level_they_share_again() {
+    use WindowLevel::{Floating, Normal};
+    let mut grouped = Grouped::new(&[('A', 'C', GroupOrdering::Above)]);
+    // The child stays at its level, and is there when the parent comes back.
+    assert_eq!(grouped.set_level('A', Floating), "AZYXEDCBQ");
+    assert_eq!(grouped.set_level('A', Normal), "ZYXCAEDBQ");
+}
+
+#[test]
+fn windows_that_are_ordered_out_are_not_moved_with_a_group_and_move_none_of_it() {
+    use WindowLevel::Floating;
+    // The child is out: the parent goes to the top alone.
+    let mut grouped = Grouped::new(&[('A', 'X', GroupOrdering::Above)]);
+    grouped.order('X', OrderPlace::Out);
+    assert_eq!(grouped.set_level('A', Floating), "AZYEDCBQ");
+    // The parent is out: it stays out, and its child stays where it is.
+    let mut grouped = Grouped::new(&[('A', 'X', GroupOrdering::Above)]);
+    grouped.order('A', OrderPlace::Out);
+    assert_eq!(grouped.set_level('A', Floating), "ZYXEDCBQ");
+}
+
+/// The stacks in the list are Big Sur's.
+#[test]
+fn a_group_order_against_a_window_keeps_siblings_of_other_levels_out_of_each_others_way() {
+    use GroupOrdering::{Above, Below};
+    use OrderPlace::{Above as Over, Below as Under};
+    for (links, window, place, relative, expected) in [
+        (
+            &[('B', 'X', Above), ('B', 'D', Above)][..],
+            'B',
+            Over,
+            'A',
+            "ZYXECDBAQ",
+        ),
+        (
+            &[('B', 'D', Above), ('B', 'X', Above)],
+            'B',
+            Over,
+            'A',
+            "ZYXECDBAQ",
+        ),
+        (
+            &[('B', 'X', Above), ('B', 'E', Above), ('B', 'D', Above)],
+            'B',
+            Over,
+            'A',
+            "ZYXCDEBAQ",
+        ),
+        (
+            &[('D', 'Q', Below), ('D', 'A', Below)],
+            'D',
+            Under,
+            'C',
+            "ZYXECDABQ",
+        ),
+        (&[('B', 'X', Above)], 'B', Over, 'D', "ZYXEBDCAQ"),
+        (&[('D', 'Q', Above)], 'D', Under, 'B', "ZYXECBDAQ"),
+    ] {
+        let mut grouped = Grouped::new(links);
+        assert_eq!(
+            grouped.order_group(window, place, relative),
+            expected,
+            "{links:?}"
+        );
+    }
+    // A child on top of its higher level comes down to the bottom of it, next to the parent.
+    let mut grouped = Grouped::new(&[('B', 'Z', Above)]);
+    assert_eq!(grouped.order_group('B', Over, 'D'), "YXZEBDCAQ");
+}
+
+#[test]
+fn a_level_set_while_ordered_out_counts_when_the_window_comes_back() {
+    use WindowLevel::{BackstopMenu, Floating, Normal};
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let [low, one, two, high] = [BackstopMenu, Normal, Normal, Floating]
+        .map(|at| add_window_quietly(&mut server, a, "W", at, rect(0, 0, 100, 100)));
+    for (to, expected) in [
+        (Floating, [low, two, high, one]),
+        (BackstopMenu, [low, one, two, high]),
+    ] {
+        let _ = transaction(&mut server, a, &[txn_order(one, OrderPlace::Out)]);
+        let _ = send(&mut server, a, level(one, to));
+        // Still out.
+        assert_eq!(stack(&server), [low, two, high]);
+        let _ = transaction(&mut server, a, &[txn_order(one, OrderPlace::Above)]);
+        assert_eq!(stack(&server), expected);
+    }
+}
+
+#[test]
+fn a_new_window_goes_below_a_floating_one_that_is_already_there() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let square = rect(0, 0, 100, 100);
+    let floating = add_window_quietly(&mut server, a, "F", WindowLevel::Floating, square);
+    let normal = add_window_quietly(&mut server, a, "N", WindowLevel::Normal, square);
+    assert_eq!(stack(&server), [normal, floating]);
+}
+
+#[test]
+fn a_status_registration_and_a_menu_extra_title_restack_the_window() {
+    let mut server = server();
+    let (a, _) = connect(&mut server, 10);
+    let square = rect(0, 0, 30, 24);
+    let menu = add_window_quietly(&mut server, a, "Menu", WindowLevel::MainMenu, square);
+    let item = add_window_quietly(&mut server, a, "Item", WindowLevel::Normal, square);
+    let extra = add_window_quietly(&mut server, a, "Extra", WindowLevel::Normal, square);
+    let normal = add_window_quietly(&mut server, a, "Normal", WindowLevel::Normal, square);
+    assert_eq!(stack(&server), [item, extra, normal, menu]);
+    let _ = send(&mut server, a, status_item(item.1.0, true));
+    assert_eq!(stack(&server), [extra, normal, menu, item]);
+    let title = ClientMessage::Title {
+        wid: extra.1,
+        title: "com.apple.menuextra.clock".to_string(),
+    };
+    let _ = send(&mut server, a, title);
+    assert_eq!(stack(&server), [normal, menu, item, extra]);
+    // A status item keeps its level, so a level message does not move it.
+    let _ = send(&mut server, a, level(item, WindowLevel::Normal));
+    assert_eq!(stack(&server), [normal, menu, item, extra]);
+    assert_eq!(level_of(&mut server, a, item).0, WindowLevel::Status);
 }
 
 #[test]

@@ -514,14 +514,14 @@ Our server: stored. Removes the stored region.
 
 `29212` · connection port · request 40 bytes · one-way, no reply · 8 samples
 
-Sets a window's level.
+Sets a window's level. The window moves to the top of its new level; a level it already has changes nothing ([ordering](../../internals/events-and-menus.md#ordering-on-real-macos)). [mac]
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
 | request | 36 | i32 | level, 24 in every sample | [mac] |
 
-Our server: answered.
+Our server: answered, and the window moves as on Big Sur.
 
 ### GetWindowLevel
 

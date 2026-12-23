@@ -30,6 +30,7 @@ pub struct Window {
     pub(crate) backing_size: PixelSize,
     pub(crate) generation: u32,
     pub(crate) stride: Stride,
+    /// Written only by `WindowServer::change_level`, which keeps the stack sorted by it.
     pub(crate) level: WindowLevel,
     pub(crate) mapped: bool,
     pub(crate) ordered: Option<bool>,

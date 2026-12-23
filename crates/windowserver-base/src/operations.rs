@@ -156,7 +156,7 @@ impl<B: Backings> WindowServer<B> {
                 | C::Flush { .. }
         );
         if places && !self.windows.contains(key) {
-            self.stacking.push(key);
+            self.stacking.push(key, &self.windows);
         }
         let status = self.stacking.status.contains(&key);
         // Status slots and shapes in window coordinates keep the current origin.
@@ -284,8 +284,8 @@ impl<B: Backings> WindowServer<B> {
                 win.status_hidden = false;
             }
         }
-        if register && let Some(win) = self.windows.get_mut(key) {
-            win.level = WindowLevel::Status;
+        if register {
+            self.change_level(key, WindowLevel::Status);
         }
         self.layout_status(register.then_some(key), fx);
         let place = if register {
@@ -381,12 +381,12 @@ impl<B: Backings> WindowServer<B> {
         let (pid, wid) = key;
         let win = self.windows.entry(key);
         win.title = truncated_title(title);
+        tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
         // Mark the extra before its first frame and before AppKit's
         // later status-slot registration can identify it.
         if win.title.starts_with("com.apple.menuextra.") {
-            win.level = WindowLevel::Status;
+            self.change_level(key, WindowLevel::Status);
         }
-        tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
         true
     }
 
@@ -470,17 +470,45 @@ impl<B: Backings> WindowServer<B> {
     /// Set a window's level, which a status item keeps.
     fn set_level(&mut self, key: WindowKey, level: WindowLevel, status: bool) -> bool {
         let (pid, wid) = key;
-        if let Some(win) = self.windows.get_mut(key) {
-            win.level = if status { WindowLevel::Status } else { level };
-            tracing::info!(
-                pid = pid.0,
-                wid = wid.0,
-                level = i32::from(win.level),
-                "window level set"
-            );
-            true
-        } else {
-            false
+        if !self.windows.contains(key) {
+            return false;
+        }
+        let level = if status { WindowLevel::Status } else { level };
+        self.change_level(key, level);
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            level = i32::from(level),
+            "window level set"
+        );
+        true
+    }
+
+    /// Give a window a level. Every change of a level ends here, because the stack is sorted by level.
+    /// As on Big Sur, the level it already has moves nothing, and a new one takes the window to its top.
+    /// If windows of its ordering group that are ordered in and at the new level belong above it, all of
+    /// the group's windows there go to the top together, in group order. Those at other levels stay where
+    /// they are, and so do activation and the keyboard.
+    fn change_level(&mut self, key: WindowKey, level: WindowLevel) {
+        let Some(win) = self.windows.get_mut(key).filter(|win| win.level != level) else {
+            return;
+        };
+        win.level = level;
+        let mapped = win.mapped;
+        self.stacking.level_changed(key, &self.windows);
+        if !mapped {
+            return;
+        }
+        let mut group = self.groups.bottom_to_top(key);
+        group.retain(|&member| {
+            self.windows
+                .get(member)
+                .is_some_and(|win| win.mapped && win.level == level)
+        });
+        if group.last() != Some(&key) {
+            for member in group {
+                self.stacking.raise_in_level(member, &self.windows);
+            }
         }
     }
 

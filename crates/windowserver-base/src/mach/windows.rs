@@ -7,22 +7,33 @@
 
 use std::time::Duration;
 
+use sugarplum_mig::connection::bool_reply;
+use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{
-    BoolReply, CreateWindowReply, MovementGroupReply, PropertyValue, ResolutionReply,
-    ShapeBoundsReply, WINDOW_STATE_PAGE_SIZE, WindowCall, WordsReply, done,
+    CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply, DeleteWindowProperty,
+    DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile, GetWindowDepth,
+    GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowTags,
+    MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, OrderFrontConditionally,
+    PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
+    ReorderWindows, ResolutionReply, SetWindowColorProfile, SetWindowCornerMask,
+    SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance,
+    SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel, SetWindowListTags,
+    SetWindowOpaqueShape, SetWindowProperty, SetWindowRegionInline, SetWindowResolution,
+    SetWindowShadowParametersWithStretch, ShapeBoundsReply, ShapeWindow, WINDOW_STATE_PAGE_SIZE,
+    WindowCall, WindowIsOrderedIn, WindowSetActiveShadowLegacy, WindowSetShadowProperties, done,
 };
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, Pid, PixelScale, ReturnCode,
-    Seq, WindowId, WindowTags,
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
+    ReturnCode, Seq, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
 
-use super::{Answer, Outcome};
+use super::{Answer, Outcome, reply, words};
 use crate::window::DEFAULT_COLOR_SPACE;
-use crate::{Backings, Effects, Window, WindowServer};
+use crate::{Backings, Effects, Window, WindowKey, WindowServer};
 
 pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;
@@ -72,6 +83,7 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
 const CREATE_FLAGS_WITH_ALPHA: u32 = 0x94;
 
 impl<B: Backings> WindowServer<B> {
+    /// Check a window request and carry it out.
     pub(super) fn window_call(
         &mut self,
         client: ConnectionId,
@@ -80,7 +92,6 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Effects,
     ) -> Answer {
         use WindowCall as W;
-        let reply = |bytes: Vec<u8>| Ok(Some(bytes));
         let id = request_id(&call);
         if let W::DeferredOrdering(request) = &call {
             // Apple's server brings the window to the front if `force` is set or the event number is newer than the last one
@@ -100,88 +111,12 @@ impl<B: Backings> WindowServer<B> {
         }
         // The status of a request that names no window of this server: nothing changes.
         let failure = status_reply(id, ReturnCode::CG_FAILURE);
-        // A list of windows (`SetWindowListTags`): each one the sender owns is changed; if it owns none the request fails
-        // as an unknown window does. An empty list changes nothing and succeeds, as in the stub.
         if let W::SetTags(request) = &call {
-            let owned: Vec<WindowId> = request
-                .windows
-                .iter()
-                .copied()
-                .filter(|&wid| self.owns_window(client, pid, wid))
-                .collect();
-            if owned.is_empty() && !request.windows.is_empty() {
-                return reply(failure);
-            }
-            for wid in owned {
-                let changed = self.apply(
-                    pid,
-                    Seq::default(),
-                    ClientMessage::WindowTags {
-                        wid,
-                        mask: request.tags,
-                        clear: request.clear,
-                    },
-                    fx,
-                );
-                fx.redraw |= changed;
-            }
-            return reply(done::<sugarplum_mig::window::SetWindowListTags>());
+            return self.set_window_list_tags(client, pid, request, failure, fx);
         }
-        // Every routine but these three names a window.
-        let window = match &call {
-            W::Create(_) | W::Reorder(_) | W::MenuBars(_) | W::SetTags(_) => WindowId::NONE,
-            W::Shape(r) => r.wid,
-            W::OpaqueShape(r) => r.wid,
-            W::EventShape(r) => r.wid,
-            W::ShapeBounds(r) => r.wid,
-            W::SetLevel(r) => r.wid,
-            W::GetLevel(r) => r.wid,
-            W::GetTags(r) => r.wid,
-            W::SetEventMask(r) => r.wid,
-            W::SetResolution(r) => r.wid,
-            W::GetResolution(r) => r.wid,
-            W::SetHasAlpha(r) => r.wid,
-            W::GetHasAlpha(r) => r.wid,
-            W::GetDepth(r) => r.wid,
-            W::IsOrderedIn(r) => r.wid,
-            W::SetOneShot(r) => r.wid,
-            W::SetColorProfile(r) => r.wid,
-            W::GetColorProfile(r) => r.wid,
-            W::EnableOcclusion(r) => r.wid,
-            W::MovementGroup(r) => r.wid,
-            W::SetProperty(r) => r.wid,
-            W::DeleteProperty(r) => r.wid,
-            W::Owner(r) => r.wid,
-            W::ManagedDisplay(r) => r.wid,
-            W::MoveOnSeed(r) => r.wid,
-            W::ShadowParameters(r) => r.wid,
-            W::ActiveShadow(r) => r.wid,
-            W::KeyAppearance(r) => r.wid,
-            W::MainAppearance(r) => r.wid,
-            W::ShadowProperties(r) => r.wid,
-            W::CornerMask(r) => r.wid,
-            W::SetRegion(r) => r.wid,
-            W::DeleteRegion(r) => r.wid,
-            W::OrderFront(r) => r.wid,
-            W::Constraints(r) => r.wid,
-            W::DeferredOrdering(r) => r.wid,
-        };
+        let window = named_window(&call);
         let names_a_window = !matches!(call, W::Create(_) | W::Reorder(_) | W::MenuBars(_));
-        // The getters answer for any window of any process, as SkyLight's do; everything else needs the sender to own it.
-        let getter = matches!(
-            call,
-            W::ShapeBounds(_)
-                | W::GetLevel(_)
-                | W::GetTags(_)
-                | W::GetResolution(_)
-                | W::GetHasAlpha(_)
-                | W::GetDepth(_)
-                | W::IsOrderedIn(_)
-                | W::GetColorProfile(_)
-                | W::MovementGroup(_)
-                | W::Owner(_)
-                | W::ManagedDisplay(_)
-        );
+        let getter = is_getter(&call);
         // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
         let existing = self.windows.find(window).map(|win| win.key());
         if names_a_window && existing.is_none() {
@@ -220,221 +155,97 @@ impl<B: Backings> WindowServer<B> {
             );
             return reply(failure);
         }
-        let apply = |server: &mut Self, message: ClientMessage, fx: &mut Effects| {
-            let changed = server.apply(pid, Seq::default(), message, fx);
-            fx.redraw |= changed;
-        };
+        self.checked_window_call(client, key, pid, call, fx)
+    }
+
+    /// Carry out a window request that passed the checks of [`Self::window_call`]. `key` is the window it names.
+    fn checked_window_call(
+        &mut self,
+        client: ConnectionId,
+        key: WindowKey,
+        pid: Pid,
+        call: WindowCall,
+        fx: &mut Effects,
+    ) -> Answer {
+        use WindowCall as W;
         match call {
-            W::Create(request) => {
-                // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0); like the overlay's
-                // `SLSNewWindow`, which takes the bounds of its region as the frame, it is read as desktop points.
-                let rect = request
-                    .shape
-                    .cast_unit::<Desktop>()
-                    .bounds()
-                    .map_or_else(DesktopRect::default, DesktopRect::from_box);
-                let Some((wid, changed)) =
-                    self.create_window(client, pid, rect, request.backing, fx)
-                else {
-                    return reply(sugarplum_mig::message::status_reply(
-                        sugarplum_mig::window::CreateWindow::ID,
-                        ReturnCode::CG_FAILURE,
-                    ));
-                };
-                fx.redraw |= changed;
-                // Not ordered in until the app orders it: a frame that arrives first is stored, not mapped.
-                if let Some(win) = self.windows.get_mut((pid, wid)) {
-                    win.ordered = Some(false);
-                }
-                // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
-                // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
-                // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
-                // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
-                if request.flags == CREATE_FLAGS_WITH_ALPHA {
-                    apply(
-                        self,
-                        ClientMessage::WindowOpacity { wid, opaque: false },
-                        fx,
-                    );
-                }
-                if request.tags != WindowTags::default() {
-                    apply(
-                        self,
-                        ClientMessage::WindowTags {
-                            wid,
-                            mask: request.tags,
-                            clear: false,
-                        },
-                        fx,
-                    );
-                }
-                // The window's state page stays read-write: nothing known says the client only reads it (unlike the
-                // event and display pages), so it keeps the access the relay always gave.
-                let Some(state) = self.new_memory(
-                    client,
-                    WINDOW_STATE_PAGE_SIZE,
-                    &[],
-                    MemoryAccess::ReadWrite,
-                    fx,
-                ) else {
-                    return Err(MigError::BadArguments);
-                };
-                reply(ReplyMessage::encode(&CreateWindowReply {
-                    state,
-                    wid,
-                    connection: client,
-                    unknown: 0x3_0007,
-                    one: 1,
-                    color_space: DEFAULT_COLOR_SPACE,
-                }))
-            }
-            // The region is in window coordinates (every recorded Calculator region starts at 0 0): a shape sets the size and
-            // keeps the origin, which `MoveWindowOnMatchingDisplayChangedSeed` sets.
-            W::Shape(request) => {
-                // The frame the shape would have at the window's current origin: window-local points to desktop points.
-                let origin = self
-                    .windows
-                    .get(key)
-                    .map_or_else(DesktopPoint::default, |win| win.rect.origin);
-                // A corner that does not fit in desktop points is refused as bad arguments, changing nothing.
-                let rect = match request.shape.bounds() {
-                    None => DesktopRect::default(),
-                    Some(bounds) => DesktopRect::from_window_box(bounds, origin)
-                        .ok_or(MigError::BadArguments)?,
-                };
-                apply(
-                    self,
-                    ClientMessage::Shape {
-                        wid: request.wid,
-                        rect,
-                        keep_origin: true,
-                    },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::ShapeWindow>())
-            }
+            W::Create(request) => self.create_client_window(client, pid, request, fx),
+            W::Shape(request) => self.shape_from_region(key, &request, fx),
             W::OpaqueShape(request) => {
                 self.mach_window(key, |mach| mach.opaque_shape = request.shape);
-                reply(done::<sugarplum_mig::window::SetWindowOpaqueShape>())
+                reply(done::<SetWindowOpaqueShape>())
             }
             W::EventShape(request) => {
                 self.mach_window(key, |mach| mach.event_shape = request.shape);
-                reply(done::<sugarplum_mig::window::SetWindowEventShape>())
+                reply(done::<SetWindowEventShape>())
             }
             W::ShapeBounds(_) => {
-                let rect = self
-                    .windows
-                    .get(key)
-                    .map(|win| win.rect)
-                    .unwrap_or_default();
+                let win = self.windows.get(key);
+                let rect = win.map(|win| win.rect).unwrap_or_default();
                 reply(ReplyMessage::encode(&ShapeBoundsReply { rect }))
             }
-            W::SetLevel(request) => {
-                apply(
-                    self,
-                    ClientMessage::Level {
-                        wid: request.wid,
-                        level: request.level,
-                    },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::SetWindowLevel>())
+            W::SetLevel(SetWindowLevel { wid, level }) => {
+                self.apply_request(pid, ClientMessage::Level { wid, level }, fx);
+                reply(done::<SetWindowLevel>())
             }
             W::GetLevel(_) => {
                 let level = self.windows.get(key).map_or(0, |win| i32::from(win.level));
-                reply(ReplyMessage::encode(&WordsReply::<
-                    sugarplum_mig::window::GetWindowLevel,
-                    1,
-                >::new([
-                    level.cast_unsigned()
-                ])))
+                words::<GetWindowLevel, _>([level.cast_unsigned()])
             }
-            W::SetTags(_) => unreachable!("handled above"),
+            W::SetTags(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
                 let tags = self.windows.get(key).map_or(0, |win| win.tags.low_u64());
-                reply(ReplyMessage::encode(&WordsReply::<
-                    sugarplum_mig::window::GetWindowTags,
-                    2,
-                >::new([
-                    tags as u32,
-                    (tags >> 32) as u32,
-                ])))
+                words::<GetWindowTags, _>([tags as u32, (tags >> 32) as u32])
             }
             W::SetEventMask(request) => {
                 self.mach_window(key, |mach| mach.event_mask = request.mask);
-                reply(done::<sugarplum_mig::window::SetWindowEventMask>())
+                reply(done::<SetWindowEventMask>())
             }
-            W::SetResolution(request) => {
-                apply(
-                    self,
-                    ClientMessage::WindowResolution {
-                        wid: request.wid,
-                        resolution: request.resolution,
-                    },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::SetWindowResolution>())
+            W::SetResolution(SetWindowResolution { wid, resolution }) => {
+                let message = ClientMessage::WindowResolution { wid, resolution };
+                self.apply_request(pid, message, fx);
+                reply(done::<SetWindowResolution>())
             }
             W::GetResolution(_) => {
-                let resolution = self
-                    .windows
-                    .get(key)
-                    .map_or_else(|| PixelScale::new(1.0), |win| win.resolution);
+                let win = self.windows.get(key);
+                let resolution = win.map_or_else(|| PixelScale::new(1.0), |win| win.resolution);
                 reply(ReplyMessage::encode(&ResolutionReply { resolution }))
             }
-            W::SetHasAlpha(request) => {
-                apply(
-                    self,
-                    ClientMessage::WindowOpacity {
-                        wid: request.wid,
-                        opaque: !request.has_alpha,
-                    },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::SetWindowHasAlpha>())
+            W::SetHasAlpha(SetWindowHasAlpha { wid, has_alpha }) => {
+                let opaque = !has_alpha;
+                self.apply_request(pid, ClientMessage::WindowOpacity { wid, opaque }, fx);
+                reply(done::<SetWindowHasAlpha>())
             }
             W::GetHasAlpha(_) => {
                 let has_alpha = self.windows.get(key).is_some_and(Window::has_alpha);
-                reply(ReplyMessage::encode(&BoolReply::<
-                    sugarplum_mig::window::GetWindowHasAlpha,
-                >::new(has_alpha)))
+                reply(bool_reply::<GetWindowHasAlpha>(has_alpha))
             }
             // Provisional: 4 in 12 of 12 recorded replies.
-            W::GetDepth(_) => reply(ReplyMessage::encode(&WordsReply::<
-                sugarplum_mig::window::GetWindowDepth,
-                1,
-            >::new([4]))),
+            W::GetDepth(_) => words::<GetWindowDepth, _>([4]),
             W::IsOrderedIn(_) => {
                 // The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
                 let ordered = self.windows.get(key).is_some_and(Window::is_ordered_in);
-                reply(ReplyMessage::encode(&BoolReply::<
-                    sugarplum_mig::window::WindowIsOrderedIn,
-                >::new(ordered)))
+                reply(bool_reply::<WindowIsOrderedIn>(ordered))
             }
             W::SetOneShot(request) => {
                 self.mach_window(key, |mach| mach.one_shot = request.one_shot);
-                reply(done::<sugarplum_mig::window::SetWindowIsOneShot>())
+                reply(done::<SetWindowIsOneShot>())
             }
             W::SetColorProfile(request) => {
                 self.mach_window(key, |mach| mach.color_space = request.color_space);
-                reply(done::<sugarplum_mig::window::SetWindowColorProfile>())
+                reply(done::<SetWindowColorProfile>())
             }
             W::GetColorProfile(_) => {
-                let space = self
-                    .windows
-                    .get(key)
-                    .map_or(DEFAULT_COLOR_SPACE, |win| win.mach.color_space);
-                reply(ReplyMessage::encode(&WordsReply::<
-                    sugarplum_mig::window::GetWindowColorProfile,
-                    1,
-                >::new([space.0])))
+                let win = self.windows.get(key);
+                let space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.mach.color_space);
+                words::<GetWindowColorProfile, _>([space.0])
             }
             W::EnableOcclusion(request) => {
                 self.mach_window(key, |mach| mach.occlusion_notifications = request.enable);
                 // False in 8 of 8: nothing says the window is occluded, and nothing is notified yet.
-                reply(ReplyMessage::encode(&BoolReply::<
-                    sugarplum_mig::window::PackagesEnableWindowOcclusionNotifications,
-                >::new(false)))
+                reply(bool_reply::<PackagesEnableWindowOcclusionNotifications>(
+                    false,
+                ))
             }
             // Provisional: the group is empty in 206 of 218 recorded replies (`goal27-mig-paired*`); in the other 12 it holds one
             // window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b,
@@ -442,202 +253,300 @@ impl<B: Backings> WindowServer<B> {
             W::MovementGroup(_) => reply(ReplyMessage::encode(&MovementGroupReply {
                 windows: Vec::new(),
             })),
-            W::SetProperty(request) => {
-                tracing::debug!(wid = request.wid.0, key = %request.key, "SetWindowProperty");
-                match (request.key.as_str(), &request.value) {
-                    ("kCGSWindowTitle", PropertyValue::String(title)) => {
-                        apply(
-                            self,
-                            ClientMessage::Title {
-                                wid: request.wid,
-                                title: title.clone(),
-                            },
-                            fx,
-                        );
-                    }
-                    (name, value) => {
-                        let flag = if let PropertyValue::Bool(flag) = value {
-                            Some(*flag)
-                        } else {
-                            None
-                        };
-                        let seconds = if let PropertyValue::Real(real) = value {
-                            Some(*real)
-                        } else {
-                            None
-                        };
-                        if let Some(property) = FadeProperty::from_property(name, flag, seconds) {
-                            apply(
-                                self,
-                                ClientMessage::WindowFade {
-                                    wid: request.wid,
-                                    property,
-                                },
-                                fx,
-                            );
-                        }
-                    }
-                }
-                self.mach_window(key, |mach| {
-                    mach.properties.insert(request.key, request.value);
-                });
-                reply(done::<sugarplum_mig::window::SetWindowProperty>())
-            }
-            W::Owner(request) => match self.windows.find(request.wid) {
-                Some(win) => reply(ReplyMessage::encode(&WordsReply::<
-                    sugarplum_mig::window::GetWindowOwner,
-                    3,
-                >::new([
-                    win.owner.0,
-                    0x1_0000,
-                    1,
-                ]))),
-                None => reply(status_reply(
-                    sugarplum_mig::window::GetWindowOwner::ID,
-                    ReturnCode::CG_FAILURE,
-                )),
-            },
+            W::SetProperty(request) => self.set_window_property(key, request, fx),
+            W::Owner(request) => self.window_owner(request.wid),
             // Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
-            W::ManagedDisplay(_) => reply(ReplyMessage::encode(&WordsReply::<
-                sugarplum_mig::window::CopyManagedDisplayForWindow,
-                4,
-            >::new([u32::MAX; 4]))),
+            W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
                 // As the overlay's SLSMoveWindowOnMatchingDisplayChangedSeed: move, and only while the seed is current.
                 if request.seed == self.display_changed_seed {
-                    apply(
-                        self,
-                        ClientMessage::Move {
-                            wid: request.wid,
-                            origin: request.point,
-                        },
-                        fx,
-                    );
+                    let (wid, origin) = (request.wid, request.point);
+                    self.apply_request(pid, ClientMessage::Move { wid, origin }, fx);
                 }
-                reply(done::<
-                    sugarplum_mig::window::MoveWindowOnMatchingDisplayChangedSeed,
-                >())
+                reply(done::<MoveWindowOnMatchingDisplayChangedSeed>())
             }
-            W::ShadowParameters(request) => {
+            W::ShadowParameters(r) => {
                 self.mach_window(key, |mach| {
-                    mach.shadow_parameters = [
-                        request.w0, request.w1, request.w2, request.w3, request.w4, request.w5,
-                        request.w6,
-                    ];
+                    mach.shadow_parameters = [r.w0, r.w1, r.w2, r.w3, r.w4, r.w5, r.w6];
                 });
-                reply(done::<
-                    sugarplum_mig::window::SetWindowShadowParametersWithStretch,
-                >())
+                reply(done::<SetWindowShadowParametersWithStretch>())
             }
             W::ActiveShadow(request) => {
                 self.mach_window(key, |mach| mach.active_shadow = request.active);
-                reply(done::<sugarplum_mig::window::WindowSetActiveShadowLegacy>())
+                reply(done::<WindowSetActiveShadowLegacy>())
             }
             W::KeyAppearance(request) => {
                 self.mach_window(key, |mach| mach.key_appearance = request.key);
-                reply(done::<sugarplum_mig::window::SetWindowHasKeyAppearance>())
+                reply(done::<SetWindowHasKeyAppearance>())
             }
             W::MainAppearance(request) => {
                 self.mach_window(key, |mach| mach.main_appearance = request.main);
-                reply(done::<sugarplum_mig::window::SetWindowHasMainAppearance>())
+                reply(done::<SetWindowHasMainAppearance>())
             }
             W::ShadowProperties(request) => {
                 self.mach_window(key, |mach| mach.shadow_properties = request.plist);
-                reply(done::<sugarplum_mig::window::WindowSetShadowProperties>())
+                reply(done::<WindowSetShadowProperties>())
             }
             W::CornerMask(request) => {
                 self.mach_window(key, |mach| {
                     mach.corner_mask = Some((request.parameters, request.mask))
                 });
-                reply(done::<sugarplum_mig::window::SetWindowCornerMask>())
+                reply(done::<SetWindowCornerMask>())
             }
             W::SetRegion(request) => {
                 self.mach_window(key, |mach| {
                     mach.regions.insert(request.name, request.region);
                 });
-                reply(done::<sugarplum_mig::window::SetWindowRegionInline>())
+                reply(done::<SetWindowRegionInline>())
             }
             W::DeleteRegion(request) => {
                 self.mach_window(key, |mach| {
                     mach.regions.remove(&request.name);
                 });
-                reply(done::<sugarplum_mig::window::DeleteWindowRegion>())
+                reply(done::<DeleteWindowRegion>())
             }
             // As the overlay's SLSOrderFrontConditionally: order the window in front whatever the event time, which is 0
             // at launch (docs/internals/events-and-menus.md); whether WindowServer skips
             // a stale one is not established.
             W::OrderFront(request) => {
-                apply(
-                    self,
-                    ClientMessage::Order {
-                        wid: request.wid,
-                        place: sugarplum_models::OrderPlace::Above,
-                        relative_to: WindowId::NONE,
-                    },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::OrderFrontConditionally>())
+                let message = ClientMessage::Order {
+                    wid: request.wid,
+                    place: OrderPlace::Above,
+                    relative_to: WindowId::NONE,
+                };
+                self.apply_request(pid, message, fx);
+                reply(done::<OrderFrontConditionally>())
             }
             // `SLSDoDeferredOrdering`, as the socket path's `DeferredOrdering`.
             W::DeferredOrdering(request) => {
-                apply(
-                    self,
-                    ClientMessage::DeferredOrdering { wid: request.wid },
-                    fx,
-                );
-                reply(done::<sugarplum_mig::window::DoDeferredOrdering>())
+                let wid = request.wid;
+                self.apply_request(pid, ClientMessage::DeferredOrdering { wid }, fx);
+                reply(done::<DoDeferredOrdering>())
             }
-            W::Constraints(request) => {
+            W::Constraints(r) => {
                 self.mach_window(key, |mach| {
                     mach.constraints = [
-                        request.w0,
-                        request.w1,
-                        request.w2,
-                        request.w3,
-                        request.w4,
-                        request.w5,
-                        request.w6,
-                        request.w7,
-                        request.w8,
-                        request.w9,
-                        request.w10,
-                        request.w11,
+                        r.w0, r.w1, r.w2, r.w3, r.w4, r.w5, r.w6, r.w7, r.w8, r.w9, r.w10, r.w11,
                     ];
                 });
-                reply(done::<sugarplum_mig::window::PackagesSetWindowConstraints>())
+                reply(done::<PackagesSetWindowConstraints>())
             }
             W::MenuBars(request) => {
                 fx.redraw |= self.set_menu_bar(client, pid, request.record(), fx);
-                reply(done::<sugarplum_mig::menu_bar::SetMenuBars>())
+                reply(done::<SetMenuBars>())
             }
             // Provisional: nothing says what it reorders.
-            W::Reorder(_) => reply(done::<sugarplum_mig::window::ReorderWindows>()),
-            W::DeleteProperty(request) => {
-                tracing::debug!(wid = request.wid.0, key = %request.key, "DeleteWindowProperty");
-                // Deleting a property the server acts on puts that state back to its default through the setter's own function.
-                let reset = match request.key.as_str() {
-                    "kCGSWindowTitle" => Some(ClientMessage::Title {
-                        wid: request.wid,
-                        title: String::new(),
-                    }),
-                    "FadeOnOrderOut" => Some(ClientMessage::WindowFade {
-                        wid: request.wid,
-                        property: FadeProperty::OnOrderOut(false),
-                    }),
-                    "FadeDuration" => Some(ClientMessage::WindowFade {
-                        wid: request.wid,
-                        property: FadeProperty::Duration(Duration::ZERO),
-                    }),
-                    _ => None,
-                };
-                if let Some(message) = reset {
-                    apply(self, message, fx);
-                }
-                self.mach_window(key, |mach| {
-                    mach.properties.remove(&request.key);
-                });
-                reply(done::<sugarplum_mig::window::DeleteWindowProperty>())
+            W::Reorder(_) => reply(done::<ReorderWindows>()),
+            W::DeleteProperty(request) => self.delete_window_property(key, &request, fx),
+        }
+    }
+
+    /// Apply a message of the socket protocol for process `pid`, noting whether the screen changed.
+    fn apply_request(&mut self, pid: Pid, message: ClientMessage, fx: &mut Effects) {
+        let changed = self.apply(pid, Seq::default(), message, fx);
+        fx.redraw |= changed;
+    }
+
+    /// `SetWindowListTags`, on a list of windows: each one the sender owns is changed; if it owns none the request fails
+    /// with `failure`, as an unknown window does. An empty list changes nothing and succeeds, as in the stub.
+    fn set_window_list_tags(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        request: &SetWindowListTags,
+        failure: Vec<u8>,
+        fx: &mut Effects,
+    ) -> Answer {
+        let owned: Vec<WindowId> = request
+            .windows
+            .iter()
+            .copied()
+            .filter(|&wid| self.owns_window(client, pid, wid))
+            .collect();
+        if owned.is_empty() && !request.windows.is_empty() {
+            return reply(failure);
+        }
+        for wid in owned {
+            let message = ClientMessage::WindowTags {
+                wid,
+                mask: request.tags,
+                clear: request.clear,
+            };
+            self.apply_request(pid, message, fx);
+        }
+        reply(done::<SetWindowListTags>())
+    }
+
+    /// `CreateWindow`: a window of the sender's, with the page its state goes in.
+    fn create_client_window(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        request: CreateWindow,
+        fx: &mut Effects,
+    ) -> Answer {
+        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0); like the overlay's
+        // `SLSNewWindow`, which takes the bounds of its region as the frame, it is read as desktop points.
+        let rect = request
+            .shape
+            .cast_unit::<Desktop>()
+            .bounds()
+            .map_or_else(DesktopRect::default, DesktopRect::from_box);
+        let Some((wid, changed)) = self.create_window(client, pid, rect, request.backing, fx)
+        else {
+            return reply(status_reply(CreateWindow::ID, ReturnCode::CG_FAILURE));
+        };
+        fx.redraw |= changed;
+        // Not ordered in until the app orders it: a frame that arrives first is stored, not mapped.
+        if let Some(win) = self.windows.get_mut((pid, wid)) {
+            win.ordered = Some(false);
+        }
+        // Whether a new window has an alpha channel depends on `CreateWindow`'s flags word. The four recordings hold 80
+        // windows: 40 made with 0x94 (has alpha, every one), 8 with 0x20d (no alpha, every one; each app then calls
+        // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
+        // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
+        if request.flags == CREATE_FLAGS_WITH_ALPHA {
+            let opaque = false;
+            self.apply_request(pid, ClientMessage::WindowOpacity { wid, opaque }, fx);
+        }
+        if request.tags != WindowTags::default() {
+            let message = ClientMessage::WindowTags {
+                wid,
+                mask: request.tags,
+                clear: false,
+            };
+            self.apply_request(pid, message, fx);
+        }
+        // The window's state page stays read-write: nothing known says the client only reads it (unlike the
+        // event and display pages), so it keeps the access the relay always gave.
+        let Some(state) = self.new_memory(
+            client,
+            WINDOW_STATE_PAGE_SIZE,
+            &[],
+            MemoryAccess::ReadWrite,
+            fx,
+        ) else {
+            return Err(MigError::BadArguments);
+        };
+        reply(ReplyMessage::encode(&CreateWindowReply {
+            state,
+            wid,
+            connection: client,
+            unknown: 0x3_0007,
+            one: 1,
+            color_space: DEFAULT_COLOR_SPACE,
+        }))
+    }
+
+    /// `ShapeWindow`. The region is in window coordinates (every recorded Calculator region starts at 0 0): a shape sets the
+    /// size and keeps the origin, which `MoveWindowOnMatchingDisplayChangedSeed` sets.
+    fn shape_from_region(
+        &mut self,
+        key: WindowKey,
+        request: &ShapeWindow,
+        fx: &mut Effects,
+    ) -> Answer {
+        // The frame the shape would have at the window's current origin: window-local points to desktop points.
+        let origin = self
+            .windows
+            .get(key)
+            .map_or_else(DesktopPoint::default, |win| win.rect.origin);
+        // A corner that does not fit in desktop points is refused as bad arguments, changing nothing.
+        let rect = match request.shape.bounds() {
+            None => DesktopRect::default(),
+            Some(bounds) => {
+                DesktopRect::from_window_box(bounds, origin).ok_or(MigError::BadArguments)?
             }
+        };
+        let message = ClientMessage::Shape {
+            wid: request.wid,
+            rect,
+            keep_origin: true,
+        };
+        self.apply_request(key.0, message, fx);
+        reply(done::<ShapeWindow>())
+    }
+
+    /// `SetWindowProperty`: keep the property, and act on the title and the fade ones.
+    fn set_window_property(
+        &mut self,
+        key: WindowKey,
+        request: SetWindowProperty,
+        fx: &mut Effects,
+    ) -> Answer {
+        tracing::debug!(wid = request.wid.0, key = %request.key, "SetWindowProperty");
+        match (request.key.as_str(), &request.value) {
+            ("kCGSWindowTitle", PropertyValue::String(title)) => {
+                let message = ClientMessage::Title {
+                    wid: request.wid,
+                    title: title.clone(),
+                };
+                self.apply_request(key.0, message, fx);
+            }
+            (name, value) => {
+                let flag = if let PropertyValue::Bool(flag) = value {
+                    Some(*flag)
+                } else {
+                    None
+                };
+                let seconds = if let PropertyValue::Real(real) = value {
+                    Some(*real)
+                } else {
+                    None
+                };
+                if let Some(property) = FadeProperty::from_property(name, flag, seconds) {
+                    let message = ClientMessage::WindowFade {
+                        wid: request.wid,
+                        property,
+                    };
+                    self.apply_request(key.0, message, fx);
+                }
+            }
+        }
+        self.mach_window(key, |mach| {
+            mach.properties.insert(request.key, request.value);
+        });
+        reply(done::<SetWindowProperty>())
+    }
+
+    /// `DeleteWindowProperty`. Deleting a property the server acts on puts that state back to its default through the
+    /// setter's own function.
+    fn delete_window_property(
+        &mut self,
+        key: WindowKey,
+        request: &DeleteWindowProperty,
+        fx: &mut Effects,
+    ) -> Answer {
+        tracing::debug!(wid = request.wid.0, key = %request.key, "DeleteWindowProperty");
+        let reset = match request.key.as_str() {
+            "kCGSWindowTitle" => Some(ClientMessage::Title {
+                wid: request.wid,
+                title: String::new(),
+            }),
+            "FadeOnOrderOut" => Some(ClientMessage::WindowFade {
+                wid: request.wid,
+                property: FadeProperty::OnOrderOut(false),
+            }),
+            "FadeDuration" => Some(ClientMessage::WindowFade {
+                wid: request.wid,
+                property: FadeProperty::Duration(Duration::ZERO),
+            }),
+            _ => None,
+        };
+        if let Some(message) = reset {
+            self.apply_request(key.0, message, fx);
+        }
+        self.mach_window(key, |mach| {
+            mach.properties.remove(&request.key);
+        });
+        reply(done::<DeleteWindowProperty>())
+    }
+
+    /// `GetWindowOwner`: the connection that owns a window.
+    fn window_owner(&self, wid: WindowId) -> Answer {
+        match self.windows.find(wid) {
+            Some(win) => words::<GetWindowOwner, _>([win.owner.0, 0x1_0000, 1]),
+            None => reply(status_reply(GetWindowOwner::ID, ReturnCode::CG_FAILURE)),
         }
     }
 
@@ -645,7 +554,7 @@ impl<B: Backings> WindowServer<B> {
     fn over_window_limit(
         &self,
         client: ConnectionId,
-        key: crate::window::WindowKey,
+        key: WindowKey,
         call: &WindowCall,
     ) -> Option<&'static str> {
         use crate::limits::{
@@ -713,15 +622,74 @@ impl<B: Backings> WindowServer<B> {
     }
 
     /// Change what only Apple's SkyLight sets on a window.
-    fn mach_window(
-        &mut self,
-        key: crate::window::WindowKey,
-        change: impl FnOnce(&mut crate::window::MachWindow),
-    ) {
+    fn mach_window(&mut self, key: WindowKey, change: impl FnOnce(&mut crate::window::MachWindow)) {
         if let Some(win) = self.windows.get_mut(key) {
             change(&mut win.mach);
         }
     }
+}
+
+/// The window a request names: every routine but these four names one.
+const fn named_window(call: &WindowCall) -> WindowId {
+    use WindowCall as W;
+    match call {
+        W::Create(_) | W::Reorder(_) | W::MenuBars(_) | W::SetTags(_) => WindowId::NONE,
+        W::Shape(r) => r.wid,
+        W::OpaqueShape(r) => r.wid,
+        W::EventShape(r) => r.wid,
+        W::ShapeBounds(r) => r.wid,
+        W::SetLevel(r) => r.wid,
+        W::GetLevel(r) => r.wid,
+        W::GetTags(r) => r.wid,
+        W::SetEventMask(r) => r.wid,
+        W::SetResolution(r) => r.wid,
+        W::GetResolution(r) => r.wid,
+        W::SetHasAlpha(r) => r.wid,
+        W::GetHasAlpha(r) => r.wid,
+        W::GetDepth(r) => r.wid,
+        W::IsOrderedIn(r) => r.wid,
+        W::SetOneShot(r) => r.wid,
+        W::SetColorProfile(r) => r.wid,
+        W::GetColorProfile(r) => r.wid,
+        W::EnableOcclusion(r) => r.wid,
+        W::MovementGroup(r) => r.wid,
+        W::SetProperty(r) => r.wid,
+        W::DeleteProperty(r) => r.wid,
+        W::Owner(r) => r.wid,
+        W::ManagedDisplay(r) => r.wid,
+        W::MoveOnSeed(r) => r.wid,
+        W::ShadowParameters(r) => r.wid,
+        W::ActiveShadow(r) => r.wid,
+        W::KeyAppearance(r) => r.wid,
+        W::MainAppearance(r) => r.wid,
+        W::ShadowProperties(r) => r.wid,
+        W::CornerMask(r) => r.wid,
+        W::SetRegion(r) => r.wid,
+        W::DeleteRegion(r) => r.wid,
+        W::OrderFront(r) => r.wid,
+        W::Constraints(r) => r.wid,
+        W::DeferredOrdering(r) => r.wid,
+    }
+}
+
+/// Whether a request only reads a window. The getters answer for any window of any process, as SkyLight's do; everything
+/// else needs the sender to own it.
+const fn is_getter(call: &WindowCall) -> bool {
+    use WindowCall as W;
+    matches!(
+        call,
+        W::ShapeBounds(_)
+            | W::GetLevel(_)
+            | W::GetTags(_)
+            | W::GetResolution(_)
+            | W::GetHasAlpha(_)
+            | W::GetDepth(_)
+            | W::IsOrderedIn(_)
+            | W::GetColorProfile(_)
+            | W::MovementGroup(_)
+            | W::Owner(_)
+            | W::ManagedDisplay(_)
+    )
 }
 
 /// The message id of a decoded request, for the status a refusal answers with.

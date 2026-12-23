@@ -31,12 +31,13 @@ use sugarplum_mig::session::{
     PackagesEnableConnectionOcclusionNotificationsReply,
     PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
     ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
-    SetFrontProcess, SetGestureEventSubmask, SetNotificationsReply, SetProcessNotifyInterests,
-    StatusReply, Word, display_system_state,
+    SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
+    SetProcessNotifyInterests, StatusReply, Word, display_system_state,
 };
 use sugarplum_mig::shmem::{
     GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply, Page,
 };
+use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{
     ConnectionId, FrontOptions, MessageId, Pid, PortHandle, PortKind, ProcessSerialNumber,
     ReturnCode, Seq,
@@ -98,6 +99,16 @@ impl Outcome {
             Call::Unhandled(_) => Self::Unhandled,
         }
     }
+}
+
+/// The answer that carries a reply.
+const fn reply(bytes: Vec<u8>) -> Answer {
+    Ok(Some(bytes))
+}
+
+/// The answer of a routine whose reply is a success status and `N` words.
+fn words<R: WordsRoutine, const N: usize>(words: [u32; N]) -> Answer {
+    reply(ReplyMessage::encode(&WordsReply::<R, N>::new(words)))
 }
 
 /// The reply of a routine that returns only a status, success.
@@ -192,7 +203,6 @@ impl<B: Backings> WindowServer<B> {
             pid.0,
             Outcome::of(&call)
         );
-        let reply = |bytes: Vec<u8>| Ok(Some(bytes));
         match call {
             Call::GetSessionPort(_) => reply(ReplyMessage::encode(&GetSessionPortReply)),
             Call::GetCoreGraphicsServerVersion(_) => reply(ReplyMessage::encode(
@@ -203,32 +213,8 @@ impl<B: Backings> WindowServer<B> {
                 self.connection_get_pid_and_version(ask).map(Some)
             }
             // Shared pages: the relay makes them zeroed, because no field of any page is decoded yet.
-            Call::GetEventShmem(_) => {
-                let scoreboard = self.page(client, pid, Page::EventScoreboard, &[], fx);
-                let event_source = self.page(client, pid, Page::EventSource, &[], fx);
-                let (Some(scoreboard), Some(event_source)) = (scoreboard, event_source) else {
-                    return Err(MigError::BadArguments);
-                };
-                reply(ReplyMessage::encode(&GetEventShmemReply {
-                    scoreboard,
-                    event_source,
-                }))
-            }
-            Call::GetDisplayShmem(_) => {
-                let state = self.page(client, pid, Page::DisplayState, &[], fx);
-                let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, &[], fx);
-                let callbacks = self.page(client, pid, Page::DisplayCallbacks, &[], fx);
-                let (Some(state), Some(read_only_info), Some(callbacks)) =
-                    (state, read_only_info, callbacks)
-                else {
-                    return Err(MigError::BadArguments);
-                };
-                reply(ReplyMessage::encode(&GetDisplayShmemReply {
-                    state,
-                    read_only_info,
-                    callbacks,
-                }))
-            }
+            Call::GetEventShmem(_) => self.event_pages(client, pid, fx),
+            Call::GetDisplayShmem(_) => self.display_pages(client, pid, fx),
             Call::GetRealtimeDisplayInfoShmem(_) => {
                 let info = self
                     .page(client, pid, Page::RealtimeDisplayInfo, &[], fx)
@@ -276,28 +262,7 @@ impl<B: Backings> WindowServer<B> {
                     &PackagesEnableConnectionOcclusionNotificationsReply { value: false },
                 ))
             }
-            Call::SetNotifications(set) => {
-                let Some((owner, _)) = self.sessions.application(set.psn) else {
-                    return reply(ReplyMessage::encode(&SetNotificationsReply {
-                        status: PROC_NOT_FOUND,
-                        word: Word(0),
-                    }));
-                };
-                if owner != client {
-                    return reply(ReplyMessage::encode(&SetNotificationsReply {
-                        status: PARAM_ERR,
-                        word: Word(0),
-                    }));
-                }
-                let Some(mach) = self.sessions.mach_mut(client) else {
-                    return Err(MigError::BadArguments);
-                };
-                mach.notifications = set.apply(mach.notifications);
-                reply(ReplyMessage::encode(&SetNotificationsReply {
-                    status: ReturnCode::SUCCESS,
-                    word: mach.notifications,
-                }))
-            }
+            Call::SetNotifications(set) => self.set_notifications(client, &set),
             // The process a client registers, and the front process.
             Call::CreateApplication(app) => self.create_application(client, pid, app),
             Call::SetFrontProcess(front) => self.set_front_process(client, pid, &front, fx),
@@ -347,26 +312,7 @@ impl<B: Backings> WindowServer<B> {
             Call::GetDevices(_) => reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
                 RECORDED_DEVICES.to_vec(),
             ))),
-            // The client sends the seed of the state it has cached. Equal to ours: nothing changed, an empty
-            // array. Otherwise the state, which is the reference VM's recorded one with our seed in it.
-            Call::GetDisplaySystemState(ask) => {
-                let cached = u64::from(ask.first.0) | (u64::from(ask.second.0) << 32);
-                let full = cached != self.display_seed;
-                tracing::debug!(
-                    "display system state pid={} cached_seed={cached} seed={} answer={}",
-                    pid.0,
-                    self.display_seed,
-                    if full { "full" } else { "unchanged" }
-                );
-                let state = if full {
-                    display_system_state(self.display_seed)
-                } else {
-                    Vec::new()
-                };
-                reply(ReplyMessage::encode(
-                    &ArrayReply::<GetDisplaySystemState>::new(state),
-                ))
-            }
+            Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
@@ -380,6 +326,81 @@ impl<B: Backings> WindowServer<B> {
                 Err(MigError::BadId)
             }
         }
+    }
+
+    /// `GetEventShmem`: the process's two event pages.
+    fn event_pages(&mut self, client: ConnectionId, pid: Pid, fx: &mut Effects) -> Answer {
+        let scoreboard = self.page(client, pid, Page::EventScoreboard, &[], fx);
+        let event_source = self.page(client, pid, Page::EventSource, &[], fx);
+        let (Some(scoreboard), Some(event_source)) = (scoreboard, event_source) else {
+            return Err(MigError::BadArguments);
+        };
+        reply(ReplyMessage::encode(&GetEventShmemReply {
+            scoreboard,
+            event_source,
+        }))
+    }
+
+    /// `GetDisplayShmem`: the process's three display pages.
+    fn display_pages(&mut self, client: ConnectionId, pid: Pid, fx: &mut Effects) -> Answer {
+        let state = self.page(client, pid, Page::DisplayState, &[], fx);
+        let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, &[], fx);
+        let callbacks = self.page(client, pid, Page::DisplayCallbacks, &[], fx);
+        let (Some(state), Some(read_only_info), Some(callbacks)) =
+            (state, read_only_info, callbacks)
+        else {
+            return Err(MigError::BadArguments);
+        };
+        reply(ReplyMessage::encode(&GetDisplayShmemReply {
+            state,
+            read_only_info,
+            callbacks,
+        }))
+    }
+
+    /// `SetNotifications`: change the notification word of the sender's own application.
+    fn set_notifications(&mut self, client: ConnectionId, set: &SetNotifications) -> Answer {
+        let Some((owner, _)) = self.sessions.application(set.psn) else {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PROC_NOT_FOUND,
+                word: Word(0),
+            }));
+        };
+        if owner != client {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PARAM_ERR,
+                word: Word(0),
+            }));
+        }
+        let Some(mach) = self.sessions.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        mach.notifications = set.apply(mach.notifications);
+        reply(ReplyMessage::encode(&SetNotificationsReply {
+            status: ReturnCode::SUCCESS,
+            word: mach.notifications,
+        }))
+    }
+
+    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
+    /// empty array. Otherwise the state, which is the reference VM's recorded one with our seed in it.
+    fn display_state(&self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let cached = u64::from(ask.first.0) | (u64::from(ask.second.0) << 32);
+        let full = cached != self.display_seed;
+        tracing::debug!(
+            "display system state pid={} cached_seed={cached} seed={} answer={}",
+            pid.0,
+            self.display_seed,
+            if full { "full" } else { "unchanged" }
+        );
+        let state = if full {
+            display_system_state(self.display_seed)
+        } else {
+            Vec::new()
+        };
+        reply(ReplyMessage::encode(
+            &ArrayReply::<GetDisplaySystemState>::new(state),
+        ))
     }
 
     /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register_client`]),
@@ -504,7 +525,6 @@ mod tests {
     use sugarplum_mig::handshake::{ClientFlags, GetCoreGraphicsServerVersion, GetSessionPort};
     use sugarplum_mig::message::{Descriptor, Disposition, Message, MessageBuilder};
     use sugarplum_mig::routine::RequestMessage;
-    use sugarplum_mig::session::{GetSpaceManagementModeReply, SetNotifications};
     use sugarplum_models::{DesktopSize, MemoryAccess, PortHandle};
     use sugarplum_protocol::ClientMessage;
 

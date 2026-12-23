@@ -22,6 +22,7 @@
 //! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
 //!   color spaces, window lists).
+//! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
@@ -54,6 +55,7 @@ pub mod request;
 pub mod routine;
 pub mod session;
 pub mod shmem;
+pub mod spaces;
 mod table;
 pub mod transaction;
 pub mod window;

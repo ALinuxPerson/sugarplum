@@ -46,9 +46,9 @@
 //! `tests/stub_errors.rs` names the stubs and tests each rule.
 
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, EventMask, HostTime,
-    OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
-    SymbolicHotKey, WindowId, WindowLevel, WindowTags,
+    ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
+    EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceId,
+    SpaceMask, StructuralRegionId, SymbolicHotKey, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -69,7 +69,7 @@ pub trait Field: Copy {
 }
 
 /// A request field of one or more words, as the type it carries: every [`Field`] is one word, and a process serial number,
-/// an event's time, a structural region id or a window's tags are two.
+/// an event's time, a structural region id, a Space id or a window's tags are two, and a display's UUID is four.
 pub trait Words: Sized {
     /// How many words the field takes.
     const WORDS: usize;
@@ -161,6 +161,28 @@ impl Words for StructuralRegionId {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.0)
+    }
+}
+
+/// A Space id: a `u64`.
+impl Words for SpaceId {
+    const WORDS: usize = u64::WORDS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.0)
+    }
+}
+
+/// A display's UUID: its 16 bytes, in the order it is written.
+impl Words for DisplayUuid {
+    const WORDS: usize = 4;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.fixed().map(Self::from_bytes)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.fixed(&self.into_bytes())
     }
 }
 
@@ -681,7 +703,7 @@ impl<U> Codec<Region<U>> for OutOfLine {
     }
 }
 
-/// [`Codec`] of out-of-line values of one word each, whose number is in the body where the field is.
+/// [`Codec`] of out-of-line values of one word each, or of Space ids, whose number is in the body where the field is.
 pub enum OutOfLineList {}
 
 impl<T: Field> Codec<Vec<T>> for OutOfLineList {
@@ -700,6 +722,23 @@ impl<T: Field> Codec<Vec<T>> for OutOfLineList {
             .flat_map(|value| value.word().to_le_bytes())
             .collect();
         message.counted_region(&bytes, size_of::<U32>())
+    }
+}
+
+/// Space ids, of two words each.
+impl Codec<Vec<SpaceId>> for OutOfLineList {
+    const REGIONS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<SpaceId>, MigError> {
+        // What is left of a size that is not a multiple of eight is not read.
+        let (ids, _) = body.region(size_of::<U64>())?.as_chunks();
+        Ok(ids
+            .iter()
+            .map(|&id| SpaceId(u64::from_le_bytes(id)))
+            .collect())
+    }
+    fn write(value: &Vec<SpaceId>, message: MessageBuilder) -> MessageBuilder {
+        let bytes: Vec<u8> = value.iter().flat_map(|id| id.0.to_le_bytes()).collect();
+        message.counted_region(&bytes, size_of::<U64>())
     }
 }
 

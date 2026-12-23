@@ -1,4 +1,9 @@
-//! `request!`, which declares a routine's request: its type and its [`RequestMessage`](crate::routine::RequestMessage).
+//! The macros that declare what the server decodes: `request!` for one routine's request, and `calls!` for the enum of a
+//! module's requests.
+//!
+//! # `request!`
+//!
+//! The type of a request and its [`RequestMessage`](crate::routine::RequestMessage).
 //!
 //! ```text
 //! request! {
@@ -31,6 +36,27 @@
 //! The decoder follows the rules in [`crate::body`]: the descriptors are checked first, then the fields are read, and the
 //! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
 //! read, implements `RequestMessage` by hand.
+//!
+//! # `calls!`
+//!
+//! An enum with a variant for each request, declared by `request!` or by hand.
+//!
+//! ```text
+//! calls! {
+//!     /// A decoded request of a window's backing.
+//!     BackingCall {
+//!         Info(GetWindowBackingInfo),
+//!         Flush(FlushRegion),
+//!     }
+//! }
+//! ```
+//!
+//! It has the ids it decodes as `IDS`, a `decode` that is `None` for any other id, and an `encode`. A variant's documentation
+//! is a link to its request.
+//!
+//! [`Call`](crate::request::Call), which has every request, takes two more blocks: `groups` are variants that hold another
+//! such enum, tried in order for an id that none of its own requests has, and `otherwise` is the variant for a request that
+//! is not decoded. `decode` never returns that one, and `encode` is `None` for it.
 
 /// Declare a request, as the [module](self) describes.
 macro_rules! request {
@@ -92,7 +118,105 @@ macro_rules! request {
     };
 }
 
-pub(crate) use request;
+/// Declare the enum of a list of requests, as the [module](self) describes.
+macro_rules! calls {
+    ($(#[$meta:meta])* $name:ident {
+        $($variant:ident($request:ident)),+ $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $name {
+            $(
+                #[doc = concat!("[`", stringify!($request), "`].")]
+                $variant($request),
+            )+
+        }
+
+        impl $name {
+            /// The ids of the requests it decodes.
+            pub const IDS: &[$crate::MessageId] =
+                &[$(<$request as $crate::routine::RequestMessage>::ID),+];
+
+            /// Decode a request that passed the generic check, or `None` if `id` is not one of these.
+            ///
+            /// # Errors
+            ///
+            /// Returns the error the stub would reply when the arguments are wrong.
+            pub fn decode(
+                id: $crate::MessageId,
+                message: &$crate::message::Message<'_>,
+            ) -> Option<Result<Self, $crate::message::MigError>> {
+                match id {
+                    $(<$request as $crate::routine::RequestMessage>::ID => Some(
+                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$variant),
+                    ),)+
+                    _ => None,
+                }
+            }
+
+            /// The request as the relay forwards it.
+            #[must_use]
+            pub fn encode(&self) -> Vec<u8> {
+                match self {
+                    $(Self::$variant(request) => $crate::routine::RequestMessage::encode(request),)+
+                }
+            }
+        }
+    };
+
+    ($(#[$meta:meta])* $name:ident {
+        $($variant:ident($request:ident)),+ $(,)?
+    }
+    groups {
+        $($(#[$group_meta:meta])* $group:ident($calls:ident)),+ $(,)?
+    }
+    otherwise {
+        $(#[$other_meta:meta])* $other:ident($held:ty) $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub enum $name {
+            $(
+                #[doc = concat!("[`", stringify!($request), "`].")]
+                $variant($request),
+            )+
+            $($(#[$group_meta])* $group($calls),)+
+            $(#[$other_meta])*
+            $other($held),
+        }
+
+        impl $name {
+            /// The ids of the requests it decodes itself, without those of its groups.
+            pub const IDS: &[$crate::MessageId] =
+                &[$(<$request as $crate::routine::RequestMessage>::ID),+];
+
+            /// Decode a request that passed the generic check, or `None` if neither this enum nor one of its groups has `id`.
+            fn decode(
+                id: $crate::MessageId,
+                message: &$crate::message::Message<'_>,
+            ) -> Option<Result<Self, $crate::message::MigError>> {
+                match id {
+                    $(<$request as $crate::routine::RequestMessage>::ID => Some(
+                        <$request as $crate::routine::RequestMessage>::decode(message).map(Self::$variant),
+                    ),)+
+                    _ => None$(.or_else(|| Some($calls::decode(id, message)?.map(Self::$group))))+,
+                }
+            }
+
+            #[doc = concat!("The request as the relay forwards it, or `None` for [`", stringify!($name), "::", stringify!($other), "`].")]
+            #[must_use]
+            pub fn encode(&self) -> Option<Vec<u8>> {
+                match self {
+                    $(Self::$variant(request) => Some($crate::routine::RequestMessage::encode(request)),)+
+                    $(Self::$group(call) => Some(call.encode()),)+
+                    Self::$other(_) => None,
+                }
+            }
+        }
+    };
+}
+
+pub(crate) use {calls, request};
 
 #[cfg(test)]
 mod tests {

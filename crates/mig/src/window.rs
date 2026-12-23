@@ -15,7 +15,7 @@ use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::body::{BodyReader, Codec, Field, InlineRegion, List, Name, OutOfLine};
-use crate::macros::request;
+use crate::macros::{calls, request};
 use crate::menu_bar::SetMenuBars;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
@@ -907,193 +907,48 @@ request! {
 
 // ------------------------------------------------------------------------------------------------ calls
 
-/// A decoded window routine.
-#[derive(Clone, Debug, PartialEq)]
-pub enum WindowCall {
-    /// [`DoDeferredOrdering`].
-    DeferredOrdering(DoDeferredOrdering),
-    /// [`CreateWindow`].
-    Create(CreateWindow),
-    /// [`ShapeWindow`].
-    Shape(ShapeWindow),
-    /// [`SetWindowOpaqueShape`].
-    OpaqueShape(SetWindowOpaqueShape),
-    /// [`SetWindowEventShape`].
-    EventShape(SetWindowEventShape),
-    /// [`GetWindowShapeBounds`].
-    ShapeBounds(GetWindowShapeBounds),
-    /// [`SetWindowLevel`].
-    SetLevel(SetWindowLevel),
-    /// [`GetWindowLevel`].
-    GetLevel(GetWindowLevel),
-    /// [`SetWindowListTags`].
-    SetTags(SetWindowListTags),
-    /// [`GetWindowTags`].
-    GetTags(GetWindowTags),
-    /// [`SetWindowEventMask`].
-    SetEventMask(SetWindowEventMask),
-    /// [`SetWindowResolution`].
-    SetResolution(SetWindowResolution),
-    /// [`GetWindowResolution`].
-    GetResolution(GetWindowResolution),
-    /// [`SetWindowHasAlpha`].
-    SetHasAlpha(SetWindowHasAlpha),
-    /// [`GetWindowHasAlpha`].
-    GetHasAlpha(GetWindowHasAlpha),
-    /// [`GetWindowDepth`].
-    GetDepth(GetWindowDepth),
-    /// [`WindowIsOrderedIn`].
-    IsOrderedIn(WindowIsOrderedIn),
-    /// [`SetWindowIsOneShot`].
-    SetOneShot(SetWindowIsOneShot),
-    /// [`SetWindowColorProfile`].
-    SetColorProfile(SetWindowColorProfile),
-    /// [`GetWindowColorProfile`].
-    GetColorProfile(GetWindowColorProfile),
-    /// [`PackagesEnableWindowOcclusionNotifications`].
-    EnableOcclusion(PackagesEnableWindowOcclusionNotifications),
-    /// [`GetWindowMovementGroup`].
-    MovementGroup(GetWindowMovementGroup),
-    /// [`SetWindowProperty`].
-    SetProperty(SetWindowProperty),
-    /// [`DeleteWindowProperty`].
-    DeleteProperty(DeleteWindowProperty),
-    /// [`GetWindowOwner`].
-    Owner(GetWindowOwner),
-    /// [`CopyManagedDisplayForWindow`].
-    ManagedDisplay(CopyManagedDisplayForWindow),
-    /// [`MoveWindowOnMatchingDisplayChangedSeed`].
-    MoveOnSeed(MoveWindowOnMatchingDisplayChangedSeed),
-    /// [`SetWindowShadowParametersWithStretch`].
-    ShadowParameters(SetWindowShadowParametersWithStretch),
-    /// [`WindowSetActiveShadowLegacy`].
-    ActiveShadow(WindowSetActiveShadowLegacy),
-    /// [`SetWindowHasKeyAppearance`].
-    KeyAppearance(SetWindowHasKeyAppearance),
-    /// [`SetWindowHasMainAppearance`].
-    MainAppearance(SetWindowHasMainAppearance),
-    /// [`WindowSetShadowProperties`].
-    ShadowProperties(WindowSetShadowProperties),
-    /// [`SetWindowCornerMask`].
-    CornerMask(SetWindowCornerMask),
-    /// [`SetWindowRegionInline`].
-    SetRegion(SetWindowRegionInline),
-    /// [`DeleteWindowRegion`].
-    DeleteRegion(DeleteWindowRegion),
-    /// [`OrderFrontConditionally`].
-    OrderFront(OrderFrontConditionally),
-    /// [`ReorderWindows`].
-    Reorder(ReorderWindows),
-    /// [`PackagesSetWindowConstraints`].
-    Constraints(PackagesSetWindowConstraints),
-    /// [`SetMenuBars`].
-    MenuBars(SetMenuBars),
-}
-
-impl WindowCall {
-    /// Decode a request that passed the generic check, or `None` if `id` is not a window routine written here.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the stub would reply when the arguments are wrong.
-    pub fn decode(id: MessageId, message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        macro_rules! pick {
-            ($($ty:ident => $variant:ident),* $(,)?) => {
-                match id {
-                    $($ty::ID => Some($ty::decode(message).map(Self::$variant)),)*
-                    _ => None,
-                }
-            };
-        }
-        pick! {
-            CreateWindow => Create,
-            ShapeWindow => Shape,
-            SetWindowOpaqueShape => OpaqueShape,
-            SetWindowEventShape => EventShape,
-            GetWindowShapeBounds => ShapeBounds,
-            SetWindowLevel => SetLevel,
-            GetWindowLevel => GetLevel,
-            SetWindowListTags => SetTags,
-            GetWindowTags => GetTags,
-            SetWindowEventMask => SetEventMask,
-            SetWindowResolution => SetResolution,
-            GetWindowResolution => GetResolution,
-            SetWindowHasAlpha => SetHasAlpha,
-            GetWindowHasAlpha => GetHasAlpha,
-            GetWindowDepth => GetDepth,
-            WindowIsOrderedIn => IsOrderedIn,
-            SetWindowIsOneShot => SetOneShot,
-            SetWindowColorProfile => SetColorProfile,
-            GetWindowColorProfile => GetColorProfile,
-            PackagesEnableWindowOcclusionNotifications => EnableOcclusion,
-            GetWindowMovementGroup => MovementGroup,
-            SetWindowProperty => SetProperty,
-            DeleteWindowProperty => DeleteProperty,
-            GetWindowOwner => Owner,
-            CopyManagedDisplayForWindow => ManagedDisplay,
-            MoveWindowOnMatchingDisplayChangedSeed => MoveOnSeed,
-            SetWindowShadowParametersWithStretch => ShadowParameters,
-            WindowSetActiveShadowLegacy => ActiveShadow,
-            SetWindowHasKeyAppearance => KeyAppearance,
-            SetWindowHasMainAppearance => MainAppearance,
-            WindowSetShadowProperties => ShadowProperties,
-            SetWindowCornerMask => CornerMask,
-            SetWindowRegionInline => SetRegion,
-            DeleteWindowRegion => DeleteRegion,
-            OrderFrontConditionally => OrderFront,
-            ReorderWindows => Reorder,
-            PackagesSetWindowConstraints => Constraints,
-            SetMenuBars => MenuBars,
-            DoDeferredOrdering => DeferredOrdering,
-        }
-    }
-}
-
-impl WindowCall {
-    /// The request as the relay forwards it.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
-        match self {
-            Self::Create(r) => r.encode(),
-            Self::Shape(r) => r.encode(),
-            Self::OpaqueShape(r) => r.encode(),
-            Self::EventShape(r) => r.encode(),
-            Self::ShapeBounds(r) => r.encode(),
-            Self::SetLevel(r) => r.encode(),
-            Self::GetLevel(r) => r.encode(),
-            Self::SetTags(r) => r.encode(),
-            Self::GetTags(r) => r.encode(),
-            Self::SetEventMask(r) => r.encode(),
-            Self::SetResolution(r) => r.encode(),
-            Self::GetResolution(r) => r.encode(),
-            Self::SetHasAlpha(r) => r.encode(),
-            Self::GetHasAlpha(r) => r.encode(),
-            Self::GetDepth(r) => r.encode(),
-            Self::IsOrderedIn(r) => r.encode(),
-            Self::SetOneShot(r) => r.encode(),
-            Self::SetColorProfile(r) => r.encode(),
-            Self::GetColorProfile(r) => r.encode(),
-            Self::EnableOcclusion(r) => r.encode(),
-            Self::MovementGroup(r) => r.encode(),
-            Self::SetProperty(r) => r.encode(),
-            Self::DeleteProperty(r) => r.encode(),
-            Self::Owner(r) => r.encode(),
-            Self::ManagedDisplay(r) => r.encode(),
-            Self::MoveOnSeed(r) => r.encode(),
-            Self::ShadowParameters(r) => r.encode(),
-            Self::ActiveShadow(r) => r.encode(),
-            Self::KeyAppearance(r) => r.encode(),
-            Self::MainAppearance(r) => r.encode(),
-            Self::ShadowProperties(r) => r.encode(),
-            Self::CornerMask(r) => r.encode(),
-            Self::SetRegion(r) => r.encode(),
-            Self::DeleteRegion(r) => r.encode(),
-            Self::OrderFront(r) => r.encode(),
-            Self::Reorder(r) => r.encode(),
-            Self::Constraints(r) => r.encode(),
-            Self::MenuBars(r) => r.encode(),
-            Self::DeferredOrdering(r) => r.encode(),
-        }
+calls! {
+    /// A decoded window routine.
+    WindowCall {
+        DeferredOrdering(DoDeferredOrdering),
+        Create(CreateWindow),
+        Shape(ShapeWindow),
+        OpaqueShape(SetWindowOpaqueShape),
+        EventShape(SetWindowEventShape),
+        ShapeBounds(GetWindowShapeBounds),
+        SetLevel(SetWindowLevel),
+        GetLevel(GetWindowLevel),
+        SetTags(SetWindowListTags),
+        GetTags(GetWindowTags),
+        SetEventMask(SetWindowEventMask),
+        SetResolution(SetWindowResolution),
+        GetResolution(GetWindowResolution),
+        SetHasAlpha(SetWindowHasAlpha),
+        GetHasAlpha(GetWindowHasAlpha),
+        GetDepth(GetWindowDepth),
+        IsOrderedIn(WindowIsOrderedIn),
+        SetOneShot(SetWindowIsOneShot),
+        SetColorProfile(SetWindowColorProfile),
+        GetColorProfile(GetWindowColorProfile),
+        EnableOcclusion(PackagesEnableWindowOcclusionNotifications),
+        MovementGroup(GetWindowMovementGroup),
+        SetProperty(SetWindowProperty),
+        DeleteProperty(DeleteWindowProperty),
+        Owner(GetWindowOwner),
+        ManagedDisplay(CopyManagedDisplayForWindow),
+        MoveOnSeed(MoveWindowOnMatchingDisplayChangedSeed),
+        ShadowParameters(SetWindowShadowParametersWithStretch),
+        ActiveShadow(WindowSetActiveShadowLegacy),
+        KeyAppearance(SetWindowHasKeyAppearance),
+        MainAppearance(SetWindowHasMainAppearance),
+        ShadowProperties(WindowSetShadowProperties),
+        CornerMask(SetWindowCornerMask),
+        SetRegion(SetWindowRegionInline),
+        DeleteRegion(DeleteWindowRegion),
+        OrderFront(OrderFrontConditionally),
+        Reorder(ReorderWindows),
+        Constraints(PackagesSetWindowConstraints),
+        MenuBars(SetMenuBars),
     }
 }
 

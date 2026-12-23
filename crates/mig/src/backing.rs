@@ -14,7 +14,7 @@ use zerocopy::little_endian::{U32, U64};
 use zerocopy::{Immutable, IntoBytes, KnownLayout};
 
 use crate::body::BodyReader;
-use crate::macros::request;
+use crate::macros::{calls, request};
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -145,45 +145,12 @@ impl ReplyMessage for GetWindowBackingPortReply {
     }
 }
 
-/// A decoded request of a window's backing.
-#[derive(Clone, Debug, PartialEq)]
-pub enum BackingCall {
-    /// [`SynchronizeWindowBackingStore`].
-    Synchronize(SynchronizeWindowBackingStore),
-    /// [`GetWindowBackingInfo`].
-    Info(GetWindowBackingInfo),
-    /// [`GetWindowBackingPort`].
-    Port(GetWindowBackingPort),
-    /// [`FlushRegion`].
-    Flush(FlushRegion),
-}
-
-impl BackingCall {
-    /// Decode a request that passed the generic check, or `None` if `id` is not one of these.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the stub would reply when the arguments are wrong.
-    pub fn decode(id: MessageId, message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        match id {
-            SynchronizeWindowBackingStore::ID => {
-                Some(SynchronizeWindowBackingStore::decode(message).map(Self::Synchronize))
-            }
-            GetWindowBackingInfo::ID => Some(GetWindowBackingInfo::decode(message).map(Self::Info)),
-            GetWindowBackingPort::ID => Some(GetWindowBackingPort::decode(message).map(Self::Port)),
-            FlushRegion::ID => Some(FlushRegion::decode(message).map(Self::Flush)),
-            _ => None,
-        }
-    }
-
-    /// The request as the relay forwards it.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
-        match self {
-            Self::Synchronize(request) => request.encode(),
-            Self::Info(request) => request.encode(),
-            Self::Port(request) => request.encode(),
-            Self::Flush(request) => request.encode(),
-        }
+calls! {
+    /// A decoded request of a window's backing.
+    BackingCall {
+        Synchronize(SynchronizeWindowBackingStore),
+        Info(GetWindowBackingInfo),
+        Port(GetWindowBackingPort),
+        Flush(FlushRegion),
     }
 }

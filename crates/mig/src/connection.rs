@@ -14,7 +14,7 @@ use sugarplum_models::{
 };
 
 use crate::body::{BodyReader, Name, OutOfLine, OutOfLineList, Words};
-use crate::macros::request;
+use crate::macros::{calls, request};
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -603,177 +603,44 @@ pub const fn recorded_color_space(id: ColorSpaceId) -> Option<&'static [u8]> {
 pub const RECORDED_COLOR_SPACES: [ColorSpaceId; 2] =
     [ColorSpaceId(0x7ba0_6ee3), ColorSpaceId(0xdf7d_28d9)];
 
-/// A decoded connection-level call.
-#[derive(Clone, Debug, PartialEq)]
-pub enum ConnectionCall {
-    /// [`GetOnScreenWindowCount`].
-    OnScreenCount(GetOnScreenWindowCount),
-    /// [`GetWindowListWithTags`].
-    WindowList(GetWindowListWithTags),
-    /// [`GetSymbolicHotKeyRepresentation`].
-    HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
-    /// [`IsSymbolicHotKeyEnabled`].
-    HotKeyEnabled(IsSymbolicHotKeyEnabled),
-    /// [`RegisterColorSpace`].
-    RegisterColorSpace(RegisterColorSpace),
-    /// [`CoalesceEventsInMask`].
-    Coalesce(CoalesceEventsInMask),
-    /// [`DisableUpdateForConnection`].
-    DisableUpdate(DisableUpdateForConnection),
-    /// [`ReenableUpdateForConnectionSync`].
-    ReenableUpdate(ReenableUpdateForConnectionSync),
-    /// [`SetSymbolicHotKeyWithOption`].
-    HotKey(SetSymbolicHotKeyWithOption),
-    /// [`DisplayChangedSeedCheckValidity`].
-    SeedValid(DisplayChangedSeedCheckValidity),
-    /// [`CompleteServiceReq`].
-    CompleteService(CompleteServiceReq),
-    /// [`AppShowHideOp`].
-    ShowHide(AppShowHideOp),
-    /// [`CopyColorSpace`].
-    ColorSpace(CopyColorSpace),
-    /// [`GetKeyFocusProcess`].
-    KeyFocus(GetKeyFocusProcess),
-    /// [`EnsureSpaceSwitchToActiveProcess`].
-    EnsureSpace(EnsureSpaceSwitchToActiveProcess),
-    /// [`DequeueHideOrShowServiceReq`].
-    Dequeue(DequeueHideOrShowServiceReq),
-    /// [`IsCursorRegistered`].
-    CursorRegistered(IsCursorRegistered),
-    /// [`SetRegisteredCursor`].
-    SetCursor(SetRegisteredCursor),
-    /// [`GetConnectionProperty`].
-    GetProperty(GetConnectionProperty),
-    /// [`SetConnectionProperty`].
-    SetProperty(SetConnectionProperty),
-    /// [`GetPortStreamOutofline`].
-    EventStream(GetPortStreamOutofline),
-    /// [`GetRealtimeDisplayDataShmemPort`].
-    DisplayDataPort(GetRealtimeDisplayDataShmemPort),
-    /// [`DisplayGetRefreshTiming`].
-    RefreshTiming(DisplayGetRefreshTiming),
-    /// [`ReserveStructuralRegionIDRange`].
-    ReserveRegions(ReserveStructuralRegionIDRange),
-    /// [`AddStructuralRegionOfType`].
-    AddRegion(AddStructuralRegionOfType),
-    /// [`StructuralRegionSetEventMask`].
-    RegionEventMask(StructuralRegionSetEventMask),
-    /// [`StructuralRegionSetClippedByWindow`].
-    RegionClipped(StructuralRegionSetClippedByWindow),
-    /// [`StructuralRegionSetShape`].
-    RegionShape(StructuralRegionSetShape),
-    /// [`RemoveStructuralRegion`].
-    RemoveRegion(RemoveStructuralRegion),
-    /// [`TrackingRegionSetIsEnabled`].
-    TrackingEnabled(TrackingRegionSetIsEnabled),
-    /// [`SetKeyTranslationTable`].
-    KeyTable(SetKeyTranslationTable),
-    /// [`SetBackgroundEventMaskAndShape`].
-    BackgroundMask(SetBackgroundEventMaskAndShape),
-    /// [`CopySpaces`].
-    Spaces(CopySpaces),
-    /// [`CopySpacesForWindows`].
-    SpacesForWindows(CopySpacesForWindows),
-    /// [`CopySessionClientDictionary`].
-    SessionDictionary(CopySessionClientDictionary),
-}
-
-impl ConnectionCall {
-    /// Decode a request that passed the generic check, or `None` if `id` is not one of these.
-    ///
-    /// # Errors
-    ///
-    /// Returns the error the stub would reply when the arguments are wrong.
-    pub fn decode(id: MessageId, message: &Message<'_>) -> Option<Result<Self, MigError>> {
-        macro_rules! pick {
-            ($($ty:ident => $variant:ident),* $(,)?) => {
-                match id {
-                    $($ty::ID => Some($ty::decode(message).map(Self::$variant)),)*
-                    _ => None,
-                }
-            };
-        }
-        pick! {
-            GetOnScreenWindowCount => OnScreenCount,
-            GetWindowListWithTags => WindowList,
-            GetSymbolicHotKeyRepresentation => HotKeyRepresentation,
-            IsSymbolicHotKeyEnabled => HotKeyEnabled,
-            RegisterColorSpace => RegisterColorSpace,
-            CoalesceEventsInMask => Coalesce,
-            DisableUpdateForConnection => DisableUpdate,
-            ReenableUpdateForConnectionSync => ReenableUpdate,
-            SetSymbolicHotKeyWithOption => HotKey,
-            DisplayChangedSeedCheckValidity => SeedValid,
-            CompleteServiceReq => CompleteService,
-            AppShowHideOp => ShowHide,
-            CopyColorSpace => ColorSpace,
-            GetKeyFocusProcess => KeyFocus,
-            EnsureSpaceSwitchToActiveProcess => EnsureSpace,
-            DequeueHideOrShowServiceReq => Dequeue,
-            IsCursorRegistered => CursorRegistered,
-            SetRegisteredCursor => SetCursor,
-            GetConnectionProperty => GetProperty,
-            SetConnectionProperty => SetProperty,
-            GetPortStreamOutofline => EventStream,
-            GetRealtimeDisplayDataShmemPort => DisplayDataPort,
-            DisplayGetRefreshTiming => RefreshTiming,
-            ReserveStructuralRegionIDRange => ReserveRegions,
-            AddStructuralRegionOfType => AddRegion,
-            StructuralRegionSetEventMask => RegionEventMask,
-            StructuralRegionSetClippedByWindow => RegionClipped,
-            StructuralRegionSetShape => RegionShape,
-            RemoveStructuralRegion => RemoveRegion,
-            TrackingRegionSetIsEnabled => TrackingEnabled,
-            SetKeyTranslationTable => KeyTable,
-            SetBackgroundEventMaskAndShape => BackgroundMask,
-            CopySpaces => Spaces,
-            CopySpacesForWindows => SpacesForWindows,
-            CopySessionClientDictionary => SessionDictionary,
-        }
-    }
-}
-
-impl ConnectionCall {
-    /// The request as the relay forwards it.
-    #[must_use]
-    pub fn encode(&self) -> Vec<u8> {
-        match self {
-            Self::OnScreenCount(r) => r.encode(),
-            Self::WindowList(r) => r.encode(),
-            Self::HotKeyRepresentation(r) => r.encode(),
-            Self::HotKeyEnabled(r) => r.encode(),
-            Self::RegisterColorSpace(r) => r.encode(),
-            Self::Coalesce(r) => r.encode(),
-            Self::DisableUpdate(r) => r.encode(),
-            Self::ReenableUpdate(r) => r.encode(),
-            Self::HotKey(r) => r.encode(),
-            Self::SeedValid(r) => r.encode(),
-            Self::CompleteService(r) => r.encode(),
-            Self::ShowHide(r) => r.encode(),
-            Self::ColorSpace(r) => r.encode(),
-            Self::KeyFocus(r) => r.encode(),
-            Self::EnsureSpace(r) => r.encode(),
-            Self::Dequeue(r) => r.encode(),
-            Self::CursorRegistered(r) => r.encode(),
-            Self::SetCursor(r) => r.encode(),
-            Self::GetProperty(r) => r.encode(),
-            Self::SetProperty(r) => r.encode(),
-            Self::EventStream(r) => r.encode(),
-            Self::DisplayDataPort(r) => r.encode(),
-            Self::RefreshTiming(r) => r.encode(),
-            Self::ReserveRegions(r) => r.encode(),
-            Self::AddRegion(r) => r.encode(),
-            Self::RegionEventMask(r) => r.encode(),
-            Self::RegionClipped(r) => r.encode(),
-            Self::RegionShape(r) => r.encode(),
-            Self::RemoveRegion(r) => r.encode(),
-            Self::TrackingEnabled(r) => r.encode(),
-            Self::KeyTable(r) => r.encode(),
-            Self::BackgroundMask(r) => r.encode(),
-            Self::Spaces(r) => r.encode(),
-            Self::SpacesForWindows(r) => r.encode(),
-            Self::SessionDictionary(r) => r.encode(),
-        }
+calls! {
+    /// A decoded connection-level call.
+    ConnectionCall {
+        OnScreenCount(GetOnScreenWindowCount),
+        WindowList(GetWindowListWithTags),
+        HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
+        HotKeyEnabled(IsSymbolicHotKeyEnabled),
+        RegisterColorSpace(RegisterColorSpace),
+        Coalesce(CoalesceEventsInMask),
+        DisableUpdate(DisableUpdateForConnection),
+        ReenableUpdate(ReenableUpdateForConnectionSync),
+        HotKey(SetSymbolicHotKeyWithOption),
+        SeedValid(DisplayChangedSeedCheckValidity),
+        CompleteService(CompleteServiceReq),
+        ShowHide(AppShowHideOp),
+        ColorSpace(CopyColorSpace),
+        KeyFocus(GetKeyFocusProcess),
+        EnsureSpace(EnsureSpaceSwitchToActiveProcess),
+        Dequeue(DequeueHideOrShowServiceReq),
+        CursorRegistered(IsCursorRegistered),
+        SetCursor(SetRegisteredCursor),
+        GetProperty(GetConnectionProperty),
+        SetProperty(SetConnectionProperty),
+        EventStream(GetPortStreamOutofline),
+        DisplayDataPort(GetRealtimeDisplayDataShmemPort),
+        RefreshTiming(DisplayGetRefreshTiming),
+        ReserveRegions(ReserveStructuralRegionIDRange),
+        AddRegion(AddStructuralRegionOfType),
+        RegionEventMask(StructuralRegionSetEventMask),
+        RegionClipped(StructuralRegionSetClippedByWindow),
+        RegionShape(StructuralRegionSetShape),
+        RemoveRegion(RemoveStructuralRegion),
+        TrackingEnabled(TrackingRegionSetIsEnabled),
+        KeyTable(SetKeyTranslationTable),
+        BackgroundMask(SetBackgroundEventMaskAndShape),
+        Spaces(CopySpaces),
+        SpacesForWindows(CopySpacesForWindows),
+        SessionDictionary(CopySessionClientDictionary),
     }
 }
 

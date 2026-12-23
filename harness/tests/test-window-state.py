@@ -51,6 +51,53 @@ LIST = [
 ]
 
 
+def refused(windows, *args):
+    """The message of a command that must exit 2 and print nothing else."""
+    err = io.StringIO()
+    with contextlib.redirect_stderr(err):
+        assert run(windows, *args) == (2, []), args
+    return err.getvalue()
+
+
+def check_covered():
+    def covered(windows):
+        return run(windows, "covered", "--wid", "110", "--pid", "9")
+
+    calculator = win(110, 9, at=(171, 51, 232, 321))
+    desktop = win(116, 7, at=(0, 0, 1280, 800), level=-2147483603)
+    alert = win(117, 7, at=(510, 119, 260, 284))
+    assert covered([alert, desktop, calculator]) == (0, ["116"]), "a full-screen window in front hides it"
+    assert covered([alert, calculator, desktop]) == (1, []), "the same window behind does not"
+    assert covered([calculator]) == (1, [])
+    # The frontmost of several, one with exactly the same bounds, one of its own process.
+    same = win(118, 9, at=(171, 51, 232, 321))
+    assert covered([same, desktop, calculator]) == (0, ["118"])
+    # Overlapping, and one short on each side in turn: none contains the whole window.
+    for at in [
+        (200, 100, 600, 600),
+        (172, 51, 231, 321),
+        (171, 52, 232, 320),
+        (171, 51, 231, 321),
+        (171, 51, 232, 320),
+    ]:
+        assert covered([win(119, 7, at=at), calculator]) == (1, []), at
+    # Only app windows on screen count, as elsewhere.
+    screen = (0, 0, 1280, 800)
+    others = [
+        win(50, 3, tier="dock", at=screen, level=20),
+        win(60, 7, bar=True, at=screen),
+        win(101, 7, tier="off_screen", ordered=False, at=screen),
+    ]
+    assert covered([*others, calculator]) == (1, [])
+    # A window that is not on screen, unknown or another process's is never "not covered".
+    hidden = win(110, 9, tier="off_screen", ordered=False)
+    assert "110" in refused([desktop, hidden], "covered", "--wid", "110", "--pid", "9")
+    assert "111" in refused([desktop, calculator], "covered", "--wid", "111", "--pid", "9")
+    assert "110" in refused([desktop, calculator], "covered", "--wid", "110", "--pid", "7")
+    assert "110" in refused([], "covered", "--wid", "110", "--pid", "9")
+    assert "window number" in refused([calculator], "covered", "--pid", "9")
+
+
 def main():
     assert run(LIST, "windows", "--pid", "7") == (0, ["103 30 40 200 100", "102 10 20 586 476"])
     assert run(LIST, "windows", "--pid", "9") == (0, ["110 10 20 300 200"])
@@ -65,6 +112,7 @@ def main():
     assert run(LIST, "above", "--wid", "103", "--pid", "7")[0] == 1, "nothing is above the front window"
     assert run(LIST, "above", "--wid", "101", "--pid", "7")[0] == 1, "an off screen window has no neighbour"
     assert run(LIST, "above", "--wid", "50", "--pid", "7")[0] == 1, "the Dock is not an app window"
+    check_covered()
     assert run(LIST, "level", "--wid", "103", "--pid", "7") == (0, ["3"])
     assert run(LIST, "level", "--wid", "110", "--pid", "7")[0] == 1
     assert run(LIST, "above", "--pid", "7")[0] == 2

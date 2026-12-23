@@ -140,7 +140,7 @@ run_dock_sweep() {
         | tee "$logs/perf.log"
 }
 
-# Window list helpers for the minimize check (the same as the textedit-windows mode of the native runner):
+# Window list helpers for the visibility and minimize checks (the same as the textedit-windows mode of the native runner):
 # fetch_windows writes the compositor's list to $logs/windows-N.json, wstate asks sugarplum-vm-window-state.py about
 # Calculator's windows (calc_pid) in the latest one.
 wl_count=0
@@ -165,6 +165,24 @@ poll_windows() {
 }
 calc_window_on_screen() { wstate present --wid "$calc_wid"; }
 calc_window_gone() { ! wstate present --wid "$calc_wid"; }
+
+# Calculator (calc_pid) must have a window on screen that no app window in front of it hides, whichever app is in front.
+check_calc_visible() {
+    local line wid cover status=0
+    fetch_windows || { echo 'FAIL the window list is unavailable, so Calculator may be hidden' >&2; return 1; }
+    line=$(wstate windows | head -n 1) || true
+    if [[ -z $line ]]; then
+        echo "FAIL Calculator (pid $calc_pid) has no window on screen while Finder is in front, see $wl_file" >&2
+        return 1
+    fi
+    read -r wid _ <<< "$line"
+    cover=$(wstate covered --wid "$wid") || status=$?
+    case $status in
+        0) echo "FAIL window $cover hides Calculator's window $wid while Finder is in front, see $wl_file" >&2; return 1 ;;
+        1) echo "PASS Calculator's window $wid is visible while Finder is in front" ;;
+        *) echo "FAIL cannot tell whether Calculator's window $wid is visible, see $wl_file" >&2; return 1 ;;
+    esac
+}
 
 # Cmd+M with Calculator active takes its window off screen (AppKit asks the Dock, CoreDockMinimizeItems), and a click on
 # Calculator's Dock tile brings it back. Prints PASS or FAIL per step; both are reported if only the restore fails.
@@ -381,6 +399,7 @@ run_dock_launch() {
         return 1
     fi
     echo "FINDER_FOCUSED pid=$finder_pid asn=$finder_asn wid=$wid size=${fw}x${fh} click=$cx,$cy"
+    check_calc_visible || return 1
 
     if react_tile=$(find_calc_tile "$logs/finder-focused.png"); then
         read -r react_count react_x react_y <<< "$react_tile"

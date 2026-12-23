@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # Reads a window list file that `sugarplum-vm-window-list.py` got from the compositor (stdlib only) and answers
 # questions about one app's windows, for the runners that assert on state instead of pixels
-# (`just vm-test textedit-windows`, `paired-mixed`). The windows counted are those that are on screen as an app window: ordered
+# (`just vm-test textedit-windows`, `paired-mixed`, `dock-launch`). The windows counted are those that are on screen as an app window: ordered
 # in, in the "below_dock" tier (levels under the Dock's) and not a menu bar image. Window numbers are never
 # assumed; a runner learns them from the list.
 #
@@ -11,10 +11,15 @@
 #   sugarplum-vm-window-state.py above --wid WID --pid PID FILE     print the number of the app window (of any
 #                                                            process) directly above WID in the stacking order;
 #                                                            exit 1 if there is none or WID is not on screen
+#   sugarplum-vm-window-state.py covered --wid WID --pid PID FILE   print the number of the frontmost app window (of any
+#                                                            process) in front of WID whose bounds contain all of
+#                                                            WID's; exit 1 if there is none, and 2 if WID is not a
+#                                                            window of PID on screen. Only bounds count: not
+#                                                            transparency, nor several windows that hide it together
 #   sugarplum-vm-window-state.py level --wid WID --pid PID FILE     print the level of one of PID's windows
 #   sugarplum-vm-window-state.py front FILE                  `PID WID` of the front app window at level 0, of any process;
 #                                                            exit 1 if there is none
-# Exit codes: 0 true, 1 false, 2 usage or an unreadable file.
+# Exit codes: 0 true, 1 false, 2 usage, an unreadable file or (covered) no such window on screen.
 import argparse
 import json
 import sys
@@ -39,9 +44,20 @@ def line(win):
     return f"{win['number']} {bounds['x']} {bounds['y']} {bounds['w']} {bounds['h']}"
 
 
+def contains(outer, inner):
+    """Whether the bounds of one window contain all of another's."""
+    a, b = outer["bounds"], inner["bounds"]
+    return (
+        a["x"] <= b["x"]
+        and a["y"] <= b["y"]
+        and a["x"] + a["w"] >= b["x"] + b["w"]
+        and a["y"] + a["h"] >= b["y"] + b["h"]
+    )
+
+
 def main(argv):
     parser = argparse.ArgumentParser()
-    parser.add_argument("command", choices=["windows", "present", "new", "above", "level", "front"])
+    parser.add_argument("command", choices=["windows", "present", "new", "above", "covered", "level", "front"])
     parser.add_argument("--wid", type=int)
     parser.add_argument("file")
     parser.add_argument("--pid", type=int, help="required, except by front")
@@ -84,6 +100,16 @@ def main(argv):
             return 1
         print(levels[0])
         return 0
+    if args.command == "covered":
+        target = next((win for win in mine if win["number"] == args.wid), None)
+        if target is None:
+            print(f"window state: window {args.wid} of process {args.pid} is not on screen", file=sys.stderr)
+            return 2
+        for win in everything[:everything.index(target)]:
+            if contains(win, target):
+                print(win["number"])
+                return 0
+        return 1
     numbers = [win["number"] for win in everything]
     if args.wid not in numbers or numbers.index(args.wid) == 0:
         return 1

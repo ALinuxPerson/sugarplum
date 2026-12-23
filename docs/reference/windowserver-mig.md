@@ -350,6 +350,7 @@ Change the entry in the same commit as the code or the note that made it out of 
 | A finding in the binary | The row's meaning and its tag. Put how you found it in the [internals note](../internals/windowserver-mig.md) |
 | A routine is typed | Add an entry in the file for its subject, add it to [Routines by id](#routines-by-id), and remove it from [Recorded but not typed](#recorded-but-not-typed) |
 | A handler changes | The "Our server" line, and the lists under [Known unknowns](#known-unknowns) if its first word changes |
+| A routine is typed, or its "Our server" status changes | Its row and the counts in the pinned issue [#132](https://github.com/ALinuxPerson/sugarplum/issues/132), which lists every call |
 | An issue closes | The "Our server" line, its row under [Known unknowns](#known-unknowns), and the constants in the entry that we now understand |
 
 For a new entry, copy one of a similar shape. Its heading is the routine's name exactly as in the TSV, because issues link to it. Take the sizes from the TSV and the offsets from a recording ([`mig-samples.py`](../../harness/macos-probe/mig-samples.py) `--routine NAME`). Write "unknown" when we do not know, and use [inferred] for a guess with a reason. Then run `python3 scripts/check-md-links.py`.

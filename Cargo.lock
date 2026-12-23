@@ -1851,33 +1851,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sugarplum-skylight"
-version = "0.1.0"
-dependencies = [
- "evdev",
- "rustc-hash",
- "sugarplum-layer-readback",
- "sugarplum-models",
- "sugarplum-protocol",
- "sugarplum-sys",
- "tracing",
-]
-
-[[package]]
-name = "sugarplum-skylight-ffi"
-version = "0.1.0"
-dependencies = [
- "color",
- "sugarplum-layer-readback",
- "sugarplum-logging",
- "sugarplum-models",
- "sugarplum-protocol",
- "sugarplum-skylight",
- "sugarplum-sys",
- "tracing",
-]
-
-[[package]]
 name = "sugarplum-sys"
 version = "0.1.0"
 dependencies = [

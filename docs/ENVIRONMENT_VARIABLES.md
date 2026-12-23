@@ -7,7 +7,7 @@ Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names. Rebu
 Set a variable in the environment of the process that reads it:
 
 - The compositor runs on the Linux host.
-- SkyLight runs inside each app in Darling, so pass its variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug …`.
+- Our own SkyLight (the pinned build) and the layer readback library run inside each app in Darling, so pass their variables inside the guest, for example `darling shell /usr/bin/env SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug …`.
 - The VM runners set several component variables themselves and overwrite yours. See [Harness](#harness) for the ones they let you choose.
 
 ## Darling
@@ -21,7 +21,7 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_LOG` | Log filter for the compositor and SkyLight, in `tracing` directive syntax. Default `info`. Add `sugarplum_skylight_ffi::stubs=debug` to trace SkyLight stub calls. Darling uses its own `STUB_VERBOSE`. `RUST_LOG` is not read. |
+| `SUGARPLUM_LOG` | Log filter for the compositor, our own SkyLight, the Mach relay and the readback library, in `tracing` directive syntax. Default `info`. Add `sugarplum_skylight_ffi::stubs=debug` to trace our own SkyLight's stub calls. Darling uses its own `STUB_VERBOSE`. `RUST_LOG` is not read. |
 
 ## Compositor (`sugarplum-windowserver`)
 
@@ -40,9 +40,9 @@ The relay runs inside Darling as a launchd job and forwards Apple's SkyLight's M
 | `SUGARPLUM_MACH_RELAY_SOCKET` | Compositor socket path as seen inside Darling. Default `/Volumes/SystemRoot/tmp/sugarplum/windowserver.sock`. |
 | `SUGARPLUM_MACH_RELAY_LOG_FILE` | Log file path. Default `/Volumes/SystemRoot/tmp/sugarplum/logs/mach-relay.log`, which is under `/tmp/sugarplum/logs/` on the host. `SUGARPLUM_LOG` filters it. |
 
-## SkyLight
+## Our own SkyLight
 
-SkyLight delivers input through the native event port and activates apps with AppKit-defined events. It sends the open-application AppleEvent once, after the first successful compositor connection.
+Read by the build that [`build-legacy-skylight.sh`](../scripts/build-legacy-skylight.sh) makes from commit `1dfc727`; Apple's SkyLight reads none of them. It delivers input through the native event port and activates apps with AppKit-defined events. It sends the open-application AppleEvent once, after the first successful compositor connection.
 
 | Variable | Values and default |
 | --- | --- |

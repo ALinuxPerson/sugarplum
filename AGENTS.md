@@ -37,7 +37,8 @@ Guidance for coding agents working on Sugarplum.
 
 - Rust crates live in `crates/`. Read [`docs/RUST_STYLE.md`](docs/RUST_STYLE.md) before writing Rust or editing a `Cargo.toml`: it sets crate boundaries, naming, lints, dependencies, logging and where `unsafe` is allowed.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
-- [`crates/skylight-ffi/`](crates/skylight-ffi/src/lib.rs) exports only the symbols in [`exports.txt`](crates/skylight-ffi/exports.txt), and [`crates/layer-readback/`](crates/layer-readback/src/lib.rs) interposes only those in [`interposed.txt`](crates/layer-readback/interposed.txt).
+- [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into apps that run on Apple's SkyLight, interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
+- **Our own SkyLight has no source here any more.** The runners that do not run on Apple's SkyLight yet load a build of commit `1dfc727`, made by [`scripts/build-legacy-skylight.sh`](scripts/build-legacy-skylight.sh). It cannot be changed, so WindowServer keeps every socket message, runtime path and file name it uses until the last runner moves ([goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
 - **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
@@ -55,14 +56,14 @@ Guidance for coding agents working on Sugarplum.
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
    bash overlays/build-compat-overlays.sh
-   cargo test --target x86_64-apple-darwin -p sugarplum-skylight -p sugarplum-sys
+   cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
+   - SkyLight and `SkyLightStock` come from `build-legacy-skylight.sh`, which skips the build while they match its stamp.
    - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
      - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l .../SkyLight`). Darling's pinned `dyld` fails on chained fixups.
-     - New/overridden SkyLight symbols are local `T` exports (`nm -gU .../SkyLight`), **not** `[re-export]` stubs delegating to `SkyLightStock`. Add each new one to [`exports.txt`](crates/skylight-ffi/exports.txt); the build fails if the two differ.
-     - Check symbol ABIs against Big Sur `dyld_shared_cache_x86_64` before implementing (return widths and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
+     - Check the ABI of a symbol to interpose against Big Sur `dyld_shared_cache_x86_64` before implementing (return and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).
 
 3. **Smithay Nested Wayland Compositor (`sugarplum-windowserver`)**:
    ```bash

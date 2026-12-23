@@ -1,11 +1,11 @@
 # SkyLight windows and surfaces
 
-Build: Big Sur `20G1443`, Intel `x86_64`. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/`](../../crates/skylight-ffi/src/lib.rs).
+Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight is a pinned build and its source is no longer in the repository: signatures and cache addresses are next to each export in [`crates/skylight-ffi/` at `1dfc727`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight-ffi/src/lib.rs).
 
 ## Framework loading
 
 - Apple's SkyLight links CoreGraphics and QuartzCore. CoreGraphics links back to SkyLight with `LC_LOAD_UPWARD_DYLIB`. **[binary]**
-- The overlay links a Rust static archive with Clang. Using `objc2-app-kit` for `NSApplication` and `NSWindow` methods and `objc2-quartz-core` for `CALayer` and `CATransaction` left no AppKit or QuartzCore dependency in the final Mach-O. Class lookup still happens at runtime. Check the overlay with `otool -L` since Cargo test binaries link separately. **[binary]**
+- The overlay (our own SkyLight) links a Rust static archive with Clang. Using `objc2-app-kit` for `NSApplication` and `NSWindow` methods and `objc2-quartz-core` for `CALayer` and `CATransaction` left no AppKit or QuartzCore dependency in the final Mach-O. Class lookup still happens at runtime. Check the overlay with `otool -L` since Cargo test binaries link separately. **[binary]**
 - Generated `NSEvent` constructors and menu methods also leave the overlay free of an AppKit load command. The observer imports `CFRunLoopGetMain`, `CFRunLoopObserverCreateWithHandler` and `CFRunLoopAddObserver` from the existing CoreFoundation dependency. **[binary]**
 - Adding `-framework CoreGraphics` supplied the bitmap, drawing and color space imports, including `kCGColorSpaceSRGB`. The private `CGSGetRegionBounds` still uses runtime lookup. **[binary]**
 - With all three binding crates, the DRM [paired run](../archive/checkpoints.md#generated-framework-bindings) rendered both apps, resized TextEdit and returned focus to Calculator for `2 + 3 = 5`. **[run]**
@@ -66,7 +66,7 @@ SkyLight reads a window's layers with software readback and sends the frame to W
 - Dock calls `SLSGetPotentiallyActiveDisplayList` twice, `(0, NULL, &count)` and then `(count + 5, buf, &count)`, before it creates its desktop picture window; a count of 0 makes it skip the display queries that precede `SLSNewConnection`. **[mac]**
 - Big Sur `20G1443` Dock sends orientation codes 2, 3, and 4 to `SLSSetDockRectWithOrientation`. The reconstructed HIServices header assigns those values to Bottom, Left, and Right. It also lists Top as 1, which this Dock call site does not emit. **[binary]** **[inferred]** [CoreDockPrivate.h](https://github.com/rcarmo/qsb-mac/blob/master/QuickSearchBox/externals/UndocumentedGoodness/CoreDock/CoreDockPrivate.h)
 - The same Dock call site passes reason separately from orientation. Its callers supply 1, 4, and 5 on several paths. The older `SLSSetDockRectWithReason` wrapper supplies zero for the extra orientation argument. The binary establishes these values but leaves the reason names unresolved. **[binary]**
-- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](../../crates/skylight/src/display.rs). **[binary]** **[run]**
+- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets we fill are in [`display.rs`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
 - `SLSServerMightHaveAcceleration` returns a one-byte bool (`setne al` or `xor eax, eax`). **[binary]** It was false in every call on the `GPU=off` boot. **[mac]**
 - The VM's main display ID is `0x5b81c5c0`, not a small integer. `SLDisplayCopyAllDisplayModes` returns a real array of mode objects; the one AppKit queried was 640×480 with IOFlags `0x0200040b`. **[mac]**

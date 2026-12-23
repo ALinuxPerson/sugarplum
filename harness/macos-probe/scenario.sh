@@ -6,7 +6,7 @@
 #   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--app-arg ARG]... [--reset each|once|none]
 #                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
-# Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open sheet modal
+# Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open menu-calculator sheet modal
 # activation-launch activation-clicks close-key ordering-textedit ordering-finder ordering-raw
 # (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
 # (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
@@ -463,6 +463,24 @@ sc_menu_open() {
     nap 1
     pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-open-windows-open.json"
     key "$KEY_ESCAPE"; nap 0.3; key "$KEY_ESCAPE"
+}
+# menu-calculator: Calculator's View menu by mouse, as `just vm-test calculator-apple-skylight` does it: open it and choose
+# Scientific, open it and choose Basic, open it and close it with Escape. The titles are where Calculator draws them on a
+# 1280-point desktop (View at 245, the items at y 59 and 36). Meant for `--ws-dtrace-script ws-mig.d`.
+prep_menu_calculator() { cap_owner=Calculator; launch_app Calculator /System/Applications/Calculator.app; }
+sc_menu_calculator() {
+    local item
+    calc_display; switch_click Calculator "$CX" "$CY"; nap 1
+    for item in 266,59 260,36; do
+        step "open View, choose the item at $item"
+        click 245 12; nap 1.5
+        pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-calculator-open-${item%,*}.json"
+        click "${item%,*}" "${item#*,}"; nap 1.5
+    done
+    step "open View, close it with Escape"
+    click 245 12; nap 1.5
+    key "$KEY_ESCAPE"; nap 1
+    pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-calculator-closed.json"
 }
 prep_sheet() { cap_owner=SugarplumProbe; }
 sc_sheet() {

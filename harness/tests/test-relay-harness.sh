@@ -5,7 +5,8 @@
 #     the disconnect of that same connection; the plist is removed on every exit path; the socket path is unique per run;
 #  2. sugarplum-vm-thermal.sh: the `THERMAL ... host_thermal=` line, with and without the stream;
 #  3. sugarplum-vm-apple-skylight.py and the wrappers in sugarplum-vm-native-events.sh: `drawn=` and
-#     `APPLE_SKYLIGHT_RESULT`, and the compositor-exit step;
+#     `APPLE_SKYLIGHT_RESULT` with its startup and menu reasons, removing the saved window state inside the prefix only, and
+#     the compositor-exit step;
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
 #     pattern B, fails the run.
 # Needs Bash 5.
@@ -114,9 +115,9 @@ done
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p' "$native")"
-[[ ${#apple_skylight_expected_unhandled[@]} == 4 ]] || fail 'the expected-unhandled list is not the four routines'
-for name in GetNextToFrontProcess GetSymbolicHotKeyValue HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
+eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p' "$native")"
+[[ ${#apple_skylight_expected_unhandled[@]} == 3 ]] || fail 'the expected-unhandled list is not the three routines'
+for name in GetNextToFrontProcess HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
     [[ " ${apple_skylight_expected_unhandled[*]} " == *" $name "* ]] || fail "$name is not in the expected-unhandled list"
 done
 stage=$here
@@ -140,6 +141,9 @@ window() { apple_skylight_window_line "$logs/windowserver.log"; }
 events() { apple_skylight_events_line "$logs/windowserver.log"; }
 result() { apple_skylight_result_line "$logs/windowserver.log"; }
 backing() { apple_skylight_backing_line "$logs/windowserver.log"; }
+# Up to the menu verdicts below: a run whose window came up, with the clicks turned off.
+window_up=1
+SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0
 rm -f "$logs"/aw-*.json
 list "$logs/aw-deadline.json" 200 100 true 232 321
 base_log > "$logs/windowserver.log"
@@ -171,6 +175,52 @@ frame() { echo "DEBUG sugarplum_windowserver_mach::backing: mach backing frame p
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=2 frames=3 opaque=yes' ]] || fail "backing frames: $(backing)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "backing lines change the verdict: $(result)"
 base_log > "$logs/windowserver.log"
+# The menu line: a window of the app's at level 101 that is on screen, in the list of that label alone.
+menu() { apple_skylight_menu_line "$logs/windowserver.log" "$1"; }
+menu_list() { # FILE PID LEVEL ONSCREEN
+    printf '{"count":1,"windows":[{"number":104,"owner_pid":%d,"level":%d,"bounds":{"x":230,"y":24,"w":230,"h":200},"onscreen":%s,"ordered_in":%s}]}\n' \
+        "$2" "$3" "$4" "$4" > "$logs/$1"
+}
+[[ $(menu menu-open) == 'APPLE_SKYLIGHT_MENU label=menu-open onscreen=unknown wid=0 size=0x0' ]] || fail "no menu list: $(menu menu-open)"
+menu_list aw-menu-open.json 200 101 true
+[[ $(menu menu-open) == 'APPLE_SKYLIGHT_MENU label=menu-open onscreen=yes wid=104 size=230x200' ]] || fail "an open menu: $(menu menu-open)"
+for closed in '200 101 false' '200 0 true' '2000 101 true'; do
+    # shellcheck disable=SC2086 # three arguments
+    menu_list aw-menu-chosen.json $closed
+    [[ $(menu menu-chosen) == 'APPLE_SKYLIGHT_MENU label=menu-chosen onscreen=no wid=0 size=0x0' ]] || fail "no open menu ($closed): $(menu menu-chosen)"
+done
+# With the clicks on, every menu step must have left its menu open or closed as it should; a missing list does not pass.
+menu_result() { SUGARPLUM_HARNESS_CALCULATOR_CLICKS=1 result; }
+menu_steps() { # OPEN CHOSEN REOPENED BASIC
+    menu_list aw-menu-open.json 200 101 "$1"
+    menu_list aw-menu-chosen.json 200 101 "$2"
+    menu_list aw-menu-reopened.json 200 101 "$3"
+    menu_list aw-menu-basic.json 200 101 "$4"
+    # The window line reads the newest list that has a window of the app's.
+    touch -t 202601010000 "$logs"/aw-menu-*.json
+}
+menu_steps true false true false
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "good menu steps: $(menu_result)"
+[[ $(unset SUGARPLUM_HARNESS_CALCULATOR_CLICKS; result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail 'good menu steps, clicks on by default'
+menu_steps false true false true
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,menu:menu-chosen,menu:menu-reopened,menu:menu-basic' ]] || fail "bad menu steps: $(menu_result)"
+[[ $(unset SUGARPLUM_HARNESS_CALCULATOR_CLICKS; result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,'* ]] || fail 'bad menu steps passed with the clicks on by default'
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "menus required without clicks: $(result)"
+menu_steps true false false false
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-reopened' ]] || fail "a menu that does not open again: $(menu_result)"
+menu_steps true false true false
+rm "$logs/aw-menu-basic.json"
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-basic' ]] || fail "a menu step without a window list: $(menu_result)"
+# A window that never came up at its size is not ok, however good the rest looks; the menu steps were then never due.
+for clicks in 0 1; do
+    startup=$(window_up=0 SUGARPLUM_HARNESS_CALCULATOR_CLICKS=$clicks; result)
+    [[ $startup == 'APPLE_SKYLIGHT_RESULT degraded reasons=startup' ]] || fail "a failed start, clicks=$clicks: $startup"
+done
+# The runner does exactly the steps the verdict wants, in that order.
+runner_steps=$(sed -nE 's/^ *for step in (.*); do$/\1/p' "$native" | tr ' ' '\n' | sed 's/.*://' | xargs)
+wanted_steps=$(sed -n '/^MENU_STEPS = /p' "$here/sugarplum-vm-apple-skylight.py" | grep -oE '"menu-[a-z]+"' | tr -d '"' | xargs)
+[[ -n $runner_steps && $runner_steps == "$wanted_steps" ]] || fail "the runner's menu steps ($runner_steps) are not the verdict's ($wanted_steps)"
+rm -f "$logs"/aw-menu-*.json
 # Mapped but never drawn: no accepted frame, or no texture upload, is not drawn, and the run is degraded.
 grep -v 'window flushed' <(base_log) > "$logs/windowserver.log"
 [[ $(window) == *'visible=yes drawn=no frames=0 '* ]] || fail "no frame: $(window)"
@@ -214,6 +264,26 @@ grep -v 'Mach connection' <(base_log) > "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn' ]] || fail "no connection: $(result)"
 rm -f "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn' ]] || fail "no log: $(result)"
+
+# Forgetting Calculator's windows removes its saved state and nothing else, and nothing at all outside the prefix.
+forget() { (DPREFIX=$1; apple_skylight_forget_windows) 2>&1; }
+prefix=$tmp/state-prefix
+saved="$prefix/Users/$(id -un)/Library/Saved Application State"
+mkdir -p "$prefix"
+forget "$prefix" || fail 'a prefix with no saved state is an error'
+mkdir -p "$saved/com.apple.calculator.savedState" "$saved/com.apple.TextEdit.savedState"
+touch "$saved/com.apple.calculator.savedState/windows.plist"
+forget "$prefix" || fail 'removing the saved state failed'
+[[ ! -e $saved/com.apple.calculator.savedState ]] || fail 'the saved state is still there'
+[[ -d $saved/com.apple.TextEdit.savedState ]] || fail "another app's saved state was removed"
+outside=$tmp/outside
+mkdir -p "$outside/com.apple.calculator.savedState"
+rm -r "$saved"
+ln -s "$outside" "$saved"
+! forget "$prefix" > /dev/null || fail 'a saved state folder that leads out of the prefix was accepted'
+[[ -d $outside/com.apple.calculator.savedState ]] || fail 'the saved state outside the prefix was removed'
+! forget '' > /dev/null || fail 'an empty DPREFIX was accepted'
+! forget "$tmp/no-prefix" > /dev/null || fail 'a prefix that does not exist was accepted'
 
 # The compositor-exit step: skipped for an undrawn window, `yes` while the app runs, `no` once it is gone.
 base_log > "$logs/windowserver.log"

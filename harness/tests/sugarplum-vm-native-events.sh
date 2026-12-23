@@ -10,16 +10,24 @@
 # unless the harness failed or the stock dyld changed. Its verdict lines, from sugarplum-vm-apple-skylight.py:
 # `APPLE_SKYLIGHT_WINDOW visible=... drawn=yes|no frames=N wid=... size=... ordered_in=... onscreen=...` (`drawn=yes` needs a
 # frame the server accepted for that window in this run and the compositor's texture upload of it) and, as the very last
-# line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if the connection was made, the window is
-# visible and drawn, and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
+# line of the run, `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...` (`ok` only if Calculator's 232x321 window came up in time
+# (else `startup`), the connection was made, the window is visible and drawn, every menu step below gave the state it should
+# (else `menu:<label>`), and every routine the server logged as unhandled is in apple_skylight_expected_unhandled below).
+# Before Darling starts, the mode removes Calculator's saved window state from the prefix: a run ends by killing Calculator,
+# and AppKit would open the next one in the mode and size the last run left it in.
 # After the window is up the mode clicks Calculator's 2, +, 3 and = and takes apple-skylight-result.png (5), then types
-# Escape, 4, Shift+= (plus), 5 and = and takes apple-skylight-typed.png (9). SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips
-# both, and a click or key that fails does not fail the run. Two informational lines are printed, in this order, before
-# the result line:
+# Escape, 4, Shift+= (plus), 5 and = and takes apple-skylight-typed.png (9). Then it clicks View in the menu bar and the
+# menu's Scientific item (labels menu-open and menu-chosen), then View again and Basic (menu-reopened and menu-basic), which
+# opens the menu a second time in the window it already has and brings Calculator back to 232x321. After each click it takes
+# apple-skylight-<label>.png with the window list and prints
+# `APPLE_SKYLIGHT_MENU label=<label> onscreen=yes|no|unknown wid=... size=...`: whether a window of Calculator's at level 101,
+# a menu, is on screen, which must be yes, no, yes, no. SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips all of it, and the menus
+# are then not required. A click or key that fails does not change the exit status. Two informational lines are printed, in
+# this order, before the result line:
 # `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` says how many wakeups, event fetches and records the server had for
 # Calculator, and `APPLE_SKYLIGHT_BACKING windows=N frames=N opaque=yes|no` how many frames the server published from
 # Calculator's Mach window backings and whether any had a visible pixel. Nothing reads the screenshots or these two lines:
-# the verdict is the window line and the result line above.
+# the verdict is the window line, the menu lines and the result line above.
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 # `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 # compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
@@ -35,7 +43,7 @@ set -Eeuo pipefail
 umask 077
 # calculator-apple-skylight: the routines Calculator asks for that the server still answers as unhandled (the list of the
 # previous run). Any other `unhandled routine=` makes APPLE_SKYLIGHT_RESULT degraded. Shorten it as routines get handled.
-apple_skylight_expected_unhandled=(GetNextToFrontProcess GetSymbolicHotKeyValue HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect)
+apple_skylight_expected_unhandled=(GetNextToFrontProcess HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect)
 work=$HOME/sugarplum-work
 stage=$work/stage
 probe=$stage/dist/experiments/big-sur-cache
@@ -78,6 +86,7 @@ export SUDO_ASKPASS=$stage/vm-askpass.sh
 source "$stage/sugarplum-vm-backend.sh"
 ws_pid=
 app_pids=()
+window_up=0 # calculator-apple-skylight: 1 once start_ready has seen Calculator's window
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
 lsd_candidates=("$DPREFIX/private/var/log/sugarplum-launchservicesd.log" "$DPREFIX/var/log/sugarplum-launchservicesd.log" "$DPREFIX/private/tmp/sugarplum-launchservicesd.log")
@@ -100,11 +109,36 @@ apple_skylight_events_line() {
 apple_skylight_backing_line() {
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" backing "$1" "$logs"
 }
-# The last line of the run: ok or degraded, and why.
+# Whether a menu of Calculator's is on screen in the window list saved under this label.
+apple_skylight_menu_line() {
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" menu "$1" "$logs" --label "$2"
+}
+# The last line of the run: ok or degraded, and why. The menu steps are required if they were due: the window came up and
+# the clicks are on.
 apple_skylight_result_line() {
-    local expect=() name
-    for name in "${apple_skylight_expected_unhandled[@]}"; do expect+=(--expect-unhandled "$name"); done
-    python3 -I "$stage/sugarplum-vm-apple-skylight.py" result "$1" "$logs" "${expect[@]}"
+    local args=() name
+    for name in "${apple_skylight_expected_unhandled[@]}"; do args+=(--expect-unhandled "$name"); done
+    if [[ $window_up != 1 ]]; then
+        args+=(--startup-failed)
+    elif [[ ${SUGARPLUM_HARNESS_CALCULATOR_CLICKS:-1} != 0 ]]; then
+        args+=(--require-menus)
+    fi
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" result "$1" "$logs" "${args[@]}"
+}
+# Remove Calculator's saved window state, which AppKit restores at the next launch, from the prefix's home folder. Refuses a
+# folder that is not inside $DPREFIX once links are followed. Call it while Darling is down.
+apple_skylight_forget_windows() {
+    local prefix saved
+    [[ -n ${DPREFIX:-} ]] || { echo 'ERROR: DPREFIX is not set: not removing any saved window state' >&2; return 1; }
+    prefix=$(cd -P -- "$DPREFIX" && pwd -P) || return 1
+    saved="$prefix/Users/$(id -un)/Library/Saved Application State"
+    [[ -d $saved ]] || return 0
+    saved=$(cd -P -- "$saved" && pwd -P) || return 1
+    if [[ $saved != "$prefix"/?* ]]; then
+        echo "ERROR: $saved is not inside $prefix: not removing any saved window state" >&2
+        return 1
+    fi
+    rm -rf -- "$saved/com.apple.calculator.savedState"
 }
 # The calculator-apple-skylight report, from the compositor's and the relay's logs and the app's output.
 apple_skylight_report() {
@@ -288,6 +322,7 @@ darling_setup() {
 } >> "$logs/setup.log" 2>&1
 # The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor in that mode.
 if [[ $mode != calculator-apple-skylight ]]; then darling_setup; else
+    apple_skylight_forget_windows
     relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log"
 fi
 aqua_backend_enter "$logs/compositor.pid"
@@ -444,7 +479,6 @@ keys() {
 }
 if [[ $mode == calculator-apple-skylight ]]; then
     # Exploratory: whatever Calculator does, the report says. Give it time to ask for routines, then record the end.
-    window_up=0
     if start_ready calculator "$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'; then
         window_up=1
     else
@@ -471,6 +505,15 @@ if [[ $mode == calculator-apple-skylight ]]; then
         # Escape clears the display, then 4 + 5 = by keyboard. Informational like the clicks.
         if keys 1 -1 5 -5 42 13 -13 -42 6 -6 13 -13; then sleep 1; else echo 'Calculator typing failed'; fi
         aqua_snap "$sock" apple-skylight-typed || true
+        # Open the View menu and choose Scientific, then open it again and choose Basic, by the places the titles and items
+        # have on a 1280-point desktop. The labels are MENU_STEPS of sugarplum-vm-apple-skylight.py, which has what each must
+        # show.
+        for step in 245,12:menu-open 266,59:menu-chosen 245,12:menu-reopened 260,36:menu-basic; do
+            mouse "${step%:*}" || echo "Calculator menu click ${step%:*} failed"
+            sleep 1.5
+            snapshot_windows_and_screen "${step#*:}"
+            apple_skylight_menu_line "$logs/windowserver.log" "${step#*:}" || true
+        done
     fi
     sleep 8
     snapshot_windows_and_screen deadline

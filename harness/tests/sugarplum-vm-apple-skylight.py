@@ -5,7 +5,8 @@ Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR
   sugarplum-vm-apple-skylight.py events WSLOG LOGDIR
   sugarplum-vm-apple-skylight.py backing WSLOG LOGDIR
-  sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--expect-unhandled NAME]...
+  sugarplum-vm-apple-skylight.py menu WSLOG LOGDIR --label LABEL
+  sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--expect-unhandled NAME]... [--startup-failed] [--require-menus]
 
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
 `texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
@@ -28,11 +29,19 @@ backing  prints one informational line, which no verdict reads:
          for the frames the server published from the Calculator process's Mach window backings (the `mach backing frame
          pid=P wid=W ... opaque_pixels=N` debug lines): how many windows had one, how many there were, and whether any
          had a pixel that is not fully transparent. `windows=0 frames=0 opaque=no` when there is none.
+menu     prints one line, for a menu step the runner has just done:
+           APPLE_SKYLIGHT_MENU label=LABEL onscreen=yes|no|unknown wid=W size=WxH
+         for `aw-LABEL.json`: whether a window of the Calculator connection's pid at level 101, an open menu, is on screen,
+         and the front one's id and size (0 and 0x0 without one). `unknown` when there is no such list or no connection.
+         `result --require-menus` checks the same thing for every label of MENU_STEPS.
 result   prints the last line of the run:
            APPLE_SKYLIGHT_RESULT ok reasons=none
-           APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn,unhandled:A+B
+           APPLE_SKYLIGHT_RESULT degraded reasons=startup,no-connection,not-visible,not-drawn,menu:LABEL,unhandled:A+B
          `ok` only if the Calculator connection was made, its window is visible and drawn, and every `unhandled routine=`
          the server logged is one of the --expect-unhandled names (the runner's list of routines known to be missing).
+         --startup-failed says that the runner did not see the window it waits for, so no input step ran (`startup`).
+         --require-menus says that the menu steps ran: each label whose `menu` line does not have the state MENU_STEPS
+         wants, `unknown` included, is a `menu:LABEL` of its own.
 The window list used is the latest one that has a window of the app's pid (else the latest), picked by file time.
 """
 import argparse
@@ -42,6 +51,9 @@ import sys
 from pathlib import Path
 
 CONNECTION = re.compile(r"Mach connection\b.*\bbundle=com\.apple\.calculator\b")
+MENU_LEVEL = 101  # kCGPopUpMenuWindowLevel
+# The runner's menu steps, in order, and whether a menu is on screen after each.
+MENU_STEPS = {"menu-open": "yes", "menu-chosen": "no", "menu-reopened": "yes", "menu-basic": "no"}
 UNHANDLED = re.compile(r"\bunhandled routine=([A-Za-z0-9_]+)")
 
 
@@ -142,20 +154,45 @@ def backing_line(lines, pid):
     return "APPLE_SKYLIGHT_BACKING windows=%d frames=%d opaque=%s" % (len(windows), frames, yes(opaque))
 
 
+def open_menu(pid, logdir, label):
+    """Whether a menu of the pid's is on screen in the list saved under the label (yes, no or unknown), its id and size."""
+    onscreen, wid, size = "unknown", 0, "0x0"
+    try:
+        windows = json.loads((Path(logdir) / ("aw-%s.json" % label)).read_text()).get("windows", [])
+    except (OSError, ValueError):
+        windows = None
+    if pid is not None and windows is not None:
+        # The list is front to back.
+        menu = next((w for w in windows
+                     if w.get("owner_pid") == pid and w.get("level") == MENU_LEVEL and w.get("onscreen")), None)
+        onscreen = yes(menu)
+        if menu:
+            wid, size = menu["number"], "%dx%d" % (menu["bounds"]["w"], menu["bounds"]["h"])
+    return onscreen, wid, size
+
+
+def menu_line(pid, logdir, label):
+    return "APPLE_SKYLIGHT_MENU label=%s onscreen=%s wid=%d size=%s" % (label, *open_menu(pid, logdir, label))
+
+
 def window_line(seen):
     return "APPLE_SKYLIGHT_WINDOW visible=%s drawn=%s frames=%d wid=%d size=%s ordered_in=%s onscreen=%s" % (
         yes(seen["visible"]), yes(seen["drawn"]), seen["frames"], seen["wid"], seen["size"],
         yes(seen["ordered_in"]), yes(seen["onscreen"]))
 
 
-def result_line(lines, seen, expected):
+def result_line(lines, seen, expected, startup_failed, menus):
+    """The verdict. `menus` has the on-screen state of each menu step's label, and is empty if none is required."""
     reasons = []
+    if startup_failed:
+        reasons.append("startup")
     if seen["pid"] is None:
         reasons.append("no-connection")
     if not seen["visible"]:
         reasons.append("not-visible")
     if not seen["drawn"]:
         reasons.append("not-drawn")
+    reasons += ["menu:" + label for label, onscreen in menus.items() if onscreen != MENU_STEPS[label]]
     unexpected = sorted({m.group(1) for line in lines for m in [UNHANDLED.search(line)] if m} - set(expected))
     if unexpected:
         reasons.append("unhandled:" + "+".join(unexpected))
@@ -164,10 +201,13 @@ def result_line(lines, seen, expected):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("what", choices=["window", "events", "backing", "result"])
+    ap.add_argument("what", choices=["window", "events", "backing", "menu", "result"])
     ap.add_argument("wslog", type=Path)
     ap.add_argument("logdir", type=Path)
+    ap.add_argument("--label", default="menu-open")
     ap.add_argument("--expect-unhandled", action="append", default=[], metavar="NAME")
+    ap.add_argument("--startup-failed", action="store_true")
+    ap.add_argument("--require-menus", action="store_true")
     args = ap.parse_args(argv)
     try:
         lines = args.wslog.read_text(errors="replace").splitlines()
@@ -180,8 +220,12 @@ def main(argv=None):
         print(events_line(lines, seen["pid"]))
     elif args.what == "backing":
         print(backing_line(lines, seen["pid"]))
+    elif args.what == "menu":
+        print(menu_line(seen["pid"], args.logdir, args.label))
     else:
-        print(result_line(lines, seen, args.expect_unhandled))
+        steps = MENU_STEPS if args.require_menus else {}
+        menus = {label: open_menu(seen["pid"], args.logdir, label)[0] for label in steps}
+        print(result_line(lines, seen, args.expect_unhandled, args.startup_failed, menus))
     return 0
 
 

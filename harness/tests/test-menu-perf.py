@@ -19,7 +19,7 @@ def stamp(t):
 
 
 def log_line(t, text):
-    return f"{stamp(t)}  INFO {BASE}::requests: {text}"
+    return f"{stamp(t)}  INFO {BASE}::operations: {text}"
 
 
 def menu_log(open_delay, sweep_period):

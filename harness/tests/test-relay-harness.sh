@@ -129,8 +129,8 @@ list() { # FILE PID WID ONSCREEN W H
 base_log() {
     cat <<'LOG'
 INFO sugarplum_windowserver_base::mach: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
-INFO sugarplum_windowserver_base::requests: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
-INFO sugarplum_windowserver_base::requests: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
+INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
+INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
 DEBUG sugarplum_windowserver::scene: texture upload pid=200 wid=100 width=232 height=321 upload_us=40
 WARN sugarplum_windowserver_base::mach: unhandled routine=GetNextToFrontProcess id=29700
 WARN sugarplum_windowserver_base::mach: unhandled routine=CopyBestManagedDisplayForRect id=29701

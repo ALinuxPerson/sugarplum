@@ -27,6 +27,7 @@ mod key_translation;
 pub mod limits;
 mod mach;
 mod menu_bar;
+mod operations;
 mod pointer;
 mod requests;
 mod screenshot;

@@ -123,7 +123,7 @@ What the region holds is checked after that, and the error for it varies.
 
 ## Routines by id
 
-The 125 routines that are typed. All of them are in the recordings, eight only in `goal27-mig-menu3`.
+The 128 routines that are typed. All of them are in the recordings, eight only in `goal27-mig-menu3`.
 
 | Id | Routine |
 | --- | --- |
@@ -137,10 +137,12 @@ The 125 routines that are typed. All of them are in the recordings, eight only i
 | 29212 | [SetWindowLevel](windowserver-mig/windows.md#setwindowlevel) |
 | 29213 | [GetWindowLevel](windowserver-mig/windows.md#getwindowlevel) |
 | 29214 | [FindWindow](windowserver-mig/events.md#findwindow) |
+| 29216 | [GetWindowRightHolder](windowserver-mig/windows.md#getwindowrightholder) |
 | 29222 | [GetWindowDepth](windowserver-mig/windows.md#getwindowdepth) |
 | 29224 | [WindowSetShadowProperties](windowserver-mig/windows.md#windowsetshadowproperties) |
 | 29225 | [SetWindowOpaqueShape](windowserver-mig/windows.md#setwindowopaqueshape) |
 | 29227 | [SetWindowCornerMask](windowserver-mig/windows.md#setwindowcornermask) |
+| 29234 | [GetWindowTransform](windowserver-mig/windows.md#getwindowtransform) |
 | 29236 | [DisableUpdateForConnection](windowserver-mig/connections.md#disableupdateforconnection) |
 | 29238 | [ReenableUpdateForConnectionSync](windowserver-mig/connections.md#reenableupdateforconnectionsync) |
 | 29246 | [GetWindowTags](windowserver-mig/windows.md#getwindowtags) |
@@ -242,6 +244,7 @@ The 125 routines that are typed. All of them are in the recordings, eight only i
 | 29807 | [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem) |
 | 29811 | [GetSymbolicHotKeyValue](windowserver-mig/events.md#getsymbolichotkeyvalue) |
 | 29813 | [IsSymbolicHotKeyEnabled](windowserver-mig/events.md#issymbolichotkeyenabled) |
+| 29814 | [SetSymbolicHotKeyEnabled](windowserver-mig/events.md#setsymbolichotkeyenabled) |
 | 29815 | [GetSymbolicHotKeyValuesAndStates](windowserver-mig/events.md#getsymbolichotkeyvaluesandstates) |
 | 29817 | [ShowCursor](windowserver-mig/events.md#showcursor) |
 | 29822 | [GetSymbolicHotKeyRepresentation](windowserver-mig/events.md#getsymbolichotkeyrepresentation) |
@@ -255,14 +258,12 @@ The 125 routines that are typed. All of them are in the recordings, eight only i
 
 ## Recorded but not typed
 
-38 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
+35 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
 
 | Id | Routine | Port | Samples | Request, reply (bytes) | What is known |
 | --- | --- | --- | --- | --- | --- |
 | 29003 | CopySessionList | service | 8 | 24, 56 | Binary plist: a list of session dictionaries, each like CopySessionClientDictionary's |
-| 29216 | GetWindowRightHolder | connection | 81 | 40, 36 to 40 | Window id @32, right (1 or 4) @36. Reply: connection id @36. Status 1000 in 8 samples |
 | 29233 | SetWindowTransform | connection | 92 | 68, one-way | Flags 0x8000000 or 0x8000001 @32, 0 @36, window id @40, six `f32` of an affine transform @44 |
-| 29234 | GetWindowTransform | connection | 4 | 40, 64 | Window id @32, a byte 0 @36. Reply: 0 @36, six `f32` of the transform @40 |
 | 29264 | GetWindowSnappingRects2 | connection | 4 | 52, 208 | Window id @32, unknown words after. Reply: a count of 2 @36, then two rectangles of four `f64` from 40 (a window and the Dock), then more, not decoded |
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
 | 29335 | GetCursorScale | connection | 3 | 24, 40 | Reply: `f32` 1.0 @36 |
@@ -289,7 +290,6 @@ The 125 routines that are typed. All of them are in the recordings, eight only i
 | 29575 | ReassociateWindowsSpacesByGeometry | connection | 12 | 56, one-way | Out-of-line `u32` window ids, their number @52 |
 | 29633 | WindowSetResizeRegionShape | connection | 4 | 60, one-way | Out-of-line [region](windowserver-mig/formats.md#regions), empty in every sample; window id @52, byte count @56 |
 | 29673 | WindowQuery | connection | 16 | 48, 156 to 176 | 2 @32, 0 @36, byte count 4 @40, a packed query @44. Reply: a packed answer; neither is decoded |
-| 29814 | SetSymbolicHotKeyEnabled | session | 8 | 40, 36 | Hot key id 0x9c @32, 0 @36 |
 | 29818 | ObscureCursor | session | 100 | 36, 36 | Connection id @32 |
 | 29825 | PostFilteredEventTapData | session | 514 | 52 to 432, one-way | Sent by the recording probe's event tap. Carries an event in the [event stream](windowserver-mig/formats.md#event-stream) format |
 | 29828 | PlaceTap | session | 12 | 68, 44 | One port (`MOVE_SEND`); 1, 0, 0, 1 from 48; the low word of an event mask @64 [inferred]. Reply: tap id @36 |

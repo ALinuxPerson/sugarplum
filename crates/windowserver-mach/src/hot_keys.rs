@@ -5,7 +5,7 @@ use sugarplum_mig::connection::{
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValue,
     GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
     GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
-    KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RemoveHotKey, SetHotKey,
+    KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled,
 };
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -52,8 +52,37 @@ impl<B: Backings> MachWindowServer<B> {
         }
     }
 
-    /// `GetSymbolicHotKeyValuesAndStates`: the keys of several symbolic hot keys, whatever they are pressed with. All are
-    /// enabled, as nothing in this server disables one.
+    /// `SetSymbolicHotKeyEnabled`: turn a symbolic hot key on or off for the session. Apple's server also tells its clients
+    /// of a change (notification `0x2f9` for off, `0x2fa` for on), which this one does not.
+    pub(super) fn set_symbolic_hot_key_enabled(
+        &mut self,
+        request: SetSymbolicHotKeyEnabled,
+    ) -> Vec<u8> {
+        let SetSymbolicHotKeyEnabled { hot_key, enabled } = request;
+        if hot_key > LAST_SYMBOLIC_HOT_KEY {
+            return status_reply(SetSymbolicHotKeyEnabled::ID, ReturnCode::CG_RANGE_CHECK);
+        }
+        let changed = if enabled {
+            self.disabled_hot_keys.remove(&hot_key)
+        } else {
+            self.disabled_hot_keys.insert(hot_key)
+        };
+        tracing::debug!(
+            hot_key = hot_key.0,
+            enabled,
+            changed,
+            "SetSymbolicHotKeyEnabled"
+        );
+        done::<SetSymbolicHotKeyEnabled>()
+    }
+
+    /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.
+    pub(super) fn symbolic_hot_key_enabled(&self, hot_key: SymbolicHotKey) -> bool {
+        hot_key <= LAST_SYMBOLIC_HOT_KEY && !self.disabled_hot_keys.contains(&hot_key)
+    }
+
+    /// `GetSymbolicHotKeyValuesAndStates`: the keys of several symbolic hot keys, whatever they are pressed with, and
+    /// whether each is on.
     pub(super) fn hot_key_values(
         &mut self,
         client: ConnectionId,
@@ -73,10 +102,11 @@ impl<B: Backings> MachWindowServer<B> {
             .hot_keys
             .iter()
             .map(|&hot_key| {
+                let enabled = self.symbolic_hot_key_enabled(hot_key);
                 self.symbolic_hot_key::<GetSymbolicHotKeyValuesAndStates>(client, hot_key)
                     .map(|representation| HotKeyState {
                         key: representation.trigger.as_key(),
-                        enabled: true,
+                        enabled,
                     })
             })
             .collect::<Result<Vec<_>, _>>();

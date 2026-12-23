@@ -8,8 +8,8 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::connection::{
     AcceleratorForDisplayNumber, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
     GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
-    KeyEquivalent, RemoveHotKey, SessionUser, SetHotKey, SetPressureConfigurationOverride,
-    ShowCursor,
+    IsSymbolicHotKeyEnabled, KeyEquivalent, RemoveHotKey, SessionUser, SetHotKey,
+    SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
@@ -22,8 +22,10 @@ use sugarplum_mig::spaces::{
 };
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{
-    BlockWindowOrdering, CreateWindow, FindWindow, MoveWindowOnMatchingDisplayChangedSeed,
-    OrderWindow, SetMouseFocusWindow, SetWindowListTags, ShapeWindow, TerminateWindow,
+    BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
+    GetWindowRightHolder, GetWindowTags, GetWindowTransform,
+    MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
+    SetWindowListTags, ShapeWindow, TerminateWindow, TransformSelector, WindowRight,
     WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
@@ -388,6 +390,105 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
         // The app orders it out again a moment later.
         assert_eq!(order(&mut server, app, menu, 0, WindowId::NONE), 0);
     }
+}
+
+#[test]
+fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
+    /// The word that is always 0 and the six reals, as bits: a -0 is not a 0.
+    fn transform(server: &mut Server, client: Client, wid: WindowId, selector: u32) -> Vec<u32> {
+        let selector = TransformSelector(selector);
+        words(&call(server, client, &GetWindowTransform { wid, selector }))
+    }
+    let translation = |x: f32, y: f32| {
+        let one = 1f32.to_bits();
+        vec![0, 0, one, 0, 0, one, x.to_bits(), y.to_bits()]
+    };
+    const MAIN: u32 = TransformSelector::MAIN.0;
+    let bar = WindowId::MENU_BAR;
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let other = connect(&mut server, 101);
+    let main = window(&mut server, app, presenting, (200, 100), (232, 321));
+    assert_eq!(order(&mut server, app, main, 1, WindowId::NONE), 0);
+    // First with no app in front, so nobody owns the bar, then with the app as the bar's owner.
+    for in_front in [false, true] {
+        if in_front {
+            let activate = ClientMessage::ActivatePid {
+                target: app.pid,
+                options: sugarplum_models::FrontOptions::empty(),
+            };
+            let _ = socket_message(&mut server, app, activate);
+            assert_eq!(
+                find(&mut server, app, 220, 15, FRONT),
+                [220, 15, bar.0, app.id.0],
+                "FindWindow names the front app"
+            );
+        }
+        // The replies of goal27-mig-paired-3 for window 3: a status of 0, then the server's connection 0 and the two words
+        // every window has, and the level.
+        let owner = words(&call(&mut server, app, &GetWindowOwner { wid: bar }));
+        assert_eq!(owner, [0, 0, 0x1_0000, 1], "in front: {in_front}");
+        let level = words(&call(&mut server, app, &GetWindowLevel { wid: bar }));
+        assert_eq!(level, [0, 24], "in front: {in_front}");
+        assert_eq!(
+            transform(&mut server, app, bar, MAIN),
+            translation(0.0, 0.0),
+            "in front: {in_front}"
+        );
+        // Another selector (0 is what `SLSGetWindowTransform` sends) names a stored transform, and none is: the identity,
+        // wherever the window is.
+        for (wid, selector) in [(bar, 0), (bar, 1), (main, 0), (main, 1)] {
+            let answer = transform(&mut server, app, wid, selector);
+            assert_eq!(answer, translation(0.0, 0.0), "{wid:?} {selector}");
+        }
+        // An app's window still has its own owner and level, and another process may ask.
+        for asking in [app, other] {
+            assert_eq!(
+                transform(&mut server, asking, main, MAIN),
+                translation(-200.0, -100.0)
+            );
+        }
+        let owner = words(&call(&mut server, app, &GetWindowOwner { wid: main }));
+        assert_eq!(owner, [0, app.id.0, 0x1_0000, 1]);
+        let level = words(&call(&mut server, app, &GetWindowLevel { wid: main }));
+        assert_eq!(level, [0, 0]);
+        // Nothing else takes the bar for a window, and an unknown window is still none.
+        let raise = SetWindowLevel {
+            wid: bar,
+            level: WindowLevel::Floating,
+        };
+        assert_eq!(status(&call(&mut server, app, &raise)), 1000);
+        let shape = ShapeWindow {
+            wid: bar,
+            shape: region(50, 40),
+            mode: 1,
+            flag: false,
+        };
+        assert_eq!(status(&call(&mut server, app, &shape)), 1000);
+        let tags = call(&mut server, app, &GetWindowTags { wid: bar });
+        assert_eq!(status(&tags), 1000);
+        let unknown = WindowId(main.0 + 50);
+        let owner = call(&mut server, app, &GetWindowOwner { wid: unknown });
+        assert_eq!(status(&owner), 1000);
+        let level = call(&mut server, app, &GetWindowLevel { wid: unknown });
+        assert_eq!(status(&level), 1000);
+        for selector in [MAIN, 0] {
+            assert_eq!(transform(&mut server, app, unknown, selector), [1000]);
+        }
+        assert_eq!(on_screen(&server), [main]);
+    }
+    // The transform follows the window, and a window at the desktop's edge has no -0 either.
+    let place = MoveWindowOnMatchingDisplayChangedSeed {
+        wid: main,
+        point: DesktopPoint::new(-7, 0),
+        seed: DisplayChangedSeed(4),
+    };
+    let _ = call(&mut server, app, &place);
+    assert_eq!(
+        transform(&mut server, app, main, MAIN),
+        translation(7.0, 0.0)
+    );
 }
 
 #[test]
@@ -821,6 +922,79 @@ fn symbolic_hot_keys_have_the_recorded_defaults() {
         ask(&mut server, app, &representation)[..5],
         [0, 0x32, 0x20, 0x31, 0x14_0000]
     );
+}
+
+#[test]
+fn a_symbolic_hot_key_that_is_turned_off_is_off_for_every_client() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let set = |server: &mut Server, client, hot_key, enabled| {
+        let hot_key = SymbolicHotKey(hot_key);
+        let request = SetSymbolicHotKeyEnabled { hot_key, enabled };
+        ask(server, client, &request)
+    };
+    let get = |server: &mut Server, client, hot_key| {
+        let hot_key = SymbolicHotKey(hot_key);
+        ask(server, client, &IsSymbolicHotKeyEnabled { hot_key })
+    };
+    assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
+    // It comes twice in each recording, and gets a bare status of 0 both times.
+    for _ in 0..2 {
+        assert_eq!(set(&mut server, app, 0x9c, false), [0]);
+        assert_eq!(get(&mut server, app, 0x9c), [0, 0]);
+    }
+    let _ = server.disconnect(app.id);
+    assert_eq!(get(&mut server, other, 0x9c), [0, 0]);
+    assert_eq!(get(&mut server, other, 0x9b), [0, 1]);
+    assert_eq!(set(&mut server, other, 0x9c, true), [0]);
+    assert_eq!(get(&mut server, other, 0x9c), [0, 1]);
+    assert_eq!(set(&mut server, other, 0x0d, false), [0]);
+    let hot_keys = [0x07, 0x0d].map(SymbolicHotKey).to_vec();
+    let values = ask(
+        &mut server,
+        other,
+        &GetSymbolicHotKeyValuesAndStates { hot_keys },
+    );
+    assert_eq!(values[values.len() - 3..], [2, 1, 0], "{values:x?}");
+    // Past the last one.
+    assert_eq!(set(&mut server, other, 0xbe, false), [1007]);
+}
+
+#[test]
+fn every_right_to_a_window_is_its_owners_and_the_menu_bars_are_the_front_apps() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let other = connect(&mut server, 101);
+    let main = window(&mut server, app, presenting, (200, 100), (232, 321));
+    let holder = |server: &mut Server, client, wid, right| {
+        let right = WindowRight(right);
+        words(&call(server, client, &GetWindowRightHolder { wid, right }))
+    };
+    let bar = WindowId::MENU_BAR;
+    assert_eq!(holder(&mut server, app, bar, 1), [0, 0], "no app in front");
+    for front in [app, other] {
+        let activate = ClientMessage::ActivatePid {
+            target: front.pid,
+            options: sugarplum_models::FrontOptions::empty(),
+        };
+        let _ = socket_message(&mut server, front, activate);
+        for asking in [app, other] {
+            for right in [1, 2, 4] {
+                assert_eq!(holder(&mut server, asking, main, right), [0, app.id.0]);
+                assert_eq!(holder(&mut server, asking, bar, right), [0, front.id.0]);
+            }
+            for right in [0, 3, 8] {
+                assert_eq!(holder(&mut server, asking, main, right), [1000]);
+                assert_eq!(holder(&mut server, asking, bar, right), [1000]);
+            }
+        }
+    }
+    // As in all 8 recorded failures: the app has just closed the window it asks about.
+    let closed = call(&mut server, app, &TerminateWindow { wid: main });
+    assert_eq!(status(&closed), 0);
+    assert_eq!(holder(&mut server, app, main, 1), [1000]);
 }
 
 #[test]

@@ -40,7 +40,7 @@ pub use window_list::WindowListRequest;
 
 use background::Background;
 use groups::OrderingGroups;
-use input::Keyboard;
+use input::{Keyboard, Target};
 use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -273,6 +273,11 @@ impl<B: Backings> WindowServer<B> {
     /// connection named in `SLSSetMenuBars`. It is on no screen and takes no events.
     fn is_bar_image(&self, win: &Window) -> bool {
         self.menu_bars.names_image(win.owner, win.wid())
+    }
+
+    /// The connection that owns the menu bar and gets its events: the front app's, if it is connected.
+    pub fn menu_bar_owner(&self) -> Option<ConnectionId> {
+        self.target_owner(Target::Bar(self.menu_bars.owner()))
     }
 
     /// The menu bar to draw: the bar owner's record, or until it has one the previous record, as long

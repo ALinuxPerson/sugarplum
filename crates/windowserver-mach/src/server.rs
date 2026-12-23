@@ -1,13 +1,13 @@
 //! The server as Apple's SkyLight clients see it: the session's state machine, and around it what only they use.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DisplayChangedSeed, HostTime, Pid, PortHandle, ScreenshotError,
-    Seq, StructuralRegionId,
+    Seq, StructuralRegionId, SymbolicHotKey,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{
@@ -54,6 +54,8 @@ pub struct MachWindowServer<B> {
     /// The structural regions clients added, by id, and the next id to hand out.
     pub(crate) structural: BTreeMap<StructuralRegionId, StructuralRegion>,
     pub(crate) next_structural_id: StructuralRegionId,
+    /// The symbolic hot keys that a client turned off, for the whole session. Nothing here presses one yet.
+    pub(crate) disabled_hot_keys: BTreeSet<SymbolicHotKey>,
     /// The latest time the caller gave the server: the timestamp of events that no input
     /// stamped, such as an app's activation.
     pub(crate) clock: HostTime,
@@ -77,6 +79,7 @@ impl<B: Backings> MachWindowServer<B> {
             presenters: FxHashMap::default(),
             structural: BTreeMap::new(),
             next_structural_id: StructuralRegionId(1),
+            disabled_hot_keys: BTreeSet::new(),
             clock: HostTime::default(),
         }
     }

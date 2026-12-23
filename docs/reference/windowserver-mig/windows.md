@@ -56,12 +56,32 @@ Gets the connection that owns a window.
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
 | reply | 36 | u32 | connection id of the owner | [mac] |
-| reply | 40 | u32 | 0x10000 in every sample; unknown | [mac] |
-| reply | 44 | u32 | 1 in every sample; unknown | [mac] |
+| reply | 40 | u32 | the caller's access bits: 0x10000 if the window's sharing state is 1, 0x30000 if it is 2, combined with the result of one more call that is not read yet. 0x10000 in every sample | [binary] |
+| reply | 44 | u32 | the window's sharing state, or 0 if the caller may not capture the screen (`_WSAuditTrailerIsScreenCaptureAllowed`). 1 in every sample | [binary] |
 
-- Window 0xffffffff got status 1000 in all 8 samples. [mac]
+- The owner is the connection the window really belongs to (`_WSGetSharedWindow`), not the front app as in [FindWindow](events.md#findwindow). [binary] The menu bar, window 3, has owner 0, as have the server's other windows 2, 4 and 6, with the same two words after it. [mac]
+- Window 0xffffffff got status 1000 in all 8 samples. [mac] A caller with no access bits gets 1000 too, unless a flag on its connection is set. [binary]
 
-Our server: recorded. The owner is real; the other two words are constants. [#117](https://github.com/ALinuxPerson/sugarplum/issues/117).
+Our server: recorded. The owner is real, and 0 for the menu bar; the other two words are constants. Left to do: keep a sharing state per window, derive the access bits from it, and refuse a caller without access. [#117](https://github.com/ALinuxPerson/sugarplum/issues/117).
+
+### GetWindowRightHolder
+
+`29216` · connection port · request 40 bytes · reply 40 bytes · 81 samples
+
+Gets the connection that has a right to a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | which right: 1 in 17 samples, 4 in 64, or 2 | [binary] |
+| reply | 36 | u32 | connection id of the holder | [mac] |
+
+- Right 1 is the owner's. Rights 2 and 4 each have a holder of their own in the window's record, and are the owner's when it is empty. What 2 and 4 allow, and what sets their holders, is not understood. [binary]
+- In every sample with an answer the holder is the owner, whether the owner itself asks or another connection. [mac]
+- A window that does not exist and any other right get 1000. [binary] All 8 samples with 1000 are an app that asks for right 1 to a window it has just closed with [TerminateWindow](#terminatewindow). [mac]
+- The menu bar, window 3, has no holder of its own: `_WSWindowResolveActivationDependentOwnership` answers the front app's connection, as in [FindWindow](events.md#findwindow) and unlike [GetWindowOwner](#getwindowowner). [binary] The one sample for window 3 came from an app and names its own connection. [mac]
+
+Our server: answered. The owner has every right, and the front app those of the menu bar. No right can be given to another connection yet.
 
 ### GetWindowDepth
 
@@ -409,6 +429,25 @@ Gets a window's frame on the desktop.
 
 Our server: answered.
 
+### GetWindowTransform
+
+`29234` · connection port · request 40 bytes · reply 64 bytes · 4 samples
+
+Gets the transform from desktop points to a window's own points.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | which transform: 0x7fffff00, in every sample, is the window's main one; any other value is the id of a transform stored for the window. `SLSGetWindowTransform` always sends 0 | [binary] |
+| reply | 36 | u32 | the flags of the stored transform, `flags & 0xfeffffff`; 0 for the main one, in every sample, and when none is stored | [binary] |
+| reply | 40 | f32 × 6 | the transform, as a `CGAffineTransform`: a, b, c, d, tx, ty | [mac] |
+
+- For an id with no transform stored under it the reply is the identity. [binary]
+- At rest the main one is the translation by minus the window's origin: 1, 0, 0, 1, -118, -54 in 3 samples, for a window whose [bounds](#getwindowshapebounds) start at 118, 54 in the same recording. [mac]
+- The other sample was taken while the window opened with a scale. It is that translation followed by the transform that SetWindowTransform had set just before: a scale of 11.815763, and -4563.279 = 11.815763 × -118 - 3169.019 for x, the same way for y. [mac]
+
+Our server: answered, from the window's origin, for any window and with the identity for the menu bar, window 3. It does not handle SetWindowTransform, so every window is at rest and no other transform is stored: any other selector gets the identity.
+
 ### SetWindowOpaqueShape
 
 `29225` · connection port · request 60 bytes · one-way, no reply · 172 samples
@@ -495,7 +534,9 @@ Gets a window's level.
 | request | 32 | u32 | window id | [mac] |
 | reply | 36 | i32 | level: 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626 recorded | [mac] |
 
-Our server: answered.
+- The menu bar, window 3, has level 24. [mac]
+
+Our server: answered, the menu bar included. [GetWindowOwner](#getwindowowner), [GetWindowRightHolder](#getwindowrightholder) and [GetWindowTransform](#getwindowtransform) answer for window 3 too; the other routines here take it for a window that does not exist.
 
 ### WindowIsOrderedIn
 

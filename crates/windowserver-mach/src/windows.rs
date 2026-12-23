@@ -15,20 +15,21 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
     DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
-    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowTags,
-    MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, OrderFrontConditionally,
-    PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
-    ReorderWindows, ResolutionReply, SetMouseFocusWindow, SetWindowColorProfile,
-    SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha,
-    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel,
-    SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty, SetWindowRegionInline,
-    SetWindowResolution, SetWindowShadowParametersWithStretch, ShapeBoundsReply, ShapeWindow,
-    TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn,
-    WindowSetActiveShadowLegacy, WindowSetShadowProperties, done,
+    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowRightHolder,
+    GetWindowTags, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply,
+    OrderFrontConditionally, PackagesEnableWindowOcclusionNotifications,
+    PackagesSetWindowConstraints, PropertyValue, ReorderWindows, ResolutionReply,
+    SetMouseFocusWindow, SetWindowColorProfile, SetWindowCornerMask, SetWindowEventMask,
+    SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
+    SetWindowIsOneShot, SetWindowLevel, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
+    SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
+    ShapeBoundsReply, ShapeWindow, TerminateWindow, TransformSelector, WINDOW_STATE_PAGE_SIZE,
+    WindowCall, WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy,
+    WindowSetShadowProperties, WindowTransformReply, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
-    ReturnCode, Seq, WindowId, WindowTags,
+    ReturnCode, Seq, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
 use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
@@ -57,7 +58,8 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::IsOrderedIn(_)
         | W::DeferredOrdering(_)
         | W::MenuBars(_)
-        | W::ShapeBounds(_) => Outcome::Answered,
+        | W::ShapeBounds(_)
+        | W::GetTransform(_) => Outcome::Answered,
         W::OpaqueShape(_)
         | W::EventShape(_)
         | W::SetEventMask(_)
@@ -75,6 +77,7 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::BlockOrdering(_)
         | W::MouseFocus(_) => Outcome::Provisional,
         W::Owner(_)
+        | W::RightHolder(_)
         | W::OrderFront(_)
         | W::MoveOnSeed(_)
         | W::SetRegion(_)
@@ -158,6 +161,30 @@ impl<B: Backings> MachWindowServer<B> {
         // A window that does not exist, window 0 included, is answered with 1000 and nothing changes.
         let existing = self.server.find_window(window).map(|win| win.key());
         if names_a_window && existing.is_none() {
+            // The menu bar is no window of the state's, but clients ask about it: a press on the bar and `FindWindow` name it.
+            // Only the requests seen for it are answered. Unlike `FindWindow`, `GetWindowOwner` names the connection it really
+            // belongs to, WindowServer's own 0, and not the front app's.
+            if window == WindowId::MENU_BAR {
+                match &call {
+                    W::Owner(_) => {
+                        return words::<GetWindowOwner, _>(owner_words(ConnectionId::default()));
+                    }
+                    // As in `FindWindow`: the front app's, or none.
+                    W::RightHolder(request) => {
+                        let owner = self.server.menu_bar_owner().unwrap_or_default();
+                        return right_holder(request.right, Some(owner));
+                    }
+                    W::GetLevel(_) => {
+                        let level = i32::from(WindowLevel::MainMenu);
+                        return words::<GetWindowLevel, _>([level.cast_unsigned()]);
+                    }
+                    // The bar starts at the desktop's origin.
+                    W::GetTransform(request) => {
+                        return window_transform(*request, DesktopPoint::zero());
+                    }
+                    _ => {}
+                }
+            }
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -221,6 +248,11 @@ impl<B: Backings> MachWindowServer<B> {
                 let win = self.server.window(key);
                 let rect = win.map(|win| win.rect()).unwrap_or_default();
                 reply(ReplyMessage::encode(&ShapeBoundsReply { rect }))
+            }
+            W::GetTransform(request) => {
+                let win = self.server.window(key);
+                let origin = win.map(|win| win.rect().origin).unwrap_or_default();
+                window_transform(request, origin)
             }
             W::SetLevel(SetWindowLevel { wid, level }) => {
                 self.apply_request(pid, ClientMessage::Level { wid, level }, fx);
@@ -306,6 +338,10 @@ impl<B: Backings> MachWindowServer<B> {
             })),
             W::SetProperty(request) => self.set_window_property(key, request, fx),
             W::Owner(request) => self.window_owner(request.wid),
+            W::RightHolder(request) => {
+                let owner = self.server.find_window(request.wid).map(Window::owner);
+                right_holder(request.right, owner)
+            }
             // Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
             W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
@@ -618,7 +654,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// `GetWindowOwner`: the connection that owns a window.
     fn window_owner(&self, wid: WindowId) -> Answer {
         match self.server.find_window(wid) {
-            Some(win) => words::<GetWindowOwner, _>([win.owner().0, 0x1_0000, 1]),
+            Some(win) => words::<GetWindowOwner, _>(owner_words(win.owner())),
             None => reply(status_reply(GetWindowOwner::ID, ReturnCode::CG_FAILURE)),
         }
     }
@@ -721,6 +757,7 @@ const fn named_window(call: &WindowCall) -> WindowId {
         W::OpaqueShape(r) => r.wid,
         W::EventShape(r) => r.wid,
         W::ShapeBounds(r) => r.wid,
+        W::GetTransform(r) => r.wid,
         W::SetLevel(r) => r.wid,
         W::GetLevel(r) => r.wid,
         W::GetTags(r) => r.wid,
@@ -739,6 +776,7 @@ const fn named_window(call: &WindowCall) -> WindowId {
         W::SetProperty(r) => r.wid,
         W::DeleteProperty(r) => r.wid,
         W::Owner(r) => r.wid,
+        W::RightHolder(r) => r.wid,
         W::ManagedDisplay(r) => r.wid,
         W::MoveOnSeed(r) => r.wid,
         W::ShadowParameters(r) => r.wid,
@@ -755,6 +793,36 @@ const fn named_window(call: &WindowCall) -> WindowId {
     }
 }
 
+/// The words of a `GetWindowOwner` reply: the owner, the caller's access bits and the window's sharing state. The last two
+/// are the recorded constants (docs/reference/windowserver-mig/windows.md, "GetWindowOwner"): no sharing state is kept.
+const fn owner_words(owner: ConnectionId) -> [u32; 3] {
+    [owner.0, 0x1_0000, 1]
+}
+
+/// The answer to `GetWindowRightHolder` for a window of `owner`: no right is ever given to another connection here, so the
+/// owner has them all.
+fn right_holder(right: WindowRight, owner: Option<ConnectionId>) -> Answer {
+    match owner.filter(|_| right.is_known()) {
+        Some(owner) => words::<GetWindowRightHolder, _>([owner.0]),
+        None => reply(status_reply(
+            GetWindowRightHolder::ID,
+            ReturnCode::CG_FAILURE,
+        )),
+    }
+}
+
+/// The answer to `GetWindowTransform` for a window at `origin`. No window is ever scaled or moved by a transform here, so its
+/// main one is the translation that a window at rest has. No others are stored, and Big Sur answers the identity for those.
+fn window_transform(request: GetWindowTransform, origin: DesktopPoint) -> Answer {
+    let transform = if request.selector == TransformSelector::MAIN {
+        // Subtracted from 0 and not negated, which would make a 0 a -0.
+        euclid::Transform2D::translation(0.0 - origin.x as f32, 0.0 - origin.y as f32)
+    } else {
+        euclid::Transform2D::identity()
+    };
+    reply(ReplyMessage::encode(&WindowTransformReply { transform }))
+}
+
 /// Whether a request only reads a window. The getters answer for any window of any process, as SkyLight's do; everything
 /// else needs the sender to own it.
 const fn is_getter(call: &WindowCall) -> bool {
@@ -762,6 +830,7 @@ const fn is_getter(call: &WindowCall) -> bool {
     matches!(
         call,
         W::ShapeBounds(_)
+            | W::GetTransform(_)
             | W::GetLevel(_)
             | W::GetTags(_)
             | W::GetResolution(_)
@@ -771,6 +840,7 @@ const fn is_getter(call: &WindowCall) -> bool {
             | W::GetColorProfile(_)
             | W::MovementGroup(_)
             | W::Owner(_)
+            | W::RightHolder(_)
             | W::ManagedDisplay(_)
     )
 }

@@ -150,6 +150,19 @@ request! {
         hot_key: SymbolicHotKey,
     }
 }
+
+request! {
+    /// `SetSymbolicHotKeyEnabled` (29814, session port): turn a symbolic hot key on or off for the whole session (8 samples,
+    /// all `0x9c` off). Reply: the status alone, 1007 for an id above [`LAST_SYMBOLIC_HOT_KEY`].
+    #[derive(Copy)]
+    SetSymbolicHotKeyEnabled = 29814 {
+        /// The hot key.
+        hot_key: SymbolicHotKey,
+        /// Whether it is on.
+        enabled: bool,
+    }
+}
+
 /// The highest symbolic hot key id the stubs of the symbolic hot key routines know.
 pub const LAST_SYMBOLIC_HOT_KEY: SymbolicHotKey = SymbolicHotKey(0xbd);
 
@@ -875,6 +888,7 @@ calls! {
         WindowList(GetWindowListWithTags),
         HotKeyRepresentation(GetSymbolicHotKeyRepresentation),
         HotKeyEnabled(IsSymbolicHotKeyEnabled),
+        SetHotKeyEnabled(SetSymbolicHotKeyEnabled),
         HotKeyValue(GetSymbolicHotKeyValue),
         HotKeyValues(GetSymbolicHotKeyValuesAndStates),
         SetHotKey(SetHotKey),

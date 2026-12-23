@@ -7,9 +7,9 @@
 //! and which are recorded constants with their sample counts.
 
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
-    EventMask, HostTime, MessageId, OrderMode, PixelScale, PortHandle, ProcessSerialNumber,
-    ReturnCode, WindowId, WindowLevel, WindowLocal, WindowPoint, WindowTags,
+    BackingType, ColorSpaceId, ConnectionId, Desktop, DesktopPoint, DesktopRect,
+    DisplayChangedSeed, EventMask, HostTime, MessageId, OrderMode, PixelScale, PortHandle,
+    ProcessSerialNumber, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowPoint, WindowTags,
 };
 use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -402,6 +402,58 @@ impl ReplyMessage for ShapeBoundsReply {
             word(self.rect.origin.y),
             self.rect.size.width,
             self.rect.size.height,
+        ]))
+    }
+}
+
+/// Which transform [`GetWindowTransform`] asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TransformSelector(pub u32);
+
+impl TransformSelector {
+    /// The window's main transform, from desktop points to the window's own. Every sample asks for this one. Any other
+    /// value is the id of a transform stored beside it (`SLSGetWindowTransform` always asks for 0), and the reply is the
+    /// identity if none is stored under it.
+    pub const MAIN: Self = Self(0x7fff_ff00);
+}
+
+impl Field for TransformSelector {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+
+request! {
+    /// `GetWindowTransform` (29234): the transform from the desktop to a window (4 samples). Reply:
+    /// [`WindowTransformReply`].
+    #[derive(Copy)]
+    GetWindowTransform = 29234 {
+        /// The window.
+        wid: WindowId,
+        /// Which transform.
+        selector: TransformSelector,
+    }
+}
+
+/// The reply to [`GetWindowTransform`] (64 bytes): a status, the flags of a stored transform (0 for the main one and for
+/// one that is not stored, which are the only ones here) and the transform as six `f32`s in the order of a
+/// `CGAffineTransform`. For a window at rest it is the translation by minus the window's origin.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WindowTransformReply {
+    /// From desktop points to the window's.
+    pub transform: euclid::Transform2D<f32, Desktop, WindowLocal>,
+}
+
+impl ReplyMessage for WindowTransformReply {
+    type Request = GetWindowTransform;
+
+    fn encode(&self) -> Vec<u8> {
+        let [a, b, c, d, tx, ty] = self.transform.to_array().map(Field::word);
+        ReplyMessage::encode(&WordsReply::<GetWindowTransform, 7>::new([
+            0, a, b, c, d, tx, ty,
         ]))
     }
 }
@@ -815,10 +867,46 @@ request! {
 
 // ---------------------------------------------------------------------------------- the rest of the window routines
 
+/// One of the rights to a window that [`GetWindowRightHolder`] asks about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowRight(pub u32);
+
+impl WindowRight {
+    /// Whether the server knows the right: 1, 2 or 4. The stub reads the owner for 1, and for 2 and 4 a connection of their
+    /// own, or the owner if there is none. What the two allow is not known.
+    #[must_use]
+    pub const fn is_known(self) -> bool {
+        matches!(self.0, 1 | 2 | 4)
+    }
+}
+
+impl Field for WindowRight {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+
+request! {
+    /// `GetWindowRightHolder` (29216): the connection that has a right to a window (81 samples, 64 of them for right 4 and
+    /// 17 for right 1). Reply: [`WordsReply`] of one word, the connection, or status 1000 for a window that does not exist
+    /// or a right that is not known.
+    #[derive(Copy)]
+    GetWindowRightHolder = 29216 {
+        /// The window.
+        wid: WindowId,
+        /// Which right.
+        right: WindowRight,
+    }
+}
+
 request! {
     /// `GetWindowOwner` (29270): the connection that owns a window (812 samples). Reply: [`WordsReply`] of three words:
-    /// the owner's connection id (understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator), `0x10000`
-    /// and 1 (recorded constants, not understood). An unknown window (`0xffffffff` in 2 samples) gets the status 1000.
+    /// the owner's connection id (understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator, and 0 for
+    /// WindowServer's own windows, the menu bar among them), the caller's access bits (`0x10000` in every sample) and the
+    /// window's sharing state (1 in every sample). An unknown window (`0xffffffff` in 2 samples) gets the status 1000.
     #[derive(Copy)]
     GetWindowOwner = 29270 {
         /// The window.
@@ -1057,6 +1145,7 @@ calls! {
         OpaqueShape(SetWindowOpaqueShape),
         EventShape(SetWindowEventShape),
         ShapeBounds(GetWindowShapeBounds),
+        GetTransform(GetWindowTransform),
         Terminate(TerminateWindow),
         Order(OrderWindow),
         Commit(TransactionCommitAsync),
@@ -1083,6 +1172,7 @@ calls! {
         SetProperty(SetWindowProperty),
         DeleteProperty(DeleteWindowProperty),
         Owner(GetWindowOwner),
+        RightHolder(GetWindowRightHolder),
         ManagedDisplay(CopyManagedDisplayForWindow),
         MoveOnSeed(MoveWindowOnMatchingDisplayChangedSeed),
         ShadowParameters(SetWindowShadowParametersWithStretch),
@@ -1114,8 +1204,10 @@ words_routines! {
     GetWindowColorProfile = 1,
     GetWindowTags = 2,
     GetWindowOwner = 3,
+    GetWindowRightHolder = 1,
     GetWindowShapeBounds = 4,
     CopyManagedDisplayForWindow = 4,
+    GetWindowTransform = 7,
 }
 
 #[cfg(test)]
@@ -1178,6 +1270,62 @@ mod tests {
             );
         }
         assert_eq!(seen.len(), 14, "{seen:?}");
+    }
+
+    #[test]
+    fn a_window_transform_is_asked_for_and_answered_as_recorded() {
+        // The request of `goal27-mig-paired-3` for window 0x3f, whose bounds there start at 118 54, in the relay's form.
+        let recorded = hex(concat!(
+            "0000000028000000000000000000000000000000327200000000000001000000",
+            "3f00000000ffff7f",
+        ));
+        let decoded = decode(PortKind::Connection, GetWindowTransform::ID, &recorded).unwrap();
+        let request = GetWindowTransform {
+            wid: WindowId(0x3f),
+            selector: TransformSelector::MAIN,
+        };
+        assert_eq!(decoded, Call::Window(WindowCall::GetTransform(request)));
+        assert_eq!(decoded.encode(), Some(recorded));
+        // Its reply, and the one of `goal27-mig-paired-nohost` while the window was scaled, from the status on.
+        for (transform, words) in [
+            (
+                [1.0, 0.0, 0.0, 1.0, -118.0, -54.0],
+                "00000000000000000000803f00000000000000000000803f0000ecc2000058c2",
+            ),
+            (
+                [11.815_763, 0.0, 0.0, 11.815_763, -4_563.279, -3_212.203],
+                "00000000000000005e0d3d4100000000000000005e0d3d413b9a8ec53fc348c5",
+            ),
+        ] {
+            let transform = euclid::Transform2D::from_array(transform);
+            let reply = ReplyMessage::encode(&WindowTransformReply { transform });
+            assert_eq!(reply.len(), 64);
+            assert_eq!(Message::parse(&reply).unwrap().body[8..], hex(words));
+        }
+    }
+
+    #[test]
+    fn a_window_right_is_asked_for_and_answered_as_recorded() {
+        // `goal27-mig-paired-3`: connection 0xfbab asks who has right 1 to window 0x49, and it is 0x3793.
+        let recorded = hex(concat!(
+            "0000000028000000000000000000000000000000207200000000000001000000",
+            "4900000001000000",
+        ));
+        let decoded = decode(PortKind::Connection, GetWindowRightHolder::ID, &recorded).unwrap();
+        let request = GetWindowRightHolder {
+            wid: WindowId(0x49),
+            right: WindowRight(1),
+        };
+        assert_eq!(decoded, Call::Window(WindowCall::RightHolder(request)));
+        assert_eq!(decoded.encode(), Some(recorded));
+        let reply = ReplyMessage::encode(&WordsReply::<GetWindowRightHolder, 1>::new([0x3793]));
+        assert_eq!(reply.len(), 40);
+        assert_eq!(
+            Message::parse(&reply).unwrap().body[8..],
+            hex("0000000093370000")
+        );
+        let known = (0..=5).filter(|&right| WindowRight(right).is_known());
+        assert_eq!(known.collect::<Vec<_>>(), [1, 2, 4]);
     }
 
     #[test]

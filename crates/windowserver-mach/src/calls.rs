@@ -8,14 +8,13 @@ use sugarplum_mig::connection::{
     DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess,
     ForceWaitCursorActive, GetConnectionProperty, GetOnScreenWindowCount, GetPortStreamOutofline,
     GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled,
-    LAST_SYMBOLIC_HOT_KEY, MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES,
-    ReenableUpdateForConnectionSync, RegisterColorSpace, RemoveStructuralRegion,
-    ReserveStructuralRegionIDRange, SetBackgroundEventMaskAndShape, SetConnectionProperty,
-    SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
-    SetSymbolicHotKeyWithOption, ShowCursor, StructuralRegionSetClippedByWindow,
-    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
-    accelerator_reply, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
-    recorded_color_space, session_dictionary,
+    MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES, ReenableUpdateForConnectionSync, RegisterColorSpace,
+    RemoveStructuralRegion, ReserveStructuralRegionIDRange, SetBackgroundEventMaskAndShape,
+    SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    SetRegisteredCursor, SetSymbolicHotKeyWithOption, ShowCursor,
+    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
+    TrackingRegionSetIsEnabled, accelerator_reply, array_reply, bool_reply,
+    display_data_port_reply, key_focus_reply, recorded_color_space, session_dictionary,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -108,6 +107,7 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::DisableUpdate(_)
         | C::ReenableUpdate(_)
         | C::HotKey(_)
+        | C::SetHotKeyEnabled(_)
         | C::SetHotKey(_)
         | C::RemoveHotKey(_)
         | C::SetCursor(_)
@@ -250,6 +250,7 @@ impl<B: Backings> MachWindowServer<B> {
             | C::ColorSpace(_)
             | C::RegisterColorSpace(_)
             | C::HotKeyEnabled(_)
+            | C::SetHotKeyEnabled(_)
             | C::HotKeyRepresentation(_)
             | C::HotKeyValue(_)
             | C::HotKeyValues(_)
@@ -264,7 +265,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// Answer a routine that needs no connection of the sender's, or `None` for one that does.
     ///
     /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
-    /// `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
+    /// `SetSymbolicHotKeyEnabled`, `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
     /// `ShowCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
     fn session_call(&mut self, client: ConnectionId, call: &ConnectionCall) -> Option<Answer> {
         use ConnectionCall as C;
@@ -274,9 +275,9 @@ impl<B: Backings> MachWindowServer<B> {
             C::RegisterColorSpace(request) => {
                 reply(self.register_color_space(client, &request.plist))
             }
-            // Nothing in this server disables a symbolic hot key, so every one it knows of is enabled.
+            C::SetHotKeyEnabled(request) => reply(self.set_symbolic_hot_key_enabled(*request)),
             C::HotKeyEnabled(request) => {
-                let enabled = request.hot_key <= LAST_SYMBOLIC_HOT_KEY;
+                let enabled = self.symbolic_hot_key_enabled(request.hot_key);
                 words::<IsSymbolicHotKeyEnabled, _>([u32::from(enabled)])
             }
             // No connection can hide the cursor, so there is no hide to undo.

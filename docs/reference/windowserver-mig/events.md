@@ -205,7 +205,24 @@ Asks whether a system hot key is on.
 | request | 32 | u32 | hot key id: 0x3c in 17 samples, 0xa4 in 12 | [mac] |
 | reply | 36 | u32 | 1 if on (every sample); 0 for an id above 0xbd | [binary] |
 
-Our server: answered. 1 up to 0xbd: nothing here turns a hot key off yet.
+Our server: answered. 1 up to 0xbd, unless a client has turned the hot key off with [SetSymbolicHotKeyEnabled](#setsymbolichotkeyenabled). Big Sur may start with some of them off, which is not known.
+
+### SetSymbolicHotKeyEnabled
+
+`29814` · session port · request 40 bytes · reply 36 bytes, status only · 8 samples
+
+Turns a system hot key on or off for the whole session. In the recordings it comes twice in each run, both times 0x9c off. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | hot key id: 0x9c in every sample; what that one does is unknown | [mac] |
+| request | 36 | u32 | 0 for off (every sample), anything else for on | [binary] |
+
+- An id above 0xbd gets 1007. [binary]
+- The server keeps one bit for each hot key of the session, set for off. [IsSymbolicHotKeyEnabled](#issymbolichotkeyenabled) and [GetSymbolicHotKeyValuesAndStates](#getsymbolichotkeyvaluesandstates) read it. No sample asks about 0x9c afterwards. [binary]
+- If the bit changes, clients get a notification, 0x2f9 for off and 0x2fa for on. [binary]
+
+Our server: stored. The two routines above answer from it. No hot key is sent yet, so turning one off has no other effect, and no notification is sent. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
 ### GetSymbolicHotKeyRepresentation
 
@@ -270,7 +287,7 @@ Asks which keys several system hot keys are pressed with, and which of them are 
 - One id above 0xbd makes the status 1001, with no values. [binary]
 - The kind is not checked: the character and the key code are the low halves of the first two words of the hot key's representation, and the modifiers are the third. Hot key 0xa4, which is modifiers alone, has 0xffff, 0 and 0 in every sample. [binary]
 
-Our server: answered, from the defaults of [GetSymbolicHotKeyRepresentation](#getsymbolichotkeyrepresentation), all on. For 0xa4 the character is 0, because our default is not the changed value of the reference VM.
+Our server: answered, from the defaults of [GetSymbolicHotKeyRepresentation](#getsymbolichotkeyrepresentation), all on but those that [SetSymbolicHotKeyEnabled](#setsymbolichotkeyenabled) turned off. For 0xa4 the character is 0, because our default is not the changed value of the reference VM.
 
 ### SetHotKey
 

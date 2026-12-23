@@ -159,7 +159,7 @@ mod tests {
         GetOnScreenWindowCount, GetSymbolicHotKeyRepresentation,
         GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
         HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
-        RegisterColorSpace, recorded_color_space,
+        RegisterColorSpace, SetSymbolicHotKeyEnabled, recorded_color_space,
     };
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -404,6 +404,19 @@ mod tests {
                 &recorded::HOT_KEY_ENABLED_REPLY
             ),
             recorded::HOT_KEY_ENABLED_REPLY
+        );
+        // `goal27-mig-paired-3`, the whole request: hot key 0x9c off.
+        let request = SetSymbolicHotKeyEnabled {
+            hot_key: SymbolicHotKey(0x9c),
+            enabled: false,
+        };
+        let mut payload = MessageBuilder::request(MessageId(29814)).ndr().build();
+        payload.extend([0x9c, 0, 0, 0, 0, 0, 0, 0]);
+        payload[4] = 40;
+        let call = assert_round_trip(PortKind::Session, 29814, &payload);
+        assert_eq!(
+            call,
+            Call::Connection(ConnectionCall::SetHotKeyEnabled(request))
         );
         let plist = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
         let payload = forwarded_with(&recorded::REGISTER_COLOR_SPACE, plist);

@@ -3,13 +3,11 @@ set -Eeuo pipefail
 
 script_dir=$(cd "$(dirname "$0")" && pwd)
 project_root=$(cd "$script_dir/.." && pwd)
-tarball="$project_root/dist/darling-24865bfc2675-x86_64-debian13.tar.zst"
 src_dir="$script_dir/src"
 overlay_dir=${SUGARPLUM_BUILD_OVERLAY_DIR:-"$project_root/dist/overlays"}
 
 clang_bin=/Library/Developer/CommandLineTools/usr/bin/clang
 ld_bin=/Library/Developer/CommandLineTools/usr/bin/ld
-install_name_tool_bin=/Library/Developer/CommandLineTools/usr/bin/install_name_tool
 otool_bin=/Library/Developer/CommandLineTools/usr/bin/otool
 dyldinfo_bin=/Library/Developer/CommandLineTools/usr/bin/dyld_info
 sdk_dir=/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk
@@ -20,27 +18,23 @@ sys_out="$overlay_dir/usr/lib/system/libsystem_eligibility.dylib"
 crash_out="$overlay_dir/usr/lib/libdarling_crash_trace.dylib"
 sysver_out="$overlay_dir/System/Library/CoreServices/SystemVersion.plist"
 metadata_out="$overlay_dir/usr/lib/libaqua-app-metadata-test.dylib"
-sky_dir="$overlay_dir/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A"
-sky_stock="$sky_dir/SkyLightStock"
-sky_out="$sky_dir/SkyLight"
+sky_out="$overlay_dir/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
 
-mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")" "$sky_dir"
+mkdir -p "$(dirname "$sys_out")" "$(dirname "$crash_out")" "$(dirname "$sysver_out")"
 
-stock_rel="usr/local/libexec/darling/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
-tmp_extract=$(mktemp -d /tmp/sugarplum-skylight-stock.XXXXXX)
+tmp_dir=$(mktemp -d /tmp/sugarplum-overlays.XXXXXX)
 # Kept between runs (gitignored `target/`) so cargo builds incrementally.
 rust_target="$project_root/target/overlays"
-trap 'rm -rf "$tmp_extract"' EXIT
-tar --zstd -xf "$tarball" -C "$tmp_extract" "$stock_rel"
-cp -f "$tmp_extract/$stock_rel" "$sky_stock"
-chmod 0755 "$sky_stock"
-"$install_name_tool_bin" -id /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightStock "$sky_stock"
+trap 'rm -rf "$tmp_dir"' EXIT
+
+# Our own SkyLight and the stock Darling one it re-exports, from the last commit that had its source.
+SUGARPLUM_BUILD_OVERLAY_DIR="$overlay_dir" bash "$project_root/scripts/build-legacy-skylight.sh"
 
 "$clang_bin" \
     -arch x86_64 \
     -mmacosx-version-min=11.0 \
     -c \
-    -o "$tmp_extract/libsystem_eligibility_compat.o" \
+    -o "$tmp_dir/libsystem_eligibility_compat.o" \
     "$src_dir/libsystem_eligibility_compat.c"
 
 "$ld_bin" \
@@ -52,24 +46,7 @@ chmod 0755 "$sky_stock"
     -compatibility_version 1.0.0 \
     -current_version 286.60.23 \
     -o "$sys_out" \
-    "$tmp_extract/libsystem_eligibility_compat.o"
-
-build_sky() {
-    "$clang_bin" \
-        -arch x86_64 \
-        -mmacosx-version-min=11.0 \
-        -isysroot "$sdk_dir" \
-        -dynamiclib \
-        -Wl,-no_fixup_chains \
-        -Wl,-reexport_library,"$sky_stock" \
-        -framework CoreFoundation \
-        -framework CoreGraphics \
-        -lobjc \
-        -install_name /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight \
-        -compatibility_version 64.0.0 \
-        -current_version 600.0.0 \
-        "$@"
-}
+    "$tmp_dir/libsystem_eligibility_compat.o"
 
 rust_build() {
     (
@@ -83,19 +60,6 @@ rust_build() {
         cargo rustc --locked --release --target x86_64-apple-darwin "$@"
     )
 }
-
-# SkyLight must export exactly these symbols, one "nm type, name" pair a line:
-# T is a function and S is data. The linker takes the names from this list, and
-# the diff catches a missing export or a changed type.
-sky_exports="$project_root/crates/skylight-ffi/exports.txt"
-awk '{print $2}' "$sky_exports" > "$tmp_extract/skylight-export-names"
-rust_build -p sugarplum-skylight-ffi
-build_sky -Wl,-dead_strip \
-    -Wl,-exported_symbols_list,"$tmp_extract/skylight-export-names" \
-    -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_skylight_ffi.a" \
-    -o "$sky_out"
-/Library/Developer/CommandLineTools/usr/bin/nm -gU "$sky_out" | awk '{print $2, $3}' | LC_ALL=C sort |
-    diff -u "$sky_exports" -
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \
@@ -114,7 +78,7 @@ fi
 # interposes exactly the symbols of crates/layer-readback/interposed.txt. Rust holds the readback, the C shim the table.
 readback_out="$overlay_dir/usr/lib/libsugarplum-layer-readback.dylib"
 readback_exports="$project_root/crates/layer-readback/exports.txt"
-awk '{print $2}' "$readback_exports" > "$tmp_extract/readback-export-names"
+awk '{print $2}' "$readback_exports" > "$tmp_dir/readback-export-names"
 rust_build -p sugarplum-layer-readback --crate-type staticlib
 "$clang_bin" \
     -arch x86_64 \
@@ -125,7 +89,7 @@ rust_build -p sugarplum-layer-readback --crate-type staticlib
     -Wl,-not_for_dyld_shared_cache \
     -Wl,-undefined,dynamic_lookup \
     -Wl,-dead_strip \
-    -Wl,-exported_symbols_list,"$tmp_extract/readback-export-names" \
+    -Wl,-exported_symbols_list,"$tmp_dir/readback-export-names" \
     -Wl,-force_load,"$rust_target/x86_64-apple-darwin/release/libsugarplum_layer_readback.a" \
     -framework CoreFoundation \
     -framework CoreGraphics \

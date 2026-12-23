@@ -173,6 +173,11 @@ do_media() { "$root/harness/tools/extract-bootstrap-media.sh" ${installer:+"$ins
 
 # ---------------------------------------------------------------- builds
 overlay_out=$root/dist/overlays/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+# Each run of overlays/build-compat-overlays.sh installs the relay again, so its time is the build's. SkyLight is a pinned
+# build (scripts/build-legacy-skylight.sh) and keeps its old time.
+overlay_built=$root/dist/overlays/relay/sugarplum-mach-relay
+overlay_sources=(overlays scripts/build-legacy-skylight.sh harness/tools/skylight-client-probe.c crates/layer-readback crates/mach-relay
+    crates/skylight crates/sys crates/models crates/logging crates/protocol crates/mig Cargo.toml Cargo.lock)
 finder_out=$root/dist/overlays/finder/libsystem_eligibility.dylib
 probe_out=$root/dist/dyld-cache-probe
 ws_out=$root/dist/windowserver/sugarplum-windowserver
@@ -186,7 +191,8 @@ build_stale() { # name output sources...
 }
 check_builds() {
     missing=0
-    build_stale 'SkyLight and overlays' "$overlay_out" overlays crates/skylight crates/skylight-ffi crates/sys crates/models crates/logging crates/protocol Cargo.lock
+    build_stale 'overlays' "$overlay_built" "${overlay_sources[@]}"
+    [[ -s $overlay_out ]] || need 'build the pinned SkyLight (overlays/build-compat-overlays.sh)'
     [[ -s $root/dist/overlays/usr/lib/libaqua-app-metadata-test.dylib ]] || need 'build the metadata probe dylib (overlays/build-compat-overlays.sh)'
     build_stale 'Finder compatibility overlay' "$finder_out" overlays/src harness/shims/build-finder-compat.sh
     [[ -s $root/dist/overlays/finder/freadlink-probe && -s $root/dist/overlays/finder/finder-services-probe ]] || need 'build the Finder probes (harness/shims/build-finder-compat.sh)'
@@ -196,7 +202,7 @@ check_builds() {
 }
 do_builds() {
     local out
-    if [[ ! -s $overlay_out ]] || ((rebuild)) || newer_than "$overlay_out" overlays crates/skylight crates/skylight-ffi crates/sys crates/models crates/logging crates/protocol Cargo.lock \
+    if [[ ! -s $overlay_out || ! -s $overlay_built ]] || ((rebuild)) || newer_than "$overlay_built" "${overlay_sources[@]}" \
         || [[ ! -s $root/dist/overlays/usr/lib/libaqua-app-metadata-test.dylib ]]; then
         bash overlays/build-compat-overlays.sh
     fi

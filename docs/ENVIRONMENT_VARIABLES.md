@@ -167,7 +167,7 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh). Default `dist/overlays/`. |
+| `SUGARPLUM_BUILD_OVERLAY_DIR` | Output directory of [`build-compat-overlays.sh`](../overlays/build-compat-overlays.sh) and [`build-legacy-skylight.sh`](../scripts/build-legacy-skylight.sh). Default `dist/overlays/`. |
 | `SUGARPLUM_BUILD_PROBE_DIR` | Output directory of [`harness/macos-probe/build.sh`](../harness/macos-probe/build.sh), also read by `deploy.sh`. Default `dist/macos-probe/`. |
 | `SUGARPLUM_HARNESS_INSTALLER` | Big Sur 20G1443 installer for [`ota-source.sh`](../harness/tools/ota-source.sh): `InstallAssistant.pkg`, a createinstallmedia `.iso`/`.dmg`, a `SharedSupport.dmg`, an `Install macOS*.app` folder or the OTA zip. Default `InstallAssistant.pkg` in the repository root. Read by [`extract-finder-icons.sh`](../harness/tools/extract-finder-icons.sh), [`extract-bootstrap-media.sh`](../harness/tools/extract-bootstrap-media.sh) and `vm-bootstrap.sh` (`--installer` overrides it). |
 | `SUGARPLUM_HARNESS_OTA_ZIP` | An already open OTA zip. `ota-source.sh` uses it without mounting anything; `extract-bootstrap-media.sh` sets it so its children share one mount. |

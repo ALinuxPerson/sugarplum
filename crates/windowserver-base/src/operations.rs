@@ -6,7 +6,8 @@ mod ordering;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
-    MenuBarRecord, OrderPlace, Pid, PixelSize, ScreenshotError, Seq, Stride, WindowId, WindowLevel,
+    GroupOrdering, MenuBarRecord, OrderPlace, Pid, PixelScale, PixelSize, ScreenshotError,
+    ScreenshotFlags, Seq, Stride, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{AppPolicy, ClientMessage, DockBounds, FadeProperty, ServerMessage};
 
@@ -142,112 +143,22 @@ impl<B: Backings> WindowServer<B> {
                 _ => false,
             };
         let changed = match message {
-            C::StatusItem {
-                registered: register,
-                ..
-            } => {
-                if register && !status && self.windows.contains(key) {
-                    self.stacking.status.push(key);
-                } else if !register {
-                    self.stacking.status.retain(|&k| k != key);
-                    if let Some(win) = self.windows.get_mut(key) {
-                        win.status_hidden = false;
-                    }
-                }
-                if register && let Some(win) = self.windows.get_mut(key) {
-                    win.level = WindowLevel::Status;
-                }
-                self.layout_status(register.then_some(key), fx);
-                let place = if register {
-                    OrderPlace::Above
-                } else {
-                    OrderPlace::Out
-                };
-                self.order_window(key, place, WindowId::NONE, fx);
-                true
+            C::StatusItem { registered, .. } => {
+                self.register_status_item(key, registered, status, fx)
             }
-            C::AppPolicy(policy) => {
-                let ui_element = policy == AppPolicy::UiElement;
-                tracing::info!(pid = pid.0, ui_element, "app policy");
-                self.sessions.set_ui_element(pid, ui_element);
-                false
-            }
+            C::AppPolicy(policy) => self.set_app_policy(pid, policy),
             C::Create {
                 rect, backing_type, ..
-            } => {
-                let desktop = self.config.desktop;
-                let place = |pos: i32, extent: u32| {
-                    if (0..i64::from(extent)).contains(&i64::from(pos)) {
-                        pos
-                    } else {
-                        OFF_SCREEN_PLACEMENT
-                    }
-                };
-                let win = self.windows.entry(key);
-                win.rect = DesktopRect {
-                    origin: DesktopPoint::new(
-                        place(rect.origin.x, desktop.width),
-                        place(rect.origin.y, desktop.height),
-                    ),
-                    size: rect.size,
-                };
-                win.backing_type = if backing_type == BackingType::Retained {
-                    BackingType::Buffered
-                } else {
-                    backing_type
-                };
-                tracing::info!(
-                    pid = pid.0,
-                    wid = wid.0,
-                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
-                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
-                    "window created"
-                );
-                true
-            }
-            C::Shape { rect, .. } => {
-                let win = self.windows.entry(key);
-                if win.rect.size != rect.size {
-                    win.backing_size = PixelSize::default();
-                    self.backings.unmap(key);
-                }
-                win.rect = rect;
-                tracing::info!(
-                    pid = pid.0,
-                    wid = wid.0,
-                    pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
-                    size = %format_args!("{}x{}", rect.size.width, rect.size.height),
-                    "window shaped"
-                );
-                true
-            }
-            C::Move { origin, .. } => {
-                self.windows.entry(key).rect.origin = origin;
-                tracing::info!(
-                    pid = pid.0,
-                    wid = wid.0,
-                    pos = %format_args!("({},{})", origin.x, origin.y),
-                    "window moved"
-                );
-                true
-            }
+            } => self.place_new_window(key, rect, backing_type),
+            C::Shape { rect, .. } => self.shape_window(key, rect),
+            C::Move { origin, .. } => self.move_window(key, origin),
             C::Order {
                 place, relative_to, ..
             } => {
                 self.order_window(key, place, relative_to, fx);
                 true
             }
-            C::Title { title, .. } => {
-                let win = self.windows.entry(key);
-                win.title = truncated_title(title);
-                // Mark the extra before its first frame and before AppKit's
-                // later status-slot registration can identify it.
-                if win.title.starts_with("com.apple.menuextra.") {
-                    win.level = WindowLevel::Status;
-                }
-                tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
-                true
-            }
+            C::Title { title, .. } => self.title_window(key, title),
             C::Flush {
                 size,
                 stride,
@@ -255,219 +166,36 @@ impl<B: Backings> WindowServer<B> {
                 frame,
                 ..
             } => {
-                let display = self.display();
-                let Some(win) = self.windows.get_mut(key) else {
-                    return false;
-                };
-                // Geometry comes from create, move and shape requests. A
-                // frame produced before a resize or resolution switch cannot
-                // replace the backing with the wrong dimensions.
-                if win.rect.size.is_empty() || size.is_empty() {
+                let taken = self.flush_window(key, size, stride, generation, frame);
+                // A refused frame changed nothing, so nothing follows it either.
+                if !taken {
                     return false;
                 }
-                let window_scale = display.window_scale(win.resolution);
-                let expected = backing_size(win.rect.size, window_scale);
-                if size != expected {
-                    return false;
-                }
-                let min_stride = Stride::packed(size.width);
-                let max_stride = sugarplum_models::display::max_stride(size.width);
-                let effective_stride = if stride.0 > 0 { stride } else { min_stride };
-                if effective_stride > max_stride {
-                    return false;
-                }
-                if effective_stride < min_stride {
-                    return false;
-                }
-                if win.backing_size != size || win.generation != generation {
-                    self.backings.unmap(key);
-                }
-                win.generation = generation;
-                win.take_frame(size, effective_stride);
-                self.backings.map(key);
-                tracing::info!(
-                    pid = pid.0,
-                    wid = wid.0,
-                    pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
-                    size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
-                    backing = %format_args!("{}x{}", size.width, size.height),
-                    stride = %win.stride,
-                    seq = frame,
-                    "window flushed"
-                );
-                true
+                taken
             }
-            C::Release { .. } => {
-                let front = self.is_active_front(key);
-                let mach = self
-                    .windows
-                    .get(key)
-                    .is_some_and(|win| self.sessions.is_mach(win.owner));
-                if let Some(win) = self.windows.remove(key) {
-                    self.release_client_backing(&win, fx);
-                    self.spaces.forget_window(wid);
-                    if mach {
-                        self.backings.discard(key);
-                        self.tell_presenter_gone(pid, wid, fx);
-                    } else {
-                        self.backings.unmap(key);
-                    }
-                    // The window's structural regions go with it.
-                    self.structural.retain(|_, region| region.wid != wid);
-                }
-                if status {
-                    self.stacking.status.retain(|&k| k != key);
-                    self.layout_status(None, fx);
-                }
-                self.stacking.remove(key);
-                self.groups.detach_all(key);
-                self.forget_input_focus(key);
-                tracing::info!(pid = pid.0, wid = wid.0, "window released");
-                self.pass_focus_on(front, fx);
-                true
-            }
-            C::Level { level, .. } => {
-                if let Some(win) = self.windows.get_mut(key) {
-                    win.level = if status { WindowLevel::Status } else { level };
-                    tracing::info!(
-                        pid = pid.0,
-                        wid = wid.0,
-                        level = i32::from(win.level),
-                        "window level set"
-                    );
-                    true
-                } else {
-                    false
-                }
-            }
-            C::WindowFade { property, .. } => {
-                if let Some(win) = self.windows.get_mut(key) {
-                    match property {
-                        FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
-                        FadeProperty::Duration(duration) => win.fade_duration = duration,
-                    }
-                }
-                false
-            }
+            C::Release { .. } => self.release_window(key, status, fx),
+            C::Level { level, .. } => self.set_level(key, level, status),
+            C::WindowFade { property, .. } => self.set_fade(key, property),
             C::WindowOpacity { opaque, .. } => {
                 if let Some(win) = self.windows.get_mut(key) {
                     win.opaque = opaque;
                 }
                 false
             }
-            C::WindowResolution { resolution, .. } => {
-                let display = self.display();
-                if resolution.get().is_finite()
-                    && resolution.get() > 0.0
-                    && let Some(win) = self.windows.get_mut(key)
-                    && (win.resolution.get() - resolution.get()).abs() > f64::EPSILON
-                {
-                    win.resolution = resolution;
-                    // A late resolution notification can describe the already
-                    // presented Dock. Its observer skips identical frames.
-                    if win.backing_size
-                        != backing_size(win.rect.size, display.window_scale(resolution))
-                    {
-                        win.backing_size = PixelSize::default();
-                        self.backings.unmap(key);
-                    }
-                }
-                false
-            }
-            C::WindowTags { mask, clear, .. } => {
-                if let Some(win) = self.windows.get_mut(key) {
-                    if clear {
-                        win.tags.remove(mask);
-                    } else {
-                        win.tags.insert(mask);
-                    }
-                    // Shows which bits AppKit sets: only the prevents-activation one is acted on.
-                    tracing::debug!(
-                        pid = pid.0,
-                        wid = wid.0,
-                        clear,
-                        tags = %format_args!("{:#034x}", win.tags.as_u128()),
-                        "window tags"
-                    );
-                }
-                false
-            }
+            C::WindowResolution { resolution, .. } => self.set_resolution(key, resolution),
+            C::WindowTags { mask, clear, .. } => self.set_tags(key, mask, clear),
             C::AddToOrderingGroup {
                 parent, ordering, ..
-            } => {
-                let parent_key = (pid, parent);
-                let same_owner = self.windows.get(parent_key).map(|win| win.owner)
-                    == self.windows.get(key).map(|win| win.owner);
-                let attached = same_owner && self.groups.attach(parent_key, key, ordering);
-                tracing::debug!(
-                    pid = pid.0,
-                    parent = parent.0,
-                    child = wid.0,
-                    ordering = i32::from(ordering),
-                    attached,
-                    "ordering group add"
-                );
-                false
-            }
+            } => self.add_to_ordering_group(key, parent, ordering),
             C::RemoveFromOrderingGroup { .. } => {
                 self.groups.detach_from_parent(key);
                 tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
                 false
             }
-            C::DeferredOrdering { .. } => {
-                if self.sessions.pending_click == Some(key) {
-                    self.sessions.pending_click = None;
-                    tracing::debug!(
-                        pid = pid.0,
-                        wid = wid.0,
-                        "deferred ordering completes the click"
-                    );
-                    self.complete_click(key, fx)
-                } else {
-                    tracing::debug!(
-                        pid = pid.0,
-                        wid = wid.0,
-                        "deferred ordering without a pending click"
-                    );
-                    false
-                }
-            }
+            C::DeferredOrdering { .. } => self.deferred_ordering(key, fx),
             C::ActivatePid { target, options } => self.request_activation(pid, target, options, fx),
-            C::Screenshot { name, flags } => {
-                if screenshot::valid_name(&name) {
-                    fx.screenshots.push(ScreenshotRequest {
-                        pid,
-                        seq,
-                        name,
-                        flags,
-                    });
-                } else {
-                    tracing::warn!("screenshot failed name={name:?} error=invalid name");
-                    self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0), fx);
-                }
-                false
-            }
-            C::WindowList { name } => {
-                if window_list::valid_name(&name) {
-                    let (list, count) = self.window_list();
-                    fx.window_lists.push(WindowListRequest {
-                        pid,
-                        seq,
-                        name,
-                        json: list.to_string(),
-                        count,
-                    });
-                } else {
-                    tracing::warn!("window list failed name={name:?} error=invalid name");
-                    let reply = ServerMessage::WindowList {
-                        seq,
-                        result: Err(ScreenshotError::Name),
-                        count: 0,
-                    };
-                    self.notify(pid, reply, fx);
-                }
-                false
-            }
+            C::Screenshot { name, flags } => self.request_screenshot(pid, seq, name, flags, fx),
+            C::WindowList { name } => self.request_window_list(pid, seq, name, fx),
             C::Connect
             | C::WindowBounds { .. }
             | C::WindowAt { .. }
@@ -492,6 +220,374 @@ impl<B: Backings> WindowServer<B> {
         }
         self.client_backing_resized(key, fx);
         changed
+    }
+
+    // What `apply` does for each message with more to it than a line. Each returns whether the screen changed. `status` is
+    // whether the window was a status item when the message came.
+
+    /// Register or unregister the window as a status item, and order it in or out.
+    fn register_status_item(
+        &mut self,
+        key: WindowKey,
+        register: bool,
+        status: bool,
+        fx: &mut Effects,
+    ) -> bool {
+        if register && !status && self.windows.contains(key) {
+            self.stacking.status.push(key);
+        } else if !register {
+            self.stacking.status.retain(|&k| k != key);
+            if let Some(win) = self.windows.get_mut(key) {
+                win.status_hidden = false;
+            }
+        }
+        if register && let Some(win) = self.windows.get_mut(key) {
+            win.level = WindowLevel::Status;
+        }
+        self.layout_status(register.then_some(key), fx);
+        let place = if register {
+            OrderPlace::Above
+        } else {
+            OrderPlace::Out
+        };
+        self.order_window(key, place, WindowId::NONE, fx);
+        true
+    }
+
+    /// Keep whether an app is a UI element, which never owns the menu bar.
+    fn set_app_policy(&mut self, pid: Pid, policy: AppPolicy) -> bool {
+        let ui_element = policy == AppPolicy::UiElement;
+        tracing::info!(pid = pid.0, ui_element, "app policy");
+        self.sessions.set_ui_element(pid, ui_element);
+        false
+    }
+
+    /// Record a new window where the app asked for it, or at [`OFF_SCREEN_PLACEMENT`].
+    fn place_new_window(
+        &mut self,
+        key: WindowKey,
+        rect: DesktopRect,
+        backing_type: BackingType,
+    ) -> bool {
+        let (pid, wid) = key;
+        let desktop = self.config.desktop;
+        let place = |pos: i32, extent: u32| {
+            if (0..i64::from(extent)).contains(&i64::from(pos)) {
+                pos
+            } else {
+                OFF_SCREEN_PLACEMENT
+            }
+        };
+        let win = self.windows.entry(key);
+        win.rect = DesktopRect {
+            origin: DesktopPoint::new(
+                place(rect.origin.x, desktop.width),
+                place(rect.origin.y, desktop.height),
+            ),
+            size: rect.size,
+        };
+        win.backing_type = if backing_type == BackingType::Retained {
+            BackingType::Buffered
+        } else {
+            backing_type
+        };
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+            size = %format_args!("{}x{}", rect.size.width, rect.size.height),
+            "window created"
+        );
+        true
+    }
+
+    /// Give a window a new frame. A new size drops its pixels.
+    fn shape_window(&mut self, key: WindowKey, rect: DesktopRect) -> bool {
+        let (pid, wid) = key;
+        let win = self.windows.entry(key);
+        if win.rect.size != rect.size {
+            win.backing_size = PixelSize::default();
+            self.backings.unmap(key);
+        }
+        win.rect = rect;
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
+            size = %format_args!("{}x{}", rect.size.width, rect.size.height),
+            "window shaped"
+        );
+        true
+    }
+
+    /// Move a window.
+    fn move_window(&mut self, key: WindowKey, origin: DesktopPoint) -> bool {
+        let (pid, wid) = key;
+        self.windows.entry(key).rect.origin = origin;
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            pos = %format_args!("({},{})", origin.x, origin.y),
+            "window moved"
+        );
+        true
+    }
+
+    /// Title a window.
+    fn title_window(&mut self, key: WindowKey, title: String) -> bool {
+        let (pid, wid) = key;
+        let win = self.windows.entry(key);
+        win.title = truncated_title(title);
+        // Mark the extra before its first frame and before AppKit's
+        // later status-slot registration can identify it.
+        if win.title.starts_with("com.apple.menuextra.") {
+            win.level = WindowLevel::Status;
+        }
+        tracing::info!(pid = pid.0, wid = wid.0, title = ?win.title, "window titled");
+        true
+    }
+
+    /// Take a frame an app drew into its buffer file. `false` if it does not fit the window as it is now: nothing changed.
+    fn flush_window(
+        &mut self,
+        key: WindowKey,
+        size: PixelSize,
+        stride: Stride,
+        generation: u32,
+        frame: u32,
+    ) -> bool {
+        let (pid, wid) = key;
+        let display = self.display();
+        let Some(win) = self.windows.get_mut(key) else {
+            return false;
+        };
+        // Geometry comes from create, move and shape requests. A
+        // frame produced before a resize or resolution switch cannot
+        // replace the backing with the wrong dimensions.
+        if win.rect.size.is_empty() || size.is_empty() {
+            return false;
+        }
+        let window_scale = display.window_scale(win.resolution);
+        let expected = backing_size(win.rect.size, window_scale);
+        if size != expected {
+            return false;
+        }
+        let min_stride = Stride::packed(size.width);
+        let max_stride = sugarplum_models::display::max_stride(size.width);
+        let effective_stride = if stride.0 > 0 { stride } else { min_stride };
+        if effective_stride > max_stride {
+            return false;
+        }
+        if effective_stride < min_stride {
+            return false;
+        }
+        if win.backing_size != size || win.generation != generation {
+            self.backings.unmap(key);
+        }
+        win.generation = generation;
+        win.take_frame(size, effective_stride);
+        self.backings.map(key);
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+            size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
+            backing = %format_args!("{}x{}", size.width, size.height),
+            stride = %win.stride,
+            seq = frame,
+            "window flushed"
+        );
+        true
+    }
+
+    /// Remove a window and everything kept about it.
+    fn release_window(&mut self, key: WindowKey, status: bool, fx: &mut Effects) -> bool {
+        let (pid, wid) = key;
+        let front = self.is_active_front(key);
+        let mach = self
+            .windows
+            .get(key)
+            .is_some_and(|win| self.sessions.is_mach(win.owner));
+        if let Some(win) = self.windows.remove(key) {
+            self.release_client_backing(&win, fx);
+            self.spaces.forget_window(wid);
+            if mach {
+                self.backings.discard(key);
+                self.tell_presenter_gone(pid, wid, fx);
+            } else {
+                self.backings.unmap(key);
+            }
+            // The window's structural regions go with it.
+            self.structural.retain(|_, region| region.wid != wid);
+        }
+        if status {
+            self.stacking.status.retain(|&k| k != key);
+            self.layout_status(None, fx);
+        }
+        self.stacking.remove(key);
+        self.groups.detach_all(key);
+        self.forget_input_focus(key);
+        tracing::info!(pid = pid.0, wid = wid.0, "window released");
+        self.pass_focus_on(front, fx);
+        true
+    }
+
+    /// Set a window's level, which a status item keeps.
+    fn set_level(&mut self, key: WindowKey, level: WindowLevel, status: bool) -> bool {
+        let (pid, wid) = key;
+        if let Some(win) = self.windows.get_mut(key) {
+            win.level = if status { WindowLevel::Status } else { level };
+            tracing::info!(
+                pid = pid.0,
+                wid = wid.0,
+                level = i32::from(win.level),
+                "window level set"
+            );
+            true
+        } else {
+            false
+        }
+    }
+
+    /// Set how a window goes when it is ordered out.
+    fn set_fade(&mut self, key: WindowKey, property: FadeProperty) -> bool {
+        if let Some(win) = self.windows.get_mut(key) {
+            match property {
+                FadeProperty::OnOrderOut(on) => win.fade_on_order_out = on,
+                FadeProperty::Duration(duration) => win.fade_duration = duration,
+            }
+        }
+        false
+    }
+
+    /// Set a window's resolution, which drops pixels of another size.
+    fn set_resolution(&mut self, key: WindowKey, resolution: PixelScale) -> bool {
+        let display = self.display();
+        if resolution.get().is_finite()
+            && resolution.get() > 0.0
+            && let Some(win) = self.windows.get_mut(key)
+            && (win.resolution.get() - resolution.get()).abs() > f64::EPSILON
+        {
+            win.resolution = resolution;
+            // A late resolution notification can describe the already
+            // presented Dock. Its observer skips identical frames.
+            if win.backing_size != backing_size(win.rect.size, display.window_scale(resolution)) {
+                win.backing_size = PixelSize::default();
+                self.backings.unmap(key);
+            }
+        }
+        false
+    }
+
+    /// Set or clear bits of a window's tags.
+    fn set_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) -> bool {
+        let (pid, wid) = key;
+        if let Some(win) = self.windows.get_mut(key) {
+            if clear {
+                win.tags.remove(mask);
+            } else {
+                win.tags.insert(mask);
+            }
+            // Shows which bits AppKit sets: only the prevents-activation one is acted on.
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                clear,
+                tags = %format_args!("{:#034x}", win.tags.as_u128()),
+                "window tags"
+            );
+        }
+        false
+    }
+
+    /// Attach a window to a parent of the same connection.
+    fn add_to_ordering_group(
+        &mut self,
+        key: WindowKey,
+        parent: WindowId,
+        ordering: GroupOrdering,
+    ) -> bool {
+        let (pid, wid) = key;
+        let parent_key = (pid, parent);
+        let same_owner = self.windows.get(parent_key).map(|win| win.owner)
+            == self.windows.get(key).map(|win| win.owner);
+        let attached = same_owner && self.groups.attach(parent_key, key, ordering);
+        tracing::debug!(
+            pid = pid.0,
+            parent = parent.0,
+            child = wid.0,
+            ordering = i32::from(ordering),
+            attached,
+            "ordering group add"
+        );
+        false
+    }
+
+    /// Carry out the click activation that waits for the window's owner, if there is one.
+    fn deferred_ordering(&mut self, key: WindowKey, fx: &mut Effects) -> bool {
+        let (pid, wid) = key;
+        if self.sessions.pending_click == Some(key) {
+            self.sessions.pending_click = None;
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                "deferred ordering completes the click"
+            );
+            self.complete_click(key, fx)
+        } else {
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                "deferred ordering without a pending click"
+            );
+            false
+        }
+    }
+
+    /// Ask the caller for a screenshot.
+    fn request_screenshot(
+        &self,
+        pid: Pid,
+        seq: Seq,
+        name: String,
+        flags: ScreenshotFlags,
+        fx: &mut Effects,
+    ) -> bool {
+        if screenshot::valid_name(&name) {
+            fx.screenshots.push(ScreenshotRequest {
+                pid,
+                seq,
+                name,
+                flags,
+            });
+        } else {
+            tracing::warn!("screenshot failed name={name:?} error=invalid name");
+            self.reply_screenshot(pid, seq, Err(ScreenshotError::Name), (0, 0), fx);
+        }
+        false
+    }
+
+    /// Ask the caller to write the window list.
+    fn request_window_list(&self, pid: Pid, seq: Seq, name: String, fx: &mut Effects) -> bool {
+        if window_list::valid_name(&name) {
+            let (list, count) = self.window_list();
+            fx.window_lists.push(WindowListRequest {
+                pid,
+                seq,
+                name,
+                json: list.to_string(),
+                count,
+            });
+        } else {
+            tracing::warn!("window list failed name={name:?} error=invalid name");
+            let reply = ServerMessage::WindowList {
+                seq,
+                result: Err(ScreenshotError::Name),
+                count: 0,
+            };
+            self.notify(pid, reply, fx);
+        }
+        false
     }
 
     /// Place the status items right to left from the top right corner, and tell the apps whose item

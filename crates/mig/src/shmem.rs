@@ -8,9 +8,10 @@
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. What the pages contain is not
 //! decoded for any of them: they are handed out zeroed, which is a documented gap and not a layout.
 
-use sugarplum_models::{MemoryAccess, MessageId, PortHandle};
+use sugarplum_models::{MemoryAccess, PortHandle};
 
-use crate::message::{Disposition, Message, MessageBuilder, MigError};
+use crate::macros::request;
+use crate::message::{Disposition, MessageBuilder};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// What a page is for, and how big it is.
@@ -74,24 +75,9 @@ impl Page {
     }
 }
 
-macro_rules! shmem_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal, $reply:ident { $($field:ident),+ }) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $name;
-
-        impl RequestMessage for $name {
-            const ID: MessageId = MessageId($id);
-
-            fn decode(_: &Message<'_>) -> Result<Self, MigError> {
-                Ok(Self)
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                MessageBuilder::request(Self::ID).build()
-            }
-        }
-
+/// The reply of a routine that hands out pages.
+macro_rules! shmem_reply {
+    ($reply:ident { $($field:ident),+ } for $request:ident) => {
         /// The reply: one port descriptor per page, each `MOVE_SEND` as in every recorded reply, and nothing
         /// else (no NDR record and no status).
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,10 +89,10 @@ macro_rules! shmem_request {
         }
 
         impl ReplyMessage for $reply {
-            type Request = $name;
+            type Request = $request;
 
             fn encode(&self) -> Vec<u8> {
-                let builder = MessageBuilder::reply_to($name::ID);
+                let builder = MessageBuilder::reply_to($request::ID);
                 $(let builder = builder.port(self.$field, Disposition::MoveSend);)+
                 builder.build()
             }
@@ -114,34 +100,34 @@ macro_rules! shmem_request {
     };
 }
 
-shmem_request! {
+request! {
     /// `GetEventShmem` (29806): the event pages, session-wide. A bare 24-byte request. The reply has two
     /// descriptors (52 bytes, 21 of 21): the client maps the first read-only for 0x400 bytes as its scoreboard
     /// (`_CGSScoreboard`) and builds the event source from the second.
-    GetEventShmem = 29806,
-    GetEventShmemReply { scoreboard, event_source }
+    GetEventShmem = 29806
 }
+shmem_reply!(GetEventShmemReply { scoreboard, event_source } for GetEventShmem);
 
-shmem_request! {
+request! {
     /// `GetDisplayShmem` (32006): the display pages. A bare 24-byte request. The reply has three descriptors
     /// (64 bytes, 20 of 20): see [`Page`] for what each is.
-    GetDisplayShmem = 32006,
-    GetDisplayShmemReply { state, read_only_info, callbacks }
+    GetDisplayShmem = 32006
 }
+shmem_reply!(GetDisplayShmemReply { state, read_only_info, callbacks } for GetDisplayShmem);
 
-shmem_request! {
+request! {
     /// `GetRealtimeDisplayInfoShmem` (29807): the realtime display info page. A bare 24-byte request. The reply
     /// has one descriptor (40 bytes, 17 of 17).
-    GetRealtimeDisplayInfoShmem = 29807,
-    GetRealtimeDisplayInfoShmemReply { info }
+    GetRealtimeDisplayInfoShmem = 29807
 }
+shmem_reply!(GetRealtimeDisplayInfoShmemReply { info } for GetRealtimeDisplayInfoShmem);
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::message::encode_request;
+    use crate::message::{Message, encode_request};
     use crate::request::{Call, decode};
-    use sugarplum_models::PortKind;
+    use sugarplum_models::{MessageId, PortKind};
 
     /// Requests and replies of the three routines as Big Sur's WindowServer handled them (recording
     /// `goal27-mig-paired`).

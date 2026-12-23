@@ -1,0 +1,169 @@
+//! `request!`, which declares a routine's request: its type and its [`RequestMessage`](crate::routine::RequestMessage).
+//!
+//! ```text
+//! request! {
+//!     /// `GetKeyFocusProcess` (29339): ...
+//!     GetKeyFocusProcess = 29339
+//! }
+//! request! {
+//!     /// `SetWindowProperty` (29248): ...
+//!     SetWindowProperty = 29248 {
+//!         /// The window.
+//!         wid: WindowId,
+//!         /// The key.
+//!         key: String as Name,
+//!         /// The value.
+//!         value: PropertyValue as OutOfLine,
+//!     }
+//! }
+//! ```
+//!
+//! - The name and the number are the type's and the request's message id.
+//! - Without braces the request is a bare header, and the type a unit struct.
+//! - The fields are in the order of the wire, which is what the message is read and written by. Out-of-line regions are in the
+//!   order of their descriptors, and each is a field where its count is in the body.
+//! - `as` names the [`Codec`](crate::body::Codec) that reads and writes a field. Without it the field is
+//!   [`Plain`](crate::body::Plain): a type that is a fixed number of words.
+//! - The documentation and attributes go to the type or field they are on. A type with fields is `Clone`, `Debug` and
+//!   `PartialEq`, and takes the traits that only some requests can have from a `#[derive(Copy, Eq)]` of its own. A bare
+//!   request is `Copy` and `Eq` too.
+//!
+//! The decoder follows the rules in [`crate::body`]: the descriptors are checked first, then the fields are read, and the
+//! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
+//! read, implements `RequestMessage` by hand.
+
+/// Declare a request, as the [module](self) describes.
+macro_rules! request {
+    // The codec of a field, which is `Plain` if none is named.
+    (@codec) => { $crate::body::Plain };
+    (@codec $codec:ty) => { $codec };
+
+    ($(#[$meta:meta])* $name:ident = $id:literal) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name;
+
+        impl $crate::routine::RequestMessage for $name {
+            const ID: $crate::MessageId = $crate::MessageId($id);
+
+            fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
+                Ok(Self)
+            }
+
+            fn encode(&self) -> Vec<u8> {
+                $crate::message::MessageBuilder::request(Self::ID).build()
+            }
+        }
+    };
+
+    ($(#[$meta:meta])* $name:ident = $id:literal {
+        $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)?
+    }) => {
+        $(#[$meta])*
+        #[derive(Clone, Debug, PartialEq)]
+        pub struct $name {
+            $($(#[$field_meta])* pub $field: $ty,)+
+        }
+
+        impl $crate::routine::RequestMessage for $name {
+            const ID: $crate::MessageId = $crate::MessageId($id);
+
+            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
+                let regions = [$(
+                    <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS
+                ),+];
+                let mut body = $crate::body::BodyReader::with_regions(message, regions.iter().sum())?;
+                let request = Self {$(
+                    $field: <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
+                )+};
+                body.finish()?;
+                Ok(request)
+            }
+
+            fn encode(&self) -> Vec<u8> {
+                let message = $crate::message::MessageBuilder::request(Self::ID).ndr();
+                $(let message = <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+                    &self.$field,
+                    message,
+                );)+
+                message.build()
+            }
+        }
+    };
+}
+
+pub(crate) use request;
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_models::WindowId;
+
+    use crate::body::{List, Name, OutOfLine, OutOfLineList};
+    use crate::message::{Message, MessageBuilder, MigError};
+    use crate::routine::RequestMessage;
+
+    request! {
+        /// A request with a field of most codecs, and two out-of-line regions.
+        #[derive(Eq)]
+        Everything = 1 {
+            /// Words.
+            wid: WindowId,
+            /// The first region.
+            bytes: Vec<u8> as OutOfLine,
+            /// A string between the counts of the two regions.
+            name: String as Name,
+            /// The second region.
+            windows: Vec<WindowId> as OutOfLineList,
+            /// A list, last.
+            list: Vec<u32> as List<2>,
+        }
+    }
+
+    request! {
+        /// A bare header.
+        Bare = 2
+    }
+
+    fn everything() -> Everything {
+        Everything {
+            wid: WindowId(7),
+            bytes: vec![1, 2, 3],
+            name: "abc".to_owned(),
+            windows: vec![WindowId(8), WindowId(9)],
+            list: vec![5, 6],
+        }
+    }
+
+    #[test]
+    fn fields_are_on_the_wire_in_the_order_of_the_type() {
+        let expected = MessageBuilder::request(Everything::ID)
+            .region(&[1, 2, 3])
+            .region(&[8, 0, 0, 0, 9, 0, 0, 0])
+            .ndr()
+            .value([7_u32, 3])
+            .value([0_u32, 4, u32::from_le_bytes(*b"abc\0")])
+            .value(2_u32)
+            .value([2_u32, 5, 6])
+            .build();
+        assert_eq!(everything().encode(), expected);
+        let message = Message::parse(&expected).unwrap();
+        assert_eq!(Everything::decode(&message), Ok(everything()));
+    }
+
+    #[test]
+    fn a_request_has_as_many_regions_as_its_codecs() {
+        let one = MessageBuilder::request(Everything::ID)
+            .region(&[])
+            .ndr()
+            .build();
+        let message = Message::parse(&one).unwrap();
+        assert_eq!(Everything::decode(&message), Err(MigError::BadArguments));
+    }
+
+    #[test]
+    fn a_request_without_fields_is_a_bare_header() {
+        let payload = Bare.encode();
+        assert_eq!(payload.len(), 24);
+        assert_eq!(Bare::decode(&Message::parse(&payload).unwrap()), Ok(Bare));
+    }
+}

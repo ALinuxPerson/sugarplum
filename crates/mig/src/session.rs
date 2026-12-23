@@ -13,20 +13,23 @@ use sugarplum_models::{
 use zerocopy::little_endian::{F32, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use crate::body::{BodyReader, Field, MAX_NAME};
-use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord, status_reply};
+use crate::body::{BodyReader, Field, List, LossyText, MAX_NAME, Words};
+use crate::macros::request;
+use crate::message::{Disposition, MessageBuilder, MigError, NdrRecord, status_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
-
-/// Read a fixed body from the start of a message's body.
-fn fixed<'a, T: FromBytes + KnownLayout + Immutable>(
-    message: &Message<'a>,
-) -> Result<(T, &'a [u8]), MigError> {
-    T::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)
-}
 
 /// A word the client sends or the server answers that is carried as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Word(pub u32);
+
+impl Field for Word {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
 
 /// A notification or event kind number in an interest list: Big Sur's own numbering, not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -45,92 +48,35 @@ impl Field for NotifyKind {
 /// `__XSetConnectionNotifyInterests`.
 const MAX_KINDS: usize = 0x400;
 
-/// A request with no arguments, which is a bare 24-byte header.
-macro_rules! no_arguments {
-    ($(#[$doc:meta])* $name:ident = $id:literal) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $name;
-
-        impl RequestMessage for $name {
-            const ID: MessageId = MessageId($id);
-
-            fn decode(_: &Message<'_>) -> Result<Self, MigError> {
-                Ok(Self)
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                MessageBuilder::request(Self::ID).build()
-            }
-        }
-    };
-}
-
 // ---------------------------------------------------------------- interests, stored on the connection
 
-/// `SetProcessNotifyInterests` (29578): the notification kinds this client wants for its process.
-///
-/// Request (simple): NDR, one `u32` option, the count, then the kinds. 18 to 26 kinds in 192 recorded
-/// requests; the kinds are Big Sur's numbers and not decoded. The option was 0 in 68 of them and 2 in 124, and is not
-/// understood. Reply: a bare status, 36 bytes ([`StatusReply`]). The recordings have no `rep` for it
-/// (the stub probably leaves through a tail jump), but the requests carry a reply port (remote disposition 0x12), the
-/// table gives it `max_reply_size` 36, and `_XSetProcessNotifyInterests` stores a return code and the NDR record in the
-/// reply on every path out and never returns `MIG_NO_REPLY` (0xfffffecf appears in no `_X` stub, only in `_CGXHandleMessage`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetProcessNotifyInterests {
-    /// Not understood: 0 or 2 in the recordings.
-    pub option: Word,
-    /// The kinds, in the order sent.
-    pub kinds: Vec<NotifyKind>,
-}
-
-impl RequestMessage for SetProcessNotifyInterests {
-    const ID: MessageId = MessageId(29578);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            option: Word(body.value()?),
-            kinds: body.list(MAX_KINDS)?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.option.0)
-            .list(&self.kinds)
-            .build()
+request! {
+    /// `SetProcessNotifyInterests` (29578): the notification kinds this client wants for its process.
+    ///
+    /// Request (simple): NDR, one `u32` option, the count, then the kinds. 18 to 26 kinds in 192 recorded
+    /// requests; the kinds are Big Sur's numbers and not decoded. The option was 0 in 68 of them and 2 in 124, and is not
+    /// understood. Reply: a bare status, 36 bytes ([`StatusReply`]). The recordings have no `rep` for it
+    /// (the stub probably leaves through a tail jump), but the requests carry a reply port (remote disposition 0x12), the
+    /// table gives it `max_reply_size` 36, and `_XSetProcessNotifyInterests` stores a return code and the NDR record in the
+    /// reply on every path out and never returns `MIG_NO_REPLY` (0xfffffecf appears in no `_X` stub, only in `_CGXHandleMessage`).
+    #[derive(Eq)]
+    SetProcessNotifyInterests = 29578 {
+        /// Not understood: 0 or 2 in the recordings.
+        option: Word,
+        /// The kinds, in the order sent.
+        kinds: Vec<NotifyKind> as List<MAX_KINDS>,
     }
 }
 
-/// `SetConnectionNotifyInterests` (29579): the notification kinds this connection wants.
-///
-/// Request (simple): NDR, the count, then the kinds: 1 to 24 kinds in 179 recorded requests, the same lists
-/// growing one kind at a time. Reply: a status, 0 in 179 of 179.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetConnectionNotifyInterests {
-    /// The kinds, in the order sent.
-    pub kinds: Vec<NotifyKind>,
-}
-
-impl RequestMessage for SetConnectionNotifyInterests {
-    const ID: MessageId = MessageId(29579);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let kinds = body.list(MAX_KINDS)?;
-        body.finish()?;
-        Ok(Self { kinds })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .list(&self.kinds)
-            .build()
+request! {
+    /// `SetConnectionNotifyInterests` (29579): the notification kinds this connection wants.
+    ///
+    /// Request (simple): NDR, the count, then the kinds: 1 to 24 kinds in 179 recorded requests, the same lists
+    /// growing one kind at a time. Reply: a status, 0 in 179 of 179.
+    #[derive(Eq)]
+    SetConnectionNotifyInterests = 29579 {
+        /// The kinds, in the order sent.
+        kinds: Vec<NotifyKind> as List<MAX_KINDS>,
     }
 }
 
@@ -160,102 +106,50 @@ impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
     }
 }
 
-/// `SetGestureEventSubmask` (29451): which gesture events this connection wants, as a 64-bit mask.
-///
-/// Request (simple, 40 bytes): NDR and the mask as one little-endian `u64`: 954 recorded requests, the high word
-/// 0, `0x20000000`, `0x60000000`, `0x60000001`, `0x68000001` or `0x68000081` and the low word 0 to `0x410120`. The mask is
-/// carried, not decoded.
-/// No reply port in any of its 954 recorded requests: it is never answered.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SetGestureEventSubmask {
-    /// The submask.
-    pub mask: GestureMask,
+request! {
+    /// `SetGestureEventSubmask` (29451): which gesture events this connection wants, as a 64-bit mask.
+    ///
+    /// Request (simple, 40 bytes): NDR and the mask as one little-endian `u64`: 954 recorded requests, the high word
+    /// 0, `0x20000000`, `0x60000000`, `0x60000001`, `0x68000001` or `0x68000081` and the low word 0 to `0x410120`. The mask is
+    /// carried, not decoded.
+    /// No reply port in any of its 954 recorded requests: it is never answered.
+    #[derive(Copy, Eq)]
+    SetGestureEventSubmask = 29451 {
+        /// The submask.
+        mask: GestureMask,
+    }
 }
 
 /// A gesture event mask: bits of Big Sur's gesture event types, not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GestureMask(pub u64);
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct MaskBody {
-    ndr: NdrRecord,
-    mask: U64,
-}
-const _: () = assert!(size_of::<MaskBody>() == 16);
-
-impl RequestMessage for SetGestureEventSubmask {
-    const ID: MessageId = MessageId(29451);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) = fixed::<MaskBody>(message)?;
-        Ok(Self {
-            mask: GestureMask(body.mask.get()),
-        })
+impl Words for GestureMask {
+    const WORDS: usize = u64::WORDS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self)
     }
-
-    fn encode(&self) -> Vec<u8> {
-        let body = MaskBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            mask: self.mask.0.into(),
-        };
-        MessageBuilder::request(Self::ID).fixed(&body).build()
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.0)
     }
 }
 
-/// The request body that names a process and holds two words.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct PsnBody {
-    ndr: NdrRecord,
-    psn_high: U32,
-    psn_low: U32,
-    first: U32,
-    second: U32,
-}
-const _: () = assert!(size_of::<PsnBody>() == 24);
-
-/// `SetNotifications` (29319): change the notification bits of this connection for one process.
-///
-/// Request (simple, 48 bytes): NDR, a process serial number, the bits to set and the bits to clear. The stub
-/// computes `new = (set & 0x24d01e) | ((!clear | 0xffdb2fe1) & old)` over the connection's word (disassembly of
-/// `_XSetNotifications`) and replies with the new word. The word starts as `0x10`, which the first recorded
-/// reply shows (set `0xd000` gave `0xd010`); all 47 recorded replies agree with the formula. What the bits mean is
-/// not known. An unknown process gets status -600 (`procNotFound`), a process of another connection -50.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SetNotifications {
-    /// The process.
-    pub psn: ProcessSerialNumber,
-    /// Bits to set, masked to the ones the stub allows.
-    pub set: Word,
-    /// Bits to clear.
-    pub clear: Word,
-}
-
-impl RequestMessage for SetNotifications {
-    const ID: MessageId = MessageId(29319);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) = fixed::<PsnBody>(message)?;
-        Ok(Self {
-            psn: ProcessSerialNumber {
-                high: body.psn_high.get(),
-                low: body.psn_low.get(),
-            },
-            set: Word(body.first.get()),
-            clear: Word(body.second.get()),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let body = PsnBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            psn_high: self.psn.high.into(),
-            psn_low: self.psn.low.into(),
-            first: self.set.0.into(),
-            second: self.clear.0.into(),
-        };
-        MessageBuilder::request(Self::ID).fixed(&body).build()
+request! {
+    /// `SetNotifications` (29319): change the notification bits of this connection for one process.
+    ///
+    /// Request (simple, 48 bytes): NDR, a process serial number, the bits to set and the bits to clear. The stub
+    /// computes `new = (set & 0x24d01e) | ((!clear | 0xffdb2fe1) & old)` over the connection's word (disassembly of
+    /// `_XSetNotifications`) and replies with the new word. The word starts as `0x10`, which the first recorded
+    /// reply shows (set `0xd000` gave `0xd010`); all 47 recorded replies agree with the formula. What the bits mean is
+    /// not known. An unknown process gets status -600 (`procNotFound`), a process of another connection -50.
+    #[derive(Copy, Eq)]
+    SetNotifications = 29319 {
+        /// The process.
+        psn: ProcessSerialNumber,
+        /// Bits to set, masked to the ones the stub allows.
+        set: Word,
+        /// Bits to clear.
+        clear: Word,
     }
 }
 
@@ -306,15 +200,6 @@ impl ReplyMessage for SetNotificationsReply {
     }
 }
 
-/// The request body of the two connection notification switches: NDR and a flag word.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct FlagBody {
-    ndr: NdrRecord,
-    flag: U32,
-}
-const _: () = assert!(size_of::<FlagBody>() == 12);
-
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
 struct BoolBody {
@@ -337,29 +222,9 @@ fn bool_reply(request: MessageId, value: bool) -> Vec<u8> {
     MessageBuilder::reply_to(request).fixed(&body).build()
 }
 
-macro_rules! switch_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal, $reply:ident) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $name {
-            /// The flag word: 1 in every recorded request.
-            pub enable: Word,
-        }
-
-        impl RequestMessage for $name {
-            const ID: MessageId = MessageId($id);
-
-            fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-                let (body, _) = fixed::<FlagBody>(message)?;
-                Ok(Self { enable: Word(body.flag.get()) })
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                let body = FlagBody { ndr: NdrRecord::LITTLE_ENDIAN, flag: self.enable.0.into() };
-                MessageBuilder::request(Self::ID).fixed(&body).build()
-            }
-        }
-
+/// The reply of a connection notification switch.
+macro_rules! switch_reply {
+    ($reply:ident for $request:ident) => {
         /// The reply: a status and a boolean (40 bytes), as described on the request.
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $reply {
@@ -368,132 +233,85 @@ macro_rules! switch_request {
         }
 
         impl ReplyMessage for $reply {
-            type Request = $name;
+            type Request = $request;
 
             fn encode(&self) -> Vec<u8> {
-                bool_reply($name::ID, self.value)
+                bool_reply($request::ID, self.value)
             }
         }
     };
 }
 
-switch_request! {
+request! {
     /// `PackagesEnableConnectionWindowModificationNotifications` (29472): switch on notifications that a window
     /// of this connection was modified. The stub sets bit 1 of the connection's flag byte to the request's flag
     /// (byte at offset 32), and replies whether the connection's modification time (a `double`) is still zero: true
     /// until a window is modified, and 1 in 17 of 17 recorded replies. All 17 requests had flag 1.
-    PackagesEnableConnectionWindowModificationNotifications = 29472,
-    PackagesEnableConnectionWindowModificationNotificationsReply
+    #[derive(Copy, Eq)]
+    PackagesEnableConnectionWindowModificationNotifications = 29472 {
+        /// The flag word: 1 in every recorded request.
+        enable: Word,
+    }
 }
+switch_reply!(PackagesEnableConnectionWindowModificationNotificationsReply for PackagesEnableConnectionWindowModificationNotifications);
 
-switch_request! {
+request! {
     /// `PackagesEnableConnectionOcclusionNotifications` (29470): switch on occlusion notifications for this
     /// connection. The stub sets bit 0 of the connection's flag byte to the request's flag, and replies whether the
     /// connection's occlusion state word is nonzero: false until a window is occluded, and 0 in 34 of 34 recorded
     /// replies. All 34 requests had flag 1.
-    PackagesEnableConnectionOcclusionNotifications = 29470,
-    PackagesEnableConnectionOcclusionNotificationsReply
+    #[derive(Copy, Eq)]
+    PackagesEnableConnectionOcclusionNotifications = 29470 {
+        /// The flag word: 1 in every recorded request.
+        enable: Word,
+    }
 }
+switch_reply!(PackagesEnableConnectionOcclusionNotificationsReply for PackagesEnableConnectionOcclusionNotifications);
 
 // ---------------------------------------------------------------- processes
 
-/// `CreateApplication` (29483): the client registers its process with the server.
-///
-/// Request (simple): NDR; a process serial number (high 0 in 9 of 9, low the number later calls use); words
-/// `0x186a6`, `0x2030` and 3 (the same in 9 of 9; not understood); the client's pid (the stub compares it with the
-/// connection's); the application's name as an inline string, whose offset word is 0 in 9 of 9; and three
-/// trailing words (0, 0 and `0x10` in 9 of 9; not understood). Reply: a status, 0 in 9 of 9.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CreateApplication {
-    /// The number the client chose.
-    pub psn: ProcessSerialNumber,
-    /// The client's pid.
-    pub pid: Pid,
-    /// The name, as the client sends it.
-    pub name: String,
-    /// The three recorded constants before the pid.
-    pub constants: [Word; 3],
-    /// The three trailing words.
-    pub trailer: [Word; 3],
-}
-
-impl RequestMessage for CreateApplication {
-    const ID: MessageId = MessageId(29483);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let psn = body.value()?;
-        let constants = body.fixed::<[U32; 3]>()?.map(|word| Word(word.get()));
-        let pid = Pid(body.value()?);
-        let name = body.string(MAX_NAME)?.to_lossy();
-        let trailer = body.fixed::<[U32; 3]>()?.map(|word| Word(word.get()));
-        body.finish()?;
-        Ok(Self {
-            psn,
-            pid,
-            name,
-            constants,
-            trailer,
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.psn)
-            .fixed(&self.constants.map(|word| U32::new(word.0)))
-            .value(self.pid.0)
-            .string(&self.name)
-            .fixed(&self.trailer.map(|word| U32::new(word.0)))
-            .build()
+request! {
+    /// `CreateApplication` (29483): the client registers its process with the server.
+    ///
+    /// Request (simple): NDR; a process serial number (high 0 in 9 of 9, low the number later calls use); words
+    /// `0x186a6`, `0x2030` and 3 (the same in 9 of 9; not understood); the client's pid (the stub compares it with the
+    /// connection's); the application's name as an inline string, whose offset word is 0 in 9 of 9; and three
+    /// trailing words (0, 0 and `0x10` in 9 of 9; not understood). Reply: a status, 0 in 9 of 9.
+    #[derive(Eq)]
+    CreateApplication = 29483 {
+        /// The number the client chose.
+        psn: ProcessSerialNumber,
+        /// The three recorded constants before the pid.
+        constants: [Word; 3],
+        /// The client's pid.
+        pid: Pid,
+        /// The name, as the client sends it.
+        name: String as LossyText<MAX_NAME>,
+        /// The three trailing words.
+        trailer: [Word; 3],
     }
 }
 
-/// `SetFrontProcess` (29318): make a process the front one.
-///
-/// Request (simple, 48 bytes): NDR, the process serial number (`CreateApplication`'s), a flags word and a signed
-/// word that the stub passes to `_CPXSetFrontProcess` as the window number: both 0 in 10 of 10. Reply: a status,
-/// 0 in 10 of 10; our server answers an unknown process number with -600 (`procNotFound`), which no recording shows.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SetFrontProcess {
-    /// The process.
-    pub psn: ProcessSerialNumber,
-    /// Options: the `_SLPSSetFrontProcessWithOptions` option bits, 0 in the recordings.
-    pub options: Word,
-    /// The window number, 0 in the recordings.
-    pub window: Word,
-}
-
-impl RequestMessage for SetFrontProcess {
-    const ID: MessageId = MessageId(29318);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) = fixed::<PsnBody>(message)?;
-        Ok(Self {
-            psn: ProcessSerialNumber {
-                high: body.psn_high.get(),
-                low: body.psn_low.get(),
-            },
-            options: Word(body.first.get()),
-            window: Word(body.second.get()),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let body = PsnBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            psn_high: self.psn.high.into(),
-            psn_low: self.psn.low.into(),
-            first: self.options.0.into(),
-            second: self.window.0.into(),
-        };
-        MessageBuilder::request(Self::ID).fixed(&body).build()
+request! {
+    /// `SetFrontProcess` (29318): make a process the front one.
+    ///
+    /// Request (simple, 48 bytes): NDR, the process serial number (`CreateApplication`'s), a flags word and a signed
+    /// word that the stub passes to `_CPXSetFrontProcess` as the window number: both 0 in 10 of 10. Reply: a status,
+    /// 0 in 10 of 10; our server answers an unknown process number with -600 (`procNotFound`), which no recording shows.
+    #[derive(Copy, Eq)]
+    SetFrontProcess = 29318 {
+        /// The process.
+        psn: ProcessSerialNumber,
+        /// Options: the `_SLPSSetFrontProcessWithOptions` option bits, 0 in the recordings.
+        options: Word,
+        /// The window number, 0 in the recordings.
+        window: Word,
     }
 }
 
 // ---------------------------------------------------------------- questions answered from state
 
-no_arguments! {
+request! {
     /// `GetAppearanceTheme` (29376): the current appearance. Reply: [`GetAppearanceThemeReply`].
     GetAppearanceTheme = 29376
 }
@@ -521,7 +339,7 @@ impl ReplyMessage for GetAppearanceThemeReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `GetSystemUIHasRTLDirection` (29641): whether the system UI is right to left.
     GetSystemUIHasRTLDirection = 29641
 }
@@ -541,7 +359,7 @@ impl ReplyMessage for GetSystemUIHasRTLDirectionReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `ServerMightHaveAcceleration` (29588): whether the server may draw with a GPU.
     ServerMightHaveAcceleration = 29588
 }
@@ -562,7 +380,7 @@ impl ReplyMessage for ServerMightHaveAccelerationReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `GetSpaceManagementMode` (29555): whether Spaces are managed per display.
     GetSpaceManagementMode = 29555
 }
@@ -599,7 +417,7 @@ impl ReplyMessage for GetSpaceManagementModeReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `GetDockRectWithReason` (29447): where the Dock is and why. The client's `SLSGetDockRectWithOrientation`.
     GetDockRectWithReason = 29447
 }
@@ -654,7 +472,7 @@ impl ReplyMessage for GetDockRectWithReasonReply {
 
 // ---------------------------------------------------------------- session-wide queries
 
-no_arguments! {
+request! {
     /// `GetWindowServerTimebase` (29863): the server's `mach_timebase_info`.
     GetWindowServerTimebase = 29863
 }
@@ -695,7 +513,7 @@ impl ReplyMessage for GetWindowServerTimebaseReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `GetDebugOptions` (29803): the server's debug option bits.
     GetDebugOptions = 29803
 }
@@ -722,7 +540,7 @@ impl ReplyMessage for GetDebugOptionsReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `SessionDeathWatchPort` (29004): a port that dies when the session ends.
     SessionDeathWatchPort = 29004
 }
@@ -746,7 +564,7 @@ impl ReplyMessage for SessionDeathWatchPortReply {
     }
 }
 
-no_arguments! {
+request! {
     /// `GetDevices` (29655): the input devices, as a serialized list. Reply: [`ArrayReply`].
     GetDevices = 29655
 }
@@ -840,52 +658,24 @@ pub fn display_system_state(seed: u64) -> Vec<u8> {
 /// keyboard and tablet.
 pub const RECORDED_DEVICES: &[u8] = include_bytes!("recorded/devices.plist");
 
-/// `GetDisplaySystemState` (32003): the display system's state, asked 2473 times in the four recordings.
-///
-/// Request (simple, 40 bytes): NDR and the 64-bit seed of the state the client has cached, as two words. SkyLight's
-/// `get_current_display_system_state` sends `cached->seed` (0 when it has none; it is the value at wire offset 4 of
-/// the state it decoded) and, in the recordings, the seed is 0 in 43 requests and 8 in the other 2430. Reply
-/// ([`ArrayReply`], 56 bytes): complex with one out-of-line region and its byte count. Recorded: the 43 with seed 0 got
-/// 2534 bytes (the serialized state, identical in the 23 whose region the dump kept), the other 2430 got address 0, size 0
-/// and count 0, meaning "unchanged". The client's decode: a reply whose region is empty returns its cached state, which
-/// is NULL when it has none, so with an empty answer it asks again on every use; a non-empty one is decoded as
-/// u32, u64 seed, four u32 (one a bool), the display count at 0x20 and then each display with its modes (the recorded
-/// reply is [`RECORDED_DISPLAY_SYSTEM_STATE`], served as it is apart from the seed).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetDisplaySystemState {
-    /// The low word of the client's cached seed: 0 in 43 requests and 8 in 2430.
-    pub first: Word,
-    /// The high word: 0 in 2473 of 2473.
-    pub second: Word,
-}
-
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct TwoWordsRequest {
-    ndr: NdrRecord,
-    first: U32,
-    second: U32,
-}
-const _: () = assert!(size_of::<TwoWordsRequest>() == 16);
-
-impl RequestMessage for GetDisplaySystemState {
-    const ID: MessageId = MessageId(32003);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) = fixed::<TwoWordsRequest>(message)?;
-        Ok(Self {
-            first: Word(body.first.get()),
-            second: Word(body.second.get()),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let body = TwoWordsRequest {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            first: self.first.0.into(),
-            second: self.second.0.into(),
-        };
-        MessageBuilder::request(Self::ID).fixed(&body).build()
+request! {
+    /// `GetDisplaySystemState` (32003): the display system's state, asked 2473 times in the four recordings.
+    ///
+    /// Request (simple, 40 bytes): NDR and the 64-bit seed of the state the client has cached, as two words. SkyLight's
+    /// `get_current_display_system_state` sends `cached->seed` (0 when it has none; it is the value at wire offset 4 of
+    /// the state it decoded) and, in the recordings, the seed is 0 in 43 requests and 8 in the other 2430. Reply
+    /// ([`ArrayReply`], 56 bytes): complex with one out-of-line region and its byte count. Recorded: the 43 with seed 0 got
+    /// 2534 bytes (the serialized state, identical in the 23 whose region the dump kept), the other 2430 got address 0, size 0
+    /// and count 0, meaning "unchanged". The client's decode: a reply whose region is empty returns its cached state, which
+    /// is NULL when it has none, so with an empty answer it asks again on every use; a non-empty one is decoded as
+    /// u32, u64 seed, four u32 (one a bool), the display count at 0x20 and then each display with its modes (the recorded
+    /// reply is [`RECORDED_DISPLAY_SYSTEM_STATE`], served as it is apart from the seed).
+    #[derive(Copy, Eq)]
+    GetDisplaySystemState = 32003 {
+        /// The low word of the client's cached seed: 0 in 43 requests and 8 in 2430.
+        first: Word,
+        /// The high word: 0 in 2473 of 2473.
+        second: Word,
     }
 }
 
@@ -894,7 +684,7 @@ mod tests {
     use sugarplum_models::PortKind;
 
     use super::*;
-    use crate::message::encode_request;
+    use crate::message::{Message, encode_request};
     use crate::request::{Call, decode};
 
     use crate::connection::{CopySpaces, CopySpacesForWindows};

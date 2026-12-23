@@ -10,6 +10,7 @@ use zerocopy::little_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::body::BodyReader;
+use crate::macros::request;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::routine::{ReplyMessage, RequestMessage};
 
@@ -28,24 +29,13 @@ pub struct ServerVersion(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientFlags(pub [u32; 3]);
 
-/// `GetSessionPort` (29010): the client asks for a send right to the session port.
-///
-/// The request is a bare 24-byte header: its only argument is the reply port. The reply
-/// ([`GetSessionPortReply`]) is 40 bytes, complex, with one port descriptor. 139 of the 145 requests in the four recordings
-/// got it; the other 6 got the 36-byte status reply 1000 (`kCGErrorFailure`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetSessionPort;
-
-impl RequestMessage for GetSessionPort {
-    const ID: MessageId = MessageId(29010);
-
-    fn decode(_: &Message<'_>) -> Result<Self, MigError> {
-        Ok(Self)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID).build()
-    }
+request! {
+    /// `GetSessionPort` (29010): the client asks for a send right to the session port.
+    ///
+    /// The request is a bare 24-byte header: its only argument is the reply port. The reply
+    /// ([`GetSessionPortReply`]) is 40 bytes, complex, with one port descriptor. 139 of the 145 requests in the four recordings
+    /// got it; the other 6 got the 36-byte status reply 1000 (`kCGErrorFailure`).
+    GetSessionPort = 29010
 }
 
 /// The reply to [`GetSessionPort`]: a send right to the session port (`MAKE_SEND`; the recorded name was
@@ -63,20 +53,9 @@ impl ReplyMessage for GetSessionPortReply {
     }
 }
 
-/// `GetCoreGraphicsServerVersion` (29000): the request is a bare 24-byte header.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetCoreGraphicsServerVersion;
-
-impl RequestMessage for GetCoreGraphicsServerVersion {
-    const ID: MessageId = MessageId(29000);
-
-    fn decode(_: &Message<'_>) -> Result<Self, MigError> {
-        Ok(Self)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID).build()
-    }
+request! {
+    /// `GetCoreGraphicsServerVersion` (29000): the request is a bare 24-byte header.
+    GetCoreGraphicsServerVersion = 29000
 }
 
 /// The body of the reply: the fields `_XGetCoreGraphicsServerVersion` stores at offsets 40 to 59.
@@ -221,32 +200,13 @@ impl ReplyMessage for NewConnectionPortReply {
     }
 }
 
-/// `ConnectionGetPIDAndVersion` (29801): the request is 36 bytes, simple: the NDR record and the
-/// connection id.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ConnectionGetPidAndVersion {
-    /// The connection id, as `NewConnectionPort` replied it.
-    pub cid: ConnectionId,
-}
-
-impl RequestMessage for ConnectionGetPidAndVersion {
-    const ID: MessageId = MessageId(29801);
-
-    /// The stub replies [`MigError::BadArguments`] if the body is too short.
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (body, _) =
-            ConnectionBody::read_from_prefix(message.body).map_err(|_| MigError::BadArguments)?;
-        Ok(Self {
-            cid: ConnectionId(body.cid.get()),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let body = ConnectionBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            cid: self.cid.0.into(),
-        };
-        MessageBuilder::request(Self::ID).fixed(&body).build()
+request! {
+    /// `ConnectionGetPIDAndVersion` (29801): the request is 36 bytes, simple: the NDR record and the
+    /// connection id.
+    #[derive(Copy, Eq)]
+    ConnectionGetPidAndVersion = 29801 {
+        /// The connection id, as `NewConnectionPort` replied it.
+        cid: ConnectionId,
     }
 }
 

@@ -8,30 +8,38 @@
 
 use num_enum::IntoPrimitive;
 use sugarplum_models::{
-    ColorSpaceId, EventMask, MessageId, PortHandle, ProcessSerialNumber, ReturnCode, SessionId,
-    SpaceMask, SymbolicHotKey, WindowId, WindowLocal, WindowTags,
+    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, MessageId, PortHandle,
+    ProcessSerialNumber, ReturnCode, SessionId, SpaceMask, StructuralRegionId, SymbolicHotKey,
+    WindowId, WindowLocal, WindowTags,
 };
-use zerocopy::little_endian::U32;
 
-use crate::body::{BodyReader, MAX_NAME};
+use crate::body::{BodyReader, Name, OutOfLine, OutOfLineList, Words};
+use crate::macros::request;
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
+use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::{ArrayReply, ArrayRoutine};
-use crate::window::{
-    BoolReply, WordsReply, bare_request, decode_set_property, name_request, words_request,
-};
+use crate::window::{BoolReply, WordsReply};
 
-words_request! {
+request! {
     /// `CoalesceEventsInMask` (29408): by its name, which events the server may coalesce for this connection (34 samples,
     /// `0x20000000` in 8 of 8). The mask is not understood: nothing recorded shows that its bits are those of an
     /// [`EventMask`]. Reply: a status.
-    CoalesceEventsInMask = 29408 { mask: u32 }
+    #[derive(Copy)]
+    CoalesceEventsInMask = 29408 {
+        /// The mask, not understood.
+        mask: u32,
+    }
 }
-words_request! {
+request! {
     /// `DisableUpdateForConnection` (29236): stop the connection's window updates from reaching the screen until
     /// [`ReenableUpdateForConnectionSync`] (279 samples, the first word is 1 in 72 of 72: a count, probably of the
     /// connection's updates to disable). No reply port. The server counts them and does not batch anything yet.
-    DisableUpdateForConnection = 29236 { count: u32 }
+    #[derive(Copy)]
+    DisableUpdateForConnection = 29236 {
+        /// Probably a count of the connection's updates to disable.
+        count: u32,
+    }
 }
 /// `ReenableUpdateForConnectionSync` (29238): the counterpart of [`DisableUpdateForConnection`] (279 samples). Complex: two
 /// port descriptors (a null one and a send right, both `MOVE_SEND`), which the relay turns into handles and this type
@@ -64,54 +72,96 @@ impl RequestMessage for ReenableUpdateForConnectionSync {
             .build()
     }
 }
-words_request! {
+request! {
     /// `SetSymbolicHotKeyWithOption` (29409): enable or disable a symbolic hot key (56 samples). Four words:
     /// `kind` (2 to 5), 0, the hot key number (`0xa3`, `0xa4`, `0xaf`, `0xb0`, `0xbd`: Big Sur's `CGSSymbolicHotKey`
     /// numbers) and an option (0 or 1). Their meanings are from the names and are not confirmed. Reply: a status.
-    SetSymbolicHotKeyWithOption = 29409 { kind: u32, zero: u32, hot_key: SymbolicHotKey, option: u32 }
+    #[derive(Copy)]
+    SetSymbolicHotKeyWithOption = 29409 {
+        /// Not understood: 2 to 5.
+        kind: u32,
+        /// Not understood: 0.
+        zero: u32,
+        /// The hot key.
+        hot_key: SymbolicHotKey,
+        /// Not understood: 0 or 1.
+        option: u32,
+    }
 }
-words_request! {
+request! {
     /// `DisplayChangedSeedCheckValidity` (29672): whether a display-changed seed is still current (52 samples, seed 4).
     /// Reply: [`BoolReply`], true in 12 of 12.
-    DisplayChangedSeedCheckValidity = 29672 { seed: sugarplum_models::DisplayChangedSeed }
+    #[derive(Copy)]
+    DisplayChangedSeedCheckValidity = 29672 {
+        /// The seed to check.
+        seed: DisplayChangedSeed,
+    }
 }
-words_request! {
+request! {
     /// `CompleteServiceReq` (29341): an app says it has done a show or hide request (3 samples: the request id `0xc` and a
     /// 0). No reply port in any of its 10 recorded requests: it is never answered.
-    CompleteServiceReq = 29341 { id: u32, zero: u32 }
+    #[derive(Copy)]
+    CompleteServiceReq = 29341 {
+        /// The id of the show or hide request.
+        id: u32,
+        /// Not understood: 0.
+        zero: u32,
+    }
 }
-words_request! {
+request! {
     /// `AppShowHideOp` (29343): ask another process to show or hide (10 samples). Three words: the operation (7 in 6
     /// requests, 2 in 4: not decoded), and the target's process serial number, high word (0) then low (`0x2f02f` TextEdit, `0x33033`
     /// Calculator). Reply: a status. All 10 requests have a reply port; the recordings have no `rep` for them. The server queues
     /// a service request for the target.
-    AppShowHideOp = 29343 { op: u32, psn: sugarplum_models::ProcessSerialNumber }
+    #[derive(Copy)]
+    AppShowHideOp = 29343 {
+        /// The operation, not decoded: 7 or 2.
+        op: u32,
+        /// The target process.
+        psn: ProcessSerialNumber,
+    }
 }
-words_request! {
+request! {
     /// `CopyColorSpace` (29854, session port): the serialized color space the client registered under an identifier
     /// (50 samples, two identifiers: `0x7ba06ee3` and `0xdf7d28d9`). Reply: [`ArrayReply`] of a binary plist (3834 and
     /// 61 bytes).
-    CopyColorSpace = 29854 { id: ColorSpaceId }
+    #[derive(Copy)]
+    CopyColorSpace = 29854 {
+        /// The color space's identifier.
+        id: ColorSpaceId,
+    }
 }
-words_request! {
+request! {
     /// `GetOnScreenWindowCount` (29268): how many of a connection's windows are on screen (96 samples; 36 bytes, the
     /// connection id). Connection id 0 asks for all windows, and any client may ask about any connection. Reply:
     /// [`WordsReply`] of one word, the count.
-    GetOnScreenWindowCount = 29268 { cid: sugarplum_models::ConnectionId }
+    #[derive(Copy)]
+    GetOnScreenWindowCount = 29268 {
+        /// The connection, or 0 for all windows.
+        cid: ConnectionId,
+    }
 }
-words_request! {
+request! {
     /// `IsSymbolicHotKeyEnabled` (29813, session port): whether a symbolic hot key is enabled (29 samples, ids `0xa4` and
     /// `0x3c`). Reply: [`WordsReply`] of one word: 1, or 0 for a disabled key and for an id above [`LAST_SYMBOLIC_HOT_KEY`].
-    IsSymbolicHotKeyEnabled = 29813 { hot_key: SymbolicHotKey }
+    #[derive(Copy)]
+    IsSymbolicHotKeyEnabled = 29813 {
+        /// The hot key.
+        hot_key: SymbolicHotKey,
+    }
 }
 /// The highest symbolic hot key id the stubs of [`IsSymbolicHotKeyEnabled`] and [`GetSymbolicHotKeyRepresentation`] know.
 pub const LAST_SYMBOLIC_HOT_KEY: SymbolicHotKey = SymbolicHotKey(0xbd);
 
-words_request! {
+request! {
     /// `GetSymbolicHotKeyRepresentation` (29822, session port): what a symbolic hot key is pressed with (24 samples, all id
     /// `0xa4`). Reply: [`GetSymbolicHotKeyRepresentationReply`], or status 1007 alone for an id above
     /// [`LAST_SYMBOLIC_HOT_KEY`].
-    GetSymbolicHotKeyRepresentation = 29822 { hot_key: SymbolicHotKey }
+    #[derive(Copy)]
+    GetSymbolicHotKeyRepresentation = 29822 {
+        /// The hot key.
+        hot_key: SymbolicHotKey,
+    }
 }
 
 /// What a symbolic hot key is pressed with, and so what the parameters of a [`HotKeyRepresentation`] are. The numbers and
@@ -179,16 +229,22 @@ impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
     }
 }
 
-words_request! {
+request! {
     /// `GetWindowListWithTags` (29266): a connection's windows by their tags, front to back (44 samples; 60 bytes, both masks
     /// 0 and the on-screen flag 1 in every one). Connection id 0 asks for all windows, and any client may ask about any
     /// connection. A window is listed if any one bit of `any_set` is set in its first 64 tags and any one bit of `any_clear`
     /// is clear in them; a mask of 0 takes every window. Reply: [`GetWindowListWithTagsReply`].
+    #[derive(Copy)]
     GetWindowListWithTags = 29266 {
-        cid: sugarplum_models::ConnectionId,
+        /// The connection, or 0 for all windows.
+        cid: ConnectionId,
+        /// The most windows to list.
         max: u32,
+        /// Whether to list only the windows that are on screen.
         on_screen: bool,
+        /// Tags of which a listed window has at least one set, or none for any window.
         any_set: WindowTags,
+        /// Tags of which a listed window has at least one clear, or none for any window.
         any_clear: WindowTags,
     }
 }
@@ -217,127 +273,79 @@ impl ReplyMessage for GetWindowListWithTagsReply {
     }
 }
 
-/// `RegisterColorSpace` (29853, session port): make the server know a serialized color space and name it (8 samples, one
-/// payload: the 3834-byte binary plist of an ICC profile, the same bytes [`recorded_color_space`] has for `0x7ba06ee3`).
-/// Complex, 56 bytes: one out-of-line descriptor, the NDR record and the byte count, which must be the descriptor's size.
-/// Reply: [`WordsReply`] of one word, the identifier, which `CopyColorSpace` then takes from any client.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RegisterColorSpace {
-    /// The color space, as the property list the client serialized it into.
-    pub plist: Vec<u8>,
-}
-
-impl RequestMessage for RegisterColorSpace {
-    const ID: MessageId = MessageId(29853);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let plist = body.region(1)?.to_vec();
-        body.finish()?;
-        Ok(Self { plist })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .counted_region(&self.plist, 1)
-            .build()
+request! {
+    /// `RegisterColorSpace` (29853, session port): make the server know a serialized color space and name it (8 samples, one
+    /// payload: the 3834-byte binary plist of an ICC profile, the same bytes [`recorded_color_space`] has for `0x7ba06ee3`).
+    /// Complex, 56 bytes: one out-of-line descriptor, the NDR record and the byte count, which must be the descriptor's size.
+    /// Reply: [`WordsReply`] of one word, the identifier, which `CopyColorSpace` then takes from any client.
+    #[derive(Eq)]
+    RegisterColorSpace = 29853 {
+        /// The color space, as the property list the client serialized it into.
+        plist: Vec<u8> as OutOfLine,
     }
 }
 
-bare_request! {
+request! {
     /// `GetKeyFocusProcess` (29339): which process has the keyboard (45 samples). Reply: [`WordsReply`] of three words,
     /// the process serial number (high, low) and a one-byte boolean flag that is 1 in 41 of 45 replies and 0 in 4.
     GetKeyFocusProcess = 29339
 }
-bare_request! {
+request! {
     /// `EnsureSpaceSwitchToActiveProcess` (29650): 24 bytes, no reply port (8 samples). Not understood beyond the name.
     EnsureSpaceSwitchToActiveProcess = 29650
 }
-bare_request! {
+request! {
     /// `DequeueHideOrShowServiceReq` (29448): take the next show or hide request for this process (10 samples). Reply:
     /// [`WordsReply`] of four words: the operation (3 in 6 replies, 2 in 4; it is not the request's own operation word, which is 7
     /// where this one is 3), the request id, and the process serial number.
     DequeueHideOrShowServiceReq = 29448
 }
-name_request! {
+request! {
     /// `IsCursorRegistered` (29329): whether a cursor name is registered (24 samples: `com.apple.coregraphics.Arrow`
     /// true in 16 and `com.apple.coregraphics.IBeam` in 4; `com.apple.cursor.34` false in 3 and true in 1). Reply: [`BoolReply`].
-    IsCursorRegistered = 29329
+    #[derive(Eq)]
+    IsCursorRegistered = 29329 {
+        /// The cursor's name.
+        name: String as Name,
+    }
 }
-name_request! {
+request! {
     /// `SetRegisteredCursor` (29328): make a registered cursor the current one (70 samples, no reply port).
-    SetRegisteredCursor = 29328
-}
-/// `GetConnectionProperty` (29382): a connection property by name (11 samples, `ConnectionDefaultSpace`). Request: the
-/// connection id (the sender's own in 3 of 3) and the key. Reply: [`ArrayReply`] of the value as a binary plist, empty
-/// (not set) in 3 of 3.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct GetConnectionProperty {
-    /// The connection.
-    pub cid: sugarplum_models::ConnectionId,
-    /// The key.
-    pub name: String,
-}
-
-impl RequestMessage for GetConnectionProperty {
-    const ID: MessageId = MessageId(29382);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            cid: body.value()?,
-            name: body.string(MAX_NAME)?.to_utf8()?,
-        };
-        body.finish()?;
-        Ok(request)
+    #[derive(Eq)]
+    SetRegisteredCursor = 29328 {
+        /// The cursor's name.
+        name: String as Name,
     }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.cid)
-            .string(&self.name)
-            .build()
+}
+request! {
+    /// `GetConnectionProperty` (29382): a connection property by name (11 samples, `ConnectionDefaultSpace`). Request: the
+    /// connection id (the sender's own in 3 of 3) and the key. Reply: [`ArrayReply`] of the value as a binary plist, empty
+    /// (not set) in 3 of 3.
+    #[derive(Eq)]
+    GetConnectionProperty = 29382 {
+        /// The connection.
+        cid: ConnectionId,
+        /// The key.
+        name: String as Name,
     }
 }
 
-/// `SetConnectionProperty` (29381): set a connection property (9 samples: `suspendResume`, `SetsCursorInBackground`).
-/// The same layout as `SetWindowProperty` without the window: the key as an inline string, then the byte count of the value,
-/// a one-object binary plist, out of line. No reply port in any of its 38 recorded requests: it is never answered. The plist is kept as sent.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetConnectionProperty {
-    /// The connection: the sender's own id in 9 of 9.
-    pub cid: sugarplum_models::ConnectionId,
-    /// The key.
-    pub key: String,
-    /// The value, as the plist bytes.
-    pub plist: Vec<u8>,
-}
-
-impl RequestMessage for SetConnectionProperty {
-    const ID: MessageId = MessageId(29381);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (cid, key, plist) = decode_set_property(message)?;
-        Ok(Self {
-            cid,
-            key,
-            plist: plist.to_vec(),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.cid)
-            .string(&self.key)
-            .counted_region(&self.plist, 1)
-            .build()
+request! {
+    /// `SetConnectionProperty` (29381): set a connection property (9 samples: `suspendResume`, `SetsCursorInBackground`).
+    /// The same layout as `SetWindowProperty` without the window: the key as an inline string, then the byte count of the value,
+    /// a one-object binary plist, out of line. No reply port in any of its 38 recorded requests: it is never answered. The plist is kept as sent.
+    #[derive(Eq)]
+    SetConnectionProperty = 29381 {
+        /// The connection: the sender's own id in 9 of 9.
+        cid: ConnectionId,
+        /// The key.
+        key: String as Name,
+        /// The value, as the plist bytes.
+        plist: Vec<u8> as OutOfLine,
     }
 }
 
-bare_request! {
+request! {
     /// `GetPortStreamOutofline` (29317): fetch the connection's queued events (444 recorded calls, 209 with nothing to
     /// deliver), which WindowServer announced with a bare wakeup message on the connection's event port. Reply:
     /// [`ArrayReply`] whose out-of-line bytes are a stream of records, events and connection notifications, in
@@ -345,266 +353,193 @@ bare_request! {
     /// empty stream is the answer for "nothing queued".
     GetPortStreamOutofline = 29317
 }
-words_request! {
+request! {
     /// `GetRealtimeDisplayDataShmemPort` (29703, connection port): a memory entry with the realtime display data (1235
     /// samples). One word, `0x5b81c5c0` in all of them: the display id, which
     /// [`SetMenuBars`](crate::menu_bar::SetMenuBars) carries too. Reply: a port (`COPY_SEND`). The client maps
     /// 0x40 bytes of the page read-only ([`crate::shmem::Page::access`]); their contents are not known.
-    GetRealtimeDisplayDataShmemPort = 29703 { display: sugarplum_models::DisplayId }
+    #[derive(Copy)]
+    GetRealtimeDisplayDataShmemPort = 29703 {
+        /// The display.
+        display: DisplayId,
+    }
 }
-words_request! {
+request! {
     /// `DisplayGetRefreshTiming` (30023): the display's refresh timing (1235 samples, always right after the call
     /// above, with the same word). Reply: [`WordsReply`] of four words, `0 0 0x01fca055 0` in 56 of 56: a recorded
     /// constant, probably a refresh interval in nanoseconds (33.33 ms, 30 Hz, on the reference VM, which has no GPU).
-    DisplayGetRefreshTiming = 30023 { display: sugarplum_models::DisplayId }
+    #[derive(Copy)]
+    DisplayGetRefreshTiming = 30023 {
+        /// The display.
+        display: DisplayId,
+    }
 }
-words_request! {
+request! {
     /// `ReserveStructuralRegionIDRange` (29645): reserve a range of structural region ids (12 samples, 1000 = `0x3e8`).
     /// Reply: [`WordsReply`] of two words, the first id as a `u64` (`0xfb3` in the sample).
-    ReserveStructuralRegionIDRange = 29645 { count: u32, zero: u32 }
+    #[derive(Copy)]
+    ReserveStructuralRegionIDRange = 29645 {
+        /// How many ids to reserve.
+        count: u32,
+        /// Not understood: 0.
+        zero: u32,
+    }
 }
-words_request! {
+request! {
     /// `StructuralRegionSetEventMask` (29598, 1089 samples, no reply port): a structural region's event mask, the region's
     /// `u64` id (low, high) and a 32-bit mask (`0x04400034` in the sample).
-    StructuralRegionSetEventMask = 29598 { id: sugarplum_models::StructuralRegionId, mask: EventMask }
+    #[derive(Copy)]
+    StructuralRegionSetEventMask = 29598 {
+        /// The region.
+        id: StructuralRegionId,
+        /// The events it receives.
+        mask: EventMask,
+    }
 }
-words_request! {
+request! {
     /// `StructuralRegionSetClippedByWindow` (29599, 169 samples, no reply port): the region's id and a word that is 0 in
     /// every sample (presumably a window id, 0 for none).
-    StructuralRegionSetClippedByWindow = 29599 { id: sugarplum_models::StructuralRegionId, window: sugarplum_models::WindowId }
+    #[derive(Copy)]
+    StructuralRegionSetClippedByWindow = 29599 {
+        /// The region.
+        id: StructuralRegionId,
+        /// Presumably the window that clips it, 0 for none: 0 in every sample.
+        window: WindowId,
+    }
 }
-words_request! {
+request! {
     /// `RemoveStructuralRegion` (29594, 1110 samples, no reply port): the region's id.
-    RemoveStructuralRegion = 29594 { id: sugarplum_models::StructuralRegionId }
+    #[derive(Copy)]
+    RemoveStructuralRegion = 29594 {
+        /// The region.
+        id: StructuralRegionId,
+    }
 }
-words_request! {
+request! {
     /// `TrackingRegionSetIsEnabled` (29601, 1270 samples, no reply port): the region's id and an enable flag (1 in 750 of the
     /// 1270 requests, 0 in 520).
-    TrackingRegionSetIsEnabled = 29601 { id: sugarplum_models::StructuralRegionId, enabled: bool }
+    #[derive(Copy)]
+    TrackingRegionSetIsEnabled = 29601 {
+        /// The region.
+        id: StructuralRegionId,
+        /// Whether it is enabled.
+        enabled: bool,
+    }
 }
 
-/// `AddStructuralRegionOfType` (29593, 1194 samples, no reply port): add a structural region (a hit-test or tracking area)
-/// to a window, with its shape out of line. Body: a kind (1 in the samples), the window, three words that are not decoded
-/// (the third is nonzero in some requests of the open-and-save panel service, which also names window 0), the region's byte
-/// count, a word that is 0 in the samples, and the region's id (`u64`, from [`ReserveStructuralRegionIDRange`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct AddStructuralRegionOfType {
-    /// The region type: 1 in the samples.
-    pub kind: u32,
-    /// The window it belongs to.
-    pub wid: WindowId,
-    /// The shape in window coordinates: the recorded shapes include the title bar's buttons at 7 6 to 61 22 and boxes starting
-    /// at -4, and extend to 330 in a window whose frame was 326 wide at x=171, so they are not desktop coordinates.
-    pub shape: crate::region::Region<WindowLocal>,
-    /// The three words after the window, carried and sent back unchanged.
-    pub undecoded: UndecodedWords<3>,
-    /// The word after the byte count, 0 in the samples.
-    pub after_count: u32,
-    /// The id.
-    pub id: sugarplum_models::StructuralRegionId,
+request! {
+    /// `AddStructuralRegionOfType` (29593, 1194 samples, no reply port): add a structural region (a hit-test or tracking area)
+    /// to a window, with its shape out of line. Body: a kind (1 in the samples), the window, three words that are not decoded
+    /// (the third is nonzero in some requests of the open-and-save panel service, which also names window 0), the region's byte
+    /// count, a word that is 0 in the samples, and the region's id (`u64`, from [`ReserveStructuralRegionIDRange`]).
+    #[derive(Eq)]
+    AddStructuralRegionOfType = 29593 {
+        /// The region type: 1 in the samples.
+        kind: u32,
+        /// The window it belongs to.
+        wid: WindowId,
+        /// The three words after the window, carried and sent back unchanged.
+        undecoded: UndecodedWords<3>,
+        /// The shape in window coordinates: the recorded shapes include the title bar's buttons at 7 6 to 61 22 and boxes starting
+        /// at -4, and extend to 330 in a window whose frame was 326 wide at x=171, so they are not desktop coordinates.
+        shape: Region<WindowLocal> as OutOfLine,
+        /// The word after the byte count, 0 in the samples.
+        after_count: u32,
+        /// The id.
+        id: StructuralRegionId,
+    }
 }
 
 /// Words of a request that are not understood: kept as sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct UndecodedWords<const N: usize>(pub [u32; N]);
 
-impl RequestMessage for AddStructuralRegionOfType {
-    const ID: MessageId = MessageId(29593);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let kind = body.value()?;
-        let wid = body.value()?;
-        let undecoded = UndecodedWords(body.fixed::<[U32; 3]>()?.map(U32::get));
-        let shape = body.region(1)?;
-        let after_count = body.value()?;
-        let id = body.value()?;
-        body.finish()?;
-        Ok(Self {
-            kind,
-            wid,
-            shape: crate::region::Region::decode(shape).map_err(|_| MigError::BadArguments)?,
-            undecoded,
-            after_count,
-            id,
-        })
+impl<const N: usize> Words for UndecodedWords<N> {
+    const WORDS: usize = N;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self)
     }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.kind)
-            .value(self.wid)
-            .fixed(&self.undecoded.0.map(U32::new))
-            .counted_region(&self.shape.encode(), 1)
-            .value(self.after_count)
-            .value(self.id)
-            .build()
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.0)
     }
 }
 
-/// `StructuralRegionSetShape` (29595, 89 samples, no reply port): replace a structural region's shape. Body: the id (`u64`)
-/// and the region's byte count; the region is out of line.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructuralRegionSetShape {
-    /// The id.
-    pub id: sugarplum_models::StructuralRegionId,
-    /// The new shape, in window coordinates.
-    pub shape: crate::region::Region<WindowLocal>,
-}
-
-impl RequestMessage for StructuralRegionSetShape {
-    const ID: MessageId = MessageId(29595);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let id = body.value()?;
-        let shape = body.region(1)?;
-        body.finish()?;
-        Ok(Self {
-            id,
-            shape: crate::region::Region::decode(shape).map_err(|_| MigError::BadArguments)?,
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.id)
-            .counted_region(&self.shape.encode(), 1)
-            .build()
+request! {
+    /// `StructuralRegionSetShape` (29595, 89 samples, no reply port): replace a structural region's shape. Body: the id (`u64`)
+    /// and the region's byte count; the region is out of line.
+    #[derive(Eq)]
+    StructuralRegionSetShape = 29595 {
+        /// The id.
+        id: StructuralRegionId,
+        /// The new shape, in window coordinates.
+        shape: Region<WindowLocal> as OutOfLine,
     }
 }
 
-/// `SetKeyTranslationTable` (29426, 17 samples, no reply port): the keyboard's translation table, out of line: 5032 bytes
-/// in all 17 requests (`02 10 00 01 ec 00 00 00 08 ...`, the `uchr` data `UCKeyTranslate` reads, in the first 4096 bytes
-/// the dump keeps). Body: the byte count.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetKeyTranslationTable {
-    /// The table as sent.
-    pub table: Vec<u8>,
-}
-
-impl RequestMessage for SetKeyTranslationTable {
-    const ID: MessageId = MessageId(29426);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let table = body.region(1)?.to_vec();
-        body.finish()?;
-        Ok(Self { table })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .counted_region(&self.table, 1)
-            .build()
+request! {
+    /// `SetKeyTranslationTable` (29426, 17 samples, no reply port): the keyboard's translation table, out of line: 5032 bytes
+    /// in all 17 requests (`02 10 00 01 ec 00 00 00 08 ...`, the `uchr` data `UCKeyTranslate` reads, in the first 4096 bytes
+    /// the dump keeps). Body: the byte count.
+    #[derive(Eq)]
+    SetKeyTranslationTable = 29426 {
+        /// The table as sent.
+        table: Vec<u8> as OutOfLine,
     }
 }
 
-/// `SetBackgroundEventMaskAndShape` (29253, 88 samples, no reply port): the events this connection wants from the whole
-/// screen (`SLSSetBackgroundEventMask`), with a shape out of line: none (no bytes) in 54 samples and a region in 34. Body: the
-/// mask, the shape's byte count and a word that is 1 in 54 requests, every one with a shape among them, and 0 in 34 (not
-/// understood).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetBackgroundEventMaskAndShape {
-    /// The events it wants. An empty mask clears them.
-    pub mask: EventMask,
-    /// The shape. The recorded ones are the whole 1280x800 display, its left and right edges, and part of its top edge, one
-    /// point wide: desktop points by the look of it, but with one display at the origin nothing rules out another unit.
-    pub shape: crate::region::Region<crate::region::Unestablished>,
-    /// The word after the byte count, carried as sent.
-    pub undecoded: UndecodedWords<1>,
-}
-
-impl RequestMessage for SetBackgroundEventMaskAndShape {
-    const ID: MessageId = MessageId(29253);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let mask = body.value()?;
-        // No shape is no bytes at all in the samples, which is the empty region; a shape that is sent is a region.
-        let shape = body.region(1)?;
-        let undecoded = UndecodedWords([body.value()?]);
-        body.finish()?;
-        Ok(Self {
-            mask,
-            shape: crate::region::Region::decode(shape).map_err(|_| MigError::BadArguments)?,
-            undecoded,
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let shape = if self.shape.is_empty() {
-            Vec::new()
-        } else {
-            self.shape.encode()
-        };
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.mask)
-            .counted_region(&shape, 1)
-            .fixed(&self.undecoded.0.map(U32::new))
-            .build()
+request! {
+    /// `SetBackgroundEventMaskAndShape` (29253, 88 samples, no reply port): the events this connection wants from the whole
+    /// screen (`SLSSetBackgroundEventMask`), with a shape out of line: none (no bytes) in 54 samples and a region in 34. Body: the
+    /// mask, the shape's byte count and a word that is 1 in 54 requests, every one with a shape among them, and 0 in 34 (not
+    /// understood).
+    #[derive(Eq)]
+    SetBackgroundEventMaskAndShape = 29253 {
+        /// The events it wants. An empty mask clears them.
+        mask: EventMask,
+        /// The shape. The recorded ones are the whole 1280x800 display, its left and right edges, and part of its top edge, one
+        /// point wide: desktop points by the look of it, but with one display at the origin nothing rules out another unit.
+        shape: Region<Unestablished> as OutOfLine,
+        /// The word after the byte count, carried as sent.
+        undecoded: UndecodedWords<1>,
     }
 }
 
-words_request! {
+request! {
     /// `CopySpaces` (29524): the Space ids a mask selects (50 samples, mask `0x80007`).
     /// Reply: [`ArrayReply`] of `u64` ids, whose count is the number of ids: the one Space `1` on the reference VM.
-    CopySpaces = 29524 { mask: SpaceMask }
-}
-
-/// `CopySpacesForWindows` (29525): the Spaces that hold windows (42 samples). Request (complex, one out-of-line array of
-/// `u32` window ids): a mask (`0x10007` and `0x40007` in the samples) and the number of windows (1, equal to the array's
-/// size over four, rounded down, else `MIG_TYPE_ERROR`). Reply: [`ArrayReply`] of `u64` Space ids, whose count is the
-/// number of ids.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CopySpacesForWindows {
-    /// Which Spaces to report.
-    pub mask: SpaceMask,
-    /// The windows.
-    pub windows: Vec<WindowId>,
-}
-
-impl RequestMessage for CopySpacesForWindows {
-    const ID: MessageId = MessageId(29525);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let mask = body.value()?;
-        let windows = body.region(size_of::<U32>())?;
-        body.finish()?;
-        // What is left of a size that is not a multiple of four is not read.
-        let (windows, _) = windows.as_chunks();
-        Ok(Self {
-            mask,
-            windows: windows
-                .iter()
-                .map(|&window| WindowId(u32::from_le_bytes(window)))
-                .collect(),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let bytes: Vec<u8> = self
-            .windows
-            .iter()
-            .flat_map(|window| window.0.to_le_bytes())
-            .collect();
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.mask)
-            .counted_region(&bytes, size_of::<U32>())
-            .build()
+    #[derive(Copy)]
+    CopySpaces = 29524 {
+        /// Which Spaces to report.
+        mask: SpaceMask,
     }
 }
 
-words_request! {
+request! {
+    /// `CopySpacesForWindows` (29525): the Spaces that hold windows (42 samples). Request (complex, one out-of-line array of
+    /// `u32` window ids): a mask (`0x10007` and `0x40007` in the samples) and the number of windows (1, equal to the array's
+    /// size over four, rounded down, else `MIG_TYPE_ERROR`). Reply: [`ArrayReply`] of `u64` Space ids, whose count is the
+    /// number of ids.
+    #[derive(Eq)]
+    CopySpacesForWindows = 29525 {
+        /// Which Spaces to report.
+        mask: SpaceMask,
+        /// The windows.
+        windows: Vec<WindowId> as OutOfLineList,
+    }
+}
+
+request! {
     /// `CopySessionClientDictionary` (29016, service port): the session's description for a client (20 samples). Three words:
     /// the client's audit session id, its user id and a 0 that is not understood: (100006, 501, 0) in all 20 requests. Reply: [`ArrayReply`] of a binary plist, see [`session_dictionary`].
-    CopySessionClientDictionary = 29016 { audit_session: u32, uid: u32, zero: u32 }
+    #[derive(Copy)]
+    CopySessionClientDictionary = 29016 {
+        /// The client's audit session id.
+        audit_session: u32,
+        /// The client's user id.
+        uid: u32,
+        /// Not understood: 0.
+        zero: u32,
+    }
 }
 
 /// The user the server runs as, which the session dictionary names.

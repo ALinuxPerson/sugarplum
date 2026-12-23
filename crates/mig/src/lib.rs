@@ -7,7 +7,8 @@
 //! - [`message`]: the layout of a forwarded Mach message (header, descriptors, NDR record), a builder for
 //!   one, and the 36-byte MIG error reply.
 //! - [`body`]: the fields of a message body: a reader that follows the stubs' rules and the matching methods of the
-//!   message builder.
+//!   message builder, and the codecs that lay out a request's fields.
+//! - `macros`: `request!`, which declares a request from the list of its fields.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server (generated from
 //!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
@@ -42,6 +43,7 @@ pub mod body;
 pub mod connection;
 pub mod event_stream;
 pub mod handshake;
+mod macros;
 pub mod menu_bar;
 pub mod message;
 pub mod plist;

@@ -7,122 +7,20 @@
 //! and which are recorded constants with their sample counts.
 
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, EventMask, HostTime,
-    MessageId, PixelScale, PortHandle, ReturnCode, WindowId, WindowLevel, WindowLocal, WindowTags,
+    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
+    EventMask, HostTime, MessageId, PixelScale, PortHandle, ProcessSerialNumber, ReturnCode,
+    WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use crate::body::{BodyReader, MAX_NAME, Words};
+use crate::body::{BodyReader, Codec, Field, InlineRegion, List, Name, OutOfLine};
+use crate::macros::request;
 use crate::menu_bar::SetMenuBars;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
-
-/// A request that is a window and typed words.
-macro_rules! window_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal { $($(#[$fdoc:meta])* $field:ident: $ty:ty),* $(,)? }) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        pub struct $name {
-            /// The window.
-            pub wid: WindowId,
-            $($(#[$fdoc])* #[doc = "A word of the request, described on the type."] pub $field: $ty,)*
-        }
-
-        impl $crate::routine::RequestMessage for $name {
-            const ID: $crate::MessageId = $crate::MessageId($id);
-
-            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                let mut body = $crate::body::BodyReader::new(message)?;
-                let request = Self { wid: body.value()?, $($field: body.value()?,)* };
-                body.finish()?;
-                Ok(request)
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                $crate::message::MessageBuilder::request(Self::ID).ndr().value(self.wid)$(.value(self.$field))*.build()
-            }
-        }
-    };
-}
-
-/// A request that is only typed words after the NDR record (no window).
-macro_rules! words_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal { $($(#[$fdoc:meta])* $field:ident: $ty:ty),* $(,)? }) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq)]
-        pub struct $name {
-            $($(#[$fdoc])* #[doc = "A word of the request, described on the type."] pub $field: $ty,)*
-        }
-
-        impl $crate::routine::RequestMessage for $name {
-            const ID: $crate::MessageId = $crate::MessageId($id);
-
-            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                let mut body = $crate::body::BodyReader::new(message)?;
-                let request = Self { $($field: body.value()?,)* };
-                body.finish()?;
-                Ok(request)
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                $crate::message::MessageBuilder::request(Self::ID).ndr()$(.value(self.$field))*.build()
-            }
-        }
-    };
-}
-
-/// A request that is only a header: no arguments.
-macro_rules! bare_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal) => {
-        $(#[$doc])*
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $name;
-
-        impl $crate::routine::RequestMessage for $name {
-            const ID: $crate::MessageId = $crate::MessageId($id);
-
-            fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                Ok(Self)
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                $crate::message::MessageBuilder::request(Self::ID).build()
-            }
-        }
-    };
-}
-
-/// A request that is only a name, an inline MIG string.
-macro_rules! name_request {
-    ($(#[$doc:meta])* $name:ident = $id:literal) => {
-        $(#[$doc])*
-        #[derive(Clone, Debug, PartialEq, Eq)]
-        pub struct $name {
-            /// The name.
-            pub name: String,
-        }
-
-        impl $crate::routine::RequestMessage for $name {
-            const ID: $crate::MessageId = $crate::MessageId($id);
-
-            fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
-                let mut body = $crate::body::BodyReader::new(message)?;
-                let name = body.string($crate::body::MAX_NAME)?.to_utf8()?;
-                body.finish()?;
-                Ok(Self { name })
-            }
-
-            fn encode(&self) -> Vec<u8> {
-                $crate::message::MessageBuilder::request(Self::ID).ndr().string(&self.name).build()
-            }
-        }
-    };
-}
-
-pub(crate) use {bare_request, name_request, words_request};
 
 /// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and [`WordsReply`] of
 /// the wrong length for the routine does not compile.
@@ -172,7 +70,7 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
     }
 }
 
-words_request! {
+request! {
     /// `DoDeferredOrdering` (29368): `SLSDoDeferredOrdering(cid, wid, force, activate, time, event number, activation number)`,
     /// with which the app finishes a click whose ordering the server left to it. 68 bytes and no reply port in any of the 29
     /// samples: the client does not wait and the server never answers. The words are the process serial number (high, low),
@@ -180,119 +78,105 @@ words_request! {
     /// its event number and its activation number. In all 29 samples `force` and the event number are 0 (the probe posts
     /// events without numbers), and the activation number is 0 where `activate` is 0 and otherwise counts up (`0xa` to
     /// `0x16`).
+    #[derive(Copy)]
     DoDeferredOrdering = 29368 {
-        psn: sugarplum_models::ProcessSerialNumber,
+        /// The process serial number.
+        psn: ProcessSerialNumber,
+        /// `force`: the stub only tests it against 0. 0 in every sample.
         force: u32,
+        /// `activate`: the stub only tests it against 0.
         activate: u32,
+        /// The window.
         wid: WindowId,
+        /// The event's time.
         event_time: HostTime,
+        /// The event's number, 0 in every sample.
         event_number: i32,
+        /// The event's activation number: 0 where `activate` is 0.
         activation_number: u32,
     }
 }
 
-window_request! {
+request! {
     /// `SetWindowLevel` (29212): set a window's level. Request: the window and the level (24 in all 8 requests;
     /// the overlay's `SLSSetWindowLevel`). No reply port in any of its 8 recorded requests: it is never answered.
-    SetWindowLevel = 29212 { level: WindowLevel }
+    #[derive(Copy)]
+    SetWindowLevel = 29212 {
+        /// The window.
+        wid: WindowId,
+        /// The level.
+        level: WindowLevel,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowLevel` (29213): a window's level (283 samples). Reply: [`WordsReply`] of one word, the level (0, 20, 23, 24, 25,
     /// 2147483630, -2147483603, -2147483624 and -2147483626 recorded; the overlay's `SLSGetWindowLevel`).
-    GetWindowLevel = 29213 {}
+    #[derive(Copy)]
+    GetWindowLevel = 29213 {
+        /// The window.
+        wid: WindowId,
+    }
 }
 /// The most windows one `SetWindowListTags` names: the stub takes a count up to `0x400`.
 pub const MAX_LIST_WINDOWS: usize = 0x400;
 
-/// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 436
-/// samples; the stub takes 0 to `0x400` and a size of `0x30 + 4 * count`, and no windows is a success that changes
-/// nothing), the window ids, the tags as a 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
-/// with 0, the same bits again with 1). No reply port in any of its 436 recorded
-/// requests: it is never answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetWindowListTags {
-    /// The windows.
-    pub windows: Vec<WindowId>,
-    /// The bits to change. Only the low 64 are sent.
-    pub tags: WindowTags,
-    /// Clear the bits instead of setting them.
-    pub clear: bool,
-}
-
-impl RequestMessage for SetWindowListTags {
-    const ID: MessageId = MessageId(29247);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            windows: body.list(MAX_LIST_WINDOWS)?,
-            tags: body.value()?,
-            clear: body.value()?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .list(&self.windows)
-            .value(self.tags)
-            .value(self.clear)
-            .build()
+request! {
+    /// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 436
+    /// samples; the stub takes 0 to `0x400` and a size of `0x30 + 4 * count`, and no windows is a success that changes
+    /// nothing), the window ids, the tags as a 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
+    /// with 0, the same bits again with 1). No reply port in any of its 436 recorded
+    /// requests: it is never answered.
+    #[derive(Eq)]
+    SetWindowListTags = 29247 {
+        /// The windows.
+        windows: Vec<WindowId> as List<MAX_LIST_WINDOWS>,
+        /// The bits to change. Only the low 64 are sent.
+        tags: WindowTags,
+        /// Clear the bits instead of setting them.
+        clear: bool,
     }
 }
-window_request! {
+
+request! {
     /// `GetWindowTags` (29246): a window's tags (208 samples). Reply: [`WordsReply`] of two words, the 64 low tag bits
     /// (low word first; 0, 0x80000, 0x80001, 0x90000, 0x90401 recorded in the low word).
-    GetWindowTags = 29246 {}
+    #[derive(Copy)]
+    GetWindowTags = 29246 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `SetWindowEventMask` (29251): which events a window receives (159 samples). Request: the window and a 32-bit mask
     /// (`0x5c08`, `0xee5cffde`, `0xee5cfffe`, `0xee5effde`, ...). No reply port in any of its 159 recorded requests: it is
     /// never answered.
-    SetWindowEventMask = 29251 { mask: EventMask }
-}
-/// `SetWindowResolution` (29479): a window's backing scale (80 samples). Request: the window and the scale as an `f32` on the
-/// wire (1.0 in 80 of 80; the overlay's `SLSSetWindowResolution` takes an `f64`). No reply port in any of its 80 recorded requests: it is never answered.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct SetWindowResolution {
-    /// The window.
-    pub wid: WindowId,
-    /// Backing pixels per point.
-    pub resolution: PixelScale,
-}
-
-impl RequestMessage for SetWindowResolution {
-    const ID: MessageId = MessageId(29479);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            wid: body.value()?,
-            resolution: PixelScale::new(f64::from(body.value::<f32>()?)),
-        };
-        body.finish()?;
-        Ok(request)
+    #[derive(Copy)]
+    SetWindowEventMask = 29251 {
+        /// The window.
+        wid: WindowId,
+        /// The events the window receives.
+        mask: EventMask,
     }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .value(f32_of(self.resolution.get()))
-            .build()
+}
+request! {
+    /// `SetWindowResolution` (29479): a window's backing scale (80 samples). Request: the window and the scale as an `f32` on the
+    /// wire (1.0 in 80 of 80; the overlay's `SLSSetWindowResolution` takes an `f64`). No reply port in any of its 80 recorded requests: it is never answered.
+    #[derive(Copy)]
+    SetWindowResolution = 29479 {
+        /// The window.
+        wid: WindowId,
+        /// Backing pixels per point.
+        resolution: PixelScale,
     }
 }
 
-/// A scale as the wire's `f32`.
-const fn f32_of(value: f64) -> f32 {
-    value as f32
-}
-
-window_request! {
+request! {
     /// `GetWindowResolution` (29480): a window's backing scale (40 samples). Reply: [`ResolutionReply`].
-    GetWindowResolution = 29480 {}
+    #[derive(Copy)]
+    GetWindowResolution = 29480 {
+        /// The window.
+        wid: WindowId,
+    }
 }
 
 /// The reply to [`GetWindowResolution`] (40 bytes): a status and the scale as an `f32` (1.0 in 10 of 10).
@@ -306,36 +190,57 @@ impl ReplyMessage for ResolutionReply {
     type Request = GetWindowResolution;
 
     fn encode(&self) -> Vec<u8> {
-        ReplyMessage::encode(&WordsReply::<GetWindowResolution, 1>::new([f32_of(
-            self.resolution.get(),
-        )
-        .to_bits()]))
+        ReplyMessage::encode(&WordsReply::<GetWindowResolution, 1>::new([self
+            .resolution
+            .word()]))
     }
 }
 
-window_request! {
+request! {
     /// `SetWindowHasAlpha` (29261): whether a window has an alpha channel (8 samples, 1 in 2). Request: the window and a
     /// flag. No reply port in any of its 8 recorded requests: it is never answered. The overlay stores the opposite as `SLSSetWindowOpacity`.
-    SetWindowHasAlpha = 29261 { has_alpha: bool }
+    #[derive(Copy)]
+    SetWindowHasAlpha = 29261 {
+        /// The window.
+        wid: WindowId,
+        /// Whether it has an alpha channel.
+        has_alpha: bool,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowHasAlpha` (29262): the same (48 samples). Reply: a status and a one-byte boolean (the other bytes of
     /// the word are not written: `aaaaaa00` and `aaaaaa01` recorded).
-    GetWindowHasAlpha = 29262 {}
+    #[derive(Copy)]
+    GetWindowHasAlpha = 29262 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowDepth` (29222): the depth of a window's backing (48 samples). Reply: [`WordsReply`] of one word, 4 in 12
     /// of 12 (recorded constant; not understood: bytes per pixel is the guess that fits a 32-bit backing).
-    GetWindowDepth = 29222 {}
+    #[derive(Copy)]
+    GetWindowDepth = 29222 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `WindowIsOrderedIn` (29511): whether a window is on screen (331 samples). Reply: a status and a one-byte boolean.
-    WindowIsOrderedIn = 29511 {}
+    #[derive(Copy)]
+    WindowIsOrderedIn = 29511 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowShapeBounds` (29259): the bounds of a window's frame on the desktop (207 samples; `0 0 0 0` before the first
     /// shape and `840 60 232 321` after a move and a shape). Reply: [`ShapeBoundsReply`].
-    GetWindowShapeBounds = 29259 {}
+    #[derive(Copy)]
+    GetWindowShapeBounds = 29259 {
+        /// The window.
+        wid: WindowId,
+    }
 }
 
 /// The reply to [`GetWindowShapeBounds`] (52 bytes): a status and four words, x and y as `i32`s and the width and height as
@@ -360,30 +265,56 @@ impl ReplyMessage for ShapeBoundsReply {
     }
 }
 
-window_request! {
+request! {
     /// `SetWindowIsOneShot` (29256): a one-shot window is released after its first order out (8 samples, 1 in 2).
     /// No reply port in any of its 8 recorded requests: it is never answered. The meaning is from the name; nothing records its effect.
-    SetWindowIsOneShot = 29256 { one_shot: bool }
+    #[derive(Copy)]
+    SetWindowIsOneShot = 29256 {
+        /// The window.
+        wid: WindowId,
+        /// Whether it is a one-shot window.
+        one_shot: bool,
+    }
 }
-window_request! {
+request! {
     /// `SetWindowColorProfile` (29452): the color space identifier of a window (8 samples, `0x7ba06ee3`). The same
     /// number `CGColorSpaceGetIdentifier` gives. No reply port in any of its 8 recorded requests: it is never answered.
-    SetWindowColorProfile = 29452 { color_space: ColorSpaceId }
+    #[derive(Copy)]
+    SetWindowColorProfile = 29452 {
+        /// The window.
+        wid: WindowId,
+        /// The color space's identifier.
+        color_space: ColorSpaceId,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowColorProfile` (29453): the same (32 samples). Reply: [`WordsReply`] of one word, `0xdf7d28d9` in 8 of 8
     /// (the Big Sur VM's default, which `CreateWindow`'s reply also carries).
-    GetWindowColorProfile = 29453 {}
+    #[derive(Copy)]
+    GetWindowColorProfile = 29453 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `PackagesEnableWindowOcclusionNotifications` (29471): ask for occlusion notifications for a window (32 samples, 1
     /// in 8). Reply: a status and a one-byte boolean, false in 8 of 8.
-    PackagesEnableWindowOcclusionNotifications = 29471 { enable: bool }
+    #[derive(Copy)]
+    PackagesEnableWindowOcclusionNotifications = 29471 {
+        /// The window.
+        wid: WindowId,
+        /// Whether to enable them: 1 in every sample.
+        enable: bool,
+    }
 }
-window_request! {
+request! {
     /// `GetWindowMovementGroup` (29387): the windows that move with a window (218 samples). Reply:
     /// [`MovementGroupReply`].
-    GetWindowMovementGroup = 29387 {}
+    #[derive(Copy)]
+    GetWindowMovementGroup = 29387 {
+        /// The window.
+        wid: WindowId,
+    }
 }
 
 /// The reply to [`WindowIsOrderedIn`] and [`GetWindowHasAlpha`] and
@@ -460,73 +391,31 @@ impl ReplyMessage for MovementGroupReply {
 
 // ---------------------------------------------------------------------------------------------- regions
 
-/// `SetWindowOpaqueShape` (29225): the part of a window that is opaque (172 samples). Request (complex, one out-of-line
-/// region): the window and the region's byte count. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124
-/// of 172 and a 68-byte one (a rectangle with rounded corners) in 48. No reply port in any of its 172 recorded requests: it is never answered. Stored on the window; what the renderer
-/// does with it is not decided.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetWindowOpaqueShape {
-    /// The window.
-    pub wid: WindowId,
-    /// The opaque part, in window coordinates.
-    pub shape: Region<WindowLocal>,
-}
-
-impl RequestMessage for SetWindowOpaqueShape {
-    const ID: MessageId = MessageId(29225);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (wid, shape) = decode_shape(message)?;
-        Ok(Self { wid, shape })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        encode_shape(Self::ID, self.wid, &self.shape)
+request! {
+    /// `SetWindowOpaqueShape` (29225): the part of a window that is opaque (172 samples). Request (complex, one out-of-line
+    /// region): the window and the region's byte count. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124
+    /// of 172 and a 68-byte one (a rectangle with rounded corners) in 48. No reply port in any of its 172 recorded requests: it is never answered. Stored on the window; what the renderer
+    /// does with it is not decided.
+    #[derive(Eq)]
+    SetWindowOpaqueShape = 29225 {
+        /// The window.
+        wid: WindowId,
+        /// The opaque part, in window coordinates.
+        shape: Region<WindowLocal> as OutOfLine,
     }
 }
 
-/// `SetWindowEventShape` (29425): the part of a window that receives events (56 samples). The same layout as
-/// [`SetWindowOpaqueShape`]. The recorded regions extend four points beyond the window on every side (`-4 -4`
-/// to the window size plus 4), which is the resize margin AppKit asks for. No reply port in any of its 56 recorded requests: it is never answered. Stored on the window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetWindowEventShape {
-    /// The window.
-    pub wid: WindowId,
-    /// The event shape, in window coordinates.
-    pub shape: Region<WindowLocal>,
-}
-
-impl RequestMessage for SetWindowEventShape {
-    const ID: MessageId = MessageId(29425);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (wid, shape) = decode_shape(message)?;
-        Ok(Self { wid, shape })
+request! {
+    /// `SetWindowEventShape` (29425): the part of a window that receives events (56 samples). The same layout as
+    /// [`SetWindowOpaqueShape`]. The recorded regions extend four points beyond the window on every side (`-4 -4`
+    /// to the window size plus 4), which is the resize margin AppKit asks for. No reply port in any of its 56 recorded requests: it is never answered. Stored on the window.
+    #[derive(Eq)]
+    SetWindowEventShape = 29425 {
+        /// The window.
+        wid: WindowId,
+        /// The event shape, in window coordinates.
+        shape: Region<WindowLocal> as OutOfLine,
     }
-
-    fn encode(&self) -> Vec<u8> {
-        encode_shape(Self::ID, self.wid, &self.shape)
-    }
-}
-
-/// The fields of `SetWindowOpaqueShape` and `SetWindowEventShape`, which have the same layout: the window and the byte count
-/// of the shape.
-fn decode_shape(message: &Message<'_>) -> Result<(WindowId, Region<WindowLocal>), MigError> {
-    let mut body = BodyReader::with_regions(message, 1)?;
-    let wid = body.value()?;
-    let shape = body.region(1)?;
-    body.finish()?;
-    let shape = Region::decode(shape).map_err(|_| MigError::BadArguments)?;
-    Ok((wid, shape))
-}
-
-/// The request `id` with the fields that [`decode_shape`] reads.
-fn encode_shape(id: MessageId, wid: WindowId, shape: &Region<WindowLocal>) -> Vec<u8> {
-    MessageBuilder::request(id)
-        .ndr()
-        .value(wid)
-        .counted_region(&shape.encode(), 1)
-        .build()
 }
 
 /// `ShapeWindow` (29442): set a window's shape (92 samples). Request (complex, two out-of-line regions): the window, two
@@ -746,182 +635,142 @@ impl PropertyValue {
     }
 }
 
-/// `SetWindowProperty` (29248): set a named property of a window (24 samples: `kCGSWindowTitle`, `SpacesUnmovable`,
-/// `CaptureOnlyEventRegion`, `SetsCursorInBackground`, ...). Request (complex, one out-of-line region): NDR, the window,
-/// the key as an inline string (a 4-byte offset that is 0, a length that counts the terminating NUL, the bytes
-/// padded to four) and the byte count of the value, which is a binary plist of one object. No reply port in any of its 96 recorded requests: it is never answered.
-#[derive(Clone, Debug, PartialEq)]
-pub struct SetWindowProperty {
-    /// The window.
-    pub wid: WindowId,
-    /// The key.
-    pub key: String,
-    /// The value.
-    pub value: PropertyValue,
-}
-
-impl RequestMessage for SetWindowProperty {
-    const ID: MessageId = MessageId(29248);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let (wid, key, plist) = decode_set_property(message)?;
-        Ok(Self {
-            wid,
-            key,
-            value: PropertyValue::from_plist(plist),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .string(&self.key)
-            .counted_region(&self.value.to_plist(), 1)
-            .build()
+request! {
+    /// `SetWindowProperty` (29248): set a named property of a window (24 samples: `kCGSWindowTitle`, `SpacesUnmovable`,
+    /// `CaptureOnlyEventRegion`, `SetsCursorInBackground`, ...). Request (complex, one out-of-line region): NDR, the window,
+    /// the key as an inline string (a 4-byte offset that is 0, a length that counts the terminating NUL, the bytes
+    /// padded to four) and the byte count of the value, which is a binary plist of one object. No reply port in any of its 96 recorded requests: it is never answered.
+    SetWindowProperty = 29248 {
+        /// The window.
+        wid: WindowId,
+        /// The key.
+        key: String as Name,
+        /// The value.
+        value: PropertyValue as OutOfLine,
     }
 }
 
-/// The fields of `SetWindowProperty` and `SetConnectionProperty`, which have the same layout: what the property belongs
-/// to, the key and the bytes of the value.
-pub(crate) fn decode_set_property<'a, T: Words>(
-    message: &Message<'a>,
-) -> Result<(T, String, &'a [u8]), MigError> {
-    let mut body = BodyReader::with_regions(message, 1)?;
-    let owner = body.value()?;
-    let key = body.string(MAX_NAME)?.to_utf8()?;
-    let plist = body.region(1)?;
-    body.finish()?;
-    Ok((owner, key, plist))
-}
-
-/// `DeleteWindowProperty` (29249): remove a property (16 samples, `kCGSActiveWindowLevel`). Request (simple): the window
-/// and the key as above. No reply port in any of its 16 recorded requests: it is never answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeleteWindowProperty {
-    /// The window.
-    pub wid: WindowId,
-    /// The key.
-    pub key: String,
-}
-
-impl RequestMessage for DeleteWindowProperty {
-    const ID: MessageId = MessageId(29249);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            wid: body.value()?,
-            key: body.string(MAX_NAME)?.to_utf8()?,
-        };
-        body.finish()?;
-        Ok(request)
+impl Codec<PropertyValue> for OutOfLine {
+    const REGIONS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<PropertyValue, MigError> {
+        body.region(1).map(PropertyValue::from_plist)
     }
+    fn write(value: &PropertyValue, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(&value.to_plist(), 1)
+    }
+}
 
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .string(&self.key)
-            .build()
+request! {
+    /// `DeleteWindowProperty` (29249): remove a property (16 samples, `kCGSActiveWindowLevel`). Request (simple): the window
+    /// and the key as above. No reply port in any of its 16 recorded requests: it is never answered.
+    #[derive(Eq)]
+    DeleteWindowProperty = 29249 {
+        /// The window.
+        wid: WindowId,
+        /// The key.
+        key: String as Name,
     }
 }
 
 // ---------------------------------------------------------------------------------- the rest of the window routines
 
-window_request! {
+request! {
     /// `GetWindowOwner` (29270): the connection that owns a window (812 samples). Reply: [`WordsReply`] of three words:
     /// the owner's connection id (understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator), `0x10000`
     /// and 1 (recorded constants, not understood). An unknown window (`0xffffffff` in 2 samples) gets the status 1000.
-    GetWindowOwner = 29270 {}
+    #[derive(Copy)]
+    GetWindowOwner = 29270 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-window_request! {
+request! {
     /// `CopyManagedDisplayForWindow` (29571): the display a window is on (8 samples). Reply: [`WordsReply`] of four
     /// words, all `0xffffffff` in 2 of 2: a 16-byte identifier that means no managed display, as far as the samples go.
-    CopyManagedDisplayForWindow = 29571 {}
-}
-/// `MoveWindowOnMatchingDisplayChangedSeed` (29207): move a window if the display configuration has not changed since
-/// `seed` (76 samples, no reply port). Two integer words, the point (`171 157`, `840 60`: after the move the window's
-/// bounds are `840 60 232 321`), and the seed, 4 in 19 of 19. The window moves to the point when the seed matches (the
-/// overlay's `SLSMoveWindowOnMatchingDisplayChangedSeed` moves whatever the seed).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct MoveWindowOnMatchingDisplayChangedSeed {
-    /// The window.
-    pub wid: WindowId,
-    /// Where its top-left corner goes.
-    pub point: DesktopPoint,
-    /// The display configuration the point was chosen for.
-    pub seed: sugarplum_models::DisplayChangedSeed,
-}
-
-impl RequestMessage for MoveWindowOnMatchingDisplayChangedSeed {
-    const ID: MessageId = MessageId(29207);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            wid: body.value()?,
-            point: DesktopPoint::new(body.value()?, body.value()?),
-            seed: body.value()?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .value(self.point.x)
-            .value(self.point.y)
-            .value(self.seed)
-            .build()
+    #[derive(Copy)]
+    CopyManagedDisplayForWindow = 29571 {
+        /// The window.
+        wid: WindowId,
     }
 }
-window_request! {
+request! {
+    /// `MoveWindowOnMatchingDisplayChangedSeed` (29207): move a window if the display configuration has not changed since
+    /// `seed` (76 samples, no reply port). Two integer words, the point (`171 157`, `840 60`: after the move the window's
+    /// bounds are `840 60 232 321`), and the seed, 4 in 19 of 19. The window moves to the point when the seed matches (the
+    /// overlay's `SLSMoveWindowOnMatchingDisplayChangedSeed` moves whatever the seed).
+    #[derive(Copy, Eq)]
+    MoveWindowOnMatchingDisplayChangedSeed = 29207 {
+        /// The window.
+        wid: WindowId,
+        /// Where its top-left corner goes.
+        point: DesktopPoint,
+        /// The display configuration the point was chosen for.
+        seed: DisplayChangedSeed,
+    }
+}
+
+request! {
     /// `SetWindowShadowParametersWithStretch` (29450): seven words (all 0 but the last, 4; 2 samples), stored as sent.
-    SetWindowShadowParametersWithStretch = 29450 { w0: u32, w1: u32, w2: u32, w3: u32, w4: u32, w5: u32, w6: u32 }
-}
-window_request! {
-    /// `WindowSetActiveShadowLegacy` (29644): a flag (68 samples, no reply port), stored.
-    WindowSetActiveShadowLegacy = 29644 { active: bool }
-}
-window_request! {
-    /// `SetWindowHasKeyAppearance` (29378): whether a window draws as the key window (60 samples, no reply port), stored.
-    SetWindowHasKeyAppearance = 29378 { key: bool }
-}
-window_request! {
-    /// `SetWindowHasMainAppearance` (29379): the same for main (48 samples), stored.
-    SetWindowHasMainAppearance = 29379 { main: bool }
-}
-
-/// `WindowSetShadowProperties` (29224): a window's shadow properties as a binary plist out of line (32 samples). Request:
-/// the window and the plist's byte count. Stored as bytes; No reply port in any of its 32 recorded requests: it is never answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WindowSetShadowProperties {
-    /// The window.
-    pub wid: WindowId,
-    /// The plist.
-    pub plist: Vec<u8>,
-}
-
-impl RequestMessage for WindowSetShadowProperties {
-    const ID: MessageId = MessageId(29224);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let wid = body.value()?;
-        let plist = body.region(1)?.to_vec();
-        body.finish()?;
-        Ok(Self { wid, plist })
+    #[derive(Copy)]
+    SetWindowShadowParametersWithStretch = 29450 {
+        /// The window.
+        wid: WindowId,
+        /// Not understood, 0 in the samples.
+        w0: u32,
+        /// Not understood, 0 in the samples.
+        w1: u32,
+        /// Not understood, 0 in the samples.
+        w2: u32,
+        /// Not understood, 0 in the samples.
+        w3: u32,
+        /// Not understood, 0 in the samples.
+        w4: u32,
+        /// Not understood, 0 in the samples.
+        w5: u32,
+        /// Not understood, 4 in the samples.
+        w6: u32,
     }
+}
+request! {
+    /// `WindowSetActiveShadowLegacy` (29644): a flag (68 samples, no reply port), stored.
+    #[derive(Copy)]
+    WindowSetActiveShadowLegacy = 29644 {
+        /// The window.
+        wid: WindowId,
+        /// The flag. Not understood beyond the routine's name.
+        active: bool,
+    }
+}
+request! {
+    /// `SetWindowHasKeyAppearance` (29378): whether a window draws as the key window (60 samples, no reply port), stored.
+    #[derive(Copy)]
+    SetWindowHasKeyAppearance = 29378 {
+        /// The window.
+        wid: WindowId,
+        /// Whether it draws as the key window.
+        key: bool,
+    }
+}
+request! {
+    /// `SetWindowHasMainAppearance` (29379): the same for main (48 samples), stored.
+    #[derive(Copy)]
+    SetWindowHasMainAppearance = 29379 {
+        /// The window.
+        wid: WindowId,
+        /// Whether it draws as the main window.
+        main: bool,
+    }
+}
 
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .counted_region(&self.plist, 1)
-            .build()
+request! {
+    /// `WindowSetShadowProperties` (29224): a window's shadow properties as a binary plist out of line (32 samples). Request:
+    /// the window and the plist's byte count. Stored as bytes; No reply port in any of its 32 recorded requests: it is never answered.
+    #[derive(Eq)]
+    WindowSetShadowProperties = 29224 {
+        /// The window.
+        wid: WindowId,
+        /// The plist.
+        plist: Vec<u8> as OutOfLine,
     }
 }
 
@@ -970,127 +819,88 @@ impl RequestMessage for SetWindowCornerMask {
     }
 }
 
-/// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (221 samples: `kPkgDragRegion`,
-/// `kPkgButtonRegion` and `kPkgActivationRegion`). Request: the window, the name as an inline string
-/// and the region as a byte count and the bytes of [`crate::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SetWindowRegionInline {
-    /// The window.
-    pub wid: WindowId,
-    /// The region's name.
-    pub name: String,
-    /// The region, in window coordinates (the `kPkg...` regions: the buttons at 7 6 to 61 22 in a title bar).
-    pub region: Region<WindowLocal>,
-}
+/// The most bytes of region `SetWindowRegionInline` takes: `cmp ecx, 0x4000; ja` in `__XSetWindowRegionInline`.
+const MAX_INLINE_REGION: usize = 0x4000;
 
-impl SetWindowRegionInline {
-    /// The most bytes of region the stub takes: `cmp ecx, 0x4000; ja` in `__XSetWindowRegionInline`.
-    const MAX_REGION: usize = 0x4000;
-}
-
-impl RequestMessage for SetWindowRegionInline {
-    const ID: MessageId = MessageId(29462);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            wid: body.value()?,
-            name: body.string(MAX_NAME)?.to_utf8()?,
-            region: Region::decode(body.bytes(Self::MAX_REGION)?)
-                .map_err(|_| MigError::BadArguments)?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .string(&self.name)
-            .bytes(&self.region.encode())
-            .build()
+request! {
+    /// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (221 samples: `kPkgDragRegion`,
+    /// `kPkgButtonRegion` and `kPkgActivationRegion`). Request: the window, the name as an inline string
+    /// and the region as a byte count and the bytes of [`crate::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
+    #[derive(Eq)]
+    SetWindowRegionInline = 29462 {
+        /// The window.
+        wid: WindowId,
+        /// The region's name.
+        name: String as Name,
+        /// The region, in window coordinates (the `kPkg...` regions: the buttons at 7 6 to 61 22 in a title bar).
+        region: Region<WindowLocal> as InlineRegion<MAX_INLINE_REGION>,
     }
 }
 
-/// `DeleteWindowRegion` (29355): remove a named region (447 samples: the names of [`SetWindowRegionInline`], and
-/// `kCGSSpecialCommandRegion`, which no request sets). Request: the window and the name. No reply port in any of its 447 recorded requests: it is never answered.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DeleteWindowRegion {
-    /// The window.
-    pub wid: WindowId,
-    /// The region's name.
-    pub name: String,
-}
-
-impl RequestMessage for DeleteWindowRegion {
-    const ID: MessageId = MessageId(29355);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            wid: body.value()?,
-            name: body.string(MAX_NAME)?.to_utf8()?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.wid)
-            .string(&self.name)
-            .build()
+request! {
+    /// `DeleteWindowRegion` (29355): remove a named region (447 samples: the names of [`SetWindowRegionInline`], and
+    /// `kCGSSpecialCommandRegion`, which no request sets). Request: the window and the name. No reply port in any of its 447 recorded requests: it is never answered.
+    #[derive(Eq)]
+    DeleteWindowRegion = 29355 {
+        /// The window.
+        wid: WindowId,
+        /// The region's name.
+        name: String as Name,
     }
 }
 
-/// `OrderFrontConditionally` (29369): `SLSOrderFrontConditionally(cid, wid, arg)` (20 samples). Request: a process serial
-/// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and a 64-bit
-/// event time in nanoseconds, 0 at launch (`docs/internals/events-and-menus.md`). No reply
-/// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the time; so does the server.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct OrderFrontConditionally {
-    /// The sender's process serial number.
-    pub psn: sugarplum_models::ProcessSerialNumber,
-    /// The window.
-    pub wid: WindowId,
-    /// The time of the event that led to the order, or 0 where none did, as at launch.
-    pub event_time: HostTime,
-}
-
-impl RequestMessage for OrderFrontConditionally {
-    const ID: MessageId = MessageId(29369);
-
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::new(message)?;
-        let request = Self {
-            psn: body.value()?,
-            wid: body.value()?,
-            event_time: body.value()?,
-        };
-        body.finish()?;
-        Ok(request)
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .value(self.psn)
-            .value(self.wid)
-            .value(self.event_time)
-            .build()
+request! {
+    /// `OrderFrontConditionally` (29369): `SLSOrderFrontConditionally(cid, wid, arg)` (20 samples). Request: a process serial
+    /// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and a 64-bit
+    /// event time in nanoseconds, 0 at launch (`docs/internals/events-and-menus.md`). No reply
+    /// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the time; so does the server.
+    #[derive(Copy, Eq)]
+    OrderFrontConditionally = 29369 {
+        /// The sender's process serial number.
+        psn: ProcessSerialNumber,
+        /// The window.
+        wid: WindowId,
+        /// The time of the event that led to the order, or 0 where none did, as at launch.
+        event_time: HostTime,
     }
 }
 
-window_request! {
+request! {
     /// `PackagesSetWindowConstraints` (29607, 44 samples, no reply port): a window's size constraints. The window and twelve
     /// words that are six little-endian `f64`s in the samples (`0x406b8000_00000000` = 220.0, `0x40654000_00000000` = 170.0,
     /// ...: probably minimum and maximum width and height and two more); carried as words and stored.
-    PackagesSetWindowConstraints = 29607 { w0: u32, w1: u32, w2: u32, w3: u32, w4: u32, w5: u32, w6: u32, w7: u32, w8: u32, w9: u32, w10: u32, w11: u32 }
+    #[derive(Copy)]
+    PackagesSetWindowConstraints = 29607 {
+        /// The window.
+        wid: WindowId,
+        /// The low word of the first `f64`.
+        w0: u32,
+        /// The high word of the first `f64`.
+        w1: u32,
+        /// The low word of the second `f64`.
+        w2: u32,
+        /// The high word of the second `f64`.
+        w3: u32,
+        /// The low word of the third `f64`.
+        w4: u32,
+        /// The high word of the third `f64`.
+        w5: u32,
+        /// The low word of the fourth `f64`.
+        w6: u32,
+        /// The high word of the fourth `f64`.
+        w7: u32,
+        /// The low word of the fifth `f64`.
+        w8: u32,
+        /// The high word of the fifth `f64`.
+        w9: u32,
+        /// The low word of the sixth `f64`.
+        w10: u32,
+        /// The high word of the sixth `f64`.
+        w11: u32,
+    }
 }
 
-bare_request! {
+request! {
     /// `ReorderWindows` (29380): 24 bytes, no arguments (6 samples). What it reorders is not known.
     ReorderWindows = 29380
 }

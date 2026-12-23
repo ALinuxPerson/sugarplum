@@ -11,7 +11,7 @@ RECORDING is a `ws-dtrace.txt` that harness/macos-probe/ws-mig.d wrote (its head
 the session port, or a client's connection port).
 
 --list     every routine with its call count and request sizes (and NO-REP n/m: requests without a `rep` record, which is not proof of no reply), in first-use order per port, and whether
-           crates/mig already has it typed (a `const ID: MessageId = MessageId(N)` in the source tree).
+           crates/mig already has it typed (a `request!` or a `const ID: MessageId = MessageId(N)` in the source tree).
 --routine  for one routine: the distinct request sizes, then the request and the reply as aligned 4-byte words
            across the samples, each word marked `=` if it is the same in every sample and `~` if it varies (the
            first six words are the header: bits, size, remote port, local port, voucher, id), the descriptors of
@@ -26,6 +26,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 HEXLINE = re.compile(r"^\s+([0-9a-f]+):((?: [0-9a-f]{2})+)")
+TYPED_BY_HAND = re.compile(r"^    const ID: MessageId = MessageId\((\d+)\)", re.M)
+TYPED_BY_MACRO = re.compile(r"^request! \{\n(?: +(?:///|#\[).*\n)*    \w+ = (\d+)", re.M)
 RECORD = re.compile(r"^(\d+) (req|rep|ool|rool|send)(?: (\w+))? (.*)$")
 
 
@@ -96,10 +98,12 @@ def calls(records):
 
 
 def typed_ids():
-    """Message ids that crates/mig has typed, from `const ID: MessageId = MessageId(N)`."""
+    """Message ids that crates/mig has typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
     ids = set()
     for path in (ROOT / "crates/mig/src").glob("*.rs"):
-        ids.update(int(n) for n in re.findall(r"const ID: MessageId = MessageId\((\d+)\)", path.read_text()))
+        text = path.read_text()
+        for pattern in (TYPED_BY_HAND, TYPED_BY_MACRO):
+            ids.update(int(n) for n in pattern.findall(text))
     return ids
 
 
@@ -266,7 +270,8 @@ def self_test():
     assert "Other" in listed and "NO-REP 1/1" in listed, listed
     assert all_calls[0].rool == {0: bytes.fromhex("deadbeef")} and not all_calls[1].rool
     assert "reply out-of-line region 0: 1 sample(s), sizes [4]" in text and "de ad be ef" in text, text
-    assert 29800 in typed_ids()
+    assert 29463 in typed_ids()  # CreateWindow, written by hand
+    assert {29339, 29248} <= typed_ids()  # GetKeyFocusProcess and SetWindowProperty, from `request!`
     print("self-test ok", file=sys.stderr)
     return 0
 

@@ -14,23 +14,35 @@ use zerocopy::little_endian::{U32, U64};
 use zerocopy::{Immutable, IntoBytes, KnownLayout};
 
 use crate::body::BodyReader;
+use crate::macros::request;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::window::words_request;
 
-words_request! {
+request! {
     /// `SynchronizeWindowBackingStore` (29286): 36 bytes, the window (960 samples). Reply: a status that is always 0, for a
     /// window that does not exist too. The client may draw into the backing again once it has the reply.
-    SynchronizeWindowBackingStore = 29286 { wid: WindowId }
+    #[derive(Copy)]
+    SynchronizeWindowBackingStore = 29286 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-words_request! {
+request! {
     /// `GetWindowBackingInfo` (29283): 36 bytes, the window (48 samples). Reply: [`GetWindowBackingInfoReply`].
-    GetWindowBackingInfo = 29283 { wid: WindowId }
+    #[derive(Copy)]
+    GetWindowBackingInfo = 29283 {
+        /// The window.
+        wid: WindowId,
+    }
 }
-words_request! {
+request! {
     /// `GetWindowBackingPort` (29284): 36 bytes, the window (96 samples). Reply: [`GetWindowBackingPortReply`].
-    GetWindowBackingPort = 29284 { wid: WindowId }
+    #[derive(Copy)]
+    GetWindowBackingPort = 29284 {
+        /// The window.
+        wid: WindowId,
+    }
 }
 
 /// `FlushRegion` (29281): the client drew into a window's backing (58 samples, all 36-byte regions). Complex, 60 bytes and no

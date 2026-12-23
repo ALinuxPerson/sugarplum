@@ -12,6 +12,21 @@
 //! | [`BodyReader::string`] | [`MessageBuilder::string`] | an offset word, then counted bytes with a NUL in them |
 //! | [`BodyReader::region`] | [`MessageBuilder::counted_region`] | a count, whose bytes are in the next out-of-line descriptor |
 //!
+//! # Codecs
+//!
+//! A [`Codec`] is the way one field of a request is laid out, for the `request!` macro, which most requests are declared
+//! with:
+//!
+//! | Codec | Field | On the wire |
+//! | --- | --- | --- |
+//! | [`Plain`] | [`Words`] | its words |
+//! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
+//! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
+//! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
+//! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
+//! | [`OutOfLine`] | [`Vec<u8>`], [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
+//! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
+//!
 //! # Descriptors
 //!
 //! Every stub that takes descriptors refuses a request by the same three rules, in this order:
@@ -31,14 +46,15 @@
 //! `tests/stub_errors.rs` names the stubs and tests each rule.
 
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, HostTime, PortHandle,
-    ProcessSerialNumber, SpaceMask, StructuralRegionId, SymbolicHotKey, WindowId, WindowLevel,
-    WindowTags,
+    ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, EventMask, HostTime,
+    Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
+    SymbolicHotKey, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
 
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
+use crate::region::Region;
 
 /// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
 /// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).
@@ -75,6 +91,29 @@ impl<T: Field> Words for T {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.fixed(&U32::new(self.word()))
+    }
+}
+
+/// Values of one word each.
+impl<T: Field, const N: usize> Words for [T; N] {
+    const WORDS: usize = N;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        let words: [U32; N] = body.fixed()?;
+        Ok(words.map(|word| T::from_word(word.get())))
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.fixed(&self.map(|value| U32::new(value.word())))
+    }
+}
+
+/// A point: x, then y.
+impl Words for DesktopPoint {
+    const WORDS: usize = 2;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value::<[i32; 2]>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_array())
     }
 }
 
@@ -160,12 +199,30 @@ impl Field for f32 {
         self.to_bits()
     }
 }
+/// An `f32` on the wire.
+impl Field for PixelScale {
+    fn from_word(word: u32) -> Self {
+        Self::new(f64::from(f32::from_word(word)))
+    }
+    fn word(self) -> u32 {
+        (self.get() as f32).word()
+    }
+}
+/// A flag is its low byte: the other three are not initialized.
 impl Field for bool {
     fn from_word(word: u32) -> Self {
         word & 0xff != 0
     }
     fn word(self) -> u32 {
         u32::from(self)
+    }
+}
+impl Field for Pid {
+    fn from_word(word: u32) -> Self {
+        Self(Field::from_word(word))
+    }
+    fn word(self) -> u32 {
+        self.0.word()
     }
 }
 impl Field for ConnectionId {
@@ -508,6 +565,133 @@ impl MessageBuilder {
     #[must_use]
     pub fn counted_region(self, bytes: &[u8], unit: usize) -> Self {
         self.region(bytes).value((bytes.len() / unit) as u32)
+    }
+}
+
+/// How one field of a request is laid out, for the `request!` macro: what the field is on the wire, where `T` is what it is
+/// in the type. A codec is only named, so it has no values.
+pub trait Codec<T> {
+    /// How many out-of-line regions, and so descriptors, the field has.
+    const REGIONS: usize = 0;
+    /// Read the field from `body`.
+    ///
+    /// An out-of-line region of another size than its count reads as no bytes, which must not be an error here: it is
+    /// refused at the end of the body ([`BodyReader::region`]).
+    ///
+    /// # Errors
+    ///
+    /// Returns the error the stub would reply.
+    fn read(body: &mut BodyReader<'_>) -> Result<T, MigError>;
+    /// Append the field to `message`.
+    #[must_use]
+    fn write(value: &T, message: MessageBuilder) -> MessageBuilder;
+}
+
+/// [`Codec`] of a fixed number of words, which is a field's if it names no other.
+pub enum Plain {}
+
+impl<T: Words + Copy> Codec<T> for Plain {
+    fn read(body: &mut BodyReader<'_>) -> Result<T, MigError> {
+        body.value()
+    }
+    fn write(value: &T, message: MessageBuilder) -> MessageBuilder {
+        message.value(*value)
+    }
+}
+
+/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, which must be UTF-8 ([`InlineString::to_utf8`]).
+pub enum Text<const MAX: usize> {}
+
+/// [`Codec`] of a name that the server looks things up by.
+pub type Name = Text<MAX_NAME>;
+
+impl<const MAX: usize> Codec<String> for Text<MAX> {
+    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
+        body.string(MAX)?.to_utf8()
+    }
+    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
+        message.string(value)
+    }
+}
+
+/// [`Codec`] of an inline string of at most `MAX` bytes with its NUL, whatever its bytes are ([`InlineString::to_lossy`]).
+pub enum LossyText<const MAX: usize> {}
+
+impl<const MAX: usize> Codec<String> for LossyText<MAX> {
+    fn read(body: &mut BodyReader<'_>) -> Result<String, MigError> {
+        Ok(body.string(MAX)?.to_lossy())
+    }
+    fn write(value: &String, message: MessageBuilder) -> MessageBuilder {
+        message.string(value)
+    }
+}
+
+/// [`Codec`] of a list of at most `MAX` values.
+pub enum List<const MAX: usize> {}
+
+impl<T: Words + Copy, const MAX: usize> Codec<Vec<T>> for List<MAX> {
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        body.list(MAX)
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        message.list(value)
+    }
+}
+
+/// [`Codec`] of a region of at most `MAX` bytes in the body.
+pub enum InlineRegion<const MAX: usize> {}
+
+impl<U, const MAX: usize> Codec<Region<U>> for InlineRegion<MAX> {
+    fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
+        Region::decode(body.bytes(MAX)?).map_err(|_| MigError::BadArguments)
+    }
+    fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
+        message.bytes(&value.encode())
+    }
+}
+
+/// [`Codec`] of out-of-line bytes, whose count is in the body where the field is.
+pub enum OutOfLine {}
+
+impl Codec<Vec<u8>> for OutOfLine {
+    const REGIONS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
+        body.region(1).map(<[u8]>::to_vec)
+    }
+    fn write(value: &Vec<u8>, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(value, 1)
+    }
+}
+
+impl<U> Codec<Region<U>> for OutOfLine {
+    const REGIONS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<Region<U>, MigError> {
+        Region::decode(body.region(1)?).map_err(|_| MigError::BadArguments)
+    }
+    fn write(value: &Region<U>, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(&value.encode(), 1)
+    }
+}
+
+/// [`Codec`] of out-of-line values of one word each, whose number is in the body where the field is.
+pub enum OutOfLineList {}
+
+impl<T: Field> Codec<Vec<T>> for OutOfLineList {
+    const REGIONS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<T>, MigError> {
+        // What is left of a size that is not a multiple of four is not read.
+        let (words, _) = body.region(size_of::<U32>())?.as_chunks();
+        Ok(words
+            .iter()
+            .map(|&word| T::from_word(u32::from_le_bytes(word)))
+            .collect())
+    }
+    fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
+        let bytes: Vec<u8> = value
+            .iter()
+            .flat_map(|value| value.word().to_le_bytes())
+            .collect();
+        message.counted_region(&bytes, size_of::<U32>())
     }
 }
 

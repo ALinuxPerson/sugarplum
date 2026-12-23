@@ -1034,7 +1034,7 @@ mod tests {
                 typed += 1;
             }
         }
-        // 51 are built by the request macros and 24 by hand.
+        // 75 when this was written, by hand or with `request!`.
         assert!(typed >= 75, "only {typed} typed routines were checked");
     }
 

@@ -8,8 +8,8 @@
 
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
-    EventMask, HostTime, MessageId, PixelScale, PortHandle, ProcessSerialNumber, ReturnCode,
-    WindowId, WindowLevel, WindowLocal, WindowTags,
+    EventMask, HostTime, MessageId, OrderMode, PixelScale, PortHandle, ProcessSerialNumber,
+    ReturnCode, WindowId, WindowLevel, WindowLocal, WindowPoint, WindowTags,
 };
 use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
@@ -20,7 +20,7 @@ use crate::menu_bar::SetMenuBars;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::StatusReply;
+use crate::session::{ArrayRoutine, StatusReply};
 
 /// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and [`WordsReply`] of
 /// the wrong length for the routine does not compile.
@@ -95,6 +95,146 @@ request! {
         /// The event's activation number: 0 where `activate` is 0.
         activation_number: u32,
     }
+}
+
+request! {
+    /// `TerminateWindow` (29205): release a window (`SLSReleaseWindow`, 24 samples, no reply port). The status is 0 for a
+    /// window that does not exist or that the sender may not release, and nothing happens then.
+    #[derive(Copy, Eq)]
+    TerminateWindow = 29205 {
+        /// The window.
+        wid: WindowId,
+    }
+}
+
+request! {
+    /// `OrderWindow` (29210): put a window above or below another, or take it off the screen (`SLSOrderWindow`; 5 samples in
+    /// the recording of Calculator's menu, `goal27-mig-menu3`, all of a menu being taken off). Reply: a status, 1000 for a
+    /// window that does not exist or that the sender may not order.
+    #[derive(Copy, Eq)]
+    OrderWindow = 29210 {
+        /// The window.
+        wid: WindowId,
+        /// Where to put it.
+        mode: OrderMode,
+        /// The window to place it against, or [`WindowId::NONE`].
+        relative: WindowId,
+    }
+}
+
+request! {
+    /// `BlockWindowOrdering` (29367, 2 samples in `goal27-mig-menu3`, both 0): hold back the ordering that a click left
+    /// pending, if the request is newer than what the server has done. Reply: [`WordsReply`] of one word, 1 if it was held
+    /// back and 0 if not (0 in both).
+    #[derive(Copy, Eq)]
+    BlockWindowOrdering = 29367 {
+        /// The number the server compares with a counter of the session's.
+        number: i32,
+    }
+}
+
+request! {
+    /// `SetMouseFocusWindow` (29288, 12 samples, no reply port): name the window that has the mouse, which
+    /// Calculator does with its menu window when a menu opens. What the server uses it for is not understood.
+    #[derive(Copy, Eq)]
+    SetMouseFocusWindow = 29288 {
+        /// The window.
+        wid: WindowId,
+    }
+}
+
+request! {
+    /// `FindWindow` (29214): the front window under a point (`SLSFindWindowAndOwner`, 7 samples). Reply: [`FindWindowReply`].
+    #[derive(Copy, Eq)]
+    FindWindow = 29214 {
+        /// Where to start, with [`relation`](Self::relation), or [`WindowId::NONE`] for the front, as in every sample.
+        start: WindowId,
+        /// [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below) to leave out [`start`](Self::start) and the windows in
+        /// front of it, or anything else to start at it. 1 in every sample.
+        relation: OrderMode,
+        /// The point.
+        point: DesktopPoint,
+        /// Not understood: 0 in every sample. The server passes it to the test of each window.
+        flag_a: bool,
+        /// Not understood: 0 in every sample. The server passes it to the test of each window.
+        flag_b: bool,
+    }
+}
+
+/// A window under a point.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FoundWindow {
+    /// The window.
+    pub wid: WindowId,
+    /// The connection that owns it, or 0.
+    pub owner: ConnectionId,
+    /// The point in the window's coordinates.
+    pub point: WindowPoint,
+}
+
+/// The reply to [`FindWindow`], 52 bytes: a status of 0, the point, the window and its owner.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FindWindowReply(
+    /// The window, or `None` for none: window 0 of connection 0, with the least `i32` for both coordinates.
+    pub Option<FoundWindow>,
+);
+
+impl ReplyMessage for FindWindowReply {
+    type Request = FindWindow;
+
+    fn encode(&self) -> Vec<u8> {
+        let found = self.0.unwrap_or(FoundWindow {
+            wid: WindowId::NONE,
+            owner: ConnectionId(0),
+            point: WindowPoint::new(i32::MIN, i32::MIN),
+        });
+        MessageBuilder::reply_to(FindWindow::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(found.point.to_array())
+            .value(found.wid)
+            .value(found.owner)
+            .build()
+    }
+}
+
+request! {
+    /// `WindowRoutingRecordsForScreenLocation` (29604): who gets an event at a point (45 samples). Reply:
+    /// [`ArrayReply`](crate::session::ArrayReply) of a property list, see [`routing_records`], or status 1000 if there is no window at the point.
+    #[derive(Copy, Eq)]
+    WindowRoutingRecordsForScreenLocation = 29604 {
+        /// The point.
+        point: DesktopPoint,
+    }
+}
+
+// The count is the byte length: 165 in the recorded replies.
+impl ArrayRoutine for WindowRoutingRecordsForScreenLocation {
+    const BYTES_PER_COUNT: usize = 1;
+}
+
+/// The reply plist of [`WindowRoutingRecordsForScreenLocation`]: the window and one record of who gets the event, its owner
+/// with the point in the window's coordinates. The server puts more records before that one for the parts of a window that
+/// another process draws, which no recording has; `Context ID` is 0 for the owner's.
+#[must_use]
+pub fn routing_records(found: &FoundWindow) -> Vec<u8> {
+    use crate::plist::{Dictionary, Value, write};
+    let dictionary = |entries: Vec<(&str, Value)>| -> Value {
+        Value::from(entries.into_iter().collect::<Dictionary>())
+    };
+    let location = dictionary(vec![
+        ("X", Value::from(f64::from(found.point.x))),
+        ("Y", Value::from(f64::from(found.point.y))),
+    ]);
+    let owner = dictionary(vec![
+        ("Location", location),
+        ("Context ID", Value::from(0_u32)),
+        ("Connection ID", Value::from(found.owner.0)),
+    ]);
+    write(&dictionary(vec![
+        ("Routing Records", Value::from(vec![owner])),
+        ("WindowID", Value::from(found.wid.0)),
+    ]))
 }
 
 request! {
@@ -959,6 +1099,7 @@ pub fn done<R: RequestMessage>() -> Vec<u8> {
 }
 
 words_routines! {
+    BlockWindowOrdering = 1,
     GetWindowLevel = 1,
     GetWindowResolution = 1,
     GetWindowDepth = 1,
@@ -1007,6 +1148,53 @@ mod tests {
         }
         // The fixture has every routine this module types but `SetKeyTranslationTable`, whose recorded table the dump cut short.
         assert_eq!(seen.len(), 57, "{seen:?}");
+    }
+
+    #[test]
+    fn a_found_window_is_answered_as_recorded() {
+        // The recorded replies: window 0x40 of connection 0x3333 at 116 8, and nothing.
+        let found = FoundWindow {
+            wid: WindowId(0x40),
+            owner: ConnectionId(0x3333),
+            point: WindowPoint::new(116, 8),
+        };
+        let min = i32::MIN.cast_unsigned();
+        for (found, words) in [
+            (Some(found), [0, 116, 8, 0x40, 0x3333]),
+            (None, [0, min, min, 0, 0]),
+        ] {
+            let reply = ReplyMessage::encode(&FindWindowReply(found));
+            assert_eq!(reply.len(), 52);
+            let body = Message::parse(&reply).unwrap().body;
+            assert_eq!(body[8..], words.map(u32::to_le_bytes).concat());
+        }
+    }
+
+    #[test]
+    fn routing_records_hold_the_values_of_the_recorded_ones() {
+        // The reply of `goal27-mig-paired-3` for the point 640 400.
+        let recorded = hex(concat!(
+            "62706c6973743030d20102030f5f100f526f7574696e67205265636f72647358",
+            "57696e646f774944a104d3050607080d0e584c6f636174696f6e5a436f6e7465",
+            "78742049445d436f6e6e656374696f6e204944d2090a0b0c5158515923408050",
+            "0000000000234075a0000000000010001137",
+            "93103f080d1f282a313a4553585a5c656e7073000000000000010100000000",
+            "0000001000000000000000000000000000000075",
+        ));
+        let found = FoundWindow {
+            wid: WindowId(0x3f),
+            owner: ConnectionId(0x3793),
+            point: WindowPoint::new(522, 346),
+        };
+        let ours = crate::plist::read(&routing_records(&found)).unwrap();
+        assert_eq!(Some(&ours), crate::plist::read(&recorded).as_ref());
+        // The coordinates are reals, as recorded, which the comparison above tells from integers.
+        let records = ours.as_dictionary().unwrap()["Routing Records"].as_array();
+        let location = &records.unwrap()[0].as_dictionary().unwrap()["Location"];
+        assert_eq!(
+            location.as_dictionary().unwrap()["X"].as_real(),
+            Some(522.0)
+        );
     }
 
     #[test]

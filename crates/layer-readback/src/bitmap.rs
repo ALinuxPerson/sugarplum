@@ -3,11 +3,12 @@
 use std::fs::File;
 use std::io::{self, Write};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use sugarplum_models::display::{BYTES_PER_PIXEL, MAX_BACKING_SIDE};
 use sugarplum_models::paths;
 use sugarplum_models::{DesktopSize, Pid, PixelScale, PixelSize, Stride, WindowId};
 use sugarplum_sys::coregraphics::Context;
-use sugarplum_sys::quartzcore::CaContext;
+use sugarplum_sys::quartzcore::{CaContext, Underlay};
 use sugarplum_sys::shm::Pixels;
 
 /// A window's bitmap context and the pixels it draws into.
@@ -19,6 +20,8 @@ pub struct Bitmap {
     pub size: PixelSize,
     /// Backing pixels per logical point.
     pub scale: PixelScale,
+    /// Whether the log says already that a layer tree drawn here has holes and no panel to fill them with.
+    holes_logged: Arc<AtomicBool>,
 }
 
 fn sanitize_scale(scale: PixelScale) -> PixelScale {
@@ -69,6 +72,7 @@ impl Bitmap {
             pixels,
             size,
             scale,
+            holes_logged: Arc::default(),
         })
     }
 
@@ -109,8 +113,9 @@ impl Bitmap {
         true
     }
 
-    /// Clear the bitmap and draw the layer tree of `context`, if it has one.
-    pub fn render(&self, context: &CaContext) {
+    /// Clear the bitmap and draw the layer tree of `context`, the context of window `id`, if it has one. The holes
+    /// `renderInContext:` leaves in a menu's panel are filled in ([`Layer::underlay`](sugarplum_sys::quartzcore::Layer::underlay)).
+    pub fn render(&self, context: &CaContext, id: WindowId) {
         self.pixels.clear();
         let Some(layer) = context.layer() else {
             return;
@@ -118,6 +123,18 @@ impl Bitmap {
         self.context.saved(|| {
             self.context.scale(self.scale);
             layer.render_in(&self.context);
+            match layer.underlay() {
+                Underlay::NotNeeded => {}
+                Underlay::Panel(panel) => panel.fill_behind(&self.context),
+                Underlay::Missing => {
+                    if !self.holes_logged.swap(true, Ordering::Relaxed) {
+                        tracing::debug!(
+                            wid = id.0,
+                            "a plusD layer has no solid panel below it: its holes stay"
+                        );
+                    }
+                }
+            }
         });
         self.context.flush();
     }

@@ -13,7 +13,8 @@ use crate::late::late_bound;
 use crate::shm::Pixels;
 use objc2_core_foundation::{CFRetained, CGAffineTransform};
 use objc2_core_graphics::{
-    CGBitmapContextCreateWithData, CGColorSpace, CGContext, kCGColorSpaceSRGB,
+    CGBitmapContextCreateWithData, CGBlendMode, CGColor, CGColorSpace, CGContext, CGPath,
+    kCGColorSpaceSRGB,
 };
 
 late_bound! {
@@ -42,6 +43,14 @@ fn rgb() -> Option<CFRetained<CGColorSpace>> {
     // SAFETY: the linked framework initializes its constant before use.
     CGColorSpace::with_name(Some(unsafe { kCGColorSpaceSRGB }))
         .or_else(CGColorSpace::new_device_rgb)
+}
+
+/// A rectangle with round corners.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RoundedRect {
+    pub(crate) rect: Rect,
+    /// The radius of its corners, 0 for none.
+    pub(crate) radius: f64,
 }
 
 /// A CoreGraphics bitmap context.
@@ -142,6 +151,26 @@ impl Context {
         };
         // SAFETY: `self.0` retains a valid CGContextRef for this borrow.
         unsafe { set_base_ctm(self.0.as_raw(), transform) };
+    }
+
+    /// Fill with `color` behind what is drawn already, inside every one of `clips`.
+    pub(crate) fn fill_behind(&self, color: &CGColor, clips: &[RoundedRect]) {
+        let context = Some(self.graphics());
+        self.saved(|| {
+            for &RoundedRect { rect, radius } in clips {
+                // CoreGraphics aborts on a radius of more than half a side.
+                let radius =
+                    radius.clamp(0.0, rect.size.width.min(rect.size.height).max(0.0) / 2.0);
+                // SAFETY: the transform may be null.
+                let path =
+                    unsafe { CGPath::with_rounded_rect(rect, radius, radius, std::ptr::null()) };
+                CGContext::add_path(context, Some(&path));
+                CGContext::clip(context);
+            }
+            CGContext::set_blend_mode(context, CGBlendMode::DestinationOver);
+            CGContext::set_fill_color_with_color(context, Some(color));
+            CGContext::fill_rect(context, CGContext::clip_bounding_box(context));
+        });
     }
 
     /// Flush pending drawing to the bitmap.

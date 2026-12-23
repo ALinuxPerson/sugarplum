@@ -215,7 +215,7 @@ impl Library {
                 "new buffer"
             );
         }
-        bitmap.render(context);
+        bitmap.render(context, id);
         if replaced && tracing::enabled!(tracing::Level::TRACE) {
             log_layer_tree(id, &layer);
         }

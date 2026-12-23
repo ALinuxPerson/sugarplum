@@ -8,7 +8,7 @@ use objc2_foundation::{NSArray, NSString};
 use objc2_quartz_core::CALayer;
 use sugarplum_models::LayerRect;
 
-use crate::coregraphics;
+use crate::coregraphics::{self, RoundedRect};
 use crate::darwin::{Point, Raw, Rect, Size};
 
 /// A retained `CAContext`.
@@ -68,6 +68,81 @@ impl Layer {
         sugarplum_models::PixelScale::new(scale)
     }
 
+    /// The solid panel to fill in behind this tree once it is drawn with [`Layer::render_in`], if it needs one.
+    ///
+    /// Big Sur's `renderInContext:` loses what is under a layer whose `compositingFilter` is `plusD` (plus darker), the
+    /// blending of a light menu's enabled labels: where such a layer draws, the opaque panel below it is replaced by nearly
+    /// transparent pixels, so what is behind the window shows through. Measured on macOS with a real `NSMenu` too. Filling the
+    /// context before the drawing does not help, and drawing without the filter loses the whole panel.
+    ///
+    /// Filling the panel's color in behind the drawing closes the holes. The labels are then blended as ordinary drawing and
+    /// not as plus darker, so they are a little lighter than on macOS.
+    ///
+    /// Only `plusD` is looked for. `plusL`, the counterpart in dark menus, did not do this in a plain test, and is not
+    /// checked in a real dark menu.
+    pub fn underlay(&self) -> Underlay {
+        /// The first visible layer of the tree under `layer`, in the order they are drawn, whose compositing filter is
+        /// `plusD`. The opaque layers with an opaque background color that are drawn before it go in `solid`. `opaque` is
+        /// whether everything above `layer` is.
+        ///
+        /// This runs for every window on every tick. It reads at most five properties of a layer, and stops at the one it
+        /// finds. It takes layers with different `zPosition`s in the order of the tree.
+        fn first_plus_darker(
+            layer: &CALayer,
+            opaque: bool,
+            solid: &mut Vec<Retained<CALayer>>,
+        ) -> Option<Retained<CALayer>> {
+            // SAFETY: each of these reads a documented `CALayer` property.
+            let hidden: Bool = unsafe { msg_send![layer, isHidden] };
+            // SAFETY: as above.
+            let opacity: f32 = unsafe { msg_send![layer, opacity] };
+            if hidden.as_bool() || opacity <= 0.0 {
+                return None;
+            }
+            // SAFETY: as above.
+            let filter: Option<Retained<AnyObject>> =
+                unsafe { msg_send![layer, compositingFilter] };
+            if let Some(name) = filter
+                .as_ref()
+                .and_then(|filter| filter.downcast_ref::<NSString>())
+                && name.to_string() == "plusD"
+            {
+                return Some(Retained::from(layer));
+            }
+            let opaque = opaque && opacity >= 1.0 && filter.is_none();
+            if opaque
+                && layer
+                    .backgroundColor()
+                    .is_some_and(|color| CGColor::alpha(Some(&color)) >= 1.0)
+            {
+                solid.push(Retained::from(layer));
+            }
+            // SAFETY: `sublayers` returns an NSArray of CALayer or nil.
+            let sublayers: Option<Retained<NSArray<CALayer>>> =
+                unsafe { msg_send![layer, sublayers] };
+            let sublayers = sublayers?;
+            (0..sublayers.count())
+                .find_map(|index| first_plus_darker(&sublayers.objectAtIndex(index), opaque, solid))
+        }
+
+        let root = &*self.0;
+        let mut solid = Vec::new();
+        let Some(filtered) = first_plus_darker(root, true, &mut solid) else {
+            return Underlay::NotNeeded;
+        };
+        let area = frame_in(&filtered, root).to_box2d();
+        solid
+            .iter()
+            .rev()
+            .filter(|layer| {
+                // The frames went through different sums on their way to the root's coordinates.
+                let frame = frame_in(layer, root).inflate(FRAME_ERROR, FRAME_ERROR);
+                frame.to_box2d().contains_box(&area)
+            })
+            .find_map(|layer| SolidPanel::of(layer, root))
+            .map_or(Underlay::Missing, Underlay::Panel)
+    }
+
     /// Describe the layers of this tree, hidden ones included, up to [`LayerTree::MAX_LAYERS`] of them.
     pub fn describe(&self) -> LayerTree {
         let mut tree = LayerTree {
@@ -94,6 +169,67 @@ impl Layer {
         })
     }
 }
+
+/// What a drawn layer tree needs filled in behind it: see [`Layer::underlay`].
+#[derive(Debug)]
+pub enum Underlay {
+    /// Nothing: no visible layer has the filter that makes holes.
+    NotNeeded,
+    /// Something, but no solid layer below the one with the filter covers it.
+    Missing,
+    /// This panel.
+    Panel(SolidPanel),
+}
+
+/// An opaque layer of one color, and what cuts it off.
+#[derive(Debug)]
+pub struct SolidPanel {
+    color: Retained<CGColor>,
+    /// The panel and the layers above it that clip it, in the root's coordinates.
+    clips: Vec<RoundedRect>,
+}
+
+impl SolidPanel {
+    /// Fill the panel in behind what `context` has, in the root layer's coordinates. Its corners stay as they are.
+    pub fn fill_behind(&self, context: &coregraphics::Context) {
+        context.fill_behind(&self.color, &self.clips);
+    }
+
+    /// The panel that `panel` is in the tree of `root`, or `None` if a mask layer gives it another shape than a rounded
+    /// rectangle.
+    fn of(panel: &CALayer, root: &CALayer) -> Option<Self> {
+        let color = panel.backgroundColor()?;
+        let mut clips = Vec::new();
+        let mut next = Some(Retained::from(panel));
+        while let Some(layer) = next {
+            // SAFETY: `mask` is a documented `CALayer` property, a CALayer or nil.
+            let mask: Option<Retained<CALayer>> = unsafe { msg_send![&layer, mask] };
+            if mask.is_some() {
+                return None;
+            }
+            // SAFETY: `masksToBounds` is a documented `CALayer` property returning a `BOOL`.
+            let clipping: Bool = unsafe { msg_send![&layer, masksToBounds] };
+            // A layer's own background has its rounded corners whether it clips or not.
+            if clipping.as_bool() || std::ptr::eq(&*layer, panel) {
+                // SAFETY: `cornerRadius` is a documented `CALayer` property returning a `CGFloat`.
+                let radius: f64 = unsafe { msg_send![&layer, cornerRadius] };
+                clips.push(RoundedRect {
+                    rect: bounds_in(&layer, root),
+                    radius,
+                });
+            }
+            if std::ptr::eq(&*layer, root) {
+                break;
+            }
+            // SAFETY: `superlayer` is a documented `CALayer` property, a CALayer or nil.
+            next = unsafe { msg_send![&layer, superlayer] };
+        }
+        Some(Self { color, clips })
+    }
+}
+
+/// How far a frame may miss another one in points and still cover it.
+const FRAME_ERROR: f64 = 0.01;
 
 /// The bounds of `layer` in the coordinates of `root`, a layer of the same tree.
 fn bounds_in(layer: &CALayer, root: &CALayer) -> Rect {
@@ -386,6 +522,208 @@ mod tests {
             let area = Layer(root).drawn_bounds().expect("area");
             assert_eq!((area.origin.x, area.origin.y), (10.0, 20.0));
             assert_eq!((area.size.width, area.size.height), (117.0, 57.0));
+        });
+    }
+
+    /// A layer with a frame in its parent, a corner radius, `masksToBounds` and a gray background.
+    fn panel_layer(frame: [f64; 4], radius: f64, gray: Option<[f64; 2]>) -> Retained<CALayer> {
+        let layer = CALayer::layer();
+        let [x, y, width, height] = frame;
+        let frame = Rect {
+            origin: Point { x, y },
+            size: Size { width, height },
+        };
+        // SAFETY: `layer` is a live `CALayer` taking a `CGRect`.
+        unsafe {
+            let _: () = msg_send![&layer, setFrame: frame];
+        }
+        // SAFETY: `layer` is a live `CALayer` taking a `CGFloat`.
+        unsafe {
+            let _: () = msg_send![&layer, setCornerRadius: radius];
+        }
+        // SAFETY: `layer` is a live `CALayer` taking a `BOOL`.
+        unsafe {
+            let _: () = msg_send![&layer, setMasksToBounds: Bool::YES];
+        }
+        if let Some([gray, alpha]) = gray {
+            layer.setBackgroundColor(Some(&CGColor::new_generic_rgb(gray, gray, gray, alpha)));
+        }
+        layer
+    }
+
+    /// The layers of a menu of 40x30 points: a clear root with round corners, a view with the panel, the labels with `filter`,
+    /// and more labels.
+    struct Menu {
+        root: Retained<CALayer>,
+        view: Retained<CALayer>,
+        panel: Retained<CALayer>,
+        labels: Retained<CALayer>,
+    }
+
+    impl Menu {
+        fn new(filter: &str) -> Self {
+            const WHOLE: [f64; 4] = [0.0, 0.0, 40.0, 30.0];
+            let menu = Self {
+                root: panel_layer(WHOLE, 6.0, None),
+                view: panel_layer(WHOLE, 0.0, None),
+                panel: panel_layer(WHOLE, 0.0, Some([0.5, 1.0])),
+                labels: panel_layer([0.0, 5.0, 40.0, 20.0], 0.0, None),
+            };
+            // SAFETY: `labels` is a live `CALayer` taking an object.
+            unsafe {
+                let _: () =
+                    msg_send![&menu.labels, setCompositingFilter: &*NSString::from_str(filter)];
+            }
+            menu.view.addSublayer(&menu.panel);
+            menu.root.addSublayer(&menu.view);
+            menu.root.addSublayer(&menu.labels);
+            menu.root.addSublayer(&panel_layer(WHOLE, 0.0, None));
+            menu
+        }
+
+        fn underlay(&self) -> Underlay {
+            Layer(self.root.clone()).underlay()
+        }
+    }
+
+    fn set_opacity(layer: &CALayer, opacity: f32) {
+        // SAFETY: `layer` is a live `CALayer` taking a `float`.
+        unsafe {
+            let _: () = msg_send![layer, setOpacity: opacity];
+        }
+    }
+
+    #[test]
+    fn the_panel_under_plus_darker_labels_is_found_with_its_color_and_clips() {
+        objc2::rc::autoreleasepool(|_| {
+            let menu = Menu::new("plusD");
+            // A solid layer that does not cover the labels, drawn later than the panel, is passed over.
+            menu.view
+                .addSublayer(&panel_layer([0.0, 0.0, 20.0, 30.0], 0.0, Some([0.1, 1.0])));
+            let Underlay::Panel(panel) = menu.underlay() else {
+                panic!("no panel: {:?}", menu.underlay())
+            };
+            assert_eq!(
+                Some(&panel.color),
+                menu.panel.backgroundColor().as_ref(),
+                "the panel's own color"
+            );
+            let clips: Vec<_> = panel
+                .clips
+                .iter()
+                .map(|clip| (clip.rect.size.width, clip.rect.size.height, clip.radius))
+                .collect();
+            assert_eq!(
+                clips,
+                [(40.0, 30.0, 0.0), (40.0, 30.0, 0.0), (40.0, 30.0, 6.0)]
+            );
+        });
+    }
+
+    #[test]
+    fn no_panel_is_needed_without_visible_plus_darker_labels() {
+        objc2::rc::autoreleasepool(|_| {
+            for filter in ["plusL", "multiplyBlendMode"] {
+                let underlay = Menu::new(filter).underlay();
+                assert!(
+                    matches!(underlay, Underlay::NotNeeded),
+                    "{filter}: {underlay:?}"
+                );
+            }
+            let hidden = Menu::new("plusD");
+            // SAFETY: `labels` is a live `CALayer` taking a `BOOL`.
+            unsafe {
+                let _: () = msg_send![&hidden.labels, setHidden: Bool::YES];
+            }
+            assert!(matches!(hidden.underlay(), Underlay::NotNeeded));
+            let clear = Menu::new("plusD");
+            set_opacity(&clear.labels, 0.0);
+            assert!(matches!(clear.underlay(), Underlay::NotNeeded));
+        });
+    }
+
+    #[test]
+    fn only_a_solid_panel_below_the_labels_counts() {
+        objc2::rc::autoreleasepool(|_| {
+            let missing = |what: &str, change: &dyn Fn(&Menu)| {
+                let menu = Menu::new("plusD");
+                change(&menu);
+                let underlay = menu.underlay();
+                assert!(
+                    matches!(underlay, Underlay::Missing),
+                    "{what}: {underlay:?}"
+                );
+            };
+            missing("a translucent color", &|menu| {
+                let color = CGColor::new_generic_rgb(0.5, 0.5, 0.5, 0.9);
+                menu.panel.setBackgroundColor(Some(&color));
+            });
+            missing("a translucent panel", &|menu| set_opacity(&menu.panel, 0.5));
+            missing("a panel in a translucent view", &|menu| {
+                set_opacity(&menu.view, 0.5);
+            });
+            missing("no color", &|menu| menu.panel.setBackgroundColor(None));
+            missing("a panel above the labels", &|menu| {
+                menu.root.addSublayer(&menu.view);
+            });
+            missing("a masked panel", &|menu| {
+                // SAFETY: `view` is a live `CALayer` taking a layer.
+                unsafe {
+                    let _: () = msg_send![&menu.view, setMask: &*CALayer::layer()];
+                }
+            });
+        });
+    }
+
+    #[test]
+    fn the_panel_fills_a_hole_and_leaves_the_corners_and_the_rest_alone() {
+        use objc2_core_graphics::CGContext;
+
+        objc2::rc::autoreleasepool(|_| {
+            let menu = Menu::new("plusD");
+            let Underlay::Panel(panel) = menu.underlay() else {
+                panic!("no panel")
+            };
+            // Two pixels for each point.
+            let (width, height) = (80, 60);
+            let pixels = Arc::new(Pixels::private(width * height * 4));
+            let context = coregraphics::Context::bitmap(&pixels, width, height).expect("bitmap");
+            let rect = |x, y, width, height| Rect {
+                origin: Point { x, y },
+                size: Size { width, height },
+            };
+            let read = || {
+                context.flush();
+                let mut bytes = Vec::new();
+                pixels.write_to(&mut bytes).expect("pixels");
+                move |x: usize, y: usize| -> [u8; 4] { bytes.as_chunks().0[y * width + x] }
+            };
+            context.scale(sugarplum_models::PixelScale::new(2.0));
+            let graphics = Some(context.graphics());
+            // The panel as it should be drawn, red to tell it from the fill, with a hole that has a trace of a label.
+            context.within(rect(0.0, 6.0, 40.0, 18.0), || {
+                CGContext::set_rgb_fill_color(graphics, 1.0, 0.0, 0.0, 1.0);
+                CGContext::fill_rect(graphics, rect(0.0, 0.0, 40.0, 30.0));
+                CGContext::clear_rect(graphics, rect(10.0, 10.0, 20.0, 10.0));
+                CGContext::set_rgb_fill_color(graphics, 0.0, 0.0, 0.0, 0.5);
+                CGContext::fill_rect(graphics, rect(12.0, 12.0, 4.0, 4.0));
+            });
+            let before = read();
+            assert_eq!((before(40, 30)[3], before(26, 30)[3]), (0, 128));
+
+            panel.fill_behind(&context);
+            let after = read();
+            let [blue, green, red, alpha] = after(40, 30);
+            assert_eq!((alpha, blue, green), (255, red, red));
+            assert!((100..160).contains(&red), "the panel's gray: {red}");
+            let label = after(26, 30);
+            assert_eq!(label[3], 255);
+            assert!(label[2] < red, "the label is gone: {label:?}");
+            assert_eq!(after(4, 30), before(4, 30), "the panel was drawn over");
+            for (x, y) in [(0, 0), (79, 0), (0, 59), (79, 59), (2, 1)] {
+                assert_eq!(after(x, y), [0; 4], "corner {x},{y}");
+            }
+            assert_eq!(after(40, 1)[3], 255, "the edge between the corners");
         });
     }
 

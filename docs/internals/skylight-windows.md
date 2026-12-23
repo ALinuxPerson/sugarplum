@@ -25,7 +25,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight is a pinned build and
 - The macOS 11.3 SDK declares `CGWindowLevel` as a signed 32-bit integer. `CGWindowLevelKey` is a separate enum whose members resolve to levels through `CGWindowLevelForKey`. [macOS 11.3 SDK CGWindowLevel.h](https://github.com/phracker/MacOSX-SDKs/blob/master/MacOSX11.3.sdk/System/Library/Frameworks/CoreGraphics.framework/Versions/A/Headers/CGWindowLevel.h#L18-L48)
 - In Big Sur `20G1443`, CoreGraphics re-exports this lookup from SkyLight as `SLWindowLevelForKey`. Its table agrees with the SDK's named numeric levels. The Dock key 7 maps to level 20, and Floating and Torn-Off Menu both map to 3. **[binary]**
 - Backing contexts are 8-bit premultiplied ARGB, little-endian (`CGBitmapInfo` `0x2002`). **[run]**
-- A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, but omits the menu material behind menu labels. **[run]**
+- A window's layer tree arrives as `SLSSetWindowLayerContext(cid, wid, CAContext *)`, an Objective-C object. `renderInContext:` on its layer draws it in software, with [holes in menus](#menus-drawn-in-software). **[run]**
 - `SLWindowServerCFMachPort` must return a port with a send right. **[run]**
 
 - Queries about a window of this process (`SLSGetWindowBounds`, `SLSGetWindowSize`, `SLSGetWindowLevel`, `SLSGetWindowResolution`, `SLSGetWindowTags`, `SLSWindowIsOrderedIn` and the other metadata getters) are answered from the last `Geometry` and `Metadata` replies WindowServer gave for that window; only the first query after a change is a round trip. Finder made 220 bounds queries in 30 rapid menu clicks, each waiting for the server's frame. **[run]** The cache is dropped for a window whenever SkyLight sends a message that can change the answer (create, shape, move, order, title, level, status item, opacity, resolution, tags, release), after the message is written so a reply already in flight is not kept, and when WindowServer pushes a `StatusFrame`. Flushes and fade properties do not drop it: neither is part of either reply, and the server changes a window's geometry or metadata only for those messages and for status item layout (its `StatusFrame`), as read in our server's code. Windows the process does not own are asked every time. Offline-tested only. **[inferred]**
@@ -46,6 +46,16 @@ Software readback with `-[CALayer renderInContext:]` on `20G1443` under Darling.
 - The blur costs about kernel width times area and does not change between frames while the shadow's layer does not. Dock's floor layer is its only shadowed layer. Leaving shadows out of frames drawn while the window is changing, then drawing one full frame once it settles, brought a frame to 11 ms. **[run]**
 - Layer shadow opacity can be set to zero and restored around a render inside a `CATransaction` with actions disabled. The render has to run on the thread that owns the layers. **[inferred]**
 - Dock does not flush its windows after a CoreAnimation commit, so a run-loop observer repaints surface windows. A 100 ms minimum interval between passes capped Dock at 10 frames a second before render time counted. **[run]**
+
+## Menus drawn in software
+
+What `renderInContext:` does to a light Big Sur menu, and why the readback library fills a color in afterwards ([`underlay`](../../crates/sys/src/quartzcore.rs)).
+
+- With no render server, the menu's material is an ordinary opaque layer the size of the window, 0.9176 grey. Its root layer clips to a corner radius of 6 points. **[run]**
+- The enabled items' labels are in one layer over it whose `compositingFilter` is the string `plusD` (plus darker). Disabled items and key equivalents are in a second layer without a filter. **[run]** **[mac]**
+- Drawing the whole tree with `renderInContext:` replaces the panel under the enabled labels with nearly transparent pixels (alpha 1 of 255). An `NSMenu` drawn the same way on a real Big Sur `20G1443` has them too, so this is Apple's code and not Darling: 9,323 of 43,472 pixels for three items. **[mac]**
+- Measured there and no help: filling the bitmap before drawing, `multiplyBlendMode` or `darkenBlendMode` instead of `plusD`. Without a filter the whole panel is lost. The label layer alone, over a filled bitmap, draws correctly, and so does a small tree made by hand. Which step of QuartzCore's drawing goes wrong is not known. **[mac]**
+- Filling the panel's color in behind the finished drawing closes the holes. The labels are then blended normally, a little lighter than plus darker makes them. **[run]**
 
 ## When window contents are read back and published
 

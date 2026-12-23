@@ -30,6 +30,7 @@ Plans belong in [`ROADMAP.md`](../../ROADMAP.md) and current state in [`HANDOFF.
 | [IOSurface and IOKit](iosurface-and-iokit.md) | Surface, GPU and HID user clients |
 | [WindowServer](windowserver.md) | What Apple's server needs, from the spike |
 | [WindowServer's Mach protocol](windowserver-mig.md) | Message table, connecting, and what Apple's SkyLight asks the server |
+| [Unix sockets](unix-sockets.md) | `shutdown` that does not wake a `read`, and miscounts in `/dev/fd`, both seen on the host Mac |
 | [Darling gaps](darling-gaps.md) | What Apple's binaries expect and Darling lacks |
 
 The message layouts of WindowServer's Mach protocol, routine by routine, are in the [protocol reference](../reference/windowserver-mig.md).

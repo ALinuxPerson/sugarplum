@@ -3,11 +3,10 @@
 //! The app's main thread never touches the socket. [`Presenter::submit`] and the other methods the tick calls only lock
 //! short critical sections. One **writer thread** ([`Presenter::run`]) owns the connection: it connects, sends the
 //! hello (`Present`), then the queued frames once the compositor has said its display, and reconnects when the link
-//! goes. Each connection has one **reader thread** that takes what the compositor says; dropping a connection shuts the
-//! socket down, which ends that thread, and waits for it.
+//! goes. Each connection has one **reader thread** that takes what the compositor says. It waits on the socket and on a
+//! pipe; dropping a connection closes the pipe's other end, which ends that thread, and waits for it.
 
-use std::io::{self, Read, Write};
-use std::net::Shutdown;
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -17,6 +16,8 @@ use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
 use rustc_hash::FxHashMap;
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::io::Errno;
 use sugarplum_models::{DisplayConfig, Pid, Seq, WindowId};
 use sugarplum_protocol::{
     ClientMessage, Connected, Encode, FRAME_LEN, FrameDecoder, Header, ServerMessage,
@@ -59,16 +60,22 @@ pub struct Presenter {
     readers: AtomicUsize,
 }
 
-/// One connection: the writing end and the reader thread that goes with it.
+/// One connection: the socket the writer thread writes to, and the reader thread that goes with it.
+///
+/// Closing `open`, the write end of a pipe the reader waits on, ends the reader. Shutting the socket down would not do:
+/// on macOS a `shutdown` that lands just as the reader starts a `read` sometimes never wakes it
+/// (`docs/internals/unix-sockets.md`). The socket itself closes, and the compositor sees the end, once the reader is
+/// joined and `stream` is dropped.
 struct Link {
     stream: UnixStream,
+    open: Option<PipeWriter>,
     reader: Option<JoinHandle<()>>,
 }
 
 impl Drop for Link {
     fn drop(&mut self) {
-        // The shutdown ends the reader's blocked read, so that the join returns and nothing outlives the connection.
-        let _ = self.stream.shutdown(Shutdown::Both);
+        // Closed before the join, which it lets return, so that nothing outlives the connection.
+        drop(self.open.take());
         if let Some(reader) = self.reader.take() {
             let _ = reader.join();
         }
@@ -245,6 +252,7 @@ impl Presenter {
             inner.refused = false;
         }
         let reading = stream.try_clone()?;
+        let (closed, open) = io::pipe()?;
         // Counted before the thread exists, so that a reader is never alive without being counted.
         self.readers.fetch_add(1, Ordering::SeqCst);
         let presenter = Arc::clone(self);
@@ -253,30 +261,29 @@ impl Presenter {
             .name("sugarplum-readback-reader".into())
             .spawn(move || {
                 let _alive = Alive(&presenter.readers);
-                tracing::dispatcher::with_default(&dispatch, || presenter.read(reading));
+                tracing::dispatcher::with_default(&dispatch, || presenter.read(reading, &closed));
             })
             .inspect_err(|_| {
                 self.readers.fetch_sub(1, Ordering::SeqCst);
             })?;
-        let mut link = Link {
+        // From here on every return drops the link, which ends the reader.
+        let link = Link {
             stream,
+            open: Some(open),
             reader: Some(reader),
         };
         // The hello is numbered so that the compositor answers it with the display.
-        self.write(&mut link.stream, &ClientMessage::Present, Seq(1))?;
+        self.write(&link.stream, &ClientMessage::Present, Seq(1))?;
         Ok(link)
     }
 
-    fn write(&self, stream: &mut UnixStream, message: &ClientMessage, seq: Seq) -> io::Result<()> {
+    fn write(&self, mut stream: &UnixStream, message: &ClientMessage, seq: Seq) -> io::Result<()> {
         let frame = message.encode(Header { pid: self.pid, seq });
         stream.write_all(&<[u8; FRAME_LEN]>::from(frame))
     }
 
     /// Send the queued frames, once the display is known, until the link breaks or the presenter is stopped.
     fn serve(&self, link: &Link) {
-        let Ok(mut stream) = link.stream.try_clone() else {
-            return;
-        };
         loop {
             let frames = {
                 let mut inner = self.lock();
@@ -296,7 +303,7 @@ impl Presenter {
                 }
             };
             for sent in frames {
-                if let Err(error) = self.write(&mut stream, &sent.message(), Seq::default()) {
+                if let Err(error) = self.write(&link.stream, &sent.message(), Seq::default()) {
                     tracing::debug!(%error, "presenter write failed");
                     return;
                 }
@@ -312,11 +319,29 @@ impl Presenter {
         }
     }
 
-    /// The reader thread's body: take what the compositor says until the connection ends.
-    fn read(&self, mut stream: UnixStream) {
+    /// The reader thread's body: take what the compositor says until the connection ends or the writer thread drops the
+    /// link, which closes the other end of `closed`.
+    fn read(&self, mut stream: UnixStream, closed: &PipeReader) {
         let mut decoder = FrameDecoder::default();
         let mut chunk = [0; 4096];
         'connection: loop {
+            // The wait is here and never in the read, which the drop of the link could not end.
+            let mut waiting = [
+                PollFd::new(closed, PollFlags::IN),
+                PollFd::new(&stream, PollFlags::IN),
+            ];
+            match poll(&mut waiting, None) {
+                Ok(_) => {}
+                Err(Errno::INTR) => continue,
+                Err(_) => break,
+            }
+            let [dropped, readable] = waiting.map(|descriptor| !descriptor.revents().is_empty());
+            if dropped {
+                break;
+            }
+            if !readable {
+                continue;
+            }
             let count = match stream.read(&mut chunk) {
                 Ok(0) => break,
                 Ok(count) => count,
@@ -382,6 +407,7 @@ mod tests {
     use std::os::unix::fs::FileTypeExt;
     use std::os::unix::net::UnixListener;
     use std::sync::atomic::AtomicU32;
+    use std::sync::mpsc;
 
     use euclid::Size2D;
     use sugarplum_models::{
@@ -540,11 +566,16 @@ mod tests {
 
     /// How many sockets this process has open.
     fn open_sockets() -> usize {
+        // While other processes use `/dev/fd` too, macOS sometimes says that an open descriptor is not one, and the
+        // next few tries say what it is. A descriptor closed since the listing fails every try and is not counted.
+        const TRIES: u32 = 100;
         fs::read_dir("/dev/fd")
             .unwrap()
-            .filter_map(Result::ok)
-            .filter(|entry| {
-                fs::metadata(entry.path()).is_ok_and(|meta| meta.file_type().is_socket())
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| {
+                (0..TRIES)
+                    .find_map(|_| fs::metadata(path).ok())
+                    .is_some_and(|meta| meta.file_type().is_socket())
             })
             .count()
     }
@@ -921,6 +952,46 @@ mod tests {
             "the old link's sockets were left open"
         );
         drop(stalled);
+    }
+
+    #[test]
+    fn a_link_dropped_while_its_reader_starts_to_wait_always_ends_the_reader() {
+        // The compositor keeps its end open, so only the drop can end the reader. Ending it by shutting the socket down
+        // left the join waiting for ever about once in several hundred links on macOS, when the shutdown landed just as
+        // the reader began its read: hence the number of links, and the delays spread over a reader's first moments.
+        const LINKS: u32 = 12_000;
+        const DELAY_STEPS: u32 = 64;
+        const DELAY_STEP: Duration = Duration::from_nanos(500);
+        const STUCK: Duration = Duration::from_secs(5);
+        let _turn = turn();
+        let (dropped, progress) = mpsc::channel();
+        // On a thread of its own, so that a drop that never returns fails the test and does not hang it.
+        let links = thread::spawn(move || {
+            let fake = Fake::new();
+            let presenter = Presenter::new(fake.path());
+            for round in 0..LINKS {
+                let link = presenter.connect().unwrap();
+                let (_compositor, _) = fake.listener.accept().unwrap();
+                let connected = Instant::now();
+                while connected.elapsed() < DELAY_STEP * (round % DELAY_STEPS) {
+                    std::hint::spin_loop();
+                }
+                drop(link);
+                assert_eq!(presenter.live_readers(), 0, "link {round}");
+                dropped.send(()).unwrap();
+            }
+        });
+        for round in 0..LINKS {
+            match progress.recv_timeout(STUCK) {
+                Ok(()) => {}
+                Err(mpsc::RecvTimeoutError::Timeout) => {
+                    panic!("dropping link {round} did not end its reader")
+                }
+                // The thread panicked, which the join says.
+                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        links.join().unwrap();
     }
 
     /// Collects the level and text of the events of one test.

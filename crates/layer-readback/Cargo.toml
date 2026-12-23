@@ -18,6 +18,7 @@ sugarplum-sys = { workspace = true, features = ["frameworks"] }
 
 euclid.workspace = true
 rustc-hash.workspace = true
+rustix.workspace = true
 tracing.workspace = true
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]

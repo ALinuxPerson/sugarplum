@@ -1772,6 +1772,7 @@ version = "0.1.0"
 dependencies = [
  "euclid",
  "rustc-hash",
+ "rustix 1.1.6",
  "sugarplum-logging",
  "sugarplum-models",
  "sugarplum-protocol",

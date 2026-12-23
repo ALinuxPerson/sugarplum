@@ -22,6 +22,7 @@
 //! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
 //!   color spaces, window lists).
+//! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
 //! - [`region`]: the serialized region format and a typed [`region::Region`].
@@ -54,4 +55,5 @@ pub mod routine;
 pub mod session;
 pub mod shmem;
 mod table;
+pub mod transaction;
 pub mod window;

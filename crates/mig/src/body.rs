@@ -47,7 +47,7 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, EventMask, HostTime,
-    Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
+    OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
     SymbolicHotKey, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::FromBytes;
@@ -215,6 +215,14 @@ impl Field for bool {
     }
     fn word(self) -> u32 {
         u32::from(self)
+    }
+}
+impl Field for OrderMode {
+    fn from_word(word: u32) -> Self {
+        i32::from_word(word).into()
+    }
+    fn word(self) -> u32 {
+        i32::from(self).word()
     }
 }
 impl Field for Pid {

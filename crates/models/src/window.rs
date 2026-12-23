@@ -193,6 +193,30 @@ impl From<OrderPlace> for i32 {
     }
 }
 
+/// The order mode a client sent: an [`OrderPlace`], or a number that is none.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OrderMode {
+    /// A mode Big Sur accepts.
+    Place(OrderPlace),
+    /// Any other number, as sent.
+    Other(i32),
+}
+
+impl From<i32> for OrderMode {
+    fn from(mode: i32) -> Self {
+        OrderPlace::try_from(mode).map_or(Self::Other(mode), Self::Place)
+    }
+}
+
+impl From<OrderMode> for i32 {
+    fn from(mode: OrderMode) -> Self {
+        match mode {
+            OrderMode::Place(place) => place.into(),
+            OrderMode::Other(mode) => mode,
+        }
+    }
+}
+
 /// A `CGSBackingType`: how a window's pixels are buffered.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BackingType {
@@ -333,6 +357,8 @@ mod tests {
         }
         for value in [3, -2, 7, i32::MIN, 256] {
             assert_eq!(OrderPlace::try_from(value), Err(InvalidOrderMode(value)));
+            assert_eq!(OrderMode::from(value), OrderMode::Other(value));
+            assert_eq!(i32::from(OrderMode::from(value)), value);
         }
     }
 

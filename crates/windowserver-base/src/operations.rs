@@ -246,6 +246,7 @@ impl<B: Backings> WindowServer<B> {
             | C::CopyOrderingGroup { .. }
             | C::MachRequest { .. }
             | C::MachMemoryData { .. }
+            | C::MachFrontAppReported { .. }
             | C::Present
             | C::DockBounds => {
                 tracing::debug!("unhandled request pid={pid}");

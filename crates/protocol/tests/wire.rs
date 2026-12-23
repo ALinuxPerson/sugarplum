@@ -572,6 +572,58 @@ fn mach_messages_have_fixed_frames_and_their_own_payload_limit() {
 }
 
 #[test]
+fn a_front_app_report_and_its_answers_have_fixed_frames() {
+    use sugarplum_models::{ProcessSerialNumber, ReturnCode};
+    use sugarplum_protocol::mach::FrontAppOutcome;
+    // The token is what the sequence field holds, whatever the header says.
+    let report = ServerMessage::MachFrontApp {
+        psn: ProcessSerialNumber {
+            high: 1,
+            low: 0x2002,
+        },
+        token: Seq(31),
+    };
+    let frame = report.encode(HEADER);
+    assert_eq!(wire(frame), (123, 0, 0, 0, 1, 0x2002, 0, 31));
+    assert!(matches!(
+        ServerMessage::decode(&frame),
+        Ok(ServerMessage::MachFrontApp {
+            psn: ProcessSerialNumber {
+                high: 1,
+                low: 0x2002
+            },
+            token: Seq(31)
+        })
+    ));
+    assert_eq!(report.payload_len(), 0);
+    assert_eq!(
+        ClientMessage::decode(&frame).unwrap_err(),
+        DecodeError::Direction(Opcode::MachFrontApp)
+    );
+    for (outcome, x, arg0) in [
+        (FrontAppOutcome::Told(ReturnCode::SUCCESS), 0, 0),
+        (FrontAppOutcome::Told(ReturnCode(-600)), -600, 0),
+        (FrontAppOutcome::Superseded, 0, 1),
+        (FrontAppOutcome::Unavailable, 0, 2),
+    ] {
+        let answer = ClientMessage::MachFrontAppReported { outcome };
+        let frame = answer.encode(HEADER);
+        assert_eq!(wire(frame), (34, 0, x, 0, 0, 0, arg0, 9));
+        assert_eq!(ClientMessage::decode(&frame), Ok(answer));
+        assert_eq!(
+            ServerMessage::decode(&frame).unwrap_err(),
+            DecodeError::Direction(Opcode::MachFrontAppReported)
+        );
+        let mut bad = frame;
+        bad.arg0.set(3);
+        assert!(matches!(
+            ClientMessage::decode(&bad),
+            Err(DecodeError::Value { .. })
+        ));
+    }
+}
+
+#[test]
 fn mach_memory_messages_have_fixed_frames() {
     use sugarplum_models::PortHandle;
     let handle = PortHandle::memory(2).unwrap();

@@ -2,7 +2,7 @@
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
-    MouseButtons, PortHandle, ScreenshotError, Seq, WindowId, XkbKeycode,
+    MouseButtons, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId, XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -135,6 +135,15 @@ pub enum ServerMessage {
     MachWake {
         /// The event port's handle on this connection.
         port: PortHandle,
+    },
+    /// Tell LaunchServices that the app with this serial number is in front, on the relay's control socket. WindowServer
+    /// tells it on Big Sur, but ours runs outside Darling. The relay answers every one with
+    /// [`ClientMessage::MachFrontAppReported`](crate::ClientMessage::MachFrontAppReported) carrying `token`.
+    MachFrontApp {
+        /// The app.
+        psn: ProcessSerialNumber,
+        /// Names the answer.
+        token: Seq,
     },
     /// The server took a presenter's frame (`ClientMessage::Flush` on a presenter connection) for a window. With
     /// [`ServerMessage::WindowGone`] and the display reply, all that a presenter is ever sent.
@@ -335,6 +344,12 @@ impl Encode for ServerMessage {
                 frame.wid.set(port.0);
                 Opcode::MachWake
             }
+            Self::MachFrontApp { psn, token } => {
+                frame.w.set(psn.high);
+                frame.h.set(psn.low);
+                frame.seq.set(token.0);
+                Opcode::MachFrontApp
+            }
             Self::FrameAccepted {
                 wid,
                 generation,
@@ -471,6 +486,13 @@ impl Decode for ServerMessage {
             Opcode::MachWake => Self::MachWake {
                 port: PortHandle(frame.wid.get()),
             },
+            Opcode::MachFrontApp => Self::MachFrontApp {
+                psn: ProcessSerialNumber {
+                    high: frame.w.get(),
+                    low: frame.h.get(),
+                },
+                token: seq,
+            },
             Opcode::FrameAccepted => Self::FrameAccepted {
                 wid: WindowId(frame.wid.get()),
                 generation: frame.w.get(),
@@ -568,6 +590,7 @@ impl Decode for ServerMessage {
             | Opcode::RemoveFromOrderingGroup
             | Opcode::MachRequest
             | Opcode::MachMemoryData
+            | Opcode::MachFrontAppReported
             | Opcode::Present
             | Opcode::CopyOrderingGroup => return Err(DecodeError::Direction(op)),
         })

@@ -6,13 +6,13 @@ use color::Rgba8;
 use sugarplum_models::{
     BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
     MenuBarRecord, MenuBarRect, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
-    ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
+    ReturnCode, ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::little_endian::F64;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::frame::opcode;
-use crate::mach;
+use crate::mach::{self, FrontAppOutcome};
 use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
 
 /// What kind of app a client is, which decides whether it can own the menu bar. Launching
@@ -269,6 +269,12 @@ pub enum ClientMessage {
         /// The payload's length.
         len: u32,
     },
+    /// The answer to [`ServerMessage::MachFrontApp`](crate::ServerMessage::MachFrontApp), from the relay. The token is
+    /// the frame's sequence number.
+    MachFrontAppReported {
+        /// What became of the report.
+        outcome: FrontAppOutcome,
+    },
     /// Save the desktop to a PNG file.
     Screenshot {
         /// The file name, at most 23 bytes.
@@ -386,6 +392,7 @@ impl ClientMessage {
             | Self::MenuBars(_)
             | Self::MachRequest { .. }
             | Self::MachMemoryData { .. }
+            | Self::MachFrontAppReported { .. }
             | Self::Screenshot { .. }
             | Self::WindowList { .. } => WindowId::NONE,
         }
@@ -582,6 +589,16 @@ impl Encode for ClientMessage {
                 frame.w.set(len);
                 Opcode::MachMemoryData
             }
+            Self::MachFrontAppReported { outcome } => {
+                let (kind, status) = match outcome {
+                    FrontAppOutcome::Told(status) => (0, status.0),
+                    FrontAppOutcome::Superseded => (1, 0),
+                    FrontAppOutcome::Unavailable => (2, 0),
+                };
+                frame.arg0.set(kind);
+                frame.x.set(status);
+                Opcode::MachFrontAppReported
+            }
             Self::Screenshot { ref name, flags } => {
                 frame.set_text(name);
                 frame.arg0.set(flags.bits() as i32);
@@ -744,6 +761,19 @@ impl Decode for ClientMessage {
                 ok: arg0 == 0,
                 len: frame.w.get(),
             },
+            Opcode::MachFrontAppReported => Self::MachFrontAppReported {
+                outcome: match arg0 {
+                    0 => FrontAppOutcome::Told(ReturnCode(frame.x.get())),
+                    1 => FrontAppOutcome::Superseded,
+                    2 => FrontAppOutcome::Unavailable,
+                    _ => {
+                        return Err(DecodeError::Value {
+                            field: "front app outcome",
+                            value: arg0.into(),
+                        });
+                    }
+                },
+            },
             Opcode::Screenshot => Self::Screenshot {
                 name: frame.text_str(),
                 flags: ScreenshotFlags::from_bits_truncate(arg0 as u32),
@@ -771,6 +801,7 @@ impl Decode for ClientMessage {
             | Opcode::FrameAccepted
             | Opcode::WindowGone
             | Opcode::MachWake
+            | Opcode::MachFrontApp
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }

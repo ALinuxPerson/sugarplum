@@ -187,6 +187,9 @@ pub enum Opcode {
     MachMemoryData = 32,
     /// A connection says it presents the windows of its process, see [`ClientMessage::Present`](crate::ClientMessage::Present).
     Present = 33,
+    /// What became of a front app report, see
+    /// [`ClientMessage::MachFrontAppReported`](crate::ClientMessage::MachFrontAppReported).
+    MachFrontAppReported = 34,
     /// The pointer moved.
     PointerMotion = 100,
     /// A pointer button changed.
@@ -233,6 +236,8 @@ pub enum Opcode {
     WindowGone = 121,
     /// Send a bare wakeup message to a port the relay holds, see [`ServerMessage::MachWake`](crate::ServerMessage::MachWake).
     MachWake = 122,
+    /// Tell LaunchServices which app is in front, see [`ServerMessage::MachFrontApp`](crate::ServerMessage::MachFrontApp).
+    MachFrontApp = 123,
 }
 
 /// Why a frame is not a message.

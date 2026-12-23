@@ -11,16 +11,22 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::spaces::{
+    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
+    ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
+    SetActiveMenuBarDisplayIdentifier, SpaceCopyName, SpaceGetType, WindowListOptions,
+};
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{
     BlockWindowOrdering, CreateWindow, FindWindow, MoveWindowOnMatchingDisplayChangedSeed,
-    OrderWindow, SetMouseFocusWindow, ShapeWindow, TerminateWindow,
+    OrderWindow, SetMouseFocusWindow, SetWindowListTags, ShapeWindow, TerminateWindow,
     WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, EventFlags, OrderMode, OrderPlace, Pid, PixelSize, PortHandle, PortKind, Seq,
-    Stride, SymbolicHotKey, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowTags,
+    DisplayScale, DisplayUuid, EventFlags, HostTime, OrderMode, OrderPlace, Pid, PixelSize,
+    PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, VirtualKeycode, WindowBox,
+    WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -150,6 +156,28 @@ fn status(reply: &[u8]) -> u32 {
         panic!("more than a status in {reply:02x?}")
     };
     status
+}
+
+/// The window ids of a `CopyWindowsWithOptionsAndTags` reply, or its status if it is refused.
+fn listed(reply: &[u8]) -> Result<Vec<WindowId>, u32> {
+    let message = Message::parse(reply).unwrap();
+    if !message.header.complex() {
+        return Err(status(reply));
+    }
+    let [Descriptor::Ool { .. }] = &message.descriptors[..] else {
+        panic!("expected one list in {reply:02x?}")
+    };
+    // The one region is the whole blob.
+    let ids: Vec<_> = message
+        .blob
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&id| WindowId(u32::from_le_bytes(id)))
+        .collect();
+    let count = u32::from_le_bytes(message.body[8..12].try_into().unwrap());
+    assert_eq!(count as usize, ids.len());
+    Ok(ids)
 }
 
 fn region(width: i32, height: i32) -> Region<sugarplum_models::WindowLocal> {
@@ -510,6 +538,157 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
 }
 
 #[test]
+fn a_space_has_a_type_and_the_menu_bars_bounds_and_the_main_display_has_a_space() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let (wid, _) = create(&mut server, app);
+    let unknown = SpaceId(99);
+    let mut asked = |request: &[u8]| {
+        let fx = send(&mut server, app, PortKind::Connection, 9, request);
+        words(&reply(&fx))
+    };
+    let space = SpaceId::USER;
+    assert_eq!(asked(&SpaceGetType { space }.encode()), [0, 0]);
+    assert_eq!(asked(&SpaceCopyName { space }.encode()), [0, 0, 1, 0]);
+    let space = unknown;
+    assert_eq!(asked(&SpaceGetType { space }.encode()), [1010]);
+    assert_eq!(asked(&SpaceCopyName { space }.encode()), [1010]);
+
+    let ours = DisplayUuid::of(DisplayId::MAIN);
+    let other = DisplayUuid::of(DisplayId(7));
+    for (display, current, allows) in [
+        (DisplayUuid::MAIN, &[0, 1, 0][..], &[0, 1][..]),
+        (ours, &[0, 1, 0], &[0, 1]),
+        (other, &[1001], &[1000]),
+    ] {
+        let request = ManagedDisplayGetCurrentSpace { display };
+        assert_eq!(asked(&request.encode()), current, "{display}");
+        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, wid };
+        assert_eq!(asked(&request.encode()), allows, "{display}");
+        let wid = WindowId(9999);
+        let request = ManagedDisplayCurrentSpaceAllowsWindow { display, wid };
+        assert_eq!(asked(&request.encode()), [1001], "{display}");
+    }
+
+    let mut bounds = |space| {
+        let answered = asked(&GetRevealedMenuBarBounds { space }.encode());
+        assert_eq!((answered.len(), answered[0]), (9, 0));
+        let real = |at: usize| {
+            f64::from_bits(u64::from(answered[at]) | (u64::from(answered[at + 1]) << 32))
+        };
+        [1, 3, 5, 7].map(real)
+    };
+    assert_eq!(bounds(SpaceId::USER), [0.0, 0.0, 1280.0, 24.0]);
+    assert_eq!(bounds(unknown), [f64::INFINITY, f64::INFINITY, 0.0, 0.0]);
+}
+
+#[test]
+fn the_windows_of_spaces_are_listed_front_to_back_by_owner_options_and_tags() {
+    use WindowListOptions as O;
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let other = connect(&mut server, 200);
+    let bit = WindowTags::bit;
+    let bits = |a: u8, b: u8| WindowTags::from_low_u64((1 << a) | (1 << b));
+    let tagged = |server: &mut Server, client, tags| {
+        let (wid, _) = create(server, client);
+        assert_eq!(order(server, client, wid, 1, WindowId::NONE), 0);
+        let tags = SetWindowListTags {
+            windows: vec![wid],
+            tags,
+            clear: false,
+        };
+        assert_eq!(status(&call(server, client, &tags)), 0);
+        wid
+    };
+    let plain = tagged(&mut server, app, WindowTags::default());
+    let two_tags = tagged(&mut server, app, bits(1, 2));
+    let sticky = tagged(&mut server, app, bit(11));
+    let tag_36 = tagged(&mut server, app, bit(36));
+    let tag_44 = tagged(&mut server, app, bit(44));
+    let theirs = tagged(&mut server, other, bit(49));
+    let icons = tagged(&mut server, app, WindowTags::default());
+    let to_icons = Operation::SetLevel {
+        wid: icons,
+        level: WindowLevel::DesktopIcon,
+    };
+    commit(&mut server, app, OperationList::write(&[to_icons]));
+    let (hidden, _) = create(&mut server, app);
+
+    let every = CopyWindowsWithOptionsAndTags {
+        cid: ConnectionId(0),
+        spaces: vec![SpaceId::USER],
+        options: O::empty(),
+        set: WindowTags::default(),
+        clear: WindowTags::default(),
+    };
+    let mut list =
+        |request: &CopyWindowsWithOptionsAndTags| listed(&call(&mut server, app, request));
+    assert_eq!(list(&every), Ok(vec![theirs, two_tags, plain]));
+    let mut with = |options, set, clear| {
+        let request = CopyWindowsWithOptionsAndTags {
+            cid: app.id,
+            options,
+            set,
+            clear,
+            ..every.clone()
+        };
+        list(&request).unwrap()
+    };
+    let none = WindowTags::default();
+    assert_eq!(with(O::empty(), none, none), [two_tags, plain]);
+    // Each option lets in one more kind of window. Bit 44 makes a window sticky too.
+    assert_eq!(with(O::STICKY, none, none), [sticky, two_tags, plain]);
+    assert_eq!(
+        with(O::STICKY | O::TAG_44, none, none),
+        [tag_44, sticky, two_tags, plain]
+    );
+    assert_eq!(with(O::TAG_44, none, none), [two_tags, plain]);
+    assert_eq!(with(O::TAG_36, none, none), [tag_36, two_tags, plain]);
+    let desktop = with(O::DESKTOP_ICONS, none, none);
+    assert_eq!(desktop.len(), 3);
+    assert!(desktop.contains(&icons));
+    let ordered_out = with(O::ORDERED_OUT, none, none);
+    assert_eq!(ordered_out.len(), 3);
+    assert!(ordered_out.contains(&hidden));
+    assert_eq!(
+        with(O::TAG_49_OF_ANYONE, none, none),
+        [theirs, two_tags, plain]
+    );
+    // The masks take any bit, or all of them with the option.
+    assert_eq!(with(O::empty(), bits(1, 3), none), [two_tags]);
+    assert_eq!(with(O::ALL_SET, bits(1, 3), none), []);
+    assert_eq!(with(O::ALL_SET, bits(1, 2), none), [two_tags]);
+    assert_eq!(with(O::empty(), none, bits(1, 3)), [plain]);
+    assert_eq!(with(O::ANY_CLEAR, none, bits(1, 3)), [two_tags, plain]);
+    assert_eq!(with(O::ANY_CLEAR, none, bits(1, 2)), [plain]);
+
+    // The recorded options, and a right instead of the owner: the same here, and nothing without a connection.
+    for bits in [0x2a2, 0x282] {
+        let recorded = with(O::from_bits_retain(bits), none, none);
+        assert_eq!(recorded.contains(&icons), bits & 0x20 != 0);
+        assert!(recorded.contains(&plain) && !recorded.contains(&theirs));
+    }
+    let rights_of_nobody = CopyWindowsWithOptionsAndTags {
+        options: O::RIGHT_80,
+        ..every.clone()
+    };
+    assert_eq!(list(&rights_of_nobody), Ok(vec![]));
+
+    // An unknown Space is skipped, and refused if there is no other. No Spaces are all of them.
+    let mut of_spaces = |spaces: Vec<SpaceId>| {
+        list(&CopyWindowsWithOptionsAndTags {
+            spaces,
+            ..every.clone()
+        })
+    };
+    let all = Ok(vec![theirs, two_tags, plain]);
+    assert_eq!(of_spaces(vec![SpaceId(99), SpaceId::USER]), all);
+    assert_eq!(of_spaces(vec![]), all);
+    assert_eq!(of_spaces(vec![SpaceId(99)]), Err(1001));
+}
+
+#[test]
 fn symbolic_hot_keys_have_the_recorded_defaults() {
     let mut server = server();
     let app = connect(&mut server, 100);
@@ -624,6 +803,11 @@ fn what_nothing_is_behind_yet_is_accepted() {
     assert_eq!(asked(SetMouseFocusWindow { wid }.encode()), [0]);
     let active = false;
     assert_eq!(asked(ForceWaitCursorActive { active }.encode()), [0]);
+    let display = SetActiveMenuBarDisplayIdentifier {
+        display: DisplayIdentifier::Uuid(DisplayUuid::MAIN),
+        time: HostTime::from_nanos(5),
+    };
+    assert_eq!(asked(display.encode()), [0]);
     for (reserved, status) in [(0, 0), (1, 1001)] {
         let configuration = SetPressureConfigurationOverride {
             reserved,

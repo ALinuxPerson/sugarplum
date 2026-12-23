@@ -19,6 +19,7 @@ use crate::session::{
     SetNotifications, SetProcessNotifyInterests,
 };
 use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
+use crate::spaces::SpaceCall;
 use crate::window::WindowCall;
 
 calls! {
@@ -55,6 +56,8 @@ calls! {
         Window(WindowCall),
         /// A connection-level routine, see [`connection`](crate::connection).
         Connection(ConnectionCall),
+        /// A routine about Spaces, see [`spaces`](crate::spaces).
+        Spaces(SpaceCall),
         /// A routine of a window's backing, see [`backing`](crate::backing).
         Backing(BackingCall),
     }
@@ -906,6 +909,7 @@ mod tests {
             Call::IDS,
             WindowCall::IDS,
             ConnectionCall::IDS,
+            SpaceCall::IDS,
             BackingCall::IDS,
         ]
         .concat();

@@ -33,6 +33,7 @@ mod memory;
 mod ordering;
 mod presenter;
 mod server;
+mod spaces;
 pub mod uchr;
 mod window_state;
 mod windows;
@@ -122,6 +123,7 @@ impl Outcome {
             | Call::GetDisplaySystemState(_) => Self::Provisional,
             Call::Window(call) => windows::outcome(call),
             Call::Connection(call) => calls::outcome(call),
+            Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
             Call::Unhandled(_) => Self::Unhandled,
         }
@@ -343,6 +345,7 @@ impl<B: Backings> MachWindowServer<B> {
             Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
+            Call::Spaces(call) => self.space_call(&call),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
             Call::Unhandled(routine) => {
                 let (name, id, pid) = (routine.name, routine.id, pid.0);

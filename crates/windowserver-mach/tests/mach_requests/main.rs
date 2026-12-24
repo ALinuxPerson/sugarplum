@@ -1,0 +1,10 @@
+//! The answers to Mach requests, one request or a few at a time. The modules are named after the ones of the crate that
+//! answer them. `mach_menus.rs`, `mach_events.rs` and `mach_backing.rs` beside this folder follow whole scenarios.
+
+mod connection;
+mod presenter;
+mod request;
+mod session;
+mod spaces;
+mod support;
+mod window;

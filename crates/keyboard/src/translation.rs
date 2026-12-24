@@ -6,7 +6,7 @@
 
 use sugarplum_models::{EventFlags, KEYBOARD_TYPE, KeyAction, VirtualKeycode};
 
-use crate::keymap::Key;
+use crate::keymap::{Key, fixed_character};
 use crate::uchr::{CarbonModifiers, DeadKeyState, Keystroke, Layout, LayoutError, TranslateError};
 
 /// Field 76 for characters from a layout or of a special key.
@@ -196,50 +196,12 @@ const fn working_flags(flags: EventFlags) -> EventFlags {
     }
 }
 
-/// The fields 76 to 78 and the flags of a key that has a fixed character whatever the layout says, or `None`.
+/// The fields 76 to 78 and the flags of a key that has a fixed character whatever the layout says, or `None`. `flags` have
+/// [`Key::extra`] already.
 fn special_key(code: VirtualKeycode, flags: EventFlags) -> Option<KeyCharacters> {
-    // AppKit's characters for keys that type none (`NSUpArrowFunctionKey` and so on).
-    let character = match code.0 {
-        0x33 => 0x7f,
-        0x40 => 0xf714,
-        0x47 => 0xf739,
-        0x4f => 0xf715,
-        0x50 => 0xf716,
-        0x60 => 0xf708,
-        0x61 => 0xf709,
-        0x62 => 0xf70a,
-        0x63 => 0xf706,
-        0x64 => 0xf70b,
-        0x65 => 0xf70c,
-        0x67 => 0xf70e,
-        0x69 => 0xf710,
-        0x6a => 0xf713,
-        0x6b => 0xf711,
-        0x6d => 0xf70d,
-        0x6f => 0xf70f,
-        0x71 => 0xf712,
-        0x72 => 0xf746,
-        0x73 => 0xf729,
-        0x74 => 0xf72c,
-        0x75 => 0xf728,
-        0x76 => 0xf707,
-        0x77 => 0xf72b,
-        0x78 => 0xf705,
-        0x79 => 0xf72d,
-        0x7a => 0xf704,
-        0x7b => 0xf702,
-        0x7c => 0xf703,
-        0x7d => 0xf701,
-        0x7e => 0xf700,
-        _ => return None,
-    };
-    let mut flags = working_flags(flags);
-    // Backspace has a character of its own, so it is no function key.
-    if character != 0x7f {
-        flags |= EventFlags::SECONDARY_FN;
-    }
+    let character = fixed_character(code)?;
     Some(KeyCharacters {
-        flags,
+        flags: working_flags(flags),
         character_set: CHARACTER_SET,
         character,
         plain_character: character,

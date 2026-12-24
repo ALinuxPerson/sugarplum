@@ -1,6 +1,6 @@
-//! Which Mac key a Linux key is, and what it types.
+//! Which Mac key a Linux key is, which modifier it holds, and what it types.
 //!
-//! - [`Key`] is the Mac key of a Linux evdev key, with its characters on a US layout.
+//! - [`Key`] is the Mac key of a Linux evdev key, with its modifier and its characters on a US layout.
 //! - [`KeyTranslation`] keeps the session's keyboard layout and pending dead key, and makes the [`KeyCharacters`] of a key
 //!   event with the rules of Big Sur's WindowServer.
 //! - [`uchr`] reads the keyboard layouts themselves, as `UCKeyTranslate` does.

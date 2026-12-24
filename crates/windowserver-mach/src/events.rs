@@ -516,7 +516,7 @@ impl<B: Backings> MachWindowServer<B> {
                     return;
                 };
                 let flags = event.modifiers.event_flags();
-                let (kind, characters) = if key.modifier {
+                let (kind, characters) = if key.modifier.is_some() {
                     (etype::FLAGS_CHANGED, KeyCharacters::none(flags))
                 } else {
                     let kind = if down { etype::KEY_DOWN } else { etype::KEY_UP };

@@ -1915,6 +1915,7 @@ dependencies = [
  "evdev",
  "rustc-hash",
  "serde_json",
+ "sugarplum-keyboard",
  "sugarplum-models",
  "sugarplum-protocol",
  "thiserror 2.0.21",

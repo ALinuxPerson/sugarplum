@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 use evdev::KeyCode;
 use rustc_hash::FxHashSet;
+use sugarplum_keyboard::Key;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
     MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
@@ -16,15 +17,6 @@ use crate::{Backings, Delivery, Effects, Window, WindowKey, WindowServer};
 use crate::menu_bar::bar_rect;
 
 const KEY_BACKSPACE: EvdevCode = EvdevCode::from_key(KeyCode::KEY_BACKSPACE);
-const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
-const KEY_LEFTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT);
-const KEY_RIGHTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTSHIFT);
-const KEY_LEFTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTALT);
-const KEY_CAPSLOCK: EvdevCode = EvdevCode::from_key(KeyCode::KEY_CAPSLOCK);
-const KEY_RIGHTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTCTRL);
-const KEY_RIGHTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTALT);
-const KEY_LEFTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTMETA);
-const KEY_RIGHTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTMETA);
 const KEY_F1: u32 = KeyCode::KEY_F1.code() as u32;
 const KEY_F10: u32 = KeyCode::KEY_F10.code() as u32;
 const KEY_F11: u32 = KeyCode::KEY_F11.code() as u32;
@@ -64,19 +56,9 @@ pub enum Hotkey {
     Exit,
 }
 
-const fn modifier_bit(evdev: EvdevCode) -> Option<Modifiers> {
-    Some(match evdev {
-        KEY_LEFTSHIFT => Modifiers::LEFT_SHIFT,
-        KEY_RIGHTSHIFT => Modifiers::RIGHT_SHIFT,
-        KEY_LEFTCTRL => Modifiers::LEFT_CONTROL,
-        KEY_RIGHTCTRL => Modifiers::RIGHT_CONTROL,
-        KEY_LEFTALT => Modifiers::LEFT_OPTION,
-        KEY_RIGHTALT => Modifiers::RIGHT_OPTION,
-        KEY_LEFTMETA => Modifiers::LEFT_COMMAND,
-        KEY_RIGHTMETA => Modifiers::RIGHT_COMMAND,
-        KEY_CAPSLOCK => Modifiers::CAPS_LOCK,
-        _ => return None,
-    })
+/// The modifier a key holds or, for Caps Lock, toggles.
+fn modifier_bit(evdev: EvdevCode) -> Option<Modifiers> {
+    Key::from_evdev(evdev)?.modifier
 }
 
 /// Whether this key contributes to the session's modifier state.
@@ -646,6 +628,16 @@ impl<B: Backings> WindowServer<B> {
 mod tests {
     use super::*;
     use sugarplum_models::Pid;
+
+    const KEY_LEFTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTCTRL);
+    const KEY_LEFTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT);
+    const KEY_RIGHTSHIFT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTSHIFT);
+    const KEY_LEFTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTALT);
+    const KEY_CAPSLOCK: EvdevCode = EvdevCode::from_key(KeyCode::KEY_CAPSLOCK);
+    const KEY_RIGHTCTRL: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTCTRL);
+    const KEY_RIGHTALT: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTALT);
+    const KEY_LEFTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_LEFTMETA);
+    const KEY_RIGHTMETA: EvdevCode = EvdevCode::from_key(KeyCode::KEY_RIGHTMETA);
 
     const LEFT: MouseButton = MouseButton::Left;
 

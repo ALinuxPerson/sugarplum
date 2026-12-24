@@ -8,6 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-keyboard.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 

@@ -1,0 +1,105 @@
+//! The requests about Spaces and managed displays, and the enum that decodes them.
+
+use sugarplum_models::{ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowTags};
+
+use super::{DisplayIdentifier, WindowListOptions};
+use crate::body::{LossyText, MAX_NAME, OutOfLineList};
+use crate::macros::{calls, request};
+
+calls! {
+    /// A decoded routine about Spaces.
+    SpaceCall {
+        Name(SpaceCopyName),
+        Type(SpaceGetType),
+        Current(ManagedDisplayGetCurrentSpace),
+        AllowsWindow(ManagedDisplayCurrentSpaceAllowsWindow),
+        MenuBarBounds(GetRevealedMenuBarBounds),
+        ActiveMenuBarDisplay(SetActiveMenuBarDisplayIdentifier),
+        Windows(CopyWindowsWithOptionsAndTags),
+    }
+}
+
+request! {
+    /// `SpaceCopyName` (29533, 22 samples): a Space's name. Reply: [`space_name_reply`](super::space_name_reply), or status 1010 for a Space that does
+    /// not exist.
+    #[derive(Copy, Eq)]
+    SpaceCopyName = 29533 {
+        /// The Space: 1 in every sample.
+        space: SpaceId,
+    }
+}
+
+request! {
+    /// `SpaceGetType` (29535, 33 samples): a Space's type. Reply: [`space_type_reply`](super::space_type_reply), or status 1010 for a Space that does
+    /// not exist.
+    #[derive(Copy, Eq)]
+    SpaceGetType = 29535 {
+        /// The Space.
+        space: SpaceId,
+    }
+}
+
+request! {
+    /// `ManagedDisplayGetCurrentSpace` (29558, 15 samples): the Space a display shows. Reply: [`current_space_reply`](super::current_space_reply), or
+    /// status 1001 for a display that does not exist.
+    #[derive(Copy, Eq)]
+    ManagedDisplayGetCurrentSpace = 29558 {
+        /// The display: [`DisplayUuid::MAIN`] in every sample.
+        display: DisplayUuid,
+    }
+}
+
+request! {
+    /// `ManagedDisplayCurrentSpaceAllowsWindow` (29573, 4 samples): whether a window can be shown in the Space a display shows.
+    /// Reply: [`BoolReply`](crate::window::BoolReply), 1 in every sample, or status 1001 for a window that does not exist and
+    /// 1000 for a display that does not.
+    #[derive(Copy, Eq)]
+    ManagedDisplayCurrentSpaceAllowsWindow = 29573 {
+        /// The display: [`DisplayUuid::MAIN`] in every sample.
+        display: DisplayUuid,
+        /// The window.
+        wid: WindowId,
+    }
+}
+
+request! {
+    /// `GetRevealedMenuBarBounds` (29568, 3 samples): where the menu bar of a Space is when it is shown. Reply:
+    /// [`GetRevealedMenuBarBoundsReply`](super::GetRevealedMenuBarBoundsReply).
+    #[derive(Copy, Eq)]
+    GetRevealedMenuBarBounds = 29568 {
+        /// The Space.
+        space: SpaceId,
+    }
+}
+
+request! {
+    /// `SetActiveMenuBarDisplayIdentifier` (29567, 3 samples, 88 bytes, no reply port): make the display with the menu the
+    /// user opened the active one, whose bar is not dimmed. The identifier is an inline string.
+    #[derive(Eq)]
+    SetActiveMenuBarDisplayIdentifier = 29567 {
+        /// The display: [`DisplayUuid::MAIN`] in every sample.
+        display: DisplayIdentifier as LossyText<MAX_NAME>,
+        /// When it became active. The server ignores a request older than the last one it took.
+        time: HostTime,
+    }
+}
+
+request! {
+    /// `CopyWindowsWithOptionsAndTags` (29526, 50 samples): the windows of Spaces, front to back. Complex, one out-of-line
+    /// array of `u64` Space ids whose number is in the body, with what is left of a size that is not a multiple of eight
+    /// ignored. Reply: [`ArrayReply`](crate::session::ArrayReply) of `u32` window ids, whose count is the number of ids, or
+    /// status 1001 if there are Space ids and none of them exists.
+    #[derive(Eq)]
+    CopyWindowsWithOptionsAndTags = 29526 {
+        /// The connection whose windows to list, or 0 for everyone's.
+        cid: ConnectionId,
+        /// The Spaces, or none for every Space.
+        spaces: Vec<SpaceId> as OutOfLineList,
+        /// Which windows to list.
+        options: WindowListOptions,
+        /// Tags a listed window has any one of ([`WindowListOptions::ALL_SET`]: all of), or none for any window.
+        set: WindowTags,
+        /// Tags a listed window has none of ([`WindowListOptions::ANY_CLEAR`]: not all of), or none for any window.
+        clear: WindowTags,
+    }
+}

@@ -1,0 +1,88 @@
+use sugarplum_models::{ConnectionId, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowTags};
+
+use super::*;
+use crate::message::Message;
+use crate::routine::{ReplyMessage, RequestMessage};
+
+/// The body of a reply after the NDR record and the status, which is 0.
+fn values(reply: &[u8]) -> Vec<u8> {
+    let body = Message::parse(reply).unwrap().body;
+    assert_eq!(body[8..12], [0; 4]);
+    body[12..].to_vec()
+}
+
+#[test]
+fn the_space_replies_are_the_recorded_ones() {
+    // Space 1 is a user Space, and the main display shows it.
+    let user = space_type_reply(SpaceType::User);
+    assert_eq!((user.len(), values(&user)), (40, vec![0; 4]));
+    let current = current_space_reply(SpaceId(1));
+    assert_eq!(current.len(), 44);
+    assert_eq!(values(&current), [1, 0, 0, 0, 0, 0, 0, 0]);
+}
+
+#[test]
+fn a_spaces_name_is_an_inline_string() {
+    // The recorded reply, whose uninitialized bytes (the string's offset word and padding) are 0 here.
+    let unnamed = space_name_reply("");
+    assert_eq!(unnamed.len(), 48);
+    assert_eq!(values(&unnamed), [0, 1, 0].map(u32::to_le_bytes).concat());
+    let named = space_name_reply("Work");
+    assert_eq!(named.len(), 52);
+    assert_eq!(values(&named), *b"\0\0\0\0\x05\0\0\0Work\0\0\0\0");
+    // 0x3ff bytes would end inside an `é`, so the name is cut before it.
+    let long = space_name_reply(&"é".repeat(0x300));
+    assert_eq!(values(&long)[4..8], 0x3ff_u32.to_le_bytes());
+    assert_eq!(long.len(), 44 + 0x400);
+}
+
+#[test]
+fn a_displays_identifier_is_its_uuid_or_any_other_text() {
+    let main = "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF";
+    for (text, want) in [
+        (main, DisplayIdentifier::Uuid(DisplayUuid::MAIN)),
+        ("Main", DisplayIdentifier::Other("Main".into())),
+        (
+            &main.to_lowercase(),
+            DisplayIdentifier::Other(main.to_lowercase()),
+        ),
+    ] {
+        let identifier = DisplayIdentifier::from(text.to_string());
+        assert_eq!(identifier, want);
+        assert_eq!(identifier.to_string(), text);
+    }
+}
+
+#[test]
+fn the_revealed_bar_is_four_unaligned_doubles() {
+    let bar = DesktopRect::new(0, 0, 1280, 24);
+    let reply = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply { bounds: Some(bar) });
+    assert_eq!(reply.len(), 68);
+    // The recorded words: 1280.0 is 0x40940000_00000000 and 24.0 is 0x40380000_00000000.
+    let words = [0, 0, 0, 0, 0, 0x4094_0000, 0, 0x4038_0000_u32];
+    assert_eq!(values(&reply), words.map(u32::to_le_bytes).concat());
+    let none = ReplyMessage::encode(&GetRevealedMenuBarBoundsReply { bounds: None });
+    let words = [0, 0x7ff0_0000, 0, 0x7ff0_0000, 0, 0, 0, 0_u32];
+    assert_eq!(values(&none), words.map(u32::to_le_bytes).concat());
+}
+
+#[test]
+fn a_window_list_names_its_spaces_out_of_line() {
+    let request = CopyWindowsWithOptionsAndTags {
+        cid: ConnectionId(7),
+        spaces: vec![SpaceId(1), SpaceId(1 << 32)],
+        options: WindowListOptions::from_bits_retain(0x2a2),
+        set: WindowTags::bit(40),
+        clear: WindowTags::default(),
+    };
+    let payload = request.encode();
+    let message = Message::parse(&payload).unwrap();
+    assert_eq!(message.header.size, 80);
+    let ids = [1, 0, 0, 1_u32].map(u32::to_le_bytes).concat();
+    assert_eq!(message.region(0), Some(&ids[..]));
+    let body = [7, 2, 0x2a2, 0, 0x100, 0, 0_u32]
+        .map(u32::to_le_bytes)
+        .concat();
+    assert_eq!(message.body[8..], body);
+    assert_eq!(CopyWindowsWithOptionsAndTags::decode(&message), Ok(request));
+}

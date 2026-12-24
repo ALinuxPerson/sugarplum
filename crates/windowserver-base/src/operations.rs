@@ -62,14 +62,7 @@ impl<B: Backings> WindowServer<B> {
                 generation,
                 frame,
                 ..
-            } => {
-                let taken = self.flush_window(key, size, stride, generation, frame);
-                // A refused frame changed nothing, so nothing follows it either.
-                if !taken {
-                    return false;
-                }
-                taken
-            }
+            } => self.flush_window(key, size, stride, generation, frame),
             C::Release { .. } => self.release_window(key, status, fx),
             C::Level { level, .. } => self.set_level(key, level, status),
             C::WindowFade { property, .. } => self.set_fade(key, property),

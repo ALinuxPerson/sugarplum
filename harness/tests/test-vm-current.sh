@@ -269,4 +269,9 @@ for f in "$here"/sugarplum-vm-*.sh; do
         grep -q '^ *\(logs=[^ ]* \)\{0,1\}aqua_check_binaries ' "$f" || fail "${f##*/} starts the compositor without aqua_check_binaries"
     fi
 done
+# A script that a runner sources or runs from the stage exists here under that name, so vm_file_table, which stages every
+# harness/tests/sugarplum-vm-*, has it.
+for f in $(grep -ohE '\$\{?stage(:-[^}]*)?\}?/sugarplum-vm-[a-z0-9-]+\.(sh|py|gdb)' "$here"/sugarplum-vm-*.sh | sed 's|.*/||' | sort -u); do
+    [[ -s $here/$f ]] || fail "a runner uses \$stage/$f, which is not in harness/tests"
+done
 echo 'vm-current: ok'

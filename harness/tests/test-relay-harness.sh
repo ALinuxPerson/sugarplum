@@ -5,7 +5,7 @@
 #     the disconnect of that same connection; the plist is removed on every exit path; the socket path is unique per run;
 #     paired passes only with both apps' pids on the relay;
 #  2. sugarplum-vm-thermal.sh: the `THERMAL ... host_thermal=` line, with and without the stream;
-#  3. sugarplum-vm-apple-skylight.py and the wrappers in sugarplum-vm-native-events.sh: `drawn=` and
+#  3. sugarplum-vm-apple-skylight.py and .sh, and their use in sugarplum-vm-native-events.sh: `drawn=` and
 #     `APPLE_SKYLIGHT_RESULT` with its startup and menu reasons, removing the saved window state inside the prefix only, and
 #     the compositor-exit step; and paired's result line, its front-window and menu checks and its list labels;
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
@@ -146,9 +146,11 @@ done
 
 # --- 3. the native runner's verdict lines -------------------------------------------------------------------------------
 native=$here/sugarplum-vm-native-events.sh
-# The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
+# The shared wrappers, and the runner's own list and functions, taken from the script so that the test cannot drift from it.
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$here/sugarplum-vm-apple-skylight.sh"
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_latency_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
+eval "$(sed -n '/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
 # What a mode judges, from the runner's own case.
 use_mode() { mode=$1; eval "$(sed -n '/^case \$mode in/,/^esac/p' "$native")"; }
 use_mode calculator

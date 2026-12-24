@@ -23,9 +23,16 @@
 //! A layout comes from any client, so nothing in it is trusted: every read is checked. [`Layout::parse`] checks what has a
 //! fixed cost for each keyboard type, and [`Layout::translate`] reports what else is wrong when a key reaches it.
 
+mod raw;
+
 use sugarplum_models::{EventFlags, KeyAction, KeyboardType, VirtualKeycode};
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U16, U32};
+
+use raw::{
+    CharactersHeader, LayoutHeader, ListHeader, ModifiersHeader, RangeEntry, StateEntries,
+    StateZero, TerminalEntry, TypeEntry,
+};
 
 const LAYOUT_FORMAT: u16 = 0x1002;
 const MODIFIERS_FORMAT: u16 = 0x3001;
@@ -154,100 +161,6 @@ pub struct Keystroke {
     /// Whether a dead key waits for the next key. If not (`kUCKeyTranslateNoDeadKeysMask`), it types its own character.
     pub dead_keys: bool,
 }
-
-/// How a layout starts. The [`TypeEntry`]s follow.
-#[derive(FromBytes)]
-#[repr(C)]
-struct LayoutHeader {
-    _format: U16,
-    _version: U16,
-    _feature_info: U32,
-    types: U32,
-}
-const _: () = assert!(size_of::<LayoutHeader>() == 12);
-
-/// A range of keyboard types and the offsets of its tables.
-#[derive(FromBytes)]
-#[repr(C)]
-struct TypeEntry {
-    first: U32,
-    last: U32,
-    modifiers: U32,
-    characters: U32,
-    states: U32,
-    terminators: U32,
-    sequences: U32,
-}
-const _: () = assert!(size_of::<TypeEntry>() == 28);
-
-/// How a modifier table starts. The table numbers (`u8`s) follow.
-#[derive(FromBytes)]
-#[repr(C)]
-struct ModifiersHeader {
-    _format: U16,
-    default_table: U16,
-    count: U32,
-}
-const _: () = assert!(size_of::<ModifiersHeader>() == 8);
-
-/// How a character table index starts. The offsets (`u32`s) follow.
-#[derive(FromBytes)]
-#[repr(C)]
-struct CharactersHeader {
-    _format: U16,
-    keys: U16,
-    count: U32,
-}
-const _: () = assert!(size_of::<CharactersHeader>() == 8);
-
-/// How a state record index, a terminator table and a sequence index start. Their items follow.
-#[derive(FromBytes)]
-#[repr(C)]
-struct ListHeader {
-    _format: U16,
-    count: U16,
-}
-const _: () = assert!(size_of::<ListHeader>() == 4);
-
-/// How a state record starts: what the key types from state 0, and the state that follows. [`StateEntries`] is next.
-#[derive(FromBytes)]
-#[repr(C)]
-struct StateZero {
-    text: U16,
-    next: U16,
-}
-const _: () = assert!(size_of::<StateZero>() == 4);
-
-/// What a state record has for the other states. The entries follow, in the form that `format` says.
-#[derive(FromBytes)]
-#[repr(C)]
-struct StateEntries {
-    count: U16,
-    format: U16,
-}
-const _: () = assert!(size_of::<StateEntries>() == 4);
-
-/// What a key types from one state. No state follows.
-#[derive(FromBytes)]
-#[repr(C)]
-struct TerminalEntry {
-    state: U16,
-    text: U16,
-}
-const _: () = assert!(size_of::<TerminalEntry>() == 4);
-
-/// What a key types from the states `start` to `start + range`, and the state that follows. Both go up by `multiplier` for
-/// each state past the first.
-#[derive(FromBytes)]
-#[repr(C)]
-struct RangeEntry {
-    start: U16,
-    range: u8,
-    multiplier: u8,
-    text: U16,
-    next: U16,
-}
-const _: () = assert!(size_of::<RangeEntry>() == 8);
 
 /// `count` equal items that lie inside the layout.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

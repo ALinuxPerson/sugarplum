@@ -16,11 +16,19 @@
 //! ABI, and only [`encode_request`], [`decode_reply`], [`Delivery`] and [`address_reply`]
 //! handle such messages. The relay (`sugarplum-mach-relay`) owns the rights and regions they name.
 
+mod raw;
+
 use bitflags::bitflags;
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use sugarplum_models::{MessageId, PortHandle, PortName, ReturnCode};
-use zerocopy::little_endian::{I32, U16, U32, U64};
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+use zerocopy::little_endian::U32;
+use zerocopy::{FromBytes, Immutable, IntoBytes};
+
+pub use raw::{ERROR_REPLY_LEN, HEADER_LEN, NdrRecord};
+use raw::{
+    KIND_AT, KIND_OOL, KIND_OOL_VOLATILE, KIND_PORT, OOL_LEN, PORT_LEN, RawErrorReply, RawHeader,
+    RawOol, RawPort,
+};
 
 bitflags! {
     /// A message's `msgh_bits`. The bits below the flags hold the dispositions of the header's ports, which
@@ -132,94 +140,6 @@ pub enum MessageError {
     Memory,
 }
 
-/// `NDR_record_t`: how the sender represents integers, characters and floats.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-pub struct NdrRecord {
-    mig_version: u8,
-    interface_version: u8,
-    reserved1: u8,
-    mig_encoding: u8,
-    integer_representation: u8,
-    character_representation: u8,
-    float_representation: u8,
-    reserved2: u8,
-}
-
-const _: () = assert!(size_of::<NdrRecord>() == 8);
-
-impl NdrRecord {
-    /// The record of a little-endian MIG message: version 0, integer representation 1, the rest zero.
-    pub const LITTLE_ENDIAN: Self = Self {
-        mig_version: 0,
-        interface_version: 0,
-        reserved1: 0,
-        mig_encoding: 0,
-        integer_representation: 1,
-        character_representation: 0,
-        float_representation: 0,
-        reserved2: 0,
-    };
-}
-
-/// A message header as it is laid out, with the port fields.
-#[derive(Clone, Copy, Debug, FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct RawHeader {
-    bits: U32,
-    size: U32,
-    remote: U32,
-    local: U32,
-    voucher: U32,
-    id: I32,
-}
-
-/// Bytes of a message header.
-pub const HEADER_LEN: usize = size_of::<RawHeader>();
-const _: () = assert!(HEADER_LEN == 24);
-
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct RawPort {
-    name: U32,
-    pad1: U32,
-    pad2: U16,
-    disposition: u8,
-    kind: u8,
-}
-
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct RawOol {
-    address: U64,
-    deallocate: u8,
-    copy: u8,
-    pad: u8,
-    kind: u8,
-    size: U32,
-}
-
-const PORT_LEN: usize = size_of::<RawPort>();
-const OOL_LEN: usize = size_of::<RawOol>();
-const _: () = assert!(PORT_LEN == 12 && OOL_LEN == 16);
-
-/// A MIG error reply, `mig_reply_error_t`.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct RawErrorReply {
-    header: RawHeader,
-    ndr: NdrRecord,
-    code: I32,
-}
-
-/// Bytes of a MIG error reply: header, NDR record and `RetCode`.
-pub const ERROR_REPLY_LEN: usize = size_of::<RawErrorReply>();
-const _: () = assert!(ERROR_REPLY_LEN == 36);
-
-const KIND_PORT: u8 = 0;
-const KIND_OOL: u8 = 1;
-const KIND_OOL_VOLATILE: u8 = 3;
-
 /// The part of a message header that survives the trip.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Header {
@@ -284,47 +204,26 @@ impl<'a> Message<'a> {
     /// Returns [`MessageError`] if the bytes are not a whole message.
     pub fn parse(payload: &'a [u8]) -> Result<Self, MessageError> {
         let (raw, _) = RawHeader::read_from_prefix(payload).map_err(|_| MessageError::Truncated)?;
-        let size = raw.size.get();
+        let header = Header::from(&raw);
+        let size = header.size;
         let message = payload
             .get(..size as usize)
             .ok_or(MessageError::Size(size))?;
-        let header = Header {
-            bits: Bits::from_bits_retain(raw.bits.get()),
-            size,
-            id: MessageId(raw.id.get()),
-        };
         let mut at = HEADER_LEN;
         let mut descriptors = Vec::new();
         /// The descriptor at the start of `bytes`, and its length.
         fn descriptor(bytes: &[u8]) -> Result<(Descriptor, usize), MessageError> {
-            let kind = *bytes.get(11).ok_or(MessageError::Truncated)?;
+            let kind = *bytes.get(KIND_AT).ok_or(MessageError::Truncated)?;
             match kind {
                 KIND_PORT => {
                     let (port, _) =
                         RawPort::read_from_prefix(bytes).map_err(|_| MessageError::Truncated)?;
-                    let disposition = Disposition::try_from(port.disposition)
-                        .map_err(|_| MessageError::Disposition(port.disposition))?;
-                    let handle = PortHandle(port.name.get());
-                    Ok((
-                        Descriptor::Port {
-                            handle,
-                            disposition,
-                        },
-                        PORT_LEN,
-                    ))
+                    Ok(((&port).try_into()?, PORT_LEN))
                 }
                 KIND_OOL | KIND_OOL_VOLATILE => {
                     let (ool, _) =
                         RawOol::read_from_prefix(bytes).map_err(|_| MessageError::Truncated)?;
-                    let copy = CopyOption::try_from(ool.copy)
-                        .map_err(|_| MessageError::CopyOption(ool.copy))?;
-                    let descriptor = Descriptor::Ool {
-                        offset: ool.address.get(),
-                        size: ool.size.get(),
-                        deallocate: ool.deallocate != 0,
-                        copy,
-                    };
-                    Ok((descriptor, OOL_LEN))
+                    Ok(((&ool).try_into()?, OOL_LEN))
                 }
                 other => Err(MessageError::Descriptor(other)),
             }
@@ -455,7 +354,9 @@ pub fn encode_request<E>(
             } => {
                 let replaced =
                     port(index, PortName(handle.0), disposition).map_err(EncodeError::Refused)?;
-                message[at..at + 4].copy_from_slice(U32::new(replaced.0).as_bytes());
+                if let Ok((raw, _)) = RawPort::mut_from_prefix(&mut message[at..]) {
+                    raw.name = replaced.0.into();
+                }
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
@@ -466,18 +367,17 @@ pub fn encode_request<E>(
                     len: size,
                     blob: blob.len(),
                 })?;
-                let moved = U64::new(blob.len() as u64);
-                message[at..at + 8].copy_from_slice(moved.as_bytes());
-                message[at + 12..at + 16].copy_from_slice(U32::new(placed).as_bytes());
+                if let Ok((raw, _)) = RawOol::mut_from_prefix(&mut message[at..]) {
+                    raw.address = (blob.len() as u64).into();
+                    raw.size = placed.into();
+                }
                 blob.extend_from_slice(&bytes);
                 at += OOL_LEN;
             }
         }
     }
     if let Ok((header, _)) = RawHeader::mut_from_prefix(&mut message) {
-        header.remote = 0.into();
-        header.local = 0.into();
-        header.voucher = 0.into();
+        header.clear_ports();
     }
     message.extend_from_slice(&blob);
     Ok(message)
@@ -542,7 +442,9 @@ pub fn decode_reply(payload: &[u8]) -> Result<DecodedReply, MessageError> {
                     handle,
                     disposition,
                 });
-                message[at..at + 4].fill(0);
+                if let Ok((raw, _)) = RawPort::mut_from_prefix(&mut message[at..]) {
+                    raw.name = 0.into();
+                }
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
@@ -555,18 +457,18 @@ pub fn decode_reply(payload: &[u8]) -> Result<DecodedReply, MessageError> {
                     index,
                     bytes: bytes.to_vec(),
                 });
-                message[at..at + 8].fill(0);
-                message[at + 8] = 1; // deallocate
-                message[at + 9] = u8::from(CopyOption::Virtual);
+                if let Ok((raw, _)) = RawOol::mut_from_prefix(&mut message[at..]) {
+                    raw.address = 0.into();
+                    raw.deallocate = 1;
+                    raw.copy = CopyOption::Virtual.into();
+                }
                 at += OOL_LEN;
             }
         }
     }
     if let Ok((header, _)) = RawHeader::mut_from_prefix(&mut message) {
         header.bits = (parsed.header.bits & Bits::COMPLEX).bits().into();
-        header.remote = 0.into();
-        header.local = 0.into();
-        header.voucher = 0.into();
+        header.clear_ports();
     }
     Ok(DecodedReply {
         message,
@@ -608,13 +510,7 @@ impl MessageBuilder {
     /// the relay sent in a request.
     #[must_use]
     pub fn port(mut self, handle: PortHandle, disposition: Disposition) -> Self {
-        let raw = RawPort {
-            name: handle.0.into(),
-            pad1: 0.into(),
-            pad2: 0.into(),
-            disposition: disposition.into(),
-            kind: KIND_PORT,
-        };
+        let raw = RawPort::new(handle, disposition);
         self.descriptors.extend_from_slice(raw.as_bytes());
         self.count += 1;
         self
@@ -623,14 +519,7 @@ impl MessageBuilder {
     /// Add an out-of-line region.
     #[must_use]
     pub fn region(mut self, bytes: &[u8]) -> Self {
-        let raw = RawOol {
-            address: (self.blob.len() as u64).into(),
-            deallocate: 1,
-            copy: CopyOption::Virtual.into(),
-            pad: 0,
-            kind: KIND_OOL,
-            size: (bytes.len() as u32).into(),
-        };
+        let raw = RawOol::new(self.blob.len() as u64, bytes.len() as u32);
         self.descriptors.extend_from_slice(raw.as_bytes());
         self.blob.extend_from_slice(bytes);
         self.count += 1;
@@ -661,15 +550,16 @@ impl MessageBuilder {
         }
         message.extend_from_slice(&self.body);
         message.resize(message.len().next_multiple_of(4), 0);
-        let header = RawHeader {
-            bits: if complex { Bits::COMPLEX.bits() } else { 0 }.into(),
-            size: (message.len() as u32).into(),
-            remote: 0.into(),
-            local: 0.into(),
-            voucher: 0.into(),
-            id: self.id.0.into(),
+        let header = Header {
+            bits: if complex {
+                Bits::COMPLEX
+            } else {
+                Bits::empty()
+            },
+            size: message.len() as u32,
+            id: self.id,
         };
-        message[..HEADER_LEN].copy_from_slice(header.as_bytes());
+        message[..HEADER_LEN].copy_from_slice(RawHeader::from(&header).as_bytes());
         message.extend_from_slice(&self.blob);
         message
     }
@@ -679,19 +569,9 @@ impl MessageBuilder {
 /// for an error and for a routine that returns nothing but its status.
 #[must_use]
 pub fn status_reply(request: MessageId, code: ReturnCode) -> Vec<u8> {
-    let reply = RawErrorReply {
-        header: RawHeader {
-            bits: 0.into(),
-            size: (ERROR_REPLY_LEN as u32).into(),
-            remote: 0.into(),
-            local: 0.into(),
-            voucher: 0.into(),
-            id: request.reply().0.into(),
-        },
-        ndr: NdrRecord::LITTLE_ENDIAN,
-        code: code.0.into(),
-    };
-    reply.as_bytes().to_vec()
+    RawErrorReply::new(request.reply(), code)
+        .as_bytes()
+        .to_vec()
 }
 
 /// The 36-byte `mig_reply_error_t` for the request with id `request`.
@@ -929,5 +809,65 @@ mod tests {
                 ..
             }]
         ));
+    }
+
+    /// A complex message with a port descriptor, then a volatile out-of-line one, both with every byte set.
+    fn odd_descriptors() -> Vec<u8> {
+        let mut raw = vec![0xee; HEADER_LEN];
+        raw[..4].copy_from_slice(&0x8000_1112u32.to_le_bytes());
+        raw[4..8].copy_from_slice(&(HEADER_LEN as u32 + 32).to_le_bytes());
+        raw.extend_from_slice(&2u32.to_le_bytes());
+        raw.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 17, KIND_PORT]);
+        raw.extend_from_slice(&[1, 2, 3, 4, 5, 6, 7, 8, 0, 2, 11, KIND_OOL_VOLATILE]);
+        raw.extend_from_slice(&[3, 0, 0, 0]);
+        raw
+    }
+
+    #[test]
+    fn only_the_names_addresses_and_sizes_of_descriptors_are_replaced() {
+        let raw = odd_descriptors();
+        let payload = encode_request::<()>(
+            &raw,
+            |_, _, _| Ok(PortHandle(0x0a0b_0c0d)),
+            |_, _, _| Ok(b"hello".to_vec()),
+        )
+        .unwrap();
+        let mut expected = raw;
+        expected[8..20].fill(0);
+        expected[28..32].copy_from_slice(&[0x0d, 0x0c, 0x0b, 0x0a]);
+        expected[40..48].fill(0);
+        expected[52..56].copy_from_slice(&[5, 0, 0, 0]);
+        expected.extend_from_slice(b"hello");
+        assert_eq!(payload, expected);
+
+        let reply = decode_reply(&payload).unwrap();
+        expected.truncate(56);
+        expected[..4].copy_from_slice(&[0, 0, 0, 0x80]);
+        expected[28..32].fill(0);
+        // Deallocate, and `MACH_MSG_VIRTUAL_COPY`.
+        expected[48..50].copy_from_slice(&[1, 1]);
+        assert_eq!(reply.message, expected);
+    }
+
+    #[test]
+    fn a_cut_off_descriptor_is_a_size_error_before_what_it_holds_is_checked() {
+        let mut raw = odd_descriptors();
+        raw[49] = 99; // not a mach_msg_copy_options_t
+        assert_eq!(Message::parse(&raw), Err(MessageError::CopyOption(99)));
+        // Cut before the end of the descriptor, then before its kind.
+        for size in [55, 51, 40] {
+            raw[4..8].copy_from_slice(&(size as u32).to_le_bytes());
+            assert_eq!(
+                Message::parse(&raw[..size]),
+                Err(MessageError::Size(size as u32))
+            );
+        }
+        raw[38] = 99; // not a mach_msg_type_name_t
+        assert_eq!(
+            Message::parse(&raw[..40]),
+            Err(MessageError::Disposition(99))
+        );
+        raw[4..8].copy_from_slice(&39u32.to_le_bytes());
+        assert_eq!(Message::parse(&raw[..39]), Err(MessageError::Size(39)));
     }
 }

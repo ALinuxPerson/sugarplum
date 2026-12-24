@@ -35,7 +35,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 ## Rules
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
-   - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with the constants of the layout, the size assertions and the conversions to and from the typed values (`From`, `TryFrom` or a small method), and nothing else. The code that reads and builds messages stays in the parent.
+   - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with everything between a typed value and its raw bytes: the constants of the layout, the size assertions, the conversions, and the encode or decode `impl`s whose body goes through one of the structs. A larger function or `match` that uses them only in part stays in the parent and calls a conversion or a small method: code outside `raw` makes no `zerocopy` call on a raw struct. Code that uses no raw struct stays out of it.
    - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. The children are private, their parents re-export what is public, and a module has only the files it needs:
 
      | File | Holds |
@@ -46,8 +46,8 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `window/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
      | `window/replies.rs` | The reply structs, the types that are part of one, and the uses of macros that declare a reply |
      | `window/replies/base.rs` | The helpers of the replies: free functions, constants, recorded data, macros, and the `ArrayRoutine` and `WordsRoutine` traits |
-     | `window/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
-     | `window/replies/raw.rs` | The private wire structs of the reply bodies, and their conversions from the replies; one that two modules share goes in `crates/mig/src/raw.rs` |
+     | `window/replies/impls.rs` | Hand-written `impl`s of the replies that use no raw struct, and of `ArrayRoutine` and `WordsRoutine` for the requests |
+     | `window/replies/raw.rs` | The private wire structs of the reply bodies, their conversions from the replies, and the `ReplyMessage` `impl`s of those replies; a struct that two modules share goes in `crates/mig/src/raw.rs` with the function that encodes it |
      | `window/tests.rs` | The module's unit tests |
 
      A macro that declares a reply together with its `impl`, such as `shmem_reply!`, is defined in `replies/base.rs` and used in `replies.rs`.

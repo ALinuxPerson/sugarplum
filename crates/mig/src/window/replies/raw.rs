@@ -1,15 +1,17 @@
-//! The bodies of the window replies as they are laid out.
+//! The body of the reply to `CreateWindow` as it is laid out, and how the reply is encoded.
 
 use zerocopy::little_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use super::CreateWindowReply;
-use crate::message::NdrRecord;
+use crate::message::{Disposition, MessageBuilder, NdrRecord};
+use crate::routine::{ReplyMessage, RequestMessage};
+use crate::window::requests::CreateWindow;
 
 /// `NDR`, then `CreateWindow`'s reply fields after its port descriptor.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct CreateReplyBody {
+struct CreateReplyBody {
     ndr: NdrRecord,
     wid: U32,
     connection: U32,
@@ -29,5 +31,16 @@ impl From<&CreateWindowReply> for CreateReplyBody {
             one: reply.one.into(),
             color_space: reply.color_space.0.into(),
         }
+    }
+}
+
+impl ReplyMessage for CreateWindowReply {
+    type Request = CreateWindow;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(CreateWindow::ID)
+            .port(self.state, Disposition::MoveSend)
+            .fixed(&CreateReplyBody::from(self))
+            .build()
     }
 }

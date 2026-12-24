@@ -1,21 +1,17 @@
-//! How the session replies are encoded, and the unit of each array reply's count.
+//! How the session replies without a raw body are encoded, and the unit of each array reply's count.
 
 use sugarplum_models::ReturnCode;
 
-use super::base::bool_reply;
-use super::raw::{ArrayBody, DockBody, QwordBody, TwoWordsBody, WordBody};
 use super::{
-    ArrayReply, ArrayRoutine, GetAppearanceThemeReply, GetDebugOptionsReply,
-    GetDockRectWithReasonReply, GetSpaceManagementModeReply, GetSystemUIHasRTLDirectionReply,
-    GetWindowServerTimebaseReply, ServerMightHaveAccelerationReply, SessionDeathWatchPortReply,
-    SetNotificationsReply, StatusReply,
+    ArrayReply, ArrayRoutine, GetSystemUIHasRTLDirectionReply, ServerMightHaveAccelerationReply,
+    SessionDeathWatchPortReply, StatusReply,
 };
 use crate::message::{Disposition, MessageBuilder, status_reply};
+use crate::raw::bool_reply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{
-    GetAppearanceTheme, GetDebugOptions, GetDevices, GetDisplaySystemState, GetDockRectWithReason,
-    GetSpaceManagementMode, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
-    ServerMightHaveAcceleration, SessionDeathWatchPort, SetNotifications,
+    GetDevices, GetDisplaySystemState, GetSystemUIHasRTLDirection, ServerMightHaveAcceleration,
+    SessionDeathWatchPort,
 };
 
 impl<R> StatusReply<R> {
@@ -40,29 +36,6 @@ impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
     }
 }
 
-impl ReplyMessage for SetNotificationsReply {
-    type Request = SetNotifications;
-
-    fn encode(&self) -> Vec<u8> {
-        if self.status != ReturnCode::SUCCESS {
-            return status_reply(SetNotifications::ID, self.status);
-        }
-        MessageBuilder::reply_to(SetNotifications::ID)
-            .fixed(&WordBody::from(self))
-            .build()
-    }
-}
-
-impl ReplyMessage for GetAppearanceThemeReply {
-    type Request = GetAppearanceTheme;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetAppearanceTheme::ID)
-            .fixed(&WordBody::from(self))
-            .build()
-    }
-}
-
 impl ReplyMessage for GetSystemUIHasRTLDirectionReply {
     type Request = GetSystemUIHasRTLDirection;
 
@@ -76,46 +49,6 @@ impl ReplyMessage for ServerMightHaveAccelerationReply {
 
     fn encode(&self) -> Vec<u8> {
         bool_reply(ServerMightHaveAcceleration::ID, self.accelerated)
-    }
-}
-
-impl ReplyMessage for GetSpaceManagementModeReply {
-    type Request = GetSpaceManagementMode;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetSpaceManagementMode::ID)
-            .fixed(&QwordBody::from(self))
-            .build()
-    }
-}
-
-impl ReplyMessage for GetDockRectWithReasonReply {
-    type Request = GetDockRectWithReason;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetDockRectWithReason::ID)
-            .fixed(&DockBody::from(self))
-            .build()
-    }
-}
-
-impl ReplyMessage for GetWindowServerTimebaseReply {
-    type Request = GetWindowServerTimebase;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetWindowServerTimebase::ID)
-            .fixed(&TwoWordsBody::from(self))
-            .build()
-    }
-}
-
-impl ReplyMessage for GetDebugOptionsReply {
-    type Request = GetDebugOptions;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetDebugOptions::ID)
-            .fixed(&WordBody::from(self))
-            .build()
     }
 }
 
@@ -137,17 +70,6 @@ impl<R> ArrayReply<R> {
             bytes,
             request: std::marker::PhantomData,
         }
-    }
-}
-
-impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(R::ID)
-            .region(&self.bytes)
-            .fixed(&ArrayBody::from(self))
-            .build()
     }
 }
 

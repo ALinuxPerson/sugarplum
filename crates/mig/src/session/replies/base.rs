@@ -1,17 +1,6 @@
 //! What the session replies are built with, and the recorded data some of them carry.
 
-use sugarplum_models::MessageId;
-
-use crate::message::MessageBuilder;
-use crate::raw::BoolBody;
 use crate::routine::RequestMessage;
-
-/// A reply that holds a status and one boolean (40 bytes).
-pub(super) fn bool_reply(request: MessageId, value: bool) -> Vec<u8> {
-    MessageBuilder::reply_to(request)
-        .fixed(&BoolBody::from(value))
-        .build()
-}
 
 /// The reply of a connection notification switch.
 macro_rules! switch_reply {

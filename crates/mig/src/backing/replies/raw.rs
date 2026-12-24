@@ -1,15 +1,17 @@
-//! The bodies of the replies to the requests of a window's backing as they are laid out.
+//! The body of the reply that names a window's pixels as it is laid out, and how the reply is encoded.
 
 use zerocopy::little_endian::{U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use super::GetWindowBackingPortReply;
-use crate::message::NdrRecord;
+use crate::backing::requests::GetWindowBackingPort;
+use crate::message::{Disposition, MessageBuilder, NdrRecord};
+use crate::routine::{ReplyMessage, RequestMessage};
 
 /// The body of [`GetWindowBackingPortReply`], after its port descriptor.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct BackingPortBody {
+struct BackingPortBody {
     ndr: NdrRecord,
     size: U64,
     row_bytes: U32,
@@ -27,5 +29,16 @@ impl From<&GetWindowBackingPortReply> for BackingPortBody {
             has_alpha: reply.has_alpha.into(),
             pad: [0; 3],
         }
+    }
+}
+
+impl ReplyMessage for GetWindowBackingPortReply {
+    type Request = GetWindowBackingPort;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetWindowBackingPort::ID)
+            .port(self.pixels, Disposition::MoveSend)
+            .fixed(&BackingPortBody::from(self))
+            .build()
     }
 }

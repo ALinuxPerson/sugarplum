@@ -1,16 +1,20 @@
-//! The array of bars and the attributes of [`SetMenuBars`](super::SetMenuBars) as they are laid out.
+//! The array of bars and the attributes of [`SetMenuBars`] as they are laid out, and how the request is decoded and
+//! encoded.
 
 use color::AlphaColor;
-use sugarplum_models::{DisplayId, SpaceId, WindowId};
+use sugarplum_models::{DisplayId, MessageId, SpaceId, WindowId};
 use zerocopy::little_endian::{F32, F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use super::{MenuBar, MenuBarAttributes, MenuBarImage};
+use super::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
+use crate::body::BodyReader;
+use crate::message::{Message, MessageBuilder, MigError};
+use crate::routine::RequestMessage;
 
 /// A boolean as the client sends it: one byte, the only one the stub reads, and padding.
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct RawBool {
+struct RawBool {
     value: u8,
     pad: [u8; 3],
 }
@@ -33,7 +37,7 @@ impl From<bool> for RawBool {
 /// The attributes: the message body after the number of bars.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct RawAttributes {
+struct RawAttributes {
     full_screen_fill_window: U32,
     full_screen_apple_window: U32,
     filter: U32,
@@ -61,7 +65,7 @@ const _: () = assert!(size_of::<RawImage>() == 12);
 /// One element of the out-of-line array. Its fields are not naturally aligned.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct RawBar {
+struct RawBar {
     image: RawImage,
     inactive_image: RawImage,
     flags: U32,
@@ -159,5 +163,31 @@ impl From<&MenuBar> for RawBar {
             available_space: bar.available_space.into(),
             titles: bar.titles.map(|title| title.map(F64::new)),
         }
+    }
+}
+
+impl RequestMessage for SetMenuBars {
+    const ID: MessageId = MessageId(29490);
+
+    /// A region that ends in part of a bar is `MIG_TYPE_ERROR` too. (The stub lets it, but the client never sends one.)
+    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
+        let mut body = BodyReader::with_regions(message, 1)?;
+        let bars = body.region(size_of::<RawBar>())?;
+        let attributes: RawAttributes = body.fixed()?;
+        body.finish()?;
+        let bars = <[RawBar]>::ref_from_bytes(bars).map_err(|_| MigError::TypeError)?;
+        Ok(Self {
+            bars: bars.iter().map(MenuBar::from).collect(),
+            attributes: (&attributes).into(),
+        })
+    }
+
+    fn encode(&self) -> Vec<u8> {
+        let bars: Vec<RawBar> = self.bars.iter().map(RawBar::from).collect();
+        MessageBuilder::request(Self::ID)
+            .ndr()
+            .counted_region(bars.as_bytes(), size_of::<RawBar>())
+            .fixed(&RawAttributes::from(&self.attributes))
+            .build()
     }
 }

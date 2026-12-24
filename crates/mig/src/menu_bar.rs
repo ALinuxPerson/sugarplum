@@ -6,15 +6,7 @@
 mod raw;
 
 use color::{AlphaColor, Srgb};
-use sugarplum_models::{
-    DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, MessageId, SpaceId, WindowId,
-};
-use zerocopy::{FromBytes, IntoBytes};
-
-use crate::body::BodyReader;
-use crate::message::{Message, MessageBuilder, MigError};
-use crate::routine::RequestMessage;
-use raw::{RawAttributes, RawBar};
+use sugarplum_models::{DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, SpaceId, WindowId};
 
 /// `SetMenuBars` (29490, 112 bytes, no reply port): the app's menu bars (`SLSSetMenuBars`). Complex: one out-of-line array
 /// of 116-byte bars, then the NDR record, the number of bars and the attributes.
@@ -132,39 +124,15 @@ impl SetMenuBars {
     }
 }
 
-impl RequestMessage for SetMenuBars {
-    const ID: MessageId = MessageId(29490);
-
-    /// A region that ends in part of a bar is `MIG_TYPE_ERROR` too. (The stub lets it, but the client never sends one.)
-    fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let mut body = BodyReader::with_regions(message, 1)?;
-        let bars = body.region(size_of::<RawBar>())?;
-        let attributes: RawAttributes = body.fixed()?;
-        body.finish()?;
-        let bars = <[RawBar]>::ref_from_bytes(bars).map_err(|_| MigError::TypeError)?;
-        Ok(Self {
-            bars: bars.iter().map(MenuBar::from).collect(),
-            attributes: (&attributes).into(),
-        })
-    }
-
-    fn encode(&self) -> Vec<u8> {
-        let bars: Vec<RawBar> = self.bars.iter().map(RawBar::from).collect();
-        MessageBuilder::request(Self::ID)
-            .ndr()
-            .counted_region(bars.as_bytes(), size_of::<RawBar>())
-            .fixed(&RawAttributes::from(&self.attributes))
-            .build()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use color::Rgba8;
     use sugarplum_models::PortKind;
 
     use super::*;
+    use crate::message::MigError;
     use crate::request::{Call, decode};
+    use crate::routine::RequestMessage;
     use crate::window::WindowCall;
 
     /// The body after the descriptor of all 42 recorded requests, with one bar.

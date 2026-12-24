@@ -11,10 +11,11 @@ use super::requests::{
     PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications,
 };
+use crate::raw::bool_reply;
 use crate::routine::{ReplyMessage, RequestMessage};
 
+use base::switch_reply;
 pub use base::*;
-use base::{bool_reply, switch_reply};
 
 /// The reply of a routine that returns only its status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

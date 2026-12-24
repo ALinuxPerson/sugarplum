@@ -1,4 +1,4 @@
-//! The bodies of the session replies as they are laid out.
+//! The bodies of the session replies as they are laid out, and the encoding of the replies that have one.
 
 use sugarplum_models::ReturnCode;
 use zerocopy::little_endian::{F32, I32, U32, U64};
@@ -9,12 +9,17 @@ use super::{
     GetDockRectWithReasonReply, GetSpaceManagementModeReply, GetWindowServerTimebaseReply,
     SetNotificationsReply,
 };
-use crate::message::NdrRecord;
+use crate::message::{MessageBuilder, NdrRecord, status_reply};
+use crate::routine::{ReplyMessage, RequestMessage};
+use crate::session::requests::{
+    GetAppearanceTheme, GetDebugOptions, GetDockRectWithReason, GetSpaceManagementMode,
+    GetWindowServerTimebase, SetNotifications,
+};
 
 /// A status and a word.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct WordBody {
+struct WordBody {
     ndr: NdrRecord,
     ret_code: I32,
     value: U32,
@@ -31,6 +36,19 @@ impl From<&SetNotificationsReply> for WordBody {
     }
 }
 
+impl ReplyMessage for SetNotificationsReply {
+    type Request = SetNotifications;
+
+    fn encode(&self) -> Vec<u8> {
+        if self.status != ReturnCode::SUCCESS {
+            return status_reply(SetNotifications::ID, self.status);
+        }
+        MessageBuilder::reply_to(SetNotifications::ID)
+            .fixed(&WordBody::from(self))
+            .build()
+    }
+}
+
 impl From<&GetAppearanceThemeReply> for WordBody {
     fn from(reply: &GetAppearanceThemeReply) -> Self {
         Self {
@@ -38,6 +56,16 @@ impl From<&GetAppearanceThemeReply> for WordBody {
             ret_code: ReturnCode::SUCCESS.0.into(),
             value: reply.theme.0.into(),
         }
+    }
+}
+
+impl ReplyMessage for GetAppearanceThemeReply {
+    type Request = GetAppearanceTheme;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetAppearanceTheme::ID)
+            .fixed(&WordBody::from(self))
+            .build()
     }
 }
 
@@ -51,10 +79,20 @@ impl From<&GetDebugOptionsReply> for WordBody {
     }
 }
 
+impl ReplyMessage for GetDebugOptionsReply {
+    type Request = GetDebugOptions;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetDebugOptions::ID)
+            .fixed(&WordBody::from(self))
+            .build()
+    }
+}
+
 /// A status and a 64-bit number.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct QwordBody {
+struct QwordBody {
     ndr: NdrRecord,
     ret_code: I32,
     value: U64,
@@ -71,10 +109,20 @@ impl From<&GetSpaceManagementModeReply> for QwordBody {
     }
 }
 
+impl ReplyMessage for GetSpaceManagementModeReply {
+    type Request = GetSpaceManagementMode;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetSpaceManagementMode::ID)
+            .fixed(&QwordBody::from(self))
+            .build()
+    }
+}
+
 /// A status, the bounds of the Dock (x, y, width and height), why it has them and the edge it is on.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct DockBody {
+struct DockBody {
     ndr: NdrRecord,
     ret_code: I32,
     rect: [F32; 4],
@@ -101,10 +149,20 @@ impl From<&GetDockRectWithReasonReply> for DockBody {
     }
 }
 
+impl ReplyMessage for GetDockRectWithReasonReply {
+    type Request = GetDockRectWithReason;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetDockRectWithReason::ID)
+            .fixed(&DockBody::from(self))
+            .build()
+    }
+}
+
 /// A status and two words.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct TwoWordsBody {
+struct TwoWordsBody {
     ndr: NdrRecord,
     ret_code: I32,
     first: U32,
@@ -123,10 +181,20 @@ impl From<&GetWindowServerTimebaseReply> for TwoWordsBody {
     }
 }
 
+impl ReplyMessage for GetWindowServerTimebaseReply {
+    type Request = GetWindowServerTimebase;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetWindowServerTimebase::ID)
+            .fixed(&TwoWordsBody::from(self))
+            .build()
+    }
+}
+
 /// The length of an out-of-line array, in the routine's own unit.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
-pub(super) struct ArrayBody {
+struct ArrayBody {
     ndr: NdrRecord,
     count: U32,
 }
@@ -138,5 +206,16 @@ impl<R: ArrayRoutine> From<&ArrayReply<R>> for ArrayBody {
             ndr: NdrRecord::LITTLE_ENDIAN,
             count: ((reply.bytes.len() / R::BYTES_PER_COUNT) as u32).into(),
         }
+    }
+}
+
+impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
+    type Request = R;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(R::ID)
+            .region(&self.bytes)
+            .fixed(&ArrayBody::from(self))
+            .build()
     }
 }

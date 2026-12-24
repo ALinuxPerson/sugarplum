@@ -203,8 +203,7 @@ impl<'a> Message<'a> {
     ///
     /// Returns [`MessageError`] if the bytes are not a whole message.
     pub fn parse(payload: &'a [u8]) -> Result<Self, MessageError> {
-        let (raw, _) = RawHeader::read_from_prefix(payload).map_err(|_| MessageError::Truncated)?;
-        let header = Header::from(&raw);
+        let header = Header::from(&RawHeader::read(payload)?);
         let size = header.size;
         let message = payload
             .get(..size as usize)
@@ -215,16 +214,8 @@ impl<'a> Message<'a> {
         fn descriptor(bytes: &[u8]) -> Result<(Descriptor, usize), MessageError> {
             let kind = *bytes.get(KIND_AT).ok_or(MessageError::Truncated)?;
             match kind {
-                KIND_PORT => {
-                    let (port, _) =
-                        RawPort::read_from_prefix(bytes).map_err(|_| MessageError::Truncated)?;
-                    Ok(((&port).try_into()?, PORT_LEN))
-                }
-                KIND_OOL | KIND_OOL_VOLATILE => {
-                    let (ool, _) =
-                        RawOol::read_from_prefix(bytes).map_err(|_| MessageError::Truncated)?;
-                    Ok(((&ool).try_into()?, OOL_LEN))
-                }
+                KIND_PORT => Ok(((&RawPort::read(bytes)?).try_into()?, PORT_LEN)),
+                KIND_OOL | KIND_OOL_VOLATILE => Ok(((&RawOol::read(bytes)?).try_into()?, OOL_LEN)),
                 other => Err(MessageError::Descriptor(other)),
             }
         }
@@ -294,24 +285,14 @@ impl Delivery {
     ///
     /// Returns [`MessageError::Truncated`] if the bytes are shorter than a header.
     pub fn parse(raw: &[u8]) -> Result<Self, MessageError> {
-        let (header, _) = RawHeader::read_from_prefix(raw).map_err(|_| MessageError::Truncated)?;
-        let remote_bits = (header.bits.get() & 0xff) as u8;
-        Ok(Self {
-            id: MessageId(header.id.get()),
-            destination: PortName(header.local.get()),
-            reply_port: PortName(header.remote.get()),
-            reply_disposition: Disposition::try_from(remote_bits).ok(),
-        })
+        Ok((&RawHeader::read(raw)?).into())
     }
 }
 
 /// Address a built message (from [`decode_reply`]) to `port`, a reply port named in this task, with the
 /// disposition the request's reply right arrived with.
 pub fn address_reply(message: &mut [u8], port: PortName, how: Disposition) {
-    if let Ok((header, _)) = RawHeader::mut_from_prefix(message) {
-        header.bits = (header.bits.get() | u32::from(u8::from(how))).into();
-        header.remote = port.0.into();
-    }
+    RawHeader::set_remote(message, port, how);
 }
 
 /// Why a request could not be turned into a payload.
@@ -354,9 +335,7 @@ pub fn encode_request<E>(
             } => {
                 let replaced =
                     port(index, PortName(handle.0), disposition).map_err(EncodeError::Refused)?;
-                if let Ok((raw, _)) = RawPort::mut_from_prefix(&mut message[at..]) {
-                    raw.name = replaced.0.into();
-                }
+                RawPort::set_name(&mut message[at..], replaced);
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
@@ -367,18 +346,13 @@ pub fn encode_request<E>(
                     len: size,
                     blob: blob.len(),
                 })?;
-                if let Ok((raw, _)) = RawOol::mut_from_prefix(&mut message[at..]) {
-                    raw.address = (blob.len() as u64).into();
-                    raw.size = placed.into();
-                }
+                RawOol::set_place(&mut message[at..], blob.len() as u64, placed);
                 blob.extend_from_slice(&bytes);
                 at += OOL_LEN;
             }
         }
     }
-    if let Ok((header, _)) = RawHeader::mut_from_prefix(&mut message) {
-        header.clear_ports();
-    }
+    RawHeader::clear_ports(&mut message);
     message.extend_from_slice(&blob);
     Ok(message)
 }
@@ -442,9 +416,7 @@ pub fn decode_reply(payload: &[u8]) -> Result<DecodedReply, MessageError> {
                     handle,
                     disposition,
                 });
-                if let Ok((raw, _)) = RawPort::mut_from_prefix(&mut message[at..]) {
-                    raw.name = 0.into();
-                }
+                RawPort::set_name(&mut message[at..], PortHandle::NULL);
                 at += PORT_LEN;
             }
             Descriptor::Ool { offset, size, .. } => {
@@ -457,19 +429,16 @@ pub fn decode_reply(payload: &[u8]) -> Result<DecodedReply, MessageError> {
                     index,
                     bytes: bytes.to_vec(),
                 });
-                if let Ok((raw, _)) = RawOol::mut_from_prefix(&mut message[at..]) {
-                    raw.address = 0.into();
-                    raw.deallocate = 1;
-                    raw.copy = CopyOption::Virtual.into();
-                }
+                RawOol::blank(&mut message[at..]);
                 at += OOL_LEN;
             }
         }
     }
-    if let Ok((header, _)) = RawHeader::mut_from_prefix(&mut message) {
-        header.bits = (parsed.header.bits & Bits::COMPLEX).bits().into();
-        header.clear_ports();
-    }
+    let header = Header {
+        bits: parsed.header.bits & Bits::COMPLEX,
+        ..parsed.header
+    };
+    RawHeader::from(&header).write(&mut message);
     Ok(DecodedReply {
         message,
         ports,
@@ -510,8 +479,7 @@ impl MessageBuilder {
     /// the relay sent in a request.
     #[must_use]
     pub fn port(mut self, handle: PortHandle, disposition: Disposition) -> Self {
-        let raw = RawPort::new(handle, disposition);
-        self.descriptors.extend_from_slice(raw.as_bytes());
+        RawPort::new(handle, disposition).append_to(&mut self.descriptors);
         self.count += 1;
         self
     }
@@ -519,8 +487,7 @@ impl MessageBuilder {
     /// Add an out-of-line region.
     #[must_use]
     pub fn region(mut self, bytes: &[u8]) -> Self {
-        let raw = RawOol::new(self.blob.len() as u64, bytes.len() as u32);
-        self.descriptors.extend_from_slice(raw.as_bytes());
+        RawOol::new(self.blob.len() as u64, bytes.len() as u32).append_to(&mut self.descriptors);
         self.blob.extend_from_slice(bytes);
         self.count += 1;
         self
@@ -559,7 +526,7 @@ impl MessageBuilder {
             size: message.len() as u32,
             id: self.id,
         };
-        message[..HEADER_LEN].copy_from_slice(RawHeader::from(&header).as_bytes());
+        RawHeader::from(&header).write(&mut message);
         message.extend_from_slice(&self.blob);
         message
     }
@@ -569,9 +536,7 @@ impl MessageBuilder {
 /// for an error and for a routine that returns nothing but its status.
 #[must_use]
 pub fn status_reply(request: MessageId, code: ReturnCode) -> Vec<u8> {
-    RawErrorReply::new(request.reply(), code)
-        .as_bytes()
-        .to_vec()
+    RawErrorReply::new(request.reply(), code).to_vec()
 }
 
 /// The 36-byte `mig_reply_error_t` for the request with id `request`.

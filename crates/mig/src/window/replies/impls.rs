@@ -1,24 +1,23 @@
-//! How the window replies are encoded, and what the routines' replies are made of.
+//! How the window replies without a raw body are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::{ConnectionId, ReturnCode, WindowId, WindowPoint};
 use zerocopy::little_endian::U32;
 
 use super::base::words_routines;
-use super::raw::CreateReplyBody;
 use super::{
-    BoolReply, CreateWindowReply, FindWindowReply, FoundWindow, MovementGroupReply,
-    ResolutionReply, ShapeBoundsReply, WindowTransformReply, WordsReply, WordsRoutine,
+    BoolReply, FindWindowReply, FoundWindow, MovementGroupReply, ResolutionReply, ShapeBoundsReply,
+    WindowTransformReply, WordsReply, WordsRoutine,
 };
 use crate::body::Field;
-use crate::message::{Disposition, MessageBuilder};
-use crate::raw::BoolBody;
+use crate::message::MessageBuilder;
+use crate::raw::bool_reply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::requests::{
-    BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, FindWindow,
-    GetWindowColorProfile, GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOwner,
-    GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds, GetWindowTags,
-    GetWindowTransform, WindowRoutingRecordsForScreenLocation,
+    BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
+    GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOwner, GetWindowResolution,
+    GetWindowRightHolder, GetWindowShapeBounds, GetWindowTags, GetWindowTransform,
+    WindowRoutingRecordsForScreenLocation,
 };
 
 impl<R: WordsRoutine, const N: usize> WordsReply<R, N> {
@@ -119,9 +118,7 @@ impl<R: RequestMessage> ReplyMessage for BoolReply<R> {
     type Request = R;
 
     fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(R::ID)
-            .fixed(&BoolBody::from(self.value))
-            .build()
+        bool_reply(R::ID, self.value)
     }
 }
 
@@ -138,17 +135,6 @@ impl ReplyMessage for MovementGroupReply {
             .region(&bytes)
             .ndr()
             .value(bytes.len() as u32)
-            .build()
-    }
-}
-
-impl ReplyMessage for CreateWindowReply {
-    type Request = CreateWindow;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(CreateWindow::ID)
-            .port(self.state, Disposition::MoveSend)
-            .fixed(&CreateReplyBody::from(self))
             .build()
     }
 }

@@ -1,12 +1,13 @@
-//! The parts of a message as they are laid out.
+//! The parts of a message as they are laid out, and how they are read from and written to its bytes. A write to bytes that
+//! are too short for the part does nothing.
 
 use std::mem::offset_of;
 
-use sugarplum_models::{MessageId, PortHandle, ReturnCode};
+use sugarplum_models::{MessageId, PortHandle, PortName, ReturnCode};
 use zerocopy::little_endian::{I32, U16, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use super::{Bits, CopyOption, Descriptor, Disposition, Header, MessageError};
+use super::{Bits, CopyOption, Delivery, Descriptor, Disposition, Header, MessageError};
 
 /// `NDR_record_t`: how the sender represents integers, characters and floats.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, FromBytes, IntoBytes, Immutable, KnownLayout)]
@@ -42,12 +43,12 @@ impl NdrRecord {
 #[derive(Clone, Copy, Debug, FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
 pub(super) struct RawHeader {
-    pub(super) bits: U32,
+    bits: U32,
     size: U32,
-    pub(super) remote: U32,
-    pub(super) local: U32,
+    remote: U32,
+    local: U32,
     voucher: U32,
-    pub(super) id: I32,
+    id: I32,
 }
 
 /// Bytes of a message header.
@@ -55,11 +56,33 @@ pub const HEADER_LEN: usize = size_of::<RawHeader>();
 const _: () = assert!(HEADER_LEN == 24);
 
 impl RawHeader {
-    /// Name no port.
-    pub(super) fn clear_ports(&mut self) {
-        self.remote = 0.into();
-        self.local = 0.into();
-        self.voucher = 0.into();
+    /// The header at the start of `message`.
+    pub(super) fn read(message: &[u8]) -> Result<Self, MessageError> {
+        Self::read_from_prefix(message)
+            .map(|(raw, _)| raw)
+            .map_err(|_| MessageError::Truncated)
+    }
+
+    /// Put the header at the start of `message`.
+    pub(super) fn write(&self, message: &mut [u8]) {
+        let _ = self.write_to_prefix(message);
+    }
+
+    /// Name `port` as the remote port of `message`, with the disposition `how` on top of the bits it has.
+    pub(super) fn set_remote(message: &mut [u8], port: PortName, how: Disposition) {
+        if let Ok((raw, _)) = Self::mut_from_prefix(message) {
+            raw.bits = (raw.bits.get() | u32::from(u8::from(how))).into();
+            raw.remote = port.0.into();
+        }
+    }
+
+    /// Name no port in the header of `message`.
+    pub(super) fn clear_ports(message: &mut [u8]) {
+        if let Ok((raw, _)) = Self::mut_from_prefix(message) {
+            raw.remote = 0.into();
+            raw.local = 0.into();
+            raw.voucher = 0.into();
+        }
     }
 }
 
@@ -69,6 +92,18 @@ impl From<&RawHeader> for Header {
             bits: Bits::from_bits_retain(raw.bits.get()),
             size: raw.size.get(),
             id: MessageId(raw.id.get()),
+        }
+    }
+}
+
+impl From<&RawHeader> for Delivery {
+    fn from(raw: &RawHeader) -> Self {
+        let remote_bits = (raw.bits.get() & 0xff) as u8;
+        Self {
+            id: MessageId(raw.id.get()),
+            destination: PortName(raw.local.get()),
+            reply_port: PortName(raw.remote.get()),
+            reply_disposition: Disposition::try_from(remote_bits).ok(),
         }
     }
 }
@@ -95,7 +130,7 @@ pub(super) const KIND_OOL_VOLATILE: u8 = 3;
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
 pub(super) struct RawPort {
-    pub(super) name: U32,
+    name: U32,
     pad1: U32,
     pad2: U16,
     disposition: u8,
@@ -106,12 +141,12 @@ pub(super) struct RawPort {
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
 #[repr(C)]
 pub(super) struct RawOol {
-    pub(super) address: U64,
-    pub(super) deallocate: u8,
-    pub(super) copy: u8,
+    address: U64,
+    deallocate: u8,
+    copy: u8,
     pad: u8,
     kind: u8,
-    pub(super) size: U32,
+    size: U32,
 }
 
 pub(super) const PORT_LEN: usize = size_of::<RawPort>();
@@ -130,6 +165,24 @@ impl RawPort {
             pad2: 0.into(),
             disposition: disposition.into(),
             kind: KIND_PORT,
+        }
+    }
+
+    /// The descriptor at the start of `bytes`.
+    pub(super) fn read(bytes: &[u8]) -> Result<Self, MessageError> {
+        Self::read_from_prefix(bytes)
+            .map(|(raw, _)| raw)
+            .map_err(|_| MessageError::Truncated)
+    }
+
+    pub(super) fn append_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(self.as_bytes());
+    }
+
+    /// Replace what the descriptor at the start of `bytes` names.
+    pub(super) fn set_name(bytes: &mut [u8], handle: PortHandle) {
+        if let Ok((raw, _)) = Self::mut_from_prefix(bytes) {
+            raw.name = handle.0.into();
         }
     }
 }
@@ -156,6 +209,35 @@ impl RawOol {
             pad: 0,
             kind: KIND_OOL,
             size: size.into(),
+        }
+    }
+
+    /// The descriptor at the start of `bytes`.
+    pub(super) fn read(bytes: &[u8]) -> Result<Self, MessageError> {
+        Self::read_from_prefix(bytes)
+            .map(|(raw, _)| raw)
+            .map_err(|_| MessageError::Truncated)
+    }
+
+    pub(super) fn append_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(self.as_bytes());
+    }
+
+    /// Replace where the region of the descriptor at the start of `bytes` is, and how long it is.
+    pub(super) fn set_place(bytes: &mut [u8], offset: u64, size: u32) {
+        if let Ok((raw, _)) = Self::mut_from_prefix(bytes) {
+            raw.address = offset.into();
+            raw.size = size.into();
+        }
+    }
+
+    /// Name no region in the descriptor at the start of `bytes`, and ask for a copy that the sender does not keep. The size
+    /// stays.
+    pub(super) fn blank(bytes: &mut [u8]) {
+        if let Ok((raw, _)) = Self::mut_from_prefix(bytes) {
+            raw.address = 0.into();
+            raw.deallocate = 1;
+            raw.copy = CopyOption::Virtual.into();
         }
     }
 }
@@ -199,5 +281,9 @@ impl RawErrorReply {
             ndr: NdrRecord::LITTLE_ENDIAN,
             code: code.0.into(),
         }
+    }
+
+    pub(super) fn to_vec(&self) -> Vec<u8> {
+        self.as_bytes().to_vec()
     }
 }

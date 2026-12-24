@@ -75,7 +75,7 @@ def self_test():
         return at(ms, "DEBUG sugarplum_windowserver_base::input: key code=9 pressed=%s pid=%d" % (pressed, pid))
 
     def frame(ms, pid=89):
-        return at(ms, " INFO sugarplum_windowserver_base::operations: window flushed pid=%d wid=100 pos=(171,51) size=232x321 seq=8" % pid)
+        return at(ms, " INFO sugarplum_windowserver_base::operations::frames: window flushed pid=%d wid=100 pos=(171,51) size=232x321 seq=8" % pid)
 
     def check(what, lines, expected):
         got = report(lines, 89)

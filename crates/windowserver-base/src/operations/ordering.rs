@@ -1,8 +1,9 @@
-//! Which window is in front, and which app has the keyboard as a result.
+//! Which window is in front, by its level, its place in the stack and its ordering group, and which app has the keyboard as a
+//! result.
 
 use std::cmp::Ordering;
 
-use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId};
+use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
 
 use crate::{Backings, Effects, WindowKey, WindowServer};
 
@@ -51,6 +52,27 @@ impl<B: Backings> WindowServer<B> {
             "activation requested"
         );
         raised > 0 || activated
+    }
+
+    /// Carry out the click activation that waits for the window's owner, if there is one.
+    pub(super) fn deferred_ordering(&mut self, key: WindowKey, fx: &mut Effects) -> bool {
+        let (pid, wid) = key;
+        if self.sessions.pending_click == Some(key) {
+            self.sessions.pending_click = None;
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                "deferred ordering completes the click"
+            );
+            self.complete_click(key, fx)
+        } else {
+            tracing::debug!(
+                pid = pid.0,
+                wid = wid.0,
+                "deferred ordering without a pending click"
+            );
+            false
+        }
     }
 
     pub(crate) fn order_window(
@@ -155,6 +177,82 @@ impl<B: Backings> WindowServer<B> {
             self.order_window(child, place, anchor.unwrap_or(parent).1, fx);
             self.place_attached(child, fx);
         }
+    }
+
+    /// Set a window's level, which a status item keeps.
+    pub(super) fn set_level(&mut self, key: WindowKey, level: WindowLevel, status: bool) -> bool {
+        let (pid, wid) = key;
+        if !self.windows.contains(key) {
+            return false;
+        }
+        let level = if status { WindowLevel::Status } else { level };
+        self.change_level(key, level);
+        tracing::info!(
+            pid = pid.0,
+            wid = wid.0,
+            level = i32::from(level),
+            "window level set"
+        );
+        true
+    }
+
+    /// Give a window a level. Every change of a level ends here, because the stack is sorted by level.
+    /// As on Big Sur, the level it already has moves nothing, and a new one takes the window to its top.
+    /// If windows of its ordering group that are ordered in and at the new level belong above it, all of
+    /// the group's windows there go to the top together, in group order. Those at other levels stay where
+    /// they are, and so do activation and the keyboard.
+    pub(super) fn change_level(&mut self, key: WindowKey, level: WindowLevel) {
+        let Some(win) = self.windows.get_mut(key).filter(|win| win.level != level) else {
+            return;
+        };
+        win.level = level;
+        let mapped = win.mapped;
+        self.stacking.level_changed(key, &self.windows);
+        if !mapped {
+            return;
+        }
+        let mut group = self.groups.bottom_to_top(key);
+        group.retain(|&member| {
+            self.windows
+                .get(member)
+                .is_some_and(|win| win.mapped && win.level == level)
+        });
+        if group.last() != Some(&key) {
+            for member in group {
+                self.stacking.raise_in_level(member, &self.windows);
+            }
+        }
+    }
+
+    /// Attach a window to a parent of the same connection.
+    pub(super) fn add_to_ordering_group(
+        &mut self,
+        key: WindowKey,
+        parent: WindowId,
+        ordering: GroupOrdering,
+    ) -> bool {
+        let (pid, wid) = key;
+        let parent_key = (pid, parent);
+        let same_owner = self.windows.get(parent_key).map(|win| win.owner)
+            == self.windows.get(key).map(|win| win.owner);
+        let attached = same_owner && self.groups.attach(parent_key, key, ordering);
+        tracing::debug!(
+            pid = pid.0,
+            parent = parent.0,
+            child = wid.0,
+            ordering = i32::from(ordering),
+            attached,
+            "ordering group add"
+        );
+        false
+    }
+
+    /// Detach a window from its parent.
+    pub(super) fn remove_from_ordering_group(&mut self, key: WindowKey) -> bool {
+        let (pid, wid) = key;
+        self.groups.detach_from_parent(key);
+        tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
+        false
     }
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.

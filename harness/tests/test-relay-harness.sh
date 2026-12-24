@@ -193,8 +193,8 @@ list() { # FILE PID WID ONSCREEN W H
 base_log() {
     cat <<'LOG'
 INFO sugarplum_windowserver_mach::handshake: Mach connection pid=200 cid=65538 bundle=com.apple.calculator flags=0
-INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
-INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
+INFO sugarplum_windowserver_base::operations::frames: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
+INFO sugarplum_windowserver_base::operations::frames: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
 DEBUG sugarplum_windowserver::scene: texture upload pid=200 wid=100 width=232 height=321 upload_us=40
 WARN sugarplum_windowserver_mach::request: unhandled routine=HWCaptureWindowListToIOSurface id=29700
 LOG
@@ -241,8 +241,8 @@ latency() { apple_skylight_latency_line "$logs/windowserver.log"; }
 {
     base_log
     echo '2026-12-23T08:52:41.000000Z DEBUG sugarplum_windowserver_base::input: button code=272 pressed=true'
-    echo '2026-12-23T08:52:41.500000Z  INFO sugarplum_windowserver_base::operations: window flushed pid=2000 wid=100 size=1x1'
-    echo '2026-12-23T08:52:42.100000Z  INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 size=1x1'
+    echo '2026-12-23T08:52:41.500000Z  INFO sugarplum_windowserver_base::operations::frames: window flushed pid=2000 wid=100 size=1x1'
+    echo '2026-12-23T08:52:42.100000Z  INFO sugarplum_windowserver_base::operations::frames: window flushed pid=200 wid=100 size=1x1'
 } > "$logs/windowserver.log"
 [[ $(latency) == 'APPLE_SKYLIGHT_LATENCY pid=200 presses=1 answered=1 median_ms=1100 max_ms=1100 slow=1 no_frame=0' ]] || fail "latency: $(latency)"
 [[ -z $(use_mode paired; latency) ]] || fail 'a latency line in paired'

@@ -12,6 +12,8 @@ m = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(m)
 
 BASE = "sugarplum_windowserver_base"
+# The module that logs a window line, by the word after "window".
+MODULE = {"created": "windows", "titled": "windows", "flushed": "frames", "ordered": "ordering", "level": "ordering"}
 
 
 def stamp(t):
@@ -19,7 +21,7 @@ def stamp(t):
 
 
 def log_line(t, text):
-    return f"{stamp(t)}  INFO {BASE}::operations: {text}"
+    return f"{stamp(t)}  INFO {BASE}::operations::{MODULE[text.split()[1]]}: {text}"
 
 
 def menu_log(open_delay, sweep_period):

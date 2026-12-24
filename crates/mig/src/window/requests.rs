@@ -14,6 +14,7 @@ use super::{FadeTime, PropertyValue, WindowRight};
 use crate::body::{InlineRegion, List, Name, OutOfLine};
 use crate::macros::{calls, request};
 use crate::menu_bar::SetMenuBars;
+use crate::plist::Plist;
 use crate::region::{Region, Unestablished};
 use crate::transaction::TransactionCommitAsync;
 
@@ -626,13 +627,13 @@ request! {
 
 request! {
     /// `WindowSetShadowProperties` (29224): a window's shadow properties as a binary plist out of line (32 samples). Request:
-    /// the window and the plist's byte count. Stored as bytes; No reply port in any of its 32 recorded requests: it is never answered.
+    /// the window and the plist's byte count. Stored as sent. No reply port in any of its 32 recorded requests: it is never answered.
     #[derive(Eq)]
     WindowSetShadowProperties = 29224 {
         /// The window.
         wid: WindowId,
-        /// The plist.
-        plist: Vec<u8> as OutOfLine,
+        /// The properties.
+        plist: Plist as OutOfLine,
     }
 }
 

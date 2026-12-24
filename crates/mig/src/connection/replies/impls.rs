@@ -16,6 +16,7 @@ use crate::connection::requests::{
 };
 use crate::connection::{HotKeyRepresentation, HotKeyTrigger};
 use crate::message::MessageBuilder;
+use crate::plist::Plist;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::WordsReply;
@@ -98,26 +99,32 @@ impl ReplyMessage for GetWindowListWithTagsReply {
 
 // The count is the number of `u64` ids: 1 for 8 bytes in 50 of 50 replies.
 impl ArrayRoutine for CopySpaces {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = size_of::<u64>();
 }
 // The count is the number of `u64` ids: 1 for 8 bytes in 38 of 42 replies, 0 for none in 4.
 impl ArrayRoutine for CopySpacesForWindows {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = size_of::<u64>();
 }
 // The count is the byte length: 3834 in 34 replies, 61 in 16.
 impl ArrayRoutine for CopyColorSpace {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 // The count is the byte length: 427 in 20 of 20 replies.
 impl ArrayRoutine for CopySessionClientDictionary {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 // The count is the byte length in all 1777 replies, 936 of them not empty.
 impl ArrayRoutine for GetPortStreamOutofline {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = 1;
 }
 // 0 for an empty array in 11 of 11 replies, which does not show the unit. Bytes, as for the other property lists.
 impl ArrayRoutine for GetConnectionProperty {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 

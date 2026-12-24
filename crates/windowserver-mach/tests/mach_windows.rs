@@ -1380,7 +1380,7 @@ fn the_spaces_are_answered_from_the_spaces_model() {
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
     use sugarplum_mig::connection::CopySessionClientDictionary;
-    use sugarplum_mig::plist::{Value, read};
+    use sugarplum_mig::plist::{Plist, Value};
     let server = |long_name: &str| {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
@@ -1416,7 +1416,8 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
             u32::from_le_bytes(message.body[8..12].try_into().unwrap()) as usize,
             plist.len()
         );
-        read(plist).unwrap().into_dictionary().unwrap()
+        let plist = Plist::from(plist.to_vec());
+        plist.read().unwrap().into_dictionary().unwrap()
     };
     let entries = ask(&mut server("Test User"));
     let int = |number: i64| Value::from(number);
@@ -2030,7 +2031,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 #[test]
 fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     use sugarplum_mig::connection::TrackingRegionSetForceConfig;
-    use sugarplum_mig::plist::{self, Dictionary, Value};
+    use sugarplum_mig::plist::{Dictionary, Plist, Value};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1750);
     let (other, _) = client_with_window(&mut server, 1751);
@@ -2041,14 +2042,14 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     let sibling = connect(&mut server, 1750, "com.apple.calculator");
 
     let behavior = Dictionary::from_iter([("BehaviorID", 4)]);
-    let configuration = plist::write(&Value::Dictionary(Dictionary::from_iter([
+    let configuration = Plist::write(&Value::Dictionary(Dictionary::from_iter([
         ("Version", Value::from(1)),
         ("Behaviors", Value::Array(vec![behavior.into()])),
     ])));
-    let set = |server: &mut _, client, pid, id, configuration: &[u8]| {
+    let set = |server: &mut _, client, pid, id, configuration: &Plist| {
         let request = TrackingRegionSetForceConfig {
             id: sugarplum_models::StructuralRegionId(id),
-            configuration: configuration.to_vec(),
+            configuration: configuration.clone(),
         };
         // The client waits for the status for as long as it takes.
         let answer = ask(server, client, pid, 40, &RequestMessage::encode(&request));
@@ -2056,19 +2057,24 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
         assert_eq!(answer[20..24], 29702i32.to_le_bytes());
         retcode(&answer)
     };
+    let (none, unreadable) = (Plist::default(), Plist::from_static(b"not a plist"));
     let before: Vec<_> = server
         .structural_regions()
         .map(|(id, region)| (id, region.clone()))
         .collect();
     for (client, pid) in [(client, 1750), (sibling, 1750)] {
         assert_eq!(set(&mut server, client, pid, id, &configuration), 0);
-        assert_eq!(set(&mut server, client, pid, id, &[]), 0, "none removes it");
-        assert_eq!(set(&mut server, client, pid, id, b"not a plist"), 1000);
+        assert_eq!(
+            set(&mut server, client, pid, id, &none),
+            0,
+            "none removes it"
+        );
+        assert_eq!(set(&mut server, client, pid, id, &unreadable), 1000);
     }
     // The region is looked up before its owner, and the owner before the configuration.
-    assert_eq!(set(&mut server, other, 1751, id, b"not a plist"), 1010);
-    assert_eq!(set(&mut server, other, 1751, id + 1, b"not a plist"), 1001);
-    assert_eq!(set(&mut server, client, 1750, id | 1 << 32, &[]), 1001);
+    assert_eq!(set(&mut server, other, 1751, id, &unreadable), 1010);
+    assert_eq!(set(&mut server, other, 1751, id + 1, &unreadable), 1001);
+    assert_eq!(set(&mut server, client, 1750, id | 1 << 32, &none), 1001);
     // Nothing is kept of it.
     assert!(
         server
@@ -2154,7 +2160,7 @@ fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_s
         set(
             &mut server,
             "key1".into(),
-            PropertyValue::Other(vec![0; MAX_PROPERTY_BYTES + 1])
+            PropertyValue::Other(vec![0; MAX_PROPERTY_BYTES + 1].into())
         ),
         1000
     );
@@ -2254,7 +2260,7 @@ fn connection_state_is_bounded_and_keyed() {
     let property = |cid: ConnectionId, key: &str| SetConnectionProperty {
         cid,
         key: key.into(),
-        plist: vec![1, 2, 3],
+        plist: vec![1, 2, 3].into(),
     };
     assert_eq!(
         retcode(&ask(
@@ -2690,11 +2696,11 @@ fn shapes_shadow_properties_and_corner_masks_are_bounded() {
             "shadow properties",
             RequestMessage::encode(&WindowSetShadowProperties {
                 wid,
-                plist: vec![1; MAX_BLOB_BYTES + 1],
+                plist: vec![1; MAX_BLOB_BYTES + 1].into(),
             }),
             RequestMessage::encode(&WindowSetShadowProperties {
                 wid,
-                plist: vec![1; MAX_BLOB_BYTES],
+                plist: vec![1; MAX_BLOB_BYTES].into(),
             }),
         ),
         (

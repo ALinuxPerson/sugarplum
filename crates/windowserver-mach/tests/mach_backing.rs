@@ -17,7 +17,7 @@ use sugarplum_mig::event_stream::{StreamRecord, field};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
 use sugarplum_mig::message::{Descriptor, Message};
-use sugarplum_mig::plist::{Value, write};
+use sugarplum_mig::plist::{Plist, Value};
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::window::{
@@ -1199,25 +1199,23 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
     let first = connect(&mut server, 100);
     let second = connect(&mut server, 200);
     let control = socket(&mut server, 300);
-    let register = |server: &mut Server, client, plist: Vec<u8>| {
+    let register = |server: &mut Server, client, plist: Plist| {
         ask(server, client, &RegisterColorSpace { plist })
     };
-    let recorded = recorded_color_space(ColorSpaceId(0x7ba0_6ee3))
-        .unwrap()
-        .to_vec();
+    let recorded = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
     assert_eq!(
         value(&register(&mut server, first, recorded)),
         0x7ba0_6ee3,
         "a recorded one keeps its identifier"
     );
-    let plist = write(&Value::Data(vec![5; 100]));
+    let plist = Plist::write(&Value::Data(vec![5; 100]));
     let id = value(&register(&mut server, first, plist.clone()));
     assert!(![0, 0x7ba0_6ee3, 0xdf7d_28d9].contains(&id));
     assert_eq!(value(&register(&mut server, control, plist.clone())), id);
-    let other = write(&Value::Data(vec![6; 100]));
+    let other = Plist::write(&Value::Data(vec![6; 100]));
     assert_ne!(value(&register(&mut server, second, other)), id);
     // An empty or unreadable payload.
-    for bad in [Vec::new(), b"bplist00 nothing".to_vec()] {
+    for bad in [Plist::default(), Plist::from_static(b"bplist00 nothing")] {
         assert_eq!(status(&register(&mut server, first, bad)), 1000);
     }
     // Another client copies what the first registered, byte for byte.
@@ -1230,7 +1228,7 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
             },
         );
         let message = Message::parse(&copy).unwrap();
-        assert_eq!(message.region(0), Some(&plist[..]));
+        assert_eq!(message.region(0), Some(plist.as_bytes()));
     }
 }
 
@@ -1239,19 +1237,19 @@ fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let register =
-        |server: &mut Server, plist: Vec<u8>| ask(server, client, &RegisterColorSpace { plist });
+        |server: &mut Server, plist: Plist| ask(server, client, &RegisterColorSpace { plist });
     // Over the byte bound, alone.
-    let huge = write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
+    let huge = Plist::write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
     assert_eq!(status(&register(&mut server, huge)), 1000);
-    let large = write(&Value::Data(vec![1; MAX_COLOR_SPACE_BYTES / 2]));
+    let large = Plist::write(&Value::Data(vec![1; MAX_COLOR_SPACE_BYTES / 2]));
     assert_ne!(value(&register(&mut server, large.clone())), 0);
-    let second = write(&Value::Data(vec![2; MAX_COLOR_SPACE_BYTES / 2]));
+    let second = Plist::write(&Value::Data(vec![2; MAX_COLOR_SPACE_BYTES / 2]));
     assert_eq!(status(&register(&mut server, second)), 1000, "together");
 
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, number: usize| {
-        let plist = write(&Value::from(number as i64));
+        let plist = Plist::write(&Value::from(number as i64));
         ask(server, client, &RegisterColorSpace { plist })
     };
     for number in 0..MAX_COLOR_SPACES {

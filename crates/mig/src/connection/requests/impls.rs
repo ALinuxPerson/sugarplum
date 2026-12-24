@@ -7,7 +7,7 @@ use super::{ReenableUpdateForConnectionSync, SetHotKey, TrackingRegionSetForceCo
 use crate::body::BodyReader;
 use crate::connection::KeyEquivalent;
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
-use crate::plist::{self, Value};
+use crate::plist::Value;
 use crate::routine::RequestMessage;
 
 impl RequestMessage for ReenableUpdateForConnectionSync {
@@ -68,6 +68,9 @@ impl TrackingRegionSetForceConfig {
                     .is_some_and(|behaviors| behaviors.iter().all(is_behavior))
         }
         self.configuration.is_empty()
-            || plist::read(&self.configuration).is_some_and(|value| is_configuration(&value))
+            || self
+                .configuration
+                .read()
+                .is_some_and(|value| is_configuration(&value))
     }
 }

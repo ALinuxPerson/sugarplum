@@ -1,6 +1,7 @@
 //! The number of words in a routine's reply, and the window replies that have no type of their own.
 
 use super::FoundWindow;
+use crate::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
 
@@ -25,8 +26,7 @@ pub(super) use words_routines;
 /// with the point in the window's coordinates. The server puts more records before that one for the parts of a window that
 /// another process draws, which no recording has; `Context ID` is 0 for the owner's.
 #[must_use]
-pub fn routing_records(found: &FoundWindow) -> Vec<u8> {
-    use crate::plist::{Dictionary, Value, write};
+pub fn routing_records(found: &FoundWindow) -> Plist {
     let dictionary = |entries: Vec<(&str, Value)>| -> Value {
         Value::from(entries.into_iter().collect::<Dictionary>())
     };
@@ -39,7 +39,7 @@ pub fn routing_records(found: &FoundWindow) -> Vec<u8> {
         ("Context ID", Value::from(0_u32)),
         ("Connection ID", Value::from(found.owner.0)),
     ]);
-    write(&dictionary(vec![
+    Plist::write(&dictionary(vec![
         ("Routing Records", Value::from(vec![owner])),
         ("WindowID", Value::from(found.wid.0)),
     ]))

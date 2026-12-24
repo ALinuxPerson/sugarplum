@@ -107,8 +107,7 @@ pub struct SessionDeathWatchPortReply {
 /// The reply of the routines that return an out-of-line array (56 bytes): one out-of-line descriptor, the NDR record and
 /// the array's length in the routine's own unit ([`ArrayRoutine::BYTES_PER_COUNT`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ArrayReply<R> {
-    /// The bytes, possibly none.
-    pub bytes: Vec<u8>,
-    request: std::marker::PhantomData<R>,
+pub struct ArrayReply<R: ArrayRoutine> {
+    /// The array, possibly empty.
+    pub array: R::Array,
 }

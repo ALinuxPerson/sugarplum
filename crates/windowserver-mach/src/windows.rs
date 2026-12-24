@@ -741,7 +741,7 @@ impl<B: Backings> MachWindowServer<B> {
         match call {
             W::SetProperty(request) => {
                 let size = match &request.value {
-                    PropertyValue::Other(bytes) => bytes.len(),
+                    PropertyValue::Other(plist) => plist.len(),
                     PropertyValue::String(text) => text.len(),
                     PropertyValue::Bool(_) | PropertyValue::Real(_) => 8,
                 };

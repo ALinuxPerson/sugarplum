@@ -1,11 +1,12 @@
 //! Binary property lists (`bplist00`), read and written by the `plist` crate.
 //!
-//! Apps send these in window and connection properties and as serialized color spaces, so [`read`] treats its input as
+//! Apps send these in window and connection properties and as serialized color spaces, so [`Plist::read`] treats its bytes as
 //! hostile. The crate checks offsets and lengths, refuses an object that contains itself and stops at 128 levels of
 //! nesting, but it decodes an object again for every reference to it, so a few kilobytes can stand for more values than
-//! fit in memory. [`read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
+//! fit in memory. [`Plist::read`] therefore works out what a plist decodes to before the crate sees it, and refuses one that is
 //! too big.
 
+use std::borrow::Cow;
 use std::io::Cursor;
 
 pub use ::plist::{Dictionary, Value};
@@ -17,31 +18,78 @@ const DECODED_BUDGET: usize = 4 << 20;
 /// How deep the `plist` crate lets arrays and dictionaries nest.
 const MAX_DEPTH: usize = 128;
 
-/// The root object of a binary plist, or `None` if the bytes are not one, or are one that would take more than about
-/// 4 MiB decoded. XML and ASCII plists are refused.
-#[must_use]
-pub fn read(bytes: &[u8]) -> Option<Value> {
-    // The crate would try the other two formats.
-    if !bytes.starts_with(b"bplist00") {
-        return None;
+/// The bytes of a binary property list as they are on the wire. Several messages send an empty one for no value.
+///
+/// The bytes are not checked before [`read`](Self::read): the server looks at a request's other fields and at the size
+/// first, and sends a list back exactly as it came, whether it can be read or not. Two are equal if their bytes are.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Plist(Cow<'static, [u8]>);
+
+impl Plist {
+    /// A property list in the program's own data, which cloning does not copy.
+    #[must_use]
+    pub const fn from_static(bytes: &'static [u8]) -> Self {
+        Self(Cow::Borrowed(bytes))
     }
-    SizeCheck::run(bytes)?;
-    Value::from_reader(Cursor::new(bytes)).ok()
+
+    /// The property list whose root object is `value`.
+    ///
+    /// # Panics
+    ///
+    /// Never: the crate's writer fails only if the output does, which a `Vec` does not, or if a dictionary key is not a
+    /// string, which a [`Dictionary`] rules out.
+    #[must_use]
+    pub fn write(value: &Value) -> Self {
+        let mut out = Vec::new();
+        value
+            .to_writer_binary(&mut out)
+            .expect("a value is always writable to a Vec");
+        Self::from(out)
+    }
+
+    /// The root object, or `None` if the bytes are not a binary plist, or are one that would take more than about 4 MiB
+    /// decoded. XML and ASCII plists are refused.
+    #[must_use]
+    pub fn read(&self) -> Option<Value> {
+        let bytes = self.as_bytes();
+        // The crate would try the other two formats.
+        if !bytes.starts_with(b"bplist00") {
+            return None;
+        }
+        SizeCheck::run(bytes)?;
+        Value::from_reader(Cursor::new(bytes)).ok()
+    }
+
+    /// The bytes, as sent.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.0
+    }
+
+    /// How many bytes it has.
+    #[must_use]
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether it has no bytes, which stands for no value.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
 }
 
-/// A binary plist whose root is `value`.
-///
-/// # Panics
-///
-/// Never: the crate's writer fails only if the output does, which a `Vec` does not, or if a dictionary key is not a
-/// string, which a [`Dictionary`] rules out.
-#[must_use]
-pub fn write(value: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    value
-        .to_writer_binary(&mut out)
-        .expect("a value is always writable to a Vec");
-    out
+impl From<Vec<u8>> for Plist {
+    fn from(bytes: Vec<u8>) -> Self {
+        Self(Cow::Owned(bytes))
+    }
+}
+
+/// For [`ArrayRoutine::Array`](crate::session::ArrayRoutine::Array), which is a property list or plain bytes.
+impl AsRef<[u8]> for Plist {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
 }
 
 /// A big-endian unsigned number of at most 8 bytes.
@@ -176,6 +224,19 @@ mod tests {
     use ::plist::{Date, Uid};
 
     use super::*;
+    use crate::connection::RegisterColorSpace;
+    use crate::message::Message;
+    use crate::routine::RequestMessage;
+
+    /// [`Plist::read`] of bytes the tests craft or change.
+    fn read(bytes: &[u8]) -> Option<Value> {
+        Plist::from(bytes.to_vec()).read()
+    }
+
+    /// The bytes of [`Plist::write`].
+    fn write(value: &Value) -> Vec<u8> {
+        Plist::write(value).as_bytes().to_vec()
+    }
 
     /// An object of `kind` (the high half of its marker) with a count and its content.
     fn counted(kind: u8, count: usize, content: &[u8]) -> Vec<u8> {
@@ -472,9 +533,31 @@ mod tests {
     fn the_recorded_color_spaces_and_devices_read() {
         for id in crate::connection::RECORDED_COLOR_SPACES {
             let plist = crate::connection::recorded_color_space(id).unwrap();
-            assert!(read(plist).is_some(), "color space {:#x}", id.0);
+            assert!(plist.read().is_some(), "color space {:#x}", id.0);
         }
-        assert!(read(crate::session::RECORDED_DEVICES).is_some());
+        assert!(crate::session::RECORDED_DEVICES.read().is_some());
+    }
+
+    #[test]
+    fn bytes_that_do_not_read_are_carried_unchanged() {
+        for bytes in [&b""[..], b"nope", b"bplist00 nothing"] {
+            let plist = Plist::from(bytes.to_vec());
+            assert_eq!(plist.read(), None);
+            let request = RegisterColorSpace { plist };
+            let payload = request.encode();
+            let message = Message::parse(&payload).unwrap();
+            assert_eq!(message.region(0), Some(bytes));
+            let decoded = RegisterColorSpace::decode(&message).unwrap();
+            assert_eq!(decoded, request);
+            assert_eq!(decoded.plist.as_bytes(), bytes);
+        }
+    }
+
+    #[test]
+    fn a_constant_equals_the_same_bytes_from_a_vec() {
+        const DEVICES: Plist = crate::session::RECORDED_DEVICES;
+        assert_eq!(DEVICES, Plist::from(DEVICES.as_bytes().to_vec()));
+        assert_eq!(Plist::from_static(b""), Plist::default());
     }
 
     #[test]
@@ -510,7 +593,8 @@ mod tests {
             }
         }
         // Cut short anywhere.
-        let plist = crate::session::RECORDED_DEVICES;
+        let devices = crate::session::RECORDED_DEVICES;
+        let plist = devices.as_bytes();
         for length in 0..plist.len() {
             assert_eq!(read(&plist[..length]), None, "{length} bytes");
         }

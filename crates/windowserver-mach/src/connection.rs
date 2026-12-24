@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
 use sugarplum_mig::connection::{HotKeyId, SetHotKey};
+use sugarplum_mig::plist::Plist;
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
 use sugarplum_models::{
     ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
@@ -57,8 +58,8 @@ pub struct MachConnection {
     /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
     /// there is none of here.
     pub spinning: bool,
-    /// `SetConnectionProperty`: each value as the plist bytes the client sent.
-    pub properties: std::collections::BTreeMap<String, Vec<u8>>,
+    /// `SetConnectionProperty`: each value as sent, by key.
+    pub properties: std::collections::BTreeMap<String, Plist>,
     /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
     /// dequeues them.
     pub service_requests: std::collections::VecDeque<ServiceRequest>,

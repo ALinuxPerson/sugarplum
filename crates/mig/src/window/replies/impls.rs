@@ -12,6 +12,7 @@ use super::{
 };
 use crate::body::Field;
 use crate::message::MessageBuilder;
+use crate::plist::Plist;
 use crate::raw::{bool_reply, double_rect};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
@@ -67,6 +68,7 @@ impl ReplyMessage for FindWindowReply {
 
 // The count is the byte length: 165 in the recorded replies.
 impl ArrayRoutine for WindowRoutingRecordsForScreenLocation {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 

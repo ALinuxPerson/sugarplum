@@ -6,6 +6,7 @@ use zerocopy::IntoBytes;
 
 use super::*;
 use crate::message::{Message, MigError, encode_request};
+use crate::plist::Plist;
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
 
@@ -494,7 +495,7 @@ fn the_death_watch_and_array_replies_have_the_recorded_shape() {
     ours[28..32].copy_from_slice(&recorded[28..32]);
     assert_eq!(ours, recorded);
     // An array reply with no bytes: one out-of-line descriptor of size 0, the NDR record and a zero length.
-    let reply = ArrayReply::<GetDevices>::new(Vec::new());
+    let reply = ArrayReply::<GetDevices>::new(Plist::default());
     let payload = ReplyMessage::encode(&reply);
     let message = Message::parse(&payload).unwrap();
     assert_eq!(message.descriptors.len(), 1);
@@ -507,8 +508,8 @@ fn the_death_watch_and_array_replies_have_the_recorded_shape() {
 fn an_array_replys_count_is_in_the_unit_of_its_routine() {
     /// The reply with what depends on the sender's own memory and ports (the header's bits and reply port, the
     /// region's address and deallocate flag) as in `recorded`.
-    fn ours<R: ArrayRoutine>(bytes: Vec<u8>, recorded: &[u8; 56]) -> Vec<u8> {
-        let mut reply = ReplyMessage::encode(&ArrayReply::<R>::new(bytes));
+    fn ours<R: ArrayRoutine>(array: R::Array, recorded: &[u8; 56]) -> Vec<u8> {
+        let mut reply = ReplyMessage::encode(&ArrayReply::<R>::new(array));
         reply.truncate(recorded.len());
         for owned in [0..4, 8..20, 28..37] {
             reply[owned.clone()].copy_from_slice(&recorded[owned]);
@@ -527,7 +528,7 @@ fn an_array_replys_count_is_in_the_unit_of_its_routine() {
     );
     // 827 bytes of property list and a count of 827.
     assert_eq!(
-        ours::<GetDevices>(RECORDED_DEVICES.to_vec(), &recorded::DEVICES_REPLY),
+        ours::<GetDevices>(RECORDED_DEVICES, &recorded::DEVICES_REPLY),
         recorded::DEVICES_REPLY
     );
     // Two ids, which no recording has: 16 bytes and a count of 2.

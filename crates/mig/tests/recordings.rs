@@ -343,7 +343,7 @@ impl Maxima {
                 self.color_spaces
                     .entry(connection.0)
                     .or_default()
-                    .insert(r.plist.clone());
+                    .insert(r.plist.as_bytes().to_vec());
             }
             Call::Window(WindowCall::Commit(r)) => {
                 // Every recorded list has only operations this crate reads, and is written back as it was.

@@ -204,7 +204,7 @@ impl<R: ArrayRoutine> From<&ArrayReply<R>> for ArrayBody {
     fn from(reply: &ArrayReply<R>) -> Self {
         Self {
             ndr: NdrRecord::LITTLE_ENDIAN,
-            count: ((reply.bytes.len() / R::BYTES_PER_COUNT) as u32).into(),
+            count: ((reply.array.as_ref().len() / R::BYTES_PER_COUNT) as u32).into(),
         }
     }
 }
@@ -214,7 +214,7 @@ impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
 
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::reply_to(R::ID)
-            .region(&self.bytes)
+            .region(self.array.as_ref())
             .fixed(&ArrayBody::from(self))
             .build()
     }

@@ -7,6 +7,7 @@ use super::{
     SessionDeathWatchPortReply, StatusReply,
 };
 use crate::message::{Disposition, MessageBuilder, status_reply};
+use crate::plist::Plist;
 use crate::raw::bool_reply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{
@@ -62,23 +63,22 @@ impl ReplyMessage for SessionDeathWatchPortReply {
     }
 }
 
-impl<R> ArrayReply<R> {
-    /// A reply with these bytes.
+impl<R: ArrayRoutine> ArrayReply<R> {
+    /// A reply with this array.
     #[must_use]
-    pub const fn new(bytes: Vec<u8>) -> Self {
-        Self {
-            bytes,
-            request: std::marker::PhantomData,
-        }
+    pub const fn new(array: R::Array) -> Self {
+        Self { array }
     }
 }
 
 // The count is the byte length: 827 in 11 of 11 replies.
 impl ArrayRoutine for GetDevices {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 
 // The count is the byte length: 2534 in 43 replies, 0 in 2430.
 impl ArrayRoutine for GetDisplaySystemState {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = 1;
 }

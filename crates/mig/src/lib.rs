@@ -27,7 +27,8 @@
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
 //! - [`region`]: the serialized region format and a typed [`region::Region`].
-//! - [`plist`]: binary property lists, read and written by the `plist` crate within a size limit.
+//! - [`plist`]: [`plist::Plist`], the bytes of a binary property list, read and written by the `plist` crate within a size
+//!   limit.
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
 //!
 //! Sample counts in the documentation of a routine are requests in the four recordings together (`goal27-mig-paired`, `-2`,

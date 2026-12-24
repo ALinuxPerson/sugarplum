@@ -12,6 +12,7 @@ use sugarplum_models::{
 use super::{HotKeyId, HotKeyOptions, KeyEquivalent, UndecodedWords};
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
 use crate::macros::{calls, request};
+use crate::plist::Plist;
 use crate::region::{Region, Unestablished};
 
 pub use base::*;
@@ -281,8 +282,8 @@ request! {
     SetPressureConfigurationOverride = 29592 {
         /// Must be 0, else the server answers 1001 and changes nothing.
         reserved: u64,
-        /// The configuration as sent: a dictionary of `Version` and `Behaviors` in the samples, or nothing for none.
-        configuration: Vec<u8> as OutOfLine,
+        /// The configuration: a dictionary of `Version` and `Behaviors` in the samples, or nothing for none.
+        configuration: Plist as OutOfLine,
     }
 }
 
@@ -313,8 +314,8 @@ request! {
     /// Reply: [`WordsReply`](crate::window::WordsReply) of one word, the identifier, which `CopyColorSpace` then takes from any client.
     #[derive(Eq)]
     RegisterColorSpace = 29853 {
-        /// The color space, as the property list the client serialized it into.
-        plist: Vec<u8> as OutOfLine,
+        /// The color space.
+        plist: Plist as OutOfLine,
     }
 }
 
@@ -393,8 +394,8 @@ request! {
         cid: ConnectionId,
         /// The key.
         key: String as Name,
-        /// The value, as the plist bytes.
-        plist: Vec<u8> as OutOfLine,
+        /// The value.
+        plist: Plist as OutOfLine,
     }
 }
 
@@ -502,8 +503,8 @@ request! {
     TrackingRegionSetForceConfig = 29602 {
         /// The region.
         id: StructuralRegionId,
-        /// The configuration as sent, or nothing to remove the region's.
-        configuration: Vec<u8> as OutOfLine,
+        /// The configuration, or nothing to remove the region's.
+        configuration: Plist as OutOfLine,
     }
 }
 

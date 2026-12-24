@@ -8,6 +8,7 @@ use crate::connection::requests::{
 };
 use crate::connection::{AcceleratorId, SessionUser};
 use crate::message::{Disposition, MessageBuilder};
+use crate::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::{ArrayReply, ArrayRoutine};
 use crate::window::{BoolReply, WordsReply};
@@ -21,8 +22,7 @@ pub const MAX_LISTED_WINDOWS: u32 = 1024;
 /// ids and the user id are the request's, the group and names are `user`'s (the long name falls back to the short one),
 /// login is done, and neither safe boot nor safe login is on.
 #[must_use]
-pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionUser) -> Vec<u8> {
-    use crate::plist::{Dictionary, Value, write};
+pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionUser) -> Plist {
     let long_name = if user.long_name.is_empty() {
         &user.short_name
     } else {
@@ -47,16 +47,20 @@ pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionU
     ]
     .into_iter()
     .collect();
-    write(&Value::from(entries))
+    Plist::write(&Value::from(entries))
 }
 
 /// The recorded `CopyColorSpace` replies: the plist of `0x7ba06ee3` (3834 bytes) and of `0xdf7d28d9` (61 bytes), from
 /// the Big Sur reference VM. Recorded constants; the identifiers are `CGColorSpaceGetIdentifier` values.
 #[must_use]
-pub const fn recorded_color_space(id: ColorSpaceId) -> Option<&'static [u8]> {
+pub const fn recorded_color_space(id: ColorSpaceId) -> Option<Plist> {
     match id.0 {
-        0x7ba0_6ee3 => Some(include_bytes!("../../recorded/color-space-7ba06ee3.plist")),
-        0xdf7d_28d9 => Some(include_bytes!("../../recorded/color-space-df7d28d9.plist")),
+        0x7ba0_6ee3 => Some(Plist::from_static(include_bytes!(
+            "../../recorded/color-space-7ba06ee3.plist"
+        ))),
+        0xdf7d_28d9 => Some(Plist::from_static(include_bytes!(
+            "../../recorded/color-space-df7d28d9.plist"
+        ))),
         _ => None,
     }
 }
@@ -105,6 +109,6 @@ pub fn bool_reply<R: RequestMessage>(value: bool) -> Vec<u8> {
 
 /// An array reply for the request `R`.
 #[must_use]
-pub fn array_reply<R: ArrayRoutine>(bytes: Vec<u8>) -> Vec<u8> {
-    ReplyMessage::encode(&ArrayReply::<R>::new(bytes))
+pub fn array_reply<R: ArrayRoutine>(array: R::Array) -> Vec<u8> {
+    ReplyMessage::encode(&ArrayReply::<R>::new(array))
 }

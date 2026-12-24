@@ -14,6 +14,7 @@ use sugarplum_mig::connection::{
 };
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
+use sugarplum_mig::plist::{Plist, Value};
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::spaces::{
@@ -682,7 +683,7 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
             message.body[8..12],
             (message.blob.len() as u32).to_le_bytes()
         );
-        let plist = sugarplum_mig::plist::read(message.blob).unwrap();
+        let plist = Plist::from(message.blob.to_vec()).read().unwrap();
         let plist = plist.as_dictionary().unwrap();
         let [record] = &plist["Routing Records"].as_array().unwrap()[..] else {
             panic!("expected one record in {plist:?}")
@@ -690,7 +691,7 @@ fn a_point_is_answered_with_the_window_and_connection_that_get_its_events() {
         let record = record.as_dictionary().unwrap();
         let location = record["Location"].as_dictionary().unwrap();
         let [x, y] = ["X", "Y"].map(|axis| location[axis].as_real().unwrap());
-        let number = |value: &sugarplum_mig::plist::Value| value.as_unsigned_integer().unwrap();
+        let number = |value: &Value| value.as_unsigned_integer().unwrap();
         assert_eq!(number(&record["Context ID"]), 0);
         Ok((
             number(&plist["WindowID"]),
@@ -1067,7 +1068,7 @@ fn what_nothing_is_behind_yet_is_accepted() {
     for (reserved, status) in [(0, 0), (1, 1001)] {
         let configuration = SetPressureConfigurationOverride {
             reserved,
-            configuration: vec![1, 2, 3],
+            configuration: vec![1, 2, 3].into(),
         };
         assert_eq!(asked(configuration.encode()), [status]);
     }

@@ -1,5 +1,6 @@
 //! What the server keeps for a window that only Apple's SkyLight clients set or use.
 
+use sugarplum_mig::plist::Plist;
 use sugarplum_mig::region::Region;
 use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, PortHandle, WindowLocal};
@@ -50,8 +51,8 @@ pub struct MachWindow {
     pub properties: std::collections::BTreeMap<String, PropertyValue>,
     /// `SetWindowShadowParametersWithStretch`: seven words, as sent.
     pub shadow_parameters: [u32; 7],
-    /// `WindowSetShadowProperties`: a binary plist, as sent.
-    pub shadow_properties: Vec<u8>,
+    /// `WindowSetShadowProperties`, as sent.
+    pub shadow_properties: Plist,
     /// `WindowSetActiveShadowLegacy`.
     pub active_shadow: bool,
     /// `SetWindowHasKeyAppearance`.
@@ -81,7 +82,7 @@ impl Default for MachWindow {
             occlusion_notifications: false,
             properties: std::collections::BTreeMap::new(),
             shadow_parameters: [0; 7],
-            shadow_properties: Vec::new(),
+            shadow_properties: Plist::default(),
             active_shadow: false,
             key_appearance: false,
             main_appearance: false,

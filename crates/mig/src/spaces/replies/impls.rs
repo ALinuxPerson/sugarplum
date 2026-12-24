@@ -15,11 +15,13 @@ use crate::window::WordsRoutine;
 
 // The count is the number of `u32` ids: 0, 1 or 2 in the recorded replies.
 impl ArrayRoutine for CopyWindowsWithOptionsAndTags {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = size_of::<u32>();
 }
 
 // The count is the byte length: 36 in the recorded reply.
 impl ArrayRoutine for SpaceCopyManagedShape {
+    type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = 1;
 }
 

@@ -1,5 +1,6 @@
 //! What the session replies are built with, and the recorded data some of them carry.
 
+use crate::plist::Plist;
 use crate::routine::RequestMessage;
 
 /// The reply of a connection notification switch.
@@ -27,6 +28,8 @@ pub(super) use switch_reply;
 /// A routine whose reply is an out-of-line array and a count ([`ArrayReply`](crate::session::ArrayReply)). Big Sur counts bytes in some of these
 /// replies and elements in others, so each routine states its own unit.
 pub trait ArrayRoutine: RequestMessage {
+    /// What the array is: a [`Plist`], or `Vec<u8>` for a format without a type of its own.
+    type Array: AsRef<[u8]>;
     /// How many bytes of the array one unit of the reply's count stands for: 1 where the count is the byte length, the size
     /// of an element where it is the number of elements.
     const BYTES_PER_COUNT: usize;
@@ -58,4 +61,5 @@ pub fn display_system_state(seed: u64) -> Vec<u8> {
 /// 11 requests (identical in the 6 whose region the dump kept), with `SLKeyboardDeviceIDs`, `SLMouseDeviceIDs`, `SLDefaultKeyboardID` and a
 /// `SLDeviceDictionaries` entry per device (product, vendor, usage pairs). Recorded constant: it names a QEMU
 /// keyboard and tablet.
-pub const RECORDED_DEVICES: &[u8] = include_bytes!("../../recorded/devices.plist");
+pub const RECORDED_DEVICES: Plist =
+    Plist::from_static(include_bytes!("../../recorded/devices.plist"));

@@ -16,6 +16,7 @@ use bitflags::bitflags;
 use crate::body::{BodyReader, Codec, Field, OutOfLine};
 use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
+use crate::plist::{Plist, Value};
 
 pub use replies::*;
 pub use requests::*;
@@ -87,40 +88,37 @@ pub enum PropertyValue {
     Real(f64),
     /// A string.
     String(String),
-    /// Anything else, as the plist bytes.
-    Other(Vec<u8>),
+    /// Anything else, as sent.
+    Other(Plist),
 }
 
 impl PropertyValue {
-    /// Read the root object of a binary plist (`bplist00`) with [`crate::plist::read`]. Booleans, integers, reals and
-    /// strings are decoded (an integer becomes a number); any other object, and a plist that does not read, is
-    /// [`PropertyValue::Other`] with the bytes.
+    /// The value of a property list. A root object that is a boolean, an integer, a real or a string is decoded (an integer
+    /// becomes a number); any other object, and a list that does not [read](Plist::read), is [`PropertyValue::Other`].
     #[must_use]
-    pub fn from_plist(bytes: &[u8]) -> Self {
-        use crate::plist::{Value, read};
-        match read(bytes) {
+    pub fn from_plist(plist: Plist) -> Self {
+        match plist.read() {
             Some(Value::Boolean(flag)) => Self::Bool(flag),
             // `FadeDuration` arrives as an integer when it is whole; it is a number all the same.
             Some(Value::Integer(number)) => match (number.as_signed(), number.as_unsigned()) {
                 (Some(number), _) => Self::Real(number as f64),
                 (None, Some(number)) => Self::Real(number as f64),
-                (None, None) => Self::Other(bytes.to_vec()),
+                (None, None) => Self::Other(plist),
             },
             Some(Value::Real(number)) => Self::Real(number),
             Some(Value::String(text)) => Self::String(text),
-            _ => Self::Other(bytes.to_vec()),
+            _ => Self::Other(plist),
         }
     }
 
-    /// The value as a binary plist (`Other` as the bytes it holds).
+    /// The value as a property list (`Other` as the one it holds).
     #[must_use]
-    pub fn to_plist(&self) -> Vec<u8> {
-        use crate::plist::{Value, write};
+    pub fn to_plist(&self) -> Plist {
         match self {
-            Self::Other(bytes) => bytes.clone(),
-            Self::Bool(flag) => write(&Value::Boolean(*flag)),
-            Self::String(text) => write(&Value::String(text.clone())),
-            Self::Real(real) => write(&Value::Real(*real)),
+            Self::Other(plist) => plist.clone(),
+            Self::Bool(flag) => Plist::write(&Value::Boolean(*flag)),
+            Self::String(text) => Plist::write(&Value::String(text.clone())),
+            Self::Real(real) => Plist::write(&Value::Real(*real)),
         }
     }
 }
@@ -128,10 +126,10 @@ impl PropertyValue {
 impl Codec<PropertyValue> for OutOfLine {
     const REGIONS: usize = 1;
     fn read(body: &mut BodyReader<'_>) -> Result<PropertyValue, MigError> {
-        body.region(1).map(PropertyValue::from_plist)
+        <Self as Codec<Plist>>::read(body).map(PropertyValue::from_plist)
     }
     fn write(value: &PropertyValue, message: MessageBuilder) -> MessageBuilder {
-        message.counted_region(&value.to_plist(), 1)
+        <Self as Codec<Plist>>::write(&value.to_plist(), message)
     }
 }
 

@@ -166,8 +166,8 @@ fn routing_records_hold_the_values_of_the_recorded_ones() {
         owner: ConnectionId(0x3793),
         point: WindowPoint::new(522, 346),
     };
-    let ours = crate::plist::read(&routing_records(&found)).unwrap();
-    assert_eq!(Some(&ours), crate::plist::read(&recorded).as_ref());
+    let ours = routing_records(&found).read().unwrap();
+    assert_eq!(Some(&ours), Plist::from(recorded).read().as_ref());
     // The coordinates are reals, as recorded, which the comparison above tells from integers.
     let records = ours.as_dictionary().unwrap()["Routing Records"].as_array();
     let location = &records.unwrap()[0].as_dictionary().unwrap()["Location"];
@@ -237,7 +237,7 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
 }
 
 /// A one-object binary plist built by hand around `object`, independent of the writer.
-fn one_object(object: &[u8]) -> Vec<u8> {
+fn one_object(object: &[u8]) -> Plist {
     let mut plist = b"bplist00".to_vec();
     plist.extend_from_slice(object);
     let table = plist.len() as u64;
@@ -247,12 +247,12 @@ fn one_object(object: &[u8]) -> Vec<u8> {
     plist.extend_from_slice(&1u64.to_be_bytes());
     plist.extend_from_slice(&0u64.to_be_bytes());
     plist.extend_from_slice(&table.to_be_bytes());
-    plist
+    plist.into()
 }
 
 #[test]
 fn plist_values_decode_booleans_reals_and_both_string_kinds() {
-    let object = |bytes: &[u8]| PropertyValue::from_plist(&one_object(bytes));
+    let object = |bytes: &[u8]| PropertyValue::from_plist(one_object(bytes));
     assert_eq!(object(&[0x09]), PropertyValue::Bool(true));
     assert_eq!(object(&[0x08]), PropertyValue::Bool(false));
     assert_eq!(
@@ -274,8 +274,8 @@ fn plist_values_decode_booleans_reals_and_both_string_kinds() {
     assert_eq!(object(&unsigned), PropertyValue::Real(2f64.powi(63)));
     // Not a plist, or an object that is not decoded: kept as bytes.
     assert_eq!(
-        PropertyValue::from_plist(b"nope"),
-        PropertyValue::Other(b"nope".to_vec())
+        PropertyValue::from_plist(Plist::from_static(b"nope")),
+        PropertyValue::Other(Plist::from_static(b"nope"))
     );
     assert!(matches!(object(&[0xa0]), PropertyValue::Other(_)));
 }
@@ -283,7 +283,7 @@ fn plist_values_decode_booleans_reals_and_both_string_kinds() {
 #[test]
 fn the_recorded_devices_are_a_plist_and_the_display_state_has_its_seed_in_place() {
     use crate::session::{RECORDED_DEVICES, RECORDED_DISPLAY_SYSTEM_STATE, display_system_state};
-    assert!(RECORDED_DEVICES.starts_with(b"bplist00") && RECORDED_DEVICES.len() == 827);
+    assert!(RECORDED_DEVICES.as_bytes().starts_with(b"bplist00") && RECORDED_DEVICES.len() == 827);
     assert_eq!(RECORDED_DISPLAY_SYSTEM_STATE.len(), 2534);
     assert_eq!(&RECORDED_DISPLAY_SYSTEM_STATE[4..12], &8u64.to_le_bytes());
     assert_eq!(display_system_state(8), RECORDED_DISPLAY_SYSTEM_STATE);
@@ -403,11 +403,15 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     }
     // The recorded color spaces are binary plists of the sizes the replies had.
     assert_eq!(
-        crate::connection::recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).map(<[u8]>::len),
+        crate::connection::recorded_color_space(ColorSpaceId(0x7ba0_6ee3))
+            .as_ref()
+            .map(Plist::len),
         Some(3834)
     );
     assert_eq!(
-        crate::connection::recorded_color_space(ColorSpaceId(0xdf7d_28d9)).map(<[u8]>::len),
+        crate::connection::recorded_color_space(ColorSpaceId(0xdf7d_28d9))
+            .as_ref()
+            .map(Plist::len),
         Some(61)
     );
 }

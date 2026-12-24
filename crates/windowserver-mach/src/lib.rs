@@ -348,7 +348,7 @@ impl<B: Backings> MachWindowServer<B> {
             }
             // Provisional: the Big Sur reference VM's device list, replayed as recorded.
             Call::GetDevices(_) => reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
-                RECORDED_DEVICES.to_vec(),
+                RECORDED_DEVICES,
             ))),
             Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
             Call::Window(call) => self.window_call(client, pid, call, fx),

@@ -4,7 +4,7 @@ use sugarplum_models::{
 
 use super::*;
 use crate::message::Message;
-use crate::plist::{self, Dictionary, Value};
+use crate::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// Control-F4, which Calculator asks for while a menu is open.
@@ -156,7 +156,7 @@ fn a_regions_pressure_configuration_is_out_of_line() {
     // No recording has this request: the layout is from the disassembly of the client and the stub.
     let request = TrackingRegionSetForceConfig {
         id: StructuralRegionId(0x3325),
-        configuration: vec![7; 5],
+        configuration: vec![7; 5].into(),
     };
     let payload = request.encode();
     let message = Message::parse(&payload).unwrap();
@@ -190,9 +190,9 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         configuration(1.into(), Value::Array(vec![behavior.clone()])),
         configuration(1.into(), Value::Array(Vec::new())),
     ] {
-        assert!(valid(plist::write(&taken)), "{taken:?}");
+        assert!(valid(Plist::write(&taken)), "{taken:?}");
     }
-    assert!(valid(Vec::new()), "none removes the region's");
+    assert!(valid(Plist::default()), "none removes the region's");
     let nameless = dictionary(&[("BehaviorID", "4".into())]);
     for refused in [
         configuration(2.into(), Value::Array(vec![behavior.clone()])),
@@ -203,7 +203,7 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
         dictionary(&[("Behaviors", Value::Array(vec![behavior]))]),
         Value::Array(Vec::new()),
     ] {
-        assert!(!valid(plist::write(&refused)), "{refused:?}");
+        assert!(!valid(Plist::write(&refused)), "{refused:?}");
     }
-    assert!(!valid(vec![1, 2, 3]));
+    assert!(!valid(vec![1, 2, 3].into()));
 }

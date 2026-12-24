@@ -100,7 +100,17 @@ The real Calculator on Apple's SkyLight, against our server, on December 21, 202
 - **Events are fetched after a bare wakeup.** The client calls `GetPortStreamOutofline` on its connection (105 times for Calculator) and gets out-of-line data back, empty in most replies. **[mac]** The most frequent message WindowServer sent on its own was a 24-byte message with id 0 and no body (1,159 in a second run of the same scenario). **[mac]** It went to the port the client passed in `NewConnectionPort`: five of the fifteen ports passed in that run received wakeups, 129 and 75 for the two busiest. **[mac]** It is the wakeup that makes a client fetch: 185 of the 235 non-empty replies of one run came after a wake to that client's event port, and the rest were fetched by a client that was already running. **[mac]** See [Events](#events-the-wakeup-and-the-stream).
 - **No separate notification messages were seen.** Apart from that wakeup, the event-tap callbacks to the probe (`CGYEventTap`, id 1) and a 36-byte message with id `0x73796e63` (34 times), everything WindowServer sent went to other services: IOKit, the Mach VM calls and the render server's own ids. **[mac]** So connection notifications are expected to travel in the fetched stream. **[inferred]**
 - **The shared memory is made of memory entries.** WindowServer called `mach_make_memory_entry` (id 4817) 104 times and `mach_vm_map` (id 4811) 236 times in that run. **[mac]** A relay under Darling can pass such an entry to the client and both see the same pages, but the pages cannot also be a host file that a Linux process maps ([Darling gaps](darling-gaps.md#kernel)). **[run]**
-- **Port rights from the client.** `ReenableUpdateForConnectionSync` carries two port descriptors, and `NewConnectionPort` one. **[mac]**
+- **Port rights from the client.** `ReenableUpdateForConnectionSync` carries two port descriptors, and `NewConnectionPort` one. **[mac]** The second of the two is a semaphore the client then waits on, see [below](#re-enabling-updates-makes-the-app-wait).
+
+## Re-enabling updates makes the app wait
+
+An app turns its window updates off, changes several things, and turns them on again, so that the changes appear together. Turning them on (`ReenableUpdateForConnectionSync`) is a message without a reply, yet it is synchronous.
+
+- **What the client does.** It makes a Mach semaphore, sends a right to it in the message, and blocks the calling thread until the semaphore is signalled or one second has passed. **[binary]** The caller is usually the app's main thread, so the app does nothing else meanwhile.
+- **What a server must do.** Signal the semaphore exactly once for each message and then release the right. Apple's server does so after the update has been shown if the message turned updates back on, and at once if it did not. When it shuts down it signals all it still holds. **[binary]** That the notification it waits for means "shown" is our reading. **[inferred]**
+- **What happens otherwise.** Nothing fails and nothing is logged. The app works, but stops for exactly one second after most changes to its windows, and the server keeps one more port right for every message. Under Darling, Calculator took about 1.1 or 2.1 s to draw after some clicks this way. **[run]**
+
+The fields are in the [reference](../reference/windowserver-mig/connections.md#reenableupdateforconnectionsync).
 
 ## Window backing: how the client draws into server memory
 

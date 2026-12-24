@@ -10,7 +10,7 @@ use bitflags::bitflags;
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventFlags, EventMask, MessageId,
     PortHandle, ProcessSerialNumber, ReturnCode, SessionId, SpaceMask, StructuralRegionId,
-    SymbolicHotKey, VirtualKeycode, WindowId, WindowLocal, WindowTags,
+    SymbolicHotKey, UpdateSeed, VirtualKeycode, WindowId, WindowLocal, WindowTags,
 };
 
 use crate::body::{BodyReader, Field, List, Name, OutOfLine, OutOfLineList, Words};
@@ -42,33 +42,41 @@ request! {
     }
 }
 /// `ReenableUpdateForConnectionSync` (29238): the counterpart of [`DisableUpdateForConnection`] (279 samples). Complex: two
-/// port descriptors (a null one and a send right, both `MOVE_SEND`), which the relay turns into handles and this type
-/// does not interpret, then one word (0 to 5 and more, a count or token, not understood). The second descriptor's name
-/// varies in all 72 samples (a send right the client made); the first is null in all of them. No reply port in any of its 279 recorded requests: it is never answered.
+/// port descriptors, both `MOVE_SEND`, which the relay turns into handles, then one word. No reply port in any of its 279
+/// recorded requests: it is never answered. It is synchronous all the same, because the thread that sent it waits on the
+/// semaphore it carries, for at most a second, so the server must have that signalled.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ReenableUpdateForConnectionSync {
-    /// The send right of the second descriptor, as the relay names it.
-    pub port: PortHandle,
-    /// Not understood.
-    pub token: u32,
+    /// The first descriptor: the port `SLSReenableUpdateTokenCoalescing` was given, which Apple's server coalesces the
+    /// connection's visual updates on. Null in all 72 decoded samples, and not acted on.
+    pub coalescing_port: PortHandle,
+    /// The second descriptor: a send right to a semaphore the client made, to signal once the update has been shown. Null
+    /// if the client has none to wait on.
+    pub semaphore: PortHandle,
+    /// The highest seed given to `SLSReenableUpdateTokenWithSeed` since the last call, 0 if none was.
+    pub seed: UpdateSeed,
 }
 
 impl RequestMessage for ReenableUpdateForConnectionSync {
     const ID: MessageId = MessageId(29238);
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
-        let ([_null, port], mut body) = BodyReader::with_ports(message)?;
-        let token = body.value()?;
+        let ([coalescing_port, semaphore], mut body) = BodyReader::with_ports(message)?;
+        let seed = body.value()?;
         body.finish()?;
-        Ok(Self { port, token })
+        Ok(Self {
+            coalescing_port,
+            semaphore,
+            seed,
+        })
     }
 
     fn encode(&self) -> Vec<u8> {
         MessageBuilder::request(Self::ID)
-            .port(PortHandle::NULL, Disposition::MoveSend)
-            .port(self.port, Disposition::MoveSend)
+            .port(self.coalescing_port, Disposition::MoveSend)
+            .port(self.semaphore, Disposition::MoveSend)
             .ndr()
-            .value(self.token)
+            .value(self.seed)
             .build()
     }
 }
@@ -1045,6 +1053,24 @@ mod tests {
         let (words, rest) = Message::parse(reply).unwrap().body[8..].as_chunks();
         assert!(rest.is_empty());
         words.iter().map(|&word| u32::from_le_bytes(word)).collect()
+    }
+
+    #[test]
+    fn a_reenable_request_keeps_its_two_ports_apart() {
+        let request = ReenableUpdateForConnectionSync {
+            coalescing_port: PortHandle(4),
+            semaphore: PortHandle(7),
+            seed: UpdateSeed(0x25),
+        };
+        let bytes = RequestMessage::encode(&request);
+        assert_eq!(bytes.len(), 64);
+        let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+        assert_eq!((word(28), word(40), word(60)), (4, 7, 0x25));
+        let message = Message::parse(&bytes).unwrap();
+        assert_eq!(
+            ReenableUpdateForConnectionSync::decode(&message),
+            Ok(request)
+        );
     }
 
     #[test]

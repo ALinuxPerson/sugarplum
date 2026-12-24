@@ -215,15 +215,20 @@ Our server: stored. Only counted; drawing is not held back.
 
 `29238` · connection port · request 64 bytes · one-way, no reply · 279 samples
 
-Ends a [DisableUpdateForConnection](#disableupdateforconnection). The two always came in equal numbers (279 each).
+Ends a [DisableUpdateForConnection](#disableupdateforconnection). The two always came in equal numbers (279 each). [mac] There is no reply, but the client's thread waits until the server signals the semaphore in the request, for at most one second. [binary]
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 28 | port | null in every sample (`MOVE_SEND`) | [mac] |
-| request | 40 | port | a send right (`MOVE_SEND`); its purpose is unknown | [mac] |
-| request | 60 | u32 | unknown; varies | [mac] |
+| request | 28 | port | the port given to `SLSReenableUpdateTokenCoalescing` (`MOVE_SEND`) | [binary] |
+| request | 40 | port | a semaphore the client made (`MOVE_SEND`) | [binary] |
+| request | 60 | u32 | the highest seed given to `SLSReenableUpdateTokenWithSeed` since the last call, 0 if none | [binary] |
 
-Our server: stored. Lowers the count of [DisableUpdateForConnection](#disableupdateforconnection). The ports and the word are not used.
+- The server signals the semaphore once and releases the right. A null or dead one is skipped. [binary]
+- If the call turned updates back on, the signal waits for session notification `0x130`. Otherwise it is sent at once. [binary] The notification means that the update has reached the screen. [inferred]
+- A server that shuts down signals every semaphore it still holds. [binary]
+- A first port that is not null is used to coalesce the connection's visual updates. [binary] It was null in every sample. [mac]
+
+Our server: stored. Lowers the count of [DisableUpdateForConnection](#disableupdateforconnection) and has the relay signal the semaphore at once, because drawing is not held back. The first port and the seed are not used.
 
 ## Processes
 

@@ -150,7 +150,7 @@ done
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
-eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
+eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_latency_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
 mode=calculator-apple-skylight
 [[ ${#apple_skylight_expected_unhandled[@]} == 3 ]] || fail 'the expected-unhandled list is not the three routines'
 for name in GetNextToFrontProcess HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
@@ -210,6 +210,19 @@ frame() { echo "DEBUG sugarplum_windowserver_mach::backing: mach backing frame p
 { base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"
 [[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=2 frames=3 opaque=yes' ]] || fail "backing frames: $(backing)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "backing lines change the verdict: $(result)"
+# The informational latency line is for the pid of Calculator's connection, in the mode where all clicks are Calculator's.
+latency() { apple_skylight_latency_line "$logs/windowserver.log"; }
+{
+    base_log
+    echo '2026-12-23T08:52:41.000000Z DEBUG sugarplum_windowserver_base::input: button code=272 pressed=true'
+    echo '2026-12-23T08:52:41.500000Z  INFO sugarplum_windowserver_base::operations: window flushed pid=2000 wid=100 size=1x1'
+    echo '2026-12-23T08:52:42.100000Z  INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 size=1x1'
+} > "$logs/windowserver.log"
+[[ $(latency) == 'APPLE_SKYLIGHT_LATENCY pid=200 presses=1 answered=1 median_ms=1100 max_ms=1100 slow=1 no_frame=0' ]] || fail "latency: $(latency)"
+[[ -z $(mode=paired-mixed; latency) ]] || fail 'a latency line in paired-mixed'
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a slow press changes the verdict: $(result)"
+: > "$logs/windowserver.log"
+[[ $(latency) == 'APPLE_SKYLIGHT_LATENCY none (no Mach connection logged)' ]] || fail "latency without a connection: $(latency)"
 base_log > "$logs/windowserver.log"
 # The menu line: a window of the app's at level 101 that is on screen, in the list of that label alone.
 menu() { apple_skylight_menu_line "$logs/windowserver.log" "$1"; }

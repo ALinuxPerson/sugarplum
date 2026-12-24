@@ -59,6 +59,11 @@ newtype! {
     DisplayChangedSeed(u32)
 }
 newtype! {
+    /// A seed of the update batching in Apple's SkyLight (the argument of `SLSReenableUpdateTokenWithSeed`). What issues
+    /// it is not understood; the ones Calculator sent in a recording only grow.
+    UpdateSeed(u32)
+}
+newtype! {
     /// A structural region's id, which a connection reserves a range of (`ReserveStructuralRegionIDRange`).
     StructuralRegionId(u64)
 }

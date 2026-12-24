@@ -29,7 +29,7 @@ pub use geometry::{
 pub use id::{
     ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId,
     Pid, PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
-    StructuralRegionId, SurfaceId, SymbolicHotKey, WindowId,
+    StructuralRegionId, SurfaceId, SymbolicHotKey, UpdateSeed, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, InputSnapshot, KEYBOARD_TYPE, KeyAction, KeyboardType,

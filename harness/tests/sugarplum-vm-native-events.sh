@@ -22,12 +22,14 @@
 # apple-skylight-<label>.png with the window list and prints
 # `APPLE_SKYLIGHT_MENU label=<label> onscreen=yes|no|unknown wid=... size=...`: whether a window of Calculator's at level 101,
 # a menu, is on screen, which must be yes, no, yes, no. SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0 skips all of it, and the menus
-# are then not required. A click or key that fails does not change the exit status. Two informational lines are printed, in
+# are then not required. A click or key that fails does not change the exit status. Three informational lines are printed, in
 # this order, before the result line:
 # `APPLE_SKYLIGHT_EVENTS wakes=N fetches=N records=N` says how many wakeups, event fetches and records the server had for
 # Calculator, and `APPLE_SKYLIGHT_BACKING windows=N frames=N opaque=yes|no` how many frames the server published from
-# Calculator's Mach window backings and whether any had a visible pixel. Nothing reads the screenshots or these two lines:
-# the verdict is the window line, the menu lines and the result line above.
+# Calculator's Mach window backings and whether any had a visible pixel.
+# `APPLE_SKYLIGHT_LATENCY pid=P presses=N answered=N median_ms=N max_ms=N slow=N no_frame=N` (this mode only, from
+# sugarplum-vm-input-latency.py) says how long Calculator took to draw after each key and left button press. Nothing reads the
+# screenshots or these three lines: the verdict is the window line, the menu lines and the result line above.
 # SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 # `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 # compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
@@ -128,6 +130,18 @@ apple_skylight_events_line() {
 # Informational: the frames the server published from Calculator's Mach window backings (no verdict reads it).
 apple_skylight_backing_line() {
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" backing "$1" "$logs"
+}
+# Informational: how long Calculator took to draw after each press (no verdict reads it). Only in the mode where every click
+# is on Calculator, because the log does not say which process a click went to.
+apple_skylight_latency_line() {
+    local pid
+    [[ $mode == calculator-apple-skylight ]] || return 0
+    pid=$(sed -nE 's/.*Mach connection pid=([0-9]+) .*bundle=com\.apple\.calculator .*/\1/p' "$1" | sed -n 1p)
+    if [[ -z $pid ]]; then
+        echo 'APPLE_SKYLIGHT_LATENCY none (no Mach connection logged)'
+        return 0
+    fi
+    python3 -I "$stage/sugarplum-vm-input-latency.py" "$1" "$pid"
 }
 # Whether a menu of Calculator's is on screen in the window list saved under this label.
 apple_skylight_menu_line() {
@@ -306,6 +320,7 @@ cleanup() {
     if ((apple_calculator)); then
         apple_skylight_events_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
         apple_skylight_backing_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
+        apple_skylight_latency_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
         apple_skylight_result_line "$logs/windowserver.log" | tee -a "$logs/apple-skylight-report.txt" || true
     fi
     exit "$rc"

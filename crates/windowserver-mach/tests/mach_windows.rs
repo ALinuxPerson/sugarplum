@@ -7,14 +7,16 @@
 //! window id and the connection id are rewritten, from Big Sur's to the ones this server allocates.
 
 use rustc_hash::FxHashMap;
-use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::connection::{
+    DisableUpdateForConnection, ReenableUpdateForConnectionSync, SessionUser,
+};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, EventMask,
     HostTime, MessageId, Pid, PixelScale, PortHandle, PortKind, Seq, SpaceMask, SpaceType, Stride,
-    SymbolicHotKey, WindowId, WindowTags,
+    SymbolicHotKey, UpdateSeed, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -2977,4 +2979,63 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
     // And a process with no presenter has nobody to tell.
     let fx = server.disconnect(mach);
     assert_eq!(gone_to(&fx, presenting), [Ok(mach_window)]);
+}
+
+/// An app's thread waits on the semaphore of each `ReenableUpdateForConnectionSync`, for a second if nobody signals it.
+#[test]
+fn reenabling_updates_signals_the_clients_semaphore_once() {
+    let mut server = server();
+    let clients = [(41, 7), (42, 8)].map(|(pid, handle)| {
+        let client = connect(&mut server, pid, "com.apple.calculator");
+        (client, pid, PortHandle(handle))
+    });
+    let held_back = |server: &MachWindowServer<NoPixels>, client| {
+        server.mach_connection(client).unwrap().updates_disabled
+    };
+    // Every delivery, as who it is for and the handle to signal: the requests are one-way, so nothing else is sent.
+    let signals = |fx: &Effects| -> Vec<_> {
+        fx.deliveries
+            .iter()
+            .map(|delivery| match delivery.message {
+                ServerMessage::MachSignal { port } => (delivery.to, delivery.pid.0, port),
+                ref other => panic!("{other:?}"),
+            })
+            .collect()
+    };
+    let disable = RequestMessage::encode(&DisableUpdateForConnection { count: 1 });
+    let reenable = |semaphore| {
+        RequestMessage::encode(&ReenableUpdateForConnectionSync {
+            coalescing_port: PortHandle::NULL,
+            semaphore,
+            seed: UpdateSeed(1),
+        })
+    };
+    let port = PortKind::Connection;
+    for (client, pid, semaphore) in clients {
+        for _ in 0..2 {
+            let fx = send(&mut server, client, pid, 0, port, &disable);
+            assert!(signals(&fx).is_empty());
+        }
+        // Each request has its own signal, also while the client still holds updates back.
+        for left in [1, 0] {
+            let fx = send(&mut server, client, pid, 0, port, &reenable(semaphore));
+            assert_eq!(signals(&fx), [(client, pid, semaphore)]);
+            assert_eq!(held_back(&server, client), left);
+        }
+        // And one that ends nothing: the client waits all the same.
+        let fx = send(&mut server, client, pid, 0, port, &reenable(semaphore));
+        assert_eq!(signals(&fx), [(client, pid, semaphore)]);
+        // Without a semaphore the updates are on again and nobody is signalled.
+        let _ = send(&mut server, client, pid, 0, port, &disable);
+        let fx = send(
+            &mut server,
+            client,
+            pid,
+            0,
+            port,
+            &reenable(PortHandle::NULL),
+        );
+        assert!(signals(&fx).is_empty());
+        assert_eq!(held_back(&server, client), 0);
+    }
 }

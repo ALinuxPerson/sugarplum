@@ -48,8 +48,8 @@
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
     EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
-    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, VirtualKeycode, WindowId, WindowLevel,
-    WindowTags,
+    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, UpdateSeed, VirtualKeycode, WindowId,
+    WindowLevel, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -290,6 +290,14 @@ impl Field for DisplayId {
     }
 }
 impl Field for DisplayChangedSeed {
+    fn from_word(word: u32) -> Self {
+        Self(word)
+    }
+    fn word(self) -> u32 {
+        self.0
+    }
+}
+impl Field for UpdateSeed {
     fn from_word(word: u32) -> Self {
         Self(word)
     }

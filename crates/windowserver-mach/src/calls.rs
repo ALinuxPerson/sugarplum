@@ -21,8 +21,8 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::shmem::Page;
 use sugarplum_mig::window::{WordsReply, done};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventMask, Pid, ProcessSerialNumber,
-    ReturnCode, SpaceId, StructuralRegionId, WindowId, WindowTags,
+    ColorSpaceId, ConnectionId, Desktop, DesktopRect, EventMask, Pid, PortHandle,
+    ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
@@ -159,10 +159,7 @@ impl<B: Backings> MachWindowServer<B> {
                 mach.updates_disabled = mach.updates_disabled.saturating_add(1);
                 reply(done::<DisableUpdateForConnection>())
             }
-            C::ReenableUpdate(_) => {
-                mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
-                reply(done::<ReenableUpdateForConnectionSync>())
-            }
+            C::ReenableUpdate(request) => reenable_update(mach, client, pid, request, fx),
             C::HotKey(request) => set_hot_key(mach, &request),
             C::SetHotKey(request) => hot_keys::set_own_hot_key(mach, request),
             C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(mach, request),
@@ -662,6 +659,31 @@ fn set_connection_property(
     }
     mach.properties.insert(request.key, request.plist);
     reply(done::<SetConnectionProperty>())
+}
+
+/// `ReenableUpdateForConnectionSync`. The client's thread, the main thread of an app, waits until the semaphore it sent is
+/// signalled, or for a second. Apple's server signals once the re-enabled update has, as far as we can tell, been shown.
+/// Ours does not hold updates back, so there is nothing to wait for and the relay is told at once. Once updates are held
+/// back, this must move to after the frame that shows them.
+fn reenable_update(
+    mach: &mut MachConnection,
+    client: ConnectionId,
+    pid: Pid,
+    request: ReenableUpdateForConnectionSync,
+    fx: &mut Effects,
+) -> Answer {
+    mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
+    if request.semaphore != PortHandle::NULL {
+        fx.deliveries.push(Delivery {
+            to: client,
+            pid,
+            message: ServerMessage::MachSignal {
+                port: request.semaphore,
+            },
+            payload: Vec::new(),
+        });
+    }
+    reply(done::<ReenableUpdateForConnectionSync>())
 }
 
 /// `GetPortStreamOutofline`. The client was woken for what is queued: hand it up to a reply's worth. It is woken again at

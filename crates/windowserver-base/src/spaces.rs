@@ -1,9 +1,9 @@
-//! The session-wide Spaces model for the single managed display.
+//! The session-wide Spaces model for the single managed display, and the windows that have a role on it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use sugarplum_models::{
     DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, SpaceUuid,
-    WindowId,
+    WindowId, WindowRole,
 };
 use sugarplum_protocol::spaces::{self, Error, ManagedDisplay, Request, SpaceRecord, encode};
 
@@ -26,6 +26,8 @@ pub(crate) struct Spaces {
     current: SpaceId,
     next_id: SpaceId,
     spaces: BTreeMap<SpaceId, Space>,
+    /// The display's window of [`WindowRole::Desktop`], the only role there is.
+    desktop_window: Option<WindowId>,
 }
 
 impl Spaces {
@@ -44,12 +46,32 @@ impl Spaces {
             current: SpaceId::USER,
             next_id: FIRST_CREATED_ID,
             spaces: BTreeMap::from([(SpaceId::USER, user)]),
+            desktop_window: None,
         }
     }
 
-    /// The managed display.
-    pub const fn display(&self) -> DisplayUuid {
-        self.display
+    /// Whether a display is the managed one, which [`DisplayUuid::MAIN`] is too.
+    pub fn is_display(&self, display: DisplayUuid) -> bool {
+        display == DisplayUuid::MAIN || display == self.display
+    }
+
+    /// The display's window of a role.
+    pub const fn role_window(&self, role: WindowRole) -> Option<WindowId> {
+        match role {
+            WindowRole::Desktop => self.desktop_window,
+            WindowRole::Other(_) => None,
+        }
+    }
+
+    /// Give a role to a window in place of the one that had it, or to none. `false` for a role that does not exist.
+    pub const fn set_role_window(&mut self, role: WindowRole, window: Option<WindowId>) -> bool {
+        match role {
+            WindowRole::Desktop => {
+                self.desktop_window = window;
+                true
+            }
+            WindowRole::Other(_) => false,
+        }
     }
 
     /// The current Space.
@@ -202,8 +224,9 @@ impl Spaces {
         Ok(())
     }
 
-    /// Forget membership when the server releases a window.
+    /// Forget membership and role when the server releases a window.
     pub fn forget_window(&mut self, window: WindowId) {
+        self.desktop_window.take_if(|desktop| *desktop == window);
         for space in self.spaces.values_mut() {
             space.windows.remove(&window);
         }
@@ -397,6 +420,26 @@ mod tests {
         // Destroying the current Space falls back to the user Space.
         assert_eq!(model.destroy(fullscreen), Ok(()));
         assert_eq!(model.current(), USER);
+    }
+
+    #[test]
+    fn a_role_is_one_windows_until_it_is_forgotten() {
+        let mut model = model();
+        let (desktop, next) = (WindowId(10), WindowId(11));
+        let role = WindowRole::Desktop;
+        assert_eq!(model.role_window(role), None);
+        for window in [desktop, next] {
+            assert!(model.set_role_window(role, Some(window)));
+            assert_eq!(model.role_window(role), Some(window));
+        }
+        // The window that lost the role takes nothing along.
+        model.forget_window(desktop);
+        assert_eq!(model.role_window(role), Some(next));
+        model.forget_window(next);
+        assert_eq!(model.role_window(role), None);
+        // There is no other role to have.
+        assert!(!model.set_role_window(WindowRole::Other(2), Some(desktop)));
+        assert_eq!(model.role_window(WindowRole::Other(2)), None);
     }
 
     #[test]

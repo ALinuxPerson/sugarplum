@@ -507,6 +507,24 @@ Turns a tracking region on or off.
 
 Our server: stored.
 
+### TrackingRegionSetForceConfig
+
+`29602` · connection port · request 64 bytes · reply 36 bytes · no samples
+
+By the name, changes how a trackpad with pressure sensing behaves over a tracking region. [inferred] Finder calls it for a few of its regions. [mac] No recording has the message itself: only the call's arguments are [mac], and the layout is from the client and the stub.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist of the kind in [SetPressureConfigurationOverride](#setpressureconfigurationoverride), or nothing to remove the region's | [binary] |
+| request | 52 | u64 | region id | [binary] |
+| request | 60 | u32 | byte count of the plist | [binary] |
+
+- **The client waits for the reply without a time limit**, so a server must answer every request, a refused one too. [binary]
+- Reply: status only. The checks are in this order: 1001 for an id that is no tracking region, 1010 for a region of another process (every connection of its process may change it), and 1000 for bytes that are not a valid configuration. [binary]
+- A valid configuration is a dictionary with the number 1 for `Version` and an array for `Behaviors`, of dictionaries that each have a number for `BehaviorID`. [binary]
+
+Our server: provisional. Checked with the same statuses and then dropped, like SetPressureConfigurationOverride: there is no such trackpad. It does not tell tracking regions from other structural regions.
+
 ### RemoveStructuralRegion
 
 `29594` · connection port · request 40 bytes · one-way, no reply · 1110 samples

@@ -7,9 +7,10 @@ use std::time::Duration;
 
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayUuid, DockOrientation, DockReason,
     GroupOrdering, MenuBarRecord, OrderPlace, Pid, PixelScale, PixelSize, ScreenshotError,
-    ScreenshotFlags, Seq, Stride, TransformPlacement, WindowId, WindowLevel, WindowTags,
+    ScreenshotFlags, Seq, Stride, TransformPlacement, WindowId, WindowLevel, WindowRole,
+    WindowTags,
 };
 use sugarplum_protocol::{AppPolicy, ClientMessage, DockBounds, FadeProperty, ServerMessage};
 
@@ -105,6 +106,21 @@ impl<B: Backings> WindowServer<B> {
             "window transform"
         );
         Ok(changed)
+    }
+
+    /// Give a window a role on a display, in place of the window that had it, or give it to none with [`WindowId::NONE`]. It has
+    /// the role until it is released. Returns whether it was given: nothing changes for a display, role or window that does not
+    /// exist. As on Big Sur, any client may name any window.
+    pub fn set_role_window(
+        &mut self,
+        display: DisplayUuid,
+        role: WindowRole,
+        wid: WindowId,
+    ) -> bool {
+        let window = (wid != WindowId::NONE).then_some(wid);
+        self.spaces.is_display(display)
+            && window.is_none_or(|wid| self.find_window(wid).is_some())
+            && self.spaces.set_role_window(role, window)
     }
 
     /// What the window `wid` can snap to while it is resized, front to back: the windows on screen from level 0 up to its own

@@ -1,5 +1,6 @@
 //! What Calculator on Apple's SkyLight asks for while a menu opens and closes: ordering, finding the window at a point,
-//! Spaces, hot keys and closing windows. At the end is what TextEdit asks for besides, while its window opens and is resized.
+//! Spaces, hot keys and closing windows. At the end is what TextEdit asks for besides, while its window opens and is resized,
+//! and how Finder names its desktop window.
 //!
 //! `fixtures/calculator-menu.txt` has the recorded requests of the first menu of `goal27-mig-menu3`, in the same form as
 //! `calculator-windows.txt`.
@@ -18,8 +19,8 @@ use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape, SpaceCopyName, SpaceGetType,
-    WindowListOptions,
+    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape,
+    SpaceCopyName, SpaceGetType, WindowListOptions,
 };
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{
@@ -33,7 +34,7 @@ use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
     PixelSize, PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, TransformPlacement,
-    VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowTags,
+    VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
@@ -1277,4 +1278,63 @@ fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() 
     let there = DesktopPoint::new(301, 200);
     let _ = server.input(Input::Motion(there), HostTime::from_nanos(5));
     assert_eq!(server.server().cursor_position(), Some(there));
+}
+
+#[test]
+fn a_display_has_one_desktop_window_until_it_goes() {
+    fn set(server: &mut Server, client: Client, display: &str, role: WindowRole, wid: WindowId) {
+        let request = ManagedDisplaySetRoleWindow {
+            display: DisplayIdentifier::from(display.to_string()),
+            role,
+            wid,
+        };
+        // It has no reply port, so nothing comes back, and the status is 0 if one is asked for.
+        let fx = send(server, client, PortKind::Connection, 0, &request.encode());
+        assert!(fx.deliveries.is_empty() && !fx.redraw);
+        assert_eq!(status(&call(server, client, &request)), 0);
+    }
+    let role = WindowRole::Desktop;
+    let desktop = |server: &Server| server.server().role_window(DisplayUuid::MAIN, role);
+
+    let mut server = server();
+    let finder = connect(&mut server, 100);
+    let other = connect(&mut server, 101);
+    let ours = DisplayUuid::of(DisplayId::MAIN).to_string();
+    let main = DisplayUuid::MAIN.to_string();
+    // Every way to name the display, and the empty text, which is the window's own.
+    for display in [&ours, &main, "Main", ""] {
+        let (wid, _) = create(&mut server, finder);
+        set(&mut server, finder, display, role, wid);
+        assert_eq!(desktop(&server), Some(wid), "{display:?}");
+    }
+
+    // Another display, a text that names none, a role there is none of and a window that does not exist change nothing.
+    let kept = desktop(&server);
+    let (wid, _) = create(&mut server, other);
+    let elsewhere = DisplayUuid::of(DisplayId(7)).to_string();
+    set(&mut server, other, &elsewhere, role, wid);
+    set(&mut server, other, "Displays", role, wid);
+    set(&mut server, other, &main, WindowRole::Other(0), wid);
+    set(&mut server, other, &main, WindowRole::Other(2), wid);
+    set(&mut server, other, &main, role, WindowId(9999));
+    set(&mut server, other, "", role, WindowId::NONE);
+    assert_eq!(desktop(&server), kept);
+    let elsewhere = DisplayUuid::of(DisplayId(7));
+    assert_eq!(server.server().role_window(elsewhere, role), None);
+
+    // Window 0 ends the role, and as on Big Sur any client may say so or name a window of another.
+    set(&mut server, other, &main, role, WindowId::NONE);
+    assert_eq!(desktop(&server), None);
+    set(&mut server, finder, &main, role, wid);
+    assert_eq!(desktop(&server), Some(wid));
+
+    // The role goes with the window: when it is released, and when its client leaves.
+    let _ = socket_message(&mut server, other, ClientMessage::Release { wid });
+    assert_eq!(desktop(&server), None);
+    let (wid, _) = create(&mut server, finder);
+    set(&mut server, finder, &main, role, wid);
+    let _ = server.disconnect(other.id);
+    assert_eq!(desktop(&server), Some(wid));
+    let _ = server.disconnect(finder.id);
+    assert_eq!(desktop(&server), None);
 }

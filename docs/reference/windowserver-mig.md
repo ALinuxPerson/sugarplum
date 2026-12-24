@@ -83,7 +83,7 @@ An inline string is an offset word, a length that counts the NUL, and the bytes 
 
 Port dispositions are 17 `MOVE_SEND`, 19 `COPY_SEND` and 20 `MAKE_SEND`. Out-of-line memory is sent with copy option 1 (virtual copy). An empty region has address 0 and size 0. [mac]
 
-A request with descriptors is refused by these rules, in this order. All 21 typed routines that take descriptors follow them. [binary]
+A request with descriptors is refused by these rules, in this order. All 22 typed routines that take descriptors follow them. [binary]
 
 1. -304 if the message is not complex, has another number of descriptors than the routine takes, or has the wrong size.
 2. -300 if a descriptor is of another kind: not `ool`, or not a port sent with `MOVE_SEND`.
@@ -123,7 +123,7 @@ What the region holds is checked after that, and the error for it varies.
 
 ## Routines by id
 
-The 134 routines that are typed. All but two of them are in the recordings, eight only in `goal27-mig-menu3`. The two, SetWindowListAlpha and ConnectionSetSpinning, are known from the binary and from TextEdit in our runs.
+The 136 routines that are typed. All but four of them are in the recordings, eight only in `goal27-mig-menu3`. The four are known from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder.
 
 | Id | Routine |
 | --- | --- |
@@ -221,6 +221,7 @@ The 134 routines that are typed. All but two of them are in the recordings, eigh
 | 29568 | [GetRevealedMenuBarBounds](windowserver-mig/displays-and-spaces.md#getrevealedmenubarbounds) |
 | 29571 | [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) |
 | 29573 | [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) |
+| 29577 | [ManagedDisplaySetRoleWindow](windowserver-mig/displays-and-spaces.md#manageddisplaysetrolewindow) |
 | 29578 | [SetProcessNotifyInterests](windowserver-mig/connections.md#setprocessnotifyinterests) |
 | 29579 | [SetConnectionNotifyInterests](windowserver-mig/connections.md#setconnectionnotifyinterests) |
 | 29582 | [ConnectionSetSpinning](windowserver-mig/connections.md#connectionsetspinning) |
@@ -232,6 +233,7 @@ The 134 routines that are typed. All but two of them are in the recordings, eigh
 | 29598 | [StructuralRegionSetEventMask](windowserver-mig/events.md#structuralregionseteventmask) |
 | 29599 | [StructuralRegionSetClippedByWindow](windowserver-mig/events.md#structuralregionsetclippedbywindow) |
 | 29601 | [TrackingRegionSetIsEnabled](windowserver-mig/events.md#trackingregionsetisenabled) |
+| 29602 | [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig) |
 | 29604 | [WindowRoutingRecordsForScreenLocation](windowserver-mig/events.md#windowroutingrecordsforscreenlocation) |
 | 29607 | [PackagesSetWindowConstraints](windowserver-mig/windows.md#packagessetwindowconstraints) |
 | 29629 | [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) |
@@ -328,7 +330,7 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 **Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
 
-**Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
+**Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride), [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
 
 **Where our server differs from Big Sur** in what it answers:
 

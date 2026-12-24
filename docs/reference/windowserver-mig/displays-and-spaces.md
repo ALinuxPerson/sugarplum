@@ -331,6 +331,27 @@ Asks whether a window may be on the Space that a display shows.
 
 Our server: provisional. 1 for every window that exists, also one with tag bit 42.
 
+### ManagedDisplaySetRoleWindow
+
+`29577` · connection port · request 52 to 180 bytes · one-way, no reply · no samples
+
+Names the window that has a role on a display. Finder calls it once when it launches, with role 1 and its desktop window. [mac] No recording has the message itself: only the call's arguments are [mac], and the layout is from the client and the stub.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | the string's offset word; the client writes 0, and the stub does not read it | [binary] |
+| request | 36 | u32 | length of the string with its NUL, at most 128 | [binary] |
+| request | 40 | str | the display: its UUID as text, or `Main` or a UUID of zeros for the main one; empty for the display that the window is on | [binary] |
+| request | after | u64 | role: 1, the desktop window [inferred], is the only one | [binary] |
+| request | after | u32 | window id, 0 to end the role | [binary] |
+
+- The status is 0 even when nothing changes: for another role, a window that does not exist, or a string that names no display. [binary]
+- There is no check of who asks: any connection may name any window. [binary]
+- A display has one window of the role. The role ends when the window does. [binary]
+- `ManagedDisplaysCopyRoleWindows` (29576) reads it back: for a list of displays, or all, the window ids of the role. Nothing has been seen to call it, and our server does not handle it. [binary]
+
+Our server: stored, in the session's state that both protocols share. Nothing uses it yet.
+
 ### EnsureSpaceSwitchToActiveProcess
 
 `29650` · connection port · request 24 bytes · one-way, no reply · 8 samples

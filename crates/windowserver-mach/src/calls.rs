@@ -14,8 +14,8 @@ use sugarplum_mig::connection::{
     SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, SetSymbolicHotKeyWithOption, ShowCursor,
     StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
-    TrackingRegionSetIsEnabled, accelerator_reply, array_reply, bool_reply,
-    display_data_port_reply, key_focus_reply, recorded_color_space, session_dictionary,
+    TrackingRegionSetForceConfig, TrackingRegionSetIsEnabled, accelerator_reply, array_reply,
+    bool_reply, display_data_port_reply, key_focus_reply, recorded_color_space, session_dictionary,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -126,9 +126,9 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::WaitCursor(_)
         | C::ShowCursor(_)
         | C::Accelerator(_)
-        | C::PressureConfiguration(_) => Outcome::Provisional,
+        | C::PressureConfiguration(_)
+        | C::TrackingForceConfig(_) => Outcome::Provisional,
         C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
-        C::TrackingForceConfig(_) => Outcome::Unhandled,
         C::AddRegion(_)
         | C::RegionEventMask(_)
         | C::RegionClipped(_)
@@ -240,7 +240,7 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<StructuralRegionSetShape>())
             }
             C::RemoveRegion(request) => self.remove_structural_region(client, request.id),
-            C::TrackingForceConfig(_) => Err(MigError::BadId),
+            C::TrackingForceConfig(request) => reply(self.set_force_config(pid, &request)),
             C::TrackingEnabled(request) => {
                 self.structural_change(client, request.id, |region| {
                     region.enabled = request.enabled
@@ -505,6 +505,26 @@ impl<B: Backings> MachWindowServer<B> {
             self.structural.remove(&id);
         }
         reply(done::<RemoveStructuralRegion>())
+    }
+
+    /// `TrackingRegionSetForceConfig`. Checked as Big Sur checks it, which lets every connection of a region's process change
+    /// the region, and then dropped: there is no trackpad that senses pressure.
+    fn set_force_config(&self, pid: Pid, request: &TrackingRegionSetForceConfig) -> Vec<u8> {
+        let code = match self.structural.get(&request.id) {
+            None => ReturnCode::CG_ILLEGAL_ARGUMENT,
+            Some(region) if self.server.pid_of(region.owner) != Some(pid) => {
+                ReturnCode::CG_INVALID_OPERATION
+            }
+            Some(_) if !request.has_valid_configuration() => ReturnCode::CG_FAILURE,
+            Some(_) => ReturnCode::SUCCESS,
+        };
+        tracing::debug!(
+            id = request.id.0,
+            bytes = request.configuration.len(),
+            status = code.0,
+            "TrackingRegionSetForceConfig: not acted on"
+        );
+        status_reply(TrackingRegionSetForceConfig::ID, code)
     }
 
     /// `SetKeyTranslationTable`: the keyboard layout every Mach client's key events are translated with.

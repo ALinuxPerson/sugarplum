@@ -2028,6 +2028,56 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 }
 
 #[test]
+fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
+    use sugarplum_mig::connection::TrackingRegionSetForceConfig;
+    use sugarplum_mig::plist::{self, Dictionary, Value};
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 1750);
+    let (other, _) = client_with_window(&mut server, 1751);
+    let range = reserve(&mut server, client, 1750, 10);
+    let id = u64::from(word(&range, 12));
+    add_region(&mut server, client, 1750, wid, id);
+    // A second connection of the first process.
+    let sibling = connect(&mut server, 1750, "com.apple.calculator");
+
+    let behavior = Dictionary::from_iter([("BehaviorID", 4)]);
+    let configuration = plist::write(&Value::Dictionary(Dictionary::from_iter([
+        ("Version", Value::from(1)),
+        ("Behaviors", Value::Array(vec![behavior.into()])),
+    ])));
+    let set = |server: &mut _, client, pid, id, configuration: &[u8]| {
+        let request = TrackingRegionSetForceConfig {
+            id: sugarplum_models::StructuralRegionId(id),
+            configuration: configuration.to_vec(),
+        };
+        // The client waits for the status for as long as it takes.
+        let answer = ask(server, client, pid, 40, &RequestMessage::encode(&request));
+        assert_eq!(answer.len(), 36);
+        assert_eq!(answer[20..24], 29702i32.to_le_bytes());
+        retcode(&answer)
+    };
+    let before: Vec<_> = server
+        .structural_regions()
+        .map(|(id, region)| (id, region.clone()))
+        .collect();
+    for (client, pid) in [(client, 1750), (sibling, 1750)] {
+        assert_eq!(set(&mut server, client, pid, id, &configuration), 0);
+        assert_eq!(set(&mut server, client, pid, id, &[]), 0, "none removes it");
+        assert_eq!(set(&mut server, client, pid, id, b"not a plist"), 1000);
+    }
+    // The region is looked up before its owner, and the owner before the configuration.
+    assert_eq!(set(&mut server, other, 1751, id, b"not a plist"), 1010);
+    assert_eq!(set(&mut server, other, 1751, id + 1, b"not a plist"), 1001);
+    assert_eq!(set(&mut server, client, 1750, id | 1 << 32, &[]), 1001);
+    // Nothing is kept of it.
+    assert!(
+        server
+            .structural_regions()
+            .eq(before.iter().map(|(id, region)| (*id, region)))
+    );
+}
+
+#[test]
 fn reserved_ranges_and_regions_are_bounded() {
     use sugarplum_windowserver_mach::limits::{
         MAX_RESERVED_STRUCTURAL_IDS, MAX_STRUCTURAL_REGIONS_PER_CONNECTION,

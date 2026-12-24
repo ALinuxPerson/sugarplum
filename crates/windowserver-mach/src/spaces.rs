@@ -2,17 +2,20 @@
 
 use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
-use sugarplum_mig::message::{MigError, status_reply};
+use sugarplum_mig::message::status_reply;
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
-    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBoundsReply,
+    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    SetActiveMenuBarDisplayIdentifier, SpaceCall, SpaceCopyManagedShape, SpaceCopyName,
-    SpaceGetType, WindowListOptions, current_space_reply, space_name_reply, space_type_reply,
+    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCall,
+    SpaceCopyManagedShape, SpaceCopyName, SpaceGetType, WindowListOptions, current_space_reply,
+    space_name_reply, space_type_reply,
 };
 use sugarplum_mig::window::done;
-use sugarplum_models::{ConnectionId, ReturnCode, SpaceId, SpaceMask, WindowLevel, WindowTags};
+use sugarplum_models::{
+    ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
+};
 use sugarplum_windowserver_base::{Backings, Window};
 
 use super::{Answer, MachWindowServer, Outcome, reply};
@@ -25,13 +28,13 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::Current(_)
         | SpaceCall::Windows(_)
         | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
+        SpaceCall::RoleWindow(_) => Outcome::Stored,
         SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
-        SpaceCall::RoleWindow(_) => Outcome::Unhandled,
     }
 }
 
 impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn space_call(&self, call: &SpaceCall) -> Answer {
+    pub(super) fn space_call(&mut self, call: &SpaceCall) -> Answer {
         reply(match call {
             SpaceCall::Name(request) => self.server.space_name(request.space).map_or_else(
                 || status_reply(SpaceCopyName::ID, ReturnCode::CG_INVALID_OPERATION),
@@ -74,9 +77,32 @@ impl<B: Backings> MachWindowServer<B> {
                 );
                 done::<SetActiveMenuBarDisplayIdentifier>()
             }
-            SpaceCall::RoleWindow(_) => return Err(MigError::BadId),
+            SpaceCall::RoleWindow(request) => self.set_role_window(request),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),
         })
+    }
+
+    /// `ManagedDisplaySetRoleWindow`. The status is 0 for a request that changes nothing too, as on Big Sur.
+    fn set_role_window(&mut self, request: &ManagedDisplaySetRoleWindow) -> Vec<u8> {
+        // An empty text is the display that the window is on, so it names none without a window.
+        let display = match &request.display {
+            DisplayIdentifier::Other(text) if text.is_empty() => {
+                (request.wid != WindowId::NONE).then_some(DisplayUuid::MAIN)
+            }
+            identifier => identifier.uuid(),
+        };
+        let set = display.is_some_and(|display| {
+            self.server
+                .set_role_window(display, request.role, request.wid)
+        });
+        tracing::debug!(
+            display = %request.display,
+            role = u64::from(request.role),
+            wid = request.wid.0,
+            set,
+            "role window"
+        );
+        done::<ManagedDisplaySetRoleWindow>()
     }
 
     /// `ManagedDisplayCurrentSpaceAllowsWindow`. Provisional for a window with tag bit 42, for which Apple's server has rules

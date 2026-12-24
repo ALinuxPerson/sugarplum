@@ -26,7 +26,7 @@ mod window_list;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, WindowId,
+    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, WindowId, WindowRole,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -231,8 +231,16 @@ impl<B: Backings> WindowServer<B> {
 
     /// The Space a display shows, or `None` if there is no such display. [`DisplayUuid::MAIN`] is the one display too.
     pub fn current_space(&self, display: DisplayUuid) -> Option<SpaceId> {
-        let known = display == DisplayUuid::MAIN || display == self.spaces.display();
-        known.then(|| self.spaces.current())
+        self.spaces
+            .is_display(display)
+            .then(|| self.spaces.current())
+    }
+
+    /// The window that has a role on a display.
+    pub fn role_window(&self, display: DisplayUuid, role: WindowRole) -> Option<WindowId> {
+        self.spaces
+            .is_display(display)
+            .then(|| self.spaces.role_window(role))?
     }
 
     /// Windows whose latest frame has not been presented.

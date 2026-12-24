@@ -19,7 +19,7 @@ use crate::support::{
 #[test]
 fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() {
     use sugarplum_mig::connection::CopySessionClientDictionary;
-    use sugarplum_mig::plist::{Plist, Value};
+    use sugarplum_mig::formats::plist::{Plist, Value};
     let server = |long_name: &str| {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
@@ -174,7 +174,7 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
 #[test]
 fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     use sugarplum_mig::connection::TrackingRegionSetForceConfig;
-    use sugarplum_mig::plist::{Dictionary, Plist, Value};
+    use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1750);
     let (other, _) = client_with_window(&mut server, 1751);

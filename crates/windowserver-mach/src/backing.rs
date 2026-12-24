@@ -13,8 +13,8 @@ use sugarplum_mig::backing::{
     BackingCall, FlushRegion, GetWindowBackingInfoReply, GetWindowBackingPortReply,
     SynchronizeWindowBackingStore,
 };
+use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::message::status_reply;
-use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::done;
 use sugarplum_models::display::BYTES_PER_PIXEL;

@@ -37,10 +37,10 @@ use sugarplum_mig::connection::{
     SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
     StructuralRegionSetShape, TrackingRegionSetForceConfig,
 };
+use sugarplum_mig::formats::region::{Region, Unestablished};
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::message::{Disposition, Message, MessageBuilder, MigError};
-use sugarplum_mig::region::{Region, Unestablished};
 use sugarplum_mig::request::{Call, Rejection, decode};
 use sugarplum_mig::routine::{RequestMessage, RequestSize, routine_by_id};
 use sugarplum_mig::session::{

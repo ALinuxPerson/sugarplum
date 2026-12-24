@@ -12,10 +12,10 @@ use sugarplum_mig::connection::{
     HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
     SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
+use sugarplum_mig::formats::plist::{Plist, Value};
+use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
-use sugarplum_mig::plist::{Plist, Value};
-use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,

@@ -24,7 +24,7 @@
 //! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
-//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::plist::Plist), [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
+//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
 //!
 //! # Descriptors
@@ -55,9 +55,9 @@ use sugarplum_models::{
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
 
+use crate::formats::region::Region;
 use crate::macros::wire;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
-use crate::region::Region;
 
 /// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
 /// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).

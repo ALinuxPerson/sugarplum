@@ -7,8 +7,8 @@ use crate::connection::requests::{
     GetRealtimeDisplayDataShmemPort,
 };
 use crate::connection::{AcceleratorId, SerializedColorSpace, SessionUser};
+use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::{Disposition, MessageBuilder};
-use crate::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::{ArrayReply, ArrayRoutine};
 use crate::window::{BoolReply, WordsReply};

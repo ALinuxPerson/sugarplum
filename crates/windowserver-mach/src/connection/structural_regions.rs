@@ -28,7 +28,7 @@ pub struct StructuralRegion {
     /// The type word (1 in the samples).
     pub kind: u32,
     /// The shape in window coordinates.
-    pub shape: sugarplum_mig::region::Region<sugarplum_models::WindowLocal>,
+    pub shape: sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal>,
     /// `StructuralRegionSetEventMask`.
     pub event_mask: sugarplum_models::EventMask,
     /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.

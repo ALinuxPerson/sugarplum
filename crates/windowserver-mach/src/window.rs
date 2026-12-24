@@ -738,7 +738,7 @@ impl<B: Backings> MachWindowServer<B> {
             MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
         };
         use WindowCall as W;
-        let region_bytes = |region: &sugarplum_mig::region::Region<
+        let region_bytes = |region: &sugarplum_mig::formats::region::Region<
             sugarplum_models::WindowLocal,
         >| { region.encode().len() };
         let mach = self.mach_window(key);

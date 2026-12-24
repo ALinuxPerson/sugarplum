@@ -526,7 +526,7 @@ mod tests {
 
     /// The streams of the recording `goal27-mig-paired-3` (WindowServer's replies to `GetPortStreamOutofline`, the
     /// out-of-line region): one reply per line as hex, written by `harness/macos-probe/event-stream.py --fixture`.
-    const RECORDED: &str = include_str!("recorded/event-streams-paired-3.txt");
+    const RECORDED: &str = include_str!("../recorded/event-streams-paired-3.txt");
 
     fn recorded() -> Vec<Vec<u8>> {
         RECORDED

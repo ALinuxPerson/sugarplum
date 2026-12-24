@@ -4,8 +4,8 @@ use sugarplum_models::MessageId;
 
 use super::FlushRegion;
 use crate::body::BodyReader;
+use crate::formats::region::Region;
 use crate::message::{Message, MessageBuilder, MigError};
-use crate::region::Region;
 use crate::routine::RequestMessage;
 
 impl RequestMessage for FlushRegion {

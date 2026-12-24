@@ -1068,7 +1068,9 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
     );
 }
 
-fn region_of_bands(bands: i32) -> sugarplum_mig::region::Region<sugarplum_models::WindowLocal> {
+fn region_of_bands(
+    bands: i32,
+) -> sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal> {
     // INT_MIN, an empty first band, then one band of one span per row: 16 bytes for each.
     let mut words: Vec<i32> = vec![i32::MIN, 2, 0];
     for row in 0..bands {
@@ -1076,7 +1078,7 @@ fn region_of_bands(bands: i32) -> sugarplum_mig::region::Region<sugarplum_models
     }
     words.extend([2, i32::MAX]);
     let bytes: Vec<u8> = words.iter().flat_map(|word| word.to_le_bytes()).collect();
-    sugarplum_mig::region::Region::decode(&bytes).unwrap()
+    sugarplum_mig::formats::region::Region::decode(&bytes).unwrap()
 }
 
 #[test]

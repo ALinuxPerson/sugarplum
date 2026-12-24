@@ -12,10 +12,10 @@ use sugarplum_models::{
 
 use super::{FadeTime, PropertyValue, WindowRight};
 use crate::body::{InlineRegion, List, Name, OutOfLine};
+use crate::formats::plist::Plist;
+use crate::formats::region::{Region, Unestablished};
 use crate::macros::{calls, request};
 use crate::menu_bar::SetMenuBars;
-use crate::plist::Plist;
-use crate::region::{Region, Unestablished};
 use crate::transaction::TransactionCommitAsync;
 
 use base::MAX_INLINE_REGION;
@@ -654,7 +654,7 @@ pub struct SetWindowCornerMask {
 request! {
     /// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (221 samples: `kPkgDragRegion`,
     /// `kPkgButtonRegion` and `kPkgActivationRegion`). Request: the window, the name as an inline string
-    /// and the region as a byte count and the bytes of [`crate::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
+    /// and the region as a byte count and the bytes of [`crate::formats::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
     #[derive(Eq)]
     SetWindowRegionInline = 29462 {
         /// The window.

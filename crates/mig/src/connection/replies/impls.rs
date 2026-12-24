@@ -15,8 +15,8 @@ use crate::connection::requests::{
     ReserveStructuralRegionIDRange,
 };
 use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
+use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
-use crate::plist::Plist;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::WordsReply;

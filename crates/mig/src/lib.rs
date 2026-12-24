@@ -25,10 +25,12 @@
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
-//! - [`event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed records).
-//! - [`region`]: the serialized region format and a typed [`region::Region`].
-//! - [`plist`]: [`plist::Plist`], the bytes of a binary property list, read and written by the `plist` crate within a size
-//!   limit.
+//! - [`formats`]: the data formats that messages carry:
+//!   - [`formats::event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed
+//!     records).
+//!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
+//!     `plist` crate within a size limit.
+//!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
 //!
 //! Sample counts in the documentation of a routine are requests in the four recordings together (`goal27-mig-paired`, `-2`,
@@ -45,14 +47,12 @@ pub use sugarplum_models::{MessageId, WindowId};
 pub mod backing;
 pub mod body;
 pub mod connection;
-pub mod event_stream;
+pub mod formats;
 pub mod handshake;
 mod macros;
 pub mod menu_bar;
 pub mod message;
-pub mod plist;
 mod raw;
-pub mod region;
 pub mod request;
 pub mod routine;
 pub mod session;

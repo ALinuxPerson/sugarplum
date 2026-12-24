@@ -3,8 +3,8 @@ use sugarplum_models::{
 };
 
 use super::*;
+use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::Message;
-use crate::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// Control-F4, which Calculator asks for while a menu is open.

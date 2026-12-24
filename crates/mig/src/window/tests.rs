@@ -5,8 +5,8 @@ use sugarplum_models::{
 use zerocopy::little_endian::U32;
 
 use super::*;
+use crate::formats::region::Region;
 use crate::message::{HEADER_LEN, Message};
-use crate::region::Region;
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
 

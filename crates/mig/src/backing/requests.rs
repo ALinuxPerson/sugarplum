@@ -4,8 +4,8 @@ mod impls;
 
 use sugarplum_models::{WindowId, WindowLocal};
 
+use crate::formats::region::Region;
 use crate::macros::{calls, request};
-use crate::region::Region;
 
 calls! {
     /// A decoded request of a window's backing.

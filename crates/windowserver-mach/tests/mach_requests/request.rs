@@ -35,7 +35,7 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     // A zero-size region: a 36-byte status reply of 1000. A backing the stub does not take: 1001.
     let answer = ask(
         &mut server,
-        RequestMessage::encode(&make(5, sugarplum_mig::region::Region::default())),
+        RequestMessage::encode(&make(5, sugarplum_mig::formats::region::Region::default())),
     );
     assert_eq!((answer.len(), retcode(&answer)), (36, 1000));
     let mut backing = valid.clone();

@@ -5,8 +5,8 @@ use sugarplum_models::{
 use zerocopy::IntoBytes;
 
 use super::*;
+use crate::formats::plist::Plist;
 use crate::message::{Message, MigError, encode_request};
-use crate::plist::Plist;
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
 

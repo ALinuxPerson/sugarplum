@@ -14,9 +14,9 @@ use super::{
     UndecodedWords,
 };
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
+use crate::formats::plist::Plist;
+use crate::formats::region::{Region, Unestablished};
 use crate::macros::{calls, request};
-use crate::plist::Plist;
-use crate::region::{Region, Unestablished};
 
 pub use base::*;
 
@@ -406,7 +406,7 @@ request! {
     /// `GetPortStreamOutofline` (29317): fetch the connection's queued events (444 recorded calls, 209 with nothing to
     /// deliver), which WindowServer announced with a bare wakeup message on the connection's event port. Reply:
     /// [`ArrayReply`](crate::session::ArrayReply) whose out-of-line bytes are a stream of records, events and connection notifications, in
-    /// [`crate::event_stream`]'s format (1 to 10 records per non-empty reply, at most 1720 bytes in `-3`). An
+    /// [`crate::formats::event_stream`]'s format (1 to 10 records per non-empty reply, at most 1720 bytes in `-3`). An
     /// empty stream is the answer for "nothing queued".
     GetPortStreamOutofline = 29317
 }

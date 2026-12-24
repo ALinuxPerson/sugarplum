@@ -6,8 +6,8 @@ use super::{
     ArrayReply, ArrayRoutine, GetSystemUIHasRTLDirectionReply, ServerMightHaveAccelerationReply,
     SessionDeathWatchPortReply, StatusReply,
 };
+use crate::formats::plist::Plist;
 use crate::message::{Disposition, MessageBuilder, status_reply};
-use crate::plist::Plist;
 use crate::raw::bool_reply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{

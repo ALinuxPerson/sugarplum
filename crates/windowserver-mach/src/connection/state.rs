@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use rustc_hash::FxHashSet;
 use sugarplum_mig::connection::{HotKeyId, SetHotKey};
-use sugarplum_mig::plist::Plist;
+use sugarplum_mig::formats::plist::Plist;
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
 use sugarplum_models::{
     ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,

@@ -11,10 +11,10 @@ use std::time::Duration;
 
 use evdev::KeyCode;
 use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
-use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
+use sugarplum_mig::formats::event_stream::{EventRecord, FieldValue, StreamRecord, field};
+use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_mig::message::Message;
-use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};

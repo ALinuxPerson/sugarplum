@@ -2,8 +2,8 @@
 
 use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
+use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::message::status_reply;
-use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,

@@ -201,8 +201,8 @@ pub(crate) fn flush<B: Backings>(
 pub(crate) fn window_region(
     width: i32,
     height: i32,
-) -> sugarplum_mig::region::Region<sugarplum_models::WindowLocal> {
-    sugarplum_mig::region::Region::from_box(sugarplum_models::WindowBox::new(
+) -> sugarplum_mig::formats::region::Region<sugarplum_models::WindowLocal> {
+    sugarplum_mig::formats::region::Region::from_box(sugarplum_models::WindowBox::new(
         euclid::point2(0, 0),
         euclid::point2(width, height),
     ))

@@ -4,8 +4,8 @@ use sugarplum_models::{
 };
 
 use super::*;
+use crate::formats::region::Region;
 use crate::message::Message;
-use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayReply;
 

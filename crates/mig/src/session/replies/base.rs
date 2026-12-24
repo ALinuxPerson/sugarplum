@@ -1,6 +1,6 @@
 //! What the session replies are built with, and the recorded data some of them carry.
 
-use crate::plist::Plist;
+use crate::formats::plist::Plist;
 use crate::routine::RequestMessage;
 
 /// The reply of a connection notification switch.

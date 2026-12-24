@@ -5,8 +5,8 @@ use zerocopy::little_endian::U32;
 
 use super::{CreateWindow, SetWindowCornerMask, ShapeWindow};
 use crate::body::BodyReader;
+use crate::formats::region::Region;
 use crate::message::{Message, MessageBuilder, MigError};
-use crate::region::Region;
 use crate::routine::RequestMessage;
 
 impl RequestMessage for ShapeWindow {

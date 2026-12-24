@@ -13,12 +13,12 @@ use sugarplum_mig::connection::{
     GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
     RegisterColorSpace, SessionUser, recorded_color_space,
 };
-use sugarplum_mig::event_stream::{StreamRecord, field};
+use sugarplum_mig::formats::event_stream::{StreamRecord, field};
+use sugarplum_mig::formats::plist::{Plist, Value};
+use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
 use sugarplum_mig::message::{Descriptor, Message};
-use sugarplum_mig::plist::{Plist, Value};
-use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,

@@ -1,7 +1,7 @@
 //! The number of words in a routine's reply, and the window replies that have no type of their own.
 
 use super::FoundWindow;
-use crate::plist::{Dictionary, Plist, Value};
+use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
 

@@ -14,9 +14,9 @@ use derive_more::{AsRef, From};
 use sugarplum_models::{EventFlags, VirtualKeycode};
 
 use crate::body::{BodyReader, Words};
+use crate::formats::plist::{Plist, Value};
 use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
-use crate::plist::{Plist, Value};
 
 pub use replies::*;
 pub use requests::*;

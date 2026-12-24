@@ -789,7 +789,7 @@ mod tests {
         let create = sugarplum_mig::window::CreateWindow {
             backing: BackingType::Buffered,
             // The 12-byte encoded empty region, as Calculator sends it.
-            shape: sugarplum_mig::region::Region::decode(&[
+            shape: sugarplum_mig::formats::region::Region::decode(&[
                 0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f,
             ])
             .unwrap(),

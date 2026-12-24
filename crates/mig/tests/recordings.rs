@@ -17,6 +17,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::BackingCall;
 use sugarplum_mig::connection::{ConnectionCall, HotKeyId};
+use sugarplum_mig::formats::region::{Region, Unestablished};
 use sugarplum_mig::request::{Call, decode};
 use sugarplum_mig::routine::routine_by_id;
 use sugarplum_mig::transaction::OperationList;
@@ -546,7 +547,7 @@ fn recorded_requests_round_trip() {
                     && declared == Some(saved.len())
                 {
                     regions += 1;
-                    if sugarplum_mig::region::Region::<sugarplum_mig::region::Unestablished>::decode(saved).is_err() {
+                    if Region::<Unestablished>::decode(saved).is_err() {
                         regions_refused += 1;
                         failures.push(format!("{scenario} {name}: recorded region {index} is refused by Region::decode"));
                     }

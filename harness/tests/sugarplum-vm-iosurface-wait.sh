@@ -13,6 +13,8 @@ export DPREFIX=$work/prefix-calculator-vm
 source "${stage:-$work/stage}/sugarplum-vm-prefix.sh"
 # shellcheck source=sugarplum-vm-os-log.sh
 source "$stage/sugarplum-vm-os-log.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 aqua_prefix_ensure base "$DPREFIX"
 export XDG_RUNTIME_DIR=/run/user/$(id -u) WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
 export DBUS_SESSION_BUS_ADDRESS=unix:path=$XDG_RUNTIME_DIR/bus
@@ -72,6 +74,7 @@ for ((i=0; i<50; i++)); do
     sleep .2
 done
 test -S "$sock"
+aqua_check_binaries "$ws_pid" "$DPREFIX"
 core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 selection=$core:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 calc=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection

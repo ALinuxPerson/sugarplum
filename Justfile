@@ -26,6 +26,7 @@ check:
     bash harness/tests/test-relay-harness.sh
     bash harness/tests/test-readiness.sh
     bash harness/tests/test-vm-forward.sh
+    bash harness/tests/test-vm-current.sh
 
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:
@@ -47,11 +48,11 @@ build-overlays:
 extract-media +args:
     bash scripts/extract-media.sh "$@"
 
-# Build release binaries and deploy them to the VM's sugarplum session
+# Make the VM's files current and install them for the VM's sugarplum session
 deploy:
     harness/vm/vm-deploy.sh
 
-# Copy the test harness to the configured Debian VM
+# Build and copy to the VM whatever is out of date (vm-test does this itself)
 vm-stage:
     harness/vm/vm-stage.sh
 
@@ -71,7 +72,7 @@ vm-screenshot vm="debian" *args:
 vm-snapshot vm="debian" *args:
     harness/vm/vm-snapshot.sh --vm "$1" "${@:2}"
 
-# Run the paired TextEdit and Calculator native Wayland test on the configured VM
+# Run a VM test (default: paired) on the current tree, building and staging what is out of date first
 vm-test mode="paired":
     harness/vm/vm-test.sh "$1"
 

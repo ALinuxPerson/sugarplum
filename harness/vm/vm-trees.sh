@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Sourced by vm-bootstrap.sh and vm-stage.sh: the Mac-side helpers that put a directory tree on the Debian VM under a
-# content signature (harness/tools/tree-sig.py), and the overlay trees that sugarplum-vm-prefix.sh refreshes every
-# prefix's SkyLight, crash tracer, metadata probe and eligibility dylibs from. Needs $here (harness/vm) and $root
-# (the repository) set, and vm-env.sh sourced with the VM selected. Sets no shell options.
+# Sourced by vm-current.sh: ssh and scp wrappers, and stage_tree, which vm-bootstrap.sh uses to put a Big Sur media tree on the
+# Debian VM under a content signature (harness/tools/tree-sig.py). Needs $here (harness/vm), $root (the repository), log and
+# die, and vm-env.sh sourced with the VM selected. Sets no shell options.
+# stage_tree compares the VM's signature with the source's and copies only when they differ. It writes the signature to
+# DEST.sig, which sugarplum-vm-prefix.sh reads for a prefix's stamp.
 # shellcheck disable=SC2154
-#   overlays        <- dist/overlays/System + dist/overlays/usr          -> ~/sugarplum-work/stage/bootstrap/overlays
-#   finder-overlay  <- dist/overlays/finder/libsystem_eligibility.dylib  -> ~/sugarplum-work/stage/bootstrap/finder-overlay
-# stage_tree compares the VM's signature with the source's and copies only when they differ, so restaging unchanged
-# overlays costs two ssh calls per tree and no copy.
 
 # vmx never reads the caller's stdin (inside `while read` loops ssh would eat it); vmx_in forwards stdin.
 vmx() { "$here/vm-ssh.sh" "$@" 2>/dev/null </dev/null; }
@@ -32,20 +29,4 @@ stage_tree() { # name tree dest
         vmx "rm -rf ~/$dest.old; if [ -e ~/$dest ]; then mv ~/$dest ~/$dest.old; fi; mv ~/$dest.new ~/$dest; rm -rf ~/$dest.old"
     fi
     printf '%s\n' "$want" | vmx_in "cat > ~/$dest.sig.new && mv -f ~/$dest.sig.new ~/$dest.sig"
-}
-
-# Copy the built overlays into DIR, in the shape the VM trees have.
-overlay_trees_prepare() { # dir
-    mkdir -p "$1/overlays" "$1/finder-overlay"
-    clone "$root/dist/overlays/System" "$root/dist/overlays/usr" "$1/overlays/"
-    clone "$root/dist/overlays/finder/libsystem_eligibility.dylib" "$1/finder-overlay/"
-}
-# "name|source directory|VM destination" for each overlay tree prepared in DIR.
-overlay_tree_table() { # dir
-    echo "overlays|$1/overlays|sugarplum-work/stage/bootstrap/overlays"
-    echo "finder-overlay|$1/finder-overlay|sugarplum-work/stage/bootstrap/finder-overlay"
-}
-# Whether the overlay build outputs the trees are made of exist.
-overlay_trees_built() {
-    [[ -d $root/dist/overlays/System && -d $root/dist/overlays/usr && -s $root/dist/overlays/finder/libsystem_eligibility.dylib ]]
 }

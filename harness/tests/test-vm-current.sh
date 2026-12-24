@@ -1,0 +1,272 @@
+#!/usr/bin/env bash
+# Offline test (no VM, no Docker) of harness/vm/vm-current.sh, through `vm-test.sh`, `vm-stage.sh` and `vm-deploy.sh` in a small
+# fake repository: its build scripts write their sources into their outputs, vm-ssh.sh runs its command in a local directory that
+# stands for the VM's home, and the runner is a stub that calls the real aqua_check_binaries. It checks that a test never runs
+# on a binary that is not the current tree's: a changed, untracked or half-written source, another container image, a stale copy
+# in dist/, on the VM, in a prefix or in the running compositor, a missing file and a failed build. And that nothing is
+# built or copied when everything is current, and that another compositor tested on purpose is reported.
+# shellcheck disable=SC2015,SC2016 # `a && b || fail` is meant so; the stubs and hooks expand their own variables
+set -Eeuo pipefail
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+T=$(mktemp -d)
+export T
+trap 'rm -rf "$T"' EXIT
+fail() { echo "FAIL: $*" >&2; echo "--- last output:" >&2; tail -25 "$T/out" >&2; exit 1; }
+unset "${!SUGARPLUM_@}"
+
+# --- the fake repository --------------------------------------------------------------------------------------------
+r=$T/repo
+mkdir -p "$r"/{harness/{vm,tools,tests,shims,session/sddm,macos-probe},crates/ws/src,scripts,overlays/src,config/cache-allowlists,patches/{darling,dyld},docs}
+cp "$repo"/harness/vm/*.sh "$r/harness/vm/"
+cp "$repo/harness/tools/tree-sig.py" "$r/harness/tools/"
+cp "$here/sugarplum-vm-binaries.sh" "$r/harness/tests/"
+printf '%s\n' SUGARPLUM_HARNESS_DEBIAN_VM_USER=tester "SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD=\"a pass'word\"" SUGARPLUM_HARNESS_DEBIAN_VM_PORT=1 > "$r/.env"
+echo 'one' > "$r/crates/ws/src/main.rs"
+for f in Cargo.toml Cargo.lock overlays/src/a.c harness/tools/skylight-client-probe.c harness/shims/a.c patches/dyld/a.patch \
+    harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py harness/session/sugarplum-session.sh \
+    harness/session/sddm/sugarplum.desktop harness/session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
+    config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt patches/darling/a.patch docs/a.md; do echo "$f" > "$r/$f"; done
+# Each build logs its name, does what the file $T/hook says, and writes what it was built from.
+cat > "$T/build-lib.sh" <<'SH'
+set -e
+echo "$1" >> "$T/builds"
+put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs harness/shims/*.c; } > "$1"; chmod 755 "$1"; }
+if [[ $1 == "$(cat "$T/hook-build" 2>/dev/null)" ]]; then eval "$(cat "$T/hook")"; fi
+SH
+builder() { # SCRIPT NAME OUTPUT...
+    local script=$r/$1 name=$2
+    shift 2
+    { echo '#!/usr/bin/env bash'; echo "source $T/build-lib.sh $name"; for f in "$@"; do echo "put $f"; done; } > "$script"
+    chmod 755 "$script"
+}
+sky=dist/overlays/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
+builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
+builder overlays/build-compat-overlays.sh overlays "$sky" dist/overlays/System/Library/CoreServices/SystemVersion.plist \
+    dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback}.dylib \
+    dist/overlays/probes/{memory-entry-probe,skylight-client-probe} dist/overlays/relay/sugarplum-mach-relay
+builder scripts/build-legacy-skylight.sh unused
+builder harness/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}
+builder harness/shims/build-apple-lsd.sh apple-lsd dist/apple-lsd/lsd/{launchservicesd,RunningBoard}
+builder harness/shims/build-apple-lsd-list.sh apple-lsd-list dist/apple-lsd/list/apple-lsd-list
+builder harness/shims/build-apple-db.sh apple-db dist/apple-lsd/db/lsd
+builder harness/shims/build-apple-icons.sh apple-icons dist/apple-lsd/icons/iconservicesd
+builder scripts/build-dyld-probe.sh dyld-cache-probe dist/dyld-cache-probe
+builder harness/macos-probe/build.sh trace dist/macos-probe/libsugarplum-trace.dylib
+darling='darling-24865bfc2675-x86_64-debian13'
+for f in usr/local/bin/darling usr/local/bin/darlingserver usr/local/libexec/darling/usr/libexec/darling/mldr \
+    usr/local/libexec/darling/usr/lib/dyld usr/local/libexec/darling/usr/sbin/iokitd; do
+    mkdir -p "$T/vmroot/${f%/*}"
+    echo "$f" > "$T/vmroot/$f"
+done
+mkdir "$r/dist"
+tar --zstd -C "$T/vmroot" -cf "$r/dist/$darling.tar.zst" usr
+echo "patch: $(shasum -a 256 < "$r/patches/darling/a.patch" | cut -d' ' -f1) a.patch" > "$r/dist/$darling.manifest.txt"
+
+# --- the fake VM ----------------------------------------------------------------------------------------------------
+vm=$T/vm
+mkdir -p "$vm" "$T/bin" "$T/vmbin"
+cat > "$r/harness/vm/vm-ssh.sh" <<'SH'
+#!/usr/bin/env bash
+if [[ -e $T/vm-down ]]; then exit 255; fi
+echo "${1:0:60}" | head -1 >> "$T/ssh"
+cd "$T/vm" && HOME=$T/vm PATH=$T/vmbin:$PATH exec bash -c "$*"
+SH
+printf '#!/bin/sh\nshift\nexec "$@"\n' > "$T/vmbin/flock"
+# The Darling files of the manifest are absolute: look for them in $T/vmroot.
+cat > "$T/vmbin/sha256sum" <<SH
+#!/usr/bin/env bash
+set -o pipefail
+if [[ \${*: -2:1} == -c ]]; then
+    sed "s|  /|  $T/vmroot/|" "\${@: -1}" | $(command -v sha256sum) "\${@:1:\$#-1}" - | sed "s|^$T/vmroot||"
+else
+    exec $(command -v sha256sum) "\$@"
+fi
+SH
+# Docker's answer is the images' layers; vm-test.sh samples no thermal state off macOS.
+printf '#!/bin/sh\ncat "$T/layers"\n' > "$T/bin/docker"
+printf '#!/bin/sh\necho Linux\n' > "$T/bin/uname"
+echo layers1 > "$T/layers"
+chmod 755 "$T"/bin/* "$T"/vmbin/* "$r"/harness/vm/*.sh
+export PATH=$T/bin:$PATH
+# The runner: installs two staged files in a prefix and "starts" the compositor, or the file that $T/running names.
+cat > "$r/harness/tests/sugarplum-vm-apple-lsd.sh" <<'SH'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+work=$HOME/sugarplum-work stage=$HOME/sugarplum-work/stage logs=$HOME/logs prefix=$HOME/prefix
+aqua_binaries_proc=$HOME/proc
+mkdir -p "$logs" "$prefix/usr/lib" "$HOME/proc/7"
+source "$stage/sugarplum-vm-binaries.sh"
+cp "$stage/bootstrap/overlays/usr/lib/libsugarplum-layer-readback.dylib" "$prefix/usr/lib/"
+cp "$stage/dist/experiments/big-sur-cache/dyld-cache-probe" "$prefix/usr/lib/dyld"
+cp "$(cat "$T/running" 2>/dev/null || echo "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}")" "$HOME/proc/7/exe"
+eval "$(cat "$T/hook-runner" 2>/dev/null)"
+aqua_check_binaries 7 "$prefix"
+echo "RAN $*"
+SH
+
+run() { # COMMAND...: its output in $T/out, its status in $status; the builds and ssh calls of this command only
+    : > "$T/builds"
+    : > "$T/ssh"
+    status=0
+    "$@" > "$T/out" 2>&1 < /dev/null || status=$?
+}
+vm_test() { run "$r/harness/vm/vm-test.sh" "${@:-calculator}"; }
+builds() { sort "$T/builds" | paste -sd' ' -; }
+staged() { sed -n 's/^\[.*\] staging ~\///p' "$T/out" | sed 's|.*/||' | sort | paste -sd' ' -; }
+said() { grep -qF -- "$1" "$T/out"; }
+ran() { ((status == 0)) && said 'RAN native-events'; }
+# The run stopped before the test: the runner's command never reached the VM.
+stopped() { ((status != 0)) && ! grep -q '^export SUGARPLUM_HARNESS' "$T/ssh"; }
+ws=$vm/sugarplum-work/bin/sugarplum-windowserver
+all='apple-db apple-icons apple-lsd apple-lsd-list dyld-cache-probe finder overlays windowserver'
+
+# --- current --------------------------------------------------------------------------------------------------------
+vm_test
+ran || fail 'the first run'
+[[ $(builds) == "$all" ]] || fail "the first run built: $(builds)"
+[[ $(cat "$ws") == *one* && -x $ws ]] || fail 'the compositor did not reach bin/'
+said "BINARIES CURRENT manifest $(shasum -a 256 < "$vm/sugarplum-work/stage/manifest.sha256" | cut -d' ' -f1)" || fail 'no proof line'
+said "BINARY OK $(shasum -a 256 < "$ws" | cut -d' ' -f1) $ws (running, pid 7)" || fail 'the compositor hash is not printed'
+[[ $(grep -c '^BINARY OK' "$vm/logs/binaries.txt") == 3 ]] || fail 'the log directory lacks the compositor and the prefix files'
+cmp -s "$vm/logs/manifest.sha256" "$vm/sugarplum-work/stage/manifest.sha256" || fail 'the log directory lacks the manifest'
+if grep -rq "pass'word\|vm-askpass" "$vm/logs"; then fail 'the logs mention the askpass script'; fi
+[[ $(sh "$vm/sugarplum-work/stage/vm-askpass.sh") == "a pass'word" ]] || fail 'the askpass script'
+[[ -z $(find "$vm" -name '.incoming*') && ! -e $r/target/vm-stage/manifest.sha256.files ]] || fail 'temporary files are left'
+
+vm_test
+ran && [[ -z $(builds) && -z $(staged) && $(wc -l < "$T/ssh") -eq 2 ]] || fail "a current tree: built '$(builds)', staged '$(staged)', $(wc -l < "$T/ssh") ssh calls"
+run "$r/harness/vm/vm-stage.sh"
+((status == 0)) && [[ -z $(builds) && $(wc -l < "$T/ssh") -eq 1 ]] || fail 'vm-stage on a current tree'
+
+echo changed >> "$r/docs/a.md"
+echo '# changed' >> "$r/harness/tests/sugarplum-vm-a.py"
+vm_test
+ran && [[ -z $(builds) && $(staged) == 'manifest.sha256 sugarplum-vm-a.py' ]] || fail "a harness change: built '$(builds)', staged '$(staged)'"
+
+# --- sources and builds ---------------------------------------------------------------------------------------------
+# Content decides, not the time: the changed source is as old as before.
+touch -r "$r/crates/ws/src/main.rs" "$T/time"
+echo two > "$r/crates/ws/src/main.rs"
+touch -r "$T/time" "$r/crates/ws/src/main.rs"
+vm_test
+ran && [[ $(builds) == 'overlays windowserver' && $(cat "$ws") == *two* ]] || fail "a changed source: built '$(builds)'"
+echo untracked > "$r/crates/ws/src/new.rs"
+vm_test
+ran && [[ $(builds) == 'overlays windowserver' && $(cat "$ws") == *untracked* ]] || fail "an untracked source: built '$(builds)'"
+echo 'channel' > "$r/rust-toolchain.toml"
+vm_test
+ran && [[ $(builds) == 'overlays windowserver' ]] || fail "a source that appeared: built '$(builds)'"
+echo layers2 > "$T/layers"
+vm_test
+ran && [[ $(builds) == 'dyld-cache-probe windowserver' ]] || fail "another container image: built '$(builds)'"
+echo old > "$r/dist/windowserver/sugarplum-windowserver"
+vm_test
+ran && [[ $(builds) == windowserver && $(cat "$ws") == *untracked* ]] || fail "another file in dist/: built '$(builds)'"
+
+hook() { echo "$1" > "$T/hook-build"; echo "$2" > "$T/hook"; } # NAME COMMANDS: what the build NAME does first
+echo three > "$r/crates/ws/src/main.rs"
+hook windowserver 'exit 3'
+vm_test
+stopped && said 'the build of windowserver failed' || fail 'a failed build did not stop the test'
+run "$r/harness/vm/vm-stage.sh"
+((status != 0)) || fail 'vm-stage passed with a failed build'
+hook overlays 'put() { [[ $1 == *relay* ]] || { mkdir -p "$(dirname "$1")"; echo x > "$1"; }; }; rm -rf dist/overlays/relay'
+vm_test
+stopped && said 'wrote no dist/overlays/relay' || fail 'a build without its output did not stop the test'
+# The source changes while it is built, with its old content put back by the end: it is built once more.
+echo again > "$r/crates/ws/src/main.rs"
+hook windowserver 'if [[ ! -e $T/once ]]; then touch "$T/once"; echo x > crates/ws/src/main.rs; echo again > crates/ws/src/main.rs; fi'
+vm_test
+ran && [[ $(builds) == 'overlays windowserver windowserver' && $(cat "$ws") == *again* ]] || fail "a source written during its build: built '$(builds)'"
+hook windowserver 'date +%s%N >> crates/ws/src/new.rs'
+echo four > "$r/crates/ws/src/main.rs"
+vm_test
+stopped && said 'the sources keep changing' || fail 'sources that never rest did not stop the test'
+rm "$T/hook"* "$r/crates/ws/src/new.rs"
+vm_test
+ran && [[ $(cat "$ws") == *four* && $(cat "$ws") != *again* ]] || fail 'the run after a failure'
+
+# --- the VM's copies ------------------------------------------------------------------------------------------------
+echo stale > "$ws"
+vm_test
+ran && [[ -z $(builds) && $(staged) == sugarplum-windowserver && $(cat "$ws") == *four* ]] || fail "a stale compositor on the VM: staged '$(staged)'"
+rm "$vm/sugarplum-work/stage/sugarplum-mach-relay"
+echo x > "$vm/sugarplum-work/stage/vm-askpass.sh"
+vm_test
+ran && [[ $(staged) == sugarplum-mach-relay ]] && sh "$vm/sugarplum-work/stage/vm-askpass.sh" | grep -q word || fail "a missing file on the VM: staged '$(staged)'"
+echo old > "$vm/sugarplum-work/stage/bootstrap/overlays/usr/lib/libgone.dylib"
+vm_test
+ran && [[ ! -e $vm/sugarplum-work/stage/bootstrap/overlays/usr/lib/libgone.dylib ]] || fail 'an overlay that is not built any more is still on the VM'
+mv "$r/harness/session/sddm/sugarplum.desktop" "$T/"
+vm_test
+stopped && said 'sugarplum.desktop is missing' || fail 'a missing file did not stop the test'
+run "$r/harness/vm/vm-stage.sh"
+((status != 0)) || fail 'vm-stage passed without a file'
+mv "$T/sugarplum.desktop" "$r/harness/session/sddm/"
+echo other > "$T/vmroot/usr/local/bin/darlingserver"
+vm_test
+stopped && said 'just vm-bootstrap installs it): /usr/local/bin/darlingserver' || fail "another Darling on the VM did not stop the test"
+echo usr/local/bin/darlingserver > "$T/vmroot/usr/local/bin/darlingserver"
+touch "$T/vm-down"
+vm_test
+stopped && said 'could not check the files on the VM' || fail 'an unreachable VM'
+rm "$T/vm-down"
+
+# --- the proof of the run -------------------------------------------------------------------------------------------
+refused() { ((status != 0)) && said 'BINARIES STALE' && ! said 'RAN'; }
+echo old-compositor > "$T/old"
+echo "$T/old" > "$T/running"
+vm_test
+refused && said "BINARY STALE $(shasum -a 256 < "$T/old" | cut -d' ' -f1)" || fail 'a stale running compositor passed'
+rm "$T/running"
+echo 'mkdir -p "$prefix/a/b"; echo old > "$prefix/a/b/RunningBoard"' > "$T/hook-runner"
+vm_test
+refused && said "$vm/prefix/a/b/RunningBoard" || fail 'a stale file in the prefix passed'
+rm -r "$vm/prefix"
+echo 'echo old > "$stage/apple-lsd/RunningBoard"' > "$T/hook-runner"
+vm_test
+refused && said 'sugarplum-work/stage/apple-lsd/RunningBoard: FAILED' || fail 'a staged file changed before the run passed'
+echo 'echo "# another run" >> "$stage/manifest.sha256"' > "$T/hook-runner"
+vm_test
+refused && said 'the manifest is not the one just vm-test staged' || fail 'another manifest passed'
+rm "$T/hook-runner"
+vm_test
+ran || fail 'the run after stale files'
+# Started by hand, without vm-test: it says that nobody compared the files with the working tree.
+run env HOME="$vm" PATH="$T/vmbin:$PATH" bash "$vm/sugarplum-work/stage/sugarplum-vm-apple-lsd.sh"
+((status == 0)) && said 'BINARIES UNKNOWN' && ! said 'BINARIES CURRENT' || fail 'a runner started by hand'
+
+# --- another compositor on purpose ----------------------------------------------------------------------------------
+before=$(cat "$ws")
+echo five > "$r/crates/ws/src/main.rs"
+export SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$T/old
+vm_test
+ran && [[ $(builds) == overlays && $(cat "$ws") == "$before" ]] || fail "the override: built '$(builds)'"
+[[ $(grep -c '^\*\*\* NOT THE CURRENT TREE: the compositor is ' "$T/out") == 2 ]] || fail 'vm-test does not say it before and after the run'
+said 'BINARIES NOT THE CURRENT TREE' && ! said 'BINARIES CURRENT' || fail 'the runner does not say that the compositor is another one'
+grep -q "^NOT THE CURRENT TREE: the compositor is $T/old" "$vm/logs/binaries.txt" || fail 'the log directory does not name the other compositor'
+vm_test sddm-session
+stopped && said 'SDDM starts the compositor' || fail 'the override with a mode it cannot reach'
+run "$r/harness/vm/vm-deploy.sh"
+((status != 0)) && [[ ! -s $T/ssh ]] || fail 'the override was deployed'
+SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$T/none vm_test
+stopped && said "there is no file $T/none" || fail 'an override without a file'
+unset SUGARPLUM_HARNESS_WINDOWSERVER_BIN
+vm_test
+ran && [[ $(cat "$ws") == *five* ]] && ! said 'NOT THE CURRENT TREE' || fail 'the run after the override'
+echo more >> "$r/patches/darling/a.patch"
+vm_test
+ran && said '*** NOT THE CURRENT TREE: Darling was built with other patches' && said 'BINARIES NOT THE CURRENT TREE' || fail 'a changed Darling patch is not reported'
+
+# The tracer is built and staged for the runs that use it.
+SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 vm_test
+ran && [[ $(builds) == trace && $(staged) == 'libsugarplum-trace.dylib manifest.sha256' ]] || fail "the tracer: built '$(builds)', staged '$(staged)'"
+
+# --- the real runners -----------------------------------------------------------------------------------------------
+for f in "$here"/sugarplum-vm-*.sh; do
+    if grep -q 'bin/sugarplum-windowserver' "$f" && [[ ${f##*/} != sugarplum-vm-binaries.sh && ${f##*/} != sugarplum-vm-gc.sh ]]; then
+        grep -q '^ *\(logs=[^ ]* \)\{0,1\}aqua_check_binaries ' "$f" || fail "${f##*/} starts the compositor without aqua_check_binaries"
+    fi
+done
+echo 'vm-current: ok'

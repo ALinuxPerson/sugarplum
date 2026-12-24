@@ -9,6 +9,8 @@ media/
 **/target/
 dist/windowserver/
 dist/overlays/
+dist/apple-lsd/
+dist/darling/
 dist/dyld-cache-probe
 dist/*.tar.zst
 /logs/

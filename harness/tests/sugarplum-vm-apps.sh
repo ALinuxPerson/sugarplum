@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Shared TextEdit and Calculator image lists and launch for the native and Finder menus runners.
 # The caller supplies probe, work, sock, attempt_dir and the app_pids array.
-# SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 inserts the Big Sur probe's tracer (libsugarplum-trace.dylib, staged by
-# vm-stage.sh from dist/macos-probe/) into the app; its JSONL lands in $attempt_dir/trace. The command line is
+# SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 inserts the Big Sur probe's tracer (libsugarplum-trace.dylib, built and
+# staged by just vm-test) into the app; its JSONL lands in $attempt_dir/trace. The command line is
 # unchanged without it. The tracer setup is shared with the Finder and Dock runners (sugarplum-vm-trace.sh).
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=sugarplum-vm-os-log.sh

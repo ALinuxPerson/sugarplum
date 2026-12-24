@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Goal 27, step 2: Apple's own SkyLight connects to sugarplum-windowserver through the Mach relay.
-# Runs on the VM from ~/sugarplum-work/stage (`just vm-stage`, then `just vm-test mach-relay`).
+# Runs on the VM from ~/sugarplum-work/stage (`just vm-test mach-relay`).
 #  - the prefix ~/sugarplum-work/prefix-mach-relay has the `apple-skylight` layer: the base layer without the Rust SkyLight
 #    overlay, so `dlopen(.../SkyLight)` gets Big Sur's SkyLight from the shared cache. The runtime settings are those of
 #    the Calculator runners (private shared region, the Calculator image list, the crash tracer) plus SkyLight and
@@ -46,6 +46,8 @@ source "$stage/sugarplum-vm-prefix.sh"
 source "$stage/sugarplum-vm-relay.sh"
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
 source "$stage/sugarplum-vm-thermal.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 
 log() { printf '%s harness: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 ws_pid=
@@ -79,9 +81,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 for file in sugarplum-mach-relay skylight-client-probe; do
-    [[ -s $stage/$file ]] || { echo "Missing $file. Run overlays/build-compat-overlays.sh and just vm-stage." >&2; exit 1; }
+    [[ -s $stage/$file ]] || { echo "Missing $file. Run it through just vm-test." >&2; exit 1; }
 done
-[[ -x $windowserver ]] || { echo "Missing $windowserver. Run just deploy." >&2; exit 1; }
+[[ -x $windowserver ]] || { echo "Missing $windowserver. Run it through just vm-test." >&2; exit 1; }
 thermal_note start
 sudo -A -v
 aqua_prefix_ensure apple-skylight "$DPREFIX"
@@ -115,6 +117,7 @@ relay_up=0
 if relay_wait "$logs/mach-relay.log"; then relay_up=1; fi
 log "relay_up=$relay_up"
 ((relay_up)) || { log "the relay did not start; see relay-launchd.log"; exit 1; }
+aqua_check_binaries "$ws_pid" "$DPREFIX"
 
 # Apple's SkyLight, from the Big Sur cache.
 private=/System/Library/PrivateFrameworks

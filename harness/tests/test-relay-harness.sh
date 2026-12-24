@@ -453,7 +453,7 @@ home=$tmp/home
 fake_stage=$home/sugarplum-work/stage
 bin=$tmp/bin
 mkdir -p "$fake_stage" "$home/sugarplum-work/logs" "$bin"
-cp "$here/sugarplum-vm-thermal.sh" "$fake_stage/"
+cp "$here/sugarplum-vm-thermal.sh" "$here/sugarplum-vm-binaries.sh" "$fake_stage/"
 printf 'aqua_prefix_ensure() { return 0; }\n' > "$fake_stage/sugarplum-vm-prefix.sh"
 # A probe that behaves like memory-entry-probe on the host file: patterns A and B (B only if FAKE_PROBE_MISSING_B is unset).
 cat > "$fake_stage/memory-entry-probe" <<'PROBE'

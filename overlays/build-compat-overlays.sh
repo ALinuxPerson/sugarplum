@@ -48,7 +48,7 @@ SUGARPLUM_BUILD_OVERLAY_DIR="$overlay_dir" bash "$project_root/scripts/build-leg
     -o "$sys_out" \
     "$tmp_dir/libsystem_eligibility_compat.o"
 
-rust_build() {
+rust_env() {
     (
         cd "$project_root"
         export MACOSX_DEPLOYMENT_TARGET=11.0 SDKROOT="$sdk_dir"
@@ -57,9 +57,12 @@ rust_build() {
         export AR=/Library/Developer/CommandLineTools/usr/bin/ar
         export RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib
         export CARGO_PROFILE_RELEASE_PANIC=abort
-        cargo rustc --locked --release --target x86_64-apple-darwin "$@"
+        "$@"
     )
 }
+# Cargo decides by mtime, so a source put back with an old mtime would leave the previous code in the output.
+rust_env cargo clean --workspace --release --target x86_64-apple-darwin
+rust_build() { rust_env cargo rustc --locked --release --target x86_64-apple-darwin "$@"; }
 
 if [[ -f "$src_dir/crash_trace.c" ]]; then
     "$clang_bin" \
@@ -129,7 +132,7 @@ readback_commands=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readb
     -o "$metadata_out" \
     "$src_dir/app_startup_metadata_probe.c"
 
-# Two-process Mach memory-entry probe, a plain executable run by `just vm-test memory-entry` (staged by harness/vm/vm-stage.sh).
+# Two-process Mach memory-entry probe, a plain executable run by `just vm-test memory-entry` (staged by harness/vm/vm-current.sh).
 probe_out="$overlay_dir/probes/memory-entry-probe"
 mkdir -p "$(dirname "$probe_out")"
 "$clang_bin" \

@@ -19,6 +19,8 @@ source "$stage/sugarplum-vm-prefix.sh"
 source "$stage/sugarplum-vm-os-log.sh"
 # shellcheck source=sugarplum-vm-trace.sh
 source "$stage/sugarplum-vm-trace.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 echo "5d7d0db44dbe733892220377c67e7417ba4b918abde4d347433a0f24badd1e82  $DPREFIX$exe" | sha256sum -c -
@@ -194,7 +196,7 @@ if [[ ${SUGARPLUM_HARNESS_CHECK_FREADLINK:-0} == 1 ]]; then
 fi
 aqua_backend_enter "$logs/compositor.pid"
 SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
-    aqua_backend_exec "$work/bin/sugarplum-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
+    aqua_backend_exec "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
 echo "$ws" > "$logs/compositor.pid"
 start_checks=60
@@ -205,6 +207,7 @@ for ((i=0; i<start_checks; i++)); do
 done
 test -S "$sock"
 grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
+aqua_check_binaries "$ws" "$DPREFIX"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:/usr/lib/libFosl_dynamic.dylib
 images+=:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")

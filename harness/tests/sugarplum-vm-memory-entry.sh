@@ -7,7 +7,7 @@
 #  - after the probe exits, cmp checks that the host file holds patterns A and B at the offsets the probe printed.
 # Prints the probe's CASE lines, HOST file-has-A/B PASS|FAIL lines and a SUMMARY; exit 0 only if everything passed and
 # the stock /usr/local/libexec/darling/usr/lib/dyld mtime did not change. Runs on the VM from ~/sugarplum-work/stage
-# (`just vm-stage`, then `just vm-test memory-entry`). Logs: ~/sugarplum-work/logs/memory-entry-<timestamp>/.
+# (`just vm-test memory-entry`). Logs: ~/sugarplum-work/logs/memory-entry-<timestamp>/.
 # Environment kept minimal: no AppKit, shared cache or dyld overrides (no DYLD_*, DARLING_DYLD_CACHE_PROBE_IMAGE, crash
 # tracer insertion); the probe is plain C against Darling's libSystem. Optional: PROBE_TRANSPORT=special|registered|bootstrap.
 # `set -Eeuo pipefail`: the steps that may fail without failing the run (the probe's exit status, a pattern line the probe did
@@ -21,6 +21,8 @@ export DPREFIX=$work/prefix-memory-entry
 source "$stage/sugarplum-vm-prefix.sh"
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
 source "$stage/sugarplum-vm-thermal.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 run=$work/logs/memory-entry-$(date +%Y%m%d-%H%M%S); mkdir -p "$run"
 exec > >(tee "$run/harness.log") 2>&1
 thermal_note start
@@ -39,7 +41,8 @@ cleanup() {
   if [[ -f $host_file ]]; then mv -f "$host_file" "$run/host-file.bin"; fi
 }
 trap cleanup EXIT
-[[ -x $probe ]] || fail "missing $probe (run just vm-stage)"
+logs=$run aqua_check_binaries '' "$DPREFIX" || fail "stale binaries (binaries.txt)"
+[[ -x $probe ]] || fail "missing $probe (run it through just vm-test)"
 mkdir -p /tmp/sugarplum
 chmod 1777 /tmp/sugarplum 2>/dev/null || true  # another user's directory cannot be changed, and need not be
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true

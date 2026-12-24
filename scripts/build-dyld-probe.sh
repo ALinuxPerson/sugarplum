@@ -40,7 +40,9 @@ work="$(mktemp -d "$REPO_DIR/dist/.dyld-probe.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 
 log "building the dyld cache probe in $IMAGE"
-docker run --rm --platform linux/arm64 \
+# ZERO_AR_DATE: the linker puts no object file times in the output, so the same sources give the same file. Another hash would
+# have sugarplum-vm-prefix.sh assemble every prefix again.
+docker run --rm --platform linux/arm64 -e ZERO_AR_DATE=1 \
   -v aqua4darling-src:/work/darling \
   -v aqua4darling-build:/work/build \
   -v aqua4darling-ccache:/root/.ccache \

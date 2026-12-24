@@ -1,5 +1,6 @@
 #!/bin/bash
-# Build the process manager artifacts from local Big Sur media and stage them on the development VM.
+# Build the process manager artifacts from local Big Sur media into dist/apple-lsd/lsd. just vm-test and just vm-stage run it
+# when it is out of date and stage the result in stage/apple-lsd (harness/vm/vm-current.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 daemon=System/Library/CoreServices/launchservicesd
@@ -10,8 +11,9 @@ if [[ ! -f $root/$daemon ]]; then
     root=media/20G1443/launchservices/20G1443__MacOS
     if [[ ! -f $root/$daemon ]]; then harness/tools/extract-finder-icons.sh --launchservicesd; fi
 fi
-out=$(mktemp -d)
-trap 'rm -f "$out"/{RunningBoard,launchservicesd,libapple-lsd-shim.dylib,libapple-dock-prefs-shim.dylib,sugarplum-runningboardd}; rmdir "$out"' EXIT
+out=dist/apple-lsd/lsd
+rm -rf "$out"
+mkdir -p "$out"
 lipo "$root/$daemon" -thin x86_64 -output "$out/launchservicesd"
 echo "130d88446c9c62f549bb8ddea2bef13dd40402e80e1ffb5eea62f851ca562833  $out/launchservicesd" | shasum -a 256 -c -
 flags=(-arch x86_64 -mmacosx-version-min=11.0 "-Wl,-no_fixup_chains" -dynamiclib -Wall -Wextra -Werror)
@@ -26,13 +28,7 @@ clang "${flags[@]}" -install_name /usr/local/libexec/libapple-dock-prefs-shim.dy
 clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -fblocks \
     -Wall -Wextra -Werror -framework Foundation -framework CoreFoundation \
     harness/shims/sugarplum-runningboardd.m -o "$out/sugarplum-runningboardd"
-sky=dist/overlays/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
-[[ -s $sky ]] || { echo 'Run just build-overlays first' >&2; exit 1; }
-for file in "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd" "$sky"; do
+for file in "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd"; do
     commands=$(otool -l "$file")
     [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]
 done
-symbols=$(nm -gU "$sky")
-grep -q ' T __SLPSSetFrontProcessWithOptions$' <<< "$symbols"
-harness/vm/vm-ssh.sh 'mkdir -p ~/sugarplum-work/stage/apple-lsd'
-harness/vm/vm-scp.sh "$out/launchservicesd" "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd" "$sky" vm:sugarplum-work/stage/apple-lsd/

@@ -41,7 +41,7 @@ Guidance for coding agents working on Sugarplum.
 - **Our own SkyLight has no source here any more.** The runners that do not run on Apple's SkyLight yet load a build of commit `1dfc727`, made by [`scripts/build-legacy-skylight.sh`](scripts/build-legacy-skylight.sh). It cannot be changed, so WindowServer keeps every socket message, runtime path and file name it uses until the last runner moves ([goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client)).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
-- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
+- **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
 
 ## Build & Verification Workflows
 
@@ -51,7 +51,7 @@ Guidance for coding agents working on Sugarplum.
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-readiness.sh` and `test-vm-forward.sh`; they need Bash 5).
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-readiness.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5).
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
@@ -84,6 +84,7 @@ Guidance for coding agents working on Sugarplum.
 
 **Read [`docs/VM_TESTING.md`](docs/VM_TESTING.md) before any VM run**: launch commands, the DRM backend, thermal checks, garbage collection and the required Big Sur AppKit settings.
 
+- **Current binaries**: `just vm-test` builds and stages what is out of date and fails a run on any other binary ([how](harness/README.md#current-binaries)). Do not copy binaries to the VM by hand; quote the run's `BINARIES` line with its result.
 - **Native Wayland only**: never X11 or Xephyr. DRM runs must restore KDE's VT on every exit path.
 - **Match the VM run to the change**: run the smallest set of `just vm-test` modes that exercises what changed. Do not run `suite` as a routine check before committing or handing off.
   - Docs, comments, or Mac-side or offline-testable harness changes: no VM run. Run the offline checks.

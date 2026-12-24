@@ -1,4 +1,9 @@
 #!/usr/bin/env bash
+# `just vm-test MODE`: builds what is out of date with the working tree, copies what differs to the VM (vm-current.sh), then
+# runs MODE there. No build, vm-stage or deploy is needed before it, and a failed build or copy ends it before the test. The
+# runner fails if the files or the running compositor are not the ones staged here (sugarplum-vm-binaries.sh).
+# SUGARPLUM_HARNESS_WINDOWSERVER_BIN=PATH tests another compositor on purpose, a file on this Mac; the run then says
+# `NOT THE CURRENT TREE`. It cannot reach the modes whose compositor SDDM starts.
 # SUGARPLUM_HARNESS_BACKEND=drm (and SUGARPLUM_HARNESS_VT) are forwarded to the VM runners.
 # Stream macOS Foundation thermal states to the VM over this test's SSH connection.
 set -eu
@@ -7,6 +12,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 . "$here/vm-env.sh"
 vm_select_env
 vm_require debian
+# shellcheck source=vm-current.sh
+. "$here/vm-current.sh"
 case ${1:-paired} in
     apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-suite|apple-lifecycle|apple-bundles|apple-db|apple-icons)
         set -- "${1#apple-}" ;;
@@ -52,7 +59,6 @@ case ${1:-paired} in
             timemachine) bundle_names=(TimeMachine) ;;
             *) echo "Unsupported SUGARPLUM_HARNESS_MENU_EXTRA: $menu_extra (expected both, eject or timemachine)" >&2; exit 2 ;;
         esac
-        root=$(cd "$here/../.." && pwd)
         media="$root/media/20G1443"
         core=System/Library/CoreServices
         bundles=()
@@ -63,12 +69,10 @@ case ${1:-paired} in
             fi
             bundles+=("$extra_bundle")
         done
-        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "${bundles[@]}" \
-            "$root/config/cache-allowlists/systemuiserver-images.txt" vm:sugarplum-work/stage/ || exit 1
+        "$here/vm-scp.sh" -r "$media/root/$core/SystemUIServer.app" "${bundles[@]}" vm:sugarplum-work/stage/ || exit 1
         session="bash $stage/sugarplum-vm-sddm-session.sh"
         if [[ $1 == controlcenter ]]; then
-            "$here/vm-scp.sh" -r "$media/root/$core/ControlCenter.app" \
-                "$root/config/cache-allowlists/controlcenter-images.txt" vm:sugarplum-work/stage/ || exit 1
+            "$here/vm-scp.sh" -r "$media/root/$core/ControlCenter.app" vm:sugarplum-work/stage/ || exit 1
         fi
         command="$session install && SUGARPLUM_HARNESS_MENU_EXTRA=$(printf %q "$menu_extra") $session $1" ;;
     desktop-session)
@@ -85,16 +89,30 @@ case ${1:-paired} in
     paired|calculator|layout-de|textedit-windows) command="SUGARPLUM_HARNESS_MODE=${1:-paired} $native" ;;
     *) echo "Usage: $0 [paired|calculator|layout-de|textedit-windows|finder|finder-folder|finder-browse|menus|menu-perf|dock|lifecycle|bundles|db|icons|dock-launch|suite|drm-smoke|memory-entry|mach-relay|sddm-session|desktop-session|systemuiserver|controlcenter|apple-paired|apple-calculator|apple-finder-browse|apple-menus|apple-dock|apple-lifecycle|apple-bundles|apple-db|apple-icons|apple-suite]" >&2; exit 2 ;;
 esac
+if [[ -n $vm_override ]]; then
+    case ${1:-paired} in
+        sddm-session | desktop-session | systemuiserver | controlcenter)
+            die "$1 cannot test SUGARPLUM_HARNESS_WINDOWSERVER_BIN: SDDM starts the compositor in ~/sugarplum-work/bin" ;;
+    esac
+    command="export SUGARPLUM_HARNESS_WINDOWSERVER_BIN=\$HOME/$vm_override_dest; $command"
+fi
+vm_make_current
+command="export SUGARPLUM_HARNESS_MANIFEST=$VM_MANIFEST; $command"
 # Forward the harness variables (SUGARPLUM_HARNESS_BACKEND=drm just vm-test calculator) to the whole remote command line.
 # shellcheck source=vm-forward.sh
 . "$here/vm-forward.sh"
 command=$(vm_forward_env "$command")
+status=0
 if [[ $(uname -s) != Darwin ]]; then
-    exec "$here/vm-ssh.sh" "$command"
+    "$here/vm-ssh.sh" "$command" || status=$?
+    vm_say_not_current
+    exit "$status"
 fi
 # Redirect stdin away from the tested programs. SSH closing the pipe ends the sampler.
 while :; do
     state=$("$here/host-thermal.sh" --level) || state=unknown
     printf '%s\n' "$state" || break
     sleep 3
-done | "$here/vm-ssh.sh" "exec 3<&0 </dev/null; export SUGARPLUM_HARNESS_THERMAL_STREAM=1; $command"
+done | "$here/vm-ssh.sh" "exec 3<&0 </dev/null; export SUGARPLUM_HARNESS_THERMAL_STREAM=1; $command" || status=$?
+vm_say_not_current
+exit "$status"

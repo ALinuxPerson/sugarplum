@@ -60,6 +60,8 @@ docker run --rm --network=host \
                 done
             exit
         fi
+        # Cargo decides by mtime, so a source put back with an old mtime would leave the previous code in the binary.
+        cargo clean --workspace --release --target x86_64-unknown-linux-gnu
         cargo build --locked --package sugarplum-windowserver --release --target x86_64-unknown-linux-gnu
         binary=/target/x86_64-unknown-linux-gnu/release/sugarplum-windowserver
         file "$binary"

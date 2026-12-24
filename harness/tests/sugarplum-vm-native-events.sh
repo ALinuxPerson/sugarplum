@@ -81,7 +81,8 @@ done
 aqua_prefix_skylight_expect "$DPREFIX" || exit 1
 # shellcheck source=harness/tests/sugarplum-vm-relay.sh
 source "$stage/sugarplum-vm-relay.sh"
-artifacts=${SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS:-$stage/native-events}
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 windowserver=${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}
 XDG_RUNTIME_DIR=/run/user/$(id -u)
 export XDG_RUNTIME_DIR WAYLAND_DISPLAY=wayland-0 WINIT_UNIX_BACKEND=wayland QT_QPA_PLATFORM=wayland
@@ -323,20 +324,6 @@ exec > >(tee "$logs/harness.log") 2>&1
 sudo -A -v
 timeout -k 2 10 darling shutdown </dev/null > "$logs/setup.log" 2>&1 || true
 echo "SUGARPLUM_HARNESS_MODE=$mode SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$keyboard_layout SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
-backup=${SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP:-$work/backup-pre-native-events}
-lsd=System/Library/CoreServices/launchservicesd
-if [[ ! -d $backup ]]; then
-    mkdir -p "$backup"
-    cp -p "$DPREFIX/$lsd" "$backup/launchservicesd"
-    if [[ -f $windowserver ]]; then
-        cp -p "$windowserver" "$backup/sugarplum-windowserver"
-    elif [[ $windowserver == "$work/bin/sugarplum-windowserver" && -f $work/bin/aqua-windowserver ]]; then
-        cp -p "$work/bin/aqua-windowserver" "$backup/aqua-windowserver"
-    fi
-    echo "Backed up prior overlays to $backup"
-fi
-if [[ -f $artifacts/launchservicesd ]]; then install -m 0755 "$artifacts/launchservicesd" "$DPREFIX/$lsd"; fi
-if [[ -f $artifacts/sugarplum-windowserver ]]; then install -m 0755 "$artifacts/sugarplum-windowserver" "$windowserver"; fi
 install -m 0755 "$stage/libaqua-app-metadata-test.dylib" "$DPREFIX/usr/lib/libaqua-app-metadata-test.dylib"
 install -m 0755 "$stage/iokitd-patched" "$DPREFIX/usr/sbin/iokitd"
 darling_setup() {
@@ -362,6 +349,7 @@ test -S "$sock"
 # The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor.
 darling_setup
 relay_wait "$logs/mach-relay.log" || { echo "the relay did not start (see relay-launchd.log)"; exit 1; }
+aqua_check_binaries "$ws_pid" "$DPREFIX"
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
 # shellcheck disable=SC2034 # read by launch() in sugarplum-vm-apps.sh

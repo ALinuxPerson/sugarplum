@@ -8,7 +8,6 @@ echo "SUMMARY=$summary"
 exec > >(tee "$summary") 2>&1
 # The wrapper prepares the prefix and its launchservicesd, which every mode of the native runner needs.
 runner=$work/stage/sugarplum-vm-apple-lsd.sh
-sha256sum "$work/stage/apple-lsd/"{launchservicesd,RunningBoard,libapple-lsd-shim.dylib}
 for test in calculator paired layout-de; do
     count=1
     export SUGARPLUM_HARNESS_MODE=$test

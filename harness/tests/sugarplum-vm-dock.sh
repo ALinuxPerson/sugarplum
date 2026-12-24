@@ -42,6 +42,8 @@ source "$stage/sugarplum-vm-prefix.sh"
 source "$stage/sugarplum-vm-os-log.sh"
 # shellcheck source=sugarplum-vm-trace.sh
 source "$stage/sugarplum-vm-trace.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
 echo "daefa8a250c97dbf4e08e0d36a66b67a82669f811a639ad65608b3159f3cc3bd  $DPREFIX$exe" | sha256sum -c -
@@ -64,7 +66,7 @@ if [[ $(aqua_backend) != drm ]]; then
     exit 2
 fi
 if [[ ! -s $stage/dock-images.txt ]]; then
-    echo "$stage/dock-images.txt is missing or empty; run harness/vm-stage.sh" >&2
+    echo "$stage/dock-images.txt is missing or empty; run it through just vm-test" >&2
     exit 1
 fi
 app_pids=()
@@ -169,7 +171,7 @@ grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
 grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 aqua_backend_enter "$logs/compositor.pid"
 SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
-    aqua_backend_exec "$work/bin/sugarplum-windowserver" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
+    aqua_backend_exec "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
 echo "$ws" > "$logs/compositor.pid"
 for ((i=0; i<75; i++)); do
@@ -178,6 +180,7 @@ for ((i=0; i<75; i++)); do
 done
 test -S "$sock"
 grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
+aqua_check_binaries "$ws" "$DPREFIX"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:/usr/lib/libFosl_dynamic.dylib
 images+=:$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")

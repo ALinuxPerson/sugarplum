@@ -109,6 +109,8 @@ exec > >(tee "$logs/harness.log") 2>&1
 source "$stage/sugarplum-vm-vt.sh"
 # shellcheck source=harness/sugarplum-vm-input.sh
 source "$stage/sugarplum-vm-input.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 aqua_input_dir=$logs
 start=$SECONDS
 python=/usr/bin/python3
@@ -454,6 +456,7 @@ step_e() {
     ws_logdir=$(readlink -f "$session/current")
     log "session logs: $ws_logdir"
     log "windowserver pid=$(ws_pid) active VT=$(active_tty)"
+    aqua_check_binaries "$(ws_pid)" "$work/prefix-apple-desktop" || return 1
     grep -iE 'libseat|logind|seatd' "$ws_logdir/wayland.log" "$ws_logdir/windowserver.log" 2>/dev/null | head -n 5 | tee "$logs/libseat.txt" || true
     loginctl show-session "$new_id" -p State -p Active | tee -a "$logs/session-show.txt"
 }

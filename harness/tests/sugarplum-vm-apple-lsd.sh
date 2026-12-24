@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Configure Apple's process manager for native events, SDDM, Finder and Dock.
-# build-apple-lsd.sh stages the daemon, RunningBoard, SkyLight and the shim.
+# just vm-test and just vm-stage stage the daemon, RunningBoard, SkyLight and the shim.
 # The session case prepares its prefix without starting a second compositor.
 # shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
 set -Eeuo pipefail
@@ -181,8 +181,6 @@ fi
 marker=$(mktemp)
 status=0
 SUGARPLUM_HARNESS_MODE=${SUGARPLUM_HARNESS_MODE:-calculator} \
-    SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS=$stage/apple-lsd \
-    SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP=$work/backup-apple-lsd \
     bash "$stage/sugarplum-vm-native-events.sh" || status=$?
 logs=$(find "$work/logs" -maxdepth 1 -type d -name 'native-events-*' -newer "$marker" | sort | tail -1)
 rm -f "$marker"

@@ -30,6 +30,8 @@ exec > >(tee "$logs/harness.log") 2>&1
 source "$stage/sugarplum-vm-vt.sh"
 # shellcheck source=sugarplum-vm-input.sh
 source "$stage/sugarplum-vm-input.sh"
+# shellcheck source=harness/tests/sugarplum-vm-binaries.sh
+source "$stage/sugarplum-vm-binaries.sh"
 
 log() { printf '%s harness: %s\n' "$(date +%H:%M:%S.%3N)" "$*"; }
 fail() { log "FAIL: $*"; exit 1; }
@@ -91,6 +93,7 @@ echo $! > "$pidfile"
 wait_log 'Smithay DRM compositor started' "$ws_log" 15 || fail "compositor did not start (see $ws_log)"
 grep -E 'drm backend device=|renderer gles|input device added' "$ws_log" | head -n 12 || true
 kill -0 "$(cat "$pidfile")" || fail "compositor exited"
+aqua_check_binaries "$(cat "$pidfile")" '' || fail "stale binaries"
 
 log "step 2: DRM state"
 {

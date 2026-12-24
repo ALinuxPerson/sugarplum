@@ -1,0 +1,30 @@
+//! The parts of a message body that more than one module lays out.
+
+use sugarplum_models::ReturnCode;
+use zerocopy::little_endian::I32;
+use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+
+use crate::message::NdrRecord;
+
+/// The body of a reply that holds a status and one boolean.
+#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
+#[repr(C)]
+pub(crate) struct BoolBody {
+    ndr: NdrRecord,
+    ret_code: I32,
+    value: u8,
+    pad: [u8; 3],
+}
+const _: () = assert!(size_of::<BoolBody>() == 16);
+
+/// The status is success.
+impl From<bool> for BoolBody {
+    fn from(value: bool) -> Self {
+        Self {
+            ndr: NdrRecord::LITTLE_ENDIAN,
+            ret_code: ReturnCode::SUCCESS.0.into(),
+            value: value.into(),
+            pad: [0; 3],
+        }
+    }
+}

@@ -1,6 +1,7 @@
 //! The replies to the requests of a window's backing.
 
 mod impls;
+mod raw;
 
 use sugarplum_models::{PortHandle, Stride};
 

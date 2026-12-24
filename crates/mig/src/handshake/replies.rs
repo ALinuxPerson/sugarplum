@@ -1,6 +1,7 @@
 //! The replies to the handshake requests.
 
 mod impls;
+mod raw;
 
 use sugarplum_models::{ConnectionId, Pid};
 

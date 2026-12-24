@@ -50,6 +50,7 @@ mod macros;
 pub mod menu_bar;
 pub mod message;
 pub mod plist;
+mod raw;
 pub mod region;
 pub mod request;
 pub mod routine;

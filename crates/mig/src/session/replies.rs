@@ -2,6 +2,7 @@
 
 mod base;
 mod impls;
+mod raw;
 
 use sugarplum_models::{DesktopRect, DockOrientation, DockReason, PortHandle, ReturnCode};
 

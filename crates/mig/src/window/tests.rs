@@ -402,3 +402,27 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
         Some(61)
     );
 }
+
+#[test]
+fn every_field_of_a_reply_has_its_own_place() {
+    fn body(reply: &impl ReplyMessage) -> Vec<u8> {
+        Message::parse(&reply.encode()).unwrap().body[8..].to_vec()
+    }
+    assert_eq!(
+        body(&CreateWindowReply {
+            state: PortHandle::memory(0).unwrap(),
+            wid: WindowId(0x0403_0201),
+            connection: ConnectionId(0x0807_0605),
+            unknown: 0x0c0b_0a09,
+            one: 0x100f_0e0d,
+            color_space: ColorSpaceId(0x1413_1211),
+        }),
+        (1..=20).collect::<Vec<u8>>()
+    );
+    for (value, byte) in [(true, 1), (false, 0)] {
+        assert_eq!(
+            body(&BoolReply::<WindowIsOrderedIn>::new(value)),
+            [0, 0, 0, 0, byte, 0, 0, 0]
+        );
+    }
+}

@@ -1,32 +1,16 @@
 //! What the session replies are built with, and the recorded data some of them carry.
 
-use sugarplum_models::{MessageId, ReturnCode};
-use zerocopy::little_endian::I32;
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+use sugarplum_models::MessageId;
 
-use crate::message::{MessageBuilder, NdrRecord};
+use crate::message::MessageBuilder;
+use crate::raw::BoolBody;
 use crate::routine::RequestMessage;
-
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct BoolBody {
-    ndr: NdrRecord,
-    ret_code: I32,
-    value: u8,
-    pad: [u8; 3],
-}
-
-const _: () = assert!(size_of::<BoolBody>() == 16);
 
 /// A reply that holds a status and one boolean (40 bytes).
 pub(super) fn bool_reply(request: MessageId, value: bool) -> Vec<u8> {
-    let body = BoolBody {
-        ndr: NdrRecord::LITTLE_ENDIAN,
-        ret_code: ReturnCode::SUCCESS.0.into(),
-        value: u8::from(value),
-        pad: [0; 3],
-    };
-    MessageBuilder::reply_to(request).fixed(&body).build()
+    MessageBuilder::reply_to(request)
+        .fixed(&BoolBody::from(value))
+        .build()
 }
 
 /// The reply of a connection notification switch.

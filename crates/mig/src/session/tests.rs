@@ -628,3 +628,50 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     assert_eq!(ours.header.id, theirs.header.id);
     assert_eq!(ours.header.size, 56);
 }
+
+#[test]
+fn every_field_of_a_reply_has_its_own_place() {
+    fn body(reply: &impl ReplyMessage) -> Vec<u8> {
+        Message::parse(&reply.encode()).unwrap().body[8..].to_vec()
+    }
+    assert_eq!(
+        body(&SetNotificationsReply {
+            status: ReturnCode::SUCCESS,
+            word: Word(0x0403_0201)
+        }),
+        [0, 0, 0, 0, 1, 2, 3, 4]
+    );
+    assert_eq!(
+        body(&GetAppearanceThemeReply {
+            theme: Word(0x0403_0201)
+        }),
+        [0, 0, 0, 0, 1, 2, 3, 4]
+    );
+    assert_eq!(
+        body(&GetDebugOptionsReply {
+            options: Word(0x0403_0201)
+        }),
+        [0, 0, 0, 0, 1, 2, 3, 4]
+    );
+    assert_eq!(
+        body(&GetSystemUIHasRTLDirectionReply { rtl: true }),
+        [0, 0, 0, 0, 1, 0, 0, 0]
+    );
+    assert_eq!(
+        body(&ServerMightHaveAccelerationReply { accelerated: true }),
+        [0, 0, 0, 0, 1, 0, 0, 0]
+    );
+    assert_eq!(
+        body(&GetSpaceManagementModeReply {
+            mode: 0x0807_0605_0403_0201
+        }),
+        [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+    );
+    assert_eq!(
+        body(&GetWindowServerTimebaseReply {
+            numerator: 0x0403_0201,
+            denominator: 0x0807_0605
+        }),
+        [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
+    );
+}

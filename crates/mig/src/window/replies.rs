@@ -2,6 +2,7 @@
 
 mod base;
 mod impls;
+mod raw;
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, PortHandle, WindowId,

@@ -1,16 +1,17 @@
 //! How the window replies are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::{ConnectionId, ReturnCode, WindowId, WindowPoint};
-use zerocopy::little_endian::{I32, U32};
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+use zerocopy::little_endian::U32;
 
 use super::base::words_routines;
+use super::raw::CreateReplyBody;
 use super::{
     BoolReply, CreateWindowReply, FindWindowReply, FoundWindow, MovementGroupReply,
     ResolutionReply, ShapeBoundsReply, WindowTransformReply, WordsReply, WordsRoutine,
 };
 use crate::body::Field;
-use crate::message::{Disposition, MessageBuilder, NdrRecord};
+use crate::message::{Disposition, MessageBuilder};
+use crate::raw::BoolBody;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::requests::{
@@ -114,27 +115,13 @@ impl<R> BoolReply<R> {
     }
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct BoolBody {
-    ndr: NdrRecord,
-    code: I32,
-    value: u8,
-    pad: [u8; 3],
-}
-const _: () = assert!(size_of::<BoolBody>() == 16);
-
 impl<R: RequestMessage> ReplyMessage for BoolReply<R> {
     type Request = R;
 
     fn encode(&self) -> Vec<u8> {
-        let body = BoolBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            code: ReturnCode::SUCCESS.0.into(),
-            value: u8::from(self.value),
-            pad: [0; 3],
-        };
-        MessageBuilder::reply_to(R::ID).fixed(&body).build()
+        MessageBuilder::reply_to(R::ID)
+            .fixed(&BoolBody::from(self.value))
+            .build()
     }
 }
 
@@ -155,34 +142,13 @@ impl ReplyMessage for MovementGroupReply {
     }
 }
 
-/// `NDR`, then `CreateWindow`'s reply fields after its port descriptor.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct CreateReplyBody {
-    ndr: NdrRecord,
-    wid: U32,
-    connection: U32,
-    unknown: U32,
-    one: U32,
-    color_space: U32,
-}
-const _: () = assert!(size_of::<CreateReplyBody>() == 28);
-
 impl ReplyMessage for CreateWindowReply {
     type Request = CreateWindow;
 
     fn encode(&self) -> Vec<u8> {
-        let body = CreateReplyBody {
-            ndr: NdrRecord::LITTLE_ENDIAN,
-            wid: self.wid.0.into(),
-            connection: self.connection.0.into(),
-            unknown: self.unknown.into(),
-            one: self.one.into(),
-            color_space: self.color_space.0.into(),
-        };
         MessageBuilder::reply_to(CreateWindow::ID)
             .port(self.state, Disposition::MoveSend)
-            .fixed(&body)
+            .fixed(&CreateReplyBody::from(self))
             .build()
     }
 }

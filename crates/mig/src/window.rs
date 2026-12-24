@@ -9,25 +9,74 @@
 mod replies;
 mod requests;
 
-use crate::body::{BodyReader, Codec, OutOfLine};
+use std::time::Duration;
+
+use bitflags::bitflags;
+
+use crate::body::{BodyReader, Codec, Field, OutOfLine};
 use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
 
 pub use replies::*;
 pub use requests::*;
 
-/// Which transform [`GetWindowTransform`] asks for.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TransformSelector(pub u32);
-
-impl TransformSelector {
-    /// The window's main transform, from desktop points to the window's own. Every sample asks for this one. Any other
-    /// value is the id of a transform stored beside it (`SLSGetWindowTransform` always asks for 0), and the reply is the
-    /// identity if none is stored under it.
-    pub const MAIN: Self = Self(0x7fff_ff00);
+bitflags! {
+    /// The edges of a snapping rectangle that a dragged window can stop at.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SnappingEdges: u64 {
+        /// The left one.
+        const LEFT = 0x1;
+        /// The top one.
+        const TOP = 0x2;
+        /// The right one.
+        const RIGHT = 0x4;
+        /// The bottom one.
+        const BOTTOM = 0x8;
+    }
 }
 
-wire!(newtype Field: TransformSelector);
+/// How long a fade takes, which is an `f32` of seconds on the wire.
+///
+/// It keeps the number as sent beside the time, and is encoded from it: a [`Duration`] rounds to nanoseconds, and cannot hold
+/// every `f32`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FadeTime {
+    time: Option<Duration>,
+    sent: f32,
+}
+
+impl FadeTime {
+    /// The fade time an app sends as this many seconds.
+    #[must_use]
+    pub fn from_secs_f32(sent: f32) -> Self {
+        // `f32::max` makes a 0 of NaN, which is no time.
+        let time = Duration::try_from_secs_f32(sent.max(0.0))
+            .ok()
+            .filter(|_| !sent.is_nan());
+        Self { time, sent }
+    }
+
+    /// The time: zero for a negative number, and `None` for NaN, infinity and a number too large for a [`Duration`].
+    #[must_use]
+    pub const fn time(self) -> Option<Duration> {
+        self.time
+    }
+
+    /// The number of seconds as sent, for a log.
+    #[must_use]
+    pub const fn as_sent(self) -> f32 {
+        self.sent
+    }
+}
+
+impl Field for FadeTime {
+    fn from_word(word: u32) -> Self {
+        Self::from_secs_f32(f32::from_word(word))
+    }
+    fn word(self) -> u32 {
+        self.sent.word()
+    }
+}
 
 /// A value of a window property: what the recordings carry (a binary plist with one object).
 #[derive(Clone, Debug, PartialEq)]

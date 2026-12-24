@@ -45,11 +45,12 @@
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `tests/stub_errors.rs` names the stubs and tests each rule.
 
+use euclid::Transform2D;
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
     EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
-    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, UpdateSeed, VirtualKeycode, WindowId,
-    WindowLevel, WindowTags,
+    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, TransformPlacement, UpdateSeed,
+    VirtualKeycode, WindowId, WindowLevel, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -113,6 +114,17 @@ impl Words for DesktopPoint {
     const WORDS: usize = 2;
     fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
         body.value::<[i32; 2]>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(self.to_array())
+    }
+}
+
+/// A transform: its six numbers in the order of a `CGAffineTransform`.
+impl<Src, Dst> Words for Transform2D<f32, Src, Dst> {
+    const WORDS: usize = 6;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value().map(Self::from_array)
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.to_array())
@@ -247,6 +259,7 @@ wire!(newtype Field:
     ColorSpaceId,
     SymbolicHotKey,
     SpaceMask,
+    TransformPlacement,
     WindowId,
 );
 wire!(bitflags Field: EventFlags, EventMask);

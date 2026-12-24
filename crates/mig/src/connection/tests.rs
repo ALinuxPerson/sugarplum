@@ -1,4 +1,4 @@
-use sugarplum_models::{EventFlags, PortHandle, UpdateSeed, VirtualKeycode};
+use sugarplum_models::{ConnectionId, EventFlags, PortHandle, UpdateSeed, VirtualKeycode};
 
 use super::*;
 use crate::message::Message;
@@ -122,5 +122,28 @@ fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
     // Caps Lock, the Help key's bit and a side's bit.
     for modifiers in [0x1_0000, 0x40_0000, 0x4_0001] {
         assert!(!valid(modifiers), "{modifiers:#x}");
+    }
+}
+
+#[test]
+fn obscuring_the_cursor_and_spinning_are_one_word_each() {
+    // The first is recorded in `goal27-mig-paired-3`; the second has no recording.
+    let request = |id: u32, word: u32| {
+        [0, 36, 0, 0, 0, id, 0, 1, word]
+            .map(u32::to_le_bytes)
+            .concat()
+    };
+    let obscure = ObscureCursor {
+        cid: ConnectionId(0x3793),
+    };
+    let recorded = request(29818, 0x3793);
+    assert_eq!(obscure.encode(), recorded);
+    let decoded = ObscureCursor::decode(&Message::parse(&recorded).unwrap());
+    assert_eq!(decoded, Ok(obscure));
+    // A flag is its low byte.
+    for (word, spinning) in [(0, false), (1, true), (0xdead_be00, false)] {
+        let message = request(29582, word);
+        let decoded = ConnectionSetSpinning::decode(&Message::parse(&message).unwrap());
+        assert_eq!(decoded, Ok(ConnectionSetSpinning { spinning }), "{word:#x}");
     }
 }

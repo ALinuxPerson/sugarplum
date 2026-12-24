@@ -1,11 +1,11 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, EventMask, HostTime, MessageId, PortHandle, PortKind, SpaceMask,
-    WindowId, WindowPoint, WindowTags,
+    ColorSpaceId, ConnectionId, DesktopRect, EventMask, HostTime, MessageId, PortHandle, PortKind,
+    SpaceMask, TransformPlacement, WindowId, WindowLocal, WindowPoint, WindowTags,
 };
 use zerocopy::little_endian::U32;
 
 use super::*;
-use crate::message::Message;
+use crate::message::{HEADER_LEN, Message};
 use crate::region::Region;
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -75,23 +75,32 @@ fn a_window_transform_is_asked_for_and_answered_as_recorded() {
     let decoded = decode(PortKind::Connection, GetWindowTransform::ID, &recorded).unwrap();
     let request = GetWindowTransform {
         wid: WindowId(0x3f),
-        selector: TransformSelector::MAIN,
+        placement: TransformPlacement::MAIN,
     };
     assert_eq!(decoded, Call::Window(WindowCall::GetTransform(request)));
     assert_eq!(decoded.encode(), Some(recorded));
     // Its reply, and the one of `goal27-mig-paired-nohost` while the window was scaled, from the status on.
-    for (transform, words) in [
+    // Those are main transforms; a stored one has its options in front.
+    let main = |numbers| WindowTransformReply::Main(euclid::Transform2D::from_array(numbers));
+    let stored = WindowTransformReply::Stored {
+        options: 4,
+        transform: euclid::Transform2D::scale(0.5, 1.0),
+    };
+    for (reply, words) in [
         (
-            [1.0, 0.0, 0.0, 1.0, -118.0, -54.0],
+            main([1.0, 0.0, 0.0, 1.0, -118.0, -54.0]),
             "00000000000000000000803f00000000000000000000803f0000ecc2000058c2",
         ),
         (
-            [11.815_763, 0.0, 0.0, 11.815_763, -4_563.279, -3_212.203],
+            main([11.815_763, 0.0, 0.0, 11.815_763, -4_563.279, -3_212.203]),
             "00000000000000005e0d3d4100000000000000005e0d3d413b9a8ec53fc348c5",
         ),
+        (
+            stored,
+            "00000000040000000000003f00000000000000000000803f0000000000000000",
+        ),
     ] {
-        let transform = euclid::Transform2D::from_array(transform);
-        let reply = ReplyMessage::encode(&WindowTransformReply { transform });
+        let reply = ReplyMessage::encode(&reply);
         assert_eq!(reply.len(), 64);
         assert_eq!(Message::parse(&reply).unwrap().body[8..], hex(words));
     }
@@ -425,4 +434,208 @@ fn every_field_of_a_reply_has_its_own_place() {
             [0, 0, 0, 0, byte, 0, 0, 0]
         );
     }
+}
+
+/// A request in the relay's form, from its words after the header.
+fn recorded_request(id: MessageId, words: &[u32]) -> Vec<u8> {
+    let size = (HEADER_LEN + size_of_val(words)) as u32;
+    [0, size, 0, 0, 0, id.0.cast_unsigned()]
+        .iter()
+        .chain(words)
+        .flat_map(|word| word.to_le_bytes())
+        .collect()
+}
+
+#[test]
+fn a_window_transform_is_set_as_recorded() {
+    // The first and the third step of the animation that opens window 0x3f in `goal27-mig-paired-3`, and the first of the
+    // slide of window 0x49.
+    let animation = TransformPlacement(0x800_0000);
+    for (placement, wid, bits) in [
+        (
+            animation,
+            0x3f,
+            [0x447a_0000, 0x447a_0000, 0xc88e_ec60, 0xc868_3080],
+        ),
+        (
+            animation,
+            0x3f,
+            [0x4070_414c, 0x4070_414c, 0xc449_babc, 0xc423_dcb5],
+        ),
+        (
+            TransformPlacement(0x800_0001),
+            0x49,
+            [0x3f80_0000, 0x3f80_0000, 0, 0x41fc_a95c],
+        ),
+    ] {
+        let [a, d, tx, ty] = bits;
+        let recorded = recorded_request(
+            SetWindowTransform::ID,
+            &[
+                0,
+                1,
+                placement.0.cast_unsigned(),
+                0,
+                wid,
+                a,
+                0,
+                0,
+                d,
+                tx,
+                ty,
+            ],
+        );
+        assert_eq!(recorded.len(), 68);
+        let [a, d, tx, ty] = bits.map(f32::from_bits);
+        let request = SetWindowTransform {
+            placement,
+            options: 0,
+            wid: WindowId(wid),
+            transform: euclid::Transform2D::new(a, 0.0, 0.0, d, tx, ty),
+        };
+        let message = Message::parse(&recorded).unwrap();
+        assert_eq!(SetWindowTransform::decode(&message), Ok(request));
+        assert_eq!(request.encode(), recorded);
+    }
+}
+
+#[test]
+fn an_opening_window_grows_about_its_centre() {
+    // The first recorded transform, for a window of 586 by 476: the inverse of the picture at a thousandth of the size.
+    let transform = euclid::Transform2D::<f32, WindowLocal, WindowLocal>::new(
+        1000.0, 0.0, 0.0, 1000.0, -292_707.0, -237_762.0,
+    );
+    let centre = euclid::point2(293.0, 238.0);
+    assert_eq!(transform.transform_point(centre), centre);
+    let corner = transform
+        .inverse()
+        .unwrap()
+        .transform_point(euclid::point2(0.0, 0.0));
+    assert!((corner.x - 292.707).abs() < 1e-3 && (corner.y - 237.762).abs() < 1e-3);
+}
+
+#[test]
+fn a_window_alpha_is_a_window_an_opacity_and_seconds() {
+    let request = SetWindowListAlpha {
+        wid: WindowId(0x3f),
+        alpha: 0.5,
+        duration: FadeTime::from_secs_f32(0.25),
+    };
+    let bytes = recorded_request(
+        SetWindowListAlpha::ID,
+        &[0, 1, 0x3f, 0x3f00_0000, 0x3e80_0000],
+    );
+    assert_eq!(bytes.len(), 44);
+    let message = Message::parse(&bytes).unwrap();
+    assert_eq!(SetWindowListAlpha::decode(&message), Ok(request));
+    assert_eq!(request.encode(), bytes);
+}
+
+#[test]
+fn a_fade_time_is_a_duration_and_is_encoded_as_it_was_sent() {
+    let nanos = Duration::from_nanos;
+    for (sent, time) in [
+        (0.0, Some(Duration::ZERO)),
+        (-0.0, Some(Duration::ZERO)),
+        (-1.0, Some(Duration::ZERO)),
+        (f32::NEG_INFINITY, Some(Duration::ZERO)),
+        (0.25, Some(nanos(250_000_000))),
+        // Numbers a `Duration` rounds: a fraction with no exact nanoseconds, and less than half of one.
+        (0.005_000_001, Some(nanos(5_000_001))),
+        (1e-12, Some(Duration::ZERO)),
+        (f32::MIN_POSITIVE / 2.0, Some(Duration::ZERO)),
+        // The most a `Duration` holds is less than 2^64 seconds.
+        (2.0f32.powi(63), Some(Duration::from_secs(1 << 63))),
+        (2.0f32.powi(64), None),
+        (f32::MAX, None),
+        (f32::INFINITY, None),
+        (f32::NAN, None),
+        (-f32::NAN, None),
+    ] {
+        assert_eq!(FadeTime::from_word(sent.to_bits()).time(), time, "{sent}");
+    }
+    // Every sign and exponent, with the lowest, highest and some other fractions, NaNs with a payload included.
+    for top in 0..0x200 {
+        for fraction in [0, 1, 0x2a_aaaa, 0x40_0000, 0x55_5555, 0x7f_ffff] {
+            let word = (top << 23) | fraction;
+            assert_eq!(FadeTime::from_word(word).word(), word, "{word:#x}");
+        }
+    }
+}
+
+#[test]
+fn snapping_rectangles_are_asked_for_and_answered_as_recorded() {
+    // `goal27-mig-paired-3`: TextEdit's window at 118 54 with Calculator's at 840 60, when its resize starts.
+    let recorded = recorded_request(GetWindowSnappingRects2::ID, &[0, 1, 0x3f, 32, 0, 4, 0]);
+    let request = GetWindowSnappingRects2 {
+        wid: WindowId(0x3f),
+        max_rects: 32,
+        max_screens: 4,
+    };
+    let message = Message::parse(&recorded).unwrap();
+    assert_eq!(GetWindowSnappingRects2::decode(&message), Ok(request));
+    assert_eq!(request.encode(), recorded);
+
+    let snap = |rect| SnappingRect {
+        rect,
+        edges: SnappingEdges::all(),
+    };
+    let calculator = snap(DesktopRect::new(840, 60, 232, 321));
+    let dock = snap(DesktopRect::new(43, 730, 1193, 70));
+    let reply = GetWindowSnappingRects2Reply::new(
+        &request,
+        vec![calculator, dock],
+        vec![DesktopRect::new(0, 0, 1280, 800)],
+        Some(DesktopRect::new(118, 54, 601, 491)),
+    );
+    let bytes = reply.encode();
+    assert_eq!(bytes.len(), 208);
+    #[rustfmt::skip]
+    let words = [
+        0_u32, 2, // The status and the number of rectangles.
+        0, 0x408a_4000, 0, 0x404e_0000, 0, 0x406d_0000, 0, 0x4074_1000, // Calculator.
+        0, 0x4045_8000, 0, 0x4086_d000, 0, 0x4092_a400, 0, 0x4051_8000, // The Dock.
+        2, 0xf, 0, 0xf, 0, // Their edges.
+        2, 0, // All of them.
+        1, 0, 0, 0, 0, 0, 0x4094_0000, 0, 0x4089_0000, // The display.
+        1, 0, // All of them.
+        0, 0x405d_8000, 0, 0x404b_0000, 0, 0x4082_c800, 0, 0x407e_b000, // The window.
+    ];
+    let want = words.map(u32::to_le_bytes).concat();
+    assert_eq!(Message::parse(&bytes).unwrap().body[8..], want);
+}
+
+#[test]
+fn a_snapping_reply_counts_what_it_has_no_room_for() {
+    let rects = vec![
+        SnappingRect {
+            rect: DesktopRect::new(0, 0, 10, 10),
+            edges: SnappingEdges::all(),
+        };
+        MAX_SNAPPING_RECTS + 1
+    ];
+    let screens = vec![DesktopRect::new(0, 0, 1280, 800)];
+    let reply = |max_rects, max_screens| {
+        let request = GetWindowSnappingRects2 {
+            wid: WindowId(1),
+            max_rects,
+            max_screens,
+        };
+        GetWindowSnappingRects2Reply::new(&request, rects.clone(), screens.clone(), None)
+    };
+    for (max, count) in [(0, 0), (3, 3), (u64::MAX, MAX_SNAPPING_RECTS)] {
+        let reply = reply(max, max);
+        assert_eq!(
+            (reply.rects.len(), reply.total_rects),
+            (count, 1025),
+            "{max}"
+        );
+        assert_eq!(
+            (reply.screens.len(), reply.total_screens),
+            (count.min(1), 1)
+        );
+    }
+    // A window that does not exist: no frame, which is not the frame of an empty window.
+    let bytes = reply(0, 0).encode();
+    assert_eq!(bytes[bytes.len() - 32..], [0xff; 32]);
 }

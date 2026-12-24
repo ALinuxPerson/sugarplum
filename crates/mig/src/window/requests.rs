@@ -3,12 +3,14 @@
 mod base;
 mod impls;
 
+use euclid::Transform2D;
 use sugarplum_models::{
     BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, HostTime, OrderMode,
-    PixelScale, ProcessSerialNumber, WindowId, WindowLevel, WindowLocal, WindowTags,
+    PixelScale, ProcessSerialNumber, TransformPlacement, WindowId, WindowLevel, WindowLocal,
+    WindowTags,
 };
 
-use super::{PropertyValue, TransformSelector, WindowRight};
+use super::{FadeTime, PropertyValue, WindowRight};
 use crate::body::{InlineRegion, List, Name, OutOfLine};
 use crate::macros::{calls, request};
 use crate::menu_bar::SetMenuBars;
@@ -307,8 +309,60 @@ request! {
     GetWindowTransform = 29234 {
         /// The window.
         wid: WindowId,
-        /// Which transform.
-        selector: TransformSelector,
+        /// Which transform: [`TransformPlacement::MAIN`] in every sample. Any other value is one that
+        /// [`SetWindowTransform`] set (`SLSGetWindowTransform` always asks for 0), and the reply is the identity if none is
+        /// stored under it.
+        placement: TransformPlacement,
+    }
+}
+
+request! {
+    /// `SetWindowTransform` (29233, 92 samples, no reply port): draw a window scaled, moved or turned without changing its
+    /// frame. AppKit animates TextEdit's window with it when it opens it, and slides one.
+    ///
+    /// The window keeps one transform for each placement. An identity removes it, and one that cannot be inverted is
+    /// logged and changes nothing.
+    #[derive(Copy)]
+    SetWindowTransform = 29233 {
+        /// Which of the window's transforms to set: `0x8000000` for the animation of the opening window and `0x8000001` for the
+        /// slide.
+        placement: TransformPlacement,
+        /// Not understood: 0 in every sample. The server gives bit `0x4` a meaning of its own when it combines transforms.
+        options: u32,
+        /// The window.
+        wid: WindowId,
+        /// The inverse of what is drawn: it maps a point of the picture to the point of the window that is shown there, both
+        /// from the window's top left corner. The opening animation starts at scale 1000 about the window's centre, so the
+        /// picture starts at a thousandth of its size.
+        transform: Transform2D<f32, WindowLocal, WindowLocal>,
+    }
+}
+
+request! {
+    /// `SetWindowListAlpha` (29241, no recording; the layout is from the stub): set how opaque a window is, at once or with a
+    /// fade. In our runs it has no reply port.
+    #[derive(Copy)]
+    SetWindowListAlpha = 29241 {
+        /// The window.
+        wid: WindowId,
+        /// The opacity from 0 to 1. The server clamps it.
+        alpha: f32,
+        /// How long the fade from the current opacity takes. Zero ends a fade and changes it at once.
+        duration: FadeTime,
+    }
+}
+
+request! {
+    /// `GetWindowSnappingRects2` (29264, 4 samples): what a window can snap to while it is resized, which AppKit asks when a live
+    /// resize starts. Reply: [`GetWindowSnappingRects2Reply`](super::GetWindowSnappingRects2Reply).
+    #[derive(Copy, Eq)]
+    GetWindowSnappingRects2 = 29264 {
+        /// The window that is resized.
+        wid: WindowId,
+        /// The most rectangles to return: 32 in every sample. The server returns no more than [`MAX_SNAPPING_RECTS`](super::MAX_SNAPPING_RECTS).
+        max_rects: u64,
+        /// The most displays to return: 4 in every sample. The server returns no more than [`MAX_SNAPPING_RECTS`](super::MAX_SNAPPING_RECTS).
+        max_screens: u64,
     }
 }
 

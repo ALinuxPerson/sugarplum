@@ -23,13 +23,13 @@ use sugarplum_mig::window::{
     SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
     SetWindowIsOneShot, SetWindowLevel, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
     SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
-    ShapeBoundsReply, ShapeWindow, TerminateWindow, TransformSelector, WINDOW_STATE_PAGE_SIZE,
-    WindowCall, WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy,
-    WindowSetShadowProperties, WindowTransformReply, done,
+    ShapeBoundsReply, ShapeWindow, TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall,
+    WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
+    WindowTransformReply, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
-    ReturnCode, Seq, WindowId, WindowLevel, WindowTags,
+    ReturnCode, Seq, TransformPlacement, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
 use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
@@ -814,13 +814,19 @@ fn right_holder(right: WindowRight, owner: Option<ConnectionId>) -> Answer {
 /// The answer to `GetWindowTransform` for a window at `origin`. No window is ever scaled or moved by a transform here, so its
 /// main one is the translation that a window at rest has. No others are stored, and Big Sur answers the identity for those.
 fn window_transform(request: GetWindowTransform, origin: DesktopPoint) -> Answer {
-    let transform = if request.selector == TransformSelector::MAIN {
+    let answer = if request.placement == TransformPlacement::MAIN {
         // Subtracted from 0 and not negated, which would make a 0 a -0.
-        euclid::Transform2D::translation(0.0 - origin.x as f32, 0.0 - origin.y as f32)
+        WindowTransformReply::Main(euclid::Transform2D::translation(
+            0.0 - origin.x as f32,
+            0.0 - origin.y as f32,
+        ))
     } else {
-        euclid::Transform2D::identity()
+        WindowTransformReply::Stored {
+            options: 0,
+            transform: euclid::Transform2D::identity(),
+        }
     };
-    reply(ReplyMessage::encode(&WindowTransformReply { transform }))
+    reply(ReplyMessage::encode(&answer))
 }
 
 /// Whether a request only reads a window. The getters answer for any window of any process, as SkyLight's do; everything

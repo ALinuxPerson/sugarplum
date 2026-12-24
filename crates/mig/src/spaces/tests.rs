@@ -1,8 +1,12 @@
-use sugarplum_models::{ConnectionId, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowTags};
+use sugarplum_models::{
+    ConnectionId, Desktop, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowTags,
+};
 
 use super::*;
 use crate::message::Message;
+use crate::region::Region;
 use crate::routine::{ReplyMessage, RequestMessage};
+use crate::session::ArrayReply;
 
 /// The body of a reply after the NDR record and the status, which is 0.
 fn values(reply: &[u8]) -> Vec<u8> {
@@ -85,4 +89,28 @@ fn a_window_list_names_its_spaces_out_of_line() {
         .concat();
     assert_eq!(message.body[8..], body);
     assert_eq!(CopyWindowsWithOptionsAndTags::decode(&message), Ok(request));
+}
+
+#[test]
+fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
+    // `goal27-mig-paired-3`: Space 1 has all of the 1280x800 display.
+    let request = SpaceCopyManagedShape { space: SpaceId(1) };
+    let recorded = [0, 40, 0, 0, 0, 29562, 0, 1, 1, 0_u32]
+        .map(u32::to_le_bytes)
+        .concat();
+    assert_eq!(request.encode(), recorded);
+    let message = Message::parse(&recorded).unwrap();
+    assert_eq!(SpaceCopyManagedShape::decode(&message), Ok(request));
+
+    let display = euclid::Box2D::new(euclid::point2(0, 0), euclid::point2(1280, 800));
+    let region = Region::<Desktop>::from_box(display).encode();
+    let reply = ArrayReply::<SpaceCopyManagedShape>::new(region).encode();
+    let message = Message::parse(&reply).unwrap();
+    assert_eq!(message.header.size, 56);
+    let words = [0x8000_0000, 2, 0, 4, 0, 0x500, 0x320, 2, 0x7fff_ffff_u32];
+    assert_eq!(
+        message.region(0),
+        Some(&words.map(u32::to_le_bytes).concat()[..])
+    );
+    assert_eq!(message.body[8..], 36_u32.to_le_bytes());
 }

@@ -4,10 +4,13 @@ mod base;
 mod impls;
 mod raw;
 
+use euclid::Transform2D;
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, PortHandle, WindowId,
     WindowLocal, WindowPoint,
 };
+
+use super::SnappingEdges;
 
 pub use base::*;
 
@@ -53,13 +56,20 @@ pub struct ShapeBoundsReply {
     pub rect: DesktopRect,
 }
 
-/// The reply to [`GetWindowTransform`](super::GetWindowTransform) (64 bytes): a status, the flags of a stored transform (0 for the main one and for
-/// one that is not stored, which are the only ones here) and the transform as six `f32`s in the order of a
-/// `CGAffineTransform`. For a window at rest it is the translation by minus the window's origin.
+/// The reply to [`GetWindowTransform`](super::GetWindowTransform) (64 bytes): a status, the options and the transform as six
+/// `f32`s in the order of a `CGAffineTransform`.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WindowTransformReply {
-    /// From desktop points to the window's.
-    pub transform: euclid::Transform2D<f32, Desktop, WindowLocal>,
+pub enum WindowTransformReply {
+    /// The window's main transform, from desktop points to the window's; the options are 0. The one of a window at rest is
+    /// the translation by minus the window's origin.
+    Main(Transform2D<f32, Desktop, WindowLocal>),
+    /// The transform stored for a placement: options 0 and the identity if there is none.
+    Stored {
+        /// Not understood: the options the transform was set with, as sent.
+        options: u32,
+        /// From a point of the picture to the point of the window that is shown there, as it was sent.
+        transform: Transform2D<f32, WindowLocal, WindowLocal>,
+    },
 }
 
 /// The reply to [`WindowIsOrderedIn`](super::WindowIsOrderedIn) and [`GetWindowHasAlpha`](super::GetWindowHasAlpha) and
@@ -101,4 +111,30 @@ pub struct CreateWindowReply {
     pub one: u32,
     /// The color space identifier.
     pub color_space: ColorSpaceId,
+}
+
+/// A rectangle a window can snap to, and at which edges.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SnappingRect {
+    /// The rectangle: a window's, or the Dock's.
+    pub rect: DesktopRect,
+    /// Its edges: all four in every sample. The server leaves out those of a partly covered window that something covers.
+    pub edges: SnappingEdges,
+}
+
+/// The reply to [`GetWindowSnappingRects2`](super::GetWindowSnappingRects2), 208 bytes for two rectangles and one display:
+/// a status of 0, the rectangles, their edges, how many there are, the displays, how many there are, and the window's
+/// frame. Each list has its length in front, the edges have their own, and a rectangle is four `f64`s that are not aligned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GetWindowSnappingRects2Reply {
+    /// The rectangles.
+    pub rects: Vec<SnappingRect>,
+    /// How many rectangles there are, with those the request had no room for.
+    pub total_rects: u64,
+    /// The displays' frames.
+    pub screens: Vec<DesktopRect>,
+    /// How many displays there are, with those the request had no room for.
+    pub total_screens: u64,
+    /// The window's own frame, or `None` if it does not exist: the bits of all four are 1 then, and there is no rectangle.
+    pub bounds: Option<DesktopRect>,
 }

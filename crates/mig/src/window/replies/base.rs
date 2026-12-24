@@ -45,6 +45,9 @@ pub fn routing_records(found: &FoundWindow) -> Vec<u8> {
     ]))
 }
 
+/// The most rectangles, and the most displays, one reply to [`GetWindowSnappingRects2`](crate::window::GetWindowSnappingRects2) has: the stub's arrays end there.
+pub const MAX_SNAPPING_RECTS: usize = 0x400;
+
 /// The size of the window state page `CreateWindow`'s reply names.
 pub const WINDOW_STATE_PAGE_SIZE: u32 = 0x28;
 

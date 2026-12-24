@@ -1,7 +1,7 @@
 //! The parts of a message body that more than one module lays out, and the encoding of the replies made of them.
 
-use sugarplum_models::{MessageId, ReturnCode};
-use zerocopy::little_endian::I32;
+use sugarplum_models::{DesktopRect, MessageId, ReturnCode};
+use zerocopy::little_endian::{F64, I32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::message::{MessageBuilder, NdrRecord};
@@ -34,4 +34,15 @@ pub(crate) fn bool_reply(request: MessageId, value: bool) -> Vec<u8> {
     MessageBuilder::reply_to(request)
         .fixed(&BoolBody::from(value))
         .build()
+}
+
+/// A rectangle as four doubles: x, y, the width and the height.
+pub(crate) fn double_rect(rect: DesktopRect) -> [F64; 4] {
+    [
+        rect.origin.x.into(),
+        rect.origin.y.into(),
+        rect.size.width.into(),
+        rect.size.height.into(),
+    ]
+    .map(F64::new)
 }

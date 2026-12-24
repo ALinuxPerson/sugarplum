@@ -42,6 +42,16 @@ newtype! {
     WindowId(u32)
 }
 newtype! {
+    /// Which of a window's transforms: a window keeps one for each number a client picks, and is drawn with all of them, in
+    /// ascending order.
+    TransformPlacement(i32)
+}
+impl TransformPlacement {
+    /// The window's main transform, from desktop points to the window's own: what all the others make together. A client
+    /// asks for it, but does not set it.
+    pub const MAIN: Self = Self(0x7fff_ff00);
+}
+newtype! {
     /// The ID WindowServer gives each client socket.
     ConnectionId(u32)
 }

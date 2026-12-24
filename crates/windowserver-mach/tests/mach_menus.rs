@@ -25,14 +25,14 @@ use sugarplum_mig::window::{
     BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
     GetWindowRightHolder, GetWindowTags, GetWindowTransform,
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
-    SetWindowListTags, ShapeWindow, TerminateWindow, TransformSelector, WindowRight,
+    SetWindowListTags, ShapeWindow, TerminateWindow, WindowRight,
     WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, VirtualKeycode,
-    WindowBox, WindowId, WindowLevel, WindowTags,
+    PixelSize, PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, TransformPlacement,
+    VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -395,15 +395,19 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
 #[test]
 fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     /// The word that is always 0 and the six reals, as bits: a -0 is not a 0.
-    fn transform(server: &mut Server, client: Client, wid: WindowId, selector: u32) -> Vec<u32> {
-        let selector = TransformSelector(selector);
-        words(&call(server, client, &GetWindowTransform { wid, selector }))
+    fn transform(server: &mut Server, client: Client, wid: WindowId, placement: i32) -> Vec<u32> {
+        let placement = TransformPlacement(placement);
+        words(&call(
+            server,
+            client,
+            &GetWindowTransform { wid, placement },
+        ))
     }
     let translation = |x: f32, y: f32| {
         let one = 1f32.to_bits();
         vec![0, 0, one, 0, 0, one, x.to_bits(), y.to_bits()]
     };
-    const MAIN: u32 = TransformSelector::MAIN.0;
+    const MAIN: i32 = TransformPlacement::MAIN.0;
     let bar = WindowId::MENU_BAR;
     let mut server = server();
     let app = connect(&mut server, 100);
@@ -436,11 +440,11 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
             translation(0.0, 0.0),
             "in front: {in_front}"
         );
-        // Another selector (0 is what `SLSGetWindowTransform` sends) names a stored transform, and none is: the identity,
+        // Another placement (0 is what `SLSGetWindowTransform` sends) names a stored transform, and none is: the identity,
         // wherever the window is.
-        for (wid, selector) in [(bar, 0), (bar, 1), (main, 0), (main, 1)] {
-            let answer = transform(&mut server, app, wid, selector);
-            assert_eq!(answer, translation(0.0, 0.0), "{wid:?} {selector}");
+        for (wid, placement) in [(bar, 0), (bar, 1), (main, 0), (main, 1)] {
+            let answer = transform(&mut server, app, wid, placement);
+            assert_eq!(answer, translation(0.0, 0.0), "{wid:?} {placement}");
         }
         // An app's window still has its own owner and level, and another process may ask.
         for asking in [app, other] {
@@ -473,8 +477,8 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
         assert_eq!(status(&owner), 1000);
         let level = call(&mut server, app, &GetWindowLevel { wid: unknown });
         assert_eq!(status(&level), 1000);
-        for selector in [MAIN, 0] {
-            assert_eq!(transform(&mut server, app, unknown, selector), [1000]);
+        for placement in [MAIN, 0] {
+            assert_eq!(transform(&mut server, app, unknown, placement), [1000]);
         }
         assert_eq!(on_screen(&server), [main]);
     }

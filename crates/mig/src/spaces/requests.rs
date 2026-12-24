@@ -73,6 +73,17 @@ request! {
 }
 
 request! {
+    /// `SpaceCopyManagedShape` (29562, 4 samples): the part of the desktop a Space is shown on. Reply:
+    /// [`ArrayReply`](crate::session::ArrayReply) of a serialized [`Region`](crate::region::Region), all of the one display in
+    /// every sample, whose count is its length in bytes, or status 1010 for a Space that does not exist.
+    #[derive(Copy, Eq)]
+    SpaceCopyManagedShape = 29562 {
+        /// The Space: 1 in every sample.
+        space: SpaceId,
+    }
+}
+
+request! {
     /// `SetActiveMenuBarDisplayIdentifier` (29567, 3 samples, 88 bytes, no reply port): make the display with the menu the
     /// user opened the active one, whose bar is not dimmed. The identifier is an inline string.
     #[derive(Eq)]

@@ -262,6 +262,16 @@ request! {
 }
 
 request! {
+    /// `ConnectionSetSpinning` (29582, no recording; the layout is from the stub): whether the app has stopped responding. The
+    /// server shows the wait cursor over its windows while it has. Reply: a status, always 0.
+    #[derive(Copy, Eq)]
+    ConnectionSetSpinning = 29582 {
+        /// Whether it has.
+        spinning: bool,
+    }
+}
+
+request! {
     /// `SetPressureConfigurationOverride` (29592, no reply port): what a trackpad with pressure sensing does while the app
     /// handles events (8 samples). The configuration, a property list, is out of line.
     #[derive(Eq)]
@@ -346,6 +356,15 @@ request! {
         cid: ConnectionId,
         /// Whether to forget every hide, instead of one: true in every sample.
         force: bool,
+    }
+}
+request! {
+    /// `ObscureCursor` (29818, session port, 100 samples): hide the cursor until the pointer moves, as an app does while the user
+    /// types. Reply: a status, 0 in every sample, 1001 for connection 0 and one that does not exist.
+    #[derive(Copy, Eq)]
+    ObscureCursor = 29818 {
+        /// The connection that asks. Nothing is hidden for one that may not set the cursor.
+        cid: ConnectionId,
     }
 }
 request! {

@@ -1,23 +1,25 @@
 //! How the window replies without a raw body are encoded, and what the routines' replies are made of.
 
-use sugarplum_models::{ConnectionId, ReturnCode, WindowId, WindowPoint};
-use zerocopy::little_endian::U32;
+use sugarplum_models::{ConnectionId, DesktopRect, ReturnCode, WindowId, WindowPoint};
+use zerocopy::IntoBytes;
+use zerocopy::little_endian::{F64, U32};
 
-use super::base::words_routines;
+use super::base::{MAX_SNAPPING_RECTS, words_routines};
 use super::{
-    BoolReply, FindWindowReply, FoundWindow, MovementGroupReply, ResolutionReply, ShapeBoundsReply,
-    WindowTransformReply, WordsReply, WordsRoutine,
+    BoolReply, FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, MovementGroupReply,
+    ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply, WordsReply,
+    WordsRoutine,
 };
 use crate::body::Field;
 use crate::message::MessageBuilder;
-use crate::raw::bool_reply;
+use crate::raw::{bool_reply, double_rect};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::requests::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
     GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOwner, GetWindowResolution,
-    GetWindowRightHolder, GetWindowShapeBounds, GetWindowTags, GetWindowTransform,
-    WindowRoutingRecordsForScreenLocation,
+    GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2, GetWindowTags,
+    GetWindowTransform, WindowRoutingRecordsForScreenLocation,
 };
 
 impl<R: WordsRoutine, const N: usize> WordsReply<R, N> {
@@ -96,10 +98,68 @@ impl ReplyMessage for WindowTransformReply {
     type Request = GetWindowTransform;
 
     fn encode(&self) -> Vec<u8> {
-        let [a, b, c, d, tx, ty] = self.transform.to_array().map(Field::word);
+        let (options, numbers) = match self {
+            Self::Main(transform) => (0, transform.to_array()),
+            Self::Stored { options, transform } => (*options, transform.to_array()),
+        };
+        let [a, b, c, d, tx, ty] = numbers.map(Field::word);
         ReplyMessage::encode(&WordsReply::<GetWindowTransform, 7>::new([
-            0, a, b, c, d, tx, ty,
+            options, a, b, c, d, tx, ty,
         ]))
+    }
+}
+
+impl GetWindowSnappingRects2Reply {
+    /// The reply to `request`, which holds as many of `rects` and `screens` as the request has room for.
+    #[must_use]
+    pub fn new(
+        request: &GetWindowSnappingRects2,
+        mut rects: Vec<SnappingRect>,
+        mut screens: Vec<DesktopRect>,
+        bounds: Option<DesktopRect>,
+    ) -> Self {
+        let limit = |max: u64| {
+            usize::try_from(max).map_or(MAX_SNAPPING_RECTS, |max| max.min(MAX_SNAPPING_RECTS))
+        };
+        let (total_rects, total_screens) = (rects.len() as u64, screens.len() as u64);
+        rects.truncate(limit(request.max_rects));
+        screens.truncate(limit(request.max_screens));
+        Self {
+            rects,
+            total_rects,
+            screens,
+            total_screens,
+            bounds,
+        }
+    }
+}
+
+impl ReplyMessage for GetWindowSnappingRects2Reply {
+    type Request = GetWindowSnappingRects2;
+
+    fn encode(&self) -> Vec<u8> {
+        let rects: Vec<_> = self
+            .rects
+            .iter()
+            .map(|snap| double_rect(snap.rect))
+            .collect();
+        let edges: Vec<_> = self.rects.iter().map(|snap| snap.edges.bits()).collect();
+        let screens: Vec<_> = self.screens.iter().copied().map(double_rect).collect();
+        let bounds = self
+            .bounds
+            .map_or([F64::from_bytes([0xff; 8]); 4], double_rect);
+        MessageBuilder::reply_to(GetWindowSnappingRects2::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(rects.len() as u32)
+            .body(rects.as_bytes())
+            .list(&edges)
+            .value(self.total_rects)
+            .value(screens.len() as u32)
+            .body(screens.as_bytes())
+            .value(self.total_screens)
+            .fixed(&bounds)
+            .build()
     }
 }
 

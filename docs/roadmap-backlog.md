@@ -228,7 +228,7 @@ On macOS, loginwindow owns the logged-in session as well as the login screen. It
 
 `sugarplum-windowserver` accepts only SkyLight clients today and has no Wayland client socket. The model is XQuartz's rootless mode, which gives X11 windows real Aqua frames.
 
-1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps.
+1. Accept Wayland clients through xdg-shell, xdg-decoration, `wl_shm` and linux-dmabuf. Run Xwayland for X11 apps. Start with one full-screen client without a Mac frame, which is all the [setup screen](#18-install-from-your-own-macos-media) needs. That part is done when a full-screen Linux app runs and takes keyboard and pointer input on a machine with no Apple files and no Darling running.
 2. Start one bridge process inside Darling for each Linux app. It is a small AppKit app that takes its name and icon from the app's `.desktop` file and owns one `NSWindow` for each Linux toplevel. AppKit draws the title bar, window buttons, shadow and resize edges. The compositor draws the Linux client's buffer into the window's content area. The Linux app then gets a Dock tile, a ⌘-Tab entry, a Window menu entry and its name in the menu bar.
 3. Route input by hit test: the content area goes to the Wayland client, and the frame goes to the bridge window through SkyLight. Turn an `NSWindow` resize into an `xdg_toplevel` configure, and size the frame to the client's next commit. Place `xdg_popup` menus relative to the bridge window.
 4. Later, bridge the clipboard and drag and drop. Show the app's menus in the Mac menu bar when it exports them over DBusMenu.
@@ -337,14 +337,61 @@ Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is 
 
 ### 18. Install from your own macOS media
 
-One command turns a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files. It replaces the hand staging in [HANDOFF.md](../HANDOFF.md) and the [clean-VM row](../ROADMAP.md#supporting-work-and-when-to-prioritize-it) below.
+**Status:** planned on December 24, 2026, not started ([#17](https://github.com/ALinuxPerson/sugarplum/issues/17), first version [#23](https://github.com/ALinuxPerson/sugarplum/issues/23)). Nothing below has been tested yet; step 0 checks the assumptions.
 
-1. Package what the project builds, with no Apple files: the patched Darling, the overlays, `sugarplum-windowserver`, the session files and later the greeter and Plymouth theme. Start with a Debian package.
-2. A setup command takes the path to `InstallAssistant.pkg`, checks that it is a supported build, then runs [extract-media.sh](../scripts/extract-media.sh), computes and checks the cache identity, builds the prefix and registers the login session. Running it again repairs a broken install. Computing the identity from the user's media, rather than hardcoding it, keeps macOS point updates cheap.
-3. Keep the extracted Apple files apart from each user's home folder, preferences and data. Running setup with a newer installer then replaces the system files and leaves user data alone, which is how users move to a new macOS release ([release workflow](#after-the-goals)).
-4. An uninstall command removes the prefix and the session entries and leaves the rest of the system as it was.
+Turn a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files, and update it later without touching user data. This replaces the hand staging in [HANDOFF.md](../HANDOFF.md).
 
-**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The startup controls and `finder-browse` pass. Running setup again with a newer installer keeps user data. Uninstalling leaves no Sugarplum files behind, and a scan of the package finds no Apple files.
+**Why not package today's setup:** a prefix mixes Apple's files, our overlays and user files, so rebuilding a stale one deletes the user's. The login session runs scripts from the test harness, `just deploy` replaces files one by one with no version or rollback, and Darling is installed globally in `/usr/local`.
+
+**Layout: immutable images and a thin prefix.**
+
+| Path | Holds |
+| --- | --- |
+| `/opt/sugarplum/payload/` | What the package ships: Darling, overlays, `sugarplum-windowserver`, session files. No Apple files. |
+| `/opt/sugarplum/apple/<build>/` | What setup extracts from the user's installer, including the shared cache |
+| `/opt/sugarplum/images/<id>/` | A complete read-only system made from the two above, hard-linked to save space |
+| `/opt/sugarplum/current` | Link to the active image |
+| `~/.local/share/sugarplum/prefix/` | Each user's prefix: only what the user and the running system write |
+| `$XDG_RUNTIME_DIR/sugarplum/` | Sockets and window buffers, as [goal 16](#16-loginwindow-is-the-login-screen) needs. After goal 27, because the pinned SkyLight uses `/tmp/sugarplum`. |
+| `/etc/sugarplum/dsmos-key` | The decryption key |
+
+Darling already mounts its system directory as the read-only lower layer under the prefix. With the complete system in that layer, an update switches the layer and keeps the prefix. This needs Darling built with `CMAKE_INSTALL_PREFIX=/opt/sugarplum/current` and, as far as we know, no new patch. The setuid launcher only uses its compiled-in path, so a machine has one active image. Leave Darling's `binfmt.d` files out of the package.
+
+**Package and command.** A Debian package, `sugarplum-desktop`, installs without questions. One `sugarplum` command has `setup`, `set-key`, `status`, `update`, `rollback`, `report` and `uninstall`.
+
+**Setup** checks the installer's build and the cache identity, extracts, builds the image and registers the login session. Running it again repairs a broken install or takes a newer installer. A system service does the work after an administrator authorizes it, so logging out does not stop it and an interrupted run resumes. It reads the installer in an unprivileged sandbox and uses root only to install checked files. Setup has three front ends:
+
+1. `sugarplum setup` in a terminal (0.1.0 alpha). It adds the login entry only once it has succeeded.
+2. The same setup as a window on the user's existing desktop, where the browser and clipboard work (later alphas).
+3. The same app in full screen when Sugarplum is chosen at login and is not set up, needs repair or needs a newer installer. When it finishes, the desktop starts without a logout, and the package can add the login entry at install time. It waits for [step 1 of goal 11](#11-linux-apps-beside-mac-apps). [Goal 22](#22-mirabelle-live-image) reuses it.
+
+**Decryption key.** Setup asks for it with hidden input, or reads `--dsmos-key-file PATH` (`-` for stdin). There is no option that takes the key itself, which would put it in shell history and the process list. Setup checks it at once by decrypting a page of the extracted Finder. Every user of the desktop must be able to read the stored key, so it is not secret from them; keep it out of packages, logs and `sugarplum report`. A launch helper inside Darling reads the file, sets `DARLING_DSMOS_KEY` and executes the app, instead of passing the key as an argument to `env` as the session does today.
+
+**Updates.**
+
+1. **Stage** the new image beside the old one and verify it against its manifest.
+2. **Activate** it only while no session runs, otherwise at the next boot. The launcher finds its running server through the install path, so a switch during a session would break it.
+3. **Migrate** the prefix, which records a state version. A migration backs up what it changes. Caches such as the LaunchServices database are rebuilt.
+4. **Roll back** to the previous image, which is kept, and restore the backup if the state version changed.
+
+A development build is an image too, and `just deploy` activates it the same way.
+
+**Steps.**
+
+| Step | Work | Done when |
+| --- | --- | --- |
+| 0. Spike | Build Darling for `/opt/sugarplum/current` and assemble one image by hand | `paired` and `finder-browse` pass on a nearly empty prefix, and a file and a preference survive an image switch |
+| 1. Separate the session | Move `harness/session`, `harness/shims` and the launch code to `runtime/` | Login works with no harness files on the VM |
+| 2. Image builder | One manifest replaces the prefix layers and overlay lists; `just deploy` and `just vm-test` use images | A deploy never changes a live image or deletes user data |
+| 3. Setup and package | Finish extraction on Linux (`ota-source.sh` and `extract-bootstrap-media.sh` need macOS tools), then the setup service, the command and the package | The clean-VM test below passes |
+| 4. Updates | Activation, migrations, rollback | Updating, failing halfway and rolling back each leave a working login |
+| 5. Releases | Version tags, CI builds, a signed apt repository | `apt upgrade` moves a VM from one release to the next |
+
+Step 0 and the extraction work can start now. Steps 1 and 2 wait for [goal 27](#27-apples-skylight-as-the-client), which changes the same launch scripts, and come before goals 29 and 31. The 0.1.0 alpha needs steps 0–3 and a basic rollback.
+
+**Risks.** A system file that the prefix has already overwritten hides the updated one, so activation checks for this and allows only a declared list of paths. Overlayfs allows a changed lower layer only while unmounted and with some features off, which step 0 has to prove on Debian 13.
+
+**Done:** On a freshly installed Debian 13 VM, installing the package and running setup with the installer file leads to a working session after reboot. The startup controls and `finder-browse` pass. Updating the package and running setup again with a newer installer both keep user data, and a rollback returns to a working session. Uninstalling leaves no Sugarplum files behind except, unless asked to remove them, the users' prefixes, and a scan of the package finds no Apple files.
 
 ### 22. Mirabelle live image
 
@@ -352,7 +399,7 @@ Mirabelle, the [Linux distribution built around Sugarplum](#names-and-releases),
 
 1. Build the image from Debian stable with the packages from goal 18.
 2. Boot into a full-screen setup app: language, keyboard and network, then a check of graphics, memory and space before anything large is downloaded.
-3. Take the user's `InstallAssistant.pkg` and decryption key, check that the build is supported, and prepare the desktop with goal 18's setup command.
+3. Take the user's `InstallAssistant.pkg` and decryption key, check that the build is supported, and prepare the desktop with goal 18's setup service. The app is goal 18's full-screen setup app with the checks from step 2 added.
 4. Offer **Try it** or **Install now**. Try mode runs from the stick and keeps an install icon on screen.
 5. Install to disk with an existing installer such as [Calamares](https://calamares.io/) instead of our own partitioner. Reuse the prepared files, and leave the internal disk alone until the user confirms. If the stick is too small, ask for a second drive.
 

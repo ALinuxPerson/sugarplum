@@ -94,6 +94,14 @@ run drm 'MARK=hi aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/nu
 grep -q "env=hi args=--socket /s --backend drm --screenshot-dir $logs\$" "$tmp/out" || fail "drm args: $(cat "$tmp/out")"
 echo "ok exec"
 
+# The KDE shortcut block: asked for and lifted over D-Bus. A failed restore says so and leaves the flag for the exit path.
+[[ $(run winit 'block_kde_shortcuts true') == *'org.kde.KGlobalAccel.blockGlobalShortcuts true' ]] || fail "shortcut block"
+out=$(run winit 'kde_shortcuts_need_restore=1; restore_kde_shortcuts; echo "need=$kde_shortcuts_need_restore"')
+[[ $out == *'blockGlobalShortcuts false'*'KDE global shortcuts restored'*'need=0' ]] || fail "shortcut restore: $out"
+out=$(run winit 'gdbus() { :; }; timeout() { return 1; }; kde_shortcuts_need_restore=1; restore_kde_shortcuts || echo "failed need=$kde_shortcuts_need_restore"' 2>&1)
+[[ $out == *'Failed to restore KDE global shortcuts'*'failed need=1' ]] || fail "failed shortcut restore: $out"
+echo "ok KDE shortcuts"
+
 # winit enter and restore are no-ops.
 run winit 'aqua_backend_enter /nonexistent; aqua_backend_restore'
 echo "backend tests passed"

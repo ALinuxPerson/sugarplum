@@ -12,6 +12,10 @@
 #   aqua_backend_maximize             winit: KDE Window Maximize; drm: skipped
 #   aqua_snap SOCKET RELPATH [LIMIT]  write $logs/RELPATH.png (winit: Spectacle, default limit 10 s; drm: desktop
 #                                     screenshot through sugarplum-vm-screenshot.py, moved from a flat temporary name)
+#   block_kde_shortcuts true|false    winit: stop KDE from taking its global shortcuts (Meta+T, Meta+Q and so on) before our
+#                                     window gets the keys, or let it again. Set kde_shortcuts_need_restore=1 before `true`
+#   restore_kde_shortcuts             the same as `false`, and clears kde_shortcuts_need_restore. The runner calls it on every
+#                                     exit path while that is 1: a block outlives the run
 # shellcheck disable=SC2154  # $stage and $logs come from the sourcing runner
 
 case ${SUGARPLUM_HARNESS_BACKEND:-winit} in
@@ -69,6 +73,20 @@ aqua_backend_maximize() {
         return 0
     fi
     gdbus call --session --dest org.kde.kglobalaccel --object-path /component/kwin --method org.kde.kglobalaccel.Component.invokeShortcut 'Window Maximize'
+}
+
+block_kde_shortcuts() {
+    timeout -k 1 3 gdbus call --session --dest org.kde.kglobalaccel \
+        --object-path /kglobalaccel --method org.kde.KGlobalAccel.blockGlobalShortcuts "$1"
+}
+
+restore_kde_shortcuts() {
+    if ! block_kde_shortcuts false; then
+        echo 'Failed to restore KDE global shortcuts' >&2
+        return 1
+    fi
+    kde_shortcuts_need_restore=0
+    echo 'KDE global shortcuts restored'
 }
 
 aqua_snap() {

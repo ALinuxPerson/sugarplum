@@ -464,7 +464,7 @@ sc_menu_open() {
     pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-open-windows-open.json"
     key "$KEY_ESCAPE"; nap 0.3; key "$KEY_ESCAPE"
 }
-# menu-calculator: Calculator's View menu by mouse, as `just vm-test calculator-apple-skylight` does it: open it and choose
+# menu-calculator: Calculator's View menu by mouse, as `just vm-test calculator` does it: open it and choose
 # Scientific, open it and choose Basic, open it and close it with Escape. The titles are where Calculator draws them on a
 # 1280-point desktop (View at 245, the items at y 59 and 36). Meant for `--ws-dtrace-script ws-mig.d`.
 prep_menu_calculator() { cap_owner=Calculator; launch_app Calculator /System/Applications/Calculator.app; }

@@ -33,7 +33,7 @@ for name in SKYLIGHT_TRACE TRACE_BACKTRACE TRACE_FILTER TRACE_SKIP TRACE_MAX_CAL
 done
 out=$(env -i PATH="$PATH" bash -c "$(SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 SUGARPLUM_HARNESS_TRACE_FILTER='a,b' vm_forward_env 'printenv SUGARPLUM_HARNESS_SKYLIGHT_TRACE && printenv SUGARPLUM_HARNESS_TRACE_FILTER')")
 [[ $out == $'1\na,b' ]] || fail "tracer variables did not arrive: $out"
-# The opt-in compositor exit step of calculator-apple-skylight is forwarded.
+# The opt-in compositor exit step of calculator is forwarded.
 [[ " ${vm_forward_names[*]} " == *' SUGARPLUM_HARNESS_COMPOSITOR_EXIT '* ]] || fail 'the compositor exit switch is not forwarded'
 out=$(env -i PATH="$PATH" bash -c "$(SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 vm_forward_env 'printenv SUGARPLUM_HARNESS_COMPOSITOR_EXIT')")
 [[ $out == 1 ]] || fail 'the compositor exit switch did not arrive'

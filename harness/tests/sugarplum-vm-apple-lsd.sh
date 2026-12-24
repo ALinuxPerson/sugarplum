@@ -12,20 +12,13 @@ probe=$stage/dist/experiments/big-sur-cache
 prefix=$work/prefix-apple-session
 layer=base
 case ${1:-native-events} in
-    native-events)
+    native-events|paired|calculator|layout-de|textedit-windows)
+        # The daemon, its job and the shims are installed below, as for every other mode: an app in a prefix without them
+        # would wait for launchservicesd forever.
         runner=native-events
-        # The exploratory Apple-SkyLight mode needs its own prefix (the apple-skylight layer): the daemon, its job and the
-        # shims are installed there, below, by the same code as for every other mode. Without this the runner would
-        # start in a prefix this script never prepared (the cause of a run with no launchservicesd).
-        if [[ ${SUGARPLUM_HARNESS_MODE:-} == calculator-apple-skylight ]]; then
-            layer=apple-skylight
-            prefix=$work/prefix-apple-skylight
-        elif [[ ${SUGARPLUM_HARNESS_MODE:-} == paired-mixed ]]; then
-            # The same, with the Rust SkyLight installed too, for the app that stays on it.
-            layer=mixed-skylight
-            prefix=$work/prefix-mixed-skylight
-        fi ;;
-    paired|calculator|layout-de) runner=native-events; export SUGARPLUM_HARNESS_MODE=$1 ;;
+        layer=apple-skylight
+        prefix=$work/prefix-apple-skylight
+        if [[ ${1:-native-events} != native-events ]]; then export SUGARPLUM_HARNESS_MODE=$1; fi ;;
     session) runner=session ;;
     db|icons|dock-launch|desktop)
         layer=finder
@@ -41,8 +34,6 @@ case ${1:-native-events} in
         if [[ $1 == dock || $1 == lifecycle || $1 == bundles ]]; then runner=dock; fi ;;
     *) exit 2 ;;
 esac
-attempts=2
-if [[ $layer == apple-skylight || $layer == mixed-skylight ]]; then attempts=1; fi
 daemon=$stage/apple-lsd/launchservicesd
 job=System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist
 for file in launchservicesd RunningBoard SkyLight libapple-lsd-shim.dylib; do
@@ -192,7 +183,6 @@ status=0
 SUGARPLUM_HARNESS_MODE=${SUGARPLUM_HARNESS_MODE:-calculator} \
     SUGARPLUM_HARNESS_NATIVE_EVENTS_ARTIFACTS=$stage/apple-lsd \
     SUGARPLUM_HARNESS_NATIVE_EVENTS_BACKUP=$work/backup-apple-lsd \
-    SUGARPLUM_HARNESS_ATTEMPTS=${SUGARPLUM_HARNESS_ATTEMPTS:-$attempts} \
     bash "$stage/sugarplum-vm-native-events.sh" || status=$?
 logs=$(find "$work/logs" -maxdepth 1 -type d -name 'native-events-*' -newer "$marker" | sort | tail -1)
 rm -f "$marker"

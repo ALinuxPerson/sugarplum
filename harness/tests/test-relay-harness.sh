@@ -3,11 +3,11 @@
 # fake prefix directory. Each section runs the check on input it must accept and on input it must refuse:
 #  1. sugarplum-vm-relay.sh: a run passes only with the probe's own cid and pid in the server's `Mach connection` line and
 #     the disconnect of that same connection; the plist is removed on every exit path; the socket path is unique per run;
-#     paired-mixed passes only with Calculator's pid on the relay and TextEdit's not;
+#     paired passes only with both apps' pids on the relay;
 #  2. sugarplum-vm-thermal.sh: the `THERMAL ... host_thermal=` line, with and without the stream;
 #  3. sugarplum-vm-apple-skylight.py and the wrappers in sugarplum-vm-native-events.sh: `drawn=` and
 #     `APPLE_SKYLIGHT_RESULT` with its startup and menu reasons, removing the saved window state inside the prefix only, and
-#     the compositor-exit step; and paired-mixed's result line, its front-window and menu checks and its list labels;
+#     the compositor-exit step; and paired's result line, its front-window and menu checks and its list labels;
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
 #     pattern B, fails the run.
 # Needs Bash 5.
@@ -62,22 +62,25 @@ if relay_server_disconnected "$tmp/ordered.log" 65538 1234 > /dev/null; then fai
 # No log at all is a failure, not an error of the check.
 if relay_server_connected "$tmp/missing.log" 1 2 > /dev/null; then fail 'a missing log passed'; fi
 
-# paired-mixed: Calculator (pid 12) on the relay and TextEdit (pid 34) not. Pids 123 and 340 are on it, with these as prefixes.
+# paired: Calculator (pid 12) and TextEdit (pid 34) both on the relay. Pids 123 and 340 are too, with these as prefixes.
 sides=$tmp/sides.log
 cat > "$sides" <<'LOG'
 x INFO y: Mach connection pid=123 cid=65538 bundle=com.apple.calculator flags=0
-x INFO y: Mach connection pid=340 cid=65539 bundle=com.apple.TextEdit flags=0
+x INFO y: Mach connection pid=340 cid=65539 bundle=com.apple.textedit flags=0
 x INFO y: window created pid=34 wid=100
 LOG
-if relay_sides "$sides" 12 34 > /dev/null; then fail 'a pid that Calculator'"'"'s is a prefix of passed for it'; fi
+sides_of() { relay_sides "$sides" "$@" || echo refused; }
+[[ $(sides_of 12 34) == $'SIDES calculator=none textedit=none\nrefused' ]] || fail "pids that these are prefixes of: $(sides_of 12 34)"
 echo 'x INFO y: Mach connection pid=12 cid=65540 bundle=com.apple.calculatorhelper flags=0' >> "$sides"
-if relay_sides "$sides" 12 34 > /dev/null; then fail 'another bundle passed for Calculator'; fi
+[[ $(sides_of 12 340) == $'SIDES calculator=none textedit=mach\nrefused' ]] || fail "another bundle passed for Calculator: $(sides_of 12 340)"
 echo 'x INFO y: Mach connection pid=12 cid=65541 bundle=com.apple.calculator flags=0' >> "$sides"
-[[ $(relay_sides "$sides" 12 34) == 'SIDES calculator=mach textedit=socket' ]] || fail "the right sides: $(relay_sides "$sides" 12 34)"
-if relay_sides "$sides" 12 '' > /dev/null; then fail 'an empty TextEdit pid passed'; fi
-if relay_sides "$sides" 12 340 > /dev/null; then fail 'a TextEdit on the relay passed'; fi
+[[ $(sides_of 12 34) == $'SIDES calculator=mach textedit=none\nrefused' ]] || fail "a TextEdit off the relay: $(sides_of 12 34)"
+echo 'x INFO y: Mach connection pid=34 cid=65542 bundle=com.apple.textedit flags=0' >> "$sides"
+[[ $(sides_of 12 34) == 'SIDES calculator=mach textedit=mach' ]] || fail "the right sides: $(sides_of 12 34)"
+[[ $(sides_of 34 12) == $'SIDES calculator=none textedit=none\nrefused' ]] || fail "swapped pids: $(sides_of 34 12)"
+[[ $(sides_of 12 '') == refused && $(sides_of '' 34) == refused ]] || fail 'an empty pid passed'
 if relay_sides "$tmp/missing.log" 12 34 > /dev/null; then fail 'a missing log passed the sides check'; fi
-grep -qE '^ *relay_sides .*\|\| \{ .*exit 1; \}$' "$here/sugarplum-vm-native-events.sh" || fail 'the native runner does not fail on the wrong sides'
+grep -qE '^ *relay_sides .*\|\| \{ .*exit 1; \}$' "$here/sugarplum-vm-native-events.sh" || fail 'the native runner does not fail when an app is off the relay'
 
 # The runner itself uses these, and not the old checks.
 grep -q 'relay_server_connected' "$here/sugarplum-vm-mach-relay.sh" || fail 'sugarplum-vm-mach-relay.sh does not call relay_server_connected'
@@ -125,12 +128,7 @@ for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh; do
     [[ $body == *'relay_remove "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
     grep -q '^trap cleanup EXIT' "$here/$runner" || fail "$runner: cleanup is not the EXIT trap"
 done
-# The native runner removes it under the condition it installs it under, so in both modes with a Calculator on the relay.
-guarded=$(sed -n '/^cleanup() {/,/^}/p' "$here/sugarplum-vm-native-events.sh" | sed -n '/^    if ((apple_calculator)); then/,/^    fi/p')
-# shellcheck disable=SC2016 # the script's own text
-[[ $guarded == *'relay_remove "$DPREFIX"'* ]] || fail 'the native runner does not remove the relay plist in every mode that installs it'
 [[ $(grep -c 'relay_install' "$here/sugarplum-vm-native-events.sh") == 1 ]] || fail 'the native runner installs the relay in more than one place'
-grep -A3 '^if ((!apple_calculator)); then darling_setup; else' "$here/sugarplum-vm-native-events.sh" | grep -q 'relay_install' || fail 'the native runner does not install the relay with apple_calculator'
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
@@ -146,16 +144,15 @@ for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-memory-entry.sh; do
     grep -q 'thermal_note start' "$here/$runner" && grep -q 'thermal_note end' "$here/$runner" || fail "$runner does not record the thermal state at the start and the end"
 done
 
-# --- 3. calculator-apple-skylight's verdict lines ---------------------------------------------------------------------
+# --- 3. the native runner's verdict lines -------------------------------------------------------------------------------
 native=$here/sugarplum-vm-native-events.sh
 # The runner's own list and wrappers, taken from the script so that the test cannot drift from it.
 eval "$(grep '^apple_skylight_expected_unhandled=(' "$native")"
 eval "$(sed -n '/^apple_skylight_window_line() {/,/^}/p;/^apple_skylight_events_line() {/,/^}/p;/^apple_skylight_backing_line() {/,/^}/p;/^apple_skylight_latency_line() {/,/^}/p;/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_result_line() {/,/^}/p;/^apple_skylight_compositor_exit() {/,/^}/p;/^apple_skylight_forget_windows() {/,/^}/p;/^check_front() {/,/^}/p;/^check_menu() {/,/^}/p' "$native")"
-mode=calculator-apple-skylight
-[[ ${#apple_skylight_expected_unhandled[@]} == 3 ]] || fail 'the expected-unhandled list is not the three routines'
-for name in GetNextToFrontProcess HWCaptureWindowListToIOSurface CopyBestManagedDisplayForRect; do
-    [[ " ${apple_skylight_expected_unhandled[*]} " == *" $name "* ]] || fail "$name is not in the expected-unhandled list"
-done
+# What a mode judges, from the runner's own case.
+use_mode() { mode=$1; eval "$(sed -n '/^case \$mode in/,/^esac/p' "$native")"; }
+use_mode calculator
+[[ ${apple_skylight_expected_unhandled[*]} == HWCaptureWindowListToIOSurface ]] || fail 'the expected-unhandled list is not the one routine'
 stage=$here
 logs=$tmp/skylight
 mkdir -p "$logs"
@@ -169,24 +166,23 @@ INFO sugarplum_windowserver_mach: Mach connection pid=200 cid=65538 bundle=com.a
 INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=1
 INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 pos=(10,20) size=232x321 backing=232x321 stride=928 seq=2
 DEBUG sugarplum_windowserver::scene: texture upload pid=200 wid=100 width=232 height=321 upload_us=40
-WARN sugarplum_windowserver_mach: unhandled routine=GetNextToFrontProcess id=29700
-WARN sugarplum_windowserver_mach: unhandled routine=CopyBestManagedDisplayForRect id=29701
+WARN sugarplum_windowserver_mach: unhandled routine=HWCaptureWindowListToIOSurface id=29700
 LOG
 }
-window() { apple_skylight_window_line "$logs/windowserver.log"; }
-events() { apple_skylight_events_line "$logs/windowserver.log"; }
+window() { apple_skylight_window_line "$logs/windowserver.log" "${1:-calculator}"; }
+events() { apple_skylight_events_line "$logs/windowserver.log" "${1:-calculator}"; }
 result() { apple_skylight_result_line "$logs/windowserver.log"; }
-backing() { apple_skylight_backing_line "$logs/windowserver.log"; }
+backing() { apple_skylight_backing_line "$logs/windowserver.log" "${1:-calculator}"; }
 # Up to the menu verdicts below: a run whose window came up, with the clicks turned off.
-window_up=1
+windows_up=1
 SUGARPLUM_HARNESS_CALCULATOR_CLICKS=0
 rm -f "$logs"/aw-*.json
 list "$logs/aw-deadline.json" 200 100 true 232 321
 base_log > "$logs/windowserver.log"
-[[ $(window) == 'APPLE_SKYLIGHT_WINDOW visible=yes drawn=yes frames=2 wid=100 size=232x321 ordered_in=yes onscreen=yes' ]] || fail "good run window line: $(window)"
+[[ $(window) == 'APPLE_SKYLIGHT_WINDOW app=calculator visible=yes drawn=yes frames=2 wid=100 size=232x321 ordered_in=yes onscreen=yes' ]] || fail "good run window line: $(window)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "good run result: $(result)"
 # The informational events line counts the Calculator pid's wakes, fetches (empty ones too) and records, nobody else's.
-[[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=0 fetches=0 records=0' ]] || fail "no event lines: $(events)"
+[[ $(events) == 'APPLE_SKYLIGHT_EVENTS app=calculator wakes=0 fetches=0 records=0' ]] || fail "no event lines: $(events)"
 {
     base_log
     cat <<'LOG'
@@ -199,18 +195,18 @@ DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=2000 cid=65540 r
 DEBUG sugarplum_windowserver_mach::calls: mach event stream pid=200 cid=65538 records=12 bytes=4000 left=true
 LOG
 } > "$logs/windowserver.log"
-[[ $(events) == 'APPLE_SKYLIGHT_EVENTS wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
+[[ $(events) == 'APPLE_SKYLIGHT_EVENTS app=calculator wakes=2 fetches=3 records=15' ]] || fail "event lines: $(events)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "event lines change the verdict: $(result)"
 # The informational backing line counts the frames published for the Calculator pid's windows, nobody else's, and does not
 # change the verdict either.
-[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=0 frames=0 opaque=no' ]] || fail "no backing lines: $(backing)"
 frame() { echo "DEBUG sugarplum_windowserver_mach::backing: mach backing frame pid=$1 wid=$2 size=1280x24 rows=0..24 opaque_pixels=$3"; }
 { base_log; frame 200 101 0; frame 200 101 0; frame 2000 102 7; } > "$logs/windowserver.log"
-[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=1 frames=2 opaque=no' ]] || fail "transparent backing frames: $(backing)"
 { base_log; frame 200 101 0; frame 200 103 30720; frame 200 101 0; } > "$logs/windowserver.log"
-[[ $(backing) == 'APPLE_SKYLIGHT_BACKING windows=2 frames=3 opaque=yes' ]] || fail "backing frames: $(backing)"
+[[ $(backing) == 'APPLE_SKYLIGHT_BACKING app=calculator windows=2 frames=3 opaque=yes' ]] || fail "backing frames: $(backing)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "backing lines change the verdict: $(result)"
-# The informational latency line is for the pid of Calculator's connection, in the mode where all clicks are Calculator's.
+# The informational latency line is for the pid of Calculator's connection, in the modes with one app, whose clicks are all its own.
 latency() { apple_skylight_latency_line "$logs/windowserver.log"; }
 {
     base_log
@@ -219,7 +215,7 @@ latency() { apple_skylight_latency_line "$logs/windowserver.log"; }
     echo '2026-12-23T08:52:42.100000Z  INFO sugarplum_windowserver_base::operations: window flushed pid=200 wid=100 size=1x1'
 } > "$logs/windowserver.log"
 [[ $(latency) == 'APPLE_SKYLIGHT_LATENCY pid=200 presses=1 answered=1 median_ms=1100 max_ms=1100 slow=1 no_frame=0' ]] || fail "latency: $(latency)"
-[[ -z $(mode=paired-mixed; latency) ]] || fail 'a latency line in paired-mixed'
+[[ -z $(use_mode paired; latency) ]] || fail 'a latency line in paired'
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a slow press changes the verdict: $(result)"
 : > "$logs/windowserver.log"
 [[ $(latency) == 'APPLE_SKYLIGHT_LATENCY none (no Mach connection logged)' ]] || fail "latency without a connection: $(latency)"
@@ -255,9 +251,10 @@ menu_steps false true false true
 [[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,menu:menu-chosen,menu:menu-reopened,menu:menu-basic' ]] || fail "bad menu steps: $(menu_result)"
 [[ $(unset SUGARPLUM_HARNESS_CALCULATOR_CLICKS; result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-open,'* ]] || fail 'bad menu steps passed with the clicks on by default'
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "menus required without clicks: $(result)"
-# paired-mixed does not do these steps, so it does not require them. It still requires the start.
-[[ $(mode=paired-mixed; menu_result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "menus required in paired-mixed: $(mode=paired-mixed; menu_result)"
-[[ $(mode=paired-mixed; window_up=0; menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=startup' ]] || fail 'a failed start passed in paired-mixed'
+# A start that failed is not ok in any mode.
+for each in paired calculator layout-de textedit-windows; do
+    [[ $(use_mode "$each"; windows_up=0; result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=startup'* ]] || fail "a failed start passed in $each"
+done
 menu_steps true false false false
 [[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-reopened' ]] || fail "a menu that does not open again: $(menu_result)"
 menu_steps true false true false
@@ -265,7 +262,7 @@ rm "$logs/aw-menu-basic.json"
 [[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=menu:menu-basic' ]] || fail "a menu step without a window list: $(menu_result)"
 # A window that never came up at its size is not ok, however good the rest looks; the menu steps were then never due.
 for clicks in 0 1; do
-    startup=$(window_up=0 SUGARPLUM_HARNESS_CALCULATOR_CLICKS=$clicks; result)
+    startup=$(windows_up=0 SUGARPLUM_HARNESS_CALCULATOR_CLICKS=$clicks; result)
     [[ $startup == 'APPLE_SKYLIGHT_RESULT degraded reasons=startup' ]] || fail "a failed start, clicks=$clicks: $startup"
 done
 # The runner does exactly the steps the verdict wants, in that order.
@@ -296,7 +293,7 @@ list "$logs/aw-deadline.json" 200 100 false 232 321
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=not-visible' ]] || fail "off screen result: $(result)"
 # A window list of pid 20 (a prefix of 200) is not the app's; with no window of the app's pid the line says so.
 list "$logs/aw-deadline.json" 20 100 true 232 321
-[[ $(window) == 'APPLE_SKYLIGHT_WINDOW visible=no drawn=no frames=0 wid=0 size=0x0 ordered_in=no onscreen=no' ]] || fail "pid prefix: $(window)"
+[[ $(window) == 'APPLE_SKYLIGHT_WINDOW app=calculator visible=no drawn=no frames=0 wid=0 size=0x0 ordered_in=no onscreen=no' ]] || fail "pid prefix: $(window)"
 # The newest list that has the app's window wins over an older one.
 list "$logs/aw-slow.json" 200 100 false 232 321
 touch -t 202601010000 "$logs/aw-slow.json"
@@ -317,23 +314,53 @@ grep -v 'Mach connection' <(base_log) > "$logs/windowserver.log"
 rm -f "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=no-connection,not-visible,not-drawn' ]] || fail "no log: $(result)"
 
-# Forgetting Calculator's windows removes its saved state and nothing else, and nothing at all outside the prefix.
+# TextEdit: the same lines in the modes with it alone, and both apps in paired, which does not require calculator's menu steps.
+# TextEdit's window is judged by the list of when both were ready there, since the run closes it.
+text_log() { base_log | sed 's/pid=200 cid=65538 bundle=com.apple.calculator/pid=300 cid=65540 bundle=com.apple.textedit/; s/pid=200 wid=100/pid=300 wid=106/; /unhandled/d'; }
+rm -f "$logs"/aw-*.json
+list "$logs/aw-deadline.json" 300 106 true 601 491
+text_log > "$logs/windowserver.log"
+for each in layout-de textedit-windows; do
+    use_mode "$each"
+    [[ $(window "${apps[0]}") == 'APPLE_SKYLIGHT_WINDOW app=textedit visible=yes drawn=yes frames=2 wid=106 size=601x491 ordered_in=yes onscreen=yes' ]] || fail "TextEdit's window line in $each: $(window "${apps[0]}")"
+    [[ $(SUGARPLUM_HARNESS_CALCULATOR_CLICKS=1; result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "TextEdit's result in $each: $(result)"
+    [[ $(latency) == 'APPLE_SKYLIGHT_LATENCY pid=300 '* ]] || fail "TextEdit's latency in $each: $(latency)"
+done
+{ text_log; echo 'WARN x: unhandled routine=SetWindowListAlpha id=1'; } > "$logs/windowserver.log"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SetWindowListAlpha' ]] || fail "TextEdit's unhandled routine: $(result)"
+use_mode paired
+{ base_log; text_log; } > "$logs/windowserver.log"
+mv "$logs/aw-deadline.json" "$logs/aw-both-ready.json"
+list "$logs/aw-deadline.json" 200 100 true 232 321
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "both apps: $(menu_result)"
+[[ $(window calculator) == *' app=calculator visible=yes '*' wid=100 '* && $(window textedit@both-ready) == *' app=textedit visible=yes '*' wid=106 '* ]] || fail 'the window lines of both apps'
+# A later list with TextEdit's window gone does not count, but the list of when both were ready must have it.
+list "$logs/aw-later.json" 300 106 false 601 491
+[[ $(menu_result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "TextEdit's closed window: $(menu_result)"
+rm "$logs/aw-later.json" "$logs/aw-both-ready.json"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:not-visible,textedit:not-drawn' ]] || fail "no list of when both were ready: $(result)"
+base_log > "$logs/windowserver.log"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:no-connection,textedit:not-visible,textedit:not-drawn' ]] || fail "TextEdit off the relay: $(result)"
+if python3 -I "$here/sugarplum-vm-apple-skylight.py" result "$logs/windowserver.log" "$logs" --app finder > /dev/null 2>&1; then fail 'an unknown app was accepted'; fi
+use_mode calculator
+
+# Forgetting the apps' windows removes their saved state and nothing else, and nothing at all outside the prefix.
 forget() { (DPREFIX=$1; apple_skylight_forget_windows) 2>&1; }
 prefix=$tmp/state-prefix
 saved="$prefix/Users/$(id -un)/Library/Saved Application State"
 mkdir -p "$prefix"
 forget "$prefix" || fail 'a prefix with no saved state is an error'
-mkdir -p "$saved/com.apple.calculator.savedState" "$saved/com.apple.TextEdit.savedState"
+mkdir -p "$saved/com.apple.calculator.savedState" "$saved/com.apple.TextEdit.savedState" "$saved/com.apple.finder.savedState"
 touch "$saved/com.apple.calculator.savedState/windows.plist"
 forget "$prefix" || fail 'removing the saved state failed'
-[[ ! -e $saved/com.apple.calculator.savedState ]] || fail 'the saved state is still there'
-[[ -d $saved/com.apple.TextEdit.savedState ]] || fail "another app's saved state was removed"
+[[ ! -e $saved/com.apple.calculator.savedState && ! -e $saved/com.apple.TextEdit.savedState ]] || fail 'the saved state is still there'
+[[ -d $saved/com.apple.finder.savedState ]] || fail "another app's saved state was removed"
 outside=$tmp/outside
-mkdir -p "$outside/com.apple.calculator.savedState"
+mkdir -p "$outside/com.apple.calculator.savedState" "$outside/com.apple.TextEdit.savedState"
 rm -r "$saved"
 ln -s "$outside" "$saved"
 ! forget "$prefix" > /dev/null || fail 'a saved state folder that leads out of the prefix was accepted'
-[[ -d $outside/com.apple.calculator.savedState ]] || fail 'the saved state outside the prefix was removed'
+[[ -d $outside/com.apple.calculator.savedState && -d $outside/com.apple.TextEdit.savedState ]] || fail 'the saved state outside the prefix was removed'
 ! forget '' > /dev/null || fail 'an empty DPREFIX was accepted'
 ! forget "$tmp/no-prefix" > /dev/null || fail 'a prefix that does not exist was accepted'
 
@@ -358,7 +385,7 @@ kill "$ws_pid" 2>/dev/null || true
 wait "$ws_pid" 2>/dev/null || true
 unset -f sleep
 
-# paired-mixed's front-window check, with the real reader and a list client that hands out the list in $front_list.
+# paired's front-window check, with the real reader and a list client that hands out the list in $front_list.
 stage=$tmp/front-stage
 logs=$tmp/front-logs
 mkdir -p "$stage" "$logs"
@@ -373,7 +400,7 @@ aqua_snap() { echo "SNAP $2"; }
 front_window() { # PID LEVEL
     printf '{"windows":[{"number":104,"owner_pid":%d,"level":%d,"tier":"below_dock","ordered_in":true},{"number":100,"owner_pid":34,"level":0,"tier":"below_dock","ordered_in":true}]}\n' "$1" "$2" > "$front_list"
 }
-mode=paired-mixed calc_pid=12 text_pid=34 sock=unused failed_checks=0
+calc_pid=12 text_pid=34 sock=unused failed_checks=0
 front_window 12 0
 check_front a calculator > "$tmp/front.out"
 [[ $(cat "$tmp/front.out") == 'PASS front a expected=calculator pid=12 wid=104' && $failed_checks == 0 ]] || fail "Calculator in front: $(cat "$tmp/front.out")"
@@ -386,8 +413,6 @@ check_front c textedit > "$tmp/front.out"
 front_list=$tmp/no-such-list
 check_front c textedit > "$tmp/front.out" 2> /dev/null
 [[ $(cat "$tmp/front.out") == 'FAIL front c expected=textedit pid=none wid=none'* && $failed_checks == 2 ]] || fail "no list: $(cat "$tmp/front.out")"
-# The other modes share the calls and must not be affected.
-[[ -z $(mode=paired; check_front d calculator) ]] || fail 'check_front does something in paired'
 # The menu check, on the list its snapshot saved.
 base_log | sed 's/pid=200/pid=12/' > "$logs/windowserver.log"
 snapshot_windows_and_screen() { menu_list "aw-$1.json" 12 101 "$menu_onscreen"; }
@@ -405,18 +430,23 @@ done
 unset -f sleep aqua_snap snapshot_windows_and_screen
 unset front_list front_logs
 # A failed check makes the run fail at its end.
-grep -A3 '^    if ((failed_checks)); then' "$native" | grep -q 'exit 1' || fail 'the runner does not fail on a failed check'
+grep -A3 '^if ((failed_checks)); then' "$native" | grep -q 'exit 1' || fail 'the runner does not fail on a failed check'
 # The list client refuses a name over 23 bytes, so `aw-<label>.json` leaves 15 for the label.
 labels=$(sed -nE 's/^ *(check_front|check_menu) ([a-z-]+) .*/\2/p' "$native")
 [[ $(wc -l <<< "$labels") -ge 7 ]] || fail "did not find the runner's list labels: $labels"
 while read -r label; do ((${#label} <= 15)) || fail "the list label $label is too long"; done <<< "$labels"
 # TextEdit autosaves unsaved text when it is deactivated, and fails (#105): the runner undoes the typing right before the
 # first switch to Calculator, and does not switch any more once it has typed again (the caps-lock step).
-paired_steps=$(sed -n '/^launch_readback=0 start_ready textedit /,$p' "$native")
+paired_steps=$(sed -n '/^# --- paired/,$p' "$native")
 [[ $(grep -B1 -m1 '^raise_calculator$' <<< "$paired_steps" | head -1) == 'keys 125 44 -44 -125' ]] || fail 'the runner raises Calculator over unsaved text in TextEdit'
 if sed '1,/^check_front caps-lock /d' <<< "$paired_steps" | grep -q raise_calculator; then fail 'the runner raises Calculator after the last typing in TextEdit'; fi
-# TextEdit must not get the readback library that Calculator runs with.
-grep -q '^launch_readback=0 start_ready textedit ' "$native" || fail 'the paired TextEdit may get the readback library'
+[[ $(grep -c '^raise_calculator$' <<< "$paired_steps") == 2 ]] || fail 'the paired steps were not found in the runner'
+# Both apps run with Apple's SkyLight in their image list and with the readback library, in every mode.
+[[ $(grep -c '^launch_readback=1$' "$native") == 1 && $(grep -c 'launch_readback=' "$native") == 1 ]] || fail 'the native runner turns the readback library off somewhere'
+[[ $(grep -E '^    start_ready (calculator|textedit) ' "$native" | grep -c ':\$apple_skylight" ') == 2 && $(grep -c 'start_ready [ct]' "$native") == 2 ]] || fail "the native runner starts an app without Apple's SkyLight"
+# textedit-windows stops KDE from taking Cmd+T on winit, and cleanup() gives the shortcuts back on every exit path.
+grep -B1 '^        block_kde_shortcuts true' "$native" | grep -q 'kde_shortcuts_need_restore=1' || fail 'the runner blocks the KDE shortcuts before it notes that it must restore them'
+sed -n '/^cleanup() {/,/^}/p' "$native" | grep -q 'restore_kde_shortcuts' || fail 'the runner does not restore the KDE shortcuts in cleanup()'
 
 # --- 4. the memory entry runner with a fake darling -----------------------------------------------------------------
 home=$tmp/home

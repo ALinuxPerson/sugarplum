@@ -43,37 +43,41 @@ source "$here/sugarplum-vm-prefix.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 prefix=$work/prefix-test
 
-# The wrapper must prepare the prefix the runner uses: its mode case selects the apple-skylight layer and prefix, and it
-# does not install the Rust SkyLight there.
-grep -q 'SUGARPLUM_HARNESS_MODE:-} == calculator-apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not map the mode to its layer'
-grep -q 'layer=apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" && grep -q 'prefix=$work/prefix-apple-skylight' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not select the prefix'
+# The wrapper must prepare the prefix the runner uses, and must not install the Rust SkyLight there.
 grep -q 'if \[\[ \$layer != apple-skylight \]\]; then' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper may install the Rust SkyLight in an apple-skylight prefix'
-# What the wrapper chooses for a mode, from its own lines: layer, prefix and start attempts.
+# What the wrapper chooses for its argument and SUGARPLUM_HARNESS_MODE, from its own lines: runner, mode, layer and prefix.
 # shellcheck disable=SC2034,SC2154 # the eval'd lines read the mode and set the rest
 wrapper_choice() {
     (
-        SUGARPLUM_HARNESS_MODE=$1
-        set -- native-events
-        eval "$(sed -n '/^prefix=/,/^esac/p;/^attempts=/,/^if /p' "$here/sugarplum-vm-apple-lsd.sh")"
-        echo "$layer ${prefix#"$work"/} $attempts"
+        SUGARPLUM_HARNESS_MODE=${2:-}
+        set -- "$1"
+        eval "$(sed -n '/^prefix=/,/^esac/p' "$here/sugarplum-vm-apple-lsd.sh")"
+        echo "$runner $SUGARPLUM_HARNESS_MODE $layer ${prefix#"$work"/}"
     )
 }
-[[ $(wrapper_choice paired-mixed) == 'mixed-skylight prefix-mixed-skylight 1' ]] || fail "the wrapper on paired-mixed: $(wrapper_choice paired-mixed)"
-[[ $(wrapper_choice calculator-apple-skylight) == 'apple-skylight prefix-apple-skylight 1' ]] || fail "the wrapper on calculator-apple-skylight: $(wrapper_choice calculator-apple-skylight)"
-[[ $(wrapper_choice paired) == 'base prefix-apple-session 2' ]] || fail "the wrapper on paired: $(wrapper_choice paired)"
-# The runner chooses the same layer and prefix, and a Calculator on Apple's SkyLight in those two modes only.
+# The runner's own choice, from its lines: layer and prefix.
 # shellcheck disable=SC2034,SC2154 # the same
 runner_choice() {
     (
         mode=$1
         unset DPREFIX
-        eval "$(sed -n '/^layer=base/,/^export DPREFIX=/p' "$here/sugarplum-vm-native-events.sh")"
-        echo "$layer ${DPREFIX#"$work"/} $default_attempts $apple_calculator"
+        eval "$(sed -n '/^case \$mode in/,/^export DPREFIX=/p' "$here/sugarplum-vm-native-events.sh")"
+        echo "$layer ${DPREFIX#"$work"/}"
     )
 }
-[[ $(runner_choice paired-mixed) == 'mixed-skylight prefix-mixed-skylight 1 1' ]] || fail "the runner on paired-mixed: $(runner_choice paired-mixed)"
-[[ $(runner_choice calculator-apple-skylight) == 'apple-skylight prefix-apple-skylight 1 1' ]] || fail "the runner on calculator-apple-skylight: $(runner_choice calculator-apple-skylight)"
-[[ $(runner_choice paired) == 'base prefix-calculator-vm 5 0' ]] || fail "the runner on paired: $(runner_choice paired)"
+for mode in paired calculator layout-de textedit-windows; do
+    want="native-events $mode apple-skylight prefix-apple-skylight"
+    [[ $(wrapper_choice native-events "$mode") == "$want" ]] || fail "the wrapper on $mode: $(wrapper_choice native-events "$mode")"
+    [[ $(wrapper_choice "$mode") == "$want" ]] || fail "the wrapper with the argument $mode: $(wrapper_choice "$mode")"
+    [[ $(runner_choice "$mode") == 'apple-skylight prefix-apple-skylight' ]] || fail "the runner on $mode: $(runner_choice "$mode")"
+done
+for mode in paired-mixed calculator-apple-skylight; do
+    if (runner_choice "$mode") > /dev/null 2>&1; then fail "the runner still has the mode $mode"; fi
+done
+# The runners that still need the Rust SkyLight keep a layer that has it.
+[[ $(wrapper_choice session) == 'session  base prefix-apple-session' ]] || fail "the wrapper on session: $(wrapper_choice session)"
+[[ $(wrapper_choice finder) == 'finder  finder prefix-apple-lsd-finder' ]] || fail "the wrapper on finder: $(wrapper_choice finder)"
+[[ $(wrapper_choice lifecycle) == 'dock  finder prefix-apple-lsd-finder' ]] || fail "the wrapper on lifecycle: $(wrapper_choice lifecycle)"
 # The apple-skylight layer installs neither the Rust SkyLight nor SkyLightStock (Apple's SkyLight comes from the cache for
 # apps, Darling's stock one from its root for what loads it from disk), but everything else of the base layer.
 asprefix=$work/prefix-apple-skylight-test
@@ -91,18 +95,7 @@ echo darling-stock-skylight > "$tmp/darling/$sky_dir/SkyLight"
 # A refresh (another ensure) must not add the file either.
 aqua_prefix_ensure apple-skylight "$asprefix" 2>/dev/null
 [[ ! -e $asprefix/$sky/SkyLight ]] || fail 'ensure installed SkyLight into an apple-skylight prefix'
-# The mixed-skylight layer has all of the base layer's overlays and the readback library, and refreshes both kinds.
-mixed=$work/prefix-mixed-skylight-test
-aqua_prefix_ensure mixed-skylight "$mixed" 2>/dev/null
-[[ $(aqua_prefix_status mixed-skylight "$mixed") == ok ]] || fail 'status of a mixed-skylight prefix'
-for f in "$sky/SkyLight" "$sky/SkyLightStock" usr/lib/libsugarplum-layer-readback.dylib usr/lib/libdarling_crash_trace.dylib; do
-    cmp -s "$b/overlays/$f" "$mixed/$f" || fail "the mixed-skylight layer lacks $f"
-    rm "$mixed/$f"
-done
-aqua_prefix_ensure mixed-skylight "$mixed" 2>/dev/null
-[[ -s $mixed/$sky/SkyLight && -s $mixed/usr/lib/libsugarplum-layer-readback.dylib ]] || fail 'ensure did not refresh a mixed-skylight prefix'
-if aqua_prefix_skylight_expect "$mixed" 2>/dev/null; then fail 'a mixed-skylight prefix passed for an apple-skylight one'; fi
-[[ $(aqua_prefix_status apple-skylight "$mixed" || true) == stale ]] || fail 'the two layers have the same stamp'
+[[ $(aqua_prefix_status base "$asprefix" || true) == stale ]] || fail 'the two layers have the same stamp'
 
 [[ $(aqua_prefix_status base "$prefix" || true) == missing ]] || fail 'status of a missing prefix'
 aqua_prefix_ensure base "$prefix" 2>/dev/null

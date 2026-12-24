@@ -10,8 +10,6 @@
 #           eligibility, metadata probe, SystemVersion.plist), dyld-cache-probe as usr/lib/dyld and the patched iokitd
 #   apple-skylight  base, but no SkyLight and SkyLightStock overlay files (Darling's stock SkyLight stays where the
 #           image does not come from the Big Sur cache), for the Mach relay runner
-#   mixed-skylight  base with all its overlays, plus the readback library that apple-skylight has, for the runner with an
-#           app on each SkyLight (paired-mixed): the overlay on disk for one, Apple's image from the cache for the other
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
 #           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist
 #           and /Users/<user>/FinderTest
@@ -204,7 +202,7 @@ aqua_prefix_layer_finder() {
     touch "$folder"/{Alpha,Bravo}.txt
 }
 
-# Where SkyLight resolves in LAYER's prefix after assembly. The base, finder and mixed-skylight layers install the Rust overlay and
+# Where SkyLight resolves in LAYER's prefix after assembly. The base and finder layers install the Rust overlay and
 # Darling's stock SkyLight as SkyLightStock. The apple-skylight layer installs neither: the path is then Darling's own
 # stock SkyLight, seen through the prefix from the Darling root, which is what processes that load SkyLight from disk
 # (launchservicesd, through CoreGraphics) get; apps in that mode list Apple's SkyLight from the cache.
@@ -221,12 +219,10 @@ aqua_prefix_skylight_expect() {
 
 # The apple-skylight layer is the base layer; its difference is the overlay list below.
 aqua_prefix_layer_apple_skylight() { aqua_prefix_layer_base "$@"; }
-# So is the mixed-skylight layer.
-aqua_prefix_layer_mixed_skylight() { aqua_prefix_layer_base "$@"; }
 
 aqua_prefix_inputs() {
     case $1 in
-        base | apple-skylight | mixed-skylight) echo ui ;;
+        base | apple-skylight) echo ui ;;
         finder) echo ui core finder-icons ;;
         *) return 1 ;;
     esac
@@ -257,7 +253,7 @@ aqua_prefix_overlays() {
     if [[ $1 != apple-skylight ]]; then
         printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
     fi
-    if [[ $1 == apple-skylight || $1 == mixed-skylight ]]; then
+    if [[ $1 == apple-skylight ]]; then
         # The readback library (crates/layer-readback) that apps on Apple's SkyLight run with, for pixels. The only
         # SkyLight-related file the apple-skylight layer adds, under its own name: still nothing at SkyLight's path.
         printf '%s|%s|%s\n' "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755

@@ -235,18 +235,6 @@ keys() {
     kill -0 "$app" 2>/dev/null || return 1
     aqua_input 12 keys "$@"
 }
-block_kde_shortcuts() {
-    timeout -k 1 3 gdbus call --session --dest org.kde.kglobalaccel \
-        --object-path /kglobalaccel --method org.kde.KGlobalAccel.blockGlobalShortcuts "$1"
-}
-restore_kde_shortcuts() {
-    if ! block_kde_shortcuts false; then
-        echo 'Failed to restore KDE global shortcuts' >&2
-        return 1
-    fi
-    kde_shortcuts_need_restore=0
-    echo 'KDE global shortcuts restored'
-}
 send_finder_quit() {
     local status=0
     if [[ $(aqua_backend) == drm ]]; then

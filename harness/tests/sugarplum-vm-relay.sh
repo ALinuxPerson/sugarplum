@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, and the calculator-apple-skylight and paired-mixed modes of
-# sugarplum-vm-native-events.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
+# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh and sugarplum-vm-native-events.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
 # relay_install PREFIX SOCKET LOGFILE [IMAGES]  installs stage/sugarplum-mach-relay (and the client probe when staged) and the
 #                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot).
 #                                       With IMAGES (colon-separated) the relay gets those from the Big Sur cache in $work, as
@@ -13,8 +12,8 @@
 # relay_server_connected WSLOG CID PID  prints the server's `Mach connection` line that names both this cid and this pid
 # relay_server_disconnected WSLOG CID PID  prints the server's `window released at disconnect` line (logged when any
 #                                       connection goes) for this cid and pid that comes after the connection line
-# relay_sides WSLOG CALCULATOR_PID TEXTEDIT_PID  prints `SIDES calculator=mach textedit=socket`, and fails if Calculator's pid
-#                                       has no `Mach connection` line with its bundle id or TextEdit's pid has one
+# relay_sides WSLOG CALCULATOR_PID TEXTEDIT_PID  prints `SIDES calculator=mach|none textedit=mach|none`, and fails unless each
+#                                       pid has a `Mach connection` line with its app's bundle id
 # relay_errlog                          the job's stderr path inside the prefix
 # The caller supplies $stage, and $work with IMAGES. Boot Darling (any `darling shell`) after the compositor is up: launchd
 # loads the job then.
@@ -110,11 +109,11 @@ relay_server_disconnected() {
 }
 
 relay_sides() {
-    local log=$1 lines calculator=none textedit=socket
+    local log=$1 lines calculator=none textedit=none
     [[ -n $2 && -n $3 ]] || return 1
     lines=$(grep -F 'Mach connection' "$log" 2>/dev/null) || true
     if grep -E -- "[ ]pid=$2([ ]|$)" <<< "$lines" | grep -E '[ ]bundle=com\.apple\.calculator([ ]|$)' > /dev/null; then calculator=mach; fi
-    if grep -E -- "[ ]pid=$3([ ]|$)" <<< "$lines" > /dev/null; then textedit=mach; fi
+    if grep -E -- "[ ]pid=$3([ ]|$)" <<< "$lines" | grep -E '[ ]bundle=com\.apple\.textedit([ ]|$)' > /dev/null; then textedit=mach; fi
     echo "SIDES calculator=$calculator textedit=$textedit"
-    [[ $calculator == mach && $textedit == socket ]]
+    [[ $calculator == mach && $textedit == mach ]]
 }

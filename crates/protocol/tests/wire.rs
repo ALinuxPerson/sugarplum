@@ -671,6 +671,12 @@ fn mach_memory_messages_have_fixed_frames() {
             },
             (122, 7, 0, 0, 0, 0, 0, 9),
         ),
+        (
+            ServerMessage::MachSignal {
+                port: PortHandle(8),
+            },
+            (124, 8, 0, 0, 0, 0, 0, 9),
+        ),
     ];
     for (message, golden) in cases {
         let frame = message.encode(HEADER);

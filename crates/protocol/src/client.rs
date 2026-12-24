@@ -802,6 +802,7 @@ impl Decode for ClientMessage {
             | Opcode::WindowGone
             | Opcode::MachWake
             | Opcode::MachFrontApp
+            | Opcode::MachSignal
             | Opcode::InputState => return Err(DecodeError::Direction(op)),
         })
     }

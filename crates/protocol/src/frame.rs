@@ -238,6 +238,8 @@ pub enum Opcode {
     MachWake = 122,
     /// Tell LaunchServices which app is in front, see [`ServerMessage::MachFrontApp`](crate::ServerMessage::MachFrontApp).
     MachFrontApp = 123,
+    /// Signal a semaphore the relay holds, see [`ServerMessage::MachSignal`](crate::ServerMessage::MachSignal).
+    MachSignal = 124,
 }
 
 /// Why a frame is not a message.

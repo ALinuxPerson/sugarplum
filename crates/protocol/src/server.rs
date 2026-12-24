@@ -136,6 +136,15 @@ pub enum ServerMessage {
         /// The event port's handle on this connection.
         port: PortHandle,
     },
+    /// Signal the Mach semaphore whose send right the relay holds under `port`, and give the right up: the handle is
+    /// consumed. A client blocks on such a semaphore until the server has done what it asked for in a one-way request
+    /// (`ReenableUpdateForConnectionSync`). The relay refuses any handle that is not a send right it holds for this
+    /// connection. It does not check that the right is a semaphore's: the signal then fails, and the right is given up
+    /// all the same. A semaphore that is gone means the client is, so it is not an error.
+    MachSignal {
+        /// The semaphore's handle on this connection.
+        port: PortHandle,
+    },
     /// Tell LaunchServices that the app with this serial number is in front, on the relay's control socket. WindowServer
     /// tells it on Big Sur, but ours runs outside Darling. The relay answers every one with
     /// [`ClientMessage::MachFrontAppReported`](crate::ClientMessage::MachFrontAppReported) carrying `token`.
@@ -344,6 +353,10 @@ impl Encode for ServerMessage {
                 frame.wid.set(port.0);
                 Opcode::MachWake
             }
+            Self::MachSignal { port } => {
+                frame.wid.set(port.0);
+                Opcode::MachSignal
+            }
             Self::MachFrontApp { psn, token } => {
                 frame.w.set(psn.high);
                 frame.h.set(psn.low);
@@ -484,6 +497,9 @@ impl Decode for ServerMessage {
                 handle: PortHandle(frame.wid.get()),
             },
             Opcode::MachWake => Self::MachWake {
+                port: PortHandle(frame.wid.get()),
+            },
+            Opcode::MachSignal => Self::MachSignal {
                 port: PortHandle(frame.wid.get()),
             },
             Opcode::MachFrontApp => Self::MachFrontApp {

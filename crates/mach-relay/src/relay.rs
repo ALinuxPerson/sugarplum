@@ -20,6 +20,9 @@
 //! the relay send the bare id-0 wakeup message to the event port that connection's `NewConnectionPort` carried. A connection can
 //! name only a send right it holds; anything else, and any wake on the control socket, is refused.
 //!
+//! Under the same rule, [`MachSignal`](sugarplum_protocol::ServerMessage::MachSignal) signals a semaphore a client sent and waits
+//! on. That right is used once: the relay takes it out of the handle table first, and releases it whatever the signal's result.
+//!
 //! The compositor has the relay tell LaunchServices which app is in front
 //! ([`MachFrontApp`](sugarplum_protocol::ServerMessage::MachFrontApp) on the control socket). That call can block, so it has a
 //! thread of its own.

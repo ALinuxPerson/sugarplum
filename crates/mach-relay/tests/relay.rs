@@ -49,7 +49,7 @@ mod imp {
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,
-        ReceivedMessage, SendRight, mapped_bytes, port_name_count,
+        ReceivedMessage, Semaphore, SendRight, mapped_bytes, port_name_count,
     };
 
     const PING: MessageId = MessageId(29300);
@@ -87,6 +87,16 @@ mod imp {
     const WAKE_REFUSED: MessageId = MessageId(29321);
     /// The compositor asks for a wake of this connection's event port on the control socket, which may not wake.
     const WAKE_ON_CONTROL: MessageId = MessageId(29322);
+    /// One-way, carries a semaphore: the compositor has it signalled at once.
+    const SIGNAL: MessageId = MessageId(29323);
+    /// Carries a semaphore; the compositor keeps its handle.
+    const KEEP_SEMAPHORE: MessageId = MessageId(29324);
+    /// The compositor asks for a signal of the handle it kept, on the socket this request came on.
+    const SIGNAL_KEPT: MessageId = MessageId(29325);
+    /// The compositor asks for signals of the same handles as in `WAKE_REFUSED`.
+    const SIGNAL_REFUSED: MessageId = MessageId(29326);
+    /// The compositor asks for a signal of the connection's event port, which is no semaphore.
+    const SIGNAL_EVENT_PORT: MessageId = MessageId(29327);
     const MEMORY_A: &[u8] = b"memory pattern A";
     const MEMORY_B: &[u8] = b"client wrote B";
     const B_AT: usize = 16;
@@ -153,9 +163,22 @@ mod imp {
         event_handle: AtomicU32,
         /// The handle of the send-once right the last `KEEP_ONCE` carried.
         once_handle: AtomicU32,
+        /// The handle of the semaphore the last `KEEP_SEMAPHORE` carried.
+        semaphore_handle: AtomicU32,
     }
 
     impl Shared {
+        /// Handles a connection may not name: one that was never made, the null handle, one a pending request on the
+        /// control socket holds, and a send-once right.
+        fn refused_handles(&self) -> [PortHandle; 4] {
+            [
+                PortHandle(0x3fff_fff0),
+                PortHandle::NULL,
+                PortHandle(self.delayed_right.load(Ordering::SeqCst)),
+                PortHandle(self.once_handle.load(Ordering::SeqCst)),
+            ]
+        }
+
         /// Cut every connection the relay has to the compositor.
         fn cut_all(&self) {
             for stream in lock(&self.streams).drain(..) {
@@ -231,13 +254,31 @@ mod imp {
                     }
                     WAKE_REFUSED => {
                         let mut out = lock(&writer);
-                        for port in [
-                            PortHandle(0x3fff_fff0),
-                            PortHandle::NULL,
-                            PortHandle(shared.delayed_right.load(Ordering::SeqCst)),
-                            PortHandle(shared.once_handle.load(Ordering::SeqCst)),
-                        ] {
+                        for port in shared.refused_handles() {
                             send(&mut out, &ServerMessage::MachWake { port }, &[]);
+                        }
+                    }
+                    SIGNAL => {
+                        let request = Message::parse(&packet.payload).expect("a whole message");
+                        let [WireDescriptor::Port { handle: port, .. }] = request.descriptors[..]
+                        else {
+                            panic!("a signal request carries one port");
+                        };
+                        send(&mut lock(&writer), &ServerMessage::MachSignal { port }, &[]);
+                    }
+                    SIGNAL_KEPT | SIGNAL_EVENT_PORT => {
+                        let handle = if msgh_id == SIGNAL_KEPT {
+                            &shared.semaphore_handle
+                        } else {
+                            &shared.event_handle
+                        };
+                        let port = PortHandle(handle.load(Ordering::SeqCst));
+                        send(&mut lock(&writer), &ServerMessage::MachSignal { port }, &[]);
+                    }
+                    SIGNAL_REFUSED => {
+                        let mut out = lock(&writer);
+                        for port in shared.refused_handles() {
+                            send(&mut out, &ServerMessage::MachSignal { port }, &[]);
                         }
                     }
                     _ => {}
@@ -457,7 +498,16 @@ mod imp {
                 }
                 return Answer::Later(retcode(0, &[]), Duration::from_millis(25));
             }
-            KEEP_RIGHT | WAKE_EVENT_PORT | WAKE_REFUSED | WAKE_ON_CONTROL => retcode(0, &[]),
+            KEEP_RIGHT | WAKE_EVENT_PORT | WAKE_REFUSED | WAKE_ON_CONTROL | SIGNAL_KEPT
+            | SIGNAL_REFUSED | SIGNAL_EVENT_PORT => retcode(0, &[]),
+            // One-way: nothing is sent back.
+            SIGNAL => return Answer::Nothing,
+            KEEP_SEMAPHORE => {
+                shared
+                    .semaphore_handle
+                    .store(right_handle().0, Ordering::SeqCst);
+                retcode(0, &[])
+            }
             KEEP_ONCE => {
                 shared.once_handle.store(right_handle().0, Ordering::SeqCst);
                 retcode(0, &[])
@@ -1318,6 +1368,7 @@ mod imp {
                 .map_err(|e| format!("a read-write object cannot be mapped writable: {e}"))?;
         }
         wakes(name, &alive)?;
+        signals(name, compositor, &alive)?;
         println!("SCENARIOS PASS");
         Ok(())
     }
@@ -1331,6 +1382,35 @@ mod imp {
         found
     }
 
+    /// Open a connection whose event port is `event`, and return the send right to its port.
+    fn open_connection(
+        client: &Client,
+        session: &SendRight,
+        event: &ReceiveRight,
+    ) -> Result<SendRight, String> {
+        let event_send = event.make_send().map_err(|e| e.to_string())?;
+        let mut new = outgoing(
+            &new_connection_request(),
+            session,
+            Some((&client.reply, true)),
+        );
+        new.copy_right(0, &event_send).map_err(|e| e.to_string())?;
+        new.send(WAIT).map_err(|e| e.to_string())?;
+        let mut answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
+        match answer.take_descriptor(0) {
+            Ok(Descriptor::Send(right)) => Ok(right),
+            other => Err(format!("no connection port: {other:?}")),
+        }
+    }
+
+    /// Check that a reply to `id` has status 0.
+    fn ok(reply: &ReceivedMessage, id: MessageId) -> Result<(), String> {
+        match retcode(reply, id)? {
+            0 => Ok(()),
+            code => Err(format!("status {code}")),
+        }
+    }
+
     /// Scenario 11, `MachWake`: the compositor wakes a client's event port through the relay. The bare id-0 message arrives, and a
     /// full queue and a dead port are not errors. A handle that is not a send right of this connection (unknown, null,
     /// another request's, a send-once right) and any wake on the control socket are refused and deliver nothing.
@@ -1338,22 +1418,7 @@ mod imp {
         let client = Client::new(name)?;
         let session = session_right(&client)?;
         let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
-        let event_send = event.make_send().map_err(|e| e.to_string())?;
-        let mut new = outgoing(
-            &new_connection_request(),
-            &session,
-            Some((&client.reply, true)),
-        );
-        new.copy_right(0, &event_send).map_err(|e| e.to_string())?;
-        new.send(WAIT).map_err(|e| e.to_string())?;
-        let mut answer = kernel::receive(&client.reply, Some(WAIT)).map_err(|e| e.to_string())?;
-        let Ok(Descriptor::Send(connection)) = answer.take_descriptor(0) else {
-            return Err("no connection port".into());
-        };
-        let ok = |reply: &ReceivedMessage, id| match retcode(reply, id)? {
-            0 => Ok(()),
-            code => Err(format!("status {code}")),
-        };
+        let connection = open_connection(&client, &session, &event)?;
 
         // Eight wakes: the queue holds fewer, the relay does not wait for room, and a bare id-0 message arrives.
         let wake = request(WAKE_EVENT_PORT).body(&ndr(&[])).build();
@@ -1437,6 +1502,140 @@ mod imp {
         alive()?;
         println!("11: a wake of a dead port was ignored");
         Ok(())
+    }
+
+    /// Scenario 12, `MachSignal`: a client blocks on a semaphore it sent in a one-way request, as `SLSReenableUpdate` does,
+    /// and the compositor has the relay signal it. Each signal uses the right up. What a connection may not name is
+    /// refused and changes nothing, and a semaphore that is gone does no harm.
+    fn signals(
+        name: &str,
+        compositor: &Compositor,
+        alive: &impl Fn() -> Result<(), String>,
+    ) -> Result<(), String> {
+        let client = Client::new(name)?;
+        let session = session_right(&client)?;
+        let event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let connection = open_connection(&client, &session, &event)?;
+        let other_event = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let other = open_connection(&client, &session, &other_event)?;
+        // A request on the connection that carries the semaphore's right.
+        let carrying = |id, semaphore: &Semaphore, reply| {
+            let bytes = request(id)
+                .port(PortHandle(1), Disposition::MoveSend)
+                .body(&ndr(&[]))
+                .build();
+            let mut message = outgoing(&bytes, &connection, reply);
+            message
+                .copy_right(0, semaphore.right())
+                .and_then(|()| message.send(WAIT))
+                .map_err(|e| e.to_string())
+        };
+        let keep = |semaphore: &Semaphore| {
+            carrying(KEEP_SEMAPHORE, semaphore, Some((&client.reply, true)))?;
+            let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+            ok(&reply, KEEP_SEMAPHORE)
+        };
+        let ask = |dest: &SendRight, id| {
+            let bytes = request(id).body(&ndr(&[])).build();
+            ok(&client.call(dest, &bytes, PROMPT)?, id)
+        };
+        let signalled = |semaphore: &Semaphore, what: &str| {
+            let started = Instant::now();
+            semaphore
+                .wait(WAIT)
+                .map_err(|e| format!("{what}: no signal: {e}"))?;
+            let took = started.elapsed();
+            if took > Duration::from_millis(500) {
+                return Err(format!("{what}: the signal took {took:?}"));
+            }
+            Ok(())
+        };
+        let silent =
+            |semaphore: &Semaphore, what: &str| match semaphore.wait(Duration::from_millis(50)) {
+                Err(kernel::MachError::TimedOut) => Ok(()),
+                other => Err(format!("{what}: {other:?} instead of no signal")),
+            };
+
+        leak_meter("a semaphore signalled", 200, compositor, || {
+            let semaphore = Semaphore::new().map_err(|e| e.to_string())?;
+            carrying(SIGNAL, &semaphore, None)?;
+            signalled(&semaphore, "a one-way request")
+        })?;
+        leak_meter(
+            "a semaphore destroyed before its signal",
+            200,
+            compositor,
+            || {
+                let semaphore = Semaphore::new().map_err(|e| e.to_string())?;
+                keep(&semaphore)?;
+                drop(semaphore);
+                ask(&connection, SIGNAL_KEPT)?;
+                alive()
+            },
+        )?;
+
+        // Another connection and the control socket cannot use the handle, and leave it as it was.
+        let semaphore = Semaphore::new().map_err(|e| e.to_string())?;
+        keep(&semaphore)?;
+        ask(&other, SIGNAL_KEPT)?;
+        silent(&semaphore, "a signal on another connection")?;
+        ask(&client.service, SIGNAL_KEPT)?;
+        silent(&semaphore, "a signal on the control socket")?;
+        ask(&connection, SIGNAL_KEPT)?;
+        signalled(&semaphore, "the connection's own signal")?;
+        // The right is used up: the same handle does nothing any more.
+        ask(&connection, SIGNAL_KEPT)?;
+        silent(&semaphore, "a second signal")?;
+        println!("12: a semaphore is signalled once, and only for its own connection");
+
+        // Handles that are no send right of this connection, one of them held by a request that still waits.
+        let once_port = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let bytes = request(KEEP_ONCE)
+            .port(PortHandle(1), Disposition::MakeSendOnce)
+            .body(&ndr(&[]))
+            .build();
+        let mut message = outgoing(&bytes, &connection, Some((&client.reply, true)));
+        message
+            .make_send_once(0, &once_port)
+            .and_then(|()| message.send(WAIT))
+            .map_err(|e| e.to_string())?;
+        let reply = kernel::receive(&client.reply, Some(PROMPT)).map_err(|e| e.to_string())?;
+        ok(&reply, KEEP_ONCE)?;
+        let waiting = ReceiveRight::allocate().map_err(|e| e.to_string())?;
+        let bytes = request(DELAYED)
+            .port(PortHandle(1), Disposition::MoveSend)
+            .body(&ndr(&[]))
+            .build();
+        let mut message = outgoing(&bytes, &session, Some((&waiting, true)));
+        message
+            .copy_right(0, semaphore.right())
+            .and_then(|()| message.send(WAIT))
+            .map_err(|e| e.to_string())?;
+        thread::sleep(Duration::from_millis(5));
+        ask(&connection, SIGNAL_REFUSED)?;
+        silent(&semaphore, "a signal of a pending request's right")?;
+        if !queued(&once_port).is_empty() {
+            return Err("a refused signal used or released the send-once right".into());
+        }
+        let reply = kernel::receive(&waiting, Some(PROMPT)).map_err(|e| e.to_string())?;
+        ok(&reply, DELAYED)?;
+        println!("12: signals of unknown, null, foreign and send-once handles were refused");
+
+        // The event port of the newest connection is a send right of it, but no semaphore: the signal fails and the
+        // right is given up, so that connection is not woken again. Nothing else is touched.
+        ask(&other, WAKE_EVENT_PORT)?;
+        if queued(&other_event).is_empty() {
+            return Err("the event port was not woken".into());
+        }
+        ask(&other, SIGNAL_EVENT_PORT)?;
+        ask(&other, WAKE_EVENT_PORT)?;
+        if !queued(&other_event).is_empty() {
+            return Err("an event port whose right was given up was reached".into());
+        }
+        carrying(SIGNAL, &semaphore, None)?;
+        signalled(&semaphore, "a request after the refusals")?;
+        println!("12: a signal of a port that is no semaphore costs that right only");
+        alive()
     }
 
     /// A request with one descriptor of the given kind (0 port, 2 out-of-line ports), for the relay to refuse.

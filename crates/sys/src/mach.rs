@@ -12,6 +12,7 @@
 //! - [`Region`] is an out-of-line region the kernel mapped into this task; dropping it unmaps it.
 //! - [`OutgoingMessage`] owns what it is going to send. [`OutgoingMessage::send`] either hands everything to the
 //!   kernel or releases everything.
+//! - [`Semaphore`] is one this task made; [`signal_semaphore`] signals any, through a send right.
 //! - [`MemoryObject`] and [`Mapping`] are pages shared through a memory entry.
 //!
 //! There is no `mach_port_destroy` here: a name can hold send rights this task never made (a receive right's send
@@ -24,6 +25,7 @@
 mod memory;
 mod message;
 mod rights;
+mod semaphore;
 
 use std::fmt;
 use std::time::Duration;
@@ -32,7 +34,7 @@ pub use sugarplum_models::PortName;
 use sugarplum_models::{MessageId, Pid};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use mach2::kern_return::KERN_SUCCESS;
+use mach2::kern_return::{KERN_INVALID_NAME, KERN_INVALID_RIGHT, KERN_SUCCESS, KERN_TERMINATED};
 use mach2::message::{
     MACH_MSG_TYPE_COPY_SEND, MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT, mach_msg_header_t,
 };
@@ -47,6 +49,7 @@ pub use rights::{
     PortSet, Receivable, ReceiveRight, ReplyRight, SendOnceRight, SendRight,
     bootstrap_check_in_service, bootstrap_look_up_service, bootstrap_register_service,
 };
+pub use semaphore::{Semaphore, signal_semaphore};
 
 /// `MACH_NOTIFY_NO_SENDERS`: the id of the message that reports a port has no send rights left.
 pub const NOTIFY_NO_SENDERS: MessageId = MessageId(mach2::notify::MACH_NOTIFY_NO_SENDERS);
@@ -140,6 +143,21 @@ impl MachError {
     #[must_use]
     pub const fn is_dead_destination(&self) -> bool {
         matches!(self, Self::Message { code, .. } if code.0 == MACH_SEND_INVALID_DEST.cast_unsigned())
+    }
+}
+
+impl MachError {
+    /// Whether a semaphore call failed because the semaphore is gone: it was destroyed (`KERN_TERMINATED`), or its right is
+    /// a dead name (`KERN_INVALID_NAME` or `KERN_INVALID_RIGHT`, which differs between kernels).
+    #[must_use]
+    pub const fn is_dead_semaphore(&self) -> bool {
+        matches!(
+            self,
+            Self::Kernel {
+                code: KernReturn(KERN_TERMINATED | KERN_INVALID_RIGHT | KERN_INVALID_NAME),
+                ..
+            }
+        )
     }
 }
 

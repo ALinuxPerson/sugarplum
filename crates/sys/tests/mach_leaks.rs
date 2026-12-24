@@ -18,8 +18,8 @@ mod imp {
     use sugarplum_models::PortName;
     use sugarplum_sys::mach::{
         Access, Destination, MemoryObject, OutgoingMessage, PortSet, ReceiveRight, ReceivedMessage,
-        SendRight, bootstrap_look_up_service, bootstrap_register_service, mapped_bytes,
-        port_name_count, receive,
+        Semaphore, SendRight, bootstrap_look_up_service, bootstrap_register_service, mapped_bytes,
+        port_name_count, receive, signal_semaphore,
     };
 
     /// What a scenario may leave in untagged memory: nothing like the 100 kB regions it moves around.
@@ -97,6 +97,16 @@ mod imp {
                     let send = receive.make_send().unwrap();
                     drop(receive);
                     drop(send);
+                })
+            }),
+            ("a semaphore and a right to it", || {
+                leaks_nothing("a semaphore and a right to it", || {
+                    let semaphore = Semaphore::new().unwrap();
+                    let sent = semaphore.right().clone_right().unwrap();
+                    signal_semaphore(&sent).unwrap();
+                    // The right outlives the semaphore, as the relay's does when a client is gone.
+                    drop(semaphore);
+                    drop(sent);
                 })
             }),
             ("a port set", || {

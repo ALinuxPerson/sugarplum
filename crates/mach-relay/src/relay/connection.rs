@@ -192,6 +192,7 @@ impl Inner {
             }) => self.memory_read(origin, socket, handle, offset, len, token),
             Ok(ServerMessage::MachMemoryDestroy { handle }) => self.memory_destroy(origin, handle),
             Ok(ServerMessage::MachWake { port }) => self.wake(origin, port),
+            Ok(ServerMessage::MachSignal { port }) => self.signal(origin, port),
             Ok(ServerMessage::MachFrontApp { psn, token }) => {
                 self.report_front_app(origin, socket, psn, token);
             }
@@ -240,6 +241,54 @@ impl Inner {
                 "a wake of a handle that is not a send right of this connection",
                 &port,
             ),
+        }
+    }
+
+    /// The compositor asks to signal the semaphore a client sent, whose right is held under `port`: signal it and release
+    /// the right. Only a send right this connection holds can be named; any other handle, and every handle named on the
+    /// control socket, is refused and changes nothing. A semaphore that is gone means the client is, which is no error.
+    fn signal(&self, origin: Origin, port: PortHandle) {
+        let Origin::Connection(number) = origin else {
+            self.warn_once(origin, "a signal on the control socket", &port);
+            return;
+        };
+        // The right leaves both tables under one lock, so the handle is freed once: a second signal, or the
+        // connection closing meanwhile, no longer finds it.
+        let taken = {
+            let mut state = lock(&self.state);
+            let State {
+                handles,
+                connections,
+                ..
+            } = &mut *state;
+            connections.get_mut(&number).and_then(|conn| {
+                let held = matches!(handles.get(port), Some(HeldRight::Send(_)));
+                if held && conn.handles.remove(&port) {
+                    handles.remove(port)
+                } else {
+                    None
+                }
+            })
+        };
+        let Some(HeldRight::Send(right)) = taken else {
+            self.warn_once(
+                origin,
+                "a signal of a handle that is not a send right of this connection",
+                &port,
+            );
+            return;
+        };
+        // `right` is owned here, so its name stays valid through the call, and it is released when this returns.
+        match kernel::signal_semaphore(&right) {
+            Ok(()) => {
+                tracing::debug!(connection = %number, %port, "signalled a client's semaphore");
+            }
+            Err(error) if error.is_dead_semaphore() => {
+                tracing::debug!(connection = %number, %port, "the client's semaphore is gone");
+            }
+            Err(error) => {
+                tracing::warn!(%error, connection = %number, %port, "a semaphore could not be signalled");
+            }
         }
     }
 

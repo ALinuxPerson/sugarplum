@@ -1,37 +1,31 @@
 //! Whole messages with their rights and regions as owned values.
 
+use std::mem::offset_of;
 use std::time::Duration;
 
 use mach2::message::{
-    MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND, MACH_MSG_TYPE_MAKE_SEND_ONCE,
-    MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_TYPE_MOVE_SEND, MACH_MSG_TYPE_MOVE_SEND_ONCE,
-    MACH_RCV_LARGE, MACH_RCV_MSG, MACH_RCV_TIMED_OUT, MACH_RCV_TIMEOUT, MACH_RCV_TOO_LARGE,
-    MACH_SEND_MSG, MACH_SEND_TIMEOUT, mach_msg, mach_msg_destroy, mach_msg_header_t,
+    MACH_MSG_PHYSICAL_COPY, MACH_MSG_TYPE_COPY_SEND, MACH_MSG_TYPE_MAKE_SEND,
+    MACH_MSG_TYPE_MAKE_SEND_ONCE, MACH_MSG_TYPE_MOVE_RECEIVE, MACH_MSG_TYPE_MOVE_SEND,
+    MACH_MSG_TYPE_MOVE_SEND_ONCE, MACH_RCV_LARGE, MACH_RCV_MSG, MACH_RCV_TIMED_OUT,
+    MACH_RCV_TIMEOUT, MACH_RCV_TOO_LARGE, MACH_SEND_MSG, MACH_SEND_TIMEOUT, mach_msg,
+    mach_msg_destroy, mach_msg_header_t,
 };
 use mach2::vm::{mach_vm_allocate, mach_vm_deallocate};
 use mach2::vm_statistics::VM_FLAGS_ANYWHERE;
 use sugarplum_models::{MessageId, Pid, PortName};
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+use zerocopy::{FromBytes, Immutable, IntoBytes};
 
+use super::raw::{
+    AUDIT_TRAILER_LEN, AuditTrailer, HEADER_LEN, Header, KIND_AT, KIND_GUARDED, KIND_GUARDED_OOL,
+    KIND_OOL, KIND_OOL_PORTS, KIND_OOL_VOLATILE, KIND_PORT, OOL_DESCRIPTOR_LEN, OolDescriptor,
+    OolPortsDescriptor, PORT_DESCRIPTOR_LEN, PortDescriptor,
+};
 use super::rights::{Receivable, ReceiveRight, ReplyRight, SendOnceRight, SendRight};
-use super::{HEADER_LEN, Header, MachError, MsgReturn, check, pid_of, task};
+use super::{MachError, MsgReturn, check, task};
 
 /// `MACH_RCV_TRAILER_ELEMENTS(MACH_RCV_TRAILER_AUDIT)`, the 24-bit shift of the trailer element.
 const RCV_TRAILER_AUDIT: i32 = 3 << 24;
 
-/// `mach_msg_audit_trailer_t`: type, size, sequence number, security token, audit token.
-#[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct AuditTrailer {
-    kind: u32,
-    size: u32,
-    sequence: u32,
-    security_token: [u32; 2],
-    audit_token: [u32; 8],
-}
-
-const AUDIT_TRAILER_LEN: usize = size_of::<AuditTrailer>();
-const _: () = assert!(AUDIT_TRAILER_LEN == 52);
 /// Room for the largest trailer the kernel appends.
 const TRAILER_ROOM: usize = 128;
 /// A first receive buffer is this big, and a larger message is received by retrying.
@@ -41,15 +35,6 @@ const FIRST_RECEIVE: usize = 16 * 1024;
 const COMPLEX: u32 = 0x8000_0000;
 /// `MACH_PORT_DEAD`.
 const PORT_DEAD: u32 = u32::MAX;
-
-const PORT_DESCRIPTOR_LEN: usize = 12;
-const OOL_DESCRIPTOR_LEN: usize = 16;
-const KIND_PORT: u8 = 0;
-const KIND_OOL: u8 = 1;
-const KIND_OOL_PORTS: u8 = 2;
-const KIND_OOL_VOLATILE: u8 = 3;
-const KIND_GUARDED: u8 = 4;
-const KIND_GUARDED_OOL: u8 = 5;
 
 /// An 8-byte aligned buffer, because `mach_msg` wants a header it can read words from.
 struct Buffer(Vec<u64>);
@@ -87,16 +72,31 @@ impl Buffer {
             .filter(|&(_, kind)| matches!(kind, KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE))
             .collect();
         for (at, kind) in regions {
-            let slot = &mut self.bytes_mut()[at..];
-            slot[8] = 1;
-            if kind == KIND_OOL_VOLATILE {
-                slot[11] = KIND_OOL;
-            }
+            update(&mut self.bytes_mut()[at..], |ool: &mut OolDescriptor| {
+                ool.deallocate = 1;
+                if kind == KIND_OOL_VOLATILE {
+                    ool.kind = KIND_OOL;
+                }
+            });
         }
         // SAFETY: the buffer holds a whole message with a valid header, as the kernel left it after a receive or a
         // failed send, or as this module built it, and the message is not used again.
         unsafe { mach_msg_destroy(self.header()) };
     }
+}
+
+/// Change the descriptor at the start of `slot`, as a copy of it, and return what `change` does. Of one that `slot` cuts
+/// off, the missing bytes read as 0 and are not written.
+fn update<T: FromBytes + IntoBytes + Immutable, R>(
+    slot: &mut [u8],
+    change: impl FnOnce(&mut T) -> R,
+) -> R {
+    let mut descriptor = T::new_zeroed();
+    let len = slot.len().min(size_of::<T>());
+    descriptor.as_mut_bytes()[..len].copy_from_slice(&slot[..len]);
+    let result = change(&mut descriptor);
+    slot[..len].copy_from_slice(&descriptor.as_bytes()[..len]);
+    result
 }
 
 /// Where each descriptor of `message` starts, and its kind byte. It stops at the end of the message, and after a kind whose
@@ -108,14 +108,14 @@ fn descriptors(message: &[u8]) -> impl Iterator<Item = (usize, u8)> {
             .and_then(|word| word.try_into().ok())
             .map_or(0, u32::from_ne_bytes)
     };
-    let count = if word(0) & COMPLEX == 0 {
+    let count = if word(offset_of!(Header, bits)) & COMPLEX == 0 {
         0
     } else {
         word(HEADER_LEN)
     };
-    let mut at = HEADER_LEN + 4;
+    let mut at = HEADER_LEN + size_of::<u32>();
     (0..count).map_while(move |_| {
-        let found = (at, *message.get(at + 11)?);
+        let found = (at, *message.get(at + KIND_AT)?);
         at += match found.1 {
             KIND_PORT => PORT_DESCRIPTOR_LEN,
             KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE | KIND_GUARDED | KIND_GUARDED_OOL => {
@@ -314,14 +314,15 @@ impl ReceivedMessage {
     /// port descriptor with a disposition no received message has.
     pub fn descriptor_kind(&self, index: usize) -> Result<DescriptorKind, MachError> {
         let (at, kind) = self.locate(index).ok_or(MachError::NoDescriptor)?;
-        let bytes = self.bytes();
+        let slot = &self.bytes()[at..];
         match kind {
             KIND_PORT => {
-                let name = u32::from_ne_bytes(bytes[at..at + 4].try_into().unwrap_or([0; 4]));
-                if name == 0 || name == PORT_DEAD {
+                let (port, _) =
+                    PortDescriptor::read_from_prefix(slot).map_err(|_| MachError::NoDescriptor)?;
+                if port.name == 0 || port.name == PORT_DEAD {
                     return Ok(DescriptorKind::NoPort);
                 }
-                match u32::from(bytes[at + 10]) {
+                match u32::from(port.disposition) {
                     MACH_MSG_TYPE_MOVE_SEND => Ok(DescriptorKind::Port {
                         right: RightKind::Send,
                     }),
@@ -335,9 +336,10 @@ impl ReceivedMessage {
                 }
             }
             KIND_OOL => {
-                let size = u32::from_ne_bytes(bytes[at + 12..at + 16].try_into().unwrap_or([0; 4]));
+                let (ool, _) =
+                    OolDescriptor::read_from_prefix(slot).map_err(|_| MachError::NoDescriptor)?;
                 Ok(DescriptorKind::Region {
-                    size: size as usize,
+                    size: ool.size as usize,
                 })
             }
             other => Ok(DescriptorKind::Unsupported(other)),
@@ -355,15 +357,14 @@ impl ReceivedMessage {
     pub fn take_descriptor(&mut self, index: usize) -> Result<Descriptor, MachError> {
         let kind = self.descriptor_kind(index)?;
         let (at, _) = self.locate(index).ok_or(MachError::NoDescriptor)?;
-        let bytes = self.buffer.bytes_mut();
+        let slot = &mut self.buffer.bytes_mut()[at..];
         match kind {
             DescriptorKind::NoPort => Ok(Descriptor::NoPort),
             DescriptorKind::Port { right } => {
-                let name = PortName(u32::from_ne_bytes(
-                    bytes[at..at + 4].try_into().unwrap_or([0; 4]),
-                ));
                 // The name 0 is not a right: `mach_msg_destroy` skips it.
-                bytes[at..at + 4].fill(0);
+                let name = update(slot, |port: &mut PortDescriptor| {
+                    PortName(std::mem::take(&mut port.name))
+                });
                 Ok(match right {
                     RightKind::Send => Descriptor::Send(SendRight::adopt(name)),
                     RightKind::SendOnce => Descriptor::SendOnce(SendOnceRight::adopt(name)),
@@ -371,10 +372,11 @@ impl ReceivedMessage {
                 })
             }
             DescriptorKind::Region { size } => {
-                let address = u64::from_ne_bytes(bytes[at..at + 8].try_into().unwrap_or([0; 8]));
                 // Address 0 and size 0 are what `mach_msg_destroy` skips.
-                bytes[at..at + 8].fill(0);
-                bytes[at + 12..at + 16].fill(0);
+                let address = update(slot, |ool: &mut OolDescriptor| {
+                    ool.size = 0;
+                    std::mem::take(&mut ool.address)
+                });
                 if size == 0 || address == 0 {
                     return Ok(Descriptor::NoPort);
                 }
@@ -478,7 +480,7 @@ fn finish(buffer: Buffer) -> Result<ReceivedMessage, MachError> {
         .map(|(trailer, _)| trailer)
         .filter(|trailer| trailer.size as usize >= AUDIT_TRAILER_LEN)
         .ok_or(MachError::NoAuditTrailer)?;
-    message.pid = pid_of(trailer.audit_token);
+    message.pid = trailer.pid();
     Ok(message)
 }
 
@@ -542,13 +544,18 @@ impl OutgoingMessage {
             let (at, kind) = message.locate(index).ok_or(MachError::Malformed)?;
             let slot = &mut message.buffer.bytes_mut()[at..];
             match kind {
-                KIND_PORT => {
-                    slot[..4].fill(0);
-                    slot[10] = MACH_MSG_TYPE_COPY_SEND as u8;
-                }
+                KIND_PORT => update(slot, |port: &mut PortDescriptor| {
+                    port.name = 0;
+                    port.disposition = MACH_MSG_TYPE_COPY_SEND as u8;
+                }),
                 KIND_OOL | KIND_OOL_PORTS => {
-                    slot[..8].fill(0);
-                    slot[12..16].fill(0);
+                    update(slot, |ool: &mut OolDescriptor| {
+                        ool.address = 0;
+                        ool.size = 0;
+                    });
+                    if slot.len() < OOL_DESCRIPTOR_LEN {
+                        return Err(MachError::Malformed);
+                    }
                 }
                 _ => return Err(MachError::Malformed),
             }
@@ -629,6 +636,17 @@ impl OutgoingMessage {
         }
     }
 
+    /// Name `name` in the port descriptor at `at`.
+    fn write_port(&mut self, at: usize, name: PortName, disposition: u32) {
+        update(
+            &mut self.buffer.bytes_mut()[at..],
+            |port: &mut PortDescriptor| {
+                port.name = name.0;
+                port.disposition = disposition as u8;
+            },
+        );
+    }
+
     /// Descriptor `index` moves `right` to the receiver, which takes the reference this value owns until the send.
     ///
     /// # Errors
@@ -637,9 +655,7 @@ impl OutgoingMessage {
     pub fn move_right(&mut self, index: usize, right: SendRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
         let name = right.into_raw();
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&name.0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_MOVE_SEND as u8;
+        self.write_port(at, name, MACH_MSG_TYPE_MOVE_SEND);
         Ok(())
     }
 
@@ -651,9 +667,7 @@ impl OutgoingMessage {
     pub fn move_once(&mut self, index: usize, right: SendOnceRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
         let name = right.into_raw();
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&name.0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_MOVE_SEND_ONCE as u8;
+        self.write_port(at, name, MACH_MSG_TYPE_MOVE_SEND_ONCE);
         Ok(())
     }
 
@@ -664,9 +678,7 @@ impl OutgoingMessage {
     /// Returns [`MachError::NoDescriptor`] if `index` is not a port descriptor.
     pub fn copy_right(&mut self, index: usize, right: &SendRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&right.name().0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_COPY_SEND as u8;
+        self.write_port(at, right.name(), MACH_MSG_TYPE_COPY_SEND);
         Ok(())
     }
 
@@ -678,9 +690,7 @@ impl OutgoingMessage {
     /// Returns [`MachError::NoDescriptor`] if `index` is not a port descriptor.
     pub fn make_send(&mut self, index: usize, port: &ReceiveRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&port.name().0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_MAKE_SEND as u8;
+        self.write_port(at, port.name(), MACH_MSG_TYPE_MAKE_SEND);
         Ok(())
     }
 
@@ -692,9 +702,7 @@ impl OutgoingMessage {
     /// Returns [`MachError::NoDescriptor`] if `index` is not a port descriptor.
     pub fn make_send_once(&mut self, index: usize, port: &ReceiveRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&port.name().0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_MAKE_SEND_ONCE as u8;
+        self.write_port(at, port.name(), MACH_MSG_TYPE_MAKE_SEND_ONCE);
         Ok(())
     }
 
@@ -706,9 +714,7 @@ impl OutgoingMessage {
     pub fn move_receive(&mut self, index: usize, right: ReceiveRight) -> Result<(), MachError> {
         let at = self.port_slot(index)?;
         let name = right.into_raw();
-        let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..4].copy_from_slice(&name.0.to_ne_bytes());
-        slot[10] = MACH_MSG_TYPE_MOVE_RECEIVE as u8;
+        self.write_port(at, name, MACH_MSG_TYPE_MOVE_RECEIVE);
         Ok(())
     }
 
@@ -735,11 +741,14 @@ impl OutgoingMessage {
             allocate_region(&names)?
         };
         let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..8].copy_from_slice(&address.to_ne_bytes());
-        slot[8] = 1; // deallocate the array from this task when the kernel takes the message
-        slot[9] = 0;
-        slot[10] = MACH_MSG_TYPE_COPY_SEND as u8;
-        slot[12..16].copy_from_slice(&count.to_ne_bytes());
+        update(slot, |array: &mut OolPortsDescriptor| {
+            array.address = address;
+            // The kernel unmaps the array from this task when it takes the message.
+            array.deallocate = 1;
+            array.copy = MACH_MSG_PHYSICAL_COPY as u8;
+            array.disposition = MACH_MSG_TYPE_COPY_SEND as u8;
+            array.count = count;
+        });
         Ok(())
     }
 
@@ -762,10 +771,13 @@ impl OutgoingMessage {
             allocate_region(bytes)?
         };
         let slot = &mut self.buffer.bytes_mut()[at..];
-        slot[..8].copy_from_slice(&address.to_ne_bytes());
-        slot[8] = 1; // deallocate: the kernel unmaps the region from this task when it takes the message
-        slot[9] = 0; // MACH_MSG_PHYSICAL_COPY
-        slot[12..16].copy_from_slice(&size.to_ne_bytes());
+        update(slot, |ool: &mut OolDescriptor| {
+            ool.address = address;
+            // The kernel unmaps the region from this task when it takes the message.
+            ool.deallocate = 1;
+            ool.copy = MACH_MSG_PHYSICAL_COPY as u8;
+            ool.size = size;
+        });
         Ok(())
     }
 
@@ -778,7 +790,8 @@ impl OutgoingMessage {
     pub fn volatile_region(&mut self, index: usize, bytes: &[u8]) -> Result<(), MachError> {
         self.region(index, bytes)?;
         let (at, _) = self.locate(index).ok_or(MachError::NoDescriptor)?;
-        self.buffer.bytes_mut()[at + 11] = KIND_OOL_VOLATILE;
+        let slot = &mut self.buffer.bytes_mut()[at..];
+        update(slot, |ool: &mut OolDescriptor| ool.kind = KIND_OOL_VOLATILE);
         Ok(())
     }
 
@@ -1117,5 +1130,182 @@ mod tests {
             OutgoingMessage::from_bytes(&bytes),
             Err(MachError::Malformed)
         ));
+    }
+
+    /// A complex message with one descriptor of each of these kinds. Every other byte of them is set.
+    fn odd_descriptors(kinds: &[u8]) -> Vec<u8> {
+        let mut bytes = (kinds.len() as u32).to_ne_bytes().to_vec();
+        for &kind in kinds {
+            let mut descriptor = match kind {
+                KIND_PORT => vec![0xee; PORT_DESCRIPTOR_LEN],
+                _ => vec![0xee; OOL_DESCRIPTOR_LEN],
+            };
+            descriptor[11] = kind;
+            bytes.extend_from_slice(&descriptor);
+        }
+        let mut message = simple(5, &bytes);
+        message[..4].copy_from_slice(&COMPLEX.to_ne_bytes());
+        message
+    }
+
+    #[test]
+    fn a_write_to_a_descriptor_leaves_its_other_bytes() {
+        let _serial = crate::mach::exclusive();
+        let (receive, send) = queue();
+        let bytes = odd_descriptors(&[KIND_PORT, KIND_OOL, KIND_OOL_PORTS, KIND_OOL]);
+        let mut message = OutgoingMessage::from_bytes(&bytes).unwrap();
+        let mut expected = bytes;
+        // Blank: a null port with `MACH_MSG_TYPE_COPY_SEND`, and regions of no bytes at address 0.
+        expected[28..32].fill(0);
+        expected[38] = 19;
+        for at in [40, 56, 72] {
+            expected[at..at + 8].fill(0);
+            expected[at + 12..at + 16].fill(0);
+        }
+        assert_eq!(&message.buffer.bytes()[..message.size], expected);
+
+        let address = |message: &OutgoingMessage, at: usize| -> [u8; 8] {
+            message.buffer.bytes()[at..at + 8].try_into().unwrap()
+        };
+        message.region(1, b"hello").unwrap();
+        message.ool_ports(2, &[&send, &send, &send]).unwrap();
+        message.volatile_region(3, b"abc").unwrap();
+        // Deallocate and `MACH_MSG_PHYSICAL_COPY`, then the disposition of an array of ports, and the size or count.
+        for (at, rest) in [
+            (40, [1, 0, 0xee, KIND_OOL, 5, 0, 0, 0]),
+            (56, [1, 0, 19, KIND_OOL_PORTS, 3, 0, 0, 0]),
+            (72, [1, 0, 0xee, KIND_OOL_VOLATILE, 3, 0, 0, 0]),
+        ] {
+            assert_ne!(address(&message, at), [0; 8]);
+            expected[at..at + 8].copy_from_slice(&address(&message, at));
+            expected[at + 8..at + 16].copy_from_slice(&rest);
+        }
+        assert_eq!(&message.buffer.bytes()[..message.size], expected);
+
+        let mut check = |message: &OutgoingMessage, name: PortName, disposition: u8| {
+            expected[28..32].copy_from_slice(&name.0.to_ne_bytes());
+            expected[38] = disposition;
+            assert_eq!(&message.buffer.bytes()[..message.size], expected);
+        };
+        message.make_send(0, &receive).unwrap();
+        check(&message, receive.name(), 20);
+        message.make_send_once(0, &receive).unwrap();
+        check(&message, receive.name(), 21);
+        message.copy_right(0, &send).unwrap();
+        check(&message, send.name(), 19);
+        let name = send.name();
+        message.move_right(0, send).unwrap();
+        check(&message, name, 17);
+    }
+
+    #[test]
+    fn every_kind_of_descriptor_is_read_and_only_what_is_taken_is_cleared() {
+        let _serial = crate::mach::exclusive();
+        let (receive, send) = queue();
+        let (_kept, moved) = queue();
+        let once = ReceiveRight::allocate().unwrap();
+        let bytes = odd_descriptors(&[
+            KIND_PORT,
+            KIND_PORT,
+            KIND_PORT,
+            KIND_PORT,
+            KIND_OOL,
+            KIND_OOL,
+            KIND_OOL_PORTS,
+        ]);
+        let mut message = OutgoingMessage::from_bytes(&bytes)
+            .unwrap()
+            .to(Destination::Send(&send));
+        message.move_right(0, moved).unwrap();
+        message.make_send_once(1, &once).unwrap();
+        message
+            .move_receive(2, ReceiveRight::allocate().unwrap())
+            .unwrap();
+        message.region(4, b"hello").unwrap();
+        message.volatile_region(5, b"abc").unwrap();
+        message.ool_ports(6, &[&send]).unwrap();
+        message.send(Duration::from_secs(1)).unwrap();
+        let mut message = super::receive(&receive, Some(Duration::from_secs(1))).unwrap();
+        let port = |right| Ok(DescriptorKind::Port { right });
+        for (index, kind) in [
+            port(RightKind::Send),
+            port(RightKind::SendOnce),
+            port(RightKind::Receive),
+            Ok(DescriptorKind::NoPort),
+            Ok(DescriptorKind::Region { size: 5 }),
+            Ok(DescriptorKind::Unsupported(KIND_OOL_VOLATILE)),
+            Ok(DescriptorKind::Unsupported(KIND_OOL_PORTS)),
+            Err(MachError::NoDescriptor),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(message.descriptor_kind(index), kind, "descriptor {index}");
+        }
+        let mut expected = message.bytes().to_vec();
+        let taken: Vec<_> = (0..5)
+            .map(|index| message.take_descriptor(index).unwrap())
+            .collect();
+        assert!(matches!(
+            &taken[..],
+            [
+                Descriptor::Send(_),
+                Descriptor::SendOnce(_),
+                Descriptor::Receive(_),
+                Descriptor::NoPort,
+                Descriptor::Region(_)
+            ]
+        ));
+        for index in [5, 6] {
+            assert_eq!(
+                message.take_descriptor(index).unwrap_err(),
+                MachError::NoDescriptor
+            );
+        }
+        for at in [28, 40, 52] {
+            expected[at..at + 4].fill(0);
+        }
+        expected[76..84].fill(0);
+        expected[88..92].fill(0);
+        assert_eq!(message.bytes(), expected);
+    }
+
+    #[test]
+    fn descriptors_are_found_up_to_a_cut_off_or_unknown_one() {
+        let found = |message: &[u8]| descriptors(message).collect::<Vec<_>>();
+        let mut message = odd_descriptors(&[KIND_PORT, KIND_GUARDED, KIND_OOL]);
+        let all = [(28, KIND_PORT), (40, KIND_GUARDED), (56, KIND_OOL)];
+        assert_eq!(found(&message), all);
+        // One is found if its kind byte is there.
+        assert_eq!(found(&message[..68]), all);
+        assert_eq!(found(&message[..67]), all[..2]);
+        assert_eq!(found(&message[..27]), []);
+        assert_eq!(found(&message[..3]), []);
+        message[51] = 9;
+        assert_eq!(found(&message), [(28, KIND_PORT), (40, 9)]);
+        message[3] = 0;
+        assert_eq!(found(&message), []);
+    }
+
+    #[test]
+    fn a_port_with_a_disposition_no_received_message_has_is_refused() {
+        let _serial = crate::mach::exclusive();
+        for (name, kind) in [
+            (0u32, Ok(DescriptorKind::NoPort)),
+            (PORT_DEAD, Ok(DescriptorKind::NoPort)),
+            (0x1234, Err(MachError::BadDisposition)),
+        ] {
+            let mut bytes = odd_descriptors(&[KIND_PORT]);
+            bytes[28..32].copy_from_slice(&name.to_ne_bytes());
+            let mut buffer = Buffer::new(bytes.len());
+            buffer.bytes_mut()[..bytes.len()].copy_from_slice(&bytes);
+            // Nothing is released with it: 0xee is no disposition.
+            let message = ReceivedMessage {
+                buffer,
+                size: bytes.len(),
+                pid: Pid(0),
+            };
+            assert_eq!(message.descriptor_kind(0), kind);
+        }
     }
 }

@@ -24,20 +24,19 @@
 
 mod memory;
 mod message;
+mod raw;
 mod rights;
 mod semaphore;
 
 use std::fmt;
 use std::time::Duration;
 
+use sugarplum_models::MessageId;
 pub use sugarplum_models::PortName;
-use sugarplum_models::{MessageId, Pid};
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+use zerocopy::IntoBytes;
 
 use mach2::kern_return::{KERN_INVALID_NAME, KERN_INVALID_RIGHT, KERN_SUCCESS, KERN_TERMINATED};
-use mach2::message::{
-    MACH_MSG_TYPE_COPY_SEND, MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT, mach_msg_header_t,
-};
+use mach2::message::{MACH_MSG_TYPE_COPY_SEND, MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT};
 use mach2::port::mach_port_t;
 
 pub use memory::{
@@ -54,25 +53,12 @@ pub use rights::{
 };
 pub use semaphore::{Semaphore, signal_semaphore};
 
+use raw::{HEADER_LEN, Header};
+
 /// `MACH_NOTIFY_NO_SENDERS`: the id of the message that reports a port has no send rights left.
 pub const NOTIFY_NO_SENDERS: MessageId = MessageId(mach2::notify::MACH_NOTIFY_NO_SENDERS);
 /// `MACH_NOTIFY_DEAD_NAME`: the id of the message that reports a send right's port was destroyed.
 pub const NOTIFY_DEAD_NAME: MessageId = MessageId(mach2::notify::MACH_NOTIFY_DEAD_NAME);
-
-/// `mach_msg_header_t`, in the host's byte order as the kernel reads and writes it.
-#[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct Header {
-    bits: u32,
-    size: u32,
-    remote: u32,
-    local: u32,
-    voucher: u32,
-    id: i32,
-}
-
-const _: () = assert!(size_of::<Header>() == size_of::<mach_msg_header_t>());
-const HEADER_LEN: usize = size_of::<Header>();
 
 /// A `kern_return_t` other than success.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -203,14 +189,6 @@ pub fn try_wake(port: PortName, id: MessageId) -> Result<(), MachError> {
 pub fn receive_id(port: PortName) -> Option<MessageId> {
     let message = message::receive_name(port, Some(Duration::ZERO)).ok()?;
     Some(message.id())
-}
-
-/// The sender's pid is word 5 of the audit token.
-const AUDIT_PID_WORD: usize = 5;
-
-/// A pid read from an audit trailer.
-const fn pid_of(token: [u32; 8]) -> Pid {
-    Pid(token[AUDIT_PID_WORD])
 }
 
 /// The tests here count the task's port names and mapped memory, which other threads of the same process change: they

@@ -6,8 +6,8 @@ use std::marker::PhantomData;
 use mach2::vm::{mach_make_memory_entry_64, mach_vm_map};
 use mach2::vm_inherit::VM_INHERIT_NONE;
 use mach2::vm_page_size::{vm_kernel_page_size, vm_page_size};
-use mach2::vm_prot::{VM_PROT_READ, VM_PROT_WRITE};
-use mach2::vm_statistics::VM_FLAGS_ANYWHERE;
+use mach2::vm_prot::{VM_PROT_NONE, VM_PROT_READ, VM_PROT_WRITE};
+use mach2::vm_statistics::{VM_FLAGS_ANYWHERE, VM_MEMORY_MACH_MSG};
 use sugarplum_models::PortName;
 
 use super::rights::SendRight;
@@ -307,43 +307,71 @@ pub fn is_translated() -> bool {
     code == 0 && translated == 1
 }
 
-/// The size of this task's untagged anonymous memory regions, in bytes: what a test compares before and after to see
-/// that no out-of-line region was leaked. The allocator's memory is tagged and does not count, so the figure moves only
-/// with regions made by `mach_vm_allocate` (and received out-of-line memory), not with the heap.
-#[must_use]
-pub fn mapped_bytes() -> u64 {
+/// A memory region of this task, as the kernel describes it.
+struct TaskRegion {
+    start: u64,
+    size: u64,
+    /// `VM_PROT_NONE` for address space that is only reserved.
+    protection: i32,
+    /// `user_tag`, which says what made the region.
+    tag: u32,
+}
+
+/// The first memory region at or after `address`.
+fn region_from(address: u64) -> Option<TaskRegion> {
     use mach2::vm::mach_vm_region;
     /// `VM_REGION_EXTENDED_INFO` and its size in words.
     const FLAVOR: i32 = 13;
     const COUNT: u32 = 9;
+    let mut start = address;
+    let mut size = 0u64;
+    // `vm_region_extended_info_data_t`: protection, user_tag, then seven more words (the last three are packed).
+    let mut info = [0u32; 16];
+    let mut count = COUNT;
+    let mut object = 0;
+    // SAFETY: valid out pointers; `info` is large enough for the structure this flavor fills, with its count.
+    let code = unsafe {
+        mach_vm_region(
+            task(),
+            &mut start,
+            &mut size,
+            FLAVOR,
+            info.as_mut_ptr().cast(),
+            &mut count,
+            &mut object,
+        )
+    };
+    (code == 0).then_some(TaskRegion {
+        start,
+        size,
+        protection: info[0].cast_signed(),
+        tag: info[1],
+    })
+}
+
+/// Whether anything is mapped at `address` in this task: what a test asks to see that one region was released.
+#[must_use]
+pub fn is_mapped(address: u64) -> bool {
+    region_from(address).is_some_and(|region| region.start <= address)
+}
+
+/// The size of this task's accessible memory regions that are untagged or tagged as Mach message memory, in bytes: what
+/// a test compares before and after to see that no out-of-line region was leaked. Received regions are untagged on Big
+/// Sur; on macOS 27 the larger ones have the message tag.
+///
+/// The figure does not move with the heap. The allocator's memory has other tags, and the address space it reserves
+/// (untagged on arm64, and smaller as the heap grows) is not accessible.
+#[must_use]
+pub fn mapped_bytes() -> u64 {
     let mut total = 0u64;
     let mut address = 0u64;
-    loop {
-        let mut size = 0u64;
-        // `vm_region_extended_info_data_t`: protection, user_tag, then seven more words (the last three are packed).
-        let mut info = [0u32; 16];
-        let mut count = COUNT;
-        let mut object = 0;
-        // SAFETY: valid out pointers; `info` is large enough for the structure this flavor fills, with its count.
-        let code = unsafe {
-            mach_vm_region(
-                task(),
-                &mut address,
-                &mut size,
-                FLAVOR,
-                info.as_mut_ptr().cast(),
-                &mut count,
-                &mut object,
-            )
-        };
-        if code != 0 {
-            return total;
+    while let Some(region) = region_from(address) {
+        if region.protection != VM_PROT_NONE && matches!(region.tag, 0 | VM_MEMORY_MACH_MSG) {
+            total += region.size;
         }
-        if info[1] == 0 {
-            total += size;
-        }
-        address = address.saturating_add(size);
+        address = region.start.saturating_add(region.size);
     }
+    total
 }
 
 #[cfg(test)]

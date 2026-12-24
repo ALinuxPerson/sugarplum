@@ -74,11 +74,57 @@ impl Buffer {
     }
 
     /// Release every right and region the message in the buffer still holds.
+    ///
+    /// `mach_msg_destroy` alone would leave some regions mapped, although every region in a received message, or in one a
+    /// failed send gave back, is this task's:
+    /// - it unmaps a region only if the descriptor's `deallocate` byte is set, and the kernel clears that byte when it
+    ///   hands over a region that was sent with `MACH_MSG_PHYSICAL_COPY`;
+    /// - it skips a volatile region. Its descriptor has the layout of an ordinary one, so it is released as one.
+    ///
+    /// A guarded port descriptor has no memory, and its flags are where the others have `deallocate`.
     fn destroy(&mut self) {
+        let regions: Vec<(usize, u8)> = descriptors(self.bytes())
+            .filter(|&(_, kind)| matches!(kind, KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE))
+            .collect();
+        for (at, kind) in regions {
+            let slot = &mut self.bytes_mut()[at..];
+            slot[8] = 1;
+            if kind == KIND_OOL_VOLATILE {
+                slot[11] = KIND_OOL;
+            }
+        }
         // SAFETY: the buffer holds a whole message with a valid header, as the kernel left it after a receive or a
         // failed send, or as this module built it, and the message is not used again.
         unsafe { mach_msg_destroy(self.header()) };
     }
+}
+
+/// Where each descriptor of `message` starts, and its kind byte. It stops at the end of the message, and after a kind whose
+/// length is not known.
+fn descriptors(message: &[u8]) -> impl Iterator<Item = (usize, u8)> {
+    let word = |at: usize| {
+        message
+            .get(at..at + 4)
+            .and_then(|word| word.try_into().ok())
+            .map_or(0, u32::from_ne_bytes)
+    };
+    let count = if word(0) & COMPLEX == 0 {
+        0
+    } else {
+        word(HEADER_LEN)
+    };
+    let mut at = HEADER_LEN + 4;
+    (0..count).map_while(move |_| {
+        let found = (at, *message.get(at + 11)?);
+        at += match found.1 {
+            KIND_PORT => PORT_DESCRIPTOR_LEN,
+            KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE | KIND_GUARDED | KIND_GUARDED_OOL => {
+                OOL_DESCRIPTOR_LEN
+            }
+            _ => message.len(),
+        };
+        Some(found)
+    })
 }
 
 /// An out-of-line region the kernel mapped into this task. Dropping it unmaps it.
@@ -162,8 +208,8 @@ pub enum RightKind {
     Receive,
 }
 
-/// A message as received. Not `Clone`: it owns every right and region still in it, and dropping it releases them
-/// with `mach_msg_destroy`. Taking a right or a region out clears its slot first, so nothing is released twice.
+/// A message as received. Not `Clone`: it owns every right and region still in it, and dropping it releases them.
+/// Taking a right or a region out clears its slot first, so nothing is released twice.
 pub struct ReceivedMessage {
     buffer: Buffer,
     size: usize,
@@ -243,33 +289,9 @@ impl ReceivedMessage {
         Some(right)
     }
 
-    /// Where descriptor `index` starts in the buffer, and its kind byte, walking the descriptors in order.
+    /// Where descriptor `index` starts in the buffer, and its kind byte.
     fn locate(&self, index: usize) -> Option<(usize, u8)> {
-        let bytes = self.bytes();
-        if self.header().bits & COMPLEX == 0 {
-            return None;
-        }
-        let count =
-            u32::from_ne_bytes(bytes.get(HEADER_LEN..HEADER_LEN + 4)?.try_into().ok()?) as usize;
-        if index >= count {
-            return None;
-        }
-        let mut at = HEADER_LEN + 4;
-        for step in 0..=index {
-            let kind = *bytes.get(at + 11)?;
-            if step == index {
-                return Some((at, kind));
-            }
-            at += match kind {
-                KIND_PORT => PORT_DESCRIPTOR_LEN,
-                KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE | KIND_GUARDED | KIND_GUARDED_OOL => {
-                    OOL_DESCRIPTOR_LEN
-                }
-                // A kind this walker does not know has an unknown length: stop.
-                _ => return None,
-            };
-        }
-        None
+        descriptors(self.bytes()).nth(index)
     }
 
     /// How many descriptors the message has.
@@ -544,28 +566,7 @@ impl OutgoingMessage {
     }
 
     fn locate(&self, index: usize) -> Option<(usize, u8)> {
-        let bytes = &self.buffer.bytes()[..self.size];
-        if self.header().bits & COMPLEX == 0 {
-            return None;
-        }
-        let count =
-            u32::from_ne_bytes(bytes.get(HEADER_LEN..HEADER_LEN + 4)?.try_into().ok()?) as usize;
-        if index >= count {
-            return None;
-        }
-        let mut at = HEADER_LEN + 4;
-        for step in 0..=index {
-            let kind = *bytes.get(at + 11)?;
-            if step == index {
-                return Some((at, kind));
-            }
-            at += if kind == KIND_PORT {
-                PORT_DESCRIPTOR_LEN
-            } else {
-                OOL_DESCRIPTOR_LEN
-            };
-        }
-        None
+        descriptors(&self.buffer.bytes()[..self.size]).nth(index)
     }
 
     fn descriptor_count(&self) -> usize {
@@ -768,11 +769,24 @@ impl OutgoingMessage {
         Ok(())
     }
 
+    /// Descriptor `index` carries `bytes` in a volatile region, a descriptor kind the relay does not carry. Only for tests
+    /// of a receiver that refuses it.
+    ///
+    /// # Errors
+    ///
+    /// As [`OutgoingMessage::region`].
+    pub fn volatile_region(&mut self, index: usize, bytes: &[u8]) -> Result<(), MachError> {
+        self.region(index, bytes)?;
+        let (at, _) = self.locate(index).ok_or(MachError::NoDescriptor)?;
+        self.buffer.bytes_mut()[at + 11] = KIND_OOL_VOLATILE;
+        Ok(())
+    }
+
     /// Send the message, waiting at most `timeout` for room in the destination's queue (zero: not at all).
     ///
-    /// On success the kernel has consumed everything the message carried. On any failure the message is run through
-    /// `mach_msg_destroy` as the kernel left it, which releases every right and region still in it, including the
-    /// destination right if it was a reply right: nothing leaks, and the error is returned.
+    /// On success the kernel has consumed everything the message carried. On any failure the message is destroyed as the
+    /// kernel left it, which releases every right and region still in it, including the destination right if it was a
+    /// reply right: nothing leaks, and the error is returned.
     ///
     /// # Errors
     ///

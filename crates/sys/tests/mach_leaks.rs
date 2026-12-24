@@ -18,8 +18,8 @@ mod imp {
     use sugarplum_models::PortName;
     use sugarplum_sys::mach::{
         Access, Destination, MemoryObject, OutgoingMessage, PortSet, ReceiveRight, ReceivedMessage,
-        Semaphore, SendRight, bootstrap_look_up_service, bootstrap_register_service, mapped_bytes,
-        port_name_count, receive, signal_semaphore,
+        Semaphore, SendRight, bootstrap_look_up_service, bootstrap_register_service, is_mapped,
+        mapped_bytes, port_name_count, receive, signal_semaphore,
     };
 
     /// What a scenario may leave in untagged memory: nothing like the 100 kB regions it moves around.
@@ -56,6 +56,42 @@ mod imp {
 
     fn receive_one(port: &ReceiveRight) -> ReceivedMessage {
         receive(port, Some(Duration::from_secs(1))).unwrap()
+    }
+
+    /// A complex message with one out-of-line descriptor of type `kind`.
+    fn one_region(kind: u8) -> Vec<u8> {
+        let mut body = 1u32.to_ne_bytes().to_vec();
+        let mut region = [0u8; 16];
+        region[11] = kind;
+        body.extend_from_slice(&region);
+        let mut bytes = simple(5, &body);
+        bytes[..4].copy_from_slice(&0x8000_0000u32.to_ne_bytes());
+        bytes
+    }
+
+    /// Send a message whose only descriptor is of type `kind` and filled by `fill`, drop it as received, and require that
+    /// the region the kernel mapped for it is gone.
+    fn unmaps_its_region(
+        what: &str,
+        kind: u8,
+        fill: impl FnOnce(&mut OutgoingMessage),
+    ) -> Result<(), String> {
+        let (receive, send) = queue();
+        let mut message = OutgoingMessage::from_bytes(&one_region(kind))
+            .unwrap()
+            .to(Destination::Send(&send));
+        fill(&mut message);
+        message.send(Duration::from_secs(1)).unwrap();
+        let message = receive_one(&receive);
+        let at = HEADER + 4;
+        let address = u64::from_ne_bytes(message.bytes()[at..at + 8].try_into().unwrap());
+        assert!(is_mapped(address), "{what}: no region at {address:#x}");
+        drop(message);
+        if is_mapped(address) {
+            return Err(format!("{what} is still mapped at {address:#x}"));
+        }
+        println!("{what} is unmapped with its message: ok");
+        Ok(())
     }
 
     /// Run `scenario` once to warm up whatever the process keeps for good (a thread's reply port, the bootstrap
@@ -156,6 +192,31 @@ mod imp {
                     message.send(Duration::from_secs(1)).unwrap();
                     let message = receive_one(&receive);
                     assert_eq!(message.descriptor_count(), 2);
+                })
+            }),
+            // By address, because which regions `mapped_bytes` can see depends on the macOS version.
+            ("regions of a received message dropped whole", || {
+                for size in [4096, (16 << 20) + 1] {
+                    unmaps_its_region(&format!("a region of {size} bytes"), 1, |message| {
+                        message.region(0, &vec![7; size]).unwrap();
+                    })?;
+                }
+                Ok(())
+            }),
+            ("volatile regions of a received message", || {
+                for size in [4096, (16 << 20) + 1] {
+                    unmaps_its_region(
+                        &format!("a volatile region of {size} bytes"),
+                        1,
+                        |message| message.volatile_region(0, &vec![7; size]).unwrap(),
+                    )?;
+                }
+                Ok(())
+            }),
+            ("out-of-line ports of a received message", || {
+                let (_other, right) = queue();
+                unmaps_its_region("an array of ports", 2, |message| {
+                    message.ool_ports(0, &[&right, &right]).unwrap();
                 })
             }),
             ("a failed send to a dead port", || {

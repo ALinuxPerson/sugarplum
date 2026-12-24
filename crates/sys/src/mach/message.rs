@@ -495,49 +495,62 @@ impl OutgoingMessage {
     ///
     /// # Errors
     ///
-    /// Returns [`MachError::Malformed`] if the bytes are shorter than a header or the size field disagrees with the
-    /// length.
+    /// Returns [`MachError::Malformed`], and releases nothing that the bytes name, if:
+    /// - they are shorter than a header, or the header's size is not their length;
+    /// - the message is complex and ends before its descriptor count;
+    /// - it has fewer whole descriptors than its count says;
+    /// - a descriptor is not a port, an out-of-line region or an array of ports.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, MachError> {
         let header = Header::read(bytes).ok_or(MachError::Malformed)?;
         if header.size as usize != bytes.len() {
             return Err(MachError::Malformed);
         }
+        let mut count = 0;
+        if header.bits & COMPLEX != 0 {
+            count = bytes[HEADER_LEN..]
+                .first_chunk()
+                .map(|&count| u32::from_ne_bytes(count))
+                .ok_or(MachError::Malformed)?;
+        }
+        // Until every descriptor is blank, the bytes name rights and regions that are not this message's to release: the
+        // value whose `Drop` releases them is made last.
         let mut buffer = Buffer::new(bytes.len());
-        buffer.bytes_mut()[..bytes.len()].copy_from_slice(bytes);
-        let mut message = Self {
-            buffer,
-            size: bytes.len(),
-            consumed: false,
-        };
+        let message = &mut buffer.bytes_mut()[..bytes.len()];
+        message.copy_from_slice(bytes);
         // No port named yet: a descriptor the caller leaves alone must not name whatever number the bytes held.
-        let mut header = message.header();
-        header.remote = 0;
-        header.local = 0;
-        header.voucher = 0;
-        header.bits &= COMPLEX;
-        message.set_header(&header);
-        let count = message.descriptor_count();
-        for index in 0..count {
-            let (at, kind) = message.locate(index).ok_or(MachError::Malformed)?;
-            let slot = &mut message.buffer.bytes_mut()[at..];
+        Header {
+            bits: header.bits & COMPLEX,
+            remote: 0,
+            local: 0,
+            voucher: 0,
+            ..header
+        }
+        .write(message);
+        for (at, kind) in descriptors(bytes) {
+            let slot = &mut message[at..];
             match kind {
                 KIND_PORT => PortDescriptor::update(slot, |port| {
                     port.name = 0;
                     port.disposition = MACH_MSG_TYPE_COPY_SEND as u8;
                 }),
-                KIND_OOL | KIND_OOL_PORTS => {
+                KIND_OOL | KIND_OOL_PORTS if slot.len() >= OOL_DESCRIPTOR_LEN => {
                     OolDescriptor::update(slot, |ool| {
                         ool.address = 0;
                         ool.size = 0;
                     });
-                    if slot.len() < OOL_DESCRIPTOR_LEN {
-                        return Err(MachError::Malformed);
-                    }
                 }
                 _ => return Err(MachError::Malformed),
             }
+            count -= 1;
         }
-        Ok(message)
+        if count != 0 {
+            return Err(MachError::Malformed);
+        }
+        Ok(Self {
+            buffer,
+            size: bytes.len(),
+            consumed: false,
+        })
     }
 
     fn header(&self) -> Header {
@@ -550,15 +563,6 @@ impl OutgoingMessage {
 
     fn locate(&self, index: usize) -> Option<(usize, u8)> {
         descriptors(&self.buffer.bytes()[..self.size]).nth(index)
-    }
-
-    fn descriptor_count(&self) -> usize {
-        if self.header().bits & COMPLEX == 0 {
-            return 0;
-        }
-        self.buffer.bytes()[HEADER_LEN..HEADER_LEN + 4]
-            .try_into()
-            .map_or(0, |count| u32::from_ne_bytes(count) as usize)
     }
 
     /// The message's id.
@@ -863,7 +867,7 @@ mod tests {
     use zerocopy::IntoBytes;
 
     use super::*;
-    use crate::mach::{Access, MemoryObject, receive_id, try_wake};
+    use crate::mach::{Access, MemoryObject, is_mapped, receive_id, try_wake};
 
     /// A bare message of `size` bytes: header only, then `payload`.
     fn simple(id: i32, payload: &[u8]) -> Vec<u8> {
@@ -1281,6 +1285,120 @@ mod tests {
                 pid: Pid(0),
             };
             assert_eq!(message.descriptor_kind(0), kind);
+        }
+    }
+
+    /// A real send right and a real mapped region, for the bytes of a message that has to be refused.
+    struct Named {
+        _receive: ReceiveRight,
+        right: SendRight,
+        region: Region,
+    }
+
+    impl Named {
+        const CONTENTS: &[u8] = b"still here";
+
+        fn new() -> Self {
+            let (receive, right) = queue();
+            Self {
+                _receive: receive,
+                right,
+                region: Region {
+                    address: allocate_region(Self::CONTENTS).unwrap(),
+                    size: Self::CONTENTS.len(),
+                },
+            }
+        }
+
+        /// A port descriptor that moves the right.
+        fn port(&self) -> Vec<u8> {
+            let mut descriptor = vec![0; PORT_DESCRIPTOR_LEN];
+            descriptor[..4].copy_from_slice(&self.right.name().0.to_ne_bytes());
+            descriptor[10] = MACH_MSG_TYPE_MOVE_SEND as u8;
+            descriptor[11] = KIND_PORT;
+            descriptor
+        }
+
+        /// A descriptor of this kind that moves the region.
+        fn region(&self, kind: u8) -> Vec<u8> {
+            let mut descriptor = self.region.address.to_ne_bytes().to_vec();
+            descriptor.extend_from_slice(&[1, 0, 0, kind]);
+            descriptor.extend_from_slice(&(self.region.size as u32).to_ne_bytes());
+            descriptor
+        }
+
+        /// A complex message that moves the right as its remote port too, with this after its header.
+        fn message(&self, body: &[u8]) -> Vec<u8> {
+            let mut message = simple(5, body);
+            message[..4].copy_from_slice(&(COMPLEX | MACH_MSG_TYPE_MOVE_SEND).to_ne_bytes());
+            message[8..12].copy_from_slice(&self.right.name().0.to_ne_bytes());
+            message
+        }
+
+        /// `from_bytes` refuses the message with this after its header, and releases neither the right nor the region.
+        fn assert_refused(&self, body: &[u8]) {
+            let error = OutgoingMessage::from_bytes(&self.message(body)).err();
+            assert_eq!(error, Some(MachError::Malformed), "{body:?}");
+            // The right has one reference: with that released there is nothing to make a second one from.
+            assert!(self.right.clone_right().is_ok(), "{body:?}");
+            assert!(is_mapped(self.region.address), "{body:?}");
+            assert_eq!(self.region.to_vec(), Self::CONTENTS);
+        }
+    }
+
+    #[test]
+    fn a_message_with_an_unsupported_kind_is_refused_and_releases_nothing() {
+        let _serial = crate::mach::exclusive();
+        let named = Named::new();
+        for kind in [KIND_OOL_VOLATILE, KIND_GUARDED, KIND_GUARDED_OOL, 9] {
+            let body = [
+                4u32.to_ne_bytes().to_vec(),
+                named.port(),
+                named.region(KIND_OOL),
+                named.region(kind),
+                named.port(),
+            ];
+            named.assert_refused(&body.concat());
+        }
+    }
+
+    #[test]
+    fn a_message_with_too_large_a_count_is_refused_and_releases_nothing() {
+        let _serial = crate::mach::exclusive();
+        let named = Named::new();
+        for count in [3, u32::MAX] {
+            let body = [
+                count.to_ne_bytes().to_vec(),
+                named.port(),
+                named.region(KIND_OOL),
+            ];
+            named.assert_refused(&body.concat());
+        }
+        named.assert_refused(&1u32.to_ne_bytes());
+    }
+
+    #[test]
+    fn a_message_with_a_cut_off_descriptor_is_refused_and_releases_nothing() {
+        let _serial = crate::mach::exclusive();
+        let named = Named::new();
+        for (first, last) in [
+            (named.region(KIND_OOL), named.port()),
+            (named.port(), named.region(KIND_OOL)),
+            (named.port(), named.region(KIND_OOL_PORTS)),
+        ] {
+            for len in (1..last.len()).rev() {
+                let body = [&2u32.to_ne_bytes(), &first[..], &last[..len]];
+                named.assert_refused(&body.concat());
+            }
+        }
+    }
+
+    #[test]
+    fn a_complex_message_without_a_count_is_refused_and_releases_nothing() {
+        let _serial = crate::mach::exclusive();
+        let named = Named::new();
+        for len in 0..4 {
+            named.assert_refused(&1u32.to_ne_bytes()[..len]);
         }
     }
 }

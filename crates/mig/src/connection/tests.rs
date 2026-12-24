@@ -171,13 +171,7 @@ fn a_regions_pressure_configuration_is_out_of_line() {
 
 #[test]
 fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
-    let valid = |configuration| {
-        TrackingRegionSetForceConfig {
-            id: StructuralRegionId(1),
-            configuration,
-        }
-        .has_valid_configuration()
-    };
+    let valid = |plist: Plist| PressureConfiguration::from(plist).is_valid();
     let dictionary = |entries: &[(&str, Value)]| {
         let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
         Value::Dictionary(Dictionary::from_iter(entries))
@@ -192,7 +186,7 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
     ] {
         assert!(valid(Plist::write(&taken)), "{taken:?}");
     }
-    assert!(valid(Plist::default()), "none removes the region's");
+    assert!(valid(Plist::default()), "none");
     let nameless = dictionary(&[("BehaviorID", "4".into())]);
     for refused in [
         configuration(2.into(), Value::Array(vec![behavior.clone()])),

@@ -418,13 +418,13 @@ mod tests {
             call,
             Call::Connection(ConnectionCall::SetHotKeyEnabled(request))
         );
-        let plist = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
-        let payload = forwarded_with(&recorded::REGISTER_COLOR_SPACE, plist.as_bytes());
+        let color_space = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
+        let payload = forwarded_with(&recorded::REGISTER_COLOR_SPACE, color_space.as_ref());
         let call = assert_round_trip(PortKind::Session, 29853, &payload);
         assert_eq!(
             call,
             Call::Connection(ConnectionCall::RegisterColorSpace(RegisterColorSpace {
-                plist
+                color_space
             }))
         );
         assert_eq!(
@@ -648,11 +648,11 @@ mod tests {
             complex[3] |= 0x80;
             assert_eq!(refusal(port, &complex), MigError::BadArguments);
         }
-        let plist = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
+        let color_space = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
         for (port, payload) in [
             (
                 PortKind::Session,
-                forwarded_with(&recorded::REGISTER_COLOR_SPACE, plist.as_bytes()),
+                forwarded_with(&recorded::REGISTER_COLOR_SPACE, color_space.as_ref()),
             ),
             (
                 PortKind::Connection,

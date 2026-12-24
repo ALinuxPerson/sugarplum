@@ -70,6 +70,8 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | "a key, button or modifiers, as `kind` says" on a `[u32; 3]` | an enum whose variants hold the data |
      | "a binary plist, as sent" on a `Vec<u8>` | the existing `Plist`, which also holds one that does not read |
 
+     Give a kind of property list its own type over `Plist` when it appears in several places or has rules of its own, as `SerializedColorSpace` and `PressureConfiguration` do. When its values are needed, decode it into a struct instead. Otherwise plain `Plist` is right.
+
    - **Decoded messages count as decoded.** The public request and reply structs of `sugarplum-mig` and `sugarplum-protocol` carry typed fields. Only the private structs that mirror the wire bytes, and C ABI signatures, hold raw words.
    - **Keep what you don't recognize.** Decode flags with `from_bits_retain` and give enums a catch-all variant when Apple's software chooses the value, so an unknown one is carried as sent.
    - **Raw is right** for counts, lengths and indexes, and for a value nobody understands yet. Say "not understood" or "as sent" in its comment, and give it a type once its meaning is known.

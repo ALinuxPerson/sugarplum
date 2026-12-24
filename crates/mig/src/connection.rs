@@ -10,11 +10,13 @@ mod replies;
 mod requests;
 
 use bitflags::bitflags;
+use derive_more::{AsRef, From};
 use sugarplum_models::{EventFlags, VirtualKeycode};
 
 use crate::body::{BodyReader, Words};
 use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
+use crate::plist::{Plist, Value};
 
 pub use replies::*;
 pub use requests::*;
@@ -137,6 +139,60 @@ impl<const N: usize> Words for UndecodedWords<N> {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.0)
+    }
+}
+
+/// A color space as CoreGraphics serializes it: a property list whose root is the bytes of an ICC profile or the name of a
+/// color space. Two are equal if their bytes are.
+#[derive(Clone, Debug, PartialEq, Eq, From, AsRef)]
+#[from(Plist, Vec<u8>)]
+#[as_ref([u8])]
+pub struct SerializedColorSpace(Plist);
+
+impl SerializedColorSpace {
+    /// How many bytes it has.
+    #[must_use]
+    pub fn byte_len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether it is a property list that [reads](Plist::read). What the root is, is not looked at.
+    #[must_use]
+    pub fn is_readable(&self) -> bool {
+        self.0.read().is_some()
+    }
+}
+
+/// What a trackpad with pressure sensing does: a property list, or no bytes for no configuration.
+#[derive(Clone, Debug, PartialEq, Eq, From, AsRef)]
+#[from(Plist, Vec<u8>)]
+#[as_ref([u8])]
+pub struct PressureConfiguration(Plist);
+
+impl PressureConfiguration {
+    /// How many bytes it has.
+    #[must_use]
+    pub fn byte_len(&self) -> usize {
+        self.0.len()
+    }
+
+    /// Whether Apple's server takes it: none, or a dictionary with 1 for `Version` and, for `Behaviors`, an array of
+    /// dictionaries that each have a number for `BehaviorID` (`_mthid_unserializeGestureConfiguration` in MultitouchSupport).
+    /// That function also reads property lists that are not binary, which no client sends.
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        fn is_configuration(value: &Value) -> bool {
+            let entry = |key| value.as_dictionary()?.get(key);
+            let is_behavior = |behavior: &Value| {
+                let id = behavior.as_dictionary().and_then(|it| it.get("BehaviorID"));
+                matches!(id, Some(Value::Integer(_) | Value::Real(_)))
+            };
+            entry("Version").and_then(Value::as_signed_integer) == Some(1)
+                && entry("Behaviors")
+                    .and_then(Value::as_array)
+                    .is_some_and(|behaviors| behaviors.iter().all(is_behavior))
+        }
+        self.0.is_empty() || self.0.read().is_some_and(|value| is_configuration(&value))
     }
 }
 

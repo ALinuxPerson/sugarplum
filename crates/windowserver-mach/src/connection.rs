@@ -144,7 +144,7 @@ impl<B: Backings> MachWindowServer<B> {
             // There is no trackpad with pressure sensing.
             C::PressureConfiguration(request) => {
                 tracing::debug!(
-                    bytes = request.configuration.len(),
+                    bytes = request.configuration.byte_len(),
                     "SetPressureConfigurationOverride: not acted on"
                 );
                 let code = if request.reserved == 0 {
@@ -247,7 +247,7 @@ impl<B: Backings> MachWindowServer<B> {
         Some(match call {
             C::ColorSpace(request) => self.color_space(request.id),
             C::RegisterColorSpace(request) => {
-                reply(self.register_color_space(client, &request.plist))
+                reply(self.register_color_space(client, &request.color_space))
             }
             C::SetHotKeyEnabled(request) => reply(self.set_symbolic_hot_key_enabled(*request)),
             C::HotKeyEnabled(request) => {

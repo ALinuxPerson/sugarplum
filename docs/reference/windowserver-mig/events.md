@@ -114,7 +114,7 @@ By the name, changes how a trackpad with pressure sensing behaves. [inferred]
 | request | 52 | u64 | must be 0, or the status is 1001 | [binary] |
 | request | 60 | u32 | byte count of the plist | [binary] |
 
-Our server: provisional. Checked and not acted on: there is no such trackpad.
+Our server: provisional. Checked and not acted on: there is no such trackpad. Big Sur also sets status 1001 for a plist that is not a [valid configuration](#trackingregionsetforceconfig) [binary]; ours does not check that.
 
 ## Finding the window at a point
 

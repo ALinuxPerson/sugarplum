@@ -1,10 +1,10 @@
 //! The color spaces clients register, which any client may ask for by identifier.
 
 use sugarplum_mig::connection::{
-    CopyColorSpace, RECORDED_COLOR_SPACES, RegisterColorSpace, array_reply, recorded_color_space,
+    CopyColorSpace, RECORDED_COLOR_SPACES, RegisterColorSpace, SerializedColorSpace, array_reply,
+    recorded_color_space,
 };
 use sugarplum_mig::message::{MigError, status_reply};
-use sugarplum_mig::plist::Plist;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::WordsReply;
 use sugarplum_models::{ColorSpaceId, ConnectionId, ReturnCode};
@@ -18,38 +18,42 @@ use crate::request::{Answer, reply};
 /// keeps them for good, as any client may later ask for one by its identifier.
 #[derive(Default)]
 pub(crate) struct ColorSpaces {
-    /// Each registered property list. Its identifier is its place here, counted from 1.
-    registered: Vec<Plist>,
+    /// Each registered color space. Its identifier is its place here, counted from 1.
+    registered: Vec<SerializedColorSpace>,
 }
 
 impl ColorSpaces {
-    /// The identifier of the color space `plist` serializes, registering it if it is new; `None` once the registry is
+    /// The identifier of `color_space`, registering it if it is new; `None` once the registry is
     /// full. A recorded color space keeps its recorded identifier. The identifiers given to others are provisional: Apple's
     /// are `CGColorSpaceGetIdentifier` values, whose derivation is not known.
-    fn register(&mut self, plist: &Plist) -> Option<ColorSpaceId> {
+    fn register(&mut self, color_space: &SerializedColorSpace) -> Option<ColorSpaceId> {
         if let Some(&id) = RECORDED_COLOR_SPACES
             .iter()
-            .find(|&&id| recorded_color_space(id).as_ref() == Some(plist))
+            .find(|&&id| recorded_color_space(id).as_ref() == Some(color_space))
         {
             return Some(id);
         }
-        let at = if let Some(at) = self.registered.iter().position(|held| held == plist) {
+        let at = if let Some(at) = self.registered.iter().position(|held| held == color_space) {
             at
         } else {
-            let held: usize = self.registered.iter().map(Plist::len).sum();
+            let held: usize = self
+                .registered
+                .iter()
+                .map(SerializedColorSpace::byte_len)
+                .sum();
             if self.registered.len() >= MAX_COLOR_SPACES
-                || held.saturating_add(plist.len()) > MAX_COLOR_SPACE_BYTES
+                || held.saturating_add(color_space.byte_len()) > MAX_COLOR_SPACE_BYTES
             {
                 return None;
             }
-            self.registered.push(plist.clone());
+            self.registered.push(color_space.clone());
             self.registered.len() - 1
         };
         u32::try_from(at + 1).ok().map(ColorSpaceId)
     }
 
-    /// The property list of the color space `id`.
-    fn get(&self, id: ColorSpaceId) -> Option<Plist> {
+    /// The color space `id`.
+    fn get(&self, id: ColorSpaceId) -> Option<SerializedColorSpace> {
         recorded_color_space(id).or_else(|| {
             let at = usize::try_from(id.0.checked_sub(1)?).ok()?;
             self.registered.get(at).cloned()
@@ -60,21 +64,25 @@ impl ColorSpaces {
 impl<B: Backings> MachWindowServer<B> {
     /// Register a color space and answer its identifier. An empty or unreadable property list, and one past the
     /// registry's limits, get status 1000.
-    pub(super) fn register_color_space(&mut self, client: ConnectionId, plist: &Plist) -> Vec<u8> {
+    pub(super) fn register_color_space(
+        &mut self,
+        client: ConnectionId,
+        color_space: &SerializedColorSpace,
+    ) -> Vec<u8> {
         let refused = status_reply(RegisterColorSpace::ID, ReturnCode::CG_FAILURE);
         // The size is checked before the bytes are read.
-        if plist.len() > MAX_COLOR_SPACE_BYTES || plist.read().is_none() {
+        if color_space.byte_len() > MAX_COLOR_SPACE_BYTES || !color_space.is_readable() {
             peer_warn!(
                 self,
                 client,
                 "color space refused",
                 cid = client.0,
-                len = plist.len(),
+                len = color_space.byte_len(),
                 "color space refused: not a property list this server reads"
             );
             return refused;
         }
-        match self.color_spaces.register(plist) {
+        match self.color_spaces.register(color_space) {
             Some(id) => ReplyMessage::encode(&WordsReply::<RegisterColorSpace, 1>::new([id.0])),
             None => {
                 peer_warn!(
@@ -82,7 +90,7 @@ impl<B: Backings> MachWindowServer<B> {
                     client,
                     "color space limit",
                     cid = client.0,
-                    len = plist.len(),
+                    len = color_space.byte_len(),
                     "color space refused: over a limit"
                 );
                 refused
@@ -93,7 +101,7 @@ impl<B: Backings> MachWindowServer<B> {
     /// The serialized color space for an identifier: a recorded or a registered one.
     pub(super) fn color_space(&self, id: ColorSpaceId) -> Answer {
         match self.color_spaces.get(id) {
-            Some(plist) => reply(array_reply::<CopyColorSpace>(plist)),
+            Some(color_space) => reply(array_reply::<CopyColorSpace>(color_space)),
             None => Err(MigError::BadArguments),
         }
     }

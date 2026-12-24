@@ -24,7 +24,7 @@
 //! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
-//! | [`OutOfLine`] | [`Vec<u8>`], [`Plist`], [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
+//! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::plist::Plist), [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
 //!
 //! # Descriptors
@@ -57,7 +57,6 @@ use zerocopy::little_endian::{U32, U64};
 
 use crate::macros::wire;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
-use crate::plist::Plist;
 use crate::region::Region;
 
 /// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
@@ -638,23 +637,14 @@ impl<U, const MAX: usize> Codec<Region<U>> for InlineRegion<MAX> {
 /// [`Codec`] of out-of-line bytes, whose count is in the body where the field is.
 pub enum OutOfLine {}
 
-impl Codec<Vec<u8>> for OutOfLine {
+/// The bytes as they are: `Vec<u8>` itself, and each type that holds any bytes it is given.
+impl<T: From<Vec<u8>> + AsRef<[u8]>> Codec<T> for OutOfLine {
     const REGIONS: usize = 1;
-    fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
-        body.region(1).map(<[u8]>::to_vec)
+    fn read(body: &mut BodyReader<'_>) -> Result<T, MigError> {
+        body.region(1).map(|bytes| T::from(bytes.to_vec()))
     }
-    fn write(value: &Vec<u8>, message: MessageBuilder) -> MessageBuilder {
-        message.counted_region(value, 1)
-    }
-}
-
-impl Codec<Plist> for OutOfLine {
-    const REGIONS: usize = 1;
-    fn read(body: &mut BodyReader<'_>) -> Result<Plist, MigError> {
-        <Self as Codec<Vec<u8>>>::read(body).map(Plist::from)
-    }
-    fn write(value: &Plist, message: MessageBuilder) -> MessageBuilder {
-        message.counted_region(value.as_bytes(), 1)
+    fn write(value: &T, message: MessageBuilder) -> MessageBuilder {
+        message.counted_region(value.as_ref(), 1)
     }
 }
 

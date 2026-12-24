@@ -24,7 +24,7 @@ bitflags = "2"
 calloop = { version = "0.14", features = ["signals"] }
 clap = { version = "4", features = ["derive", "env"] }
 color = "0.3.3"
-derive_more = { version = "2", features = ["debug", "display", "from", "into"] }
+derive_more = { version = "2", features = ["as_ref", "debug", "display", "from", "into"] }
 directories = "6"
 dispatch2 = "0.3"
 euclid = "0.22"

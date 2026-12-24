@@ -192,7 +192,7 @@ fn a_tracking_regions_pressure_configuration_is_checked_and_always_answered() {
     let set = |server: &mut _, client, pid, id, configuration: &Plist| {
         let request = TrackingRegionSetForceConfig {
             id: sugarplum_models::StructuralRegionId(id),
-            configuration: configuration.clone(),
+            configuration: configuration.clone().into(),
         };
         // The client waits for the status for as long as it takes.
         let answer = ask(server, client, pid, 40, &RequestMessage::encode(&request));

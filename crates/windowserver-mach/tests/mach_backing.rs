@@ -1199,8 +1199,8 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
     let first = connect(&mut server, 100);
     let second = connect(&mut server, 200);
     let control = socket(&mut server, 300);
-    let register = |server: &mut Server, client, plist: Plist| {
-        ask(server, client, &RegisterColorSpace { plist })
+    let register = |server: &mut Server, client, color_space| {
+        ask(server, client, &RegisterColorSpace { color_space })
     };
     let recorded = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
     assert_eq!(
@@ -1209,14 +1209,17 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
         "a recorded one keeps its identifier"
     );
     let plist = Plist::write(&Value::Data(vec![5; 100]));
-    let id = value(&register(&mut server, first, plist.clone()));
+    let id = value(&register(&mut server, first, plist.clone().into()));
     assert!(![0, 0x7ba0_6ee3, 0xdf7d_28d9].contains(&id));
-    assert_eq!(value(&register(&mut server, control, plist.clone())), id);
+    assert_eq!(
+        value(&register(&mut server, control, plist.clone().into())),
+        id
+    );
     let other = Plist::write(&Value::Data(vec![6; 100]));
-    assert_ne!(value(&register(&mut server, second, other)), id);
+    assert_ne!(value(&register(&mut server, second, other.into())), id);
     // An empty or unreadable payload.
     for bad in [Plist::default(), Plist::from_static(b"bplist00 nothing")] {
-        assert_eq!(status(&register(&mut server, first, bad)), 1000);
+        assert_eq!(status(&register(&mut server, first, bad.into())), 1000);
     }
     // Another client copies what the first registered, byte for byte.
     for client in [second, control] {
@@ -1236,8 +1239,10 @@ fn a_registered_color_space_can_be_copied_by_any_client() {
 fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
-    let register =
-        |server: &mut Server, plist: Plist| ask(server, client, &RegisterColorSpace { plist });
+    let register = |server: &mut Server, plist: Plist| {
+        let color_space = plist.into();
+        ask(server, client, &RegisterColorSpace { color_space })
+    };
     // Over the byte bound, alone.
     let huge = Plist::write(&Value::Data(vec![0; MAX_COLOR_SPACE_BYTES]));
     assert_eq!(status(&register(&mut server, huge)), 1000);
@@ -1249,8 +1254,8 @@ fn the_color_space_registry_is_bounded_in_count_and_bytes() {
     let mut server = server_at(1);
     let client = connect(&mut server, 100);
     let register = |server: &mut Server, number: usize| {
-        let plist = Plist::write(&Value::from(number as i64));
-        ask(server, client, &RegisterColorSpace { plist })
+        let color_space = Plist::write(&Value::from(number as i64)).into();
+        ask(server, client, &RegisterColorSpace { color_space })
     };
     for number in 0..MAX_COLOR_SPACES {
         assert_eq!(value(&register(&mut server, number)) as usize, number + 1);

@@ -12,6 +12,7 @@ sugarplum-models.workspace = true
 
 bitflags.workspace = true
 color.workspace = true
+derive_more.workspace = true
 euclid.workspace = true
 num_enum.workspace = true
 plist.workspace = true

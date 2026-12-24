@@ -14,7 +14,7 @@ use crate::connection::requests::{
     GetWindowListWithTags, IsSymbolicHotKeyEnabled, RegisterColorSpace,
     ReserveStructuralRegionIDRange,
 };
-use crate::connection::{HotKeyRepresentation, HotKeyTrigger};
+use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 use crate::message::MessageBuilder;
 use crate::plist::Plist;
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -109,7 +109,7 @@ impl ArrayRoutine for CopySpacesForWindows {
 }
 // The count is the byte length: 3834 in 34 replies, 61 in 16.
 impl ArrayRoutine for CopyColorSpace {
-    type Array = Plist;
+    type Array = SerializedColorSpace;
     const BYTES_PER_COUNT: usize = 1;
 }
 // The count is the byte length: 427 in 20 of 20 replies.

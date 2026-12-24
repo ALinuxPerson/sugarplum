@@ -9,7 +9,10 @@ use sugarplum_models::{
     WindowLocal, WindowTags,
 };
 
-use super::{HotKeyId, HotKeyOptions, KeyEquivalent, UndecodedWords};
+use super::{
+    HotKeyId, HotKeyOptions, KeyEquivalent, PressureConfiguration, SerializedColorSpace,
+    UndecodedWords,
+};
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
 use crate::macros::{calls, request};
 use crate::plist::Plist;
@@ -277,13 +280,13 @@ request! {
 
 request! {
     /// `SetPressureConfigurationOverride` (29592, no reply port): what a trackpad with pressure sensing does while the app
-    /// handles events (8 samples). The configuration, a property list, is out of line.
+    /// handles events (8 samples). The configuration is out of line.
     #[derive(Eq)]
     SetPressureConfigurationOverride = 29592 {
         /// Must be 0, else the server answers 1001 and changes nothing.
         reserved: u64,
-        /// The configuration: a dictionary of `Version` and `Behaviors` in the samples, or nothing for none.
-        configuration: Plist as OutOfLine,
+        /// The configuration.
+        configuration: PressureConfiguration as OutOfLine,
     }
 }
 
@@ -315,7 +318,7 @@ request! {
     #[derive(Eq)]
     RegisterColorSpace = 29853 {
         /// The color space.
-        plist: Plist as OutOfLine,
+        color_space: SerializedColorSpace as OutOfLine,
     }
 }
 
@@ -495,16 +498,15 @@ request! {
 
 request! {
     /// `TrackingRegionSetForceConfig` (29602, no recording; the layout is from the client and the stub): what a trackpad with
-    /// pressure sensing does while the pointer is in a tracking region. The configuration is the kind of property list that
-    /// [`SetPressureConfigurationOverride`] has. Reply: a status, which the client waits for without a time limit: 0, 1001 for
-    /// a region that does not exist, 1010 for one of another process and 1000 for a configuration that is not valid
-    /// ([`has_valid_configuration`](Self::has_valid_configuration)).
+    /// pressure sensing does while the pointer is in a tracking region. Reply: a status, which the client
+    /// waits for without a time limit: 0, 1001 for a region that does not exist, 1010 for one of another process and 1000 for
+    /// a configuration that is not [valid](PressureConfiguration::is_valid).
     #[derive(Eq)]
     TrackingRegionSetForceConfig = 29602 {
         /// The region.
         id: StructuralRegionId,
-        /// The configuration, or nothing to remove the region's.
-        configuration: Plist as OutOfLine,
+        /// The configuration. None removes the region's.
+        configuration: PressureConfiguration as OutOfLine,
     }
 }
 

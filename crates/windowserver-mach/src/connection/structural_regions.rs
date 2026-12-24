@@ -151,12 +151,12 @@ impl<B: Backings> MachWindowServer<B> {
             Some(region) if self.server.pid_of(region.owner) != Some(pid) => {
                 ReturnCode::CG_INVALID_OPERATION
             }
-            Some(_) if !request.has_valid_configuration() => ReturnCode::CG_FAILURE,
+            Some(_) if !request.configuration.is_valid() => ReturnCode::CG_FAILURE,
             Some(_) => ReturnCode::SUCCESS,
         };
         tracing::debug!(
             id = request.id.0,
-            bytes = request.configuration.len(),
+            bytes = request.configuration.byte_len(),
             status = code.0,
             "TrackingRegionSetForceConfig: not acted on"
         );

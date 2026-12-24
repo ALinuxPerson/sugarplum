@@ -405,13 +405,13 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
     assert_eq!(
         crate::connection::recorded_color_space(ColorSpaceId(0x7ba0_6ee3))
             .as_ref()
-            .map(Plist::len),
+            .map(crate::connection::SerializedColorSpace::byte_len),
         Some(3834)
     );
     assert_eq!(
         crate::connection::recorded_color_space(ColorSpaceId(0xdf7d_28d9))
             .as_ref()
-            .map(Plist::len),
+            .map(crate::connection::SerializedColorSpace::byte_len),
         Some(61)
     );
 }

@@ -85,7 +85,8 @@ impl From<Vec<u8>> for Plist {
     }
 }
 
-/// For [`ArrayRoutine::Array`](crate::session::ArrayRoutine::Array), which is a property list or plain bytes.
+/// For [`ArrayRoutine::Array`](crate::session::ArrayRoutine::Array) and [`OutOfLine`](crate::body::OutOfLine), which take a
+/// property list or plain bytes.
 impl AsRef<[u8]> for Plist {
     fn as_ref(&self) -> &[u8] {
         self.as_bytes()
@@ -532,8 +533,8 @@ mod tests {
     #[test]
     fn the_recorded_color_spaces_and_devices_read() {
         for id in crate::connection::RECORDED_COLOR_SPACES {
-            let plist = crate::connection::recorded_color_space(id).unwrap();
-            assert!(plist.read().is_some(), "color space {:#x}", id.0);
+            let color_space = crate::connection::recorded_color_space(id).unwrap();
+            assert!(color_space.is_readable(), "color space {:#x}", id.0);
         }
         assert!(crate::session::RECORDED_DEVICES.read().is_some());
     }
@@ -543,13 +544,15 @@ mod tests {
         for bytes in [&b""[..], b"nope", b"bplist00 nothing"] {
             let plist = Plist::from(bytes.to_vec());
             assert_eq!(plist.read(), None);
-            let request = RegisterColorSpace { plist };
+            let request = RegisterColorSpace {
+                color_space: plist.into(),
+            };
             let payload = request.encode();
             let message = Message::parse(&payload).unwrap();
             assert_eq!(message.region(0), Some(bytes));
             let decoded = RegisterColorSpace::decode(&message).unwrap();
             assert_eq!(decoded, request);
-            assert_eq!(decoded.plist.as_bytes(), bytes);
+            assert_eq!(decoded.color_space.as_ref(), bytes);
         }
     }
 

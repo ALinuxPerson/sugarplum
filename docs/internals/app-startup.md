@@ -12,6 +12,8 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 ## Launch events
 
 - `applicationDidFinishLaunching:` did not run after `finishLaunching` for an app started from a shell. Sending the app its own `aevt/oapp` AppleEvent ran it. **[run]**
+- On Big Sur the first `aevt/oapp` event is sent by the launching side: LaunchServices has a routine for it (`hintAppleEventsAndSendInitialAppleEvent`). **[binary]** An app we start directly gets none. On Apple's SkyLight, Calculator and TextEdit start without it: TextEdit opened its untitled document in the runs with and without the event. **[run]**
+- For an open event, AppKit first restores the app's saved windows and opens an untitled document only from the completion of that step. **[binary]** With a `com.apple.TextEdit.savedState` left by an earlier run, TextEdit started, drew its menu bar and never made a document window; with the folder moved away it made one every time (5 of 5 runs, against 0 of 2). **[run]**
 - Calculator builds its keypad there, by loading the `BasicAndSci.calcview` plug-in with `NSBundle`. Without that it has no keys. **[run]**
 - It first draws a 326×215 frame with only the display, then the 232×321 keypad. This can take many seconds, so the first flush is not readiness. **[run]**
 

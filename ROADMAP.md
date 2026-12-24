@@ -20,7 +20,7 @@ This file owns priorities and completion criteria. [HANDOFF.md](HANDOFF.md) owns
 | 6. Dock | [Verified on the configured VM](docs/archive/checkpoints.md#dock-tiles-persistent-launch-and-reactivation-on-drm) | Apple's Dock renders, launches Calculator, then reactivates the same running instance after focus moves to Finder. Verify window stacking, keyboard focus and menu ownership together. |
 | 7. Desktop session | Verified on the configured VM. [Login and relaunch](docs/archive/checkpoints.md#calculator-exit-notifications-same-login-relaunch-and-skylight-shared-backing-fix-on-drm) and [shared status items](docs/archive/checkpoints.md#shared-status-items-on-drm) passed. | Start Finder and Dock together from a fresh session, complete the goal above, quit and restart cleanly. Then add SystemUIServer menu extras one at a time, implement multi-item placement, and evaluate ControlCenter last. |
 
-The server is [Smithay](crates/windowserver/), with a DRM/KMS backend and a nested winit backend on KDE Wayland. Our own SkyLight, now a [pinned build](scripts/build-legacy-skylight.sh), sends window updates over a Unix socket with shared-memory pixels; [goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) moves the apps to Apple's SkyLight one at a time, Calculator first. Apple's `launchservicesd` tracks application state. Use DRM/KMS for desktop milestones to avoid interference from KDE shortcuts, window management and the host cursor. Keep nested winit for development. Apple's WindowServer (apart from the [spike](#apple-windowserver-spike)), X11/Xephyr, Spaces and Mission Control are outside the first session target. Linux apps, loginwindow, the boot screen and Tahoe are [later goals](#later-goals).
+The server is [Smithay](crates/windowserver/), with a DRM/KMS backend and a nested winit backend on KDE Wayland. Our own SkyLight, now a [pinned build](scripts/build-legacy-skylight.sh), sends window updates over a Unix socket with shared-memory pixels; [goal 27](docs/roadmap-backlog.md#27-apples-skylight-as-the-client) moves the apps to Apple's SkyLight one at a time; Calculator and TextEdit have moved. Apple's `launchservicesd` tracks application state. Use DRM/KMS for desktop milestones to avoid interference from KDE shortcuts, window management and the host cursor. Keep nested winit for development. Apple's WindowServer (apart from the [spike](#apple-windowserver-spike)), X11/Xephyr, Spaces and Mission Control are outside the first session target. Linux apps, loginwindow, the boot screen and Tahoe are [later goals](#later-goals).
 
 ## Apple WindowServer spike
 
@@ -133,7 +133,7 @@ To accept startup reliability, run `just vm-test suite` after staging ([not a ro
 
 ### Regression checks
 
-On the [configured VM](HANDOFF.md#active-runtime-workflow), stage rebuilt binaries and [required helpers](harness/README.md) before running `just vm-stage`. That recipe stages the harness and Apple launch services artifacts, including SkyLight. Copy the compositor separately. Run `just vm-test` for the native pair. Use `just vm-test calculator` or `just vm-test layout-de` for individual controls with host telemetry.
+On the [configured VM](HANDOFF.md#active-runtime-workflow), run `just vm-test` for the native pair. It builds and copies whatever is out of date first ([how](harness/README.md#current-binaries)). Use `just vm-test calculator` or `just vm-test layout-de` for individual controls with host telemetry.
 
 | Runner setting | Inspect the result |
 | --- | --- |

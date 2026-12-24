@@ -60,7 +60,7 @@ Apple's SkyLight from the cache, in a process with no AppKit, connected to `suga
 
 ### Calculator under Darling, up to its first window
 
-The real Calculator on Apple's SkyLight, against our server, on December 21, 2026 (`just vm-test calculator-apple-skylight`, one run). **[run]**
+The real Calculator on Apple's SkyLight, against our server, on December 21, 2026 (the mode that is now `just vm-test calculator`, one run). **[run]**
 
 - AppKit registers with `launchservicesd` before it touches WindowServer: with no `launchservicesd` the app waits in `_LSApplicationCheckIn` and sends nothing. **[run]**
 - It then made the same calls in the same order as on Big Sur, up to `CreateWindow`: session port, server version, `GetEventShmem`, `GetDisplayShmem`, `NewConnectionPort`, the notify interests, `CreateApplication`, `SetFrontProcess`, `GetAppearanceTheme`, `SetNotifications`, the gesture submasks, Dock rectangle, layout direction and Spaces mode. **[run]** It got that far with every shared page zeroed.

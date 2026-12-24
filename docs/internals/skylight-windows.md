@@ -30,6 +30,16 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight is a pinned build and
 
 - Queries about a window of this process (`SLSGetWindowBounds`, `SLSGetWindowSize`, `SLSGetWindowLevel`, `SLSGetWindowResolution`, `SLSGetWindowTags`, `SLSWindowIsOrderedIn` and the other metadata getters) are answered from the last `Geometry` and `Metadata` replies WindowServer gave for that window; only the first query after a change is a round trip. Finder made 220 bounds queries in 30 rapid menu clicks, each waiting for the server's frame. **[run]** The cache is dropped for a window whenever SkyLight sends a message that can change the answer (create, shape, move, order, title, level, status item, opacity, resolution, tags, release), after the message is written so a reply already in flight is not kept, and when WindowServer pushes a `StatusFrame`. Flushes and fade properties do not drop it: neither is part of either reply, and the server changes a window's geometry or metadata only for those messages and for status item layout (its `StatusFrame`), as read in our server's code. Windows the process does not own are asked every time. Offline-tested only. **[inferred]**
 
+## Transforms, alpha and snapping in the server
+
+- A window keeps one transform per *placement*, a number the client picks, and the server combines them. **[binary]** TextEdit used placement `0x8000000` for its opening animation and `0x8000001` for a slide. **[mac]**
+- The transform on the wire is the inverse one, in the window's own points: it maps a point of the picture to a point of the window. The opening animation starts at scale 1000 with a translation that keeps the window's centre in place, so the picture starts at a thousandth of its size. **[mac]**
+- Setting an alpha carries a duration. Zero ends a running fade and applies the alpha at once; anything else fades from the current alpha. **[binary]**
+- An obscured cursor (while typing) comes back when the pointer reaches a different position, not on any event. **[binary]**
+- When a live resize starts, AppKit asks the server for the rectangles to snap to. The server offers windows from level 0 up to the asking window's own level, leaving out windows of the same movement group and nearly transparent ones, whole if nothing covers them and in part otherwise, then the Dock. **[binary]** The one recorded answer was Calculator's frame and the Dock's. **[mac]**
+- A window has one movement parent, and the nesting stops at five levels. The movement group a window reports is its direct children. **[binary]**
+- Ordering groups are one flat list, front to back, stored with every member. Adding a window puts it directly in place in that list; ordering relative to a member that is in no group starts a new one. **[binary]**
+
 ## Layer contexts and surfaces
 
 - QuartzCore creates a `CAContext` by calling `SLSCreateLayerContext`, and drops the context on any non-zero result. **[binary]**

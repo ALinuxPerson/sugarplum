@@ -5,7 +5,7 @@ use sugarplum_mig::region::Region;
 use sugarplum_mig::window::PropertyValue;
 use sugarplum_models::{ColorSpaceId, ConnectionId, EventMask, PortHandle, WindowLocal};
 
-use super::ClientBacking;
+use crate::backing::ClientBacking;
 
 /// Everything kept for one window, from the first Mach request that makes or changes it until the window is gone.
 #[derive(Debug)]

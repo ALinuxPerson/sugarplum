@@ -1,244 +1,534 @@
-//! What a Mach client has told the server about itself, kept on its connection.
-//!
-//! The interests, masks and switches are stored and not used yet: they will drive which events a client is sent.
+//! Apple's connection-level routines (event coalescing, update batching, hot keys, connection properties, cursors,
+//! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
 
-use std::collections::BTreeMap;
+mod color_spaces;
+mod hot_keys;
+mod state;
+mod structural_regions;
 
-use rustc_hash::FxHashSet;
-use sugarplum_mig::connection::{HotKeyId, SetHotKey};
-use sugarplum_mig::plist::Plist;
-use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
-use sugarplum_models::{
-    ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
+use sugarplum_mig::connection::{
+    AcceleratorId, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq, ConnectionCall,
+    ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
+    DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
+    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ForceWaitCursorActive,
+    GetConnectionProperty, GetOnScreenWindowCount, GetPortStreamOutofline, GetWindowListWithTags,
+    GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
+    ObscureCursor, ReenableUpdateForConnectionSync, SetBackgroundEventMaskAndShape,
+    SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
+    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
+    accelerator_reply, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
+    session_dictionary,
 };
+use sugarplum_mig::message::{MigError, status_reply};
+use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+use sugarplum_mig::shmem::Page;
+use sugarplum_mig::window::done;
+use sugarplum_models::{
+    ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ProcessSerialNumber, ReturnCode, SpaceId,
+    WindowTags,
+};
+use sugarplum_protocol::ServerMessage;
+use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
 
-/// An application a client registered with `CreateApplication`.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Application {
-    /// The number it chose, which later calls name it by.
-    pub psn: ProcessSerialNumber,
-    /// Its name.
-    pub name: String,
+use crate::MachWindowServer;
+use crate::limits::{
+    MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,
+    MAX_SERVICE_REQUESTS_PER_TARGET, MAX_STREAM_REPLY_BYTES,
+};
+use crate::request::{Answer, Outcome, reply, words};
+
+pub(crate) use color_spaces::ColorSpaces;
+pub(crate) use state::Clients;
+pub use state::{Application, MachConnection, ServiceRequest};
+pub use structural_regions::StructuralRegion;
+
+/// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
+/// 4 replies). `com.apple.cursor.34`, found in 1 of 4, is not among them: TextEdit registers it itself where it is not found
+/// (`RegisterCursorImages`), and the one time it was found is in the recording made minutes after another TextEdit had.
+const SYSTEM_CURSORS: [&str; 2] = [
+    "com.apple.coregraphics.Arrow",
+    "com.apple.coregraphics.IBeam",
+];
+
+pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
+    use ConnectionCall as C;
+    match call {
+        C::OnScreenCount(_)
+        | C::WindowList(_)
+        | C::HotKeyEnabled(_)
+        | C::HotKeyRepresentation(_)
+        | C::HotKeyValue(_)
+        | C::HotKeyValues(_)
+        | C::RegisterColorSpace(_)
+        | C::SeedValid(_)
+        | C::KeyFocus(_)
+        | C::CursorRegistered(_)
+        | C::ObscureCursor(_)
+        | C::ColorSpace(_)
+        | C::GetProperty(_) => Outcome::Answered,
+        C::Coalesce(_)
+        | C::DisableUpdate(_)
+        | C::ReenableUpdate(_)
+        | C::HotKey(_)
+        | C::SetHotKeyEnabled(_)
+        | C::SetHotKey(_)
+        | C::RemoveHotKey(_)
+        | C::SetCursor(_)
+        | C::Spinning(_)
+        | C::SetProperty(_)
+        | C::ShowHide(_)
+        | C::CompleteService(_)
+        | C::Dequeue(_) => Outcome::Stored,
+        C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
+        C::EventStream(_) => Outcome::Answered,
+        C::EnsureSpace(_)
+        | C::DisplayDataPort(_)
+        | C::RefreshTiming(_)
+        | C::WaitCursor(_)
+        | C::ShowCursor(_)
+        | C::Accelerator(_)
+        | C::PressureConfiguration(_)
+        | C::TrackingForceConfig(_) => Outcome::Provisional,
+        C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
+        C::AddRegion(_)
+        | C::RegionEventMask(_)
+        | C::RegionClipped(_)
+        | C::RegionShape(_)
+        | C::RemoveRegion(_)
+        | C::TrackingEnabled(_)
+        | C::KeyTable(_) => Outcome::Stored,
+    }
 }
 
-/// One Mach client's connection.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MachConnection {
-    /// Its bundle identifier.
-    pub bundle: String,
-    /// The relay's handle for the port it wants event wakeups on.
-    pub event_port: PortHandle,
-    /// The application it registered, if it has.
-    pub application: Option<Application>,
-    /// The option word and the kinds of `SetProcessNotifyInterests`, from its latest call.
-    pub process_interests: (Word, Vec<NotifyKind>),
-    /// The kinds of `SetConnectionNotifyInterests`, from its latest call.
-    pub connection_interests: Vec<NotifyKind>,
-    /// The word `SetNotifications` changes.
-    pub notifications: Word,
-    /// The mask of `SetGestureEventSubmask`.
-    pub gesture_mask: GestureMask,
-    /// Whether the client asked for window modification notifications.
-    pub window_modification: bool,
-    /// Whether the client asked for occlusion notifications.
-    pub occlusion: bool,
-    /// `CoalesceEventsInMask`, as sent: which numbering its bits use is not understood.
-    pub coalesce_mask: u32,
-    /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
-    /// Nothing batches updates yet; the count is kept.
-    pub updates_disabled: u32,
-    /// `SetSymbolicHotKeyWithOption`, by hot key id: kind, zero, hot key, option. A repeat for an id replaces it.
-    pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, [u32; 4]>,
-    /// `SetHotKey`: the hot keys the client asked for itself, by the number it gave each. No event is sent for one yet.
-    pub own_hot_keys: std::collections::BTreeMap<HotKeyId, SetHotKey>,
-    /// The structural region id ranges the connection reserved (`ReserveStructuralRegionIDRange`); its regions' ids lie in them.
-    pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
-    /// `SetRegisteredCursor`: the cursor the client made current.
-    pub current_cursor: Option<String>,
-    /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
-    /// there is none of here.
-    pub spinning: bool,
-    /// `SetConnectionProperty`: each value as sent, by key.
-    pub properties: std::collections::BTreeMap<String, Plist>,
-    /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
-    /// dequeues them.
-    pub service_requests: std::collections::VecDeque<ServiceRequest>,
-    /// The records queued for the client's next `GetPortStreamOutofline`, and whether it was woken for them.
-    pub(crate) events: crate::events::EventQueue,
-}
-
-/// A structural region (a hit-test or tracking area) a client added to one of its windows. Stored for the events
-/// increment; nothing routes events from them yet.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StructuralRegion {
-    /// The connection that added it.
-    pub owner: sugarplum_models::ConnectionId,
-    /// The window.
-    pub wid: sugarplum_models::WindowId,
-    /// The type word (1 in the samples).
-    pub kind: u32,
-    /// The shape in window coordinates.
-    pub shape: sugarplum_mig::region::Region<sugarplum_models::WindowLocal>,
-    /// `StructuralRegionSetEventMask`.
-    pub event_mask: sugarplum_models::EventMask,
-    /// `StructuralRegionSetClippedByWindow`: the window id, 0 for none.
-    pub clipped_by: sugarplum_models::WindowId,
-    /// `TrackingRegionSetIsEnabled`.
-    pub enabled: bool,
-}
-
-/// A show or hide request queued for an application.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ServiceRequest {
-    /// The request number the client completes it by.
-    pub id: u32,
-    /// The operation as the target gets it, which is not always the one `AppShowHideOp` sent (not decoded).
-    pub op: u32,
-    /// The process that asked is not recorded; the target is the queue's owner.
-    pub psn: ProcessSerialNumber,
-}
-
-impl MachConnection {
-    /// A connection that has said only what `NewConnectionPort` carries.
-    #[must_use]
-    pub const fn new(bundle: String, event_port: PortHandle) -> Self {
-        Self {
-            bundle,
-            event_port,
-            application: None,
-            process_interests: (Word(0), Vec::new()),
-            connection_interests: Vec::new(),
-            notifications: SetNotifications::INITIAL,
-            gesture_mask: GestureMask(0),
-            window_modification: false,
-            occlusion: false,
-            coalesce_mask: 0,
-            updates_disabled: 0,
-            hot_keys: std::collections::BTreeMap::new(),
-            own_hot_keys: std::collections::BTreeMap::new(),
-            structural_ranges: Vec::new(),
-            current_cursor: None,
-            spinning: false,
-            properties: std::collections::BTreeMap::new(),
-            service_requests: std::collections::VecDeque::new(),
-            events: crate::events::EventQueue::new(),
+impl<B: Backings> MachWindowServer<B> {
+    pub(super) fn connection_call(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        call: ConnectionCall,
+        fx: &mut Effects,
+    ) -> Answer {
+        use ConnectionCall as C;
+        if let Some(answer) = self.session_call(client, &call, fx) {
+            return answer;
+        }
+        let Some(mach) = self.clients.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        match call {
+            C::Coalesce(request) => {
+                mach.coalesce_mask = request.mask;
+                reply(done::<CoalesceEventsInMask>())
+            }
+            C::DisableUpdate(_) => {
+                mach.updates_disabled = mach.updates_disabled.saturating_add(1);
+                reply(done::<DisableUpdateForConnection>())
+            }
+            C::ReenableUpdate(request) => reenable_update(mach, client, pid, request, fx),
+            C::HotKey(request) => hot_keys::set_hot_key(mach, &request),
+            C::SetHotKey(request) => hot_keys::set_own_hot_key(mach, request),
+            C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(mach, request),
+            // The compositor draws the cursor, and has no wait cursor.
+            C::WaitCursor(request) => {
+                tracing::debug!(
+                    active = request.active,
+                    "ForceWaitCursorActive: not acted on"
+                );
+                reply(done::<ForceWaitCursorActive>())
+            }
+            C::Spinning(request) => {
+                mach.spinning = request.spinning;
+                reply(done::<ConnectionSetSpinning>())
+            }
+            // There is no trackpad with pressure sensing.
+            C::PressureConfiguration(request) => {
+                tracing::debug!(
+                    bytes = request.configuration.len(),
+                    "SetPressureConfigurationOverride: not acted on"
+                );
+                let code = if request.reserved == 0 {
+                    ReturnCode::SUCCESS
+                } else {
+                    ReturnCode::CG_ILLEGAL_ARGUMENT
+                };
+                reply(status_reply(SetPressureConfigurationOverride::ID, code))
+            }
+            C::SeedValid(request) => {
+                let current = request.seed == self.display_changed_seed;
+                reply(bool_reply::<DisplayChangedSeedCheckValidity>(current))
+            }
+            C::CompleteService(request) => {
+                // Dequeueing took it off the queue already: completing is the client's acknowledgement.
+                let _ = request.id;
+                reply(done::<CompleteServiceReq>())
+            }
+            C::ShowHide(request) => self.show_or_hide(client, &request),
+            C::KeyFocus(_) => self.key_focus_process(),
+            // Provisional: nothing is known of what it does beyond the name.
+            C::EnsureSpace(_) => reply(done::<EnsureSpaceSwitchToActiveProcess>()),
+            C::Dequeue(_) => dequeue_service_request(mach),
+            C::CursorRegistered(request) => {
+                let registered = SYSTEM_CURSORS.contains(&request.name.as_str());
+                reply(bool_reply::<IsCursorRegistered>(registered))
+            }
+            C::SetCursor(request) => {
+                mach.current_cursor = Some(request.name);
+                reply(done::<SetRegisteredCursor>())
+            }
+            C::GetProperty(request) => connection_property(mach, client, &request),
+            C::EventStream(_) => fetch_events(mach, client, pid, fx),
+            C::DisplayDataPort(_) => self.display_data_port(client, pid, fx),
+            // Recorded constant, 56 of 56.
+            C::RefreshTiming(_) => words::<DisplayGetRefreshTiming, _>([0, 0, 0x01fc_a055, 0]),
+            C::ReserveRegions(request) => self.reserve_structural_ids(client, &request),
+            C::AddRegion(request) => self.add_structural_region(client, pid, request),
+            C::RegionEventMask(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.event_mask = request.mask
+                });
+                reply(done::<StructuralRegionSetEventMask>())
+            }
+            C::RegionClipped(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.clipped_by = request.window
+                });
+                reply(done::<StructuralRegionSetClippedByWindow>())
+            }
+            C::RegionShape(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.shape = request.shape;
+                });
+                reply(done::<StructuralRegionSetShape>())
+            }
+            C::RemoveRegion(request) => self.remove_structural_region(client, request.id),
+            C::TrackingForceConfig(request) => reply(self.set_force_config(pid, &request)),
+            C::TrackingEnabled(request) => {
+                self.structural_change(client, request.id, |region| {
+                    region.enabled = request.enabled
+                });
+                reply(done::<TrackingRegionSetIsEnabled>())
+            }
+            C::KeyTable(request) => self.set_key_table(client, &request.table),
+            C::BackgroundMask(request) => self.set_background_shape(client, request, fx),
+            // Answered above, before the connection is looked up.
+            C::Spaces(_)
+            | C::SpacesForWindows(_)
+            | C::SessionDictionary(_)
+            | C::ColorSpace(_)
+            | C::RegisterColorSpace(_)
+            | C::HotKeyEnabled(_)
+            | C::SetHotKeyEnabled(_)
+            | C::HotKeyRepresentation(_)
+            | C::HotKeyValue(_)
+            | C::HotKeyValues(_)
+            | C::WindowList(_)
+            | C::OnScreenCount(_)
+            | C::ShowCursor(_)
+            | C::ObscureCursor(_)
+            | C::Accelerator(_) => Err(MigError::BadArguments),
+            C::SetProperty(request) => set_connection_property(mach, client, request),
         }
     }
-}
 
-/// What is kept for one connection of either protocol.
-#[derive(Default)]
-struct Client {
-    /// The process, once it has connected over Mach.
-    pid: Option<Pid>,
-    /// What a Mach client said about itself, once it has connected.
-    mach: Option<MachConnection>,
-    /// Message ids of unhandled Mach routines already logged for this client.
-    unhandled: FxHashSet<MessageId>,
-    /// The kinds of peer-triggered warning already logged for this client.
-    warned: FxHashSet<&'static str>,
-}
-
-/// The open connections. Only those that connected over Mach (`NewConnectionPort`) have a [`MachConnection`].
-#[derive(Default)]
-pub(crate) struct Clients {
-    /// In connection order, which is ID order.
-    clients: BTreeMap<ConnectionId, Client>,
-}
-
-impl Clients {
-    /// Add a connection.
-    pub fn add(&mut self, id: ConnectionId) {
-        self.clients.insert(id, Client::default());
-    }
-
-    /// Forget a connection that closed.
-    pub fn remove(&mut self, id: ConnectionId) {
-        self.clients.remove(&id);
-    }
-
-    /// Whether a connection is open.
-    pub fn contains(&self, id: ConnectionId) -> bool {
-        self.clients.contains_key(&id)
-    }
-
-    /// Keep what a Mach client of process `pid` named when it connected.
-    pub fn set_mach(&mut self, id: ConnectionId, pid: Pid, bundle: String, event_port: PortHandle) {
-        if let Some(client) = self.clients.get_mut(&id) {
-            client.pid = Some(pid);
-            client.mach = Some(MachConnection::new(bundle, event_port));
-        }
-    }
-
-    /// A Mach client's connection record.
-    pub fn mach(&self, id: ConnectionId) -> Option<&MachConnection> {
-        self.clients.get(&id)?.mach.as_ref()
-    }
-
-    /// The process serial number of the application a process registered over Mach.
-    pub fn psn_of(&self, pid: Pid) -> Option<ProcessSerialNumber> {
-        self.clients.values().find_map(|client| {
-            let app = client.mach.as_ref()?.application.as_ref()?;
-            (client.pid == Some(pid)).then_some(app.psn)
+    /// Answer a routine that needs no connection of the sender's, or `None` for one that does.
+    ///
+    /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
+    /// `SetSymbolicHotKeyEnabled`, `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
+    /// `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
+    fn session_call(
+        &mut self,
+        client: ConnectionId,
+        call: &ConnectionCall,
+        fx: &mut Effects,
+    ) -> Option<Answer> {
+        use ConnectionCall as C;
+        let ids = |ids: Vec<SpaceId>| ids.iter().flat_map(|id| id.0.to_le_bytes()).collect();
+        Some(match call {
+            C::ColorSpace(request) => self.color_space(request.id),
+            C::RegisterColorSpace(request) => {
+                reply(self.register_color_space(client, &request.plist))
+            }
+            C::SetHotKeyEnabled(request) => reply(self.set_symbolic_hot_key_enabled(*request)),
+            C::HotKeyEnabled(request) => {
+                let enabled = self.symbolic_hot_key_enabled(request.hot_key);
+                words::<IsSymbolicHotKeyEnabled, _>([u32::from(enabled)])
+            }
+            // No connection can hide the cursor, so there is no hide to undo.
+            C::ShowCursor(request) => {
+                tracing::debug!(
+                    cid = request.cid.0,
+                    force = request.force,
+                    "ShowCursor: not acted on"
+                );
+                reply(done::<ShowCursor>())
+            }
+            C::ObscureCursor(request) => {
+                let Some(pid) = self.server.pid_of(request.cid) else {
+                    let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
+                    return Some(reply(status_reply(ObscureCursor::ID, code)));
+                };
+                let hidden = self.server.obscure_cursor(pid);
+                tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
+                fx.redraw |= hidden;
+                reply(done::<ObscureCursor>())
+            }
+            // No display has an accelerator. Its id is the unit, as in every recorded reply.
+            C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit))),
+            // Any client may ask about any connection; 0 is all of them.
+            C::OnScreenCount(request) => {
+                let count = self.windows_by_order(request.cid, true).count();
+                words::<GetOnScreenWindowCount, _>([count as u32])
+            }
+            C::WindowList(request) => self.window_list_with_tags(request),
+            C::HotKeyRepresentation(request) => {
+                reply(self.hot_key_representation(client, request.hot_key))
+            }
+            C::HotKeyValue(request) => reply(self.hot_key_value(client, request.hot_key)),
+            C::HotKeyValues(request) => reply(self.hot_key_values(client, request)),
+            // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
+            C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self
+                .server
+                .spaces(request.mask)))),
+            C::SpacesForWindows(request) => reply(array_reply::<CopySpacesForWindows>(ids(self
+                .server
+                .spaces_for_windows(request.mask, &request.windows)))),
+            // The server's own session: its user, and the request's audit session and uid, echoed.
+            C::SessionDictionary(request) => reply(array_reply::<CopySessionClientDictionary>(
+                session_dictionary(request, &self.session_user),
+            )),
+            _ => return None,
         })
     }
 
-    /// A Mach client's connection record, to change.
-    pub fn mach_mut(&mut self, id: ConnectionId) -> Option<&mut MachConnection> {
-        self.clients.get_mut(&id)?.mach.as_mut()
+    /// `GetWindowListWithTags`: the windows, front to back, whose tags match.
+    fn window_list_with_tags(&self, request: &GetWindowListWithTags) -> Answer {
+        let (any_set, any_clear) = (request.any_set, request.any_clear);
+        let windows = self
+            .windows_by_order(request.cid, request.on_screen)
+            // An empty mask takes every window.
+            .filter(|win| {
+                (any_set == WindowTags::default() || win.tags().intersects(any_set))
+                    && (any_clear == WindowTags::default() || !win.tags().contains(any_clear))
+            })
+            .take(request.max.min(MAX_LISTED_WINDOWS) as usize)
+            .map(Window::wid)
+            .collect();
+        reply(ReplyMessage::encode(&GetWindowListWithTagsReply {
+            windows,
+        }))
     }
 
-    /// The connection and application registered under a process serial number.
-    pub fn application(&self, psn: ProcessSerialNumber) -> Option<(ConnectionId, Pid)> {
-        self.clients.iter().find_map(|(&id, client)| {
-            let app = client.mach.as_ref()?.application.as_ref()?;
-            (app.psn == psn).then_some((id, client.pid?))
+    /// `AppShowHideOp`: queue a show or hide request for the process it names; the target finds it with
+    /// `DequeueHideOrShowServiceReq`. Nothing wakes the target yet: that needs the event path.
+    fn show_or_hide(&mut self, client: ConnectionId, request: &AppShowHideOp) -> Answer {
+        let psn = request.psn;
+        // The target gets another operation than the one asked for: 7 arrived as 3 (6 samples) and 2 as 2 (4). What the
+        // numbers mean, and how Big Sur derives one from the other, is not known.
+        let op = match request.op {
+            7 => 3,
+            2 => 2,
+            unrecorded => {
+                tracing::debug!(op = unrecorded, psn = %psn, "show or hide operation in no recording passed on as it is");
+                unrecorded
+            }
+        };
+        // A request for a psn with no application is refused, not queued; so is one for a target whose queue is full.
+        let target = self.clients.application(psn).map(|(target, _)| target);
+        let queued = target
+            .and_then(|target| self.clients.mach_mut(target))
+            .is_some_and(|target| {
+                if target.service_requests.len() >= MAX_SERVICE_REQUESTS_PER_TARGET {
+                    return false;
+                }
+                let id = self.next_service_request;
+                self.next_service_request = self.next_service_request.wrapping_add(1);
+                target
+                    .service_requests
+                    .push_back(ServiceRequest { id, op, psn });
+                true
+            });
+        if !queued {
+            peer_warn!(self, client, "show or hide request refused", op = request.op, psn = %psn, "AppShowHideOp refused: no application for the process or its queue is full");
+        }
+        reply(done::<AppShowHideOp>())
+    }
+
+    /// `GetKeyFocusProcess`: the front app, if it registered an application.
+    fn key_focus_process(&self) -> Answer {
+        let active = self.server.active_pid();
+        let psn = active.and_then(|pid| self.clients.psn_of(pid));
+        reply(key_focus_reply(
+            psn.unwrap_or(ProcessSerialNumber { high: 0, low: 0 }),
+            psn.is_some(),
+        ))
+    }
+
+    /// `GetRealtimeDisplayDataShmemPort`: the process's page of realtime display data.
+    fn display_data_port(&mut self, client: ConnectionId, pid: Pid, fx: &mut Effects) -> Answer {
+        let page = self.page(client, pid, Page::RealtimeDisplayData, &[], fx);
+        page.map_or(Err(MigError::BadArguments), |page| {
+            reply(display_data_port_reply(page))
         })
     }
 
-    /// The bundle identifier a Mach client named.
-    pub fn bundle_of(&self, id: ConnectionId) -> Option<&str> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.bundle.as_str())
+    /// `SetKeyTranslationTable`: the keyboard layout every Mach client's key events are translated with.
+    fn set_key_table(&mut self, client: ConnectionId, table: &[u8]) -> Answer {
+        if table.len() > MAX_KEY_TABLE_BYTES {
+            return refuse::<SetKeyTranslationTable>();
+        }
+        if let Err(error) = self.key_translation.set_table(table) {
+            peer_warn!(
+                self,
+                client,
+                "key translation table unusable",
+                cid = client.0,
+                bytes = table.len(),
+                %error,
+                "SetKeyTranslationTable: the table cannot be read, so the session has none"
+            );
+        }
+        reply(done::<SetKeyTranslationTable>())
     }
 
-    /// The relay handle of the port a Mach client wants event wakeups on.
-    pub fn event_port_of(&self, id: ConnectionId) -> Option<PortHandle> {
-        self.clients
-            .get(&id)?
-            .mach
-            .as_ref()
-            .map(|mach| mach.event_port)
+    /// `SetBackgroundEventMaskAndShape`. The overlay's SLSSetBackgroundEventMask and this are one request to the server: the
+    /// mask, and a shape (an empty one keeps no area, as the socket path has it).
+    fn set_background_shape(
+        &mut self,
+        client: ConnectionId,
+        request: SetBackgroundEventMaskAndShape,
+        fx: &mut Effects,
+    ) -> Answer {
+        // The recorded shapes fit the 1280x800 display, which does not establish their unit; the socket path's
+        // `BackgroundEvents` carries desktop rectangles, and the overlay sends them, so it is read as desktop points.
+        let rects: Vec<_> = request
+            .shape
+            .cast_unit::<Desktop>()
+            .boxes()
+            .into_iter()
+            .map(DesktopRect::from_box)
+            .collect();
+        self.server
+            .set_background(client, client.0, request.mask, Some(rects), fx);
+        reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
-    /// `true` the first time a connection calls an unhandled Mach routine.
-    pub fn first_unhandled(&mut self, id: ConnectionId, msgh_id: MessageId) -> bool {
-        self.clients
-            .get_mut(&id)
-            .is_none_or(|client| client.unhandled.insert(msgh_id))
+    /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
+    fn windows_by_order(
+        &self,
+        cid: ConnectionId,
+        ordered_in: bool,
+    ) -> impl Iterator<Item = &Window> {
+        self.server
+            .windows_front_to_back()
+            .into_iter()
+            .filter(move |win| cid == ConnectionId(0) || win.owner() == cid)
+            .filter(move |win| win.is_ordered_in() == ordered_in)
     }
+}
 
-    /// `true` the first time a connection triggers a warning of this kind, so a peer cannot fill the log by repeating it.
-    pub fn first_warning(&mut self, id: ConnectionId, kind: &'static str) -> bool {
-        self.clients
-            .get_mut(&id)
-            .is_none_or(|client| client.warned.insert(kind))
-    }
+/// The answer to a request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
+fn refuse<R: RequestMessage>() -> Answer {
+    reply(status_reply(R::ID, ReturnCode::CG_FAILURE))
+}
 
-    /// Whether a process has a connection that connected over Mach (`NewConnectionPort`).
-    pub fn has_mach_connection(&self, pid: Pid) -> bool {
-        self.clients
-            .values()
-            .any(|client| client.pid == Some(pid) && client.mach.is_some())
-    }
+/// `DequeueHideOrShowServiceReq`: take the oldest show or hide request. Empty queue: the recordings only show a request
+/// being there, so the answer for none is zeros.
+fn dequeue_service_request(mach: &mut MachConnection) -> Answer {
+    let next = mach.service_requests.pop_front();
+    words::<DequeueHideOrShowServiceReq, _>(next.map_or([0; 4], |next| {
+        [next.op, next.id, next.psn.high, next.psn.low]
+    }))
+}
 
-    /// Whether `id` is a connection that connected over Mach.
-    pub fn is_mach(&self, id: ConnectionId) -> bool {
-        self.clients
-            .get(&id)
-            .is_some_and(|client| client.mach.is_some())
+/// `GetConnectionProperty`. The connection named is the sender's own.
+fn connection_property(
+    mach: &MachConnection,
+    client: ConnectionId,
+    request: &GetConnectionProperty,
+) -> Answer {
+    if request.cid != client {
+        return refuse::<GetConnectionProperty>();
     }
+    let value = mach
+        .properties
+        .get(&request.name)
+        .cloned()
+        .unwrap_or_default();
+    reply(array_reply::<GetConnectionProperty>(value))
+}
+
+/// `SetConnectionProperty`, on the sender's own connection.
+fn set_connection_property(
+    mach: &mut MachConnection,
+    client: ConnectionId,
+    request: SetConnectionProperty,
+) -> Answer {
+    if request.cid != client
+        || request.plist.len() > MAX_CONNECTION_PROPERTY_BYTES
+        || (!mach.properties.contains_key(&request.key)
+            && mach.properties.len() >= MAX_CONNECTION_PROPERTIES)
+    {
+        return refuse::<SetConnectionProperty>();
+    }
+    mach.properties.insert(request.key, request.plist);
+    reply(done::<SetConnectionProperty>())
+}
+
+/// `ReenableUpdateForConnectionSync`. The client's thread, the main thread of an app, waits until the semaphore it sent is
+/// signalled, or for a second. Apple's server signals once the re-enabled update has, as far as we can tell, been shown.
+/// Ours does not hold updates back, so there is nothing to wait for and the relay is told at once. Once updates are held
+/// back, this must move to after the frame that shows them.
+fn reenable_update(
+    mach: &mut MachConnection,
+    client: ConnectionId,
+    pid: Pid,
+    request: ReenableUpdateForConnectionSync,
+    fx: &mut Effects,
+) -> Answer {
+    mach.updates_disabled = mach.updates_disabled.saturating_sub(1);
+    if request.semaphore != PortHandle::NULL {
+        fx.deliveries.push(Delivery {
+            to: client,
+            pid,
+            message: ServerMessage::MachSignal {
+                port: request.semaphore,
+            },
+            payload: Vec::new(),
+        });
+    }
+    reply(done::<ReenableUpdateForConnectionSync>())
+}
+
+/// `GetPortStreamOutofline`. The client was woken for what is queued: hand it up to a reply's worth. It is woken again at
+/// once for what stays, and not otherwise, so a client that fetches with nothing queued clears its wakeup.
+fn fetch_events(
+    mach: &mut MachConnection,
+    client: ConnectionId,
+    pid: Pid,
+    fx: &mut Effects,
+) -> Answer {
+    let (stream, records) = mach.events.take(MAX_STREAM_REPLY_BYTES);
+    mach.events.wake_pending = !mach.events.is_empty();
+    // One line per fetch, which the apple-skylight runner counts.
+    tracing::debug!(
+        "mach event stream pid={} cid={} records={} bytes={} left={}",
+        pid.0,
+        client.0,
+        records,
+        stream.len(),
+        mach.events.wake_pending
+    );
+    if mach.events.wake_pending {
+        tracing::debug!("mach event wake pid={} cid={}", pid.0, client.0);
+        fx.deliveries.push(Delivery {
+            to: client,
+            pid,
+            message: ServerMessage::MachWake {
+                port: mach.event_port,
+            },
+            payload: Vec::new(),
+        });
+    }
+    reply(array_reply::<GetPortStreamOutofline>(stream))
 }

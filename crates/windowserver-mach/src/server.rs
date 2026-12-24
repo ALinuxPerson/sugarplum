@@ -15,11 +15,11 @@ use sugarplum_windowserver_base::{
     WindowServer,
 };
 
-use super::connection::{Clients, MachConnection, StructuralRegion};
-use super::window_state::{MachWindow, WindowState};
-use super::{ColorSpaces, Memory};
+use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
 use crate::front_report::FrontReports;
 use crate::key_translation::KeyTranslation;
+use crate::memory::Memory;
+use crate::window::{MachWindow, WindowState};
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
 /// socket protocol, and the state only Apple's SkyLight clients have, who speak Mach through the relay.

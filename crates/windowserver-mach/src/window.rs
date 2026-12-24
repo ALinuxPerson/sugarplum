@@ -5,6 +5,9 @@
 //! over Mach is the same window as one made over the socket, and the existing tests of `apply` cover both. What the
 //! socket protocol has no state for is stored beside the window ([`MachWindow`]) so a getter returns what was set.
 
+mod ordering;
+mod state;
+
 use std::time::Duration;
 
 use euclid::Transform2D;
@@ -36,8 +39,13 @@ use sugarplum_models::{
 use sugarplum_protocol::{ClientMessage, FadeProperty};
 use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey, WindowTransform};
 
-use super::window_state::{DEFAULT_COLOR_SPACE, MachWindow};
-use super::{Answer, MachWindowServer, Outcome, reply, words};
+use crate::MachWindowServer;
+use crate::request::{Answer, Outcome, reply, words};
+
+pub use state::MachWindow;
+pub(crate) use state::WindowState;
+
+use state::DEFAULT_COLOR_SPACE;
 
 pub(super) const fn outcome(call: &WindowCall) -> Outcome {
     use WindowCall as W;

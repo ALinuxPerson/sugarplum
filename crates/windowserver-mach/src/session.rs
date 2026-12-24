@@ -1,0 +1,416 @@
+//! Apple's session-level routines: which notifications a connection wants, the application a client registers, the front
+//! process, and the state of the displays.
+
+use sugarplum_mig::message::MigError;
+use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+use sugarplum_mig::session::{
+    ArrayReply, CreateApplication, GetDisplaySystemState, SetFrontProcess, SetNotifications,
+    SetNotificationsReply, Word, display_system_state,
+};
+use sugarplum_models::{ConnectionId, FrontOptions, Pid, ProcessSerialNumber, ReturnCode};
+use sugarplum_windowserver_base::{Backings, Effects};
+
+use crate::MachWindowServer;
+use crate::request::{Answer, done, reply};
+
+const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
+const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
+
+impl<B: Backings> MachWindowServer<B> {
+    /// `SetNotifications`: change the notification word of the sender's own application.
+    pub(super) fn set_notifications(
+        &mut self,
+        client: ConnectionId,
+        set: &SetNotifications,
+    ) -> Answer {
+        let Some((owner, _)) = self.clients.application(set.psn) else {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PROC_NOT_FOUND,
+                word: Word(0),
+            }));
+        };
+        if owner != client {
+            return reply(ReplyMessage::encode(&SetNotificationsReply {
+                status: PARAM_ERR,
+                word: Word(0),
+            }));
+        }
+        let Some(mach) = self.clients.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        mach.notifications = set.apply(mach.notifications);
+        reply(ReplyMessage::encode(&SetNotificationsReply {
+            status: ReturnCode::SUCCESS,
+            word: mach.notifications,
+        }))
+    }
+
+    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
+    /// empty array. Otherwise the state, which is the reference VM's recorded one with our seed in it.
+    pub(super) fn display_state(&self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let cached = u64::from(ask.first.0) | (u64::from(ask.second.0) << 32);
+        let full = cached != self.display_seed;
+        tracing::debug!(
+            "display system state pid={} cached_seed={cached} seed={} answer={}",
+            pid.0,
+            self.display_seed,
+            if full { "full" } else { "unchanged" }
+        );
+        let state = if full {
+            display_system_state(self.display_seed)
+        } else {
+            Vec::new()
+        };
+        reply(ReplyMessage::encode(
+            &ArrayReply::<GetDisplaySystemState>::new(state),
+        ))
+    }
+
+    /// Record the application a client registers. The stub refuses a pid that is not the connection's.
+    pub(super) fn create_application(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        app: CreateApplication,
+    ) -> Answer {
+        // The psn is chosen by the client (LaunchServices hands them out): in the four recordings it is `0:N*0x1001` with N
+        // counting up by one for each application that registers, unrelated to pid or connection, so the server cannot derive
+        // it. It checks only that the psn is none of the reserved values and not another connection's.
+        let reserved = app.psn.high == 0 && app.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
+        if app.pid != pid
+            || reserved
+            || self
+                .clients
+                .application(app.psn)
+                .is_some_and(|(owner, _)| owner != client)
+        {
+            peer_warn!(self, client, "CreateApplication refused", pid = pid.0, app_pid = app.pid.0, psn = %app.psn, "CreateApplication refused");
+            return Err(MigError::BadArguments);
+        }
+        let Some(mach) = self.clients.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        tracing::info!(pid = pid.0, psn = %app.psn, name = %app.name, "Mach application");
+        mach.application = Some(crate::connection::Application {
+            psn: app.psn,
+            name: app.name,
+        });
+        done::<CreateApplication>()
+    }
+
+    /// Make a registered process the front process, through the function the socket protocol's
+    /// `ActivatePid` calls. `kCurrentProcess` names the sender, as in the overlay's `_SLPSSetFrontProcessWithOptions`.
+    pub(super) fn set_front_process(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        front: &SetFrontProcess,
+        fx: &mut Effects,
+    ) -> Answer {
+        let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
+            pid
+        } else {
+            let Some((_, target)) = self.clients.application(front.psn) else {
+                peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
+                // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
+                // MIG error.
+                return Ok(Some(sugarplum_mig::message::status_reply(
+                    SetFrontProcess::ID,
+                    PROC_NOT_FOUND,
+                )));
+            };
+            target
+        };
+        let changed = self.server.request_activation(
+            pid,
+            target,
+            FrontOptions::from_bits_retain(front.options.0),
+            fx,
+        );
+        fx.redraw |= changed;
+        done::<SetFrontProcess>()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use sugarplum_mig::message::Message;
+    use sugarplum_mig::session::{
+        GetDockRectWithReasonReply, GetSpaceManagementModeReply, SetConnectionNotifyInterests,
+        SetGestureEventSubmask, SetProcessNotifyInterests,
+    };
+    use sugarplum_models::{PortHandle, PortKind};
+    use sugarplum_protocol::ServerMessage;
+
+    use super::*;
+    use crate::request::tests::{call, code, effects, header, mach_client, retcode, server};
+
+    fn create_application(pid: u32, low: u32) -> CreateApplication {
+        CreateApplication {
+            psn: ProcessSerialNumber { high: 0, low },
+            pid: Pid(pid),
+            name: "Calculator".into(),
+            constants: [Word(0x186a6), Word(0x2030), Word(3)],
+            trailer: [Word(0), Word(0), Word(0x10)],
+        }
+    }
+
+    #[test]
+    fn a_registered_application_can_be_made_the_front_process() {
+        let mut server = server();
+        let client = mach_client(&mut server, 30);
+        let other = mach_client(&mut server, 31);
+        let app = create_application(30, 0x34034);
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&app),
+        );
+        assert_eq!(retcode(&reply), 0);
+        assert_eq!(
+            server
+                .clients
+                .mach(client)
+                .unwrap()
+                .application
+                .as_ref()
+                .unwrap()
+                .name,
+            "Calculator"
+        );
+        // Another process cannot register the same number, or a pid that is not its own.
+        let again = create_application(31, 0x34034);
+        let reply = call(
+            &mut server,
+            other,
+            header(31, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&again),
+        );
+        assert_eq!(retcode(&reply), code(MigError::BadArguments));
+        let wrong = create_application(99, 0x35035);
+        let reply = call(
+            &mut server,
+            other,
+            header(31, 3),
+            PortKind::Connection,
+            &RequestMessage::encode(&wrong),
+        );
+        assert_eq!(retcode(&reply), code(MigError::BadArguments));
+
+        assert_eq!(server.server().active_pid(), None);
+        let front = SetFrontProcess {
+            psn: app.psn,
+            options: Word(0),
+            window: Word(0),
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            header(30, 4),
+            PortKind::Connection,
+            &RequestMessage::encode(&front),
+        );
+        // The activation is queued for the app as an event, and its event port is woken, ahead of the reply.
+        assert!(matches!(
+            fx.deliveries[0].message,
+            ServerMessage::MachWake {
+                port: PortHandle(3)
+            }
+        ));
+        assert!(!server.mach_connection(client).unwrap().events.is_empty());
+        assert_eq!(retcode(&fx.deliveries.last().unwrap().payload), 0);
+        assert_eq!(server.server().active_pid(), Some(Pid(30)));
+        // An unknown number is refused, and kCurrentProcess names the sender.
+        let unknown = SetFrontProcess {
+            psn: ProcessSerialNumber { high: 0, low: 7 },
+            ..front
+        };
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 5),
+            PortKind::Connection,
+            &RequestMessage::encode(&unknown),
+        );
+        assert_eq!(
+            (reply.len(), retcode(&reply)),
+            (36, -600),
+            "procNotFound, a Carbon status"
+        );
+        let current = SetFrontProcess {
+            psn: ProcessSerialNumber::CURRENT_PROCESS,
+            ..front
+        };
+        let _ = effects(
+            &mut server,
+            other,
+            header(31, 6),
+            PortKind::Connection,
+            &RequestMessage::encode(&current),
+        );
+        assert_eq!(server.server().active_pid(), Some(Pid(31)));
+    }
+
+    #[test]
+    fn the_notification_word_and_the_interests_are_kept_on_the_connection() {
+        let mut server = server();
+        let client = mach_client(&mut server, 30);
+        let app = create_application(30, 0x34034);
+        let _ = call(
+            &mut server,
+            client,
+            header(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&app),
+        );
+        for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
+            let request = SetNotifications {
+                psn: app.psn,
+                set: Word(set),
+                clear: Word(0),
+            };
+            let reply = call(
+                &mut server,
+                client,
+                header(30, 3),
+                PortKind::Connection,
+                &RequestMessage::encode(&request),
+            );
+            let message = Message::parse(&reply).unwrap();
+            assert_eq!(
+                u32::from_le_bytes(message.body[12..16].try_into().unwrap()),
+                answered
+            );
+        }
+        assert_eq!(
+            server.clients.mach(client).unwrap().notifications,
+            Word(0x20d010)
+        );
+        // An unknown process, and a process of another connection.
+        let unknown = SetNotifications {
+            psn: ProcessSerialNumber { high: 0, low: 9 },
+            set: Word(1),
+            clear: Word(0),
+        };
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 4),
+            PortKind::Connection,
+            &RequestMessage::encode(&unknown),
+        );
+        assert_eq!(retcode(&reply), -600);
+        let other = mach_client(&mut server, 31);
+        let foreign = SetNotifications {
+            psn: app.psn,
+            set: Word(1),
+            clear: Word(0),
+        };
+        let reply = call(
+            &mut server,
+            other,
+            header(31, 5),
+            PortKind::Connection,
+            &RequestMessage::encode(&foreign),
+        );
+        assert_eq!(retcode(&reply), -50);
+
+        let interests = SetConnectionNotifyInterests {
+            kinds: vec![sugarplum_mig::session::NotifyKind(0x388)],
+        };
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 6),
+            PortKind::Connection,
+            &RequestMessage::encode(&interests),
+        );
+        assert_eq!(retcode(&reply), 0);
+        let process = SetProcessNotifyInterests {
+            option: Word(2),
+            kinds: vec![sugarplum_mig::session::NotifyKind(0xc8)],
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            header(30, 8),
+            PortKind::Connection,
+            &RequestMessage::encode(&process),
+        );
+        // It is answered like its sibling: a bare 36-byte success, which the client waits for.
+        let [reply] = &fx.deliveries[..] else {
+            panic!("expected the reply, got {:?}", fx.deliveries);
+        };
+        assert_eq!((reply.payload.len(), retcode(&reply.payload)), (36, 0));
+        let mach = server.clients.mach(client).unwrap();
+        assert_eq!(mach.connection_interests, interests.kinds);
+        assert_eq!(mach.process_interests, (Word(2), process.kinds));
+        let mask = SetGestureEventSubmask {
+            mask: sugarplum_mig::session::GestureMask(0x6000_0000_0000_0100),
+        };
+        let _ = call(
+            &mut server,
+            client,
+            header(30, 7),
+            PortKind::Connection,
+            &RequestMessage::encode(&mask),
+        );
+        assert_eq!(server.clients.mach(client).unwrap().gesture_mask, mask.mask);
+    }
+
+    #[test]
+    fn a_process_notify_interest_is_answered_with_a_status() {
+        let mut server = server();
+        let client = mach_client(&mut server, 30);
+        let process = SetProcessNotifyInterests {
+            option: Word(0),
+            kinds: Vec::new(),
+        };
+        let fx = effects(
+            &mut server,
+            client,
+            header(30, 9),
+            PortKind::Connection,
+            &RequestMessage::encode(&process),
+        );
+        let [reply] = &fx.deliveries[..] else {
+            panic!("expected the reply");
+        };
+        assert_eq!(reply.payload.len(), 36);
+    }
+
+    #[test]
+    fn the_dock_and_session_answers_come_from_the_servers_state() {
+        use sugarplum_mig::session::{GetDockRectWithReason, GetSpaceManagementMode};
+        let mut server = server();
+        let client = mach_client(&mut server, 30);
+        let dock = server.server().dock_bounds();
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 2),
+            PortKind::Connection,
+            &RequestMessage::encode(&GetDockRectWithReason),
+        );
+        let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect: dock.rect,
+            reason: dock.reason,
+            orientation: dock.orientation,
+        });
+        assert_eq!(reply, expected);
+        let reply = call(
+            &mut server,
+            client,
+            header(30, 3),
+            PortKind::Connection,
+            &RequestMessage::encode(&GetSpaceManagementMode),
+        );
+        assert_eq!(
+            reply,
+            ReplyMessage::encode(&GetSpaceManagementModeReply { mode: 1 })
+        );
+    }
+}

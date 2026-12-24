@@ -6,6 +6,7 @@ use sugarplum_mig::connection::{
     GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
     GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
     KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled,
+    SetSymbolicHotKeyWithOption,
 };
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -13,9 +14,10 @@ use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, EventFlags, ReturnCode, SymbolicHotKey, VirtualKeycode};
 use sugarplum_windowserver_base::Backings;
 
-use super::connection::MachConnection;
-use super::{Answer, MachWindowServer, reply};
-use crate::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
+use super::{MachConnection, refuse};
+use crate::MachWindowServer;
+use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};
+use crate::request::{Answer, reply};
 
 impl<B: Backings> MachWindowServer<B> {
     /// `GetSymbolicHotKeyRepresentation`: how a symbolic hot key is pressed.
@@ -177,6 +179,28 @@ impl<B: Backings> MachWindowServer<B> {
             status_reply(R::ID, ReturnCode::CG_FAILURE)
         })
     }
+}
+
+/// `SetSymbolicHotKeyWithOption`: one entry for each hot key id, so a repeat replaces it.
+pub(super) fn set_hot_key(
+    mach: &mut MachConnection,
+    request: &SetSymbolicHotKeyWithOption,
+) -> Answer {
+    if !mach.hot_keys.contains_key(&request.hot_key)
+        && mach.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
+    {
+        return refuse::<SetSymbolicHotKeyWithOption>();
+    }
+    mach.hot_keys.insert(
+        request.hot_key,
+        [
+            request.kind,
+            request.zero,
+            request.hot_key.0,
+            request.option,
+        ],
+    );
+    reply(done::<SetSymbolicHotKeyWithOption>())
 }
 
 /// `SetHotKey`: keep a hot key of the client's own, by the number it gave it. Nothing presses one yet.

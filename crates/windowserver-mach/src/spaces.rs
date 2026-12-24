@@ -18,7 +18,8 @@ use sugarplum_models::{
 };
 use sugarplum_windowserver_base::{Backings, Window};
 
-use super::{Answer, MachWindowServer, Outcome, reply};
+use crate::MachWindowServer;
+use crate::request::{Answer, Outcome, reply};
 
 pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
     match call {

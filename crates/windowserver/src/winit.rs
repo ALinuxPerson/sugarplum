@@ -153,7 +153,7 @@ impl State {
                 self.signal.stop();
             }
             WinitEvent::Focus(false) => {
-                let _ = self.compositor.input(Input::ReleaseAll);
+                self.needs_redraw |= self.compositor.input(Input::ReleaseAll).redraw;
             }
             WinitEvent::Input(event) => {
                 let layout = self.refresh_layout();

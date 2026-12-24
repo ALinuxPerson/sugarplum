@@ -1,5 +1,7 @@
 //! Messages from WindowServer to apps.
 
+mod raw;
+
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
     MouseButtons, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId, XkbKeycode,
@@ -7,6 +9,7 @@ use sugarplum_models::{
 
 use crate::frame::opcode;
 use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply, mach, spaces};
+use raw::OwnerText;
 
 /// A keyboard or pointer event for a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -223,7 +226,7 @@ pub enum ServerMessage {
 /// - `h`: the modifiers in the low 15 bits, the key or button going down in bit 15, the high 16
 ///   bits of the window-relative y in the high 16.
 /// - `arg0`: the window-relative x.
-/// - `text[20..24]`: the owner connection, little-endian.
+/// - the last four bytes of `text`: the owner connection ([`OwnerText`]).
 struct InputWords {
     code: u32,
     down: bool,
@@ -234,7 +237,6 @@ struct InputWords {
 
 const DOWN_BIT: u32 = 1 << 15;
 const MODIFIER_MASK: u32 = DOWN_BIT - 1;
-const OWNER_AT: usize = 20;
 
 impl InputWords {
     const fn new(event: InputEvent, code: u32, down: bool) -> Self {
@@ -258,22 +260,18 @@ impl InputWords {
                 | (y >> 16) << 16,
         );
         frame.arg0.set(self.window_position.x);
-        frame.text[OWNER_AT..].copy_from_slice(&self.owner.0.to_le_bytes());
+        let text: &mut OwnerText = zerocopy::transmute_mut!(&mut frame.text);
+        text.owner = self.owner.0.into();
     }
 
     const fn load(frame: &Frame) -> Self {
         let (w, h) = (frame.w.get(), frame.h.get());
-        let owner = [
-            frame.text[OWNER_AT],
-            frame.text[OWNER_AT + 1],
-            frame.text[OWNER_AT + 2],
-            frame.text[OWNER_AT + 3],
-        ];
+        let text: OwnerText = zerocopy::transmute!(frame.text);
         Self {
             code: w & 0xffff,
             down: h & DOWN_BIT != 0,
             modifiers: Modifiers::from_bits_retain(h & MODIFIER_MASK),
-            owner: ConnectionId(u32::from_le_bytes(owner)),
+            owner: ConnectionId(text.owner.get()),
             window_position: DesktopPoint::new(
                 frame.arg0.get(),
                 ((w >> 16) | (h >> 16) << 16).cast_signed(),

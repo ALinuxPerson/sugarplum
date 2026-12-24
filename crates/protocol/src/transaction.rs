@@ -9,17 +9,17 @@
 //! | 3 | [`Operation::OrderGroup`] | the mode, -1 to 2 | the relative window |
 //! | 4 | [`Operation::Reset`] | 0 | 0 |
 
+mod raw;
+
 use sugarplum_models::{OrderPlace, WindowId, WindowLevel};
+use zerocopy::IntoBytes;
+
+use raw::Record;
 
 /// The most operations one transaction carries. Later ones are dropped.
 pub const MAX_OPERATIONS: usize = 4096;
 
-const RECORD_LEN: usize = 16;
-
-const SET_LEVEL: u32 = 1;
-const ORDER: u32 = 2;
-const ORDER_GROUP: u32 = 3;
-const RESET: u32 = 4;
+const RECORD_LEN: usize = size_of::<Record>();
 
 /// One operation of a transaction. Only valid order modes exist here: SkyLight skips the others when
 /// they are added.
@@ -67,62 +67,13 @@ impl Operation {
             | Self::Reset { wid } => wid,
         }
     }
-
-    fn words(&self) -> [u32; 4] {
-        match *self {
-            Self::SetLevel { wid, level } => {
-                [SET_LEVEL, wid.0, i32::from(level).cast_unsigned(), 0]
-            }
-            Self::Order {
-                wid,
-                place,
-                relative,
-            } => [ORDER, wid.0, i32::from(place).cast_unsigned(), relative.0],
-            Self::OrderGroup {
-                wid,
-                place,
-                relative,
-            } => [
-                ORDER_GROUP,
-                wid.0,
-                i32::from(place).cast_unsigned(),
-                relative.0,
-            ],
-            Self::Reset { wid } => [RESET, wid.0, 0, 0],
-        }
-    }
-
-    fn from_words([kind, wid, value, relative]: [u32; 4]) -> Option<Self> {
-        let (wid, relative) = (WindowId(wid), WindowId(relative));
-        let place = || OrderPlace::try_from(value.cast_signed()).ok();
-        Some(match kind {
-            SET_LEVEL => Self::SetLevel {
-                wid,
-                level: WindowLevel::from(value.cast_signed()),
-            },
-            ORDER => Self::Order {
-                wid,
-                place: place()?,
-                relative,
-            },
-            ORDER_GROUP => Self::OrderGroup {
-                wid,
-                place: place()?,
-                relative,
-            },
-            RESET => Self::Reset { wid },
-            _ => return None,
-        })
-    }
 }
 
 /// The payload for `operations`, at most [`MAX_OPERATIONS`] of them.
 pub fn encode(operations: &[Operation]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(operations.len().min(MAX_OPERATIONS) * RECORD_LEN);
     for operation in operations.iter().take(MAX_OPERATIONS) {
-        for word in operation.words() {
-            bytes.extend_from_slice(&word.to_le_bytes());
-        }
+        bytes.extend_from_slice(Record::from(operation).as_bytes());
     }
     bytes
 }
@@ -136,10 +87,8 @@ pub fn decode(payload: &[u8]) -> Vec<Operation> {
         .iter()
         .take(MAX_OPERATIONS)
         .filter_map(|chunk| {
-            let word = |at: usize| {
-                u32::from_le_bytes([chunk[at], chunk[at + 1], chunk[at + 2], chunk[at + 3]])
-            };
-            Operation::from_words([word(0), word(4), word(8), word(12)])
+            let record: Record = zerocopy::transmute!(*chunk);
+            record.operation()
         })
         .collect()
 }
@@ -214,5 +163,42 @@ mod tests {
         assert_eq!(decode(&bytes), all());
         let many = vec![Operation::Reset { wid: WindowId(1) }; MAX_OPERATIONS + 5];
         assert_eq!(decode(&encode(&many)).len(), MAX_OPERATIONS);
+    }
+
+    #[test]
+    fn every_kind_keeps_its_bytes() {
+        let wid = WindowId(5);
+        for (operation, record) in [
+            (
+                Operation::SetLevel {
+                    wid,
+                    level: WindowLevel::Other(-5),
+                },
+                [1, 0, 0, 0, 5, 0, 0, 0, 0xfb, 0xff, 0xff, 0xff, 0, 0, 0, 0],
+            ),
+            (
+                Operation::OrderGroup {
+                    wid,
+                    place: OrderPlace::Above,
+                    relative: WindowId(6),
+                },
+                [3, 0, 0, 0, 5, 0, 0, 0, 1, 0, 0, 0, 6, 0, 0, 0],
+            ),
+            (
+                Operation::Reset { wid },
+                [4, 0, 0, 0, 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+            ),
+        ] {
+            assert_eq!(encode(&[operation]), record);
+            assert_eq!(decode(&record), [operation]);
+        }
+    }
+
+    #[test]
+    fn a_bad_record_counts_toward_the_cap() {
+        let reset = Operation::Reset { wid: WindowId(1) };
+        let mut bytes = vec![9; RECORD_LEN];
+        bytes.extend(encode(&vec![reset; MAX_OPERATIONS]));
+        assert_eq!(decode(&bytes).len(), MAX_OPERATIONS - 1);
     }
 }

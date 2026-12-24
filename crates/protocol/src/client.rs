@@ -1,19 +1,19 @@
 //! Messages from apps to WindowServer.
 
+mod raw;
+
 use std::time::Duration;
 
-use color::Rgba8;
 use sugarplum_models::{
     BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
-    MenuBarRecord, MenuBarRect, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
-    ReturnCode, ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
+    MenuBarRecord, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind, ReturnCode,
+    ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
 };
-use zerocopy::little_endian::F64;
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::frame::opcode;
 use crate::mach::{self, FrontAppOutcome};
 use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
+use raw::{MenuBarsText, ResolutionText, TagsText};
 
 /// What kind of app a client is, which decides whether it can own the menu bar. Launching
 /// activates nobody: the front process changes only on a request ([`ClientMessage::ActivatePid`])
@@ -302,31 +302,6 @@ mod menu_bars {
     pub const AVAILABLE_SPACE: i32 = 64;
 }
 
-/// The text field of [`ClientMessage::MenuBars`].
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct MenuBarsText {
-    highlight: [zerocopy::little_endian::F32; 4],
-    tint: [u8; 4],
-    unused: [u8; 4],
-}
-
-/// The text field of [`ClientMessage::WindowResolution`].
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct ResolutionText {
-    resolution: F64,
-    unused: [u8; 16],
-}
-
-/// The text field of [`ClientMessage::WindowTags`].
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct TagsText {
-    mask: [u8; 16],
-    unused: [u8; 8],
-}
-
 /// A window property that decides how it leaves the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FadeProperty {
@@ -506,17 +481,11 @@ impl Encode for ClientMessage {
                 Opcode::WindowOpacity
             }
             Self::WindowResolution { resolution, .. } => {
-                frame.text = zerocopy::transmute!(ResolutionText {
-                    resolution: resolution.get().into(),
-                    unused: [0; 16],
-                });
+                frame.text = zerocopy::transmute!(ResolutionText::from(resolution));
                 Opcode::WindowResolution
             }
             Self::WindowTags { mask, clear, .. } => {
-                frame.text = zerocopy::transmute!(TagsText {
-                    mask: mask.into(),
-                    unused: [0; 8],
-                });
+                frame.text = zerocopy::transmute!(TagsText::from(mask));
                 frame.arg0.set(clear.into());
                 Opcode::WindowTags
             }
@@ -558,17 +527,7 @@ impl Encode for ClientMessage {
                         bits |= flag;
                     }
                 }
-                let highlight = record.highlight.unwrap_or_default();
-                frame.text = zerocopy::transmute!(MenuBarsText {
-                    highlight: [
-                        highlight.x.into(),
-                        highlight.y.into(),
-                        highlight.width.into(),
-                        highlight.height.into(),
-                    ],
-                    tint: record.tint.map_or([0; 4], Rgba8::to_u8_array),
-                    unused: [0; 4],
-                });
+                frame.text = zerocopy::transmute!(MenuBarsText::from(&record));
                 frame.wid.set(record.image_window.0);
                 frame.x.set(record.inactive_image_window.0.cast_signed());
                 frame
@@ -702,14 +661,14 @@ impl Decode for ClientMessage {
                 let text: ResolutionText = zerocopy::transmute!(frame.text);
                 Self::WindowResolution {
                     wid,
-                    resolution: PixelScale::new(text.resolution.get()),
+                    resolution: text.into(),
                 }
             }
             Opcode::WindowTags => {
                 let text: TagsText = zerocopy::transmute!(frame.text);
                 Self::WindowTags {
                     wid,
-                    mask: text.mask.into(),
+                    mask: text.into(),
                     clear: flag,
                 }
             }
@@ -729,7 +688,6 @@ impl Decode for ClientMessage {
                 use menu_bars as bit;
                 let text: MenuBarsText = zerocopy::transmute!(frame.text);
                 let has = |flag: i32| arg0 & flag != 0;
-                let [x, y, width, height] = text.highlight.map(|value| value.get());
                 Self::MenuBars(MenuBarRecord {
                     image_window: wid,
                     inactive_image_window: WindowId(frame.x.get().cast_unsigned()),
@@ -737,13 +695,8 @@ impl Decode for ClientMessage {
                         .then(|| DesktopLength::new(frame.y.get())),
                     flags: frame.w.get(),
                     revealed: has(bit::REVEALED),
-                    highlight: has(bit::HIGHLIGHT).then_some(MenuBarRect {
-                        x,
-                        y,
-                        width,
-                        height,
-                    }),
-                    tint: has(bit::TINT).then_some(Rgba8::from_u8_array(text.tint)),
+                    highlight: has(bit::HIGHLIGHT).then(|| text.highlight()),
+                    tint: has(bit::TINT).then(|| text.tint()),
                     reduce_transparency: has(bit::REDUCE_TRANSPARENCY),
                     increased_contrast: has(bit::INCREASED_CONTRAST),
                     rtl: has(bit::RTL),

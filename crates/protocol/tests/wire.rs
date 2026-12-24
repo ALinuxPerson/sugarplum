@@ -394,6 +394,65 @@ fn reply_bodies_round_trip() {
 }
 
 #[test]
+fn reply_bodies_keep_their_frames() {
+    fn check(body: &impl ReplyBody, expected: Wire, expected_text: &[u8]) {
+        let frame = ServerMessage::Reply(Reply::new(Seq(9), body)).encode(Pid(258).into());
+        assert_eq!(wire(frame), expected);
+        assert_eq!(frame.text, text(expected_text));
+    }
+    check(
+        &Connected {
+            connection: ConnectionId(0x10001),
+            display: DisplayConfig {
+                size: DesktopSize::new(1440, 900),
+                refresh: RefreshRate(60),
+                scale: DisplayScale::new(2),
+            },
+        },
+        (107, 0, 0, 0, 0x10001, 0, 0, 9),
+        &[0xa0, 5, 0, 0, 0x84, 3, 0, 0, 60, 0, 0, 0, 2],
+    );
+    let tags: [u8; 16] = std::array::from_fn(|at| at as u8 + 1);
+    check(
+        &Metadata {
+            wid: WindowId(5),
+            level: WindowLevel::Dock,
+            backing_type: BackingType::Buffered,
+            ordered: true,
+            opaque: false,
+            owner: ConnectionId(6),
+            tags: WindowTags(tags),
+            resolution: PixelScale::new(1.5),
+        },
+        (107, 5, 20, 2, 1, 6, 0, 9),
+        &[&tags[..], &1.5f64.to_le_bytes()].concat(),
+    );
+    check(
+        &PointerState {
+            position: DesktopPoint::new(-1, 2),
+            input: InputSnapshot {
+                timestamp: HostTime::from_nanos(1),
+                buttons: MouseButtons::RIGHT,
+                event_number: 3,
+                click_count: 4,
+            },
+            modifiers: Modifiers::LEFT_CONTROL,
+        },
+        (107, 0, -1, 2, 8, 0, 0, 9),
+        &[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4],
+    );
+    check(
+        &DockBounds {
+            rect: RECT,
+            orientation: DockOrientation::Bottom,
+            reason: DockReason(5),
+        },
+        (107, 0, -1, 2, 3, 4, 0, 9),
+        &[2, 0, 0, 0, 5],
+    );
+}
+
+#[test]
 fn unknown_frames_are_not_messages() {
     let mut unknown = Frame::new(HEADER);
     unknown.op.set(99);

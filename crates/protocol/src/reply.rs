@@ -1,14 +1,15 @@
 //! Replies and their bodies.
 
+mod raw;
+
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
-    DockOrientation, DockReason, EventMask, HostTime, InputSnapshot, Modifiers, MouseButtons,
-    PixelScale, RefreshRate, Seq, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
+    DockReason, EventMask, InputSnapshot, Modifiers, PixelScale, Seq, WindowId, WindowLevel,
+    WindowTags,
 };
-use zerocopy::little_endian::{F64, I32, U32, U64};
-use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::{Decode, DecodeError, Encode, Frame, Header};
+use raw::{DisplayText, DockText, MetadataText, SnapshotText};
 
 /// The body of a successful reply. The request decides which one to read.
 pub trait ReplyBody: Encode + Decode {}
@@ -33,38 +34,16 @@ impl Decode for DesktopRect {
     }
 }
 
-/// The text field of input events and pointer query replies.
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct SnapshotText {
-    timestamp_ns: U64,
-    buttons: U32,
-    event_number: U32,
-    click_count: U32,
-    unused: [u8; 4],
-}
-
 impl Encode for InputSnapshot {
     fn encode_into(&self, frame: &mut Frame) {
-        frame.text = zerocopy::transmute!(SnapshotText {
-            timestamp_ns: self.timestamp.as_nanos().into(),
-            buttons: self.buttons.bits().into(),
-            event_number: self.event_number.into(),
-            click_count: self.click_count.into(),
-            unused: [0; 4],
-        });
+        frame.text = zerocopy::transmute!(SnapshotText::from(self));
     }
 }
 
 impl Decode for InputSnapshot {
     fn decode(frame: &Frame) -> Result<Self, DecodeError> {
         let text: SnapshotText = zerocopy::transmute!(frame.text);
-        Ok(Self {
-            timestamp: HostTime::from_nanos(text.timestamp_ns.get()),
-            buttons: MouseButtons::from_bits_retain(text.buttons.get()),
-            event_number: text.event_number.get(),
-            click_count: text.click_count.get(),
-        })
+        Ok(text.into())
     }
 }
 
@@ -77,28 +56,12 @@ pub struct Connected {
     pub display: DisplayConfig,
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct DisplayText {
-    width: U32,
-    height: U32,
-    refresh_hz: U32,
-    scale: U32,
-    unused: [u8; 8],
-}
-
 impl ReplyBody for Connected {}
 
 impl Encode for Connected {
     fn encode_into(&self, frame: &mut Frame) {
         frame.w.set(self.connection.0);
-        frame.text = zerocopy::transmute!(DisplayText {
-            width: self.display.size.width.into(),
-            height: self.display.size.height.into(),
-            refresh_hz: self.display.refresh.0.into(),
-            scale: self.display.scale_factor().into(),
-            unused: [0; 8],
-        });
+        frame.text = zerocopy::transmute!(DisplayText::from(&self.display));
     }
 }
 
@@ -107,11 +70,7 @@ impl Decode for Connected {
         let text: DisplayText = zerocopy::transmute!(frame.text);
         Ok(Self {
             connection: ConnectionId(frame.w.get()),
-            display: DisplayConfig {
-                size: DesktopSize::new(text.width.get(), text.height.get()),
-                refresh: RefreshRate(text.refresh_hz.get()),
-                scale: DisplayScale::new(text.scale.get()),
-            },
+            display: text.into(),
         })
     }
 }
@@ -203,13 +162,6 @@ pub struct Metadata {
     pub resolution: PixelScale,
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct MetadataText {
-    tags: [u8; 16],
-    resolution: F64,
-}
-
 impl ReplyBody for Metadata {}
 
 impl Encode for Metadata {
@@ -222,10 +174,7 @@ impl Encode for Metadata {
         frame.y.set(self.backing_type.into());
         frame.w.set(flags.bits());
         frame.h.set(self.owner.0);
-        frame.text = zerocopy::transmute!(MetadataText {
-            tags: self.tags.into(),
-            resolution: self.resolution.get().into(),
-        });
+        frame.text = zerocopy::transmute!(MetadataText::from(self));
     }
 }
 
@@ -240,8 +189,8 @@ impl Decode for Metadata {
             ordered: flags.contains(WindowFlags::ORDERED),
             opaque: flags.contains(WindowFlags::OPAQUE),
             owner: ConnectionId(frame.h.get()),
-            tags: text.tags.into(),
-            resolution: PixelScale::new(text.resolution.get()),
+            tags: text.tags(),
+            resolution: text.resolution(),
         })
     }
 }
@@ -313,24 +262,12 @@ pub struct DockBounds {
     pub reason: DockReason,
 }
 
-#[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
-#[repr(C)]
-struct DockText {
-    orientation: I32,
-    reason: I32,
-    unused: [u8; 16],
-}
-
 impl ReplyBody for DockBounds {}
 
 impl Encode for DockBounds {
     fn encode_into(&self, frame: &mut Frame) {
         self.rect.encode_into(frame);
-        frame.text = zerocopy::transmute!(DockText {
-            orientation: i32::from(self.orientation).into(),
-            reason: i32::from(self.reason).into(),
-            unused: [0; 16],
-        });
+        frame.text = zerocopy::transmute!(DockText::from(self));
     }
 }
 
@@ -339,8 +276,8 @@ impl Decode for DockBounds {
         let text: DockText = zerocopy::transmute!(frame.text);
         Ok(Self {
             rect: DesktopRect::decode(frame)?,
-            orientation: DockOrientation::from(text.orientation.get()),
-            reason: DockReason(text.reason.get()),
+            orientation: text.orientation(),
+            reason: text.reason(),
         })
     }
 }

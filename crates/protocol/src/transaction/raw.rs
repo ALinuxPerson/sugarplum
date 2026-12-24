@@ -1,4 +1,4 @@
-//! A record of the payload as it is laid out.
+//! A record of the payload as it is laid out, and its bytes.
 
 use sugarplum_models::{OrderPlace, WindowId, WindowLevel};
 use zerocopy::little_endian::{I32, U32};
@@ -20,7 +20,10 @@ pub(super) struct Record {
     value: I32,
     relative: U32,
 }
-const _: () = assert!(size_of::<Record>() == 16);
+
+/// Bytes of a record.
+pub(super) const RECORD_LEN: usize = size_of::<Record>();
+const _: () = assert!(RECORD_LEN == 16);
 
 impl Record {
     fn new(kind: u32, wid: WindowId, value: i32, relative: WindowId) -> Self {
@@ -30,6 +33,10 @@ impl Record {
             value: value.into(),
             relative: relative.0.into(),
         }
+    }
+
+    pub(super) fn append_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(self.as_bytes());
     }
 
     /// The operation, or `None` for an unknown kind or an invalid mode.
@@ -54,6 +61,12 @@ impl Record {
             RESET => Operation::Reset { wid },
             _ => return None,
         })
+    }
+}
+
+impl From<[u8; RECORD_LEN]> for Record {
+    fn from(bytes: [u8; RECORD_LEN]) -> Self {
+        zerocopy::transmute!(bytes)
     }
 }
 

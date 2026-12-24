@@ -5,20 +5,17 @@
 mod raw;
 
 use sugarplum_models::DesktopRect;
-use zerocopy::IntoBytes;
 
-use raw::RawRect;
+use raw::{RECT_LEN, RawRect};
 
 /// The most rectangles a shape keeps. Later ones are dropped.
 pub const MAX_RECTS: usize = 64;
-
-const RECT_LEN: usize = size_of::<RawRect>();
 
 /// The payload for `rects`, at most [`MAX_RECTS`] of them.
 pub fn encode(rects: &[DesktopRect]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(rects.len().min(MAX_RECTS) * RECT_LEN);
     for rect in rects.iter().take(MAX_RECTS) {
-        bytes.extend_from_slice(RawRect::from(rect).as_bytes());
+        RawRect::from(rect).append_to(&mut bytes);
     }
     bytes
 }
@@ -31,10 +28,7 @@ pub fn decode(payload: &[u8]) -> Vec<DesktopRect> {
         .0
         .iter()
         .take(MAX_RECTS)
-        .map(|chunk| {
-            let rect: RawRect = zerocopy::transmute!(*chunk);
-            rect.into()
-        })
+        .map(|chunk| RawRect::from(*chunk).into())
         .collect()
 }
 

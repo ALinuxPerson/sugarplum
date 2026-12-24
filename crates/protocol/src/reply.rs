@@ -9,7 +9,6 @@ use sugarplum_models::{
 };
 
 use crate::{Decode, DecodeError, Encode, Frame, Header};
-use raw::{DisplayText, DockText, MetadataText, SnapshotText};
 
 /// The body of a successful reply. The request decides which one to read.
 pub trait ReplyBody: Encode + Decode {}
@@ -34,19 +33,6 @@ impl Decode for DesktopRect {
     }
 }
 
-impl Encode for InputSnapshot {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.text = zerocopy::transmute!(SnapshotText::from(self));
-    }
-}
-
-impl Decode for InputSnapshot {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        let text: SnapshotText = zerocopy::transmute!(frame.text);
-        Ok(text.into())
-    }
-}
-
 /// Reply to [`ClientMessage::Connect`](crate::ClientMessage::Connect).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Connected {
@@ -57,23 +43,6 @@ pub struct Connected {
 }
 
 impl ReplyBody for Connected {}
-
-impl Encode for Connected {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.w.set(self.connection.0);
-        frame.text = zerocopy::transmute!(DisplayText::from(&self.display));
-    }
-}
-
-impl Decode for Connected {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        let text: DisplayText = zerocopy::transmute!(frame.text);
-        Ok(Self {
-            connection: ConnectionId(frame.w.get()),
-            display: text.into(),
-        })
-    }
-}
 
 /// A window's accepted bounds.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -134,13 +103,6 @@ impl Decode for Hit {
     }
 }
 
-bitflags::bitflags! {
-    struct WindowFlags: u32 {
-        const ORDERED = 1;
-        const OPAQUE = 2;
-    }
-}
-
 /// A window's attributes.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Metadata {
@@ -163,37 +125,6 @@ pub struct Metadata {
 }
 
 impl ReplyBody for Metadata {}
-
-impl Encode for Metadata {
-    fn encode_into(&self, frame: &mut Frame) {
-        let mut flags = WindowFlags::empty();
-        flags.set(WindowFlags::ORDERED, self.ordered);
-        flags.set(WindowFlags::OPAQUE, self.opaque);
-        frame.wid.set(self.wid.0);
-        frame.x.set(self.level.into());
-        frame.y.set(self.backing_type.into());
-        frame.w.set(flags.bits());
-        frame.h.set(self.owner.0);
-        frame.text = zerocopy::transmute!(MetadataText::from(self));
-    }
-}
-
-impl Decode for Metadata {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        let flags = WindowFlags::from_bits_truncate(frame.w.get());
-        let text: MetadataText = zerocopy::transmute!(frame.text);
-        Ok(Self {
-            wid: WindowId(frame.wid.get()),
-            level: WindowLevel::from(frame.x.get()),
-            backing_type: BackingType::from(frame.y.get()),
-            ordered: flags.contains(WindowFlags::ORDERED),
-            opaque: flags.contains(WindowFlags::OPAQUE),
-            owner: ConnectionId(frame.h.get()),
-            tags: text.tags(),
-            resolution: text.resolution(),
-        })
-    }
-}
 
 /// The pointer's position and buttons, and the session's modifiers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -263,24 +194,6 @@ pub struct DockBounds {
 }
 
 impl ReplyBody for DockBounds {}
-
-impl Encode for DockBounds {
-    fn encode_into(&self, frame: &mut Frame) {
-        self.rect.encode_into(frame);
-        frame.text = zerocopy::transmute!(DockText::from(self));
-    }
-}
-
-impl Decode for DockBounds {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        let text: DockText = zerocopy::transmute!(frame.text);
-        Ok(Self {
-            rect: DesktopRect::decode(frame)?,
-            orientation: text.orientation(),
-            reason: text.reason(),
-        })
-    }
-}
 
 /// The answer to a request, read as the [`ReplyBody`] that request calls for.
 #[derive(Clone, Copy, Debug)]

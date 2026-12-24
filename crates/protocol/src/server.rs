@@ -9,7 +9,7 @@ use sugarplum_models::{
 
 use crate::frame::opcode;
 use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply, mach, spaces};
-use raw::OwnerText;
+use raw::InputWords;
 
 /// A keyboard or pointer event for a window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -216,68 +216,6 @@ pub enum ServerMessage {
         /// How many windows it lists.
         count: u32,
     },
-}
-
-/// The input-specific use of a frame's `w`, `h`, `arg0` and the last four bytes of `text`
-/// (which [`InputSnapshot`] leaves unused), 96 bits for six values:
-///
-/// - `w`: the key or button code in the low 16 bits, the low 16 bits of the window-relative y in
-///   the high 16.
-/// - `h`: the modifiers in the low 15 bits, the key or button going down in bit 15, the high 16
-///   bits of the window-relative y in the high 16.
-/// - `arg0`: the window-relative x.
-/// - the last four bytes of `text`: the owner connection ([`OwnerText`]).
-struct InputWords {
-    code: u32,
-    down: bool,
-    modifiers: Modifiers,
-    owner: ConnectionId,
-    window_position: DesktopPoint,
-}
-
-const DOWN_BIT: u32 = 1 << 15;
-const MODIFIER_MASK: u32 = DOWN_BIT - 1;
-
-impl InputWords {
-    const fn new(event: InputEvent, code: u32, down: bool) -> Self {
-        Self {
-            code,
-            down,
-            modifiers: event.modifiers,
-            owner: event.owner,
-            window_position: event.window_position,
-        }
-    }
-
-    fn store(&self, frame: &mut Frame) {
-        // Evdev and XKB codes are below 0x300.
-        let code = u32::from(u16::try_from(self.code).unwrap_or(u16::MAX));
-        let y = self.window_position.y.cast_unsigned();
-        frame.w.set(code | (y & 0xffff) << 16);
-        frame.h.set(
-            (self.modifiers.bits() & MODIFIER_MASK)
-                | if self.down { DOWN_BIT } else { 0 }
-                | (y >> 16) << 16,
-        );
-        frame.arg0.set(self.window_position.x);
-        let text: &mut OwnerText = zerocopy::transmute_mut!(&mut frame.text);
-        text.owner = self.owner.0.into();
-    }
-
-    const fn load(frame: &Frame) -> Self {
-        let (w, h) = (frame.w.get(), frame.h.get());
-        let text: OwnerText = zerocopy::transmute!(frame.text);
-        Self {
-            code: w & 0xffff,
-            down: h & DOWN_BIT != 0,
-            modifiers: Modifiers::from_bits_retain(h & MODIFIER_MASK),
-            owner: ConnectionId(text.owner.get()),
-            window_position: DesktopPoint::new(
-                frame.arg0.get(),
-                ((w >> 16) | (h >> 16) << 16).cast_signed(),
-            ),
-        }
-    }
 }
 
 impl Encode for ServerMessage {

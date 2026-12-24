@@ -481,11 +481,11 @@ impl Encode for ClientMessage {
                 Opcode::WindowOpacity
             }
             Self::WindowResolution { resolution, .. } => {
-                frame.text = zerocopy::transmute!(ResolutionText::from(resolution));
+                frame.text = ResolutionText::from(resolution).into();
                 Opcode::WindowResolution
             }
             Self::WindowTags { mask, clear, .. } => {
-                frame.text = zerocopy::transmute!(TagsText::from(mask));
+                frame.text = TagsText::from(mask).into();
                 frame.arg0.set(clear.into());
                 Opcode::WindowTags
             }
@@ -527,7 +527,7 @@ impl Encode for ClientMessage {
                         bits |= flag;
                     }
                 }
-                frame.text = zerocopy::transmute!(MenuBarsText::from(&record));
+                frame.text = MenuBarsText::from(&record).into();
                 frame.wid.set(record.image_window.0);
                 frame.x.set(record.inactive_image_window.0.cast_signed());
                 frame
@@ -657,21 +657,15 @@ impl Decode for ClientMessage {
                 },
             },
             Opcode::WindowOpacity => Self::WindowOpacity { wid, opaque: flag },
-            Opcode::WindowResolution => {
-                let text: ResolutionText = zerocopy::transmute!(frame.text);
-                Self::WindowResolution {
-                    wid,
-                    resolution: text.into(),
-                }
-            }
-            Opcode::WindowTags => {
-                let text: TagsText = zerocopy::transmute!(frame.text);
-                Self::WindowTags {
-                    wid,
-                    mask: text.into(),
-                    clear: flag,
-                }
-            }
+            Opcode::WindowResolution => Self::WindowResolution {
+                wid,
+                resolution: ResolutionText::from(frame.text).into(),
+            },
+            Opcode::WindowTags => Self::WindowTags {
+                wid,
+                mask: TagsText::from(frame.text).into(),
+                clear: flag,
+            },
             Opcode::Spaces => Self::Spaces { len: frame.w.get() },
             Opcode::PointerState => Self::PointerState,
             Opcode::DockBounds => Self::DockBounds,
@@ -686,7 +680,7 @@ impl Decode for ClientMessage {
             },
             Opcode::MenuBars => {
                 use menu_bars as bit;
-                let text: MenuBarsText = zerocopy::transmute!(frame.text);
+                let text = MenuBarsText::from(frame.text);
                 let has = |flag: i32| arg0 & flag != 0;
                 Self::MenuBars(MenuBarRecord {
                     image_window: wid,

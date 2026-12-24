@@ -12,14 +12,11 @@
 mod raw;
 
 use sugarplum_models::{OrderPlace, WindowId, WindowLevel};
-use zerocopy::IntoBytes;
 
-use raw::Record;
+use raw::{RECORD_LEN, Record};
 
 /// The most operations one transaction carries. Later ones are dropped.
 pub const MAX_OPERATIONS: usize = 4096;
-
-const RECORD_LEN: usize = size_of::<Record>();
 
 /// One operation of a transaction. Only valid order modes exist here: SkyLight skips the others when
 /// they are added.
@@ -73,7 +70,7 @@ impl Operation {
 pub fn encode(operations: &[Operation]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(operations.len().min(MAX_OPERATIONS) * RECORD_LEN);
     for operation in operations.iter().take(MAX_OPERATIONS) {
-        bytes.extend_from_slice(Record::from(operation).as_bytes());
+        Record::from(operation).append_to(&mut bytes);
     }
     bytes
 }
@@ -86,10 +83,7 @@ pub fn decode(payload: &[u8]) -> Vec<Operation> {
         .0
         .iter()
         .take(MAX_OPERATIONS)
-        .filter_map(|chunk| {
-            let record: Record = zerocopy::transmute!(*chunk);
-            record.operation()
-        })
+        .filter_map(|chunk| Record::from(*chunk).operation())
         .collect()
 }
 

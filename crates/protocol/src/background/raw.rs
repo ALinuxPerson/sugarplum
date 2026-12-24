@@ -1,4 +1,4 @@
-//! A rectangle of the payload as it is laid out.
+//! A rectangle of the payload as it is laid out, and its bytes.
 
 use sugarplum_models::DesktopRect;
 use zerocopy::little_endian::{I32, U32};
@@ -12,7 +12,22 @@ pub(super) struct RawRect {
     width: U32,
     height: U32,
 }
-const _: () = assert!(size_of::<RawRect>() == 16);
+
+/// Bytes of a rectangle.
+pub(super) const RECT_LEN: usize = size_of::<RawRect>();
+const _: () = assert!(RECT_LEN == 16);
+
+impl RawRect {
+    pub(super) fn append_to(&self, bytes: &mut Vec<u8>) {
+        bytes.extend_from_slice(self.as_bytes());
+    }
+}
+
+impl From<[u8; RECT_LEN]> for RawRect {
+    fn from(bytes: [u8; RECT_LEN]) -> Self {
+        zerocopy::transmute!(bytes)
+    }
+}
 
 impl From<&DesktopRect> for RawRect {
     fn from(rect: &DesktopRect) -> Self {

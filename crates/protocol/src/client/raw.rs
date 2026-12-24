@@ -1,4 +1,5 @@
-//! The text field of the client messages that use it for more than a string, as it is laid out.
+//! The text field of the client messages that use it for more than a string, as it is laid out: each
+//! struct converts to and from the field's bytes and what they hold.
 
 use color::Rgba8;
 use sugarplum_models::{MenuBarRecord, MenuBarRect, PixelScale, WindowTags};
@@ -15,6 +16,18 @@ pub(super) struct MenuBarsText {
     unused: [u8; 4],
 }
 const _: () = assert!(size_of::<MenuBarsText>() == 24);
+
+impl From<[u8; 24]> for MenuBarsText {
+    fn from(text: [u8; 24]) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
+
+impl From<MenuBarsText> for [u8; 24] {
+    fn from(text: MenuBarsText) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
 
 impl MenuBarsText {
     pub(super) fn highlight(&self) -> MenuBarRect {
@@ -57,6 +70,18 @@ pub(super) struct ResolutionText {
 }
 const _: () = assert!(size_of::<ResolutionText>() == 24);
 
+impl From<[u8; 24]> for ResolutionText {
+    fn from(text: [u8; 24]) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
+
+impl From<ResolutionText> for [u8; 24] {
+    fn from(text: ResolutionText) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
+
 impl From<PixelScale> for ResolutionText {
     fn from(resolution: PixelScale) -> Self {
         Self {
@@ -80,6 +105,18 @@ pub(super) struct TagsText {
     unused: [u8; 8],
 }
 const _: () = assert!(size_of::<TagsText>() == 24);
+
+impl From<[u8; 24]> for TagsText {
+    fn from(text: [u8; 24]) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
+
+impl From<TagsText> for [u8; 24] {
+    fn from(text: TagsText) -> Self {
+        zerocopy::transmute!(text)
+    }
+}
 
 impl From<WindowTags> for TagsText {
     fn from(mask: WindowTags) -> Self {

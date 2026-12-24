@@ -8,18 +8,16 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-keyboard.workspace = true
 sugarplum-mig.workspace = true
 sugarplum-models.workspace = true
 sugarplum-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
 
-bitflags.workspace = true
 derive_more.workspace = true
 euclid.workspace = true
 rustc-hash.workspace = true
-thiserror.workspace = true
 tracing.workspace = true
-zerocopy.workspace = true
 
 [dev-dependencies]
 color.workspace = true
@@ -32,5 +30,5 @@ sugarplum-sys = { workspace = true, features = ["link-frameworks"] }
 
 # Text Input Sources only works on the main thread.
 [[test]]
-name = "key_layouts"
+name = "recorded_keys"
 harness = false

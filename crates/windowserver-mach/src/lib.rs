@@ -16,9 +16,9 @@
 //! - `backing`: the memory a client draws a window into.
 //!
 //! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `events` tells clients what happened,
-//! `key_translation` and [`uchr`] say what a key types, `memory` keeps the relay's memory objects, `presenter` takes the
-//! frames of an app's readback library, `front_report` tells LaunchServices which app is in front, and [`limits`] bounds what
-//! a client can make the server hold.
+//! `memory` keeps the relay's memory objects, `presenter` takes the frames of an app's readback library, `front_report` tells
+//! LaunchServices which app is in front, and [`limits`] bounds what a client can make the server hold. What a key types is
+//! [`sugarplum_keyboard`]'s business.
 
 #![forbid(unsafe_code)]
 
@@ -38,7 +38,6 @@ mod connection;
 mod events;
 mod front_report;
 mod handshake;
-mod key_translation;
 pub mod limits;
 mod memory;
 mod menu_bar;
@@ -49,7 +48,6 @@ mod session;
 mod shmem;
 mod spaces;
 mod transaction;
-pub mod uchr;
 mod window;
 
 pub use connection::{Application, MachConnection, StructuralRegion};

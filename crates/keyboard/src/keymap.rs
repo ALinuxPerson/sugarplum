@@ -1,8 +1,7 @@
 //! The keyboard: which Mac key each Linux evdev key is, and what it types on a US layout.
 
 use evdev::KeyCode;
-
-use crate::input::{EvdevCode, EventFlags, VirtualKeycode};
+use sugarplum_models::{EvdevCode, EventFlags, VirtualKeycode};
 
 const ARROW_FLAGS: EventFlags = EventFlags::NUMERIC_PAD.union(EventFlags::SECONDARY_FN);
 

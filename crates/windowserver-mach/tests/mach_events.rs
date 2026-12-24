@@ -4,7 +4,7 @@
 //! The reference for what a record holds is a mouse-down that Big Sur's WindowServer sent Calculator in the recording
 //! `goal27-mig-paired-3` (the bytes are in [`RECORDED_MOUSE_DOWN`]).
 
-#[path = "support/synthetic_layout.rs"]
+#[path = "../../keyboard/tests/support/synthetic_layout.rs"]
 mod synthetic_layout;
 
 use std::time::Duration;

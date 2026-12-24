@@ -6,10 +6,10 @@
 #[path = "support/synthetic_layout.rs"]
 mod synthetic_layout;
 
-use sugarplum_models::{EventFlags, KeyAction, KeyboardType, VirtualKeycode};
-use sugarplum_windowserver_mach::uchr::{
+use sugarplum_keyboard::uchr::{
     CarbonModifiers, DeadKeyState, Keystroke, Layout, LayoutError, TranslateError,
 };
+use sugarplum_models::{EventFlags, KeyAction, KeyboardType, VirtualKeycode};
 use synthetic_layout::{
     A, BACKSPACE, DAMAGED, DEAD, E, KEYS, LITERAL, LONG, LONG_LENGTH, Q, SEQUENCE, SILENT, TAB, U,
     synthetic_layout,

@@ -6,7 +6,7 @@
 //! [`sugarplum_mig::event_stream`] for the record format). This module is that queue and the translation of the
 //! server's own input messages ([`ServerMessage::Input`], [`ServerMessage::AppActivate`]) into records. Socket clients
 //! (the Rust SkyLight overlay) are untouched: they still get the messages. What a key types is worked out here, with the
-//! session's keyboard layout (`key_translation`); a socket client does that itself.
+//! session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]); a socket client does that itself.
 //!
 //! Where a message for a Mach connection is born does not matter: every entry point that returns [`Effects`] ends with
 //! [`MachWindowServer::route_mach`], which takes each delivery addressed to a Mach connection out of the effects and queues
@@ -19,16 +19,16 @@
 
 use std::collections::VecDeque;
 
+use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_mig::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_models::{
-    ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, Key, MouseButton, Pid, ProcessSerialNumber,
+    ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber,
     VirtualKeycode, WindowId,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
 use crate::MachWindowServer;
-use crate::key_translation::KeyCharacters;
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
 
 /// Event type numbers (field 55), from the recordings.

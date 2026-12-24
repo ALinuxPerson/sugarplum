@@ -1767,6 +1767,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-keyboard"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "evdev",
+ "sugarplum-models",
+ "sugarplum-sys",
+ "thiserror 2.0.21",
+ "tracing",
+ "zerocopy",
+]
+
+[[package]]
 name = "sugarplum-layer-readback"
 version = "0.1.0"
 dependencies = [
@@ -1913,22 +1926,20 @@ dependencies = [
 name = "sugarplum-windowserver-mach"
 version = "0.1.0"
 dependencies = [
- "bitflags",
  "color",
  "derive_more",
  "euclid",
  "evdev",
  "rustc-hash",
  "serde_json",
+ "sugarplum-keyboard",
  "sugarplum-mig",
  "sugarplum-models",
  "sugarplum-protocol",
  "sugarplum-sys",
  "sugarplum-windowserver-base",
- "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
- "zerocopy",
 ]
 
 [[package]]

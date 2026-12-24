@@ -4,8 +4,9 @@
 //! the last one any client sent in `SetKeyTranslationTable`. The rules are those of `CGSInternalKeyEventTranslate` in
 //! Big Sur 20G1443's SkyLight, described in `docs/internals/windowserver-mig.md`.
 
-use sugarplum_models::{EventFlags, KEYBOARD_TYPE, Key, KeyAction, VirtualKeycode};
+use sugarplum_models::{EventFlags, KEYBOARD_TYPE, KeyAction, VirtualKeycode};
 
+use crate::keymap::Key;
 use crate::uchr::{CarbonModifiers, DeadKeyState, Keystroke, Layout, LayoutError, TranslateError};
 
 /// Field 76 for characters from a layout or of a special key.
@@ -16,9 +17,9 @@ const MAX_TEXT: usize = 20;
 const PLAIN_MODIFIERS: CarbonModifiers = CarbonModifiers::SHIFT.union(CarbonModifiers::CAPS_LOCK);
 
 bitflags::bitflags! {
-    /// Which character fields an event has (field 80).
+    /// Which character fields a Quartz event has (field 80).
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub(crate) struct KeyContents: u32 {
+    pub struct KeyContents: u32 {
         /// Fields 76 to 78, from a layout or of a special key.
         const CHARACTERS = 2;
         /// The text and the dead-key state, fields 81 and 82.
@@ -28,9 +29,9 @@ bitflags::bitflags! {
     }
 }
 
-/// The part of a key event that depends on the keyboard layout.
+/// The part of a key event that depends on the keyboard layout. The field numbers are those of a Quartz event.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct KeyCharacters {
+pub struct KeyCharacters {
     /// The event's flags (field 59), which some keys change.
     pub flags: EventFlags,
     /// Field 76.
@@ -43,13 +44,13 @@ pub(crate) struct KeyCharacters {
     pub contents: KeyContents,
     /// The dead-key state after the key (field 81).
     pub dead_state: DeadKeyState,
-    /// What the key types (field 82), at most [`MAX_TEXT`] units.
+    /// What the key types (field 82), at most 20 UTF-16 units.
     pub text: Vec<u16>,
 }
 
 impl KeyCharacters {
     /// No characters: a modifier key's.
-    pub(crate) fn none(flags: EventFlags) -> Self {
+    pub fn none(flags: EventFlags) -> Self {
         Self {
             flags,
             ..Self::default()
@@ -59,7 +60,7 @@ impl KeyCharacters {
 
 /// The session's keyboard layout and pending dead key.
 #[derive(Debug, Default)]
-pub(crate) struct KeyTranslation {
+pub struct KeyTranslation {
     /// The layout of the latest `SetKeyTranslationTable`.
     session: Option<Layout>,
     /// The first usable layout any client sent, for when the session has none.
@@ -75,7 +76,7 @@ impl KeyTranslation {
     /// # Errors
     ///
     /// If the layout cannot be used. The session then has none, as Apple's server drops a layout that fails.
-    pub(crate) fn set_table(&mut self, table: &[u8]) -> Result<(), LayoutError> {
+    pub fn set_table(&mut self, table: &[u8]) -> Result<(), LayoutError> {
         self.session = None;
         if table.is_empty() {
             return Ok(());
@@ -88,8 +89,10 @@ impl KeyTranslation {
         Ok(())
     }
 
-    /// Translate a key that is not a modifier. `flags` are the modifiers' event flags.
-    pub(crate) fn translate(&mut self, key: &Key, down: bool, flags: EventFlags) -> KeyCharacters {
+    /// Translate a key that is not a modifier, as it goes down or up. `flags` are the modifiers' event flags.
+    ///
+    /// Without a usable layout the characters are a US keyboard's. A layout that the key shows to be damaged is dropped.
+    pub fn translate(&mut self, key: &Key, down: bool, flags: EventFlags) -> KeyCharacters {
         /// Translate with a layout.
         fn with_layout(
             layout: &Layout,

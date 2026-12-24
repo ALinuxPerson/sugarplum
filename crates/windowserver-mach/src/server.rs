@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use sugarplum_keyboard::KeyTranslation;
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
@@ -17,7 +18,6 @@ use sugarplum_windowserver_base::{
 
 use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
 use crate::front_report::FrontReports;
-use crate::key_translation::KeyTranslation;
 use crate::memory::Memory;
 use crate::window::{MachWindow, WindowState};
 

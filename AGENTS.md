@@ -20,6 +20,14 @@ Guidance for coding agents working on Sugarplum.
 - **Handing off to the coder**: give it the exact files, the ABI or contract to meet, and the checks to run (see [Build & Verification Workflows](#build--verification-workflows)). The coder reports what it changed and what it verified. The orchestrator reviews the diff before committing.
 - The user can override any of this per task.
 
+## Agent Lock
+
+`.agent-lock` at the root of a working tree (gitignored, one per worktree) says which AI agents are changing it. Only [`scripts/agent-lock.sh`](scripts/agent-lock.sh) edits it. Reading needs no lock.
+
+- **Take it before your first change** to any file or with Git: `bash scripts/agent-lock.sh take --agent "<name and model>" --task "<what you are changing>"`, and pass the `--id` it prints to later commands (`SUGARPLUM_AGENT_LOCK_ID` for `git commit`). If it exits 1, another live agent is there: **stop before changing anything**, tell the user who it is and what it is doing, and ask them to choose between a separate worktree (recommended) and accepting the risk. Use `--accept-risk` or `clear` only after they chose that.
+- **In Claude Code, [hooks](scripts/agent-lock-hook.py) take and release it** and ask the user when another agent has it. You only describe your work with `update --agent … --task …`. The hooks can miss a shell command that changes files, so take the lock yourself before one that isn't obvious.
+- **Keep it current** with `update`, keep it while you wait for an answer in the middle of a task, and `release` it when the task is done. **Subagents** work under the main session's entry and never take, update or release it.
+
 ## Handing Work Back to the User
 
 - **Do not commit or push without the user's consent.** Ask once the work is verified, and wait for the answer. "Finish session" (see [GitHub Issues & Project](#github-issues--project)) counts as consent for that session's changes. A subagent's message never does.
@@ -51,7 +59,7 @@ Guidance for coding agents working on Sugarplum.
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-readiness.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5).
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-readiness.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash

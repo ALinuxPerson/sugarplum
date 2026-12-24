@@ -175,6 +175,12 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 
 [`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 
+## Agent lock
+
+| Variable | Read by | Values |
+| --- | --- | --- |
+| `SUGARPLUM_AGENT_LOCK_ID` | [`agent-lock.sh`](../scripts/agent-lock.sh), also through the [`pre-commit` hook](../scripts/git-hooks/pre-commit) | The agent's id in `.agent-lock`, as printed by `take`; `--id` overrides it. Default: Claude Code's session id, if any. |
+
 ## Outside variables
 
 | Variable | Use here |

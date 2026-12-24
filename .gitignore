@@ -15,6 +15,10 @@ dist/dyld-cache-probe
 dist/*.tar.zst
 /logs/
 
+# Which AI agents are changing this working tree (see AGENTS.md)
+/.agent-lock
+/.agent-lock.busy/
+
 # Local secrets and runtime settings
 .env
 

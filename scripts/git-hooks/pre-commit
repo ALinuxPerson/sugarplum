@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Refuses a commit while another AI agent holds this working tree (scripts/agent-lock.sh). Enable the hooks in this folder
+# once per clone with `just install-git-hooks`. An agent with its own entry passes; one that is not Claude Code
+# sets SUGARPLUM_AGENT_LOCK_ID to its id for the commit.
+lock=$(git rev-parse --show-toplevel)/scripts/agent-lock.sh
+[[ -f $lock ]] || exit 0
+out=$(bash "$lock" check 2>&1) && exit 0
+cat >&2 <<MESSAGE
+$out
+pre-commit: another AI agent is changing this working tree, so the commit was refused.
+An agent: stop and ask the user. The user, committing by hand: git commit --no-verify.
+MESSAGE
+exit 1

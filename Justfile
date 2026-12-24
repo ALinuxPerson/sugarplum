@@ -27,6 +27,7 @@ check:
     bash harness/tests/test-readiness.sh
     bash harness/tests/test-vm-forward.sh
     bash harness/tests/test-vm-current.sh
+    bash scripts/test-agent-lock.sh
 
 # Cross-compile the compositor for Debian x86_64 using OrbStack
 build-windowserver *args:
@@ -83,3 +84,7 @@ vm-bootstrap *args:
 # Build dist/dyld-cache-probe from the Darling volumes (does not rebuild Darling)
 build-dyld-probe *args:
     bash scripts/build-dyld-probe.sh "$@"
+
+# Use the Git hooks in scripts/git-hooks (once per clone; covers its worktrees): no commit while another AI agent holds the tree
+install-git-hooks:
+    git config core.hooksPath scripts/git-hooks

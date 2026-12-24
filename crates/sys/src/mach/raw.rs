@@ -1,7 +1,7 @@
 //! The parts of a message as the kernel reads and writes them, in the host's byte order.
 //!
 //! The kernel packs a message to four bytes, so a descriptor can start at an address that its struct is not aligned for:
-//! copy one out of a message and back, and never refer to it in place.
+//! copy one out of a message and back ([`Raw`]), and never refer to it in place.
 
 use std::mem::offset_of;
 
@@ -11,6 +11,31 @@ use mach2::message::{
 };
 use sugarplum_models::Pid;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
+
+/// A part of a message, copied from and to the message's bytes.
+pub(super) trait Raw: FromBytes + IntoBytes + Immutable + Sized {
+    /// A copy of the part at the start of `bytes`, or `None` if they are too short for it.
+    fn read(bytes: &[u8]) -> Option<Self> {
+        Self::read_from_prefix(bytes).ok().map(|(raw, _)| raw)
+    }
+
+    /// Change the part at the start of `slot`, as a copy of it, and return what `change` does. Of one that `slot` cuts off,
+    /// the missing bytes read as 0 and are not written.
+    fn update<R>(slot: &mut [u8], change: impl FnOnce(&mut Self) -> R) -> R {
+        let mut raw = Self::new_zeroed();
+        let len = slot.len().min(size_of::<Self>());
+        raw.as_mut_bytes()[..len].copy_from_slice(&slot[..len]);
+        let result = change(&mut raw);
+        slot[..len].copy_from_slice(&raw.as_bytes()[..len]);
+        result
+    }
+}
+
+impl Raw for Header {}
+impl Raw for AuditTrailer {}
+impl Raw for PortDescriptor {}
+impl Raw for OolDescriptor {}
+impl Raw for OolPortsDescriptor {}
 
 /// `mach_msg_header_t`.
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]
@@ -34,6 +59,17 @@ const _: () = assert!(
         && offset_of!(Header, voucher) == offset_of!(mach_msg_header_t, msgh_voucher_port)
         && offset_of!(Header, id) == offset_of!(mach_msg_header_t, msgh_id)
 );
+
+impl Header {
+    /// Put the header at the start of `message`, which has room for it.
+    pub(super) fn write(&self, message: &mut [u8]) {
+        message[..HEADER_LEN].copy_from_slice(self.as_bytes());
+    }
+
+    pub(super) const fn to_bytes(self) -> [u8; HEADER_LEN] {
+        zerocopy::transmute!(self)
+    }
+}
 
 /// `mach_msg_audit_trailer_t`: type, size, sequence number, security token, audit token.
 #[derive(Clone, Copy, FromBytes, IntoBytes, Immutable, KnownLayout)]

@@ -33,7 +33,6 @@ use std::time::Duration;
 
 use sugarplum_models::MessageId;
 pub use sugarplum_models::PortName;
-use zerocopy::IntoBytes;
 
 use mach2::kern_return::{KERN_INVALID_NAME, KERN_INVALID_RIGHT, KERN_SUCCESS, KERN_TERMINATED};
 use mach2::message::{MACH_MSG_TYPE_COPY_SEND, MACH_SEND_INVALID_DEST, MACH_SEND_TIMED_OUT};
@@ -181,7 +180,7 @@ pub fn try_wake(port: PortName, id: MessageId) -> Result<(), MachError> {
         voucher: 0,
         id: id.0,
     };
-    message::send_raw(header.as_bytes(), Duration::ZERO)
+    message::send_raw(&header.to_bytes(), Duration::ZERO)
 }
 
 /// Receive one pending message on the receive right `port` without blocking and return its id, or `None` if there is

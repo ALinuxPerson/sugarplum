@@ -13,12 +13,11 @@ use mach2::message::{
 use mach2::vm::{mach_vm_allocate, mach_vm_deallocate};
 use mach2::vm_statistics::VM_FLAGS_ANYWHERE;
 use sugarplum_models::{MessageId, Pid, PortName};
-use zerocopy::{FromBytes, Immutable, IntoBytes};
 
 use super::raw::{
     AUDIT_TRAILER_LEN, AuditTrailer, HEADER_LEN, Header, KIND_AT, KIND_GUARDED, KIND_GUARDED_OOL,
     KIND_OOL, KIND_OOL_PORTS, KIND_OOL_VOLATILE, KIND_PORT, OOL_DESCRIPTOR_LEN, OolDescriptor,
-    OolPortsDescriptor, PORT_DESCRIPTOR_LEN, PortDescriptor,
+    OolPortsDescriptor, PORT_DESCRIPTOR_LEN, PortDescriptor, Raw,
 };
 use super::rights::{Receivable, ReceiveRight, ReplyRight, SendOnceRight, SendRight};
 use super::{MachError, MsgReturn, check, task};
@@ -72,7 +71,7 @@ impl Buffer {
             .filter(|&(_, kind)| matches!(kind, KIND_OOL | KIND_OOL_PORTS | KIND_OOL_VOLATILE))
             .collect();
         for (at, kind) in regions {
-            update(&mut self.bytes_mut()[at..], |ool: &mut OolDescriptor| {
+            OolDescriptor::update(&mut self.bytes_mut()[at..], |ool| {
                 ool.deallocate = 1;
                 if kind == KIND_OOL_VOLATILE {
                     ool.kind = KIND_OOL;
@@ -83,20 +82,6 @@ impl Buffer {
         // failed send, or as this module built it, and the message is not used again.
         unsafe { mach_msg_destroy(self.header()) };
     }
-}
-
-/// Change the descriptor at the start of `slot`, as a copy of it, and return what `change` does. Of one that `slot` cuts
-/// off, the missing bytes read as 0 and are not written.
-fn update<T: FromBytes + IntoBytes + Immutable, R>(
-    slot: &mut [u8],
-    change: impl FnOnce(&mut T) -> R,
-) -> R {
-    let mut descriptor = T::new_zeroed();
-    let len = slot.len().min(size_of::<T>());
-    descriptor.as_mut_bytes()[..len].copy_from_slice(&slot[..len]);
-    let result = change(&mut descriptor);
-    slot[..len].copy_from_slice(&descriptor.as_bytes()[..len]);
-    result
 }
 
 /// Where each descriptor of `message` starts, and its kind byte. It stops at the end of the message, and after a kind whose
@@ -228,13 +213,12 @@ impl std::fmt::Debug for ReceivedMessage {
 
 impl ReceivedMessage {
     fn header(&self) -> Header {
-        Header::read_from_prefix(self.buffer.bytes())
-            .map_or_else(|_| unreachable_header(), |(header, _)| header)
+        Header::read(self.buffer.bytes()).unwrap_or_else(unreachable_header)
     }
 
     fn set_header(&mut self, header: &Header) {
         // The buffer always holds at least a header: `receive` checked it before building this value.
-        self.buffer.bytes_mut()[..HEADER_LEN].copy_from_slice(header.as_bytes());
+        header.write(self.buffer.bytes_mut());
     }
 
     /// The message id.
@@ -317,8 +301,7 @@ impl ReceivedMessage {
         let slot = &self.bytes()[at..];
         match kind {
             KIND_PORT => {
-                let (port, _) =
-                    PortDescriptor::read_from_prefix(slot).map_err(|_| MachError::NoDescriptor)?;
+                let port = PortDescriptor::read(slot).ok_or(MachError::NoDescriptor)?;
                 if port.name == 0 || port.name == PORT_DEAD {
                     return Ok(DescriptorKind::NoPort);
                 }
@@ -336,8 +319,7 @@ impl ReceivedMessage {
                 }
             }
             KIND_OOL => {
-                let (ool, _) =
-                    OolDescriptor::read_from_prefix(slot).map_err(|_| MachError::NoDescriptor)?;
+                let ool = OolDescriptor::read(slot).ok_or(MachError::NoDescriptor)?;
                 Ok(DescriptorKind::Region {
                     size: ool.size as usize,
                 })
@@ -362,9 +344,8 @@ impl ReceivedMessage {
             DescriptorKind::NoPort => Ok(Descriptor::NoPort),
             DescriptorKind::Port { right } => {
                 // The name 0 is not a right: `mach_msg_destroy` skips it.
-                let name = update(slot, |port: &mut PortDescriptor| {
-                    PortName(std::mem::take(&mut port.name))
-                });
+                let name =
+                    PortDescriptor::update(slot, |port| PortName(std::mem::take(&mut port.name)));
                 Ok(match right {
                     RightKind::Send => Descriptor::Send(SendRight::adopt(name)),
                     RightKind::SendOnce => Descriptor::SendOnce(SendOnceRight::adopt(name)),
@@ -373,7 +354,7 @@ impl ReceivedMessage {
             }
             DescriptorKind::Region { size } => {
                 // Address 0 and size 0 are what `mach_msg_destroy` skips.
-                let address = update(slot, |ool: &mut OolDescriptor| {
+                let address = OolDescriptor::update(slot, |ool| {
                     ool.size = 0;
                     std::mem::take(&mut ool.address)
                 });
@@ -442,8 +423,7 @@ pub(super) fn receive_name(
             MACH_RCV_TIMED_OUT => return Err(MachError::TimedOut),
             MACH_RCV_TOO_LARGE => {
                 // With MACH_RCV_LARGE the message stays queued and the header says how big it is.
-                let needed = Header::read_from_prefix(buffer.bytes())
-                    .map_or(0, |(header, _)| header.size as usize);
+                let needed = Header::read(buffer.bytes()).map_or(0, |header| header.size as usize);
                 if needed <= room {
                     return Err(MachError::Message {
                         call: "mach_msg(receive)",
@@ -464,8 +444,7 @@ pub(super) fn receive_name(
 
 /// Wrap a buffer the kernel just filled. Anything wrong with it still drops the message whole.
 fn finish(buffer: Buffer) -> Result<ReceivedMessage, MachError> {
-    let size =
-        Header::read_from_prefix(buffer.bytes()).map_or(0, |(header, _)| header.size as usize);
+    let size = Header::read(buffer.bytes()).map_or(0, |header| header.size as usize);
     let mut message = ReceivedMessage {
         buffer,
         size,
@@ -475,9 +454,7 @@ fn finish(buffer: Buffer) -> Result<ReceivedMessage, MachError> {
     if size < HEADER_LEN || size + AUDIT_TRAILER_LEN > message.buffer.bytes().len() {
         return Err(MachError::Malformed);
     }
-    let trailer = AuditTrailer::read_from_prefix(&message.buffer.bytes()[size..])
-        .ok()
-        .map(|(trailer, _)| trailer)
+    let trailer = AuditTrailer::read(&message.buffer.bytes()[size..])
         .filter(|trailer| trailer.size as usize >= AUDIT_TRAILER_LEN)
         .ok_or(MachError::NoAuditTrailer)?;
     message.pid = trailer.pid();
@@ -521,7 +498,7 @@ impl OutgoingMessage {
     /// Returns [`MachError::Malformed`] if the bytes are shorter than a header or the size field disagrees with the
     /// length.
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, MachError> {
-        let (header, _) = Header::read_from_prefix(bytes).map_err(|_| MachError::Malformed)?;
+        let header = Header::read(bytes).ok_or(MachError::Malformed)?;
         if header.size as usize != bytes.len() {
             return Err(MachError::Malformed);
         }
@@ -544,12 +521,12 @@ impl OutgoingMessage {
             let (at, kind) = message.locate(index).ok_or(MachError::Malformed)?;
             let slot = &mut message.buffer.bytes_mut()[at..];
             match kind {
-                KIND_PORT => update(slot, |port: &mut PortDescriptor| {
+                KIND_PORT => PortDescriptor::update(slot, |port| {
                     port.name = 0;
                     port.disposition = MACH_MSG_TYPE_COPY_SEND as u8;
                 }),
                 KIND_OOL | KIND_OOL_PORTS => {
-                    update(slot, |ool: &mut OolDescriptor| {
+                    OolDescriptor::update(slot, |ool| {
                         ool.address = 0;
                         ool.size = 0;
                     });
@@ -564,12 +541,11 @@ impl OutgoingMessage {
     }
 
     fn header(&self) -> Header {
-        Header::read_from_prefix(self.buffer.bytes())
-            .map_or_else(|_| unreachable_header(), |(header, _)| header)
+        Header::read(self.buffer.bytes()).unwrap_or_else(unreachable_header)
     }
 
     fn set_header(&mut self, header: &Header) {
-        self.buffer.bytes_mut()[..HEADER_LEN].copy_from_slice(header.as_bytes());
+        header.write(self.buffer.bytes_mut());
     }
 
     fn locate(&self, index: usize) -> Option<(usize, u8)> {
@@ -638,13 +614,10 @@ impl OutgoingMessage {
 
     /// Name `name` in the port descriptor at `at`.
     fn write_port(&mut self, at: usize, name: PortName, disposition: u32) {
-        update(
-            &mut self.buffer.bytes_mut()[at..],
-            |port: &mut PortDescriptor| {
-                port.name = name.0;
-                port.disposition = disposition as u8;
-            },
-        );
+        PortDescriptor::update(&mut self.buffer.bytes_mut()[at..], |port| {
+            port.name = name.0;
+            port.disposition = disposition as u8;
+        });
     }
 
     /// Descriptor `index` moves `right` to the receiver, which takes the reference this value owns until the send.
@@ -741,7 +714,7 @@ impl OutgoingMessage {
             allocate_region(&names)?
         };
         let slot = &mut self.buffer.bytes_mut()[at..];
-        update(slot, |array: &mut OolPortsDescriptor| {
+        OolPortsDescriptor::update(slot, |array| {
             array.address = address;
             // The kernel unmaps the array from this task when it takes the message.
             array.deallocate = 1;
@@ -771,7 +744,7 @@ impl OutgoingMessage {
             allocate_region(bytes)?
         };
         let slot = &mut self.buffer.bytes_mut()[at..];
-        update(slot, |ool: &mut OolDescriptor| {
+        OolDescriptor::update(slot, |ool| {
             ool.address = address;
             // The kernel unmaps the region from this task when it takes the message.
             ool.deallocate = 1;
@@ -791,7 +764,7 @@ impl OutgoingMessage {
         self.region(index, bytes)?;
         let (at, _) = self.locate(index).ok_or(MachError::NoDescriptor)?;
         let slot = &mut self.buffer.bytes_mut()[at..];
-        update(slot, |ool: &mut OolDescriptor| ool.kind = KIND_OOL_VOLATILE);
+        OolDescriptor::update(slot, |ool| ool.kind = KIND_OOL_VOLATILE);
         Ok(())
     }
 
@@ -856,7 +829,7 @@ fn allocate_region(bytes: &[u8]) -> Result<u64, MachError> {
 /// Send a whole message from bytes without owning anything it names: only for messages that carry no moved right or
 /// region, with a destination the caller keeps ([`try_wake`](super::try_wake)).
 pub(super) fn send_raw(message: &[u8], timeout: Duration) -> Result<(), MachError> {
-    let (header, _) = Header::read_from_prefix(message).map_err(|_| MachError::Malformed)?;
+    let header = Header::read(message).ok_or(MachError::Malformed)?;
     if header.size as usize != message.len() || header.bits & COMPLEX != 0 {
         return Err(MachError::Malformed);
     }
@@ -887,6 +860,8 @@ pub(super) fn send_raw(message: &[u8], timeout: Duration) -> Result<(), MachErro
 
 #[cfg(test)]
 mod tests {
+    use zerocopy::IntoBytes;
+
     use super::*;
     use crate::mach::{Access, MemoryObject, receive_id, try_wake};
 

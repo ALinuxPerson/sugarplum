@@ -100,7 +100,7 @@ def calls(records):
 def typed_ids():
     """Message ids that crates/mig has typed: `Name = N` in a `request!`, or `const ID: MessageId = MessageId(N)`."""
     ids = set()
-    for path in (ROOT / "crates/mig/src").glob("*.rs"):
+    for path in (ROOT / "crates/mig/src").rglob("*.rs"):
         text = path.read_text()
         for pattern in (TYPED_BY_HAND, TYPED_BY_MACRO):
             ids.update(int(n) for n in pattern.findall(text))

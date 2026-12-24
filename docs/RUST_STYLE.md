@@ -35,6 +35,20 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 ## Rules
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
+   - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. The children are private, their parents re-export what is public, and a module has only the files it needs:
+
+     | File | Holds |
+     | --- | --- |
+     | `window.rs` | The module's documentation and the types of fields, with their methods, codecs and constants |
+     | `window/requests.rs` | The `calls!` enum first, then the `request!` blocks and the structs of requests decoded by hand |
+     | `window/requests/base.rs` | The constants of the requests, such as the most items one may list |
+     | `window/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
+     | `window/replies.rs` | The reply structs, the types that are part of one, and the uses of macros that declare a reply |
+     | `window/replies/base.rs` | The helpers of the replies: free functions, constants, recorded data, macros, and the `ArrayRoutine` and `WordsRoutine` traits |
+     | `window/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests; a private wire struct goes beside the `impl` that uses it |
+     | `window/tests.rs` | The module's unit tests |
+
+     A macro that declares a reply together with its `impl`, such as `shmem_reply!`, is defined in `replies/base.rs` and used in `replies.rs`.
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.
 3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `color`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
    - **Maps and sets:** use `rustc-hash`'s `FxHashMap` and `FxHashSet`, or `BTreeMap` and `BTreeSet` where the order matters. Where a client chooses the keys freely, use `ahash`'s `AHashMap` and `AHashSet`, because Fx hashes are easy to make collide; add `ahash` when a map first needs it. Clippy refuses std's `HashMap` and `HashSet` (`clippy::disallowed_types`, set in [`clippy.toml`](../clippy.toml)).
@@ -72,7 +86,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test.
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
-13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`.
+13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`, except in the routine modules of `sugarplum-mig` (rule 1).
 
 ## Logging
 

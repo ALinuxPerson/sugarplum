@@ -1,7 +1,10 @@
-use sugarplum_models::{ConnectionId, EventFlags, PortHandle, UpdateSeed, VirtualKeycode};
+use sugarplum_models::{
+    ConnectionId, EventFlags, PortHandle, StructuralRegionId, UpdateSeed, VirtualKeycode,
+};
 
 use super::*;
 use crate::message::Message;
+use crate::plist::{self, Dictionary, Value};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// Control-F4, which Calculator asks for while a menu is open.
@@ -146,4 +149,61 @@ fn obscuring_the_cursor_and_spinning_are_one_word_each() {
         let decoded = ConnectionSetSpinning::decode(&Message::parse(&message).unwrap());
         assert_eq!(decoded, Ok(ConnectionSetSpinning { spinning }), "{word:#x}");
     }
+}
+
+#[test]
+fn a_regions_pressure_configuration_is_out_of_line() {
+    // No recording has this request: the layout is from the disassembly of the client and the stub.
+    let request = TrackingRegionSetForceConfig {
+        id: StructuralRegionId(0x3325),
+        configuration: vec![7; 5],
+    };
+    let payload = request.encode();
+    let message = Message::parse(&payload).unwrap();
+    assert_eq!(message.header.size, 64);
+    assert_eq!(message.region(0), Some(&[7; 5][..]));
+    assert_eq!(
+        message.body[8..],
+        [0x3325, 0, 5_u32].map(u32::to_le_bytes).concat()
+    );
+    assert_eq!(TrackingRegionSetForceConfig::decode(&message), Ok(request));
+}
+
+#[test]
+fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
+    let valid = |configuration| {
+        TrackingRegionSetForceConfig {
+            id: StructuralRegionId(1),
+            configuration,
+        }
+        .has_valid_configuration()
+    };
+    let dictionary = |entries: &[(&str, Value)]| {
+        let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
+        Value::Dictionary(Dictionary::from_iter(entries))
+    };
+    let configuration = |version: Value, behaviors: Value| {
+        dictionary(&[("Version", version), ("Behaviors", behaviors)])
+    };
+    let behavior = dictionary(&[("BehaviorID", 4.into())]);
+    for taken in [
+        configuration(1.into(), Value::Array(vec![behavior.clone()])),
+        configuration(1.into(), Value::Array(Vec::new())),
+    ] {
+        assert!(valid(plist::write(&taken)), "{taken:?}");
+    }
+    assert!(valid(Vec::new()), "none removes the region's");
+    let nameless = dictionary(&[("BehaviorID", "4".into())]);
+    for refused in [
+        configuration(2.into(), Value::Array(vec![behavior.clone()])),
+        configuration("1".into(), Value::Array(vec![behavior.clone()])),
+        configuration(1.into(), behavior.clone()),
+        configuration(1.into(), Value::Array(vec![behavior.clone(), nameless])),
+        dictionary(&[("Version", 1.into())]),
+        dictionary(&[("Behaviors", Value::Array(vec![behavior]))]),
+        Value::Array(Vec::new()),
+    ] {
+        assert!(!valid(plist::write(&refused)), "{refused:?}");
+    }
+    assert!(!valid(vec![1, 2, 3]));
 }

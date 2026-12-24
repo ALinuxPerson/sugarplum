@@ -2,7 +2,7 @@
 
 use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
-use sugarplum_mig::message::status_reply;
+use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
@@ -26,6 +26,7 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::Windows(_)
         | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
         SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
+        SpaceCall::RoleWindow(_) => Outcome::Unhandled,
     }
 }
 
@@ -73,6 +74,7 @@ impl<B: Backings> MachWindowServer<B> {
                 );
                 done::<SetActiveMenuBarDisplayIdentifier>()
             }
+            SpaceCall::RoleWindow(_) => return Err(MigError::BadId),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),
         })
     }

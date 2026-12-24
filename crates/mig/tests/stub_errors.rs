@@ -4,7 +4,7 @@
 //! - The requests with descriptors, `RegisterColorSpace`, `WindowSetShadowProperties`, `SetWindowOpaqueShape`,
 //!   `SetWindowEventShape`, `SetWindowCornerMask`, `SetBackgroundEventMaskAndShape`, `SetKeyTranslationTable`, `ShapeWindow`,
 //!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `CopyWindowsWithOptionsAndTags`,
-//!   `SetPressureConfigurationOverride`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
+//!   `SetPressureConfigurationOverride`, `TrackingRegionSetForceConfig`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
 //!   `SetWindowProperty`, `SetConnectionProperty`, `SetMenuBars`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
 //!   in this order:
 //!   1. A message that is not complex, has another number of descriptors than the routine or has the wrong size is
@@ -20,7 +20,7 @@
 //!   `CreateWindow` samples and gets a window.
 //! - The requests with an inline string, `SetWindowProperty`, `DeleteWindowProperty`, `SetWindowRegionInline`,
 //!   `DeleteWindowRegion`, `GetConnectionProperty`, `SetConnectionProperty`, `IsCursorRegistered`, `SetRegisteredCursor`,
-//!   `SetActiveMenuBarDisplayIdentifier`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
+//!   `SetActiveMenuBarDisplayIdentifier`, `ManagedDisplaySetRoleWindow`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
 //!   the string has a NUL and is at most `0x80` bytes with it (`NewConnectionPort`: `0x400`), else `MIG_BAD_ARGUMENTS`. It
 //!   ends at the first NUL, and the offset word before its count is not read.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
@@ -35,7 +35,7 @@ use sugarplum_mig::connection::{
     GetSymbolicHotKeyValuesAndStates, IsCursorRegistered, ReenableUpdateForConnectionSync,
     RegisterColorSpace, SetBackgroundEventMaskAndShape, SetConnectionProperty,
     SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
-    StructuralRegionSetShape,
+    StructuralRegionSetShape, TrackingRegionSetForceConfig,
 };
 use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::menu_bar::SetMenuBars;
@@ -47,7 +47,8 @@ use sugarplum_mig::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
 use sugarplum_mig::spaces::{
-    CopyWindowsWithOptionsAndTags, SetActiveMenuBarDisplayIdentifier, SpaceCall,
+    CopyWindowsWithOptionsAndTags, ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier,
+    SpaceCall,
 };
 use sugarplum_mig::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
 use sugarplum_mig::window::{
@@ -185,7 +186,7 @@ const VALUE_SIZE: u32 = VALUE.len() as u32;
 const EMPTY_REGION: [u32; 3] = [0x8000_0000, 2, 0x7fff_ffff];
 
 /// Every typed request with an inline string.
-const NAMED: [Named; 11] = {
+const NAMED: [Named; 12] = {
     const fn plain(routine: &'static str, id: MessageId, before: &'static [u32]) -> Named {
         Named {
             routine,
@@ -220,6 +221,14 @@ const NAMED: [Named; 11] = {
             ..plain(
                 "SetActiveMenuBarDisplayIdentifier",
                 SetActiveMenuBarDisplayIdentifier::ID,
+                &[],
+            )
+        },
+        Named {
+            after: &[1, 0, 7],
+            ..plain(
+                "ManagedDisplaySetRoleWindow",
+                ManagedDisplaySetRoleWindow::ID,
                 &[],
             )
         },
@@ -292,6 +301,7 @@ impl Named {
             Ok(Call::Spaces(SpaceCall::ActiveMenuBarDisplay(request))) => {
                 Ok(request.display.to_string())
             }
+            Ok(Call::Spaces(SpaceCall::RoleWindow(request))) => Ok(request.display.to_string()),
             Ok(Call::CreateApplication(request)) => Ok(request.name),
             Ok(Call::NewConnectionPort(request)) => Ok(request.bundle),
             Err(Rejection::Arguments { error, .. }) => Err(error),
@@ -548,7 +558,7 @@ const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff,
 const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
 
 /// Every typed request with descriptors.
-static DESCRIBED: [Described; 21] = {
+static DESCRIBED: [Described; 22] = {
     /// A request on the connection port with one out-of-line region.
     const fn one(
         routine: &'static str,
@@ -662,6 +672,13 @@ static DESCRIBED: [Described; 21] = {
             SetPressureConfigurationOverride::ID,
             BYTES,
             &[0, 0],
+            &[],
+        ),
+        one(
+            "TrackingRegionSetForceConfig",
+            TrackingRegionSetForceConfig::ID,
+            BYTES,
+            &[9, 0],
             &[],
         ),
         // The list in the message, so nothing out of line.

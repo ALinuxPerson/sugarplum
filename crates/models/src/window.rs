@@ -61,6 +61,17 @@ pub enum WindowLevel {
     Other(i32),
 }
 
+/// What a window is to a display (`SLSManagedDisplaySetRoleWindow`). A display has at most one window of a role.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, num_enum::FromPrimitive, num_enum::IntoPrimitive)]
+#[repr(u64)]
+pub enum WindowRole {
+    /// The window with the desktop's icons, which Finder names. Apple's server knows no other role.
+    Desktop = 1,
+    /// Any other number, as sent.
+    #[num_enum(catch_all)]
+    Other(u64),
+}
+
 #[expect(
     clippy::derivable_impls,
     reason = "num_enum treats #[default] as an alternative to #[num_enum(catch_all)]"

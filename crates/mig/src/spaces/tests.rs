@@ -1,5 +1,6 @@
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowTags,
+    ConnectionId, Desktop, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowId, WindowRole,
+    WindowTags,
 };
 
 use super::*;
@@ -54,6 +55,48 @@ fn a_displays_identifier_is_its_uuid_or_any_other_text() {
         let identifier = DisplayIdentifier::from(text.to_string());
         assert_eq!(identifier, want);
         assert_eq!(identifier.to_string(), text);
+    }
+}
+
+#[test]
+fn a_displays_identifier_names_the_display_apples_server_finds() {
+    let uuid = |text: &str| DisplayIdentifier::from(text.to_string()).uuid();
+    let other: DisplayUuid = "A4DA117B-2067-4430-8001-000000000001".parse().unwrap();
+    assert_eq!(uuid(&other.to_string()), Some(other));
+    assert_eq!(uuid(&other.to_string().to_lowercase()), Some(other));
+    for main in ["Main", "00000000-0000-0000-0000-000000000000"] {
+        assert_eq!(uuid(main), Some(DisplayUuid::MAIN));
+    }
+    for none in ["", "main", "Displays"] {
+        assert_eq!(uuid(none), None);
+    }
+}
+
+#[test]
+fn a_role_window_is_named_after_its_displays_text() {
+    // No recording has this request: the bytes are what the client's disassembly writes for Finder's call.
+    let request = |display: &str, role, wid| ManagedDisplaySetRoleWindow {
+        display: DisplayIdentifier::from(display.to_string()),
+        role,
+        wid,
+    };
+    let desktop = request("Main", WindowRole::Desktop, WindowId(0xfb));
+    let words = [0, 60, 0, 0, 0, 29577, 0, 1, 0, 5].map(u32::to_le_bytes);
+    let bytes = [
+        &words.concat()[..],
+        b"Main\0\0\0\0",
+        &[1, 0, 0xfb_u32].map(u32::to_le_bytes).concat(),
+    ]
+    .concat();
+    assert_eq!(desktop.encode(), bytes);
+    // The smallest and the largest request the table allows.
+    let empty = request("", WindowRole::Other(1 << 32), WindowId::NONE);
+    let uuid = request(&"A".repeat(0x7f), WindowRole::Desktop, WindowId(1));
+    for (request, size) in [(desktop, 60), (empty, 56), (uuid, 180)] {
+        let payload = request.encode();
+        assert_eq!(payload.len(), size);
+        let message = Message::parse(&payload).unwrap();
+        assert_eq!(ManagedDisplaySetRoleWindow::decode(&message), Ok(request));
     }
 }
 

@@ -5,7 +5,8 @@
 //! managed display is named by its UUID; all ones ([`DisplayUuid::MAIN`]) is the main display.
 //!
 //! `GetRevealedMenuBarBounds` and `SetActiveMenuBarDisplayIdentifier` are only in a fifth recording, `goal27-mig-menu3`, in
-//! which Calculator's View menu is opened three times: their samples are from there.
+//! which Calculator's View menu is opened three times: their samples are from there. `ManagedDisplaySetRoleWindow` is in no
+//! recording.
 
 mod replies;
 mod requests;
@@ -29,6 +30,24 @@ pub enum DisplayIdentifier {
     Uuid(DisplayUuid),
     /// Any other text, as sent.
     Other(String),
+}
+
+impl DisplayIdentifier {
+    /// The display that Apple's server finds by it. `Main` and a UUID of zeros are the main display, and `None` is a text that
+    /// names none.
+    #[must_use]
+    pub fn uuid(&self) -> Option<DisplayUuid> {
+        let uuid = match self {
+            Self::Uuid(uuid) => *uuid,
+            Self::Other(text) if text == "Main" => DisplayUuid::MAIN,
+            Self::Other(text) => text.parse().ok()?,
+        };
+        Some(if uuid.into_bytes() == [0; 16] {
+            DisplayUuid::MAIN
+        } else {
+            uuid
+        })
+    }
 }
 
 impl From<String> for DisplayIdentifier {

@@ -128,6 +128,7 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::Accelerator(_)
         | C::PressureConfiguration(_) => Outcome::Provisional,
         C::ReserveRegions(_) | C::BackgroundMask(_) => Outcome::Answered,
+        C::TrackingForceConfig(_) => Outcome::Unhandled,
         C::AddRegion(_)
         | C::RegionEventMask(_)
         | C::RegionClipped(_)
@@ -239,6 +240,7 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<StructuralRegionSetShape>())
             }
             C::RemoveRegion(request) => self.remove_structural_region(client, request.id),
+            C::TrackingForceConfig(_) => Err(MigError::BadId),
             C::TrackingEnabled(request) => {
                 self.structural_change(client, request.id, |region| {
                     region.enabled = request.enabled

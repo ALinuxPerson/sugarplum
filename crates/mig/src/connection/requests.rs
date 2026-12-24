@@ -60,6 +60,7 @@ calls! {
         RegionShape(StructuralRegionSetShape),
         RemoveRegion(RemoveStructuralRegion),
         TrackingEnabled(TrackingRegionSetIsEnabled),
+        TrackingForceConfig(TrackingRegionSetForceConfig),
         KeyTable(SetKeyTranslationTable),
         BackgroundMask(SetBackgroundEventMaskAndShape),
         Spaces(CopySpaces),
@@ -488,6 +489,21 @@ request! {
         id: StructuralRegionId,
         /// Whether it is enabled.
         enabled: bool,
+    }
+}
+
+request! {
+    /// `TrackingRegionSetForceConfig` (29602, no recording; the layout is from the client and the stub): what a trackpad with
+    /// pressure sensing does while the pointer is in a tracking region. The configuration is the kind of property list that
+    /// [`SetPressureConfigurationOverride`] has. Reply: a status, which the client waits for without a time limit: 0, 1001 for
+    /// a region that does not exist, 1010 for one of another process and 1000 for a configuration that is not valid
+    /// ([`has_valid_configuration`](Self::has_valid_configuration)).
+    #[derive(Eq)]
+    TrackingRegionSetForceConfig = 29602 {
+        /// The region.
+        id: StructuralRegionId,
+        /// The configuration as sent, or nothing to remove the region's.
+        configuration: Vec<u8> as OutOfLine,
     }
 }
 

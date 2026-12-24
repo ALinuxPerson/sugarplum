@@ -44,5 +44,5 @@ pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use time::HostTime;
 pub use window::{
     BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderMode, OrderPlace, WindowLevel,
-    WindowTags, activation_tag,
+    WindowRole, WindowTags, activation_tag,
 };

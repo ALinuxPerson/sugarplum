@@ -1,6 +1,8 @@
 //! The requests about Spaces and managed displays, and the enum that decodes them.
 
-use sugarplum_models::{ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowTags};
+use sugarplum_models::{
+    ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowRole, WindowTags,
+};
 
 use super::{DisplayIdentifier, WindowListOptions};
 use crate::body::{LossyText, MAX_NAME, OutOfLineList};
@@ -16,6 +18,7 @@ calls! {
         AllowsWindow(ManagedDisplayCurrentSpaceAllowsWindow),
         MenuBarBounds(GetRevealedMenuBarBounds),
         ActiveMenuBarDisplay(SetActiveMenuBarDisplayIdentifier),
+        RoleWindow(ManagedDisplaySetRoleWindow),
         Windows(CopyWindowsWithOptionsAndTags),
     }
 }
@@ -93,6 +96,20 @@ request! {
         display: DisplayIdentifier as LossyText<MAX_NAME>,
         /// When it became active. The server ignores a request older than the last one it took.
         time: HostTime,
+    }
+}
+
+request! {
+    /// `ManagedDisplaySetRoleWindow` (29577, no recording; the layout is from the client and the stub; no reply port): name the
+    /// window that has a role on a display. Finder names its desktop window. The status is 0 whatever the server makes of it.
+    #[derive(Eq)]
+    ManagedDisplaySetRoleWindow = 29577 {
+        /// The display, or an empty text for the one the window is on.
+        display: DisplayIdentifier as LossyText<MAX_NAME>,
+        /// The role.
+        role: WindowRole,
+        /// The window, or 0 for none.
+        wid: WindowId,
     }
 }
 

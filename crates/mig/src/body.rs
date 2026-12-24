@@ -50,7 +50,7 @@ use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
     EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
     SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, TransformPlacement, UpdateSeed,
-    VirtualKeycode, WindowId, WindowLevel, WindowTags,
+    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -168,6 +168,16 @@ impl Words for HostTime {
 }
 
 wire!(newtype u64: StructuralRegionId, SpaceId);
+
+impl Words for WindowRole {
+    const WORDS: usize = u64::WORDS;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        body.value::<u64>().map(Self::from)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(u64::from(self))
+    }
+}
 
 /// A display's UUID: its 16 bytes, in the order it is written.
 impl Words for DisplayUuid {

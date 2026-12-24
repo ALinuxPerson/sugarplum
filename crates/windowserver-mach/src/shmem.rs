@@ -1,9 +1,11 @@
 //! Apple's routines that return the pages a client shares with the server. The relay makes the pages (see
-//! [`crate::memory`]).
+//! [`crate::memory`]) zeroed, because no field of any page is decoded yet.
 
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::ReplyMessage;
-use sugarplum_mig::shmem::{GetDisplayShmemReply, GetEventShmemReply, Page};
+use sugarplum_mig::shmem::{
+    GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply, Page,
+};
 use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_windowserver_base::{Backings, Effects};
 
@@ -48,6 +50,21 @@ impl<B: Backings> MachWindowServer<B> {
             state,
             read_only_info,
             callbacks,
+        }))
+    }
+
+    /// `GetRealtimeDisplayInfoShmem`: the process's page of realtime display information.
+    pub(super) fn realtime_display_info(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        fx: &mut Effects,
+    ) -> Answer {
+        let info = self
+            .page(client, pid, Page::RealtimeDisplayInfo, &[], fx)
+            .ok_or(MigError::BadArguments)?;
+        reply(ReplyMessage::encode(&GetRealtimeDisplayInfoShmemReply {
+            info,
         }))
     }
 }

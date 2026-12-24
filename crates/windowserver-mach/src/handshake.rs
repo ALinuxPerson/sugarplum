@@ -1,8 +1,8 @@
 //! Apple's routines that connect a client: the session's port, a connection of its own, and who a connection is.
 
 use sugarplum_mig::handshake::{
-    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, NewConnectionPort,
-    NewConnectionPortReply, UnknownWord,
+    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
+    GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
 };
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::ReplyMessage;
@@ -10,6 +10,7 @@ use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_windowserver_base::{Backings, BufferOwner};
 
 use crate::MachWindowServer;
+use crate::request::{Answer, reply};
 
 impl<B: Backings> MachWindowServer<B> {
     /// Register the sender as a client with the steps `Connect` takes ([`WindowServer::register`](sugarplum_windowserver_base::WindowServer::register)),
@@ -66,13 +67,22 @@ impl<B: Backings> MachWindowServer<B> {
     }
 }
 
+/// `GetSessionPort`: the relay's session port, which every process shares.
+pub(super) fn session_port() -> Answer {
+    reply(ReplyMessage::encode(&GetSessionPortReply))
+}
+
+/// `GetCoreGraphicsServerVersion`.
+pub(super) fn server_version() -> Answer {
+    reply(ReplyMessage::encode(
+        &GetCoreGraphicsServerVersionReply::default(),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use rustc_hash::FxHashMap;
-    use sugarplum_mig::handshake::{
-        GetCoreGraphicsServerVersion, GetCoreGraphicsServerVersionReply, GetSessionPort,
-        GetSessionPortReply,
-    };
+    use sugarplum_mig::handshake::{GetCoreGraphicsServerVersion, GetSessionPort};
     use sugarplum_mig::message::{Descriptor, Disposition, Message};
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_models::{PortHandle, PortKind};

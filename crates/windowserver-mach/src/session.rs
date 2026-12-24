@@ -4,10 +4,21 @@
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::session::{
-    ArrayReply, CreateApplication, GetDisplaySystemState, SetFrontProcess, SetNotifications,
-    SetNotificationsReply, Word, display_system_state,
+    ArrayReply, CreateApplication, GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices,
+    GetDisplaySystemState, GetDockRectWithReasonReply, GetSpaceManagementModeReply,
+    GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply,
+    PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionOcclusionNotificationsReply,
+    PackagesEnableConnectionWindowModificationNotifications,
+    PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
+    ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
+    SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
+    SetProcessNotifyInterests, Word, display_system_state,
 };
-use sugarplum_models::{ConnectionId, FrontOptions, Pid, ProcessSerialNumber, ReturnCode};
+use sugarplum_models::{
+    ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
+};
+use sugarplum_protocol::spaces::MANAGEMENT_MODE;
 use sugarplum_windowserver_base::{Backings, Effects};
 
 use crate::MachWindowServer;
@@ -17,6 +28,85 @@ const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
 
 impl<B: Backings> MachWindowServer<B> {
+    /// `SetProcessNotifyInterests`: kept on the connection.
+    pub(super) fn set_process_interests(
+        &mut self,
+        client: ConnectionId,
+        request: SetProcessNotifyInterests,
+    ) -> Answer {
+        let SetProcessNotifyInterests { option, kinds } = request;
+        if let Some(mach) = self.clients.mach_mut(client) {
+            mach.process_interests = (option, kinds);
+        }
+        done::<SetProcessNotifyInterests>()
+    }
+
+    /// `SetConnectionNotifyInterests`: kept on the connection.
+    pub(super) fn set_connection_interests(
+        &mut self,
+        client: ConnectionId,
+        request: SetConnectionNotifyInterests,
+    ) -> Answer {
+        if let Some(mach) = self.clients.mach_mut(client) {
+            mach.connection_interests = request.kinds;
+        }
+        done::<SetConnectionNotifyInterests>()
+    }
+
+    /// `SetGestureEventSubmask`: kept on the connection.
+    pub(super) fn set_gesture_mask(
+        &mut self,
+        client: ConnectionId,
+        request: SetGestureEventSubmask,
+    ) -> Answer {
+        if let Some(mach) = self.clients.mach_mut(client) {
+            mach.gesture_mask = request.mask;
+        }
+        done::<SetGestureEventSubmask>()
+    }
+
+    /// `PackagesEnableConnectionWindowModificationNotifications`: kept on the connection.
+    pub(super) fn enable_window_modification(
+        &mut self,
+        client: ConnectionId,
+        switch: PackagesEnableConnectionWindowModificationNotifications,
+    ) -> Answer {
+        let Some(mach) = self.clients.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        mach.window_modification = switch.enable != Word(0);
+        // True until a window of the connection has been modified, which nothing records yet.
+        reply(ReplyMessage::encode(
+            &PackagesEnableConnectionWindowModificationNotificationsReply { value: true },
+        ))
+    }
+
+    /// `PackagesEnableConnectionOcclusionNotifications`: kept on the connection.
+    pub(super) fn enable_occlusion(
+        &mut self,
+        client: ConnectionId,
+        switch: PackagesEnableConnectionOcclusionNotifications,
+    ) -> Answer {
+        let Some(mach) = self.clients.mach_mut(client) else {
+            return Err(MigError::BadArguments);
+        };
+        mach.occlusion = switch.enable != Word(0);
+        // False until a window of the connection has been occluded, which nothing records yet.
+        reply(ReplyMessage::encode(
+            &PackagesEnableConnectionOcclusionNotificationsReply { value: false },
+        ))
+    }
+
+    /// `GetDockRectWithReason`, as the Rust SkyLight overlay answers the matching call.
+    pub(super) fn dock_rect(&self) -> Answer {
+        let dock = self.server.dock_bounds();
+        reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
+            rect: dock.rect,
+            reason: dock.reason,
+            orientation: dock.orientation,
+        }))
+    }
+
     /// `SetNotifications`: change the notification word of the sender's own application.
     pub(super) fn set_notifications(
         &mut self,
@@ -132,14 +222,67 @@ impl<B: Backings> MachWindowServer<B> {
     }
 }
 
+/// `GetSpaceManagementMode`.
+pub(super) fn space_management_mode() -> Answer {
+    reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
+        mode: u64::from(MANAGEMENT_MODE),
+    }))
+}
+
+/// `ServerMightHaveAcceleration`: it has none.
+pub(super) fn acceleration() -> Answer {
+    reply(ReplyMessage::encode(&ServerMightHaveAccelerationReply {
+        accelerated: false,
+    }))
+}
+
+/// `GetAppearanceTheme`.
+pub(super) fn appearance_theme() -> Answer {
+    reply(ReplyMessage::encode(&GetAppearanceThemeReply {
+        theme: Word(0),
+    }))
+}
+
+/// `GetSystemUIHasRTLDirection`.
+pub(super) fn rtl_direction() -> Answer {
+    reply(ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply {
+        rtl: false,
+    }))
+}
+
+/// `GetWindowServerTimebase`.
+pub(super) fn timebase() -> Answer {
+    reply(ReplyMessage::encode(&GetWindowServerTimebaseReply {
+        numerator: 1,
+        denominator: 1,
+    }))
+}
+
+/// `GetDebugOptions`: none is set.
+pub(super) fn debug_options() -> Answer {
+    reply(ReplyMessage::encode(&GetDebugOptionsReply {
+        options: Word(0),
+    }))
+}
+
+/// `SessionDeathWatchPort`. Provisional: the relay's session port dies with the relay, which ends the session here.
+pub(super) fn death_watch_port() -> Answer {
+    reply(ReplyMessage::encode(&SessionDeathWatchPortReply {
+        port: PortHandle::SESSION,
+    }))
+}
+
+/// `GetDevices`. Provisional: the Big Sur reference VM's device list, replayed as recorded.
+pub(super) fn devices() -> Answer {
+    reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
+        RECORDED_DEVICES,
+    )))
+}
+
 #[cfg(test)]
 mod tests {
     use sugarplum_mig::message::Message;
-    use sugarplum_mig::session::{
-        GetDockRectWithReasonReply, GetSpaceManagementModeReply, SetConnectionNotifyInterests,
-        SetGestureEventSubmask, SetProcessNotifyInterests,
-    };
-    use sugarplum_models::{PortHandle, PortKind};
+    use sugarplum_models::PortKind;
     use sugarplum_protocol::ServerMessage;
 
     use super::*;

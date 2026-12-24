@@ -5,28 +5,17 @@
 //! not written yet is answered `MIG_BAD_ID`, which makes the client's stub fail cleanly, and is logged by
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
-use sugarplum_mig::handshake::{
-    GetCoreGraphicsServerVersionReply, GetSessionPortReply, NewConnectionPort,
-};
+use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::message::{MigError, error_reply};
 use sugarplum_mig::request::{self, Call, Rejection};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage, routine_by_id};
-use sugarplum_mig::session::{
-    ArrayReply, GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices,
-    GetDockRectWithReasonReply, GetSpaceManagementModeReply, GetSystemUIHasRTLDirectionReply,
-    GetWindowServerTimebaseReply, PackagesEnableConnectionOcclusionNotificationsReply,
-    PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
-    ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
-    SetGestureEventSubmask, SetProcessNotifyInterests, StatusReply, Word,
-};
-use sugarplum_mig::shmem::{GetRealtimeDisplayInfoShmemReply, Page};
+use sugarplum_mig::session::StatusReply;
 use sugarplum_mig::window::{WordsReply, WordsRoutine};
-use sugarplum_models::{ConnectionId, MessageId, Pid, PortHandle, PortKind, Seq};
-use sugarplum_protocol::spaces::MANAGEMENT_MODE;
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_protocol::{Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
-use crate::{MachWindowServer, backing, connection, spaces, window};
+use crate::{MachWindowServer, backing, connection, handshake, session, spaces, window};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -190,114 +179,34 @@ impl<B: Backings> MachWindowServer<B> {
             Outcome::of(&call)
         );
         match call {
-            Call::GetSessionPort(_) => reply(ReplyMessage::encode(&GetSessionPortReply)),
-            Call::GetCoreGraphicsServerVersion(_) => reply(ReplyMessage::encode(
-                &GetCoreGraphicsServerVersionReply::default(),
-            )),
+            Call::GetSessionPort(_) => handshake::session_port(),
+            Call::GetCoreGraphicsServerVersion(_) => handshake::server_version(),
             Call::NewConnectionPort(new) => self.new_connection_port(client, pid, new).map(Some),
             Call::ConnectionGetPidAndVersion(ask) => {
                 self.connection_get_pid_and_version(ask).map(Some)
             }
-            // Shared pages: the relay makes them zeroed, because no field of any page is decoded yet.
             Call::GetEventShmem(_) => self.event_pages(client, pid, fx),
             Call::GetDisplayShmem(_) => self.display_pages(client, pid, fx),
-            Call::GetRealtimeDisplayInfoShmem(_) => {
-                let info = self
-                    .page(client, pid, Page::RealtimeDisplayInfo, &[], fx)
-                    .ok_or(MigError::BadArguments)?;
-                reply(ReplyMessage::encode(&GetRealtimeDisplayInfoShmemReply {
-                    info,
-                }))
-            }
-            // Stored on the connection.
-            Call::SetProcessNotifyInterests(SetProcessNotifyInterests { option, kinds }) => {
-                if let Some(mach) = self.clients.mach_mut(client) {
-                    mach.process_interests = (option, kinds);
-                }
-                done::<SetProcessNotifyInterests>()
-            }
-            Call::SetConnectionNotifyInterests(SetConnectionNotifyInterests { kinds }) => {
-                if let Some(mach) = self.clients.mach_mut(client) {
-                    mach.connection_interests = kinds;
-                }
-                done::<SetConnectionNotifyInterests>()
-            }
-            Call::SetGestureEventSubmask(SetGestureEventSubmask { mask }) => {
-                if let Some(mach) = self.clients.mach_mut(client) {
-                    mach.gesture_mask = mask;
-                }
-                done::<SetGestureEventSubmask>()
-            }
+            Call::GetRealtimeDisplayInfoShmem(_) => self.realtime_display_info(client, pid, fx),
+            Call::SetProcessNotifyInterests(set) => self.set_process_interests(client, set),
+            Call::SetConnectionNotifyInterests(set) => self.set_connection_interests(client, set),
+            Call::SetGestureEventSubmask(set) => self.set_gesture_mask(client, set),
             Call::EnableWindowModificationNotifications(switch) => {
-                let Some(mach) = self.clients.mach_mut(client) else {
-                    return Err(MigError::BadArguments);
-                };
-                mach.window_modification = switch.enable != Word(0);
-                // True until a window of the connection has been modified, which nothing records yet.
-                reply(ReplyMessage::encode(
-                    &PackagesEnableConnectionWindowModificationNotificationsReply { value: true },
-                ))
+                self.enable_window_modification(client, switch)
             }
-            Call::EnableOcclusionNotifications(switch) => {
-                let Some(mach) = self.clients.mach_mut(client) else {
-                    return Err(MigError::BadArguments);
-                };
-                mach.occlusion = switch.enable != Word(0);
-                // False until a window of the connection has been occluded, which nothing records yet.
-                reply(ReplyMessage::encode(
-                    &PackagesEnableConnectionOcclusionNotificationsReply { value: false },
-                ))
-            }
+            Call::EnableOcclusionNotifications(switch) => self.enable_occlusion(client, switch),
             Call::SetNotifications(set) => self.set_notifications(client, &set),
-            // The process a client registers, and the front process.
             Call::CreateApplication(app) => self.create_application(client, pid, app),
             Call::SetFrontProcess(front) => self.set_front_process(client, pid, &front, fx),
-            // Answered from state, as the Rust SkyLight overlay answers the matching call.
-            Call::GetDockRectWithReason(_) => {
-                let dock = self.server.dock_bounds();
-                reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
-                    rect: dock.rect,
-                    reason: dock.reason,
-                    orientation: dock.orientation,
-                }))
-            }
-            Call::GetSpaceManagementMode(_) => {
-                reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
-                    mode: u64::from(MANAGEMENT_MODE),
-                }))
-            }
-            Call::ServerMightHaveAcceleration(_) => {
-                reply(ReplyMessage::encode(&ServerMightHaveAccelerationReply {
-                    accelerated: false,
-                }))
-            }
-            Call::GetAppearanceTheme(_) => reply(ReplyMessage::encode(&GetAppearanceThemeReply {
-                theme: Word(0),
-            })),
-            Call::GetSystemUIHasRTLDirection(_) => {
-                reply(ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply {
-                    rtl: false,
-                }))
-            }
-            Call::GetWindowServerTimebase(_) => {
-                reply(ReplyMessage::encode(&GetWindowServerTimebaseReply {
-                    numerator: 1,
-                    denominator: 1,
-                }))
-            }
-            Call::GetDebugOptions(_) => reply(ReplyMessage::encode(&GetDebugOptionsReply {
-                options: Word(0),
-            })),
-            // Provisional: the relay's session port dies with the relay, which ends the session here.
-            Call::SessionDeathWatchPort(_) => {
-                reply(ReplyMessage::encode(&SessionDeathWatchPortReply {
-                    port: PortHandle::SESSION,
-                }))
-            }
-            // Provisional: the Big Sur reference VM's device list, replayed as recorded.
-            Call::GetDevices(_) => reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
-                RECORDED_DEVICES,
-            ))),
+            Call::GetDockRectWithReason(_) => self.dock_rect(),
+            Call::GetSpaceManagementMode(_) => session::space_management_mode(),
+            Call::ServerMightHaveAcceleration(_) => session::acceleration(),
+            Call::GetAppearanceTheme(_) => session::appearance_theme(),
+            Call::GetSystemUIHasRTLDirection(_) => session::rtl_direction(),
+            Call::GetWindowServerTimebase(_) => session::timebase(),
+            Call::GetDebugOptions(_) => session::debug_options(),
+            Call::SessionDeathWatchPort(_) => session::death_watch_port(),
+            Call::GetDevices(_) => session::devices(),
             Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
@@ -321,7 +230,7 @@ pub(crate) mod tests {
     use sugarplum_mig::connection::SessionUser;
     use sugarplum_mig::handshake::{ClientFlags, GetSessionPort};
     use sugarplum_mig::message::{Message, MessageBuilder};
-    use sugarplum_models::DesktopSize;
+    use sugarplum_models::{DesktopSize, PortHandle};
     use sugarplum_protocol::ClientMessage;
     use sugarplum_windowserver_base::{Config, WindowKey};
 

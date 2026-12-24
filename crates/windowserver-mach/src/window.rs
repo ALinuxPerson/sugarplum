@@ -12,7 +12,6 @@ use std::time::Duration;
 
 use euclid::Transform2D;
 use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -473,10 +472,7 @@ impl<B: Backings> MachWindowServer<B> {
                 });
                 reply(done::<PackagesSetWindowConstraints>())
             }
-            W::MenuBars(request) => {
-                fx.redraw |= self.server.set_menu_bar(client, pid, request.record(), fx);
-                reply(done::<SetMenuBars>())
-            }
+            W::MenuBars(request) => self.set_menu_bars(client, pid, &request, fx),
             // Provisional: nothing says what it reorders.
             W::Reorder(_) => reply(done::<ReorderWindows>()),
             W::DeleteProperty(request) => self.delete_window_property(key, &request, fx),

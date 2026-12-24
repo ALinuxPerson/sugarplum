@@ -10,6 +10,7 @@
 //! - `shmem`: the pages a process shares with the server.
 //! - `connection`: the connection-level routines and what is kept for each connection.
 //! - `window`: the window routines and what is kept for each window.
+//! - `menu_bar`: an app's menu bar.
 //! - `transaction`: several window operations applied as one.
 //! - `spaces`: the routines about Spaces.
 //! - `backing`: the memory a client draws a window into.
@@ -40,6 +41,7 @@ mod handshake;
 mod key_translation;
 pub mod limits;
 mod memory;
+mod menu_bar;
 mod presenter;
 mod request;
 mod server;

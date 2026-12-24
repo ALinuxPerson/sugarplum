@@ -1,0 +1,126 @@
+use sugarplum_models::{EventFlags, PortHandle, UpdateSeed, VirtualKeycode};
+
+use super::*;
+use crate::message::Message;
+use crate::routine::{ReplyMessage, RequestMessage};
+
+/// Control-F4, which Calculator asks for while a menu is open.
+const CONTROL_F4: KeyEquivalent = KeyEquivalent {
+    character: KeyEquivalent::ANY_CHARACTER,
+    key_code: VirtualKeycode(0x76),
+    modifiers: EventFlags::CONTROL,
+};
+
+/// The words of a reply after the NDR record.
+fn words(reply: &[u8]) -> Vec<u32> {
+    let (words, rest) = Message::parse(reply).unwrap().body[8..].as_chunks();
+    assert!(rest.is_empty());
+    words.iter().map(|&word| u32::from_le_bytes(word)).collect()
+}
+
+#[test]
+fn a_reenable_request_keeps_its_two_ports_apart() {
+    let request = ReenableUpdateForConnectionSync {
+        coalescing_port: PortHandle(4),
+        semaphore: PortHandle(7),
+        seed: UpdateSeed(0x25),
+    };
+    let bytes = RequestMessage::encode(&request);
+    assert_eq!(bytes.len(), 64);
+    let word = |at: usize| u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
+    assert_eq!((word(28), word(40), word(60)), (4, 7, 0x25));
+    let message = Message::parse(&bytes).unwrap();
+    assert_eq!(
+        ReenableUpdateForConnectionSync::decode(&message),
+        Ok(request)
+    );
+}
+
+#[test]
+fn a_hot_keys_value_is_a_character_a_key_and_modifiers() {
+    // The recorded reply for `0x32`: Control-Command-Space.
+    let key = KeyEquivalent {
+        character: 0x20,
+        key_code: VirtualKeycode(0x31),
+        modifiers: EventFlags::CONTROL | EventFlags::COMMAND,
+    };
+    let reply = ReplyMessage::encode(&GetSymbolicHotKeyValueReply { key });
+    assert_eq!(reply.len(), 48);
+    assert_eq!(words(&reply), [0, 0x20, 0x31, 0x14_0000]);
+}
+
+#[test]
+fn any_hot_keys_words_are_read_as_a_key() {
+    assert_eq!(HotKeyTrigger::Key(CONTROL_F4).as_key(), CONTROL_F4);
+    // The recorded `0xa4`, whose character is the low half of the modifiers that must be up.
+    let modifiers = HotKeyTrigger::Modifiers {
+        up: EventFlags::from_bits_retain(0xfffb_ffff),
+        down: EventFlags::CONTROL,
+    };
+    let read = KeyEquivalent {
+        character: 0xffff,
+        key_code: VirtualKeycode(0),
+        modifiers: EventFlags::empty(),
+    };
+    assert_eq!(modifiers.as_key(), read);
+}
+
+#[test]
+fn no_accelerator_is_a_null_port_and_an_id() {
+    // The recorded reply for unit 2, but for its reply port's name.
+    let want = [52, 0, 0, 0, 32105, 1, 0, 0, 0x13_0000, 0, 1, 2];
+    let reply = accelerator_reply(AcceleratorId(2));
+    let words: Vec<_> = reply
+        .as_chunks()
+        .0
+        .iter()
+        .map(|&word| u32::from_le_bytes(word))
+        .collect();
+    // The first word has the disposition of the reply port, which the relay fills in.
+    assert_eq!(words[1..], want);
+    assert!(Message::parse(&reply).unwrap().header.complex());
+}
+
+#[test]
+fn hot_key_values_and_states_are_four_arrays() {
+    let hot_keys = [true, false]
+        .map(|enabled| HotKeyState {
+            key: CONTROL_F4,
+            enabled,
+        })
+        .to_vec();
+    let reply = ReplyMessage::encode(&GetSymbolicHotKeyValuesAndStatesReply { hot_keys });
+    assert_eq!(reply.len(), 52 + 2 * 16);
+    let (control, any) = (0x4_0000, 0xffff);
+    assert_eq!(
+        words(&reply),
+        [0, 2, any, any, 2, 0x76, 0x76, 2, control, control, 2, 1, 0]
+    );
+    let none = GetSymbolicHotKeyValuesAndStatesReply {
+        hot_keys: Vec::new(),
+    };
+    assert_eq!(words(&ReplyMessage::encode(&none)), [0; 5]);
+}
+
+#[test]
+fn a_hot_key_takes_the_modifiers_of_the_stubs_mask() {
+    let valid = |modifiers| {
+        let modifiers = EventFlags::from_bits_retain(modifiers);
+        SetHotKey {
+            id: HotKeyId(4),
+            key: KeyEquivalent {
+                modifiers,
+                ..CONTROL_F4
+            },
+            options: HotKeyOptions::empty(),
+        }
+        .has_valid_modifiers()
+    };
+    for modifiers in [0, 0x4_0000, 0xbe_0000, u32::MAX] {
+        assert!(valid(modifiers), "{modifiers:#x}");
+    }
+    // Caps Lock, the Help key's bit and a side's bit.
+    for modifiers in [0x1_0000, 0x40_0000, 0x4_0001] {
+        assert!(!valid(modifiers), "{modifiers:#x}");
+    }
+}

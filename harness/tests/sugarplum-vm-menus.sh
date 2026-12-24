@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by sugarplum-vm-finder.sh after opening FinderTest on the 1280x800 DRM desktop.
+# Sourced by sugarplum-vm-finder.sh after opening FinderTest on the 1280x800 DRM desktop, with every app on Apple's SkyLight.
+# sugarplum-vm-desktop-test.sh sources it too, for menu_launch and the pixel checks; its apps are on ours.
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
@@ -19,14 +20,21 @@ menu_launch() {
     mkdir "$attempt_dir"
     first=$(( $(wc -l < "$logs/wayland.log") + 1 ))
     launch "$name" "$executable" "$images" -ApplePersistenceIgnoreState YES
+    # The verdict judges the app by the list of when it was ready, since the run closes TextEdit's window.
+    if [[ ${launch_readback:-} == 1 ]]; then apps+=("$name@$name-ready"); fi
     while :; do
         startup_budget "$name" 1
         menu_apps_alive
         if owner=$(ready_window "${executable##*/}" "$attempt_dir" "$logs/wayland.log" "$first" "$frame"); then
             echo "READY $name pid/wid=$owner"
+            if [[ ${launch_readback:-} == 1 ]]; then apple_skylight_window_list "$sock" "$name-ready" || true; fi
             return
         fi
-        if ((SECONDS - started >= deadline)); then echo "$name startup timed out"; return 1; fi
+        if ((SECONDS - started >= deadline)); then
+            echo "$name startup timed out"
+            if [[ ${launch_readback:-} == 1 ]]; then apple_skylight_window_list "$sock" "$name-ready" || true; fi
+            return 1
+        fi
         sleep .25
     done
 }
@@ -137,11 +145,18 @@ menu_focus() {
     check_front "$label" "$pid" "$wid" "$first"
 }
 
-check_front() {
-    local label=$1 pid=$2 wid=$3 first=$4 active top front
+# The app PID is in front with its window WID on top, in WindowServer and in LaunchServices, and the snapshot is right. SIGN
+# is what the server must have logged since line FIRST: `flushed` after input that changes the window, or `ordered` for a
+# window that only came to the front, because an app on Apple's SkyLight sends no frame of a window that looks the same.
+check_front() { # LABEL PID WID FIRST [SIGN]
+    local label=$1 pid=$2 wid=$3 first=$4 sign=${5:-flushed} active top front
     active=$(sed -nE 's/.*app activated pid=([0-9]+) .*/\1/p' "$logs/wayland.log" | tail -1)
     if [[ $active != "$pid" ]]; then echo "Unexpected active pid=$active"; return 1; fi
-    wait_for_event "window flushed pid=$pid wid=$wid " "$first"
+    case $sign in
+        flushed) wait_for_event "window flushed pid=$pid wid=$wid " "$first" ;;
+        ordered) wait_for_event "window ordered pid=$pid wid=$wid place=1$" "$first" ;;
+        *) echo "check_front: unknown sign $sign" >&2; return 1 ;;
+    esac || return 1
     top=$(sed -nE 's/.*window ordered pid=([0-9]+) wid=([0-9]+) place=1$/\1 \2/p' "$logs/wayland.log" | tail -1)
     if [[ -n ${cas_log:-} ]]; then
         front=$(apple_focus_log | sed -nE 's/.*Making App:.* pid:([0-9]+) .*into menu bar owning process.*/\1/p' | tail -1)
@@ -200,9 +215,10 @@ run_menus() {
     local log=$logs/wayland.log
     wait_for_event 'window titled .*title="FinderTest"$' "${first_folder_line:?}"
     read -r finder_pid finder_wid < <(sed -nE 's/.*window titled pid=([0-9]+) wid=([0-9]+) title="FinderTest"$/\1 \2/p' "$log" | tail -1)
-    menu_launch textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
+    # TextEdit first draws its document window at 586x476 and then makes it 601x491.
+    menu_launch textedit "$stage/textedit/TextEdit.app/Contents/MacOS/TextEdit" "$selection:$apple_skylight" 'window flushed.*pos=\(118,54\).*601x491'
     read -r text_pid text_wid <<< "$owner"
-    menu_launch calculator "$stage/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc" 'window flushed.*size=232x321'
+    menu_launch calculator "$stage/media/20G1443/root/System/Applications/Calculator.app/Contents/MacOS/Calculator" "$calc:$apple_skylight" 'window flushed.*size=232x321'
     read -r calc_pid calc_wid <<< "$owner"
     sleep 1
     read -r x y < <(sed -nE "s/.*window flushed pid=$calc_pid wid=$calc_wid pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
@@ -230,7 +246,7 @@ run_menus() {
     wait_for_event "app activated pid=$calc_pid previous=Some\($text_pid\)" "$first"
     sleep .8
     snapshot closed
-    check_front closed "$calc_pid" "$calc_wid" "$first"
+    check_front closed "$calc_pid" "$calc_wid" "$first" ordered
     first=$(( $(wc -l < "$log") + 1 ))
     keys 8 -8 # Append 7 to Calculator's 6 without clicking it.
     sleep .8

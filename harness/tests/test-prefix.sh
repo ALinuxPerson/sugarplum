@@ -2,7 +2,8 @@
 # Offline checks (any host with GNU coreutils) of sugarplum-vm-prefix.sh with a fake darling: the base layer is
 # assembled from fake inputs, a second ensure leaves it untouched, a changed input or assembler version rebuilds and
 # swaps it (old one removed, no temporary leftovers), a running session or a missing stamp refuses the swap, framework
-# links appear, and the stock dyld mtime check holds. The finder layer needs Apple's Finder bytes and is not covered.
+# links appear, and the stock dyld mtime check holds. The finder layer needs Apple's Finder bytes, so only its overlay
+# list is covered.
 set -Eeuo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -74,7 +75,7 @@ done
 for mode in paired-mixed calculator-apple-skylight; do
     if (runner_choice "$mode") > /dev/null 2>&1; then fail "the runner still has the mode $mode"; fi
 done
-# The runners that still need the Rust SkyLight keep a layer that has it.
+# The runners that still need the Rust SkyLight keep a layer that has it. Finder's is one of them, for Dock.
 [[ $(wrapper_choice session) == 'session  base prefix-apple-session' ]] || fail "the wrapper on session: $(wrapper_choice session)"
 [[ $(wrapper_choice finder) == 'finder  finder prefix-apple-lsd-finder' ]] || fail "the wrapper on finder: $(wrapper_choice finder)"
 [[ $(wrapper_choice lifecycle) == 'dock  finder prefix-apple-lsd-finder' ]] || fail "the wrapper on lifecycle: $(wrapper_choice lifecycle)"
@@ -142,6 +143,12 @@ chmod 000 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'a failed assembly was accepted'; fi
 chmod 644 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 [[ ! -e $prefix && -z $(ls -d "$work"/prefix-test.* 2>/dev/null) ]] || fail 'failed assembly left files'
+# The finder layer has our SkyLight for Dock and the readback library for Finder, which runs on Apple's from the cache.
+finder_overlays=$(aqua_prefix_overlays finder | cut -d'|' -f2 | xargs)
+for f in "$sky/SkyLight" "$sky/SkyLightStock" usr/lib/libsugarplum-layer-readback.dylib usr/lib/libdarling_crash_trace.dylib \
+    usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do
+    [[ " $finder_overlays " == *" $f "* ]] || fail "the finder layer lacks $f"
+done
 # The apple-skylight layer is the base layer without the SkyLight overlay files, and refreshes only the others.
 apple=$work/prefix-apple
 aqua_prefix_ensure apple-skylight "$apple" 2>/dev/null

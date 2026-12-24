@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh and sugarplum-vm-native-events.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
+# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, sugarplum-vm-native-events.sh and sugarplum-vm-finder.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
 # relay_install PREFIX SOCKET LOGFILE [IMAGES]  installs stage/sugarplum-mach-relay (and the client probe when staged) and the
 #                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot).
 #                                       With IMAGES (colon-separated) the relay gets those from the Big Sur cache in $work, as
@@ -8,6 +8,8 @@
 # relay_wait LOGFILE [TRIES]            waits for the relay's `serving a service port` line (0.3 s per try)
 # relay_remove PREFIX                   removes the job plist again; every runner that installed it calls it on every exit path
 #                                       (an EXIT trap), so no later boot of the prefix loads a job that points at a dead socket
+# relay_uninstall PREFIX                relay_remove, and the binaries and wrapper too: for a prefix that runs without the relay use
+#                                       as well (Dock's), where aqua_check_binaries would refuse a copy left from an older build
 # relay_probe_ids PROBE_LOG             prints `CID PID` from the client probe's `PROBE cid=` and `PROBE pid ... expected=` lines
 # relay_server_connected WSLOG CID PID  prints the server's `Mach connection` line that names both this cid and this pid
 # relay_server_disconnected WSLOG CID PID  prints the server's `window released at disconnect` line (logged when any
@@ -75,6 +77,11 @@ relay_wait() {
 
 relay_remove() {
     rm -f "$1/$relay_plist"
+}
+
+relay_uninstall() {
+    relay_remove "$1"
+    rm -f "$1/usr/local/libexec/sugarplum-mach-relay" "$1/usr/local/libexec/sugarplum-mach-relay.sh" "$1/usr/local/bin/skylight-client-probe"
 }
 
 relay_probe_ids() {

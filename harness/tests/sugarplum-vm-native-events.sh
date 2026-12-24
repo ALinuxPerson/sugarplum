@@ -167,14 +167,7 @@ cleanup() {
     if ((rc)); then
         tail -n 6 "$logs/setup.log" || true
     fi
-    {
-        for name in "${apps[@]}"; do
-            apple_skylight_events_line "$logs/windowserver.log" "$name" || true
-            apple_skylight_backing_line "$logs/windowserver.log" "$name" || true
-        done
-        apple_skylight_latency_line "$logs/windowserver.log" || true
-        apple_skylight_result_line "$logs/windowserver.log" || true
-    } | tee -a "$logs/apple-skylight-report.txt" || true
+    apple_skylight_verdict "$logs/windowserver.log"
     exit "$rc"
 }
 trap cleanup EXIT
@@ -192,7 +185,7 @@ darling_setup() {
     timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays/System/Library/CoreServices/SystemVersion.plist" /System/Library/CoreServices/SystemVersion.plist </dev/null
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
-apple_skylight_forget_windows
+apple_skylight_forget_windows com.apple.calculator com.apple.TextEdit
 # The images of launchservicesd, from the same list: the relay tells it which app is in front.
 relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$probe/calculator-boundary-selection.txt")"
 aqua_backend_enter "$logs/compositor.pid"

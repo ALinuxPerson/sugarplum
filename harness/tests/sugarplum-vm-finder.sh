@@ -1,7 +1,17 @@
 #!/usr/bin/env bash
-# Bounded Finder startup diagnostic on a dedicated copy of the idle VM prefix.
+# Bounded Finder startup diagnostic on Apple's own SkyLight, in a prefix of the finder layer. That layer has our SkyLight
+# overlay on disk for Dock, but Finder gets Apple's, because the dyld probe takes an image in the cache selection from the cache
+# whatever is on disk. The Mach relay carries its messages and the readback library presents its pixels, as for the apps of
+# sugarplum-vm-native-events.sh. sugarplum-vm-menus.sh (SUGARPLUM_HARNESS_MODE=menus or menu-perf) adds TextEdit and Calculator.
+#
+# Every run, whatever became of Finder, writes $logs/apple-skylight-report.txt (sugarplum-vm-apple-skylight.sh) and saves a
+# window list aw-<label>.json with each screenshot. It ends with APPLE_SKYLIGHT_IMAGE (which SkyLight each app loaded; the run
+# fails unless it is Apple's), _EVENTS, _BACKING and _RESULT lines; the APPLE_SKYLIGHT_WINDOW lines are in the report. A degraded
+# result does not change the exit status, which is Finder's (124: still running at the time limit).
 set -euo pipefail
 umask 077
+# The routines Finder asks for that the server is known to leave unhandled. Any other one makes APPLE_SKYLIGHT_RESULT degraded.
+apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
 work=$HOME/sugarplum-work
 stage=$work/stage
 if [[ ${1:-} == --apple-lsd ]]; then
@@ -21,6 +31,10 @@ source "$stage/sugarplum-vm-os-log.sh"
 source "$stage/sugarplum-vm-trace.sh"
 # shellcheck source=harness/tests/sugarplum-vm-binaries.sh
 source "$stage/sugarplum-vm-binaries.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 echo "5d7d0db44dbe733892220377c67e7417ba4b918abde4d347433a0f24badd1e82  $DPREFIX$exe" | sha256sum -c -
@@ -39,6 +53,11 @@ export SUDO_ASKPASS=$stage/vm-askpass.sh
 source "$stage/sugarplum-vm-backend.sh"
 echo "SUGARPLUM_HARNESS_BACKEND=$(aqua_backend)"
 app_pids=()
+mode=${SUGARPLUM_HARNESS_MODE:-finder}
+apps=(finder) # sugarplum-vm-menus.sh adds the ones it starts
+windows_up=0 # 1 once the desktop, and with input the iCloud alert, were seen
+browser_due=${SUGARPLUM_HARNESS_FINDER_INPUT:-0}
+app_end='Finder was not started'
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
@@ -53,7 +72,25 @@ cleanup() {
         kill -INT "$binding_trace" 2>/dev/null
         wait "$binding_trace"
     fi
+    if [[ -n ${app:-} ]]; then
+        if kill -0 "$app" 2>/dev/null; then
+            app_end='Finder was running at the end of the run'
+            # What a run that stopped early leaves behind. Not after a signal, when the VT must come back at once.
+            if [[ $rc != 0 && $rc != 129 && $rc != 130 && $rc != 143 ]]; then
+                snapshot deadline
+                [[ -f $logs/stack.log ]] || sample_finder_stack stack.log maps.log
+            fi
+        else
+            wait "$app"
+            app_end="Finder exited rc=$?"
+            if [[ $app_end == *=124 ]]; then app_end+=" (stopped at the time limit of $finder_timeout s)"; fi
+        fi
+        [[ -f $logs/failed-processes.txt ]] || snapshot_processes "$logs/failed-processes.txt"
+    fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
+    cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null
+    # Dock's modes use the prefix without the relay.
+    relay_uninstall "$DPREFIX"
     for child in "${app_pids[@]}"; do
         kill "$child" 2>/dev/null
         wait "$child"
@@ -76,9 +113,17 @@ cleanup() {
     if [[ -f $lsd ]]; then tail -n "+$((lines + 1))" "$lsd" > "$logs/launchservicesd.log"; fi
     if [[ -n ${cas_log:-} ]]; then apple_focus_log > "$logs/cas.log"; fi
     rm -f "$sock"
+    apple_skylight_report
     after=$(stat -c %y "$stock")
     echo "Stock dyld mtime before=$prior after=$after"
     [[ $prior == "$after" ]] || rc=1
+    for child in finder textedit calculator; do
+        app_log=$logs/$child/app.log
+        if [[ $child == finder ]]; then app_log=$logs/app.log; fi
+        [[ -f $app_log ]] || continue
+        apple_skylight_image_line "$child" "$app_log" || { [[ $rc != 0 ]] || rc=1; }
+    done
+    apple_skylight_verdict "$logs/windowserver.log"
     exit "$rc"
 }
 lsd=$DPREFIX/var/log/sugarplum-launchservicesd.log
@@ -161,7 +206,25 @@ touch "$DPREFIX$folder"/{Alpha,Bravo}.txt
 if [[ ${SUGARPLUM_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
     aqua_prefix_data_volume "$DPREFIX"
 fi
+timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1 || true
 aqua_prefix_progress_plist "$DPREFIX" >> "$logs/setup.log" 2>&1
+apple_skylight_forget_windows com.apple.finder
+# The images of launchservicesd, from the same list: the relay tells it which app is in front.
+relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")"
+aqua_backend_enter "$logs/compositor.pid"
+SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
+    aqua_backend_exec "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
+ws=$!
+echo "$ws" > "$logs/compositor.pid"
+start_checks=60
+if [[ $(aqua_backend) == drm ]]; then start_checks=75; fi
+for ((i=0; i<start_checks; i++)); do
+    grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log" && break
+    sleep .2
+done
+test -S "$sock"
+grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
+# The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor.
 timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
 if [[ ${SUGARPLUM_HARNESS_FINDER_DATA_MAPPING:-1} == 1 ]]; then
     # shellcheck disable=SC2016 # Expanded inside Darling's bash.
@@ -194,19 +257,7 @@ grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 if [[ ${SUGARPLUM_HARNESS_CHECK_FREADLINK:-0} == 1 ]]; then
     timeout -k 2 10 darling shell "/Volumes/SystemRoot$stage/freadlink-probe" </dev/null
 fi
-aqua_backend_enter "$logs/compositor.pid"
-SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
-    aqua_backend_exec "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
-ws=$!
-echo "$ws" > "$logs/compositor.pid"
-start_checks=60
-if [[ $(aqua_backend) == drm ]]; then start_checks=75; fi
-for ((i=0; i<start_checks; i++)); do
-    grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log" && break
-    sleep .2
-done
-test -S "$sock"
-grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
+relay_wait "$logs/mach-relay.log" || { echo 'the relay did not start (see relay-launchd.log)' >&2; exit 1; }
 aqua_check_binaries "$ws" "$DPREFIX"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:/usr/lib/libFosl_dynamic.dylib
@@ -215,18 +266,22 @@ if [[ -s $stage/finder-images.txt ]]; then
     cp "$stage/finder-images.txt" "$logs/"
     images+=:$(paste -sd: "$logs/finder-images.txt")
 fi
+images+=:$apple_skylight
 tracer=/usr/lib/libdarling_crash_trace.dylib
 if [[ ${SUGARPLUM_HARNESS_CHECK_FINDER_PAGE:-0} == 1 ]]; then
     test -f "$stage/libfinder-page-trace.dylib"
     tracer=/Volumes/SystemRoot$stage/libfinder-page-trace.dylib
 fi
 trace_setup "$logs/trace"
-timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" \
-    DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-    "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/skylight.log" DYLD_SHARED_REGION=private \
+# shellcheck disable=SC2034 # read by launch() in sugarplum-vm-apps.sh, for the apps of sugarplum-vm-menus.sh
+launch_readback=1
+SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
+timeout -k 3 "$finder_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=info,$SUGARPLUM_HARNESS_APP_LOG" \
+    DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock" \
+    "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$logs/layer-readback.log" DYLD_SHARED_REGION=private \
     "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    DYLD_INSERT_LIBRARIES="$tracer":/usr/lib/libaqua-app-metadata-test.dylib$trace_inserts \
+    DYLD_INSERT_LIBRARIES="$tracer":/usr/lib/libaqua-app-metadata-test.dylib$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib \
     ${trace_env[@]+"${trace_env[@]}"} \
     "DARLING_DSMOS_KEY=$dsmos_key" \
     "$exe" -NSWindowHostsLayersInWindowServer NO "${finder_args[@]}" "$folder" </dev/null > "$logs/app.log" 2>&1 &
@@ -271,8 +326,12 @@ wait_for_event() {
 mouse() {
     aqua_input 18 mouse "$logs/wayland.log" "$@"
 }
+# A screenshot, and the window list aw-<label>.json. Only the screenshot counts.
 snapshot() {
-    aqua_snap "$sock" "$1" 8 && [[ -s $logs/$1.png ]]
+    local status=0
+    aqua_snap "$sock" "$1" 8 && [[ -s $logs/$1.png ]] || status=1
+    apple_skylight_window_list "$sock" "$1" || true
+    return "$status"
 }
 sample_finder_stack() {
     local stack_log=$1 maps_log=$2 pid
@@ -325,6 +384,8 @@ start_binding_trace() {
 open_test_folder() {
     local alert=$1
     export SUDO_ASKPASS=$stage/vm-askpass.sh
+    # Its only frame comes while AppKit still scales and fades the alert in (0.4 s). Wait at most 3 s for the end of that.
+    wait_for_event "window alpha .*wid=$alert alpha=1\.0 " 1 15 || true
     aqua_backend_maximize
     sleep 1
     kill -0 "$app" 2>/dev/null || return 0
@@ -332,7 +393,7 @@ open_test_folder() {
     mouse 640,398
     wait_for_event "window released .*wid=$alert$" || return 0
     sleep 1
-    aqua_snap "$sock" after-alert 8 || true
+    snapshot after-alert || true
     keys 125 42 34 -34 -42 -125
     wait_for_event 'window titled .*title="Go to Folder"' || return 0
     sleep 1
@@ -340,7 +401,7 @@ open_test_folder() {
     # shellcheck disable=SC2046 # path_keys output is word-split on purpose.
     keys 125 30 -30 -125 $(path_keys "$SUGARPLUM_HARNESS_GOTO_PATH")
     sample_host
-    aqua_snap "$sock" go-to-folder 8 || true
+    snapshot go-to-folder || true
     if [[ ${SUGARPLUM_HARNESS_FINDER_BINDING_TRACE:-0} == 1 ]]; then
         start_binding_trace
     fi
@@ -350,7 +411,7 @@ open_test_folder() {
     keys 28 -28
     sleep 3
     if kill -0 "$app" 2>/dev/null; then
-        aqua_snap "$sock" after-return 8 || true
+        snapshot after-return || true
     fi
 }
 browse_test_folder() {
@@ -393,11 +454,13 @@ for ((i=0; i<80; i++)); do
     kill -0 "$app" 2>/dev/null || break
     if (( !desktop_seen )) && grep -q 'window flushed .*size=1280x800 ' "$logs/wayland.log"; then
         desktop_seen=1
-        aqua_snap "$sock" desktop 8 || true
+        if [[ $browser_due != 1 ]]; then windows_up=1; fi
+        snapshot desktop || true
     fi
     if [[ ${SUGARPLUM_HARNESS_FINDER_INPUT:-0} == 1 && $folder == /Users/alp/FinderTest ]]; then
-        alert=$(sed -nE 's/.*window flushed .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*seq=3$/\1/p' "$logs/wayland.log" | tail -1)
+        alert=$(sed -nE 's/.*window flushed .*wid=([0-9]+) pos=\(510,148\) size=260x284 .*/\1/p' "$logs/wayland.log" | tail -1)
         if [[ -n $alert ]]; then
+            windows_up=1
             open_test_folder "$alert"
             if ((menus)); then
                 if [[ -z ${first_folder_line:-} ]]; then
@@ -421,9 +484,13 @@ for ((i=0; i<80; i++)); do
     fi
     sleep .25
 done
+if [[ $browser_due == 1 && -z ${alert:-} ]]; then
+    echo "The iCloud alert was not recognized: no 260x284 window was drawn at (510,148). The last one of that size: $(grep -E 'window flushed .*size=260x284 ' "$logs/wayland.log" | tail -1)"
+fi
 if ((menus)); then echo "Finder alert never appeared" >&2; exit 1; fi
 if kill -0 "$app" 2>/dev/null; then
-    aqua_snap "$sock" finder 8 || true
+    snapshot finder || true
+    snapshot_processes "$logs/failed-processes.txt"
     if [[ ${browse_quit_stalled:-0} != 1 ]]; then
         sample_finder_stack stack.log maps.log
         if [[ $browse == 1 && -n ${first_folder_line:-} ]] &&

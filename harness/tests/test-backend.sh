@@ -86,6 +86,30 @@ echo "ok snapshots"
 )
 echo "ok desktop crops"
 
+# After TextEdit closes, Calculator comes to the front and has nothing to redraw: check_front takes its ordering for a sign
+# there, and a new frame of the window elsewhere. The lines before the step do not count.
+(
+    export probe="$here/../../config/cache-allowlists"
+    # shellcheck source=harness/tests/sugarplum-vm-menus.sh
+    source "$stage/sugarplum-vm-menus.sh"
+    logs=$tmp/front; mkdir "$logs"
+    # shellcheck disable=SC2034 # read by check_front
+    cas_log=yes
+    apple_focus_log() { echo 'Making App: ASN:0x0-0x5005 pid:152 "Calculator" into menu bar owning process'; }
+    wait_for_event() { tail -n "+$2" "$logs/wayland.log" | grep -qE "$1"; }
+    check_menu_frame() { echo "frame $1"; }
+    front() { [[ $(check_front "$@") == *"frame $1" ]]; }
+    printf '%s\n' 'window flushed pid=152 wid=117 pos=(1,1)' 'window ordered pid=152 wid=117 place=1' \
+        'app activated pid=152 previous=Some(126)' 'window released pid=126 wid=116' > "$logs/wayland.log"
+    if front closed 152 117 3 ordered; then fail "took an ordering from before the step"; fi
+    echo 'window ordered pid=152 wid=117 place=1' >> "$logs/wayland.log"
+    front closed 152 117 3 ordered || fail "refused a window that came to the front"
+    if front restored 152 117 3; then fail "took a window that was not redrawn after typing"; fi
+    echo 'window flushed pid=152 wid=117 pos=(1,1)' >> "$logs/wayland.log"
+    front restored 152 117 3 || fail "refused a window that was redrawn"
+)
+echo "ok menus front"
+
 # aqua_backend_exec: $! is the compositor PID, env assignments reach it, drm adds its flags.
 run winit 'MARK=hello aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid'
 grep -q 'env=hello args=--socket /s$' "$tmp/out" || fail "winit exec: $(cat "$tmp/out")"

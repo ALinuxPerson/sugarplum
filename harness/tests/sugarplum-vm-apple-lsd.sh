@@ -44,10 +44,14 @@ done
 source "$stage/sugarplum-vm-prefix.sh"
 # shellcheck source=sugarplum-vm-os-log.sh
 source "$stage/sugarplum-vm-os-log.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
 aqua_prefix_ensure "$layer" "$prefix"
 # shellcheck disable=SC2031 # the assembler runs DPREFIX changes in its own process
 export DPREFIX=$prefix
 timeout -k 2 10 darling shutdown </dev/null >/dev/null 2>&1 || true
+# A run that was killed leaves the Mach relay's job behind. The runners that use the relay install it again.
+relay_uninstall "$prefix"
 rb=$prefix/System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A
 mkdir -p "$rb"
 install -m 0755 "$stage/apple-lsd/RunningBoard" "$rb/RunningBoard"

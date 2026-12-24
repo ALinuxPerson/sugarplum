@@ -1,16 +1,42 @@
 #!/usr/bin/env bash
-# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh): the images that select it, the
-# report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
+# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh and sugarplum-vm-finder.sh): the images
+# that select it, which one an app got, the compositor's window lists, the report on a run and the verdict lines of
+# sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
-# $mode, $windows_up (1 once the windows the runner waits for are up) and $apple_skylight_expected_unhandled. $app_end says how
-# the apps ended.
+# $mode, $windows_up (1 once the windows the runner waits for are up), $apple_skylight_expected_unhandled and, if Finder was to
+# open a folder, browser_due=1. $app_end says how the apps ended. The app.log, layer-readback.log, stack.log, threads.log and
+# failed-processes.txt of an app are in $logs or in a directory of its own in there.
 # shellcheck disable=SC2154,SC2034
 # What an app adds to its image list to get Apple's SkyLight.
 private=/System/Library/PrivateFrameworks
 apple_skylight=$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient
+# SkyLight in the shared cache of Big Sur 20G1443. The pinned build of ours has another UUID, and so has Darling's stock one.
+apple_skylight_uuid=370EFABF-8439-32C8-9136-0CB058CEE1A1
+# Which SkyLight an app loaded, from the `dyld: loaded:` lines of its output (DYLD_PRINT_LIBRARIES=1): a cache image has the same
+# path there as our overlay on disk, so the UUID decides. Fails unless it is Apple's and nothing else (SkyLightStock only comes
+# with ours).
+apple_skylight_image_line() { # APP APP_LOG
+    local images skylight=not-apple
+    images=$(LC_ALL=C sed -nE 's|.*dyld: loaded: <([0-9A-F-]+)> .*/SkyLight\.framework/(.*/)?([^/]+)$|\3:\1|p' "$2" 2>/dev/null | sort -u | paste -sd, -) || true
+    case $images in
+        '') skylight=none ;;
+        "SkyLight:$apple_skylight_uuid") skylight=apple ;;
+    esac
+    echo "APPLE_SKYLIGHT_IMAGE app=$1 skylight=$skylight images=${images:-none}"
+    [[ $skylight == apple ]]
+}
+# Save the compositor's window list (OP_WINDOW_LIST) as $logs/aw-LABEL.json. The request takes a label of at most 15
+# characters, so the file gets its name afterwards.
+apple_skylight_window_list() { # SOCKET LABEL
+    if ! timeout -k 2 12 python3 -I "$stage/sugarplum-vm-window-list.py" "$1" aw-new.json --timeout 8 ||
+        ! mv -f "$logs/aw-new.json" "$logs/aw-$2.json"; then
+        echo "window list unavailable ($2)"
+        return 1
+    fi
+}
 # One greppable line for an app of the mode (sugarplum-vm-apple-skylight.py): is its window in the server's window list, on
-# screen, drawn?
+# screen, drawn? For Finder a second one, for its browser window.
 apple_skylight_window_line() { # WSLOG APP
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" window "$1" "$logs" --app "$2"
 }
@@ -35,7 +61,7 @@ apple_skylight_latency_line() {
     python3 -I "$stage/sugarplum-vm-input-latency.py" "$1" "$pid"
 }
 # The last line of the run: ok or degraded, and why. The menu steps of calculator are required if they were due: the window
-# came up and the clicks are on.
+# came up and the clicks are on. So is Finder's browser window.
 apple_skylight_result_line() {
     local args=() name
     for name in "${apps[@]}"; do args+=(--app "$name"); done
@@ -45,12 +71,25 @@ apple_skylight_result_line() {
     elif [[ $mode == calculator && ${SUGARPLUM_HARNESS_CALCULATOR_CLICKS:-1} != 0 ]]; then
         args+=(--require-menus)
     fi
+    if [[ ${browser_due:-0} == 1 ]]; then args+=(--require-browser); fi
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" result "$1" "$logs" "${args[@]}"
+}
+# The lines a run ends with, on stdout and in the report, which must be there already.
+apple_skylight_verdict() { # WSLOG
+    local name
+    {
+        for name in "${apps[@]}"; do
+            apple_skylight_events_line "$1" "$name" || true
+            apple_skylight_backing_line "$1" "$name" || true
+        done
+        apple_skylight_latency_line "$1" || true
+        apple_skylight_result_line "$1" || true
+    } | tee -a "$logs/apple-skylight-report.txt" || true
 }
 # Remove the apps' saved window state, which AppKit restores at the next launch, from the prefix's home folder. Refuses a
 # folder that is not inside $DPREFIX once links are followed. Call it while Darling is down.
-apple_skylight_forget_windows() {
-    local prefix saved
+apple_skylight_forget_windows() { # BUNDLE_ID...
+    local prefix saved id
     [[ -n ${DPREFIX:-} ]] || { echo 'ERROR: DPREFIX is not set: not removing any saved window state' >&2; return 1; }
     prefix=$(cd -P -- "$DPREFIX" && pwd -P) || return 1
     saved="$prefix/Users/$(id -un)/Library/Saved Application State"
@@ -60,37 +99,39 @@ apple_skylight_forget_windows() {
         echo "ERROR: $saved is not inside $prefix: not removing any saved window state" >&2
         return 1
     fi
-    rm -rf -- "$saved/com.apple.calculator.savedState" "$saved/com.apple.TextEdit.savedState"
+    for id; do rm -rf -- "$saved/$id.savedState"; done
 }
-# The report on the apps, from the compositor's and the relay's logs and the apps' output (one directory for each start).
+# The report on the apps, from the compositor's and the relay's logs and the apps' output.
 apple_skylight_report() {
-    local report=$logs/apple-skylight-report.txt wslog=$logs/windowserver.log app name
+    local report=$logs/apple-skylight-report.txt wslog=$logs/windowserver.log name dir app dirs=()
+    for dir in "$logs" "$logs"/*/; do
+        if [[ -f ${dir%/}/app.log ]]; then dirs+=("${dir%/}"); fi
+    done
     {
         echo "== connection"
         grep -E 'Mach (connection|application)' "$wslog" | head -5 || echo "(no Mach connection logged)"
         echo "== routines in first-use order: name id outcome count (answered=from state, stored=kept on the connection, provisional=stand-in, unhandled)"
         grep -oE 'mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+ outcome=[a-z]+' "$wslog" | awk '
-            { key=$2" "$3" "$4; if (!(key in n)) order[++k]=key; n[key]++ }
+            { key=$2" "$3" "$6; if (!(key in n)) order[++k]=key; n[key]++ }
             END { for (i=1;i<=k;i++) printf "  %s x%d\n", order[i] "", n[order[i]] }
             ' | sed -E 's/routine=//; s/id=//; s/outcome=//' || true
         grep -oE 'unhandled routine=[A-Za-z0-9_]+ id=[0-9]+' "$wslog" | sort -u | sed 's/^/  (first call) /' || true
         echo "== how the apps ended: ${app_end:-unknown}"
-        for app in "$logs"/*-[0-9]*/app.log; do
-            [[ -f $app ]] || continue
+        for app in "${dirs[@]/%//app.log}"; do
             echo "-- ${app#"$logs"/}: crash trace (anchored on [crash_trace] signal= and its frames)"
             grep -E '^\[crash_trace\] (signal=|rip=|pc |#[0-9]+:)' "$app" | head -40 || true
             echo "-- ${app#"$logs"/}: tail"
             tail -n 40 "$app"
         done
-        echo "== which SkyLight the apps loaded (dyld image lines; ours must be absent from the prefix)"
-        grep -E 'dyld: loaded:.*(SkyLight|WatchdogClient)' "$logs"/*-[0-9]*/app.log 2>/dev/null || echo "(no SkyLight/WatchdogClient dyld line in an app.log)"
+        echo "== which SkyLight the apps loaded (dyld image lines; then what is at its path in the prefix: nothing in the apple-skylight layer, ours in the others)"
+        grep -E 'dyld: loaded:.*(SkyLight|WatchdogClient)' "${dirs[@]/%//app.log}" < /dev/null 2>/dev/null || echo "(no SkyLight/WatchdogClient dyld line in an app.log)"
         local sky=$DPREFIX/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A
         ls -l "$sky/SkyLight" "$sky/SkyLightStock" 2>&1 || true
         echo "== where an app was stuck at the deadline (gdb sample taken before the kill, thread 1 is the main thread; raw frames"
         echo "   on the VM, symbolize them on the Mac with harness/tools/symbolize-frames.py <this report or stack.log>)"
-        for dir in "$logs"/*-[0-9]*/; do
+        for dir in "${dirs[@]}"; do
             [[ -f $dir/stack.log ]] || continue
-            echo "-- $dir"
+            echo "-- $dir/"
             awk '/^=== Thread /{n++} n==1' "$dir/stack.log" | head -60
             echo "-- thread states"
             cat "$dir/threads.log" 2>/dev/null || true
@@ -107,18 +148,20 @@ for w in d["windows"]:
         done
         echo "== presenter and frames (the readback library's connection and what it committed, per window)"
         grep -E 'presenter (attached|refused)|presenter message refused' "$wslog" | head -5 || echo "(no presenter attached)"
-        grep -E 'SLSCreateLayerContext|SLSSetWindowLayerContext|presenter|frame presented' "$logs"/*-[0-9]*/layer-readback.log 2>/dev/null | head -8 || true
-        grep -ohE 'frame presented wid=[0-9]+' "$logs"/*-[0-9]*/layer-readback.log 2>/dev/null | sort | uniq -c | sed 's/^/   frames: /' || true
-        grep -c 'frame presented' "$logs"/*-[0-9]*/layer-readback.log 2>/dev/null | sed 's/^/   total frame lines (per log): /' || true
-        echo "   screenshots: $(ls "$logs"/apple-skylight-*.png 2>/dev/null | tr '\n' ' ')"
+        grep -E 'SLSCreateLayerContext|SLSSetWindowLayerContext|presenter|frame presented' "${dirs[@]/%//layer-readback.log}" < /dev/null 2>/dev/null | head -8 || true
+        grep -ohE 'frame presented wid=[0-9]+' "${dirs[@]/%//layer-readback.log}" < /dev/null 2>/dev/null | sort | uniq -c | sed 's/^/   frames: /' || true
+        grep -c 'frame presented' "${dirs[@]/%//layer-readback.log}" < /dev/null 2>/dev/null | sed 's/^/   total frame lines (per log): /' || true
+        echo "   screenshots: $(ls "$logs"/*.png 2>/dev/null | tr '\n' ' ')"
         for name in "${apps[@]}"; do apple_skylight_window_line "$wslog" "$name"; done
         echo "== window life in the server log (created / released / disconnected, in order)"
         grep -E 'window (created|released)|client disconnected|Mach connection' "$wslog" | tail -n 30 || true
         echo "== display system state: how often and how answered (full = the state, unchanged = empty)"
         grep -oE 'display system state pid=[0-9]+ cached_seed=[0-9]+ seed=[0-9]+ answer=[a-z]+' "$wslog" | sed -E 's/ pid=[0-9]+//' | sort | uniq -c || true
         echo "== every client of the relay, by pid (the server's own view; names are from the connection lines and the deadline process list)"
-        local pids pid procs
-        procs=$(ls "$logs"/*-[0-9]*/failed-processes.txt 2>/dev/null | head -1 || true)
+        local pids pid procs=
+        for dir in "${dirs[@]}"; do
+            if [[ -f $dir/failed-processes.txt ]]; then procs=$dir/failed-processes.txt; break; fi
+        done
         pids=$(grep -oE 'mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+' "$wslog" | sed -E 's/.* pid=//' | sort -un)
         for pid in $pids; do
             echo "-- pid $pid: $(grep -E "Mach (connection|application).* pid=$pid( |\$)" "$wslog" | head -2 | tr '\n' ' ')"

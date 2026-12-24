@@ -11,8 +11,9 @@
 #   apple-skylight  base, but no SkyLight and SkyLightStock overlay files (Darling's stock SkyLight stays where the
 #           image does not come from the Big Sur cache), for the Mach relay runner
 #   finder  base + Finder.app and Dock.app (hash-checked), the Finder eligibility variant, CoreTypes, IconServices,
-#           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist
-#           and /Users/<user>/FinderTest
+#           IconFoundation and CoreGlyphs, the System/Volumes/Data forwarders, the stripped FileCoordination plist,
+#           /Users/<user>/FinderTest and the readback library. Our SkyLight overlay is at SkyLight's path, for Dock and
+#           the others on it; sugarplum-vm-finder.sh lists Apple's SkyLight in the cache selection, which wins over the file
 # Inputs come from ~/sugarplum-work/stage/bootstrap/, staged by harness/vm/vm-bootstrap.sh and, for the overlay trees, `just vm-stage` (each tree has a .sig file).
 # Two kinds of content:
 #  - Immutable inputs, in the stamp (<prefix>/.sugarplum-prefix): layer, AQUA_PREFIX_VERSION, the hash of this script,
@@ -23,9 +24,10 @@
 #    prefix is never changed in place, and the swap is refused while a Sugarplum session runs (session/windowserver.pid).
 #    A prefix without a stamp is refused.
 #  - Overlay files (SkyLight, SkyLightStock, crash tracer, metadata probe, libsystem_eligibility; the finder layer uses
-#    the Finder variant; the two *-skylight layers add the readback library), declared once in aqua_prefix_overlays. They are not in the stamp. Every aqua_prefix_ensure
-#    compares each one with the staged copy and refreshes those that differ (temporary name, rename), so a SkyLight
-#    rebuild never rebuilds a prefix and no runner can run a stale one. The refresh is refused while a session runs.
+#    the Finder variant; the apple-skylight and finder layers add the readback library), declared once in
+#    aqua_prefix_overlays. They are not in the stamp. Every aqua_prefix_ensure compares each one with the staged copy and
+#    refreshes those that differ (temporary name, rename), so a SkyLight rebuild never rebuilds a prefix and no runner can
+#    run a stale one. The refresh is refused while a session runs.
 # Per-run state (logs, LaunchServices database, caches) is in neither. The runners still install SkyLight, the daemons
 # and shims on every launch.
 # Run directly: sugarplum-vm-prefix.sh check|ensure LAYER PREFIX (check exits 0 ok, 3 missing, 4 stale, 5 unstamped).
@@ -253,9 +255,10 @@ aqua_prefix_overlays() {
     if [[ $1 != apple-skylight ]]; then
         printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
     fi
-    if [[ $1 == apple-skylight ]]; then
+    if [[ $1 == apple-skylight || $1 == finder ]]; then
         # The readback library (crates/layer-readback) that apps on Apple's SkyLight run with, for pixels. The only
-        # SkyLight-related file the apple-skylight layer adds, under its own name: still nothing at SkyLight's path.
+        # SkyLight-related file the apple-skylight layer adds, under its own name: still nothing at SkyLight's path. The
+        # finder layer has it for Finder, beside our SkyLight overlay for Dock.
         printf '%s|%s|%s\n' "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755
     fi
     printf '%s|%s|%s\n' \

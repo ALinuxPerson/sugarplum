@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The greppable verdict lines of sugarplum-vm-native-events.sh, from the compositor's log and the window lists.
+"""The greppable verdict lines of sugarplum-vm-native-events.sh and sugarplum-vm-finder.sh, from the compositor's log and the
+window lists.
 
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR [--app APP]
@@ -8,12 +9,12 @@ Usage:
   sugarplum-vm-apple-skylight.py pid WSLOG LOGDIR [--app APP]
   sugarplum-vm-apple-skylight.py menu WSLOG LOGDIR --label LABEL [--app APP]
   sugarplum-vm-apple-skylight.py result WSLOG LOGDIR [--app APP]... [--expect-unhandled NAME]... [--startup-failed]
-                                                     [--require-menus]
+                                                     [--require-menus] [--require-browser]
 
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
 `texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
 
-APP is `calculator` (the default) or `textedit`, with `@LABEL` to judge its window by the list saved under that label alone, for
+APP is `calculator` (the default), `textedit` or `finder`, with `@LABEL` to judge its window by the list saved under that label alone, for
 an app whose window is closed before the run ends. Without it the list used is the latest one that has a window of the app's
 pid (else the latest), picked by file time. An app is found by the bundle id of its first Mach connection.
 
@@ -22,6 +23,9 @@ window   prints one line:
          for the app's largest window. `visible` is "on screen with a size". `drawn=yes` needs both: the server accepted at
          least one frame for that pid and window in this run (`frames` counts its `window flushed pid=P wid=W` lines) and the
          compositor imported it (a `texture upload pid=P wid=W` line).
+         For finder it prints two lines, with `role=largest` or `role=browser` after the app, and the level and title of the
+         window at the end. The largest window is the desktop (1280x800, far below level 0) once Finder has made it. The
+         browser is its largest titled window at level 0 that is not the Go to Folder sheet, from the newest list that has one.
 events   prints one informational line, which no verdict reads:
            APPLE_SKYLIGHT_EVENTS app=APP wakes=N fetches=N records=N
          for the app's pid: the wakeups the server queued for it (`mach event wake pid=P` debug lines of
@@ -43,13 +47,15 @@ menu     prints one line, for a menu step the runner has just done:
          `result --require-menus` checks the same thing for every label of MENU_STEPS, for the first app.
 result   prints the last line of the run:
            APPLE_SKYLIGHT_RESULT ok reasons=none
-           APPLE_SKYLIGHT_RESULT degraded reasons=startup,no-connection,not-visible,not-drawn,menu:LABEL,unhandled:A+B
+           APPLE_SKYLIGHT_RESULT degraded reasons=startup,no-connection,not-visible,not-drawn,browser-not-visible,browser-not-drawn,
+                                                   menu:LABEL,unhandled:A+B   (on one line)
          `ok` only if every app's connection was made, its window is visible and drawn, and every `unhandled routine=`
          the server logged, whichever app asked, is one of the --expect-unhandled names (the runner's list of routines known
          to be missing). With more than one app the reasons about one name it, as in `textedit:not-drawn`.
          --startup-failed says that the runner did not see a window it waits for, so no input step ran (`startup`).
          --require-menus says that the menu steps ran: each label whose `menu` line does not have the state MENU_STEPS
          wants, `unknown` included, is a `menu:LABEL` of its own.
+         --require-browser says that Finder was to open a folder: its browser window must be visible and drawn as well.
 """
 import argparse
 import json
@@ -58,7 +64,7 @@ import sys
 from pathlib import Path
 
 # The bundle ids as SkyLight sends them, which are lowercase.
-BUNDLES = {"calculator": "com.apple.calculator", "textedit": "com.apple.textedit"}
+BUNDLES = {"calculator": "com.apple.calculator", "textedit": "com.apple.textedit", "finder": "com.apple.finder"}
 MENU_LEVEL = 101  # kCGPopUpMenuWindowLevel
 # The runner's menu steps, in order, and whether a menu is on screen after each.
 MENU_STEPS = {"menu-open": "yes", "menu-chosen": "no", "menu-reopened": "yes", "menu-basic": "no"}
@@ -93,10 +99,19 @@ def listings(logdir, label=None):
     return [item[2] for item in found]
 
 
-def largest_window(pid, lists):
-    """The pid's largest window, visible or not, from the newest list that has one."""
+def any_window(_window):
+    return True
+
+
+def is_browser(window):
+    """Whether a window of Finder's shows a folder. The desktop is below level 0 and the iCloud alert above it."""
+    return window.get("level") == 0 and window.get("title") not in (None, "", "Go to Folder")
+
+
+def largest_window(pid, lists, wanted):
+    """The pid's largest wanted window, visible or not, from the newest list that has one."""
     for listing in lists:
-        mine = [w for w in listing.get("windows", []) if w.get("owner_pid") == pid]
+        mine = [w for w in listing.get("windows", []) if w.get("owner_pid") == pid and wanted(w)]
         if mine:
             return max(mine, key=lambda w: w["bounds"]["w"] * w["bounds"]["h"])
     return None
@@ -107,13 +122,13 @@ def count(lines, message, pid, wid):
     return sum(1 for line in lines if pattern.search(line))
 
 
-def observe(lines, logdir, app):
+def observe(lines, logdir, app, wanted=any_window):
     name, _, label = app.partition("@")
     pid = app_pid(lines, name)
-    window = largest_window(pid, listings(logdir, label)) if pid is not None else None
+    window = largest_window(pid, listings(logdir, label), wanted) if pid is not None else None
     if window is None:
         return {"app": name, "pid": pid, "visible": False, "drawn": False, "frames": 0, "wid": 0, "size": "0x0",
-                "ordered_in": False, "onscreen": False}
+                "ordered_in": False, "onscreen": False, "level": None, "title": ""}
     bounds = window["bounds"]
     wid = window["number"]
     frames = count(lines, "window flushed", pid, wid)
@@ -128,6 +143,8 @@ def observe(lines, logdir, app):
         "size": "%dx%d" % (bounds["w"], bounds["h"]),
         "ordered_in": bool(window["ordered_in"]),
         "onscreen": bool(window["onscreen"]),
+        "level": window.get("level"),
+        "title": window.get("title") or "",
     }
 
 
@@ -185,14 +202,19 @@ def menu_line(pid, logdir, label):
     return "APPLE_SKYLIGHT_MENU label=%s onscreen=%s wid=%d size=%s" % (label, *open_menu(pid, logdir, label))
 
 
-def window_line(seen):
-    return "APPLE_SKYLIGHT_WINDOW app=%s visible=%s drawn=%s frames=%d wid=%d size=%s ordered_in=%s onscreen=%s" % (
-        seen["app"], yes(seen["visible"]), yes(seen["drawn"]), seen["frames"], seen["wid"], seen["size"],
-        yes(seen["ordered_in"]), yes(seen["onscreen"]))
+def window_line(seen, role=None):
+    app, end = seen["app"], ""
+    if role:
+        app += " role=" + role
+        end = " level=%s title=%s" % ("none" if seen["level"] is None else seen["level"], json.dumps(seen["title"]))
+    return "APPLE_SKYLIGHT_WINDOW app=%s visible=%s drawn=%s frames=%d wid=%d size=%s ordered_in=%s onscreen=%s%s" % (
+        app, yes(seen["visible"]), yes(seen["drawn"]), seen["frames"], seen["wid"], seen["size"],
+        yes(seen["ordered_in"]), yes(seen["onscreen"]), end)
 
 
-def result_line(lines, apps, expected, startup_failed, menus):
-    """The verdict on `apps`, what observe() says of each. `menus` has the on-screen state of each menu step's label, and is empty if none is required."""
+def result_line(lines, apps, expected, startup_failed, menus, browser=None):
+    """The verdict on `apps`, what observe() says of each. `menus` has the on-screen state of each menu step's label, and is
+    empty if none is required; `browser` is what observe() says of Finder's browser window, if that is required."""
     reasons = []
     if startup_failed:
         reasons.append("startup")
@@ -204,6 +226,8 @@ def result_line(lines, apps, expected, startup_failed, menus):
             reasons.append(about + "not-visible")
         if not seen["drawn"]:
             reasons.append(about + "not-drawn")
+    if browser is not None:
+        reasons += ["browser-not-" + state for state in ("visible", "drawn") if not browser[state]]
     reasons += ["menu:" + label for label, onscreen in menus.items() if onscreen != MENU_STEPS[label]]
     unexpected = sorted({m.group(1) for line in lines for m in [UNHANDLED.search(line)] if m} - set(expected))
     if unexpected:
@@ -227,6 +251,7 @@ def main(argv=None):
     ap.add_argument("--expect-unhandled", action="append", default=[], metavar="NAME")
     ap.add_argument("--startup-failed", action="store_true")
     ap.add_argument("--require-menus", action="store_true")
+    ap.add_argument("--require-browser", action="store_true")
     args = ap.parse_args(argv)
     try:
         lines = args.wslog.read_text(errors="replace").splitlines()
@@ -234,7 +259,10 @@ def main(argv=None):
         lines = []
     apps = [observe(lines, args.logdir, app) for app in args.app or ["calculator"]]
     seen = apps[0]
-    if args.what == "window":
+    if args.what == "window" and seen["app"] == "finder":
+        print(window_line(seen, "largest"))
+        print(window_line(observe(lines, args.logdir, args.app[0], is_browser), "browser"))
+    elif args.what == "window":
         print(window_line(seen))
     elif args.what == "events":
         print(events_line(lines, seen["app"], seen["pid"]))
@@ -248,7 +276,8 @@ def main(argv=None):
     else:
         steps = MENU_STEPS if args.require_menus else {}
         menus = {label: open_menu(seen["pid"], args.logdir, label)[0] for label in steps}
-        print(result_line(lines, apps, args.expect_unhandled, args.startup_failed, menus))
+        browser = observe(lines, args.logdir, "finder", is_browser) if args.require_browser else None
+        print(result_line(lines, apps, args.expect_unhandled, args.startup_failed, menus, browser))
     return 0
 
 

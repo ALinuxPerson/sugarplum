@@ -122,13 +122,40 @@ wrapper=$tmp/prefix-cache/usr/local/libexec/sugarplum-mach-relay.sh
 relay_remove "$tmp/prefix-keep"
 [[ ! -e $tmp/prefix-keep/$relay_plist ]] || fail 'relay_remove left the plist'
 relay_remove "$tmp/never-installed" # nothing to remove is not an error
-# Both runners that install the relay remove it in their cleanup function, which their EXIT trap runs.
-for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh; do
+relay_uninstall "$tmp/never-installed"
+# Uninstalling leaves no binary of ours for the binaries check of a later run without the relay.
+relay_uninstall "$tmp/prefix-cache"
+[[ -z $(find "$tmp/prefix-cache" -type f) ]] || fail "relay_uninstall left $(find "$tmp/prefix-cache" -type f)"
+# Every runner that installs the relay removes it in its cleanup function, which its EXIT trap runs.
+for runner in $(grep -lE '^relay_install ' "$here"/sugarplum-vm-*.sh); do
+    runner=${runner##*/}
     body=$(sed -n '/^cleanup() {/,/^}/p' "$here/$runner")
-    [[ $body == *'relay_remove "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
+    [[ $body == *'relay_remove "$DPREFIX"'* || $body == *'relay_uninstall "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
     grep -q '^trap cleanup EXIT' "$here/$runner" || fail "$runner: cleanup is not the EXIT trap"
 done
-[[ $(grep -c 'relay_install' "$here/sugarplum-vm-native-events.sh") == 1 ]] || fail 'the native runner installs the relay in more than one place'
+for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh sugarplum-vm-finder.sh; do
+    [[ $(grep -c '^relay_install ' "$here/$runner") == 1 ]] || fail "$runner does not install the relay in exactly one place"
+done
+# Dock's modes share Finder's prefix without the relay, so what prepares a prefix removes what a killed run left.
+grep -q '^relay_uninstall "$prefix"' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not remove a leftover relay'
+# Finder's runner has the compositor up before Darling's first boot, when launchd starts the relay, and gives Finder what an
+# app on Apple's SkyLight needs and nothing of ours.
+finder=$here/sugarplum-vm-finder.sh
+order=$(grep -nE '^(apple_skylight_forget_windows|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$finder_timeout" darling shell) ?' "$finder" | sed -E 's/^[0-9]+:([a-z_]+).*/\1/' | xargs)
+[[ $order == 'apple_skylight_forget_windows relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Finder runner's steps: $order"
+finder_launch=$(sed -n '/^timeout -k 3 "$finder_timeout"/,/^app=/p' "$finder")
+for each in '$logs/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
+    [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line lacks $each"
+done
+if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line still has variables of our SkyLight"; fi
+# A static window has one frame on this path (sequence 1), so the alert is taken from its first frame at its place.
+alert_line=$(grep -E '^ *alert=\$\(sed ' "$finder")
+alert_in() { local logs=$tmp/alert alert; mkdir -p "$logs"; printf '%s\n' "$@" > "$logs/wayland.log"; eval "$alert_line"; echo "$alert"; }
+alert_frame='INFO x: window flushed pid=94 wid=107 pos=(510,148) size=260x284 backing=520x568 stride=2080 seq=1'
+[[ $(alert_in "$alert_frame") == 107 ]] || fail "the iCloud alert's only frame is not recognized"
+[[ -z $(alert_in "${alert_frame/510,148/0,0}" "${alert_frame/260x284/1280x800}") ]] || fail 'another window is taken for the iCloud alert'
+grep -q '^images+=:$apple_skylight$' "$finder" || fail "Finder does not get Apple's SkyLight"
+grep -q '^launch_readback=1$' "$finder" || fail "the menus runner's apps do not get the readback library"
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
@@ -155,6 +182,7 @@ eval "$(sed -n '/^apple_skylight_menu_line() {/,/^}/p;/^apple_skylight_composito
 use_mode() { mode=$1; eval "$(sed -n '/^case \$mode in/,/^esac/p' "$native")"; }
 use_mode calculator
 [[ ${apple_skylight_expected_unhandled[*]} == HWCaptureWindowListToIOSurface ]] || fail 'the expected-unhandled list is not the one routine'
+[[ $(grep '^apple_skylight_expected_unhandled=(' "$finder") == 'apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)' ]] || fail "Finder's expected-unhandled list is not the one routine"
 stage=$here
 logs=$tmp/skylight
 mkdir -p "$logs"
@@ -343,11 +371,85 @@ rm "$logs/aw-later.json" "$logs/aw-both-ready.json"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:not-visible,textedit:not-drawn' ]] || fail "no list of when both were ready: $(result)"
 base_log > "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:no-connection,textedit:not-visible,textedit:not-drawn' ]] || fail "TextEdit off the relay: $(result)"
-if python3 -I "$here/sugarplum-vm-apple-skylight.py" result "$logs/windowserver.log" "$logs" --app finder > /dev/null 2>&1; then fail 'an unknown app was accepted'; fi
+if python3 -I "$here/sugarplum-vm-apple-skylight.py" result "$logs/windowserver.log" "$logs" --app dock > /dev/null 2>&1; then fail 'an unknown app was accepted'; fi
+
+# Finder: a line for its largest window, the desktop, and one for its browser window, which only counts where it was due.
+(
+    mode=finder apps=(finder) windows_up=1 browser_due=0 logs=$tmp/finder-logs
+    mkdir "$logs"
+    finder_list() { # LABEL [WINDOW-JSON]...: the desktop and these
+        python3 -I - "$logs/aw-$1.json" "${@:2}" <<'PY'
+import json, sys
+def window(number, level, title, w, h, onscreen=True):
+    return {"number": number, "owner_pid": 400, "level": level, "title": title, "onscreen": onscreen, "ordered_in": onscreen,
+            "bounds": {"x": 0, "y": 0, "w": w, "h": h}}
+windows = [window(*json.loads(a)) for a in sys.argv[2:]] + [window(101, -2147483603, None, 1280, 800)]
+json.dump({"count": len(windows), "windows": windows}, open(sys.argv[1], "w"))
+PY
+    }
+    finder_log() {
+        echo 'INFO x: Mach connection pid=400 cid=65538 bundle=com.apple.finder flags=0'
+        for wid; do
+            echo "INFO x: window flushed pid=400 wid=$wid pos=(0,0) size=1x1 seq=1"
+            echo "DEBUG x: texture upload pid=400 wid=$wid width=1"
+        done
+    }
+    desktop='APPLE_SKYLIGHT_WINDOW app=finder role=largest visible=yes drawn=yes frames=1 wid=101 size=1280x800 ordered_in=yes onscreen=yes level=-2147483603 title=""'
+    no_browser='APPLE_SKYLIGHT_WINDOW app=finder role=browser visible=no drawn=no frames=0 wid=0 size=0x0 ordered_in=no onscreen=no level=none title=""'
+    # Neither the alert, the Go to Folder sheet nor a window without a title is a browser window.
+    finder_list desktop '[102, 8, "", 260, 284]' '[103, 0, "Go to Folder", 429, 151]' '[104, 0, "", 900, 400]'
+    finder_log 101 > "$logs/windowserver.log"
+    [[ $(window finder) == "$desktop"$'\n'"$no_browser" ]] || fail "Finder without a browser window: $(window finder)"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "Finder's desktop alone, no browser due: $(result)"
+    browser_due=1
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=browser-not-visible,browser-not-drawn' ]] || fail "no browser window: $(result)"
+    finder_list finder '[105, 0, "FinderTest", 920, 436]'
+    [[ $(window finder) == "$desktop"$'\n''APPLE_SKYLIGHT_WINDOW app=finder role=browser visible=yes drawn=no frames=0 wid=105 size=920x436 ordered_in=yes onscreen=yes level=0 title="FinderTest"' ]] \
+        || fail "an undrawn browser window: $(window finder)"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=browser-not-drawn' ]] || fail "an undrawn browser window's result: $(result)"
+    finder_log 101 105 > "$logs/windowserver.log"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good Finder run: $(result)"
+    # The desktop counts as well.
+    finder_log 105 > "$logs/windowserver.log"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=not-drawn' ]] || fail "an undrawn desktop: $(result)"
+
+    # The report finds an app's output in the log directory itself and in one of its own, and the verdict lines close it.
+    finder_log 101 105 > "$logs/windowserver.log"
+    echo 'DEBUG x: mach routine=GetSessionPort id=29010 port=Service pid=400 outcome=answered' >> "$logs/windowserver.log"
+    echo 'INFO x: unhandled routine=SomethingNew id=29999 port=Connection pid=400' >> "$logs/windowserver.log"
+    echo 'relay says hello' > "$logs/mach-relay.log"
+    echo 'finder says hello' > "$logs/app.log"
+    mkdir "$logs/textedit"
+    echo 'textedit says hello' > "$logs/textedit/app.log"
+    app_end='Finder exited rc=124' DPREFIX=$tmp/no-such-prefix
+    apple_skylight_report > /dev/null 2>&1
+    printed=$(apple_skylight_verdict "$logs/windowserver.log")
+    report=$(cat "$logs/apple-skylight-report.txt")
+    for each in '  GetSessionPort 29010 answered x1' '(first call) unhandled routine=SomethingNew id=29999' '== how the apps ended: Finder exited rc=124' \
+        'finder says hello' 'textedit says hello' 'relay says hello' '-- aw-finder.json' "$desktop"; do
+        [[ $report == *"$each"* ]] || fail "the report lacks: $each"
+    done
+    [[ $printed == 'APPLE_SKYLIGHT_EVENTS app=finder '*$'\n''APPLE_SKYLIGHT_BACKING app=finder '*$'\n''APPLE_SKYLIGHT_LATENCY '*$'\n''APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SomethingNew' \
+        && $report == *"$printed" ]] || fail "the verdict lines: $printed"
+)
+# Which SkyLight an app loaded: Apple's from the cache passes; ours, which brings SkyLightStock, both, or none do not.
+image() { apple_skylight_image_line finder "$tmp/app.log"; }
+sky_line() { echo "dyld: loaded: <$1> /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/$2"; }
+other=B6B28367-511E-3573-A48B-ABB3C25BD484
+{ sky_line "$apple_skylight_uuid" SkyLight; echo 'dyld: loaded: <2907CD2F-A115-34CF-BB9D-DCFEBAEE78F3> /System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient'; } > "$tmp/app.log"
+[[ $(image) == "APPLE_SKYLIGHT_IMAGE app=finder skylight=apple images=SkyLight:$apple_skylight_uuid" ]] || fail "Apple's SkyLight: $(image)"
+{ sky_line "$other" SkyLight; sky_line "$apple_skylight_uuid" SkyLightStock; } > "$tmp/app.log"
+[[ $(image || true) == "APPLE_SKYLIGHT_IMAGE app=finder skylight=not-apple images=SkyLight:$other,SkyLightStock:$apple_skylight_uuid" ]] || fail "our SkyLight: $(image)"
+if image > /dev/null; then fail 'our SkyLight passed'; fi
+{ sky_line "$apple_skylight_uuid" SkyLight; sky_line "$other" SkyLight; } > "$tmp/app.log"
+if image > /dev/null; then fail 'two SkyLights passed'; fi
+echo 'dyld: Library not loaded' > "$tmp/app.log"
+[[ $(image || true) == 'APPLE_SKYLIGHT_IMAGE app=finder skylight=none images=none' ]] || fail "no SkyLight: $(image)"
+if image > /dev/null; then fail 'no SkyLight passed'; fi
 use_mode calculator
 
 # Forgetting the apps' windows removes their saved state and nothing else, and nothing at all outside the prefix.
-forget() { (DPREFIX=$1; apple_skylight_forget_windows) 2>&1; }
+forget() { (DPREFIX=$1; apple_skylight_forget_windows com.apple.calculator com.apple.TextEdit) 2>&1; }
 prefix=$tmp/state-prefix
 saved="$prefix/Users/$(id -un)/Library/Saved Application State"
 mkdir -p "$prefix"
@@ -357,6 +459,9 @@ touch "$saved/com.apple.calculator.savedState/windows.plist"
 forget "$prefix" || fail 'removing the saved state failed'
 [[ ! -e $saved/com.apple.calculator.savedState && ! -e $saved/com.apple.TextEdit.savedState ]] || fail 'the saved state is still there'
 [[ -d $saved/com.apple.finder.savedState ]] || fail "another app's saved state was removed"
+mkdir "$saved/com.apple.TextEdit.savedState"
+(DPREFIX=$prefix; apple_skylight_forget_windows com.apple.finder) || fail "removing Finder's saved state failed"
+[[ ! -e $saved/com.apple.finder.savedState && -d $saved/com.apple.TextEdit.savedState ]] || fail "Finder's saved state is still there, or TextEdit's is not"
 outside=$tmp/outside
 mkdir -p "$outside/com.apple.calculator.savedState" "$outside/com.apple.TextEdit.savedState"
 rm -r "$saved"
@@ -404,6 +509,11 @@ front_window() { # PID LEVEL
 }
 calc_pid=12 text_pid=34 sock=unused failed_checks=0
 front_window 12 0
+# A window list gets a long label only as a file name; a list that cannot be fetched says so.
+apple_skylight_window_list sock menu-perf-218,12-open || fail 'the window list was not saved'
+[[ -s $logs/aw-menu-perf-218,12-open.json && ! -e $logs/aw-new.json ]] || fail 'the window list has the wrong name'
+if front_list=$tmp/no-such-list apple_skylight_window_list sock gone > "$tmp/front.out" 2> /dev/null; then fail 'a missing window list passed'; fi
+[[ $(cat "$tmp/front.out") == 'window list unavailable (gone)' && ! -e $logs/aw-gone.json ]] || fail "a missing window list: $(cat "$tmp/front.out")"
 check_front a calculator > "$tmp/front.out"
 [[ $(cat "$tmp/front.out") == 'PASS front a expected=calculator pid=12 wid=104' && $failed_checks == 0 ]] || fail "Calculator in front: $(cat "$tmp/front.out")"
 check_front b textedit > "$tmp/front.out"

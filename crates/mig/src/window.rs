@@ -15,7 +15,7 @@ use zerocopy::little_endian::{I32, U32};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
 use crate::body::{BodyReader, Codec, Field, InlineRegion, List, Name, OutOfLine};
-use crate::macros::{calls, request};
+use crate::macros::{calls, request, wire};
 use crate::menu_bar::SetMenuBars;
 use crate::message::{Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::{Region, Unestablished};
@@ -417,14 +417,7 @@ impl TransformSelector {
     pub const MAIN: Self = Self(0x7fff_ff00);
 }
 
-impl Field for TransformSelector {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
+wire!(newtype Field: TransformSelector);
 
 request! {
     /// `GetWindowTransform` (29234): the transform from the desktop to a window (4 samples). Reply:
@@ -880,14 +873,7 @@ impl WindowRight {
     }
 }
 
-impl Field for WindowRight {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
+wire!(newtype Field: WindowRight);
 
 request! {
     /// `GetWindowRightHolder` (29216): the connection that has a right to a window (81 samples, 64 of them for right 4 and

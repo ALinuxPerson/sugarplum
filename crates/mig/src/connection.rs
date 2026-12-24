@@ -13,8 +13,8 @@ use sugarplum_models::{
     SymbolicHotKey, UpdateSeed, VirtualKeycode, WindowId, WindowLocal, WindowTags,
 };
 
-use crate::body::{BodyReader, Field, List, Name, OutOfLine, OutOfLineList, Words};
-use crate::macros::{calls, request};
+use crate::body::{BodyReader, List, Name, OutOfLine, OutOfLineList, Words};
+use crate::macros::{calls, request, wire};
 use crate::message::{Disposition, Message, MessageBuilder, MigError};
 use crate::region::{Region, Unestablished};
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -398,16 +398,7 @@ impl ReplyMessage for GetSymbolicHotKeyValuesAndStatesReply {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct HotKeyId(pub u64);
 
-/// The number's low word, then its high.
-impl Words for HotKeyId {
-    const WORDS: usize = u64::WORDS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.0)
-    }
-}
+wire!(newtype u64: HotKeyId);
 
 bitflags! {
     /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
@@ -420,14 +411,7 @@ bitflags! {
     }
 }
 
-impl Field for HotKeyOptions {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits_retain(word)
-    }
-    fn word(self) -> u32 {
-        self.bits()
-    }
-}
+wire!(bitflags Field: HotKeyOptions);
 
 request! {
     /// `SetHotKey` (29400): ask for an event whenever a key is pressed, whichever app has the keyboard (6 samples in the

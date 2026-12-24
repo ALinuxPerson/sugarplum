@@ -54,6 +54,7 @@ use sugarplum_models::{
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
 
+use crate::macros::wire;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
 use crate::region::Region;
 
@@ -154,27 +155,7 @@ impl Words for HostTime {
     }
 }
 
-/// A structural region id: a `u64`.
-impl Words for StructuralRegionId {
-    const WORDS: usize = u64::WORDS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.0)
-    }
-}
-
-/// A Space id: a `u64`.
-impl Words for SpaceId {
-    const WORDS: usize = u64::WORDS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.0)
-    }
-}
+wire!(newtype u64: StructuralRegionId, SpaceId);
 
 /// A display's UUID: its 16 bytes, in the order it is written.
 impl Words for DisplayUuid {
@@ -257,94 +238,18 @@ impl Field for OrderMode {
         i32::from(self).word()
     }
 }
-impl Field for EventFlags {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits_retain(word)
-    }
-    fn word(self) -> u32 {
-        self.bits()
-    }
-}
-impl Field for Pid {
-    fn from_word(word: u32) -> Self {
-        Self(Field::from_word(word))
-    }
-    fn word(self) -> u32 {
-        self.0.word()
-    }
-}
-impl Field for ConnectionId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for DisplayId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for DisplayChangedSeed {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for UpdateSeed {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for ColorSpaceId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for SymbolicHotKey {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for SpaceMask {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
-impl Field for EventMask {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits_retain(word)
-    }
-    fn word(self) -> u32 {
-        self.bits()
-    }
-}
-impl Field for WindowId {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
+wire!(newtype Field:
+    Pid,
+    ConnectionId,
+    DisplayId,
+    DisplayChangedSeed,
+    UpdateSeed,
+    ColorSpaceId,
+    SymbolicHotKey,
+    SpaceMask,
+    WindowId,
+);
+wire!(bitflags Field: EventFlags, EventMask);
 impl Field for WindowLevel {
     fn from_word(word: u32) -> Self {
         Self::from(word as i32)
@@ -861,6 +766,22 @@ mod tests {
         // A flag is its low byte: the other three are not initialized.
         assert_eq!(read(&[0, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(false));
         assert_eq!(read(&[1, 0xaa, 0xaa, 0xaa], |body| body.value()), Ok(true));
+    }
+
+    #[test]
+    fn a_wrapped_number_and_a_flag_set_are_carried_as_they_are() {
+        let pid = Pid(0xffff_fffe);
+        let mask = EventMask::from_bits_retain(0x8000_0001);
+        let space = SpaceId(0x4_0000_0003);
+        let fields = written(|message| message.value(pid).value(mask).value(space));
+        assert_eq!(
+            <[U32]>::ref_from_bytes(&fields).unwrap(),
+            [0xffff_fffe, 0x8000_0001, 3, 4]
+        );
+        let back = read(&fields, |body| {
+            Ok((body.value()?, body.value()?, body.value()?))
+        });
+        assert_eq!(back, Ok((pid, mask, space)));
     }
 
     #[test]

@@ -16,8 +16,8 @@ use sugarplum_models::{
 use zerocopy::IntoBytes;
 use zerocopy::little_endian::F64;
 
-use crate::body::{BodyReader, Codec, Field, LossyText, MAX_NAME, OutOfLineList};
-use crate::macros::{calls, request};
+use crate::body::{BodyReader, Codec, LossyText, MAX_NAME, OutOfLineList};
+use crate::macros::{calls, request, wire};
 use crate::message::{MessageBuilder, MigError};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
@@ -162,14 +162,7 @@ bitflags! {
     }
 }
 
-impl Field for WindowListOptions {
-    fn from_word(word: u32) -> Self {
-        Self::from_bits_retain(word)
-    }
-    fn word(self) -> u32 {
-        self.bits()
-    }
-}
+wire!(bitflags Field: WindowListOptions);
 
 request! {
     /// `CopyWindowsWithOptionsAndTags` (29526, 50 samples): the windows of Spaces, front to back. Complex, one out-of-line

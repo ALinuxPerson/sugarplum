@@ -13,36 +13,22 @@ use sugarplum_models::{
 use zerocopy::little_endian::{F32, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
-use crate::body::{BodyReader, Field, List, LossyText, MAX_NAME, Words};
-use crate::macros::request;
-use crate::message::{Disposition, MessageBuilder, MigError, NdrRecord, status_reply};
+use crate::body::{List, LossyText, MAX_NAME};
+use crate::macros::{request, wire};
+use crate::message::{Disposition, MessageBuilder, NdrRecord, status_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
 
 /// A word the client sends or the server answers that is carried as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Word(pub u32);
 
-impl Field for Word {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
+wire!(newtype Field: Word);
 
 /// A notification or event kind number in an interest list: Big Sur's own numbering, not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct NotifyKind(pub u32);
 
-impl Field for NotifyKind {
-    fn from_word(word: u32) -> Self {
-        Self(word)
-    }
-    fn word(self) -> u32 {
-        self.0
-    }
-}
+wire!(newtype Field: NotifyKind);
 
 /// The most kinds one interest list has: `cmp rdx, 0x400; ja` in `__XSetProcessNotifyInterests`, and the same in
 /// `__XSetConnectionNotifyInterests`.
@@ -124,15 +110,7 @@ request! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GestureMask(pub u64);
 
-impl Words for GestureMask {
-    const WORDS: usize = u64::WORDS;
-    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
-        body.value().map(Self)
-    }
-    fn write(self, message: MessageBuilder) -> MessageBuilder {
-        message.value(self.0)
-    }
-}
+wire!(newtype u64: GestureMask);
 
 request! {
     /// `SetNotifications` (29319): change the notification bits of this connection for one process.
@@ -684,7 +662,7 @@ mod tests {
     use sugarplum_models::PortKind;
 
     use super::*;
-    use crate::message::{Message, encode_request};
+    use crate::message::{Message, MigError, encode_request};
     use crate::request::{Call, decode};
 
     use crate::connection::{CopySpaces, CopySpacesForWindows};

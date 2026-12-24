@@ -1,5 +1,5 @@
-//! The macros that declare what the server decodes: `request!` for one routine's request, and `calls!` for the enum of a
-//! module's requests.
+//! The macros that declare what the server decodes: `request!` for one routine's request, `calls!` for the enum of a
+//! module's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
 //!
 //! # `request!`
 //!
@@ -57,6 +57,22 @@
 //! [`Call`](crate::request::Call), which has every request, takes two more blocks: `groups` are variants that hold another
 //! such enum, tried in order for an id that none of its own requests has, and `otherwise` is the variant for a request that
 //! is not decoded. `decode` never returns that one, and `encode` is `None` for it.
+//!
+//! # `wire!`
+//!
+//! The [`Field`](crate::body::Field) or [`Words`](crate::body::Words) of types that are carried as the number they hold.
+//!
+//! ```text
+//! wire!(newtype Field: Pid, WindowId);
+//! wire!(bitflags Field: EventFlags, EventMask);
+//! wire!(newtype u64: SpaceId);
+//! ```
+//!
+//! - `newtype Field` is for a tuple struct around another `Field`, such as a `u32`, and is that field's word.
+//! - `bitflags Field` is for a `bitflags` set of a `u32`. It keeps the bits that have no name.
+//! - `newtype u64` is for a tuple struct around a `u64`, which is two words: the low, then the high.
+//!
+//! A type that is converted on the way, or has a layout of its own, implements the trait by hand.
 
 /// Declare a request, as the [module](self) describes.
 macro_rules! request {
@@ -216,7 +232,45 @@ macro_rules! calls {
     };
 }
 
-pub(crate) use {calls, request};
+/// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [module](self) describes.
+macro_rules! wire {
+    (newtype Field: $($name:ty),+ $(,)?) => {$(
+        impl $crate::body::Field for $name {
+            fn from_word(word: u32) -> Self {
+                Self($crate::body::Field::from_word(word))
+            }
+            fn word(self) -> u32 {
+                $crate::body::Field::word(self.0)
+            }
+        }
+    )+};
+
+    (bitflags Field: $($name:ty),+ $(,)?) => {$(
+        impl $crate::body::Field for $name {
+            fn from_word(word: u32) -> Self {
+                Self::from_bits_retain(word)
+            }
+            fn word(self) -> u32 {
+                self.bits()
+            }
+        }
+    )+};
+
+    (newtype u64: $($name:ty),+ $(,)?) => {$(
+        /// A `u64`: its low word, then its high.
+        impl $crate::body::Words for $name {
+            const WORDS: usize = <u64 as $crate::body::Words>::WORDS;
+            fn read(body: &mut $crate::body::BodyReader<'_>) -> Result<Self, $crate::message::MigError> {
+                body.value().map(Self)
+            }
+            fn write(self, message: $crate::message::MessageBuilder) -> $crate::message::MessageBuilder {
+                message.value(self.0)
+            }
+        }
+    )+};
+}
+
+pub(crate) use {calls, request, wire};
 
 #[cfg(test)]
 mod tests {

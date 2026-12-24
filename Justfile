@@ -9,6 +9,8 @@ check:
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver
+    # Natively, to count the relay's port names: under Rosetta some appear that are not its own (#126).
+    AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo test -p sugarplum-mach-relay --test relay
     RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
     python3 scripts/check-cargo-manifests.py --self-test
     python3 scripts/check-cargo-manifests.py

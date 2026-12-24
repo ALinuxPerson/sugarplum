@@ -40,7 +40,9 @@ use mach2::message::{
 };
 use mach2::port::mach_port_t;
 
-pub use memory::{Access, Mapping, MemoryObject, OutOfBounds, mapped_bytes, port_name_count};
+pub use memory::{
+    Access, Mapping, MemoryObject, OutOfBounds, is_translated, mapped_bytes, port_name_count,
+};
 pub use message::{
     Descriptor, DescriptorKind, Destination, OutgoingMessage, ReceivedMessage, Region, RightKind,
     receive,

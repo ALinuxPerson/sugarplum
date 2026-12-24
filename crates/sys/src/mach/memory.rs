@@ -287,6 +287,26 @@ pub fn port_name_count() -> Result<usize, MachError> {
     Ok(name_count as usize)
 }
 
+/// Whether Rosetta is translating this process. [`port_name_count`] can then count names that this
+/// process's own code did not make.
+#[must_use]
+pub fn is_translated() -> bool {
+    let mut translated: i32 = 0;
+    let mut size = size_of::<i32>();
+    // SAFETY: a NUL-terminated name, an out pointer to `size` bytes and no new value.
+    let code = unsafe {
+        libc::sysctlbyname(
+            c"sysctl.proc_translated".as_ptr(),
+            (&raw mut translated).cast(),
+            &mut size,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    // An Intel Mac does not have the value, and the call fails.
+    code == 0 && translated == 1
+}
+
 /// The size of this task's untagged anonymous memory regions, in bytes: what a test compares before and after to see
 /// that no out-of-line region was leaked. The allocator's memory is tagged and does not count, so the figure moves only
 /// with regions made by `mach_vm_allocate` (and received out-of-line memory), not with the heap.

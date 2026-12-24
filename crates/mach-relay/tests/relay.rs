@@ -9,7 +9,8 @@
 //!
 //! Then the failure scenarios run in the same process as the relay, with a leak meter: the task's port names and
 //! mapped regions are counted before and after many repetitions of each scenario (the relay's ports and the clients'
-//! are all in this one task), and they must come back to where they were.
+//! are all in this one task), and they must come back to where they were. The port names are judged in a native run only,
+//! because under Rosetta some appear that are not the relay's.
 
 #![forbid(unsafe_code)]
 
@@ -49,7 +50,7 @@ mod imp {
     use sugarplum_sys::launch_services;
     use sugarplum_sys::mach::{
         self as kernel, Descriptor, Destination, Mapping, OutgoingMessage, ReceiveRight,
-        ReceivedMessage, Semaphore, SendRight, mapped_bytes, port_name_count,
+        ReceivedMessage, Semaphore, SendRight, is_translated, mapped_bytes, port_name_count,
     };
 
     const PING: MessageId = MessageId(29300);
@@ -982,6 +983,10 @@ mod imp {
 
     /// Run `scenario` `reps` times and require that the port names and mapped memory are what they were before. One
     /// run first, for whatever the process keeps for good (threads, the first connection).
+    ///
+    /// The names do not count under Rosetta. Names that are not the relay's were seen to come there, and to stay for as long
+    /// as they were watched, up to 12 seconds (#126): an ended thread leaves a dead name until later threads are created, and
+    /// one receive right appears that `sugarplum-sys` did not make, whose origin is not known. No native run had either.
     fn leak_meter(
         label: &str,
         reps: usize,
@@ -1001,9 +1006,8 @@ mod imp {
             "LEAK {label}: {reps} repetitions in {:.1} s; port names {names} -> {after_names}, mapped bytes {memory} -> {after_memory}",
             started.elapsed().as_secs_f64()
         );
-        // A name or two can go away on their own (a thread of the process ending after the warm-up; under Rosetta the
-        // runtime's); a leak adds at least one for every repetition.
-        if after_names > names {
+        // Fewer names than before is no leak: the baseline can hold a name that goes away later.
+        if after_names > names && !is_translated() {
             return Err(format!(
                 "{label}: {names} port names before and {after_names} after"
             ));
@@ -1042,6 +1046,9 @@ mod imp {
         compositor: &Compositor,
         relay: &thread::JoinHandle<Result<(), sugarplum_mach_relay::relay::Error>>,
     ) -> Result<(), String> {
+        if is_translated() {
+            println!("under Rosetta: port names are counted only in the native run");
+        }
         let shared = &compositor.shared;
         let client = Client::new(name)?;
         let session = session_right(&client)?;

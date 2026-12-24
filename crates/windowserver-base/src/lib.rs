@@ -20,6 +20,7 @@ mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
+mod transform;
 mod window;
 mod window_list;
 
@@ -35,6 +36,7 @@ pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use sessions::BufferOwner;
+pub use transform::{TransformError, WindowTransform};
 pub use window::{Window, WindowKey};
 pub use window_list::WindowListRequest;
 
@@ -167,6 +169,17 @@ impl<B: Backings> WindowServer<B> {
     /// Where the pointer is.
     pub const fn pointer_position(&self) -> DesktopPoint {
         self.pointer.position
+    }
+
+    /// Where to draw the cursor: at the pointer, or `None` while an app hides it ([`Self::obscure_cursor`]).
+    pub fn cursor_position(&self) -> Option<DesktopPoint> {
+        self.pointer.cursor()
+    }
+
+    /// Hide the cursor for the app `pid` until the pointer next moves to another place, as an app asks while the user types.
+    /// Only the front app may: nothing happens for another. Returns whether the screen changed.
+    pub fn obscure_cursor(&mut self, pid: Pid) -> bool {
+        self.sessions.active == Some(pid) && self.pointer.obscure()
     }
 
     /// The app that has the menu bar and keyboard.
@@ -311,18 +324,18 @@ impl<B: Backings> WindowServer<B> {
         view
     }
 
-    /// Whether a window is fading out, so the screen changes with time and wants a frame every
+    /// Whether a window's opacity is changing, so the screen changes with time and wants a frame every
     /// [`FADE_STEP`] until it is over.
     pub fn fading(&self) -> bool {
-        self.windows.iter().any(Window::is_fading)
+        self.windows.iter().any(Window::has_fade)
     }
 
     /// Move the fades to `now`. The first call after a fade began is when it
-    /// starts, so a frame is drawn at full opacity first. Returns whether anything changed.
+    /// starts, so a frame is drawn at the opacity it starts from first. Returns whether anything changed.
     pub fn tick(&mut self, now: HostTime) -> bool {
         let mut changed = false;
         for win in self.windows.iter_mut() {
-            if win.is_fading() {
+            if win.has_fade() {
                 changed = true;
                 if win.advance_fade(now) {
                     tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");

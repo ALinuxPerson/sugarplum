@@ -3,12 +3,13 @@
 
 use sugarplum_mig::connection::{
     AcceleratorId, AddStructuralRegionOfType, AppShowHideOp, CoalesceEventsInMask,
-    CompleteServiceReq, ConnectionCall, CopyColorSpace, CopySessionClientDictionary, CopySpaces,
-    CopySpacesForWindows, DequeueHideOrShowServiceReq, DisableUpdateForConnection,
-    DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess,
-    ForceWaitCursorActive, GetConnectionProperty, GetOnScreenWindowCount, GetPortStreamOutofline,
-    GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled,
-    MAX_LISTED_WINDOWS, RECORDED_COLOR_SPACES, ReenableUpdateForConnectionSync, RegisterColorSpace,
+    CompleteServiceReq, ConnectionCall, ConnectionSetSpinning, CopyColorSpace,
+    CopySessionClientDictionary, CopySpaces, CopySpacesForWindows, DequeueHideOrShowServiceReq,
+    DisableUpdateForConnection, DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming,
+    EnsureSpaceSwitchToActiveProcess, ForceWaitCursorActive, GetConnectionProperty,
+    GetOnScreenWindowCount, GetPortStreamOutofline, GetWindowListWithTags,
+    GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
+    ObscureCursor, RECORDED_COLOR_SPACES, ReenableUpdateForConnectionSync, RegisterColorSpace,
     RemoveStructuralRegion, ReserveStructuralRegionIDRange, SetBackgroundEventMaskAndShape,
     SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, SetSymbolicHotKeyWithOption, ShowCursor,
@@ -101,6 +102,7 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::SeedValid(_)
         | C::KeyFocus(_)
         | C::CursorRegistered(_)
+        | C::ObscureCursor(_)
         | C::ColorSpace(_)
         | C::GetProperty(_) => Outcome::Answered,
         C::Coalesce(_)
@@ -111,6 +113,7 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::SetHotKey(_)
         | C::RemoveHotKey(_)
         | C::SetCursor(_)
+        | C::Spinning(_)
         | C::SetProperty(_)
         | C::ShowHide(_)
         | C::CompleteService(_)
@@ -144,7 +147,7 @@ impl<B: Backings> MachWindowServer<B> {
         fx: &mut Effects,
     ) -> Answer {
         use ConnectionCall as C;
-        if let Some(answer) = self.session_call(client, &call) {
+        if let Some(answer) = self.session_call(client, &call, fx) {
             return answer;
         }
         let Some(mach) = self.clients.mach_mut(client) else {
@@ -170,6 +173,10 @@ impl<B: Backings> MachWindowServer<B> {
                     "ForceWaitCursorActive: not acted on"
                 );
                 reply(done::<ForceWaitCursorActive>())
+            }
+            C::Spinning(request) => {
+                mach.spinning = request.spinning;
+                reply(done::<ConnectionSetSpinning>())
             }
             // There is no trackpad with pressure sensing.
             C::PressureConfiguration(request) => {
@@ -254,6 +261,7 @@ impl<B: Backings> MachWindowServer<B> {
             | C::WindowList(_)
             | C::OnScreenCount(_)
             | C::ShowCursor(_)
+            | C::ObscureCursor(_)
             | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(mach, client, request),
         }
@@ -263,8 +271,13 @@ impl<B: Backings> MachWindowServer<B> {
     ///
     /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
     /// `SetSymbolicHotKeyEnabled`, `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
-    /// `ShowCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
-    fn session_call(&mut self, client: ConnectionId, call: &ConnectionCall) -> Option<Answer> {
+    /// `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
+    fn session_call(
+        &mut self,
+        client: ConnectionId,
+        call: &ConnectionCall,
+        fx: &mut Effects,
+    ) -> Option<Answer> {
         use ConnectionCall as C;
         let ids = |ids: Vec<SpaceId>| ids.iter().flat_map(|id| id.0.to_le_bytes()).collect();
         Some(match call {
@@ -285,6 +298,16 @@ impl<B: Backings> MachWindowServer<B> {
                     "ShowCursor: not acted on"
                 );
                 reply(done::<ShowCursor>())
+            }
+            C::ObscureCursor(request) => {
+                let Some(pid) = self.server.pid_of(request.cid) else {
+                    let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
+                    return Some(reply(status_reply(ObscureCursor::ID, code)));
+                };
+                let hidden = self.server.obscure_cursor(pid);
+                tracing::debug!(pid = pid.0, hidden, "ObscureCursor");
+                fx.redraw |= hidden;
+                reply(done::<ObscureCursor>())
             }
             // No display has an accelerator. Its id is the unit, as in every recorded reply.
             C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit))),

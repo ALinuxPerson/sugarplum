@@ -54,6 +54,9 @@ pub struct MachConnection {
     pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
     /// `SetRegisteredCursor`: the cursor the client made current.
     pub current_cursor: Option<String>,
+    /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
+    /// there is none of here.
+    pub spinning: bool,
     /// `SetConnectionProperty`: each value as the plist bytes the client sent.
     pub properties: std::collections::BTreeMap<String, Vec<u8>>,
     /// Show and hide requests other processes made of this one (`AppShowHideOp`), oldest first, until the client
@@ -114,6 +117,7 @@ impl MachConnection {
             own_hot_keys: std::collections::BTreeMap::new(),
             structural_ranges: Vec::new(),
             current_cursor: None,
+            spinning: false,
             properties: std::collections::BTreeMap::new(),
             service_requests: std::collections::VecDeque::new(),
             events: crate::events::EventQueue::new(),

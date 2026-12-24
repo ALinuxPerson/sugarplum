@@ -1,15 +1,15 @@
 //! What Calculator on Apple's SkyLight asks for while a menu opens and closes: ordering, finding the window at a point,
-//! Spaces, hot keys and closing windows.
+//! Spaces, hot keys and closing windows. At the end is what TextEdit asks for besides, while its window opens and is resized.
 //!
 //! `fixtures/calculator-menu.txt` has the recorded requests of the first menu of `goal27-mig-menu3`, in the same form as
 //! `calculator-windows.txt`.
 
 use rustc_hash::FxHashMap;
 use sugarplum_mig::connection::{
-    AcceleratorForDisplayNumber, ForceWaitCursorActive, GetSymbolicHotKeyRepresentation,
-    GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates, HotKeyId, HotKeyOptions,
-    IsSymbolicHotKeyEnabled, KeyEquivalent, RemoveHotKey, SessionUser, SetHotKey,
-    SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
+    AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
+    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
+    HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
+    SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
@@ -18,15 +18,16 @@ use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    SetActiveMenuBarDisplayIdentifier, SpaceCopyName, SpaceGetType, WindowListOptions,
+    SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape, SpaceCopyName, SpaceGetType,
+    WindowListOptions,
 };
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{
-    BlockWindowOrdering, CreateWindow, FindWindow, GetWindowLevel, GetWindowOwner,
-    GetWindowRightHolder, GetWindowTags, GetWindowTransform,
+    BlockWindowOrdering, CreateWindow, FadeTime, FindWindow, GetWindowLevel, GetWindowOwner,
+    GetWindowRightHolder, GetWindowSnappingRects2, GetWindowTags, GetWindowTransform,
     MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, SetMouseFocusWindow, SetWindowLevel,
-    SetWindowListTags, ShapeWindow, TerminateWindow, WindowRight,
-    WindowRoutingRecordsForScreenLocation,
+    SetWindowListAlpha, SetWindowListTags, SetWindowTransform, ShapeWindow, TerminateWindow,
+    WindowRight, WindowRoutingRecordsForScreenLocation,
 };
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
@@ -35,7 +36,7 @@ use sugarplum_models::{
     VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
+use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
 use sugarplum_windowserver_mach::MachWindowServer;
 use sugarplum_windowserver_mach::limits::MAX_OWN_HOT_KEYS_PER_CONNECTION;
 
@@ -115,6 +116,15 @@ fn presenter(server: &mut Server, client: Client) -> Client {
     let presenter = socket(server, client.pid.0);
     let _ = socket_message(server, presenter, ClientMessage::Present);
     presenter
+}
+
+/// Make `client`'s process the front app.
+fn activate(server: &mut Server, client: Client) {
+    let activate = ClientMessage::ActivatePid {
+        target: client.pid,
+        options: sugarplum_models::FrontOptions::empty(),
+    };
+    let _ = socket_message(server, client, activate);
 }
 
 fn reply(fx: &Effects) -> Vec<u8> {
@@ -317,11 +327,7 @@ fn a_menu_opens_over_the_bar_and_the_app_closes_and_opens_again() {
     let presenting = presenter(&mut server, app);
     let main = window(&mut server, app, presenting, (200, 0), (232, 321));
     assert_eq!(order(&mut server, app, main, 1, WindowId::NONE), 0);
-    let activate = ClientMessage::ActivatePid {
-        target: app.pid,
-        options: sugarplum_models::FrontOptions::empty(),
-    };
-    let _ = socket_message(&mut server, app, activate);
+    activate(&mut server, app);
     // The menu covers a part of the bar and a part of the app's window.
     let menu = window(&mut server, app, presenting, (210, 10), (150, 100));
     assert_eq!(on_screen(&server), [main]);
@@ -418,11 +424,7 @@ fn the_menu_bar_window_has_an_owner_a_level_and_a_transform_and_nothing_else() {
     // First with no app in front, so nobody owns the bar, then with the app as the bar's owner.
     for in_front in [false, true] {
         if in_front {
-            let activate = ClientMessage::ActivatePid {
-                target: app.pid,
-                options: sugarplum_models::FrontOptions::empty(),
-            };
-            let _ = socket_message(&mut server, app, activate);
+            activate(&mut server, app);
             assert_eq!(
                 find(&mut server, app, 220, 15, FRONT),
                 [220, 15, bar.0, app.id.0],
@@ -979,11 +981,7 @@ fn every_right_to_a_window_is_its_owners_and_the_menu_bars_are_the_front_apps() 
     let bar = WindowId::MENU_BAR;
     assert_eq!(holder(&mut server, app, bar, 1), [0, 0], "no app in front");
     for front in [app, other] {
-        let activate = ClientMessage::ActivatePid {
-            target: front.pid,
-            options: sugarplum_models::FrontOptions::empty(),
-        };
-        let _ = socket_message(&mut server, front, activate);
+        activate(&mut server, front);
         for asking in [app, other] {
             for right in [1, 2, 4] {
                 assert_eq!(holder(&mut server, asking, main, right), [0, app.id.0]);
@@ -1093,4 +1091,190 @@ fn the_session_port_shows_the_cursor_and_has_no_accelerators() {
         assert_eq!(message.port(0), Some(PortHandle::NULL));
         assert_eq!(message.body[8..], unit.to_le_bytes());
     }
+}
+
+/// The `MIG_BAD_ARGUMENTS` a request about another connection's window is answered with, as the word of its status.
+const BAD_ARGUMENTS: u32 = (-304i32).cast_unsigned();
+
+#[test]
+fn a_window_is_drawn_with_the_alpha_and_transforms_its_owner_sets() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let other = connect(&mut server, 101);
+    let wid = window(&mut server, app, presenting, (118, 54), (586, 476));
+    assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
+    let set_alpha = |wid, alpha, duration| SetWindowListAlpha {
+        wid,
+        alpha,
+        duration: FadeTime::from_secs_f32(duration),
+    };
+    let drawn = |server: &Server| server.server().window((app.pid, wid)).unwrap().alpha();
+    let fx = send(
+        &mut server,
+        app,
+        PortKind::Connection,
+        9,
+        &set_alpha(wid, 0.25, 0.0).encode(),
+    );
+    assert!(fx.redraw && status(&reply(&fx)) == 0);
+    assert_eq!(drawn(&server).to_bits(), 0.25f32.to_bits());
+    // Neither a number that is not one nor another app changes it.
+    for (asking, request, answer) in [
+        (app, set_alpha(wid, f32::NAN, 0.0), 0),
+        (app, set_alpha(wid, 1.0, f32::NAN), 0),
+        (app, set_alpha(wid, 1.0, f32::INFINITY), 0),
+        (app, set_alpha(WindowId(9999), 1.0, 0.0), 1000),
+        (other, set_alpha(wid, 1.0, 0.0), BAD_ARGUMENTS),
+    ] {
+        let answered = call(&mut server, asking, &request);
+        assert_eq!(status(&answered), answer, "{request:?}");
+        assert_eq!(drawn(&server).to_bits(), 0.25f32.to_bits(), "{request:?}");
+    }
+    let answered = call(&mut server, app, &set_alpha(wid, 1.0, 0.2));
+    assert_eq!(status(&answered), 0);
+    assert!(server.server().fading());
+
+    // A step of the opening animation, as recorded: the main transform has the window's corner in it.
+    let opening = TransformPlacement(0x800_0000);
+    let set = |wid, scale, x, y| SetWindowTransform {
+        placement: opening,
+        options: 0,
+        wid,
+        transform: euclid::Transform2D::new(scale, 0.0, 0.0, scale, x, y),
+    };
+    let step = set(wid, 11.815_763, -3_169.019, -2_574.152);
+    let fx = send(&mut server, app, PortKind::Connection, 9, &step.encode());
+    assert!(fx.redraw && status(&reply(&fx)) == 0);
+    let get = |server: &mut Server, placement| {
+        let words = words(&call(server, app, &GetWindowTransform { wid, placement }));
+        assert_eq!((words.len(), words[0], words[1]), (8, 0, 0));
+        let real = |at: usize| f32::from_bits(words[at]);
+        [real(2), real(5), real(6), real(7)]
+    };
+    let near = |got: [f32; 4], want: [f32; 4]| {
+        assert!(
+            got.iter()
+                .zip(want)
+                .all(|(got, want)| (got - want).abs() < 1e-2),
+            "{got:?} is not {want:?}"
+        );
+    };
+    let stored = [11.815_763, 11.815_763, -3_169.019, -2_574.152];
+    let main = [11.815_763, 11.815_763, -4_563.279, -3_212.203];
+    near(get(&mut server, opening), stored);
+    near(get(&mut server, TransformPlacement::MAIN), main);
+    for (asking, request, answer) in [
+        (app, set(wid, 0.0, 1.0, 1.0), 0),
+        (app, set(wid, f32::NAN, 1.0, 1.0), 0),
+        (app, set(WindowId(9999), 2.0, 0.0, 0.0), 1000),
+        (other, set(wid, 2.0, 0.0, 0.0), BAD_ARGUMENTS),
+    ] {
+        let answered = call(&mut server, asking, &request);
+        assert_eq!(status(&answered), answer, "{request:?}");
+        near(get(&mut server, opening), stored);
+    }
+    // The last step is the identity.
+    assert_eq!(status(&call(&mut server, app, &set(wid, 1.0, 0.0, 0.0))), 0);
+    near(get(&mut server, opening), [1.0, 1.0, 0.0, 0.0]);
+    near(
+        get(&mut server, TransformPlacement::MAIN),
+        [1.0, 1.0, -118.0, -54.0],
+    );
+}
+
+#[test]
+fn a_resize_is_told_the_windows_and_the_screen_to_snap_to() {
+    fn snapping(server: &mut Server, client: Client, wid: WindowId, max: u64) -> Vec<u32> {
+        let request = GetWindowSnappingRects2 {
+            wid,
+            max_rects: max,
+            max_screens: max,
+        };
+        words(&call(server, client, &request))
+    }
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let presenting = presenter(&mut server, app);
+    let other = connect(&mut server, 101);
+    let behind = window(&mut server, app, presenting, (840, 60), (232, 321));
+    let front = window(&mut server, app, presenting, (118, 54), (586, 476));
+    for wid in [behind, front] {
+        assert_eq!(order(&mut server, app, wid, 1, WindowId::NONE), 0);
+    }
+    let bits = |real: f64| [real.to_bits() as u32, (real.to_bits() >> 32) as u32];
+    let rect = |sides: [f64; 4]| sides.into_iter().flat_map(bits).collect::<Vec<_>>();
+    let calculator = rect([840.0, 60.0, 232.0, 321.0]);
+    let screen = rect([0.0, 0.0, 1280.0, 800.0]);
+    let count = |answer: &[u32], words: &[u32]| {
+        let found = answer.windows(words.len()).filter(|&at| at == words);
+        found.count()
+    };
+    // Any app may ask. The frame of the window asked about is the last thing in the reply.
+    for asking in [app, other] {
+        let answer = snapping(&mut server, asking, front, 32);
+        assert_eq!(answer[0], 0);
+        assert_eq!(count(&answer, &calculator), 1);
+        assert_eq!(count(&answer, &screen), 1);
+        assert!(answer.ends_with(&rect([118.0, 54.0, 586.0, 476.0])));
+        // With no room for either, only the counts and the frame are left.
+        let none = snapping(&mut server, asking, front, 0);
+        assert_eq!(none.len(), answer.len() - 8 - 2 - 8);
+        assert_eq!((count(&none, &calculator), count(&none, &screen)), (0, 0));
+    }
+    // An unknown window succeeds too, with the screen and a frame of all ones.
+    let unknown = snapping(&mut server, app, WindowId(9999), 32);
+    assert_eq!((unknown[0], count(&unknown, &screen)), (0, 1));
+    assert_eq!(count(&unknown, &calculator), 0);
+    assert!(unknown.ends_with(&[u32::MAX; 8]));
+}
+
+#[test]
+fn a_space_covers_the_display_and_an_app_can_say_that_it_does_not_respond() {
+    let mut server = server();
+    let app = connect(&mut server, 100);
+    let shape = |space| SpaceCopyManagedShape { space };
+    let answer = call(&mut server, app, &shape(SpaceId::USER));
+    let message = Message::parse(&answer).unwrap();
+    assert!(message.header.complex());
+    assert_eq!(message.blob, region(1280, 800).encode());
+    assert_eq!(status(&call(&mut server, app, &shape(SpaceId(99)))), 1010);
+
+    let is_spinning = |server: &Server| server.mach_connection(app.id).unwrap().spinning;
+    assert!(!is_spinning(&server));
+    for spinning in [true, false] {
+        let answered = call(&mut server, app, &ConnectionSetSpinning { spinning });
+        assert_eq!(status(&answered), 0);
+        assert_eq!(is_spinning(&server), spinning);
+    }
+}
+
+#[test]
+fn the_front_app_hides_the_cursor_on_the_session_port_until_the_pointer_moves() {
+    let mut server = server();
+    let front = connect(&mut server, 100);
+    let behind = connect(&mut server, 101);
+    let presenting = presenter(&mut server, front);
+    let wid = window(&mut server, front, presenting, (200, 100), (232, 321));
+    assert_eq!(order(&mut server, front, wid, 1, WindowId::NONE), 0);
+    activate(&mut server, front);
+    let here = DesktopPoint::new(300, 200);
+    server.place_pointer(here);
+    let obscure = |cid| ObscureCursor { cid };
+    for cid in [ConnectionId(0), ConnectionId(9999)] {
+        assert_eq!(ask(&mut server, front, &obscure(cid)), [1001]);
+    }
+    // An app behind it is told it did.
+    assert_eq!(ask(&mut server, behind, &obscure(behind.id)), [0]);
+    assert_eq!(server.server().cursor_position(), Some(here));
+    // Only the first of a run of key presses changes the screen.
+    for redraw in [true, false] {
+        let request = obscure(front.id).encode();
+        let fx = send(&mut server, front, PortKind::Session, 9, &request);
+        assert_eq!((fx.redraw, words(&reply(&fx))), (redraw, vec![0]));
+        assert_eq!(server.server().cursor_position(), None);
+    }
+    let there = DesktopPoint::new(301, 200);
+    let _ = server.input(Input::Motion(there), HostTime::from_nanos(5));
+    assert_eq!(server.server().cursor_position(), Some(there));
 }

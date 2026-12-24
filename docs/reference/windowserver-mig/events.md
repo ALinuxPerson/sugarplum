@@ -395,7 +395,24 @@ Shows the cursor again after `HideCursor` (29816, not recorded). The server coun
 
 - Nothing happens for connection 0 or one that does not exist. The status is always 0. [binary]
 
-Our server: provisional. Not acted on: no connection can hide the cursor.
+Our server: provisional. Not acted on: no connection can hide the cursor with `HideCursor`, and [ObscureCursor](#obscurecursor) is not one of the hides counted.
+
+### ObscureCursor
+
+`29818` · session port · request 36 bytes · reply 36 bytes · 100 samples
+
+Hides the cursor until the pointer moves. AppKit asks while the user types in TextEdit. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id; the sender's in every sample | [mac] |
+
+Reply: status only, 0 in every sample. [mac]
+
+- Connection 0 and one that does not exist get 1001. [binary]
+- Nothing is hidden for a connection that may not set the cursor, and the status is still 0. Nothing changes if the cursor is hidden already. [binary]
+
+Our server: answered. Only the front app may hide the cursor; others get 0 and nothing happens. The cursor is back once the pointer is at another place. The DRM backend stops drawing it, the nested one hides the host's cursor over its window, and screenshots with a cursor go without.
 
 ## Structural and tracking regions
 

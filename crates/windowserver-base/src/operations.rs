@@ -3,17 +3,19 @@
 
 mod ordering;
 
+use std::time::Duration;
+
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopRect, DockOrientation, DockReason,
     GroupOrdering, MenuBarRecord, OrderPlace, Pid, PixelScale, PixelSize, ScreenshotError,
-    ScreenshotFlags, Seq, Stride, WindowId, WindowLevel, WindowTags,
+    ScreenshotFlags, Seq, Stride, TransformPlacement, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{AppPolicy, ClientMessage, DockBounds, FadeProperty, ServerMessage};
 
 use crate::{
-    Backings, ChangeKind, Effects, ScreenshotRequest, Window, WindowKey, WindowListRequest,
-    WindowServer, screenshot, window_list,
+    Backings, ChangeKind, Effects, ScreenshotRequest, TransformError, Window, WindowKey,
+    WindowListRequest, WindowServer, WindowTransform, screenshot, window_list,
 };
 
 /// Where a new window goes on an axis if the app asks for a spot off screen.
@@ -58,6 +60,85 @@ impl<B: Backings> WindowServer<B> {
             "menu bar record"
         );
         changed
+    }
+
+    /// Set how opaque a window is, from 0 to 1, over `duration` or at once if that is zero. Returns whether the screen changed;
+    /// [`Self::fading`] says whether it will. A number that is not one changes nothing.
+    pub fn set_window_alpha(&mut self, key: WindowKey, alpha: f32, duration: Duration) -> bool {
+        let Some(win) = self.windows.get_mut(key).filter(|_| !alpha.is_nan()) else {
+            return false;
+        };
+        tracing::debug!(
+            pid = key.0.0,
+            wid = key.1.0,
+            alpha,
+            ?duration,
+            "window alpha"
+        );
+        win.set_alpha(alpha, duration)
+    }
+
+    /// Set one of the transforms a window is drawn with, or remove it with an identity. The window's frame does not change:
+    /// events, moves and the window lists go by it as before. Returns whether the screen changed.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`TransformError`], and changes nothing, for a transform that has no inverse or one more than a window may have.
+    pub fn set_window_transform(
+        &mut self,
+        key: WindowKey,
+        placement: TransformPlacement,
+        transform: WindowTransform,
+    ) -> Result<bool, TransformError> {
+        let Some(win) = self.windows.get_mut(key) else {
+            return Ok(false);
+        };
+        let changed = win.transforms.set(placement, transform)?;
+        let drawn = win.transforms.picture(win.rect).is_some();
+        tracing::debug!(
+            pid = key.0.0,
+            wid = key.1.0,
+            placement = format_args!("{:#x}", placement.0),
+            options = transform.options,
+            matrix = ?transform.transform.to_array(),
+            drawn,
+            "window transform"
+        );
+        Ok(changed)
+    }
+
+    /// What the window `wid` can snap to while it is resized, front to back: the windows on screen from level 0 up to its own
+    /// that are opaque enough and not behind one of the others, then the Dock. `None` if there is no such window.
+    ///
+    /// Big Sur leaves out more: a window whose app says so in a property (`SLWindowDisallowSnappingTargetKey`), and one of the
+    /// same movement group, which this server does not have. It also reports only the visible part of a window that is partly
+    /// covered, and only the edges of it that can be seen; here that is the whole frame.
+    pub fn snapping_rects(&self, wid: WindowId) -> Option<Vec<DesktopRect>> {
+        /// How opaque a window must be to snap to, as on Big Sur.
+        const MIN_ALPHA: f32 = 0.2;
+        /// The Dock's rectangle counts if both of its sides are longer than this, as on Big Sur.
+        const MIN_DOCK_SIDE: u32 = 4;
+
+        let level = self.find_window(wid)?.level;
+        let mut rects: Vec<DesktopRect> = Vec::new();
+        for win in self.visible_windows().rev() {
+            let rect = win.rect();
+            if win.wid() != wid
+                && (WindowLevel::Normal..=level).contains(&win.level)
+                && win.alpha() >= MIN_ALPHA
+                && !rect.size.is_empty()
+                && !rects
+                    .iter()
+                    .any(|front| front.to_f64().contains_rect(&rect.to_f64()))
+            {
+                rects.push(rect);
+            }
+        }
+        let dock = self.dock_bounds().rect;
+        if dock.size.width.min(dock.size.height) > MIN_DOCK_SIDE {
+            rects.push(dock);
+        }
+        Some(rects)
     }
 
     /// Create a window for `client`: allocate its id, place and record it as `ClientMessage::Create` says, and make

@@ -1,15 +1,17 @@
 use std::collections::BTreeMap;
 use std::time::Duration;
 
-use euclid::Point2D;
+use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BackingType, Bitmap, ConnectionId, DesktopBox, DesktopOffset, DesktopRect, DesktopSize,
-    HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, WindowId, WindowLevel,
-    WindowTags,
+    BackingType, Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
+    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride,
+    TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{Geometry, Metadata};
+
+use crate::transform::{Transforms, WindowTransform};
 
 /// The most windows one client may hold.
 const WINDOW_LIMIT: usize = 64;
@@ -48,24 +50,42 @@ pub struct Window {
     pub(crate) fade_on_order_out: bool,
     /// `FadeDuration`.
     pub(crate) fade_duration: Duration,
-    /// A fade in progress. The window is logically ordered out (it is not [`mapped`](Self::mapped)),
-    /// but the renderer still draws it, with [`Window::alpha`].
-    pub(crate) fade: Option<Fade>,
+    /// The transforms it is drawn with.
+    pub(crate) transforms: Transforms,
+    /// A fade in progress.
+    fade: Option<Fade>,
+    /// The opacity the app set, which a fade to it is on the way to.
+    set_alpha: f32,
+    /// The opacity it is drawn with now.
     alpha: f32,
 }
 
-/// A window fading out after it was ordered out.
+/// A window's opacity changing over time.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Fade {
+struct Fade {
     /// When the first frame of the fade was timed, which the first tick fills in.
-    pub started: Option<HostTime>,
+    started: Option<HostTime>,
     /// How long it lasts.
-    pub duration: Duration,
+    duration: Duration,
+    /// The opacity it started at.
+    from: f32,
+    /// What it is for.
+    kind: FadeKind,
+}
+
+/// What a fade is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FadeKind {
+    /// To the opacity the app set.
+    ToSet,
+    /// To nothing. The window is logically ordered out (it is not [`mapped`](Window::mapped)), but the renderer still draws it
+    /// until the fade is over.
+    OrderOut,
 }
 
 /// The opacity `elapsed` into a fade of `duration`: `(1 + cos(pi t)) / 2`, the curve of
 /// Big Sur's window fade. 1 at the start, 0 at the end.
-pub(crate) fn fade_alpha(elapsed: Duration, duration: Duration) -> f32 {
+fn fade_alpha(elapsed: Duration, duration: Duration) -> f32 {
     if duration.is_zero() {
         return 0.0;
     }
@@ -97,7 +117,9 @@ impl Window {
             status_hidden: false,
             fade_on_order_out: false,
             fade_duration: Duration::ZERO,
+            transforms: Transforms::default(),
             fade: None,
+            set_alpha: 1.0,
             alpha: 1.0,
         }
     }
@@ -127,32 +149,70 @@ impl Window {
         self.resolution
     }
 
-    /// How opaque the renderer draws the window: 1, or less while it fades out.
+    /// How opaque the renderer draws the window: what its app set, or on the way there or to 0 while it fades.
     pub const fn alpha(&self) -> f32 {
         self.alpha
     }
 
     /// Whether the window is fading out after being ordered out.
     pub const fn is_fading(&self) -> bool {
+        matches!(
+            self.fade,
+            Some(Fade {
+                kind: FadeKind::OrderOut,
+                ..
+            })
+        )
+    }
+
+    /// Whether the window's opacity is changing over time, whatever for.
+    pub(crate) const fn has_fade(&self) -> bool {
         self.fade.is_some()
     }
 
-    /// Start fading out, if it is told to and is on screen to fade. Returns whether it did.
+    /// Set the window's opacity, between 0 and 1, at once or over `duration`. Returns whether the window is drawn differently
+    /// now; if it fades, [`WindowServer::tick`](crate::WindowServer::tick) says when it is.
+    ///
+    /// Setting it at once ends any fade, and with it an ordered-out window that is still drawn. A window that is not on screen
+    /// has nothing to fade, and one fading out goes on doing so: it has the new opacity when it is ordered in again.
+    pub(crate) const fn set_alpha(&mut self, alpha: f32, duration: Duration) -> bool {
+        self.set_alpha = alpha.clamp(0.0, 1.0);
+        if duration.is_zero() {
+            let before = self.alpha;
+            return self.end_fade() || before.to_bits() != self.alpha.to_bits();
+        }
+        if self.is_fading() {
+            return false;
+        }
+        if !self.mapped || self.alpha.to_bits() == self.set_alpha.to_bits() {
+            self.end_fade();
+            return false;
+        }
+        self.begin_fade(duration, FadeKind::ToSet);
+        false
+    }
+
+    /// Start fading out from the present opacity, if it is told to and is on screen to fade. Returns whether it did.
     pub(crate) const fn start_fade(&mut self) -> bool {
         if !self.fade_on_order_out || self.fade_duration.is_zero() || !self.mapped {
             return false;
         }
-        self.fade = Some(Fade {
-            started: None,
-            duration: self.fade_duration,
-        });
-        self.alpha = 1.0;
+        self.begin_fade(self.fade_duration, FadeKind::OrderOut);
         true
     }
 
-    /// End a fade at once, at full opacity. Returns whether there was one.
+    const fn begin_fade(&mut self, duration: Duration, kind: FadeKind) {
+        self.fade = Some(Fade {
+            started: None,
+            duration,
+            from: self.alpha,
+            kind,
+        });
+    }
+
+    /// End a fade at once, at the opacity the app set. Returns whether there was one.
     pub(crate) const fn end_fade(&mut self) -> bool {
-        self.alpha = 1.0;
+        self.alpha = self.set_alpha;
         self.fade.take().is_some()
     }
 
@@ -167,7 +227,11 @@ impl Window {
             self.end_fade();
             return true;
         }
-        self.alpha = fade_alpha(elapsed, fade.duration);
+        let to = match fade.kind {
+            FadeKind::ToSet => self.set_alpha,
+            FadeKind::OrderOut => 0.0,
+        };
+        self.alpha = to + (fade.from - to) * fade_alpha(elapsed, fade.duration);
         false
     }
 
@@ -186,9 +250,28 @@ impl Window {
         self.wid
     }
 
-    /// Where it is and how big, in desktop points.
+    /// Where it is and how big, in desktop points. This is the frame its app gave it, which its shape, moves, events and the
+    /// window lists go by. A window with transforms is drawn elsewhere: see [`Self::picture`].
     pub const fn rect(&self) -> DesktopRect {
         self.rect
+    }
+
+    /// Where to draw it, in desktop points: its frame, scaled and moved by its transforms. It can be smaller than a point. The
+    /// picture of a window that is turned, sheared or mirrored is not drawn that way: it is the frame.
+    pub fn picture(&self) -> Rect<f64, Desktop> {
+        self.transforms
+            .picture(self.rect)
+            .unwrap_or_else(|| self.rect.to_f64())
+    }
+
+    /// The transform from desktop points to the window's own, with all of its transforms in it.
+    pub fn main_transform(&self) -> Transform2D<f64, Desktop, WindowLocal> {
+        self.transforms.main(self.rect)
+    }
+
+    /// The transform the app set with this placement.
+    pub fn transform(&self, placement: TransformPlacement) -> Option<WindowTransform> {
+        self.transforms.get(placement)
     }
 
     /// Size of the latest flushed backing buffer, in pixels.
@@ -476,5 +559,78 @@ mod tests {
         assert!(window.is_fading() && window.alpha() < 1e-6);
         assert!(window.advance_fade(HostTime::new(end)));
         assert!(!window.is_fading());
+    }
+
+    /// A window on screen.
+    fn mapped() -> Window {
+        let mut window = Window::new(Pid(1), WindowId(100));
+        window.mapped = true;
+        window
+    }
+
+    fn assert_alpha(window: &Window, want: f32) {
+        let alpha = window.alpha();
+        assert!((alpha - want).abs() < 1e-6, "{alpha} is not {want}");
+    }
+
+    #[test]
+    fn an_alpha_without_a_duration_is_set_at_once_and_clamped() {
+        let mut window = mapped();
+        for (alpha, want) in [(0.5, 0.5), (-3.0, 0.0), (7.0, 1.0)] {
+            assert!(window.set_alpha(alpha, Duration::ZERO));
+            assert_alpha(&window, want);
+        }
+        assert!(!window.set_alpha(1.0, Duration::ZERO), "no change");
+    }
+
+    #[test]
+    fn an_alpha_with_a_duration_fades_from_the_present_one() {
+        let ms = |millis: u64| HostTime::new(Duration::from_millis(1000 + millis));
+        let duration = Duration::from_millis(200);
+        let mut window = mapped();
+        window.set_alpha(0.0, Duration::ZERO);
+        assert!(!window.set_alpha(1.0, duration), "nothing to draw yet");
+        assert!(window.has_fade() && !window.is_fading());
+        assert!(!window.advance_fade(ms(0)));
+        assert_alpha(&window, 0.0);
+        assert!(!window.advance_fade(ms(100)));
+        assert_alpha(&window, 0.5);
+        // Another one takes over from where it is, and a third without a duration ends it.
+        window.set_alpha(0.1, duration);
+        assert_alpha(&window, 0.5);
+        assert!(!window.advance_fade(ms(120)) && !window.advance_fade(ms(220)));
+        assert_alpha(&window, 0.3);
+        assert!(window.advance_fade(ms(320)));
+        assert_alpha(&window, 0.1);
+        window.set_alpha(0.8, duration);
+        assert!(window.set_alpha(0.1, Duration::ZERO));
+        assert!(!window.has_fade());
+        // There is nothing to fade in a window that is not on screen, and nothing between two equal opacities.
+        window.set_alpha(0.1, duration);
+        assert!(!window.has_fade());
+        window.mapped = false;
+        window.set_alpha(0.9, duration);
+        assert!(!window.has_fade());
+        assert_alpha(&window, 0.9);
+    }
+
+    #[test]
+    fn an_order_out_fade_starts_at_the_set_alpha_and_leaves_it() {
+        let ms = |millis: u64| HostTime::new(Duration::from_millis(1000 + millis));
+        let mut window = mapped();
+        window.fade_on_order_out = true;
+        window.fade_duration = Duration::from_millis(200);
+        window.set_alpha(0.6, Duration::ZERO);
+        assert!(window.start_fade());
+        window.mapped = false;
+        assert!(!window.advance_fade(ms(0)));
+        assert_alpha(&window, 0.6);
+        assert!(!window.advance_fade(ms(100)));
+        assert_alpha(&window, 0.3);
+        // A fade to another opacity does not keep the window on screen.
+        window.set_alpha(0.4, Duration::from_millis(900));
+        assert!(window.is_fading());
+        assert!(window.advance_fade(ms(200)));
+        assert_alpha(&window, 0.4);
     }
 }

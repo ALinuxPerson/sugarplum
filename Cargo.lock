@@ -1877,6 +1877,7 @@ dependencies = [
  "calloop",
  "clap",
  "directories",
+ "euclid",
  "memmap2",
  "png",
  "rustc-hash",
@@ -1902,6 +1903,7 @@ dependencies = [
  "serde_json",
  "sugarplum-models",
  "sugarplum-protocol",
+ "thiserror 2.0.21",
  "tracing",
  "uuid",
 ]

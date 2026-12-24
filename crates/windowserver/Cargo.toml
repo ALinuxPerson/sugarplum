@@ -19,6 +19,7 @@ anyhow.workspace = true
 calloop.workspace = true
 clap.workspace = true
 directories.workspace = true
+euclid.workspace = true
 memmap2.workspace = true
 png.workspace = true
 rustc-hash.workspace = true

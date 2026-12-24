@@ -1,13 +1,15 @@
 //! Apple's routines about Spaces, answered from the session's Spaces model and its windows.
 
+use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
 use sugarplum_mig::message::status_reply;
+use sugarplum_mig::region::Region;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    SetActiveMenuBarDisplayIdentifier, SpaceCall, SpaceCopyName, SpaceGetType, WindowListOptions,
-    current_space_reply, space_name_reply, space_type_reply,
+    SetActiveMenuBarDisplayIdentifier, SpaceCall, SpaceCopyManagedShape, SpaceCopyName,
+    SpaceGetType, WindowListOptions, current_space_reply, space_name_reply, space_type_reply,
 };
 use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, ReturnCode, SpaceId, SpaceMask, WindowLevel, WindowTags};
@@ -19,6 +21,7 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
     match call {
         SpaceCall::Name(_)
         | SpaceCall::Type(_)
+        | SpaceCall::ManagedShape(_)
         | SpaceCall::Current(_)
         | SpaceCall::Windows(_)
         | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
@@ -37,6 +40,16 @@ impl<B: Backings> MachWindowServer<B> {
                 || status_reply(SpaceGetType::ID, ReturnCode::CG_INVALID_OPERATION),
                 space_type_reply,
             ),
+            // There is one display, and it shows every Space.
+            SpaceCall::ManagedShape(request) => {
+                let id = SpaceCopyManagedShape::ID;
+                if self.server.space_type(request.space).is_none() {
+                    return reply(status_reply(id, ReturnCode::CG_INVALID_OPERATION));
+                }
+                let display = Box2D::from_size(self.server.desktop().to_i32());
+                let region = Region::from_box(display);
+                array_reply::<SpaceCopyManagedShape>(region.encode())
+            }
             SpaceCall::Current(request) => self.server.current_space(request.display).map_or_else(
                 || {
                     let code = ReturnCode::CG_ILLEGAL_ARGUMENT;

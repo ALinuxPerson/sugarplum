@@ -11,6 +11,7 @@ calls! {
     SpaceCall {
         Name(SpaceCopyName),
         Type(SpaceGetType),
+        ManagedShape(SpaceCopyManagedShape),
         Current(ManagedDisplayGetCurrentSpace),
         AllowsWindow(ManagedDisplayCurrentSpaceAllowsWindow),
         MenuBarBounds(GetRevealedMenuBarBounds),

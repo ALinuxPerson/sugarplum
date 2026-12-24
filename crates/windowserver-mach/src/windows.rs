@@ -7,6 +7,7 @@
 
 use std::time::Duration;
 
+use euclid::Transform2D;
 use sugarplum_mig::connection::bool_reply;
 use sugarplum_mig::menu_bar::SetMenuBars;
 use sugarplum_mig::message::MigError;
@@ -16,23 +17,24 @@ use sugarplum_mig::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
     DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
     GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowRightHolder,
-    GetWindowTags, GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply,
-    OrderFrontConditionally, PackagesEnableWindowOcclusionNotifications,
-    PackagesSetWindowConstraints, PropertyValue, ReorderWindows, ResolutionReply,
-    SetMouseFocusWindow, SetWindowColorProfile, SetWindowCornerMask, SetWindowEventMask,
-    SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
-    SetWindowIsOneShot, SetWindowLevel, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
+    GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTags, GetWindowTransform,
+    MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, OrderFrontConditionally,
+    PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
+    ReorderWindows, ResolutionReply, SetMouseFocusWindow, SetWindowColorProfile,
+    SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha,
+    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel,
+    SetWindowListAlpha, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
     SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
-    ShapeBoundsReply, ShapeWindow, TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall,
-    WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
-    WindowTransformReply, done,
+    SetWindowTransform, ShapeBoundsReply, ShapeWindow, SnappingEdges, SnappingRect,
+    TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn, WindowRight,
+    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowTransformReply, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
     ReturnCode, Seq, TransformPlacement, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, FadeProperty};
-use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey};
+use sugarplum_windowserver_base::{Backings, Effects, Window, WindowKey, WindowTransform};
 
 use super::window_state::{DEFAULT_COLOR_SPACE, MachWindow};
 use super::{Answer, MachWindowServer, Outcome, reply, words};
@@ -59,7 +61,10 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::DeferredOrdering(_)
         | W::MenuBars(_)
         | W::ShapeBounds(_)
-        | W::GetTransform(_) => Outcome::Answered,
+        | W::GetTransform(_)
+        | W::SetTransform(_)
+        | W::SetAlpha(_)
+        | W::SnappingRects(_) => Outcome::Answered,
         W::OpaqueShape(_)
         | W::EventShape(_)
         | W::SetEventMask(_)
@@ -133,6 +138,7 @@ impl<B: Backings> MachWindowServer<B> {
             W::Commit(request) => return self.commit_transaction(client, pid, request, fx),
             W::Find(request) => return self.find_window_at(*request),
             W::RoutingRecords(request) => return self.routing_records_at(*request),
+            W::SnappingRects(request) => return self.snapping_rects(request),
             // Apple's server compares the number with a counter of the orderings it did. There is none here, so nothing is
             // ever held back.
             W::BlockOrdering(request) => {
@@ -180,7 +186,7 @@ impl<B: Backings> MachWindowServer<B> {
                     }
                     // The bar starts at the desktop's origin.
                     W::GetTransform(request) => {
-                        return window_transform(*request, DesktopPoint::zero());
+                        return window_transform(*request, None);
                     }
                     _ => {}
                 }
@@ -249,10 +255,50 @@ impl<B: Backings> MachWindowServer<B> {
                 let rect = win.map(|win| win.rect()).unwrap_or_default();
                 reply(ReplyMessage::encode(&ShapeBoundsReply { rect }))
             }
-            W::GetTransform(request) => {
-                let win = self.server.window(key);
-                let origin = win.map(|win| win.rect().origin).unwrap_or_default();
-                window_transform(request, origin)
+            W::GetTransform(request) => window_transform(request, self.server.window(key)),
+            W::SetTransform(request) => {
+                let transform = WindowTransform {
+                    options: request.options,
+                    transform: request.transform,
+                };
+                let set = self
+                    .server
+                    .set_window_transform(key, request.placement, transform);
+                match set {
+                    Ok(changed) => fx.redraw |= changed,
+                    // Big Sur logs it too, and answers nothing.
+                    Err(error) => peer_warn!(
+                        self,
+                        client,
+                        "window transform",
+                        cid = client.0,
+                        pid = pid.0,
+                        wid = request.wid.0,
+                        matrix = ?request.transform.to_array(),
+                        %error,
+                        "window transform refused"
+                    ),
+                }
+                reply(done::<SetWindowTransform>())
+            }
+            W::SetAlpha(request) => {
+                match request.duration.time() {
+                    Some(duration) if !request.alpha.is_nan() => {
+                        fx.redraw |= self.server.set_window_alpha(key, request.alpha, duration);
+                    }
+                    _ => peer_warn!(
+                        self,
+                        client,
+                        "window alpha",
+                        cid = client.0,
+                        pid = pid.0,
+                        wid = request.wid.0,
+                        alpha = request.alpha,
+                        duration_secs = request.duration.as_sent(),
+                        "window alpha refused: the opacity or the duration is no usable number"
+                    ),
+                }
+                reply(done::<SetWindowListAlpha>())
             }
             W::SetLevel(SetWindowLevel { wid, level }) => {
                 self.apply_request(pid, ClientMessage::Level { wid, level }, fx);
@@ -271,6 +317,7 @@ impl<B: Backings> MachWindowServer<B> {
             | W::Commit(_)
             | W::Find(_)
             | W::RoutingRecords(_)
+            | W::SnappingRects(_)
             | W::BlockOrdering(_)
             | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
@@ -426,6 +473,22 @@ impl<B: Backings> MachWindowServer<B> {
             W::Reorder(_) => reply(done::<ReorderWindows>()),
             W::DeleteProperty(request) => self.delete_window_property(key, &request, fx),
         }
+    }
+
+    /// `GetWindowSnappingRects2`, for any window of any process. A window that does not exist has the displays and no frame, as
+    /// on Big Sur.
+    fn snapping_rects(&self, request: &GetWindowSnappingRects2) -> Answer {
+        let snap = |rect| SnappingRect {
+            rect,
+            edges: SnappingEdges::all(),
+        };
+        let rects = self.server.snapping_rects(request.wid);
+        let rects = rects.into_iter().flatten().map(snap).collect();
+        let desktop = self.server.desktop();
+        let display = DesktopRect::new(0, 0, desktop.width, desktop.height);
+        let bounds = self.server.find_window(request.wid).map(Window::rect);
+        let answer = GetWindowSnappingRects2Reply::new(request, rects, vec![display], bounds);
+        reply(ReplyMessage::encode(&answer))
     }
 
     /// Apply a message of the socket protocol for process `pid`, noting whether the screen changed.
@@ -751,6 +814,7 @@ const fn named_window(call: &WindowCall) -> WindowId {
         | W::Commit(_)
         | W::Find(_)
         | W::RoutingRecords(_)
+        | W::SnappingRects(_)
         | W::BlockOrdering(_)
         | W::MouseFocus(_) => WindowId::NONE,
         W::Shape(r) => r.wid,
@@ -758,6 +822,8 @@ const fn named_window(call: &WindowCall) -> WindowId {
         W::EventShape(r) => r.wid,
         W::ShapeBounds(r) => r.wid,
         W::GetTransform(r) => r.wid,
+        W::SetTransform(r) => r.wid,
+        W::SetAlpha(r) => r.wid,
         W::SetLevel(r) => r.wid,
         W::GetLevel(r) => r.wid,
         W::GetTags(r) => r.wid,
@@ -811,19 +877,17 @@ fn right_holder(right: WindowRight, owner: Option<ConnectionId>) -> Answer {
     }
 }
 
-/// The answer to `GetWindowTransform` for a window at `origin`. No window is ever scaled or moved by a transform here, so its
-/// main one is the translation that a window at rest has. No others are stored, and Big Sur answers the identity for those.
-fn window_transform(request: GetWindowTransform, origin: DesktopPoint) -> Answer {
+/// The answer to `GetWindowTransform` for `win`, or for a window at the desktop's origin that has no transforms. A placement
+/// that has none is answered with the identity.
+fn window_transform(request: GetWindowTransform, win: Option<&Window>) -> Answer {
     let answer = if request.placement == TransformPlacement::MAIN {
-        // Subtracted from 0 and not negated, which would make a 0 a -0.
-        WindowTransformReply::Main(euclid::Transform2D::translation(
-            0.0 - origin.x as f32,
-            0.0 - origin.y as f32,
-        ))
+        let main = win.map_or_else(Transform2D::identity, Window::main_transform);
+        WindowTransformReply::Main(main.cast())
     } else {
+        let stored = win.and_then(|win| win.transform(request.placement));
         WindowTransformReply::Stored {
-            options: 0,
-            transform: euclid::Transform2D::identity(),
+            options: stored.map_or(0, |held| held.options),
+            transform: stored.map_or_else(Transform2D::identity, |held| held.transform),
         }
     };
     reply(ReplyMessage::encode(&answer))

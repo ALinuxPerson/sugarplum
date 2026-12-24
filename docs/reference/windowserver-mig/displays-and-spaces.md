@@ -283,6 +283,22 @@ Gets the type of a Space.
 
 Our server: answered.
 
+### SpaceCopyManagedShape
+
+`29562` · connection port · request 40 bytes · reply 56 bytes · 4 samples
+
+Gets the part of the desktop that a Space is shown on.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | Space id; 1 in every sample | [mac] |
+| reply | 28 | ool | [region](formats.md#regions) on the desktop; the whole display in every sample | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+- A Space that does not exist gets 1010. [binary]
+
+Our server: answered, with the whole display for every Space.
+
 ### ManagedDisplayGetCurrentSpace
 
 `29558` · connection port · request 48 bytes · reply 44 bytes · 15 samples

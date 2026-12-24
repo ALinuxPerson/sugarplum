@@ -148,6 +148,23 @@ Gets whether a window has an alpha channel.
 
 Our server: answered.
 
+### SetWindowListAlpha
+
+`29241` · connection port · request 44 bytes · no samples · no reply port in our runs [run]
+
+Sets how opaque a window is, at once or over a time. TextEdit sends it. [run]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [binary] |
+| request | 36 | f32 | opacity; the server takes less than 0 as 0 and more than 1 as 1 | [binary] |
+| request | 40 | f32 | how long the change takes in seconds, 0 for at once | [binary] |
+
+- At once ends a fade that is running. Otherwise the window fades from the opacity it has now. [binary]
+- A window that does not exist, or that the sender has no right to, is passed over. [binary]
+
+Our server: answered. The fade has the curve of a menu that closes [inferred]. A number that is not one is refused. The opacity stays when the window is ordered out and in again.
+
 ### SetWindowIsOneShot
 
 `29256` · connection port · request 40 bytes · one-way, no reply · 8 samples
@@ -438,15 +455,64 @@ Gets the transform from desktop points to a window's own points.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u32 | window id | [mac] |
-| request | 36 | u32 | which transform: 0x7fffff00, in every sample, is the window's main one; any other value is the id of a transform stored for the window. `SLSGetWindowTransform` always sends 0 | [binary] |
-| reply | 36 | u32 | the flags of the stored transform, `flags & 0xfeffffff`; 0 for the main one, in every sample, and when none is stored | [binary] |
+| request | 36 | u32 | which transform: 0x7fffff00, in every sample, is the window's main one; any other value is the placement of a transform that [SetWindowTransform](#setwindowtransform) stored for the window. `SLSGetWindowTransform` always sends 0 | [binary] |
+| reply | 36 | u32 | the options of the stored transform, `options & 0xfeffffff`; 0 for the main one, in every sample, and when none is stored | [binary] |
 | reply | 40 | f32 × 6 | the transform, as a `CGAffineTransform`: a, b, c, d, tx, ty | [mac] |
 
-- For an id with no transform stored under it the reply is the identity. [binary]
+- For a placement with no transform stored under it the reply is the identity. [binary]
 - At rest the main one is the translation by minus the window's origin: 1, 0, 0, 1, -118, -54 in 3 samples, for a window whose [bounds](#getwindowshapebounds) start at 118, 54 in the same recording. [mac]
-- The other sample was taken while the window opened with a scale. It is that translation followed by the transform that SetWindowTransform had set just before: a scale of 11.815763, and -4563.279 = 11.815763 × -118 - 3169.019 for x, the same way for y. [mac]
+- The other sample was taken while the window opened with a scale. It is that translation followed by the transform that [SetWindowTransform](#setwindowtransform) had set just before: a scale of 11.815763, and -4563.279 = 11.815763 × -118 - 3169.019 for x, the same way for y. [mac]
 
-Our server: answered, from the window's origin, for any window and with the identity for the menu bar, window 3. It does not handle SetWindowTransform, so every window is at rest and no other transform is stored: any other selector gets the identity.
+Our server: answered, from the window's origin and its stored transforms, for any window and with the identity for the menu bar, window 3.
+
+### SetWindowTransform
+
+`29233` · connection port · request 68 bytes · one-way, no reply · 92 samples
+
+Draws a window scaled, moved or turned, without changing its frame. AppKit animates TextEdit's window with it when the window opens. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | i32 | placement: which of the window's transforms this is, and its place among them. 0x8000000 for the animation of a window that opens, 0x8000001 for a slide | [mac] |
+| request | 36 | u32 | options, 0 in every sample. Bits 0x1, 0x4 and 0x4000000 do something, not understood | [binary] |
+| request | 40 | u32 | window id | [mac] |
+| request | 44 | f32 × 6 | the transform, as a `CGAffineTransform`: a, b, c, d, tx, ty | [mac] |
+
+- The transform is the inverse of what is drawn. It takes a point of the picture to the point of the window that is shown there, both from the top left corner of the frame. The opening animation starts at a scale of 1000 with -292707 and -237762: the window at a thousandth of its size, about its centre. [mac]
+- The window has one transform for each placement. The server applies them in ascending order of the placement, as a signed number, after the translation by minus the window's origin. [GetWindowTransform](#getwindowtransform) returns that product as the main transform. [binary]
+- The identity removes the transform, and is how each animation ends. [binary]
+- A transform whose determinant is 0 or not finite, or whose translation is not finite, is logged as a singular matrix and changes nothing. [binary]
+
+Our server: answered. The window is drawn at the scale and place that its transforms give together. It is at least one pixel. If they turn, shear or mirror it, it is drawn as if it had none. Events, [FindWindow](events.md#findwindow), moves and the window lists go by the frame [inferred]. The options are kept and not used, and a window keeps at most 16 transforms, a limit we chose.
+
+### GetWindowSnappingRects2
+
+`29264` · connection port · request 52 bytes · reply 96 bytes and 40 for each rectangle, 32 for each display (208 recorded) · 4 samples
+
+Gets what a window can snap to while it is resized. AppKit asks when a live resize starts.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id of the window that is resized | [mac] |
+| request | 36 | u64 | the most rectangles to send, 32 in every sample; the server sends at most 1024 | [binary] |
+| request | 44 | u64 | the most displays to send, 4 in every sample; the server sends at most 1024 | [binary] |
+| reply | 36 | u32 | number of rectangles, 2 in every sample | [mac] |
+| reply | 40 | f64[4][] | the rectangles, front to back: x, y, width, height on the desktop. Calculator's window, then the Dock | [mac] |
+| reply | after | u32 | number of edge words, the same | [mac] |
+| reply | after | u64[] | the edges of each rectangle to snap to: 1 left, 2 top, 4 right, 8 bottom [inferred]; 15 in every sample | [mac] |
+| reply | after | u64 | number of rectangles there are, with those above the limit | [binary] |
+| reply | after | u32 | number of displays, 1 in every sample | [mac] |
+| reply | after | f64[4][] | the displays' frames | [mac] |
+| reply | after | u64 | number of displays there are | [binary] |
+| reply | after | f64[4] | the frame of the window asked about | [mac] |
+
+- The windows are those on screen, except the one asked about, from level 0 up to its level, with an opacity of at least 0.2. [binary]
+- A window that other windows of the list cover is left out. One that is partly covered gives the rectangles that can be seen, with only the edges that can be seen. [binary]
+- Also left out are the windows of the same movement group, and those whose app set the property `SLWindowDisallowSnappingTargetKey`. [binary]
+- The Dock's rectangle comes last, if it is wider and taller than 4 points. [binary]
+- A window that does not exist gets status 0, no rectangles, the displays, and a frame whose bits are all 1. [binary]
+
+Our server: answered. It sends the whole frame, with all its edges, of a window that is partly covered, and leaves one out only if a single window in front covers it. It ignores movement groups and that property.
 
 ### SetWindowOpaqueShape
 

@@ -29,12 +29,32 @@ pub(crate) struct Pointer {
     counts: [u32; MouseButton::COUNT],
     last_click: Option<Click>,
     pub timestamp: HostTime,
+    /// Whether the cursor is hidden until the pointer moves.
+    obscured: bool,
 }
 
 impl Pointer {
+    /// Hide the cursor until the pointer is somewhere else. Returns whether it was shown.
+    pub const fn obscure(&mut self) -> bool {
+        !std::mem::replace(&mut self.obscured, true)
+    }
+
+    /// Where the cursor is drawn, or `None` while it is hidden.
+    pub fn cursor(&self) -> Option<DesktopPoint> {
+        (!self.obscured).then_some(self.position)
+    }
+
+    /// Put the pointer here. The cursor is shown again if that is another place.
+    pub fn move_to(&mut self, position: DesktopPoint) {
+        if position != self.position {
+            self.obscured = false;
+        }
+        self.position = position;
+    }
+
     /// Jump to a position.
     pub fn place(&mut self, position: DesktopPoint) {
-        self.position = position;
+        self.move_to(position);
         self.exact = (f64::from(position.x), f64::from(position.y));
     }
 
@@ -155,6 +175,27 @@ mod tests {
             1,
             "any later is a new sequence"
         );
+    }
+
+    #[test]
+    fn an_obscured_cursor_is_shown_when_the_pointer_is_somewhere_else() {
+        let here = DesktopPoint::new(10, 20);
+        let mut pointer = Pointer::default();
+        pointer.place(here);
+        assert_eq!(pointer.cursor(), Some(here));
+        assert!(pointer.obscure());
+        assert!(!pointer.obscure(), "hidden already");
+        // Neither a click nor an event at the same place shows it.
+        pointer.button(LEFT, true, at(1000));
+        pointer.place(here);
+        pointer.move_to(here);
+        assert_eq!(pointer.cursor(), None);
+        let there = DesktopPoint::new(11, 20);
+        pointer.move_to(there);
+        assert_eq!(pointer.cursor(), Some(there));
+        // It is shown until it is obscured again.
+        pointer.move_to(here);
+        assert_eq!(pointer.cursor(), Some(here));
     }
 
     #[test]

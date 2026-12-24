@@ -374,9 +374,10 @@ impl State {
                 self.needs_redraw = true;
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = request
-                    .wants_cursor()
-                    .then(|| server.server().pointer_position());
+                let cursor = server
+                    .server()
+                    .cursor_position()
+                    .filter(|_| request.wants_cursor());
                 let result =
                     screenshot::render_desktop(&mut self.renderer, &mut self.scene, server, cursor);
                 self.complete_screenshot(&request, "desktop", result);
@@ -419,7 +420,7 @@ impl State {
                 &self.scene,
                 server,
                 &self.layout,
-                Some(server.pointer_position()),
+                server.cursor_position(),
             )?;
             frame.finish()?
         };

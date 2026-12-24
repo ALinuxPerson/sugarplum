@@ -2,13 +2,15 @@
 
 use std::time::Instant;
 
+use euclid::Rect;
 use rustc_hash::FxHashMap;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
 use sugarplum_models::paths;
 use sugarplum_models::{
-    DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect, PixelSize,
+    Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
+    PixelSize,
 };
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 use sugarplum_windowserver_mach::MachWindowServer;
@@ -137,13 +139,20 @@ impl Layout {
         DesktopVector::new(x / scale, y / scale)
     }
 
-    fn span_to_output(&self, start: i32, extent: u32, offset: i32) -> (i32, i32) {
-        let lo = offset + (f64::from(start) * self.scale).round() as i32;
-        if extent == 0 {
+    /// The output pixels from `start` over `extent` points: at least one, unless the extent is 0.
+    fn span_to_output(&self, start: f64, extent: f64, offset: i32) -> (i32, i32) {
+        /// No edge is further from the output's corner than this, because the renderer adds edges and sizes as `i32`. A window's
+        /// transforms can scale it to any size.
+        const FARTHEST: f64 = 16_777_216.0;
+        let edge = |point: f64| {
+            let pixel = f64::from(offset) + (point * self.scale).round();
+            pixel.clamp(-FARTHEST, FARTHEST) as i32
+        };
+        let lo = edge(start);
+        if extent == 0.0 {
             return (lo, 0);
         }
-        let hi = offset + ((f64::from(start) + f64::from(extent)) * self.scale).round() as i32;
-        (lo, (hi - lo).max(1))
+        (lo, (edge(start + extent) - lo).max(1))
     }
 
     fn scaled(&self, width: u32, height: u32) -> Size<i32, Physical> {
@@ -158,19 +167,24 @@ impl Layout {
     }
 
     fn desktop_rect(&self) -> Rectangle<i32, Physical> {
-        let (x, w) = self.span_to_output(0, self.desktop.width, self.offset.x);
-        let (y, h) = self.span_to_output(0, self.desktop.height, self.offset.y);
+        let (x, w) = self.span_to_output(0.0, self.desktop.width.into(), self.offset.x);
+        let (y, h) = self.span_to_output(0.0, self.desktop.height.into(), self.offset.y);
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
     fn rect_to_output(&self, rect: DesktopRect) -> Rectangle<i32, Physical> {
+        self.picture_to_output(rect.to_f64())
+    }
+
+    fn picture_to_output(&self, rect: Rect<f64, Desktop>) -> Rectangle<i32, Physical> {
         let (x, w) = self.span_to_output(rect.origin.x, rect.size.width, self.offset.x);
         let (y, h) = self.span_to_output(rect.origin.y, rect.size.height, self.offset.y);
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
 
+    /// Where a window is drawn, which its transforms decide.
     fn window_rect(&self, win: &Window) -> Rectangle<i32, Physical> {
-        self.rect_to_output(win.rect())
+        self.picture_to_output(win.picture())
     }
 
     /// The menu bar's image window and where it is drawn: on the bar, at the window's own size.
@@ -472,6 +486,27 @@ mod tests {
         assert_eq!(layout.rect_to_output(bar).size, Size::from((640, 24)));
     }
 
+    #[test]
+    fn a_picture_of_any_size_has_at_least_a_pixel_and_fits_the_renderers_numbers() {
+        let layout = Layout::at_scale(Size::from((2560, 1600)), DESKTOP, 2.0);
+        let picture = |x, y, w, h| {
+            let points = Rect::new(euclid::point2(x, y), euclid::size2(w, h));
+            layout.picture_to_output(points)
+        };
+        // TextEdit's window half way through a step, and at the start of its opening animation.
+        assert_eq!(picture(100.25, 50.5, 10.0, 4.0), rect(201, 101, 20, 8));
+        assert_eq!(
+            picture(410.707, 291.762, 0.586, 0.476),
+            rect(821, 584, 2, 1)
+        );
+        assert_eq!(picture(5.0, 5.0, 1e-9, 1e-9), rect(10, 10, 1, 1));
+        // An app can scale its window to any size. Its far edge can still be computed.
+        let huge = picture(-1e30, 1e30, 2e30, 1e30);
+        assert!(huge.size.w > 0 && huge.size.h > 0);
+        assert!(huge.loc.x.checked_add(huge.size.w).is_some());
+        assert!(huge.loc.y.checked_add(huge.size.h).is_some());
+    }
+
     fn rect(x: i32, y: i32, w: i32, h: i32) -> Rectangle<i32, Physical> {
         Rectangle::new(Point::from((x, y)), Size::from((w, h)))
     }
@@ -692,8 +727,8 @@ mod tests {
     #[test]
     fn adjacent_spans_meet_seamlessly_at_fractional_scale() {
         let layout = Layout::at_scale(Size::from((1920, 1200)), DESKTOP, 1.5);
-        let (x1, w1) = layout.span_to_output(1200, 25, layout.offset.x);
-        let (x2, w2) = layout.span_to_output(1225, 25, layout.offset.x);
+        let (x1, w1) = layout.span_to_output(1200.0, 25.0, layout.offset.x);
+        let (x2, w2) = layout.span_to_output(1225.0, 25.0, layout.offset.x);
         assert_eq!(x1 + w1, x2);
         assert_eq!(x2 + w2, 1875);
     }

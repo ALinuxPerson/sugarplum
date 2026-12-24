@@ -11,7 +11,8 @@ use sugarplum_models::{
     EventMask, FrontOptions, GroupOrdering, HostTime, MenuBarRecord, MenuBarRect, Modifiers,
     MouseButton, MouseButtons, OrderPlace, Pid, PixelScale, PixelSize, RefreshRate,
     ScreenshotError, ScreenshotFlags, Seq, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType,
-    Stride, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode, activation_tag,
+    Stride, TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
+    activation_tag,
 };
 use sugarplum_protocol::spaces::{self, Error as SpaceError};
 use sugarplum_protocol::transaction::{self, Operation};
@@ -21,6 +22,7 @@ use sugarplum_protocol::{
 };
 use sugarplum_windowserver_base::{
     Backings, Config, Effects, HitStart, Hotkey, Input, Window, WindowHit, WindowKey, WindowServer,
+    WindowTransform,
 };
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
@@ -2272,6 +2274,146 @@ fn a_fade_goes_with_its_client() {
     let _ = server.disconnect(app.id);
     assert!(!server.fading());
     assert!(server.window(menu).is_none());
+}
+
+#[test]
+fn a_window_fades_to_its_alpha_and_back_from_it_when_ordered_out() {
+    let (mut server, app, window, menu) = fading_menu(true);
+    let fade = Duration::from_millis(200);
+    let alpha = |server: &Server| server.window(menu).unwrap().alpha();
+    assert!(server.set_window_alpha(menu, 0.0, Duration::ZERO));
+    assert!(!server.fading());
+    assert!(!server.set_window_alpha(menu, f32::NAN, Duration::ZERO));
+    assert!(!server.set_window_alpha(key(10, 999), 0.5, Duration::ZERO));
+    let _ = server.set_window_alpha(menu, 0.8, fade);
+    assert!(server.fading() && server.tick(HostTime::new(1_000 * MS)));
+    assert!(server.tick(HostTime::new(1_100 * MS)));
+    assert!((alpha(&server) - 0.4).abs() < 1e-3);
+    // Raising it does not end the fade, and it takes clicks all the while.
+    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    assert!(server.fading());
+    assert_eq!(server.window_at(DesktopPoint::new(150, 150)), Some(menu));
+    assert!(server.tick(HostTime::new(1_200 * MS)));
+    assert!(!server.fading() && (alpha(&server) - 0.8).abs() < 1e-6);
+    // Ordered out it fades from there, and is as opaque as before when it is back.
+    let _ = run(&mut server, order(app, menu, OrderPlace::Out));
+    assert!(server.tick(HostTime::new(2_000 * MS)));
+    assert!((alpha(&server) - 0.8).abs() < 1e-6);
+    assert!(server.tick(HostTime::new(2_118 * MS)));
+    assert!((alpha(&server) - 0.4).abs() < 1e-3);
+    assert!(server.tick(HostTime::new(2_236 * MS)));
+    assert!(!server.drawn_windows().any(|win| win.key() == menu));
+    let _ = run(&mut server, order(app, menu, OrderPlace::Above));
+    assert!((alpha(&server) - 0.8).abs() < 1e-6);
+    // A window without the order-out fade goes at once, whatever its alpha was on the way to.
+    let _ = server.set_window_alpha(window, 0.5, fade);
+    let _ = run(&mut server, order(app, window, OrderPlace::Out));
+    assert!(!server.fading() && !server.drawn_windows().any(|win| win.key() == window));
+}
+
+#[test]
+fn a_transform_changes_where_a_window_is_drawn_and_nothing_else() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let bounds = rect(100, 100, 200, 100);
+    let window = add_window(&mut server, app, "Window", WindowLevel::Normal, bounds);
+    let halved = WindowTransform {
+        options: 0,
+        // Half the size about the centre: the inverse is twice the scale, less half of the size.
+        transform: euclid::Transform2D::new(2.0, 0.0, 0.0, 2.0, -100.0, -50.0),
+    };
+    let placement = TransformPlacement(0x800_0000);
+    assert_eq!(
+        server.set_window_transform(window, placement, halved),
+        Ok(true)
+    );
+    let win = server.window(window).unwrap();
+    assert_eq!(win.picture(), rect(150, 125, 100, 50).to_f64());
+    assert_eq!(win.rect(), bounds);
+    // A click beside the picture is still in the window.
+    assert_eq!(
+        server.window_at(DesktopPoint::new(105, 105)),
+        Some(window),
+        "the frame takes the clicks"
+    );
+    // The picture goes with the window.
+    geometry(&mut server, app, move_to(window.1.0, 110, 100)).expect("moved");
+    let win = server.window(window).unwrap();
+    assert_eq!(win.picture(), rect(160, 125, 100, 50).to_f64());
+    let identity = WindowTransform {
+        options: 0,
+        transform: euclid::Transform2D::identity(),
+    };
+    assert_eq!(
+        server.set_window_transform(window, placement, identity),
+        Ok(true)
+    );
+    let win = server.window(window).unwrap();
+    assert_eq!(win.picture(), win.rect().to_f64());
+    let unknown = server.set_window_transform(key(10, 999), placement, halved);
+    assert_eq!(unknown, Ok(false));
+}
+
+#[test]
+fn only_the_front_app_hides_the_cursor_and_only_until_the_pointer_moves() {
+    let mut server = server();
+    let (front, _) = connect(&mut server, 10);
+    let (behind, _) = connect(&mut server, 20);
+    let bounds = rect(0, 0, 400, 400);
+    add_window(&mut server, behind, "Behind", WindowLevel::Normal, bounds);
+    add_window(&mut server, front, "Front", WindowLevel::Normal, bounds);
+    let _ = move_pointer(&mut server, 50, 60, at(1));
+    let here = Some(DesktopPoint::new(50, 60));
+    assert!(!server.obscure_cursor(behind.pid));
+    assert_eq!(server.cursor_position(), here);
+    assert!(server.obscure_cursor(front.pid));
+    assert!(!server.obscure_cursor(front.pid), "hidden already");
+    assert_eq!(server.cursor_position(), None);
+    assert_eq!(server.pointer_position(), DesktopPoint::new(50, 60));
+    // Typing goes on without it, and so does a move that goes nowhere.
+    let _ = server.input(key_event(30, true), at(2));
+    let _ = move_pointer(&mut server, 50, 60, at(3));
+    assert_eq!(server.cursor_position(), None);
+    let _ = move_pointer(&mut server, 51, 60, at(4));
+    assert_eq!(server.cursor_position(), Some(DesktopPoint::new(51, 60)));
+}
+
+#[test]
+fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_dock() {
+    let mut server = server();
+    let (app, _) = connect(&mut server, 10);
+    let mut add = |title: &str, level, bounds| {
+        let window = add_window(&mut server, app, title, level, bounds);
+        (window, bounds)
+    };
+    let normal = WindowLevel::Normal;
+    // Back to front.
+    let _covered = add("Covered", normal, rect(610, 110, 50, 50));
+    let (faint, faint_at) = add("Faint", normal, rect(0, 400, 300, 200));
+    let (_, partly_at) = add("Partly covered", normal, rect(500, 100, 200, 300));
+    let (_, cover_at) = add("Cover", normal, rect(600, 100, 200, 300));
+    let (asking, _) = add("Asking", normal, rect(100, 50, 600, 500));
+    let (_, floating_at) = add("Floating", WindowLevel::Floating, rect(900, 50, 100, 100));
+    let snapping = |server: &Server| server.snapping_rects(asking.1).unwrap();
+    // Front to back, without the one behind another, the one above its level, or itself.
+    assert_eq!(snapping(&server), [cover_at, partly_at, faint_at]);
+    let from_above = server.snapping_rects(WindowId(asking.1.0 + 1)).unwrap();
+    assert!(from_above.len() == 3 && !from_above.contains(&floating_at));
+    for (alpha, shown) in [(0.19, false), (0.2, true)] {
+        server.set_window_alpha(faint, alpha, Duration::ZERO);
+        assert_eq!(snapping(&server).contains(&faint_at), shown, "{alpha}");
+    }
+    assert_eq!(server.snapping_rects(WindowId(9999)), None);
+    // The Dock is last: where its pixels are.
+    let (dock, _) = connect(&mut server, 20);
+    let dock_at = rect(0, 700, 1280, 100);
+    let key = add_window_quietly(&mut server, dock, "Dock", WindowLevel::Dock, dock_at);
+    let frame = vec![255; 1280 * 100 * 4];
+    server.backings().staged.borrow_mut().insert(key, frame);
+    let _ = send(&mut server, dock, flush(key.1.0, 1280, 100));
+    assert_eq!(server.dock_bounds().rect, dock_at);
+    assert_eq!(snapping(&server).last(), Some(&dock_at));
+    assert_eq!(snapping(&server).len(), 4);
 }
 
 /// An app's `SLSSetMenuBars` with its image window, and a highlight at `highlight` if it has a menu open.

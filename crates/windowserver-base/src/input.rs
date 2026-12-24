@@ -283,7 +283,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     fn motion_to(&mut self, position: DesktopPoint, timestamp: HostTime, fx: &mut Effects) {
-        self.pointer.position = position;
+        self.pointer.move_to(position);
         self.pointer.timestamp = timestamp;
         tracing::debug!("pointer at {},{}", position.x, position.y);
         // A drag stays with the window it started in, or the menu bar's owner.

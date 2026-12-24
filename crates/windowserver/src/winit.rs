@@ -29,6 +29,8 @@ struct State {
     scene: Scene<GlesTexture>,
     layout: Layout,
     pointer: Option<Point<f64, Physical>>,
+    /// Whether the host's cursor is hidden over our window, because an app hides it. The cursor is the host's to draw.
+    cursor_hidden: bool,
     screenshot_dir: PathBuf,
     needs_redraw: bool,
     last_redraw: Instant,
@@ -101,6 +103,7 @@ pub fn run(
         scene: Scene::default(),
         layout,
         pointer: None,
+        cursor_hidden: false,
         screenshot_dir: screenshot_dir.to_path_buf(),
         needs_redraw: true,
         last_redraw: Instant::now(),
@@ -205,6 +208,7 @@ impl State {
     /// Act on what the dispatched events left to do.
     fn after_dispatch(&mut self) {
         self.service_screenshots();
+        self.follow_cursor();
         if self.needs_redraw {
             // winit answers with [`WinitEvent::Redraw`] once the host
             // compositor is ready for another frame.
@@ -212,6 +216,15 @@ impl State {
         }
         self.arm_fade_timer();
         self.compositor.flush();
+    }
+
+    /// Hide or show the host's cursor over our window, as the server's is.
+    fn follow_cursor(&mut self) {
+        let hidden = self.compositor.server.server().cursor_position().is_none();
+        if hidden != self.cursor_hidden {
+            self.cursor_hidden = hidden;
+            self.backend.window().set_cursor_visible(!hidden);
+        }
     }
 
     /// Returns how long to wait before the next call.
@@ -264,9 +277,10 @@ impl State {
                 ))
             } else {
                 let server = &mut self.compositor.server;
-                let cursor = request
-                    .wants_cursor()
-                    .then(|| server.server().pointer_position());
+                let cursor = server
+                    .server()
+                    .cursor_position()
+                    .filter(|_| request.wants_cursor());
                 screenshot::render_desktop(self.backend.renderer(), &mut self.scene, server, cursor)
             };
             screenshot::complete(

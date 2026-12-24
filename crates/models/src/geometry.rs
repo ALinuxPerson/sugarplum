@@ -143,6 +143,12 @@ impl DesktopRect {
             size: DesktopSize::new(width, height),
         }
     }
+
+    /// The same rectangle in fractional points.
+    #[must_use]
+    pub fn to_f64(self) -> euclid::Rect<f64, Desktop> {
+        euclid::Rect::new(self.origin.to_f64(), self.size.to_f64())
+    }
 }
 
 /// An offset in desktop points, wide enough for arithmetic that goes off screen.

@@ -853,8 +853,8 @@ mod tests {
     fn unhandled_routines_are_answered_with_bad_id_and_remembered_by_name() {
         let mut server = server();
         let socket = server.connect().unwrap();
-        // `ObscureCursor` (29818), a valid 36-byte simple request on the session port that is not written yet.
-        let request = MessageBuilder::request(MessageId(29818))
+        // `ReleaseEventTap` (29830), a valid 36-byte simple request on the session port that is not written yet.
+        let request = MessageBuilder::request(MessageId(29830))
             .body(&[0; 12])
             .build();
         for token in 1..=2 {
@@ -866,10 +866,10 @@ mod tests {
                 &request,
             );
             assert_eq!(retcode(&reply), code(MigError::BadId));
-            assert_eq!(&reply[20..24], &29918i32.to_le_bytes());
+            assert_eq!(&reply[20..24], &29930i32.to_le_bytes());
         }
         assert!(
-            !server.clients.first_unhandled(socket, MessageId(29818)),
+            !server.clients.first_unhandled(socket, MessageId(29830)),
             "already seen"
         );
         assert!(server.clients.first_unhandled(socket, MessageId(29807)));

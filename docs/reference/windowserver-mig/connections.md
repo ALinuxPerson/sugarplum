@@ -199,6 +199,20 @@ Turns on notifications about windows being covered. [inferred]
 
 Our server: stored. Replies 0; no notification is sent yet.
 
+### ConnectionSetSpinning
+
+`29582` · connection port · request 36 bytes · reply 36 bytes · no samples
+
+Says whether the app has stopped responding. The server shows the wait cursor over the app's windows while it has. [binary]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u8 | 1 if it has | [binary] |
+
+Reply: status only, always 0. [binary]
+
+Our server: stored. Nothing uses it: the compositor has no wait cursor.
+
 ### DisableUpdateForConnection
 
 `29236` · connection port · request 36 bytes · one-way, no reply · 279 samples

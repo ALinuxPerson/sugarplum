@@ -66,9 +66,10 @@ impl<B: Backings> WindowServer<B> {
         };
         // An order-out with the fade property set keeps the window drawn, fading, though it is
         // ordered out in every other way; a second order-out or an order-in ends the fade at once.
+        // A fade to another opacity goes on while the window stays on screen.
         let was_fading = win.is_fading();
         let fades = place == OrderPlace::Out && !was_fading && win.start_fade();
-        if !fades {
+        if !fades && (was_fading || place == OrderPlace::Out) {
             win.end_fade();
         }
         win.mapped = place != OrderPlace::Out;

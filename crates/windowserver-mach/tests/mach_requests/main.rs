@@ -7,4 +7,5 @@ mod request;
 mod session;
 mod spaces;
 mod support;
+mod surface;
 mod window;

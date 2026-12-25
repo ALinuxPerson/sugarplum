@@ -11,6 +11,7 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{Geometry, Metadata};
 
+use crate::surfaces::{Surface, Surfaces};
 use crate::transform::{Transforms, WindowTransform};
 
 /// The most windows one client may hold.
@@ -52,6 +53,7 @@ pub struct Window {
     pub(crate) fade_duration: Duration,
     /// The transforms it is drawn with.
     pub(crate) transforms: Transforms,
+    pub(crate) surfaces: Surfaces,
     /// A fade in progress.
     fade: Option<Fade>,
     /// The opacity the app set, which a fade to it is on the way to.
@@ -118,6 +120,7 @@ impl Window {
             fade_on_order_out: false,
             fade_duration: Duration::ZERO,
             transforms: Transforms::default(),
+            surfaces: Surfaces::default(),
             fade: None,
             set_alpha: 1.0,
             alpha: 1.0,
@@ -272,6 +275,11 @@ impl Window {
     /// The transform the app set with this placement.
     pub fn transform(&self, placement: TransformPlacement) -> Option<WindowTransform> {
         self.transforms.get(placement)
+    }
+
+    /// Its surfaces, the topmost first, with those that are not ordered in.
+    pub fn surfaces(&self) -> &[Surface] {
+        self.surfaces.as_slice()
     }
 
     /// Size of the latest flushed backing buffer, in pixels.

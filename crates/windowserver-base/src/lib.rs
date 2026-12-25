@@ -20,13 +20,15 @@ mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
+mod surfaces;
 mod transform;
 mod window;
 mod window_list;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, WindowId, WindowRole,
+    Pid, RefreshRate, ScreenshotError, Seq, SpaceId, SpaceMask, SpaceType, SurfaceId, WindowId,
+    WindowRole,
 };
 use sugarplum_protocol::ServerMessage;
 
@@ -36,6 +38,7 @@ pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
 pub use menu_bar::MenuBarView;
 pub use screenshot::ScreenshotRequest;
 pub use sessions::BufferOwner;
+pub use surfaces::{Surface, SurfaceContent, SurfaceState};
 pub use transform::{TransformError, WindowTransform};
 pub use window::{Window, WindowKey};
 pub use window_list::WindowListRequest;
@@ -126,6 +129,9 @@ pub struct WindowServer<B> {
     background: Background,
     sessions: Sessions,
     menu_bars: MenuBars,
+    /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
+    /// another surface than it meant.
+    next_surface: SurfaceId,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -144,6 +150,7 @@ impl<B: Backings> WindowServer<B> {
             background: Background::default(),
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
+            next_surface: SurfaceId(1),
         }
     }
 

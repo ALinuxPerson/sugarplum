@@ -9,6 +9,7 @@ mod frames;
 mod menu_bar;
 mod ordering;
 mod screen;
+mod surfaces;
 mod windows;
 
 use sugarplum_models::{Pid, PixelSize, Seq};

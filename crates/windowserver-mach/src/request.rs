@@ -57,7 +57,8 @@ impl Outcome {
             | Call::SetGestureEventSubmask(_)
             | Call::EnableWindowModificationNotifications(_)
             | Call::EnableOcclusionNotifications(_)
-            | Call::CreateApplication(_) => Self::Stored,
+            | Call::CreateApplication(_)
+            | Call::Surface(_) => Self::Stored,
             Call::GetEventShmem(_)
             | Call::GetDisplayShmem(_)
             | Call::GetRealtimeDisplayInfoShmem(_)
@@ -73,7 +74,6 @@ impl Outcome {
             | Call::GetMenuBarAutohideEnabled(_)
             | Call::EventAppUnresponsiveStatus(_)
             | Call::InitialEnableOfDisplayUpdates(_)
-            | Call::Surface(_)
             | Call::Unhandled(_) => Self::Unhandled,
         }
     }
@@ -228,13 +228,13 @@ impl<B: Backings> MachWindowServer<B> {
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
             Call::Spaces(call) => self.space_call(&call),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
+            Call::Surface(call) => reply(self.surface_call(client, pid, call)),
             Call::SetUniversalOwner(_)
             | Call::SetDockRectWithReason(_)
             | Call::PostBroadcastNotification(_)
             | Call::GetMenuBarAutohideEnabled(_)
             | Call::EventAppUnresponsiveStatus(_)
             | Call::InitialEnableOfDisplayUpdates(_)
-            | Call::Surface(_)
             | Call::Unhandled(_) => Err(MigError::BadId),
         }
     }

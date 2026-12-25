@@ -19,6 +19,8 @@ pub const MAX_CONNECTION_PROPERTIES: usize = 64;
 pub const MAX_CONNECTION_PROPERTY_BYTES: usize = 4096;
 /// Named regions on one window (`SetWindowRegionInline`). Observed: 3.
 pub const MAX_NAMED_REGIONS_PER_WINDOW: usize = 64;
+/// Surfaces of one window (`AddSurface`). Observed: 1 (`goal27-mig-dock`).
+pub const MAX_SURFACES_PER_WINDOW: usize = 64;
 /// Structural regions one connection may hold. Observed: 246.
 pub const MAX_STRUCTURAL_REGIONS_PER_CONNECTION: usize = 4096;
 /// Structural region ids one connection may reserve in all (`ReserveStructuralRegionIDRange`; one request asked for

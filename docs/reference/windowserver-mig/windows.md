@@ -845,7 +845,7 @@ Gives a window another surface.
 - The server takes the id from IOKit (`IOAccelCreateAccelID`). It is unique among the surfaces that exist, but a number is used again after its surface is gone. [binary]
 - The new surface is the first of the window's list. It is not ordered in, has the opacity 1 and shows nothing. [binary]
 
-Our server: unhandled.
+Our server: stored. Its numbers start at 1 and are never used twice. A window has at most 64 surfaces, and one more gets 1000. The server draws no surface.
 
 ### RemoveSurface
 
@@ -860,7 +860,7 @@ Removes a surface.
 
 - Status 1000 for a window the sender may not change, and 0 for a surface that the window does not have. [binary]
 
-Our server: unhandled.
+Our server: stored.
 
 ### RemoveAllSurfaces
 
@@ -874,7 +874,7 @@ Removes every surface of a window.
 
 - Status 1000 for a window the sender may not change. [binary]
 
-Our server: unhandled.
+Our server: stored.
 
 ### BindSurface
 
@@ -894,7 +894,7 @@ Says what a surface shows.
 - Status 1001 for a surface that the window does not have, for kind 3, and for a window (kind 1) that does not exist. 1004 for a window of the wrong type. A kind above 4 is status 0 and changes nothing. [binary]
 - Binding the context that is already bound, with the same flags, changes nothing. [binary]
 
-Our server: unhandled.
+Our server: stored, with the statuses above, except that it takes any display, any context and a window of any type.
 
 ### OrderSurface
 
@@ -909,9 +909,9 @@ Puts a surface above or below another of its window, or takes it out.
 | request | 40 | i32 | place: 1 above, -1 below, 0 out; 1 in every sample | [binary] |
 | request | 44 | u32 | surface id that the place is relative to, 0 for all; 0 in every sample | [binary] |
 
-- The status is 0 whatever the server makes of it. [binary] Another place changes nothing. [binary]
+- The status is 0 whatever the server makes of it. [binary] Nothing changes for another place, or for a relative surface that is not ordered in. [binary]
 
-Our server: unhandled.
+Our server: stored.
 
 ### ShapeSurfaceInline
 
@@ -929,7 +929,7 @@ Sets where a surface is in its window. `SLSSetSurfaceBounds` and `SLSSetSurfaceS
 
 - Status 1000 for bytes that are not a region, and 0 for a window the sender may not change. [binary]
 
-Our server: unhandled.
+Our server: stored, without the shape: the surface fills its bounds.
 
 ### SetSurfaceOpacity
 
@@ -945,7 +945,7 @@ Says whether a surface is opaque.
 
 - The status is 0 whatever the server makes of it. [binary]
 
-Our server: unhandled.
+Our server: stored.
 
 ### SetSurfaceResolution
 
@@ -962,7 +962,7 @@ Says how many pixels of a surface make a point.
 - A value that is not from 1 to 16 changes nothing, and `SLSSetSurfaceResolution` does not send one, except 0. [binary]
 - The status is 0 whatever the server makes of it. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect: the readback library draws a surface at its window's resolution.
 
 ## Backing
 

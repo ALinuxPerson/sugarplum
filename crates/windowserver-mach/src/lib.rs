@@ -13,6 +13,7 @@
 //! - `menu_bar`: an app's menu bar.
 //! - `transaction`: several window operations applied as one.
 //! - `spaces`: the routines about Spaces.
+//! - `surface`: the surfaces of a window.
 //! - `backing`: the memory a client draws a window into.
 //!
 //! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `events` tells clients what happened,
@@ -47,6 +48,7 @@ mod server;
 mod session;
 mod shmem;
 mod spaces;
+mod surface;
 mod transaction;
 mod window;
 

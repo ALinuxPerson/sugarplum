@@ -45,7 +45,8 @@ fn clients_share_spaces_and_see_updates_from_other_clients() {
     assert_ne!(a_connected.connection, b_connected.connection);
 
     let space: SpaceId = exchange_space(&mut server, a, Create(SpaceType::System)).unwrap();
-    let ids: Vec<SpaceId> = exchange_space(&mut server, b, List(SpaceMask(7))).unwrap();
+    let ids: Vec<SpaceId> =
+        exchange_space(&mut server, b, List(SpaceMask::from_bits_retain(7))).unwrap();
     assert_eq!(ids, [SpaceId::USER, space]);
 
     let name = "Shared Space 🪟".repeat(100);
@@ -92,7 +93,7 @@ fn clients_share_spaces_and_see_updates_from_other_clients() {
 
     let _ = server.disconnect(a.id);
     assert_eq!(
-        exchange_space(&mut server, b, List(SpaceMask(7))),
+        exchange_space(&mut server, b, List(SpaceMask::from_bits_retain(7))),
         Ok(vec![SpaceId::USER, space, fullscreen])
     );
     assert_eq!(exchange_space(&mut server, b, Destroy(space)), Ok(()));

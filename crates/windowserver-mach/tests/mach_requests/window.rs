@@ -17,38 +17,9 @@ use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, flush, presenter, reply, retcode, send, server,
-    shaped_client, window_region, word,
+    NoPixels, ask, client_with_window, connect, flush, presenter, recorded, reply, retcode, send,
+    server, shaped_client, window_region, word,
 };
-
-fn hex(text: &str) -> Vec<u8> {
-    (0..text.len() / 2)
-        .map(|at| u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).unwrap())
-        .collect()
-}
-
-/// A request as one fixture line gives it: the message id, the forwarded request, the recorded reply.
-struct Recorded {
-    id: MessageId,
-    request: Vec<u8>,
-    reply: Vec<u8>,
-}
-
-fn fixture() -> Vec<Recorded> {
-    include_str!("../fixtures/calculator-windows.txt")
-        .lines()
-        .filter(|line| !line.starts_with('#'))
-        .map(|line| {
-            let mut fields = line.split(' ');
-            let id = MessageId(fields.next().unwrap().parse().unwrap());
-            Recorded {
-                id,
-                request: hex(fields.next().unwrap()),
-                reply: hex(fields.next().unwrap_or("")),
-            }
-        })
-        .collect()
-}
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
 /// windows first) and `OrderFrontConditionally` (a process serial number first); `None` for the routines that name no
@@ -88,7 +59,10 @@ fn calculators_recorded_window_setup_builds_its_windows() {
     // Big Sur's id of each window, by our id, as CreateWindow's reply gives them in the recording.
     let mut ours: FxHashMap<u32, WindowId> = FxHashMap::default();
     let mut created = Vec::new();
-    for (token, recorded) in fixture().iter().enumerate() {
+    for (token, recorded) in recorded(include_str!("../fixtures/calculator-windows.txt"))
+        .iter()
+        .enumerate()
+    {
         let token = token as u32 + 2;
         // The window id the recorded request names (the word after the NDR record of its body).
         let message = Message::parse(&recorded.request).unwrap();

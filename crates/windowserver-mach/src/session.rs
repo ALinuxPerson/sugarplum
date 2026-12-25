@@ -6,28 +6,28 @@
 mod display_state;
 mod state;
 
-use euclid::Rect;
 use sugarplum_mig::connection::bool_reply;
+use sugarplum_mig::connection::event_stream::NotificationRecord;
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::session::{
     ArrayReply, CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
     GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
     GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
-    GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply,
+    GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply, NotifyKind,
     PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionOcclusionNotificationsReply,
     PackagesEnableConnectionWindowModificationNotifications,
-    PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
-    ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
-    SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
-    SetProcessNotifyInterests, SetUniversalOwner, Word,
+    PackagesEnableConnectionWindowModificationNotificationsReply, PostBroadcastNotification,
+    RECORDED_DEVICES, ServerMightHaveAccelerationReply, SessionDeathWatchPortReply,
+    SetConnectionNotifyInterests, SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask,
+    SetNotifications, SetNotificationsReply, SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 use sugarplum_models::{
     ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
 use sugarplum_protocol::spaces::MANAGEMENT_MODE;
-use sugarplum_windowserver_base::{Backings, Effects};
+use sugarplum_windowserver_base::{Backings, DockPlace, Effects};
 
 use crate::MachWindowServer;
 use crate::request::{Answer, done, reply};
@@ -40,15 +40,21 @@ const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
 
 impl<B: Backings> MachWindowServer<B> {
-    /// `SetProcessNotifyInterests`: kept on the connection.
+    /// `SetProcessNotifyInterests`: kept on the connection. They count for every connection of the process.
     pub(super) fn set_process_interests(
         &mut self,
         client: ConnectionId,
+        pid: Pid,
         request: SetProcessNotifyInterests,
+        fx: &mut Effects,
     ) -> Answer {
         let SetProcessNotifyInterests { option, kinds } = request;
         if let Some(mach) = self.clients.mach_mut(client) {
             mach.process_interests = (option, kinds);
+        }
+        let clients: Vec<_> = self.clients.mach_clients().collect();
+        for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == pid) {
+            self.wake_for_waiting(sibling, pid, fx);
         }
         done::<SetProcessNotifyInterests>()
     }
@@ -57,11 +63,14 @@ impl<B: Backings> MachWindowServer<B> {
     pub(super) fn set_connection_interests(
         &mut self,
         client: ConnectionId,
+        pid: Pid,
         request: SetConnectionNotifyInterests,
+        fx: &mut Effects,
     ) -> Answer {
         if let Some(mach) = self.clients.mach_mut(client) {
             mach.connection_interests = request.kinds;
         }
+        self.wake_for_waiting(client, pid, fx);
         done::<SetConnectionNotifyInterests>()
     }
 
@@ -109,14 +118,39 @@ impl<B: Backings> MachWindowServer<B> {
         ))
     }
 
-    /// `GetDockRectWithReason`, as the Rust SkyLight overlay answers the matching call.
+    /// `GetDockRectWithReason`.
     pub(super) fn dock_rect(&self) -> Answer {
-        let dock = self.server.dock_bounds();
+        let DockPlace {
+            rect,
+            reason,
+            orientation,
+        } = self.server.dock_place();
         reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
-            reason: dock.reason,
-            orientation: dock.orientation,
+            rect,
+            reason,
+            orientation,
         }))
+    }
+
+    /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
+    pub(super) fn set_dock_rect(
+        &mut self,
+        client: ConnectionId,
+        set: SetDockRectWithReason,
+    ) -> Answer {
+        let SetDockRectWithReason {
+            rect,
+            reason,
+            orientation,
+        } = set;
+        tracing::info!(cid = client.0, ?rect, ?reason, ?orientation, "Dock place");
+        let place = DockPlace {
+            rect,
+            reason,
+            orientation,
+        };
+        self.server.set_dock_place(client, place);
+        done::<SetDockRectWithReason>()
     }
 
     /// `SetNotifications`: change the notification word of the sender's own application.
@@ -179,6 +213,45 @@ impl<B: Backings> MachWindowServer<B> {
             let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
             status_reply(EventAppUnresponsiveStatus::ID, code)
         })
+    }
+
+    /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
+    /// one, of the kinds that are for clients.
+    pub(super) fn broadcast(
+        &mut self,
+        client: ConnectionId,
+        post: PostBroadcastNotification,
+        fx: &mut Effects,
+    ) -> Answer {
+        let PostBroadcastNotification { kind, payload } = post;
+        if !(self.server.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
+            peer_warn!(
+                self,
+                client,
+                "broadcast refused",
+                cid = client.0,
+                kind = kind.0,
+                "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
+            );
+            return reply(status_reply(
+                PostBroadcastNotification::ID,
+                ReturnCode::CG_FAILURE,
+            ));
+        }
+        self.session.last_notification = self.session.last_notification.wrapping_add(1);
+        tracing::debug!(
+            cid = client.0,
+            kind = kind.0,
+            bytes = payload.len(),
+            "broadcast"
+        );
+        let notification = NotificationRecord {
+            kind,
+            sequence: self.session.last_notification,
+            payload,
+        };
+        self.queue_notification(notification, &mut fx.deliveries);
+        done::<PostBroadcastNotification>()
     }
 
     /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
@@ -655,7 +728,7 @@ mod tests {
             &RequestMessage::encode(&GetDockRectWithReason),
         );
         let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
+            rect: euclid::Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
             reason: dock.reason,
             orientation: dock.orientation,
         });

@@ -19,6 +19,8 @@ pub const MAX_CONNECTION_PROPERTIES: usize = 64;
 pub const MAX_CONNECTION_PROPERTY_BYTES: usize = 4096;
 /// Named regions on one window (`SetWindowRegionInline`). Observed: 3.
 pub const MAX_NAMED_REGIONS_PER_WINDOW: usize = 64;
+/// Spaces that one connection has made and not destroyed (`SpaceCreate`). Observed: 3 (`goal27-mig-dock`).
+pub const MAX_SPACES_PER_CONNECTION: usize = 64;
 /// Surfaces of one window (`AddSurface`). Observed: 1 (`goal27-mig-dock`).
 pub const MAX_SURFACES_PER_WINDOW: usize = 64;
 /// Cursor names registered for the session (`RegisterCursorImages`), which outlive the connection. Observed: 1.

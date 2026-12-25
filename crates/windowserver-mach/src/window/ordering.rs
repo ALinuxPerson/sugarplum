@@ -32,7 +32,7 @@ impl<B: Backings> MachWindowServer<B> {
             mode,
             relative,
         } = request;
-        let status = if !self.server.owns_window(client, pid, wid) {
+        let status = if !self.server.may_change_window(client, pid, wid) {
             ReturnCode::CG_FAILURE
         } else if let OrderMode::Place(place) = mode {
             let message = ClientMessage::Order {

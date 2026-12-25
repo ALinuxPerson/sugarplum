@@ -278,7 +278,7 @@ Gets the Dock's frame.
 | reply | 52 | i32 | reason, 5 in every sample; the values are not decoded | [mac] |
 | reply | 56 | i32 | orientation, 2 for a Dock at the bottom | [mac] |
 
-Our server: answered. From the state that the Dock reported to our server.
+Our server: answered. What [SetDockRectWithReason](#setdockrectwithreason) set or, without that, where the Dock's window has pixels, which is how a Dock on the socket protocol is found.
 
 ### SetDockRectWithReason
 
@@ -295,7 +295,7 @@ Says where the Dock is.
 - The server keeps it for the session, whoever sent it, and [GetDockRectWithReason](#getdockrectwithreason) returns it. Nothing clears it when the Dock goes. [binary]
 - Dock [broadcasts](events.md#postbroadcastnotification) the same 24 bytes 1 or 2 ms earlier. [mac]
 
-Our server: unhandled.
+Our server: stored, until the connection closes. Any client may set it. Windows snap to it, rounded to whole points.
 
 ## Spaces
 
@@ -319,11 +319,14 @@ Gets the Spaces that a mask selects.
 
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
-| request | 32 | u32 | mask, 0x80007 in every sample | [mac] |
+| request | 32 | u32 | mask, 0x80007 in every sample; 5, 0xb and 0x10007 too in `goal27-mig-dock` | [mac] |
 | reply | 28 | ool | `u64` Space ids | [mac] |
 | reply | 52 | u32 | **number of ids**, 1 in every sample (for 8 bytes) | [mac] |
 
-Our server: answered. All Spaces, whatever the mask.
+- Bit 2 selects the Spaces a display can switch to and bit 3 those that belong to a connection. A mask with neither, or with neither of bits 0 and 1, selects none. [binary] In `goal27-mig-dock`, mask 0xb gets the three Spaces that Dock and Notification Center made, the newest first, and the other masks get only the user Space. [mac]
+- Bits 16, 18 and 19 narrow the selection. 0x10000 without bit 2 selects none. [binary] What they stand for is not decoded.
+
+Our server: answered. Of the mask, only bits 2 and 3 count, and a mask with neither selects what bit 2 does.
 
 ### CopySpacesForWindows
 
@@ -339,7 +342,9 @@ Gets the Spaces that hold any of the given windows.
 | reply | 28 | ool | `u64` Space ids | [mac] |
 | reply | 52 | u32 | **number of ids**: 1 in 38 samples, 0 in 4 (every request with mask 0x40007) | [mac] |
 
-Our server: answered. Ignores the mask, so a request with mask 0x40007 gets a Space where Big Sur sent none.
+- The mask selects as in [CopySpaces](#copyspaces). [binary] A window that is only in Dock's own Space gets no id with masks 0x10007 and 0x80007. [mac]
+
+Our server: answered, with the mask as in [CopySpaces](#copyspaces). So a request with mask 0x40007 gets a Space where Big Sur sent none.
 
 ### SpaceCopyName
 
@@ -468,7 +473,7 @@ Makes a Space.
 - Status 1000 if no Space can be made. [binary]
 - Ids count up across the session, 0xc to 0x12 in the recording. [mac]
 
-Our server: unhandled.
+Our server: answered, for a Space of the connection. One without option bit 0 gets 1000 and a warning, because no client was seen asking for it. So do a type that we do not know, a name over 4096 bytes, and a 65th Space of one connection.
 
 ### SpaceDestroy
 
@@ -483,7 +488,7 @@ Destroys a Space.
 - Status 1001 for a Space that does not exist. Only a connection of the process that made it can destroy it; for any other the status is 0 and nothing changes. [binary]
 - Dock destroys the app switcher's Space 320 ms after making it, when the switcher has closed. [mac]
 
-Our server: unhandled.
+Our server: answered, with the statuses above.
 
 ### ShowSpaces
 
@@ -499,7 +504,7 @@ Shows Spaces over the current one.
 - The number is the size of the region divided by 8, without the remainder. [binary]
 - The status is 0, and a Space that does not exist is passed over. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect: a window that is ordered in is drawn whether its Space is shown or not.
 
 ### AddWindowsToSpaces
 
@@ -518,7 +523,7 @@ Puts every window in every Space, beside those it is in.
 - The status is 0, and a Space that does not exist is passed over. [binary]
 - Dock puts its desktop pictures in Space 1, and its other windows in a Space of its own. [mac]
 
-Our server: unhandled.
+Our server: stored. A window that does not exist is passed over too.
 
 ### CopyManagedDisplaySpaces
 
@@ -534,7 +539,7 @@ Gets the displays and the Spaces that each can switch to.
 - A display has `Display Identifier` (its UUID, all F for the main one), `Current Space` and `Spaces`. A Space has `id64`, `ManagedSpaceID` and `wsid`, all 1, `type` 0, and an empty `uuid`. [mac]
 - Only the user Space was in the list, although Dock had made one of its own 7 ms before. [mac]
 
-Our server: unhandled.
+Our server: answered. The Spaces of connections are not in the list.
 
 ### SetPreferencesForWorkspaces
 
@@ -663,4 +668,4 @@ Gets the display whose menu bar is in use.
 | reply | 28 | ool | binary plist that is one string, the UUID of the display: all F, the main one | [mac] |
 | reply | 52 | u32 | byte count, 80 | [mac] |
 
-Our server: unhandled.
+Our server: answered. There is one display, and it is the main one.

@@ -215,7 +215,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Apply a transaction's operations in order, as one step: one `fx`, so nothing is drawn in
     /// between. Each goes through the code of the single request it stands for. Operations on
-    /// windows the sender does not own are skipped. Shared by the socket protocol's `Transaction` and Apple's
+    /// windows the sender may not change are skipped. Shared by the socket protocol's `Transaction` and Apple's
     /// `TransactionCommitAsync`. Returns whether the screen changed.
     pub fn transaction(
         &mut self,
@@ -229,7 +229,7 @@ impl<B: Backings> WindowServer<B> {
         for &operation in operations {
             let wid = operation.wid();
             let key = (pid, wid);
-            if !self.windows.get(key).is_some_and(|win| win.owner == client) {
+            if !self.may_change_window(client, pid, wid) {
                 tracing::debug!(
                     pid = pid.0,
                     wid = wid.0,

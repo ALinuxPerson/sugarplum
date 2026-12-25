@@ -171,7 +171,7 @@ Names the notification kinds the connection wants. The client sends the whole li
 
 - 26 kinds were recorded: 101 to 103, 115, 118, 119, 121, 125, 760 to 762, 902, 904 to 907, 912, 913, 1200, 1201, 1205, 1308, 1401, 1500, 1501 and 1504. [mac] Those that also occur as types in the [event stream](formats.md#event-stream) are 904 to 907, 912, 913 and 1201, so the two share one numbering. [inferred]
 
-Our server: stored. No notification is sent yet.
+Our server: stored. They decide who is woken for a [broadcast](events.md#postbroadcastnotification). The server sends no other notification yet.
 
 ### PackagesEnableConnectionWindowModificationNotifications
 
@@ -208,7 +208,7 @@ Makes the connection the session's universal owner. Dock is it.
 - The universal owner may change every window, and only it may [broadcast](events.md#postbroadcastnotification). [binary]
 - Status 1002 for a process without the entitlement, and 1000 while another connection is the universal owner. [binary]
 
-Our server: stored. The first connection to ask is the universal owner until it closes. The entitlement is not checked.
+Our server: stored. The first connection to ask is the universal owner until it closes. The entitlement is not checked. It may change the windows of all connections of its own process, not every window: Dock changes no others.
 
 ### SetAuxConn
 
@@ -312,7 +312,7 @@ Names the notification kinds the client wants about processes.
 
 - The recordings hold no reply because the probe misses this stub, not because there is none: a client that gets no reply waits forever. [run]
 
-Our server: stored. No notification is sent yet.
+Our server: stored, for every connection of the process. They count as those of [SetConnectionNotifyInterests](#setconnectionnotifyinterests) do.
 
 ### SetNotifications
 

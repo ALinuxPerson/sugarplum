@@ -2,8 +2,8 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use sugarplum_models::{
-    DisplayId, DisplayUuid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner, SpaceType, SpaceUuid,
-    WindowId, WindowRole,
+    ConnectionId, DisplayId, DisplayUuid, Pid, SpaceId, SpaceLevel, SpaceMask, SpaceOwner,
+    SpaceType, SpaceUuid, WindowId, WindowRole,
 };
 use sugarplum_protocol::spaces::{self, Error, ManagedDisplay, Request, SpaceRecord, encode};
 
@@ -18,6 +18,32 @@ struct Space {
     level: SpaceLevel,
     shown: bool,
     windows: BTreeSet<WindowId>,
+    /// The connection that the Space goes with, and its process.
+    maker: Option<(ConnectionId, Pid)>,
+}
+
+impl Space {
+    /// A Space with nothing in it that is not shown.
+    const fn new(kind: SpaceType) -> Self {
+        Self {
+            kind,
+            uuid: None,
+            name: None,
+            owners: Vec::new(),
+            level: SpaceLevel(0),
+            shown: false,
+            windows: BTreeSet::new(),
+            maker: None,
+        }
+    }
+
+    const fn is_selected(&self, mask: SpaceMask) -> bool {
+        if self.maker.is_some() {
+            mask.selects_connection_spaces()
+        } else {
+            mask.selects_other_spaces()
+        }
+    }
 }
 
 /// Every Space and which one is current.
@@ -33,13 +59,8 @@ pub(crate) struct Spaces {
 impl Spaces {
     pub fn new(display: DisplayUuid) -> Self {
         let user = Space {
-            kind: SpaceType::User,
-            uuid: None,
-            name: None,
-            owners: Vec::new(),
-            level: SpaceLevel::default(),
             shown: true,
-            windows: BTreeSet::new(),
+            ..Space::new(SpaceType::User)
         };
         Self {
             display,
@@ -123,21 +144,53 @@ impl Spaces {
 
     /// Create a Space of the given type.
     pub fn create(&mut self, kind: SpaceType) -> SpaceId {
+        self.insert(Space {
+            uuid: Some(SpaceUuid::random()),
+            ..Space::new(kind)
+        })
+    }
+
+    /// Create a Space that goes when the connection that `maker` names does.
+    pub fn create_for(
+        &mut self,
+        maker: (ConnectionId, Pid),
+        kind: SpaceType,
+        name: String,
+        owners: Vec<SpaceOwner>,
+    ) -> SpaceId {
+        self.insert(Space {
+            maker: Some(maker),
+            name: Some(name),
+            owners,
+            ..Space::new(kind)
+        })
+    }
+
+    fn insert(&mut self, space: Space) -> SpaceId {
         let id = self.next_id;
         self.next_id = SpaceId(id.0 + 1);
-        self.spaces.insert(
-            id,
-            Space {
-                kind,
-                uuid: Some(SpaceUuid::random()),
-                name: None,
-                owners: Vec::new(),
-                level: SpaceLevel::default(),
-                shown: false,
-                windows: BTreeSet::new(),
-            },
-        );
+        self.spaces.insert(id, space);
         id
+    }
+
+    /// The process whose connection a Space belongs to, if it belongs to one.
+    pub fn maker(&self, space: SpaceId) -> Option<Pid> {
+        self.spaces.get(&space)?.maker.map(|(_, pid)| pid)
+    }
+
+    /// How many Spaces belong to a connection.
+    pub fn made_by(&self, client: ConnectionId) -> usize {
+        let of_client = |space: &&Space| space.maker.is_some_and(|(maker, _)| maker == client);
+        self.spaces.values().filter(of_client).count()
+    }
+
+    /// Destroy the Spaces of a connection that closed.
+    pub fn forget_connection(&mut self, client: ConnectionId) {
+        self.spaces
+            .retain(|_, space| space.maker.is_none_or(|(maker, _)| maker != client));
+        if !self.contains(self.current) {
+            self.current = SpaceId::USER;
+        }
     }
 
     /// Destroy a Space. The first user Space stays. Destroying the current
@@ -172,16 +225,18 @@ impl Spaces {
         self.contains(space).then_some(self.display)
     }
 
-    /// The Spaces that a mask selects. Every mask selects all Spaces: the bits
-    /// are interpreted by the WindowServer, which this model replaces.
-    pub fn list(&self, _mask: SpaceMask) -> Vec<SpaceId> {
-        self.spaces.keys().copied().collect()
+    /// The Spaces that a mask selects. Its only bits that count here are the two that tell a connection's Spaces from the
+    /// others: what else they select is up to the WindowServer, which this model replaces.
+    pub fn list(&self, mask: SpaceMask) -> Vec<SpaceId> {
+        let selected = |(_, space): &(&SpaceId, &Space)| space.is_selected(mask);
+        let selected = self.spaces.iter().filter(selected);
+        selected.map(|(id, _)| *id).collect()
     }
 
     /// The Spaces that hold at least one of the windows. A window that was
     /// never added to a Space is in the current user Space, or in the current
-    /// Space if that is a fullscreen Space.
-    pub fn spaces_for_windows(&self, _mask: SpaceMask, windows: &[WindowId]) -> Vec<SpaceId> {
+    /// Space if that is a fullscreen Space. Only the Spaces that the mask selects count, as in [`Self::list`].
+    pub fn spaces_for_windows(&self, mask: SpaceMask, windows: &[WindowId]) -> Vec<SpaceId> {
         let mut found = BTreeSet::new();
         for window in windows {
             let mut explicit = false;
@@ -195,6 +250,11 @@ impl Spaces {
                 found.insert(self.current);
             }
         }
+        found.retain(|id| {
+            self.spaces
+                .get(id)
+                .is_some_and(|space| space.is_selected(mask))
+        });
         found.into_iter().collect()
     }
 
@@ -352,7 +412,7 @@ mod tests {
         SpaceId(value)
     }
 
-    const ALL: SpaceMask = SpaceMask(7);
+    const ALL: SpaceMask = SpaceMask::from_bits_retain(7);
 
     fn owners<const N: usize>(values: [u32; N]) -> [SpaceOwner; N] {
         values.map(SpaceOwner)
@@ -489,13 +549,35 @@ mod tests {
     }
 
     #[test]
-    fn masks_do_not_filter() {
+    fn a_mask_only_tells_a_connections_spaces_from_the_others() {
         let mut model = model();
         model.create(System);
-        for mask in [0, 1, 2, 4, 7, 0x10007, u32::MAX].map(SpaceMask) {
+        for mask in [0, 1, 2, 4, 7, 0x10007, u32::MAX].map(SpaceMask::from_bits_retain) {
             assert_eq!(model.list(mask), vec![USER, id(2)]);
             assert_eq!(model.spaces_for_windows(mask, &[WindowId(5)]), vec![USER]);
         }
+        let (client, pid) = (ConnectionId(9), Pid(90));
+        let own = model.create_for((client, pid), SpaceType::Connection, "dock".into(), vec![]);
+        model.add_windows(&[WindowId(5)], &[own]).unwrap();
+        for (mask, spaces) in [
+            (7, vec![USER, id(2)]),
+            (0xb, vec![own]),
+            (0xf, vec![USER, id(2), own]),
+        ] {
+            assert_eq!(
+                model.list(SpaceMask::from_bits_retain(mask)),
+                spaces,
+                "mask {mask:#x}"
+            );
+        }
+        assert_eq!(
+            model.spaces_for_windows(SpaceMask::from_bits_retain(7), &[WindowId(5)]),
+            []
+        );
+        // The connection takes its Spaces along, and no others.
+        assert_eq!((model.maker(own), model.made_by(client)), (Some(pid), 1));
+        model.forget_connection(client);
+        assert_eq!(model.list(SpaceMask::ALL), vec![USER, id(2)]);
     }
 
     #[test]

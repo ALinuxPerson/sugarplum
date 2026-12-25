@@ -20,7 +20,9 @@
 use std::collections::VecDeque;
 
 use sugarplum_keyboard::{Key, KeyCharacters};
-use sugarplum_mig::connection::event_stream::{EventRecord, FieldValue, StreamRecord, field};
+use sugarplum_mig::connection::event_stream::{
+    EventRecord, FieldValue, NotificationRecord, StreamRecord, field,
+};
 use sugarplum_models::{
     ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber,
     VirtualKeycode, WindowId,
@@ -526,7 +528,7 @@ impl<B: Backings> MachWindowServer<B> {
             }
             _ => recipient.mouse(event, self.event_window_height(event)),
         };
-        self.queue_record(to, pid, StreamRecord::Event(record), motion, out);
+        self.queue_record(to, pid, &StreamRecord::Event(record), motion, out);
     }
 
     fn queue_activation(
@@ -547,36 +549,75 @@ impl<B: Backings> MachWindowServer<B> {
         } else {
             recipient.process_event(etype::PROCESS_DEACTIVATED, 0)
         };
-        self.queue_record(to, pid, StreamRecord::Event(record), None, out);
+        self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
     }
 
-    /// Queue one record for a Mach connection and push the wakeup if it needs one. The records of an app whose activation
-    /// waits for LaunchServices are held instead ([`crate::front_report`]).
+    /// Queue one record for a Mach connection and push the wakeup if it needs one.
     fn queue_record(
         &mut self,
         to: ConnectionId,
         pid: Pid,
-        record: StreamRecord,
+        record: &StreamRecord,
         motion: Option<Motion>,
         out: &mut Vec<Delivery>,
     ) {
+        if self.hold_record(to, pid, record, motion) {
+            self.wake_for_events(to, pid, out);
+        }
+    }
+
+    /// Queue one record for a Mach connection. Returns whether the connection can be woken for it: the records of an app
+    /// whose activation waits for LaunchServices are held instead ([`crate::front_report`]).
+    fn hold_record(
+        &mut self,
+        to: ConnectionId,
+        pid: Pid,
+        record: &StreamRecord,
+        motion: Option<Motion>,
+    ) -> bool {
         let bytes = match record.encode() {
             Ok(bytes) => bytes,
             Err(error) => {
                 tracing::warn!(%error, cid = to.0, "an event record could not be encoded");
-                return;
+                return false;
             }
         };
         let Some(mach) = self.clients.mach_mut(to) else {
-            return;
+            return false;
         };
         let held = self.front_reports.queue_of(to);
         let holding = held.is_some();
         if held.unwrap_or(&mut mach.events).push(bytes, motion) {
             warn_dropped(to, pid);
         }
-        if !holding {
-            self.wake_for_events(to, pid, out);
+        !holding
+    }
+
+    /// Queue a notification for every Mach connection. Only those that want its kind are woken for it. The others find it when
+    /// they next fetch their events.
+    pub(crate) fn queue_notification(
+        &mut self,
+        notification: NotificationRecord,
+        out: &mut Vec<Delivery>,
+    ) {
+        let kind = notification.kind;
+        let record = StreamRecord::Notification(notification);
+        let clients: Vec<_> = self.clients.mach_clients().collect();
+        for (to, pid) in clients {
+            if self.hold_record(to, pid, &record, None) && self.clients.wakes_for(to, pid, kind) {
+                self.wake_for_events(to, pid, out);
+            }
+        }
+    }
+
+    /// Wake a connection whose interests changed for what waits in its queue, which it may now want.
+    pub(crate) fn wake_for_waiting(&mut self, to: ConnectionId, pid: Pid, fx: &mut Effects) {
+        if self
+            .clients
+            .mach(to)
+            .is_some_and(|mach| !mach.events.is_empty())
+        {
+            self.wake_for_events(to, pid, &mut fx.deliveries);
         }
     }
 

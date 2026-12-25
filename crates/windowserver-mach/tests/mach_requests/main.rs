@@ -1,7 +1,9 @@
 //! The answers to Mach requests, one request or a few at a time. The modules are named after the ones of the crate that
-//! answer them. `mach_menus.rs`, `mach_events.rs` and `mach_backing.rs` beside this folder follow whole scenarios.
+//! answer them, except `dock`, which follows Dock's connections. `mach_menus.rs`, `mach_events.rs` and `mach_backing.rs`
+//! beside this folder follow whole scenarios.
 
 mod connection;
+mod dock;
 mod presenter;
 mod request;
 mod session;

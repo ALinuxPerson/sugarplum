@@ -27,7 +27,49 @@ newtype! {
     /// A Space's absolute level. Not a window level.
     SpaceLevel(i32)
 }
-newtype! {
-    /// The bits that select which Spaces a query reports.
-    SpaceMask(u32)
+
+bitflags::bitflags! {
+    /// Which Spaces a query reports, a `CGSSpaceMask`. A client's other bits, such as 16 and 19, are kept as sent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+    #[serde(from = "u32", into = "u32")]
+    pub struct SpaceMask: u32 {
+        /// The current Space. The name is that of the reconstructed `CGSSpaceMask`. Apple's server only wants this bit or the
+        /// next to select anything.
+        const CURRENT = 1 << 0;
+        /// The Spaces that are not current. The name is from the same place.
+        const OTHERS = 1 << 1;
+        /// The Spaces a display can switch to.
+        const USER = 1 << 2;
+        /// The Spaces that belong to a connection.
+        const CONNECTION = 1 << 3;
+        /// Every Space.
+        const ALL = Self::CURRENT.bits() | Self::OTHERS.bits() | Self::USER.bits() | Self::CONNECTION.bits();
+    }
+}
+
+impl SpaceMask {
+    /// Whether the mask selects Spaces that belong to a connection.
+    #[must_use]
+    pub const fn selects_connection_spaces(self) -> bool {
+        self.contains(Self::CONNECTION)
+    }
+
+    /// Whether the mask selects the other Spaces: always, except when it asks for those of a connection alone. Apple's
+    /// server selects no Space at all for a mask that names neither group.
+    #[must_use]
+    pub const fn selects_other_spaces(self) -> bool {
+        self.contains(Self::USER) || !self.selects_connection_spaces()
+    }
+}
+
+impl From<u32> for SpaceMask {
+    fn from(bits: u32) -> Self {
+        Self::from_bits_retain(bits)
+    }
+}
+
+impl From<SpaceMask> for u32 {
+    fn from(mask: SpaceMask) -> Self {
+        mask.bits()
+    }
 }

@@ -47,7 +47,6 @@ impl<B: Backings> MachWindowServer<B> {
                     mode: OrderMode::Other(_),
                     ..
                 }
-                // Not acted on yet.
                 | Operation::SetSystemLevel { .. } => return None,
                 Operation::SetLevel { wid, level } => {
                     transaction::Operation::SetLevel { wid, level }
@@ -67,13 +66,20 @@ impl<B: Backings> MachWindowServer<B> {
                 "transaction operation not read: it and what follows it are dropped"
             );
         }
-        let operations: Vec<_> = list
-            .operations
-            .into_iter()
-            .filter_map(shared)
-            .take(MAX_OPERATIONS)
-            .collect();
-        let changed = self.server.transaction(client, pid, &operations, fx);
+        let mut changed = false;
+        let mut batch = Vec::new();
+        for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
+            // The socket protocol has no system levels, so one is set between what comes before and after it.
+            let Operation::SetSystemLevel { wid, level } = operation else {
+                batch.extend(shared(operation));
+                continue;
+            };
+            changed |= self.server.transaction(client, pid, &batch, fx);
+            batch.clear();
+            changed |= self.server.may_change_window(client, pid, wid)
+                && self.server.set_system_level((pid, wid), level);
+        }
+        changed |= self.server.transaction(client, pid, &batch, fx);
         self.settle(fx);
         fx.redraw |= changed;
         reply(done::<TransactionCommitAsync>())

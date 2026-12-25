@@ -9,8 +9,11 @@ mod frames;
 mod menu_bar;
 mod ordering;
 mod screen;
+mod spaces;
 mod surfaces;
 mod windows;
+
+pub use screen::DockPlace;
 
 use sugarplum_models::{Pid, PixelSize, Seq};
 use sugarplum_protocol::{ClientMessage, ServerMessage};

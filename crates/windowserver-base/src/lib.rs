@@ -36,6 +36,7 @@ pub use backing::Backings;
 pub use changes::{Change, ChangeKind};
 pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
 pub use menu_bar::MenuBarView;
+pub use operations::DockPlace;
 pub use screenshot::ScreenshotRequest;
 pub use sessions::BufferOwner;
 pub use surfaces::{Surface, SurfaceContent, SurfaceState};
@@ -134,6 +135,8 @@ pub struct WindowServer<B> {
     next_surface: SurfaceId,
     /// The connection that speaks for the whole session, which is Dock's ([`WindowServer::claim_universal_owner`]).
     universal_owner: Option<ConnectionId>,
+    /// Where the Dock is, as the connection says that `set_dock_place` was last called for.
+    dock_place: Option<(ConnectionId, DockPlace)>,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -154,6 +157,7 @@ impl<B: Backings> WindowServer<B> {
             menu_bars: MenuBars::default(),
             next_surface: SurfaceId(1),
             universal_owner: None,
+            dock_place: None,
         }
     }
 
@@ -214,9 +218,23 @@ impl<B: Backings> WindowServer<B> {
             .is_some_and(|win| win.owner == client)
     }
 
+    /// Whether `client` may change the window `wid` of process `pid`: its owner, or the universal owner
+    /// ([`Self::claim_universal_owner`]) if the window is of another connection of its own process.
+    ///
+    /// On Big Sur the universal owner may change every window. The one that we know, Dock, only does so to its own.
+    pub fn may_change_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
+        self.owns_window(client, pid, wid)
+            || (self.is_universal_owner(client) && self.windows.contains((pid, wid)))
+    }
+
     /// Make `client` the session's universal owner, until it disconnects. Returns whether it is: there is only one.
     pub fn claim_universal_owner(&mut self, client: ConnectionId) -> bool {
         *self.universal_owner.get_or_insert(client) == client
+    }
+
+    /// Whether `client` is the universal owner ([`Self::claim_universal_owner`]).
+    pub fn is_universal_owner(&self, client: ConnectionId) -> bool {
+        self.universal_owner == Some(client)
     }
 
     /// Every window, on screen or not, front to back.
@@ -444,6 +462,8 @@ impl<B: Backings> WindowServer<B> {
             return fx;
         };
         self.universal_owner.take_if(|owner| *owner == client);
+        self.dock_place.take_if(|(owner, _)| *owner == client);
+        self.spaces.forget_connection(client);
         self.background.remove_client(client);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {

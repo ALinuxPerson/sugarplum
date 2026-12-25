@@ -214,7 +214,7 @@ impl<B: Backings> MachWindowServer<B> {
         } else {
             (pid, window)
         };
-        if names_a_window && !getter && !self.server.owns_window(client, pid, window) {
+        if names_a_window && !getter && !self.server.may_change_window(client, pid, window) {
             tracing::debug!(
                 pid = pid.0,
                 wid = window.0,
@@ -317,7 +317,7 @@ impl<B: Backings> MachWindowServer<B> {
                 let level = self
                     .server
                     .window(key)
-                    .map_or(0, |win| i32::from(win.level()));
+                    .map_or(0, |win| i32::from(win.own_level()));
                 words::<GetWindowLevel, _>([level.cast_unsigned()])
             }
             W::SetTags(_)
@@ -522,7 +522,7 @@ impl<B: Backings> MachWindowServer<B> {
             .windows
             .iter()
             .copied()
-            .filter(|&wid| self.server.owns_window(client, pid, wid))
+            .filter(|&wid| self.server.may_change_window(client, pid, wid))
             .collect();
         if owned.is_empty() && !request.windows.is_empty() {
             return reply(failure);
@@ -547,7 +547,7 @@ impl<B: Backings> MachWindowServer<B> {
         wid: WindowId,
         fx: &mut Effects,
     ) -> Answer {
-        if self.server.owns_window(client, pid, wid) {
+        if self.server.may_change_window(client, pid, wid) {
             self.apply_request(pid, ClientMessage::Release { wid }, fx);
         } else {
             tracing::debug!(

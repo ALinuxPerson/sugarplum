@@ -1,6 +1,7 @@
 //! What a Mach client has told the server about itself, kept on its connection.
 //!
-//! The interests, masks and switches are stored and not used yet: they will drive which events a client is sent.
+//! The interests decide which notifications a client is woken for. The masks and switches are stored and not used yet: they
+//! will drive which events a client is sent.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -188,6 +189,33 @@ impl Clients {
     /// A Mach client's connection record, to change.
     pub fn mach_mut(&mut self, id: ConnectionId) -> Option<&mut MachConnection> {
         self.clients.get_mut(&id)?.mach.as_mut()
+    }
+
+    /// Every Mach client with its process, in connection order.
+    pub fn mach_clients(&self) -> impl Iterator<Item = (ConnectionId, Pid)> {
+        self.clients
+            .iter()
+            .filter(|(_, client)| client.mach.is_some())
+            .filter_map(|(&id, client)| Some((id, client.pid?)))
+    }
+
+    /// Whether a connection of process `pid` is to be woken for a notification of a kind: it named the kind itself, a
+    /// connection of the process did so for all of them, or neither ever named any.
+    pub fn wakes_for(&self, id: ConnectionId, pid: Pid, kind: NotifyKind) -> bool {
+        let own = self.mach(id).map(|mach| &mach.connection_interests);
+        let of_process = self
+            .clients
+            .values()
+            .filter(|client| client.pid == Some(pid))
+            .filter_map(|client| Some(&client.mach.as_ref()?.process_interests.1));
+        let mut named = false;
+        for interests in own.into_iter().chain(of_process) {
+            if interests.contains(&kind) {
+                return true;
+            }
+            named |= !interests.is_empty();
+        }
+        !named
     }
 
     /// The connection and application registered under a process serial number.

@@ -393,10 +393,10 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
             id: ColorSpaceId(0x7ba0_6ee3),
         }),
         ConnectionCall::Spaces(crate::connection::CopySpaces {
-            mask: SpaceMask(0x0008_0007),
+            mask: SpaceMask::from_bits_retain(0x0008_0007),
         }),
         ConnectionCall::SpacesForWindows(crate::connection::CopySpacesForWindows {
-            mask: SpaceMask(0x0001_0007),
+            mask: SpaceMask::from_bits_retain(0x0001_0007),
             windows: vec![WindowId(0x41)],
         }),
         ConnectionCall::SessionDictionary(crate::connection::CopySessionClientDictionary {

@@ -148,7 +148,7 @@ Sends a notification to every connection of the session.
 - Every connection with an event stream gets the [notification](formats.md#event-stream), the sender too, with the same sequence number. The [interests](connections.md#setprocessnotifyinterests) only say who is woken for it: a connection that has set some is woken for those types alone, and one that never did for every type. For the others it waits in the queue. [binary]
 - Dock sends 1200 with `newo` as it starts, 1201 with the 24 bytes of [SetDockRectWithReason](displays-and-spaces.md#setdockrectwithreason) before it sets a new rectangle, and 1202 with `aleA` as the app switcher opens. [mac]
 
-Our server: unhandled.
+Our server: answered, by the rules above. A connection that has named an empty list counts as one that named none.
 
 ## Finding the window at a point
 

@@ -296,12 +296,11 @@ wire!(newtype Field:
     ColorSpaceId,
     SurfaceId,
     SymbolicHotKey,
-    SpaceMask,
     Stride,
     TransformPlacement,
     WindowId,
 );
-wire!(bitflags Field: EventFlags, EventMask);
+wire!(bitflags Field: EventFlags, EventMask, SpaceMask);
 impl Field for WindowLevel {
     fn from_word(word: u32) -> Self {
         Self::from(word as i32)

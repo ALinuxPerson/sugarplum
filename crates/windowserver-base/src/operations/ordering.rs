@@ -186,12 +186,33 @@ impl<B: Backings> WindowServer<B> {
             return false;
         }
         let level = if status { WindowLevel::Status } else { level };
-        self.change_level(key, level);
+        // A system level stays in place of the new one.
+        match self.windows.get_mut(key).map(|win| &mut win.own_level) {
+            Some(Some(own)) => *own = level,
+            _ => self.change_level(key, level),
+        }
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
             level = i32::from(level),
             "window level set"
+        );
+        true
+    }
+
+    /// Give a window a system level, which counts instead of its own level from now on.
+    /// [`Window::own_level`](crate::Window::own_level) stays what it was. Returns whether there is such a window.
+    pub fn set_system_level(&mut self, key: WindowKey, level: WindowLevel) -> bool {
+        let Some(win) = self.windows.get_mut(key) else {
+            return false;
+        };
+        win.own_level.get_or_insert(win.level);
+        self.change_level(key, level);
+        tracing::info!(
+            pid = key.0.0,
+            wid = key.1.0,
+            level = i32::from(level),
+            "window system level set"
         );
         true
     }

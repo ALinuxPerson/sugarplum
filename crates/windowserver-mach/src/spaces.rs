@@ -3,23 +3,30 @@
 use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
 use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::message::{MigError, status_reply};
+use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+use sugarplum_mig::session::ArrayReply;
 use sugarplum_mig::spaces::{
+    AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier,
-    SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, SpaceCall,
-    SpaceCopyManagedShape, SpaceCopyName, SpaceGetType, WindowListOptions, current_space_reply,
-    space_name_reply, space_type_reply,
+    ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace, NewSpaceType,
+    SetActiveMenuBarDisplayIdentifier, SetNotificationConnectionForWorkspaces,
+    SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCopyManagedShape, SpaceCopyName,
+    SpaceCreate, SpaceCreateOptions, SpaceCreateReply, SpaceDestroy, SpaceGetType,
+    WindowListOptions, current_space_reply, display_identifier, managed_displays, space_name_reply,
+    space_type_reply,
 };
 use sugarplum_mig::window::done;
 use sugarplum_models::{
-    ConnectionId, DisplayUuid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel, WindowTags,
+    ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
+    WindowTags,
 };
+use sugarplum_protocol::spaces::SpaceRecord;
 use sugarplum_windowserver_base::{Backings, Window};
 
 use crate::MachWindowServer;
+use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::request::{Answer, Outcome, reply};
 
 pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
@@ -29,22 +36,27 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::ManagedShape(_)
         | SpaceCall::Current(_)
         | SpaceCall::Windows(_)
-        | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
+        | SpaceCall::MenuBarBounds(_)
+        | SpaceCall::Create(_)
+        | SpaceCall::Destroy(_)
+        | SpaceCall::ManagedDisplays(_)
+        | SpaceCall::MenuBarDisplay(_) => Outcome::Answered,
         SpaceCall::RoleWindow(_)
+        | SpaceCall::Show(_)
+        | SpaceCall::AddWindows(_)
         | SpaceCall::Preferences(_)
         | SpaceCall::NotificationConnection(_) => Outcome::Stored,
         SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
-        SpaceCall::Create(_)
-        | SpaceCall::Destroy(_)
-        | SpaceCall::Show(_)
-        | SpaceCall::AddWindows(_)
-        | SpaceCall::ManagedDisplays(_)
-        | SpaceCall::MenuBarDisplay(_) => Outcome::Unhandled,
     }
 }
 
 impl<B: Backings> MachWindowServer<B> {
-    pub(super) fn space_call(&mut self, call: &SpaceCall) -> Answer {
+    pub(super) fn space_call(
+        &mut self,
+        client: ConnectionId,
+        pid: Pid,
+        call: &SpaceCall,
+    ) -> Answer {
         reply(match call {
             SpaceCall::Name(request) => self.server.space_name(request.space).map_or_else(
                 || status_reply(SpaceCopyName::ID, ReturnCode::CG_INVALID_OPERATION),
@@ -89,12 +101,29 @@ impl<B: Backings> MachWindowServer<B> {
             }
             SpaceCall::RoleWindow(request) => self.set_role_window(request),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),
-            SpaceCall::Create(_)
-            | SpaceCall::Destroy(_)
-            | SpaceCall::Show(_)
-            | SpaceCall::AddWindows(_)
-            | SpaceCall::ManagedDisplays(_)
-            | SpaceCall::MenuBarDisplay(_) => return Err(MigError::BadId),
+            SpaceCall::Create(request) => self.create_space(client, request),
+            SpaceCall::Destroy(request) => {
+                if self.server.destroy_connection_space(pid, request.space) {
+                    done::<SpaceDestroy>()
+                } else {
+                    status_reply(SpaceDestroy::ID, ReturnCode::CG_ILLEGAL_ARGUMENT)
+                }
+            }
+            SpaceCall::Show(request) => {
+                self.server.show_spaces(&request.spaces);
+                done::<ShowSpaces>()
+            }
+            SpaceCall::AddWindows(request) => {
+                self.server
+                    .add_windows_to_spaces(&request.windows, &request.spaces);
+                done::<AddWindowsToSpaces>()
+            }
+            SpaceCall::ManagedDisplays(_) => self.managed_display_spaces(),
+            SpaceCall::MenuBarDisplay(_) => {
+                ReplyMessage::encode(&ArrayReply::<CopyActiveMenuBarDisplayIdentifier>::new(
+                    display_identifier(DisplayUuid::MAIN),
+                ))
+            }
             // Apple's server takes preferences that say nothing too.
             SpaceCall::Preferences(request) => {
                 if let Some(switch) = request.switches_on_activation() {
@@ -107,6 +136,53 @@ impl<B: Backings> MachWindowServer<B> {
                 done::<SetNotificationConnectionForWorkspaces>()
             }
         })
+    }
+
+    /// `SpaceCreate`. Only a Space of the sender's connection is made: no client has asked for any other.
+    fn create_space(&mut self, client: ConnectionId, request: &SpaceCreate) -> Vec<u8> {
+        let NewSpace {
+            kind,
+            identifier,
+            pids,
+        } = request.new_space();
+        let held = self.server.connection_spaces(client);
+        let allowed = request.options.contains(SpaceCreateOptions::CONNECTION)
+            && held < MAX_SPACES_PER_CONNECTION
+            && identifier.len() <= MAX_PROPERTY_BYTES;
+        let space = match kind {
+            NewSpaceType::Known(kind) if allowed => self
+                .server
+                .create_connection_space(client, kind, identifier, &pids),
+            _ => None,
+        };
+        let Some(space) = space else {
+            peer_warn!(
+                self,
+                client,
+                "SpaceCreate refused",
+                cid = client.0,
+                ?kind,
+                options = ?request.options,
+                held,
+                "SpaceCreate refused: over a limit, or a kind of Space this server does not make"
+            );
+            return status_reply(SpaceCreate::ID, ReturnCode::CG_FAILURE);
+        };
+        ReplyMessage::encode(&SpaceCreateReply { space })
+    }
+
+    /// `CopyManagedDisplaySpaces`: the one display, which is always the main one.
+    fn managed_display_spaces(&self) -> Vec<u8> {
+        let display = self.server.managed_display();
+        let managed = |space: &SpaceRecord| ManagedSpace {
+            id: space.id,
+            kind: space.kind,
+            uuid: space.uuid,
+        };
+        let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
+        ReplyMessage::encode(&ArrayReply::<CopyManagedDisplaySpaces>::new(
+            managed_displays(DisplayUuid::MAIN, managed(&display.current), &spaces),
+        ))
     }
 
     /// `ManagedDisplaySetRoleWindow`. The status is 0 for a request that changes nothing too, as on Big Sur.
@@ -205,7 +281,7 @@ impl<B: Backings> MachWindowServer<B> {
             known.is_empty()
                 || self
                     .server
-                    .spaces_for_windows(SpaceMask::default(), &[win.wid()])
+                    .spaces_for_windows(SpaceMask::ALL, &[win.wid()])
                     .iter()
                     .any(|space| known.contains(space))
         };

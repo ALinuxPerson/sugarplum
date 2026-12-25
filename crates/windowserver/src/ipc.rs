@@ -530,7 +530,8 @@ mod tests {
     fn a_spaces_payload_may_arrive_in_pieces() {
         let mut harness = Harness::new();
         let pipe = harness.connect(10);
-        let payload = spaces::encode(&spaces::Request::List(SpaceMask(7))).unwrap();
+        let payload =
+            spaces::encode(&spaces::Request::List(SpaceMask::from_bits_retain(7))).unwrap();
         let header = ClientMessage::Spaces {
             len: payload.len() as u32,
         };

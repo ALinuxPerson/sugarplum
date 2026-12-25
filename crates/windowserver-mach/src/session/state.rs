@@ -8,6 +8,8 @@ use sugarplum_models::{ConnectionId, ProcessSerialNumber};
 /// What is kept for the session, each until the connection it came from closes unless it says otherwise.
 #[derive(Debug, Default)]
 pub(crate) struct SessionState {
+    /// The number of the last notification that was posted: they are counted across the session.
+    pub last_notification: u32,
     /// `RegisterForKey`: the process that a special key is for, and the connection that said so. Nothing here presses one
     /// yet.
     pub special_keys: BTreeMap<SpecialKey, (ProcessSerialNumber, ConnectionId)>,

@@ -62,6 +62,7 @@ impl Outcome {
             | Call::EnableOcclusionNotifications(_)
             | Call::CreateApplication(_)
             | Call::SetUniversalOwner(_)
+            | Call::SetDockRectWithReason(_)
             | Call::Surface(_) => Self::Stored,
             Call::GetEventShmem(_)
             | Call::GetDisplayShmem(_)
@@ -72,9 +73,8 @@ impl Outcome {
             Call::Connection(call) => connection::outcome(call),
             Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
-            Call::SetDockRectWithReason(_)
-            | Call::PostBroadcastNotification(_)
-            | Call::Unhandled(_) => Self::Unhandled,
+            Call::PostBroadcastNotification(_) => Self::Answered,
+            Call::Unhandled(_) => Self::Unhandled,
         }
     }
 }
@@ -204,8 +204,12 @@ impl<B: Backings> MachWindowServer<B> {
             Call::GetEventShmem(_) => self.event_pages(client, pid, fx),
             Call::GetDisplayShmem(_) => self.display_pages(client, pid, fx),
             Call::GetRealtimeDisplayInfoShmem(_) => self.realtime_display_info(client, pid, fx),
-            Call::SetProcessNotifyInterests(set) => self.set_process_interests(client, set),
-            Call::SetConnectionNotifyInterests(set) => self.set_connection_interests(client, set),
+            Call::SetProcessNotifyInterests(set) => {
+                self.set_process_interests(client, pid, set, fx)
+            }
+            Call::SetConnectionNotifyInterests(set) => {
+                self.set_connection_interests(client, pid, set, fx)
+            }
             Call::SetGestureEventSubmask(set) => self.set_gesture_mask(client, set),
             Call::EnableWindowModificationNotifications(switch) => {
                 self.enable_window_modification(client, switch)
@@ -226,7 +230,7 @@ impl<B: Backings> MachWindowServer<B> {
             Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
             Call::Window(call) => self.window_call(client, pid, call, fx),
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
-            Call::Spaces(call) => self.space_call(&call),
+            Call::Spaces(call) => self.space_call(client, pid, &call),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
             Call::SetUniversalOwner(_) => self.set_universal_owner(client),
             Call::GetMenuBarAutohideEnabled(_) => session::menu_bar_autohide(),
@@ -234,9 +238,9 @@ impl<B: Backings> MachWindowServer<B> {
             // This server shows windows from the start.
             Call::InitialEnableOfDisplayUpdates(_) => done::<InitialEnableOfDisplayUpdates>(),
             Call::Surface(call) => reply(self.surface_call(client, pid, call)),
-            Call::SetDockRectWithReason(_)
-            | Call::PostBroadcastNotification(_)
-            | Call::Unhandled(_) => Err(MigError::BadId),
+            Call::SetDockRectWithReason(set) => self.set_dock_rect(client, set),
+            Call::PostBroadcastNotification(post) => self.broadcast(client, post, fx),
+            Call::Unhandled(_) => Err(MigError::BadId),
         }
     }
 }

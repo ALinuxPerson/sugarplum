@@ -5,8 +5,8 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopSize, Pid, PortHandle, PortKind, Seq, Stride, WindowId,
-    WindowTags,
+    BackingType, ConnectionId, DesktopSize, MessageId, Pid, PortHandle, PortKind, Seq, Stride,
+    WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, WindowKey};
@@ -249,4 +249,36 @@ pub(crate) fn ask(
         PortKind::Connection,
         request,
     ))
+}
+
+/// A request as one fixture line gives it.
+pub(crate) struct Recorded {
+    pub(crate) id: MessageId,
+    /// In the relay's forwarded form.
+    pub(crate) request: Vec<u8>,
+    pub(crate) reply: Vec<u8>,
+    /// The position of the connection it came on in the fixture's header, 0 where the fixture has one connection.
+    pub(crate) connection: usize,
+}
+
+/// The requests of a fixture that `mig-fixture.py` wrote.
+pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
+    let hex = |text: &str| -> Vec<u8> {
+        (0..text.len() / 2)
+            .map(|at| u8::from_str_radix(&text[at * 2..at * 2 + 2], 16).unwrap())
+            .collect()
+    };
+    fixture
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| {
+            let mut fields = line.split(' ');
+            Recorded {
+                id: MessageId(fields.next().unwrap().parse().unwrap()),
+                request: hex(fields.next().unwrap()),
+                reply: hex(fields.next().unwrap_or("")),
+                connection: fields.next().map_or(0, |field| field.parse().unwrap()),
+            }
+        })
+        .collect()
 }

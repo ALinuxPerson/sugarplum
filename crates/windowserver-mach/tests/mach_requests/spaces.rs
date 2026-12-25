@@ -36,13 +36,13 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         30,
         PortKind::Connection,
         &RequestMessage::encode(&CopySpaces {
-            mask: SpaceMask(0x0008_0007),
+            mask: SpaceMask::from_bits_retain(0x0008_0007),
         }),
     ));
     assert_eq!(ids(&spaces), [1]);
     // A window that was never added to a Space is in the current one.
     let request = CopySpacesForWindows {
-        mask: SpaceMask(0x0001_0007),
+        mask: SpaceMask::from_bits_retain(0x0001_0007),
         windows: vec![wid],
     };
     let for_windows = reply(&send(
@@ -73,7 +73,7 @@ fn the_spaces_are_answered_from_the_spaces_model() {
     });
     for payload in [
         RequestMessage::encode(&CopySpaces {
-            mask: SpaceMask(0x0008_0007),
+            mask: SpaceMask::from_bits_retain(0x0008_0007),
         }),
         RequestMessage::encode(&request),
     ] {

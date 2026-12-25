@@ -16,8 +16,8 @@ use crate::MachWindowServer;
 use crate::limits::MAX_SURFACES_PER_WINDOW;
 
 impl<B: Backings> MachWindowServer<B> {
-    /// Carry out a surface request and answer it. Only the window's owner may change its surfaces. For anyone else the
-    /// status is 1000, or 0 from the routines that Apple's server answers so whatever happens.
+    /// Carry out a surface request and answer it. Only a client that may change the window may change its surfaces. For
+    /// anyone else the status is 1000, or 0 from the routines that Apple's server answers so whatever happens.
     pub(super) fn surface_call(
         &mut self,
         client: ConnectionId,
@@ -34,7 +34,7 @@ impl<B: Backings> MachWindowServer<B> {
         | S::SetOpacity(SetSurfaceOpacity { wid, .. })
         | S::SetResolution(SetSurfaceResolution { wid, .. })) = call;
         let key = (pid, wid);
-        let owned = self.server.owns_window(client, pid, wid);
+        let owned = self.server.may_change_window(client, pid, wid);
         if !owned {
             peer_warn!(
                 self,
@@ -43,7 +43,7 @@ impl<B: Backings> MachWindowServer<B> {
                 cid = client.0,
                 pid = pid.0,
                 wid = wid.0,
-                "surface request for a window the sender does not own"
+                "surface request for a window the sender may not change"
             );
         }
         match call {

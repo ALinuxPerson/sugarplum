@@ -54,6 +54,9 @@ pub struct Window {
     /// The transforms it is drawn with.
     pub(crate) transforms: Transforms,
     pub(crate) surfaces: Surfaces,
+    /// Its own level, while a system level is in its place
+    /// ([`WindowServer::set_system_level`](crate::WindowServer::set_system_level)).
+    pub(crate) own_level: Option<WindowLevel>,
     /// A fade in progress.
     fade: Option<Fade>,
     /// The opacity the app set, which a fade to it is on the way to.
@@ -121,13 +124,19 @@ impl Window {
             fade_duration: Duration::ZERO,
             transforms: Transforms::default(),
             surfaces: Surfaces::default(),
+            own_level: None,
             fade: None,
             set_alpha: 1.0,
             alpha: 1.0,
         }
     }
 
-    /// The window's level.
+    /// Its own level, which a [system level](crate::WindowServer::set_system_level) can take the place of.
+    pub fn own_level(&self) -> WindowLevel {
+        self.own_level.unwrap_or(self.level)
+    }
+
+    /// The level it is stacked at.
     pub const fn level(&self) -> WindowLevel {
         self.level
     }

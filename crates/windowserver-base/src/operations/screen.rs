@@ -1,8 +1,9 @@
 //! What is read off the screen: the Dock's place, what a window snaps to, screenshots and the window list.
 
+use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    DesktopRect, DockOrientation, DockReason, Pid, ScreenshotError, ScreenshotFlags, Seq, WindowId,
-    WindowLevel,
+    ConnectionId, Desktop, DesktopRect, DockOrientation, DockReason, Pid, ScreenshotError,
+    ScreenshotFlags, Seq, WindowId, WindowLevel,
 };
 use sugarplum_protocol::{DockBounds, ServerMessage};
 
@@ -11,9 +12,47 @@ use crate::{
     window_list,
 };
 
+/// Where the Dock is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DockPlace {
+    /// Its rectangle.
+    pub rect: Rect<f32, Desktop>,
+    /// Why it is there.
+    pub reason: DockReason,
+    /// The edge of the display it is at.
+    pub orientation: DockOrientation,
+}
+
 impl<B: Backings> WindowServer<B> {
-    /// Where the Dock is: its visible pixels.
+    /// Keep where the Dock is, as `client` says it, until that client disconnects.
+    pub const fn set_dock_place(&mut self, client: ConnectionId, place: DockPlace) {
+        self.dock_place = Some((client, place));
+    }
+
+    /// Where the Dock is: what a client said last ([`Self::set_dock_place`]), or else the visible pixels of its window.
+    pub fn dock_place(&self) -> DockPlace {
+        self.dock_place
+            .map_or_else(|| self.visible_dock(), |(_, place)| place)
+    }
+
+    /// [`Self::dock_place`] in whole points.
     pub fn dock_bounds(&self) -> DockBounds {
+        let DockPlace {
+            rect,
+            reason,
+            orientation,
+        } = self.dock_place();
+        // A rectangle no display could have, such as one that is not a number, is none.
+        let rect = rect.to_box2d().round().try_cast().unwrap_or_default();
+        DockBounds {
+            rect: DesktopRect::from_box(rect),
+            orientation,
+            reason,
+        }
+    }
+
+    /// Where the Dock's window has pixels.
+    fn visible_dock(&self) -> DockPlace {
         let desktop = self.config.desktop;
         // The Dock's window can cover the desktop. Only its visible pixels
         // occupy screen space, just as only those pixels receive clicks.
@@ -23,17 +62,15 @@ impl<B: Backings> WindowServer<B> {
             .filter_map(|win: &Window| win.pixel_bounds(self.backings.pixels(win.key())?, desktop))
             .reduce(|visible, other| visible.union(&other));
         let rect = if let Some(visible) = bounds {
-            DesktopRect::new(
-                visible.min.x as i32,
-                visible.min.y as i32,
-                visible.width() as u32,
-                visible.height() as u32,
-            )
+            visible.to_rect().to_f32()
         } else {
-            DesktopRect::new(0, desktop.height as i32, desktop.width, 0)
+            Rect::new(
+                point2(0.0, desktop.height as f32),
+                size2(desktop.width as f32, 0.0),
+            )
         };
         // Big Sur's bottom Dock orientation, with no special reason.
-        DockBounds {
+        DockPlace {
             rect,
             orientation: DockOrientation::Bottom,
             reason: DockReason::NONE,

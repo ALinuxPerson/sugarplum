@@ -210,6 +210,10 @@ mod tests {
             encode(&request).unwrap(),
             br#"{"AddWindows":{"windows":[100],"spaces":[2]}}"#
         );
+        // A mask is its number, with the bits that have no name.
+        let mask = SpaceMask::from_bits_retain(0x0008_0007);
+        assert_eq!(encode(&Request::List(mask)).unwrap(), br#"{"List":524295}"#);
+        assert_eq!(decode(b"524295"), Ok(mask));
         let display = DisplayUuid::of(DisplayId::MAIN);
         assert_eq!(
             encode(&display).unwrap(),

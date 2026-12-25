@@ -97,7 +97,7 @@ Fields that are understood. Fields that are always 0, or whose meaning is unknow
 | 169 | events the server made | timestamp again | [mac] |
 | 172 | posted events | audit token of the process that posted the event | [mac] |
 
-**Notification**: a `u32` type and a payload whose first 8 bytes are a sequence number, counted across the whole session. [mac] Types recorded: 818, 904 to 907, 912, 913, 1201, 1411, 1412, 1507 and 1508. 912 and 913 also carry a window id. What each one reports is not decoded.
+**Notification**: a `u32` type and a payload that starts with a `u32` sequence number, counted across the whole session, and a `u32` 0. [mac] Types recorded: 818, 904 to 907, 912, 913, 1200 to 1202, 1411, 1412, 1507 and 1508. 912 and 913 also carry a window id, and 1200 to 1202 the bytes of the [broadcast](events.md#postbroadcastnotification) they come from. What each one reports is not decoded.
 
 ## Shared pages
 

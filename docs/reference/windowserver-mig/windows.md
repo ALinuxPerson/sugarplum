@@ -2,7 +2,7 @@
 
 The [index](../windowserver-mig.md) explains the terms, the tags and what the tables leave out.
 
-Our server treats a window id the same way in every routine here, unless the entry says otherwise. A window that does not exist gets status 1000. A `Get` routine and [WindowIsOrderedIn](#windowisorderedin) answer for any window; every other routine gets -304 for a window that the sender does not own.
+Our server treats a window id the same way in every routine here, unless the entry says otherwise. A window that does not exist gets status 1000. A `Get` routine and [WindowIsOrderedIn](#windowisorderedin) answer for any window; every other routine gets -304 for a window that the sender may not change. It may change its own, and the [universal owner](connections.md#setuniversalowner) those of its process.
 
 ## Creation and attributes
 
@@ -616,6 +616,7 @@ Gets a window's level.
 | reply | 36 | i32 | level: 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626 recorded | [mac] |
 
 - The menu bar, window 3, has level 24. [mac]
+- This is the window's own level, also while a system level ([TransactionCommitAsync](#transactioncommitasync)) is in its place. [binary]
 
 Our server: answered, the menu bar included. [GetWindowOwner](#getwindowowner), [GetWindowRightHolder](#getwindowrightholder) and [GetWindowTransform](#getwindowtransform) answer for window 3 too; the other routines here take it for a window that does not exist.
 
@@ -714,7 +715,7 @@ Applies a list of operations on windows as one step ([how AppKit uses it](../../
 - An operation is an opcode byte and its operands. 0xff ends the list, and so do the end of the data, an opcode of 0 or above 0x3d, and an operand that is cut short. What was read before that is applied. [binary]
 - A packed integer is a tag byte and then as many bytes as its high nibble says, most significant first. The low bit of the tag is the sign: the value starts from all ones instead of 0. So `00` is 0, `01` is -1 and `10 47` is 0x47. [binary]
 
-Our server: answered. Applies the operations below as one step, except 0x13, which it skips, by the same code as the socket protocol's `Transaction`. An operation on a window of another connection or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
+Our server: answered. Applies the operations below as one step, by the same code as the socket protocol's `Transaction`. An operation on a window that the sender may not change or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
 
 | Opcode | Operation | Operands |
 | --- | --- | --- |

@@ -9,6 +9,10 @@
 #                                      and defaults to a 480 s deadline.
 #   sugarplum-vm-sddm-session.sh check      greeter round trip: SwitchToGreeter, log in as alp through uinput, Calculator
 #                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE's VT (tty1, or tty2 with autologin). Needs install first.
+# In every mode Finder, Calculator and TextEdit are on Apple's own SkyLight, and Dock, SystemUIServer and ControlCenter on our
+# pinned one. Once there was a session, the run ends with session/apple-skylight-report.txt and the APPLE_SKYLIGHT_* lines
+# (sugarplum-vm-apple-skylight.sh) on those of the three it started. It fails if one loaded another SkyLight, or if Calculator
+# does not have the keyboard layout of the session. A degraded result alone does not change the exit status.
 # check evidence goes to ~/sugarplum-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
 # a copy of the session logs). Steps a..h print PASS/FAIL/SKIP at the end; exit status is non-zero on any FAIL.
 # The EXIT trap (and a detached watchdog that survives SSH loss) stops the session windowserver, restores
@@ -113,6 +117,8 @@ source "$stage/sugarplum-vm-input.sh"
 source "$stage/sugarplum-vm-binaries.sh"
 # shellcheck source=harness/tests/sugarplum-vm-relay.sh
 source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 aqua_input_dir=$logs
 start=$SECONDS
 python=/usr/bin/python3
@@ -257,6 +263,42 @@ finish_wallet_helper() {
     loginctl kill-session --signal=KILL "$id"
 }
 
+# The report and the verdict on the apps on Apple's SkyLight that the session started, from the copy of its logs in
+# $logs/session. finish() runs it in a subshell, so that no mistake in here can stop that: it only fails the run. An app is
+# judged by the window list of when it was ready, since a run closes some of the windows, and Calculator by its first start.
+session_verdict() {
+    local logs=$logs/session DPREFIX=$work/prefix-apple-desktop
+    local app dir layout due i status=0 windows_up=1 browser_due=0 apps=() app_logs=()
+    local apple_skylight_expected_letters='' apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
+    case $mode in
+        desktop) due=(calculator@calculator finder@finder textedit@textedit-ready) browser_due=1 ;;
+        check) due=(calculator@calculator finder@desktop) ;;
+        *) due=(finder@desktop) ;;
+    esac
+    for app in "${due[@]}"; do
+        dir=${app%@*}
+        if [[ $dir == finder ]]; then dir=Finder; fi # as start_desktop_client names it
+        [[ -f $logs/$dir/app.log ]] || continue
+        apps+=("$app")
+        app_logs+=("$logs/$dir/app.log")
+        # Saved once the window that the run waits for was up.
+        [[ -f $logs/aw-${app#*@}.json ]] || windows_up=0
+    done
+    apple_skylight_report
+    ((${#apps[@]})) || return 0
+    for i in "${!apps[@]}"; do
+        apple_skylight_image_line "${apps[i]%@*}" "${app_logs[i]}" || status=1
+    done
+    # The layout lines are about the first app, and only Calculator's layout is checked.
+    if [[ ${apps[0]} == calculator@* ]]; then
+        layout=$(sed -n 's/^.* keyboard layout=//p' "$logs/session.log")
+        apple_skylight_expected_letters=$(apple_skylight_layout_letters "$layout")
+        apple_skylight_layout_line "$logs/windowserver.log" > /dev/null || status=1
+    fi
+    apple_skylight_verdict "$logs/windowserver.log"
+    return "$status"
+}
+
 finish() {
     local rc=$? p _ r
     trap - EXIT
@@ -296,6 +338,9 @@ finish() {
     after=$(stat -c '%y' "$stock")
     printf 'Stock dyld mtime before=%s after=%s\n' "$before_dyld" "$after"
     [[ $before_dyld == "$after" ]] || { echo 'FAIL stock dyld mtime changed'; rc=1; }
+    if [[ -d $logs/session ]]; then
+        (session_verdict) || { echo "FAIL the verdict on the apps on Apple's SkyLight"; [[ $rc != 0 ]] || rc=1; }
+    fi
     local id line
     for id in a b c d e f g h; do
         line=SKIP
@@ -484,7 +529,20 @@ snap() { # snap NAME [flags]: PNG from the session compositor, copied into $logs
     cp "$ws_logdir/$name.png" "$logs/$name.png"
 }
 
+# The compositor writes the list to the session's log directory.
+save_window_list() {
+    local logs=$ws_logdir
+    apple_skylight_window_list "$sock" "$1"
+}
+
 step_f() {
+    local rc=0
+    use_apps || rc=$?
+    # For the report, while Darling runs.
+    snapshot_processes "$ws_logdir/failed-processes.txt"
+    return "$rc"
+}
+use_apps() {
     if [[ $mode == desktop || $mode == systemuiserver || $mode == controlcenter ]]; then
         local step_timeout=190
         if [[ $mode == controlcenter ]]; then step_timeout=380; fi
@@ -510,6 +568,7 @@ step_f() {
     aqua_input 10 keys 3 -3 42 13 -13 -42 4 -4 13 -13 || return 1
     sleep 1.5
     snap calculator --cursor || return 1
+    save_window_list calculator || true
     snap calculator-output --output --cursor
 }
 

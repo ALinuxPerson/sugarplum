@@ -107,12 +107,7 @@ windows_up=0 # 1 once start_ready has seen the window of every app of the mode
 failed_checks=0 # paired: the FAIL lines so far; the run exits nonzero if there is one
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
-# What Q to P must type in the app's layout. Other layouts are not checked.
-case $keyboard_layout in
-    de) apple_skylight_expected_letters=qwertzuiop ;;
-    us) apple_skylight_expected_letters=qwertyuiop ;;
-    *) apple_skylight_expected_letters= ;;
-esac
+apple_skylight_expected_letters=$(apple_skylight_layout_letters "$keyboard_layout")
 lsd_candidates=("$DPREFIX/private/var/log/sugarplum-launchservicesd.log" "$DPREFIX/var/log/sugarplum-launchservicesd.log" "$DPREFIX/private/tmp/sugarplum-launchservicesd.log")
 declare -A lsd_base=()
 for f in "${lsd_candidates[@]}"; do

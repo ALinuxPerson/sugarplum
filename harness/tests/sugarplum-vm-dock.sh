@@ -201,8 +201,6 @@ sample_host() {
 }
 sample_host
 if [[ ${dock_mode:-} == dock-launch ]]; then
-    # shellcheck disable=SC2034 # read by dock-setup.sh, for Calculator
-    rbs_apple_skylight=1
     source "$stage/sugarplum-vm-dock-setup.sh"
     apple_skylight_forget_windows com.apple.calculator com.apple.finder
     apple_skylight_keyboard_layout "$keyboard_layout"

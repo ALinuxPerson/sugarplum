@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Sourced by sugarplum-vm-finder.sh after opening FinderTest on the 1280x800 DRM desktop, with every app on Apple's SkyLight.
-# sugarplum-vm-desktop-test.sh sources it too, for menu_launch and the pixel checks; its apps are on ours.
+# sugarplum-vm-desktop-test.sh sources it too, for menu_launch and the pixel checks.
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
@@ -106,17 +106,19 @@ check_menu_frame() {
         calculator-return|closed) check_region "$label" "$display_region" \
             909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 \
             224325581a621d4a349b6941a58c96b3d683ff832c154dc7ce62b2e9e6a9e268 ;;
-        finder|icons) check_region "$label" 190x25+336+240 \
+        # On Apple's SkyLight Finder's sidebar is about 15 points wider than it was on ours, so the content of its window is
+        # that much further right.
+        finder|icons) check_region "$label" 190x25+351+240 \
             7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 \
             9fbf1690e6cea0d4a98bf69cd84c1289b3c55722385a21c23458a6159835bbac ;;
-        finder-return) check_region "$label" 190x25+336+240 \
+        finder-return) check_region "$label" 190x25+351+240 \
             931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 \
             713d0f70c13b5f467a6dfbaa71c0f354f13027b91196d3407872bbb892b66db5 ;;
         scientific) check_region "$label" 320x180+180+170 \
             479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 \
             dbb6e2c58f27d5fc95c3ca72ed8fff06f68d29115e71336adb9739aeac0b088b ;;
         # Compare all three names and the selection, excluding IconServices thumbnails.
-        list) check_region "$label" 150x65+360+194 \
+        list) check_region "$label" 150x65+375+194 \
             15a23650b935a9c60f1aa74fa96308801742dc8a19a5c90f56241d00d75e2e51 \
             71bf333bd11cd560cc9f736e2d2737d32ffb22867a425e604b5341550680697d ;;
         undone) check_region "$label" 22x20+126+140 \

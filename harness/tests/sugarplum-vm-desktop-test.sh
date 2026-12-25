@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling.
+# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling. Finder, Calculator and TextEdit are on
+# Apple's own SkyLight, and Dock, SystemUIServer and ControlCenter on our pinned one. Saves the window lists aw-<label>.json by
+# which sugarplum-vm-sddm-session.sh judges the three: desktop, finder, calculator and textedit-ready.
 # shellcheck disable=SC2034,SC2154 # shared runner variables
 set -Eeuo pipefail
 work=$HOME/sugarplum-work
@@ -12,6 +14,8 @@ export DPREFIX=$work/prefix-apple-desktop SUGARPLUM_HARNESS_BACKEND=drm
 source "$stage/sugarplum-vm-backend.sh"
 source "$stage/sugarplum-vm-dock-launch.sh"
 source "$stage/sugarplum-vm-menus.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 trap 'echo "Desktop failed at line $LINENO"; aqua_snap "$sock" failure 8 || true' ERR
 trap pixel_report_exit EXIT
 sample_host() {
@@ -70,6 +74,7 @@ app=$(cat "$logs/Finder/host.pid")
 app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
 snapshot desktop
+apple_skylight_window_list "$sock" desktop || true
 if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     menu_extra=${3:-${SUGARPLUM_HARNESS_MENU_EXTRA:-both}}
     case $menu_extra in
@@ -281,6 +286,7 @@ keys 125 2 -2 -125 # Icons, including after an interrupted List test
 keys 48 -48
 sleep 1
 snapshot finder
+apple_skylight_window_list "$sock" finder || true
 front finder finder
 test "$(lsd_app_count com.apple.dock "$logs/finder.list")" = 1
 test "$(lsd_app_count com.apple.calculator "$logs/finder.list")" = 0
@@ -298,6 +304,7 @@ sleep 1
 keys 3 -3 42 13 -13 -42 4 -4 13 -13
 sleep 1
 snapshot calculator
+apple_skylight_window_list "$sock" calculator || true
 front calculator calculator
 calc_pid=$(ws_active_pid)
 read -r x y < <(sed -nE "s/.*window flushed pid=$calc_pid .*pos=\\(([0-9]+),([0-9]+)\\) size=232x321 .*/\\1 \\2/p" "$log" | tail -1)
@@ -305,7 +312,10 @@ display_region="52x42+$((x+175))+$((y+30))"
 check_menu_frame calculator
 menu_action scientific "$calc_pid" 245,12 266,59
 menu_action basic "$calc_pid" 245,12 260,36
-menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection" 'window flushed.*586x476'
+SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
+launch_readback=1
+# TextEdit first draws its document window at 586x476 and then makes it 601x491.
+menu_launch textedit /System/Applications/TextEdit.app/Contents/MacOS/TextEdit "$selection:$apple_skylight" 'window flushed.*pos=\(118,54\).*601x491'
 sleep 1
 mouse 145,185
 keys 30 -30 16 -16 22 -22 30 -30

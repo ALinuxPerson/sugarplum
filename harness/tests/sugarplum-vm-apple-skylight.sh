@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and, for
-# Calculator and Finder in dock-launch, sugarplum-vm-dock.sh): the images that select it, which one an app got, the
+# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, for
+# Calculator and Finder in dock-launch sugarplum-vm-dock.sh, and the scripts of the SDDM session): the images that select it, which one an app got, the
 # compositor's window lists, the report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
@@ -48,6 +48,14 @@ apple_skylight_events_line() { # WSLOG APP
 # Informational: the frames the server published from an app's Mach window backings (no verdict reads it).
 apple_skylight_backing_line() { # WSLOG APP
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" backing "$1" "$logs" --app "$2"
+}
+# What the keys Q to P must type in a keyboard layout, for $apple_skylight_expected_letters. Nothing for a layout that is not
+# checked.
+apple_skylight_layout_letters() { # LAYOUT
+    case $1 in
+        de) echo qwertzuiop ;;
+        us) echo qwertyuiop ;;
+    esac
 }
 # The keyboard layout the first app has, by what its keys Q to P type. Fails if that is not what $apple_skylight_expected_letters
 # says.
@@ -186,7 +194,7 @@ for w in d["windows"]:
         grep -oE 'display system state pid=[0-9]+ cached_seed=[0-9]+ seed=[0-9]+ answer=[a-z]+' "$wslog" | sed -E 's/ pid=[0-9]+//' | sort | uniq -c || true
         echo "== every client of the relay, by pid (the server's own view; names are from the connection lines and the deadline process list)"
         local pids pid procs=
-        for dir in "${dirs[@]}"; do
+        for dir in "$logs" "${dirs[@]}"; do
             if [[ -f $dir/failed-processes.txt ]]; then procs=$dir/failed-processes.txt; break; fi
         done
         pids=$(grep -oE 'mach routine=[A-Za-z0-9_?]+ id=[0-9]+ port=[A-Za-z]+ pid=[0-9]+' "$wslog" | sed -E 's/.* pid=//' | sort -un)
@@ -211,8 +219,8 @@ for w in d["windows"]:
             if [[ -f $log ]]; then tail -n 25 "$log" | sed 's/^/   | /'; else echo "   (no log at $log)"; fi
         }
         helper_section launchservicesd '/CoreServices/launchservicesd|apple-launchservicesd' "$DPREFIX/var/log/apple-launchservicesd.stderr"
-        helper_section 'RunningBoard (sugarplum-runningboardd; a job in dock-launch only)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
-        helper_section 'lsd (a job in dock-launch only)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
+        helper_section 'RunningBoard (sugarplum-runningboardd; a job in dock-launch and the SDDM session only)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
+        helper_section 'lsd (a job in dock-launch and the SDDM session only)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
         echo "-- launchservicesd lines the run copied: $(wc -l < "$logs/launchservicesd.log" 2>/dev/null || echo 0)"
         tail -n 20 "$logs/launchservicesd.log" 2>/dev/null || true
         echo "== last 30 relay lines"

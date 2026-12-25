@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # SDDM desktop clients: sugarplum-vm-desktop.sh LOGDIR SOCKET COMPOSITOR_PID KEYBOARD_LAYOUT. The parent stops this supervisor
-# before shutting down Darling, and then removes the Mach relay that is installed here.
+# before shutting down Darling, and then removes the Mach relay that is installed here. Finder, and Calculator, which RunningBoard
+# starts, are on Apple's own SkyLight, and Dock is on our pinned one.
 # shellcheck disable=SC2154 # selection comes from sugarplum-vm-apps.sh
 set -Eeuo pipefail
 work=$HOME/sugarplum-work
@@ -39,5 +40,7 @@ relay_wait "$logs/mach-relay.log" || { echo 'the Mach relay did not start (see r
 finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
 start_desktop_client Dock "$finder_images:$(paste -sd: "$stage/dock-images.txt")" \
     :/usr/local/libexec/libapple-db-shim.dylib:/usr/local/libexec/libapple-icons-cache.dylib:/usr/local/libexec/libapple-dock-prefs-shim.dylib
-start_desktop_client Finder "$finder_images" '' -QuitMenuItem YES
+# shellcheck disable=SC2034 # read by start_desktop_client
+launch_readback=1
+start_desktop_client Finder "$finder_images:$apple_skylight" '' -QuitMenuItem YES
 wait

@@ -1,15 +1,14 @@
 #!/usr/bin/env bash
 # VM side: launch an app into the running sugarplum SDDM session (sugarplum-session.sh). Usage:
 #   sugarplum-vm-session-app.sh calculator
-# Uses the session socket $work/session/windowserver.sock and writes app.log/skylight.log into the session log
-# directory $work/session/current/<app>/. Uses the running desktop prefix,
-# starts the app detached, waits (bounded, host-thermal-aware like the native runner)
-# for its full window and prints machine-readable lines:
+# Uses the session socket $work/session/windowserver.sock and writes app.log/layer-readback.log into the session log
+# directory $work/session/current/<app>/. Uses the running desktop prefix. Once the desktop is there it saves the window list
+# aw-desktop.json, starts the app on Apple's own SkyLight and leaves it running, waits (bounded, host-thermal-aware like the
+# native runner) for its full window and prints machine-readable lines:
 #   APP=calculator HOST_PID=<timeout pid> PID=<darwin pid> WID=<window id> POS=<x,y> ELAPSED_US=<n>
 # Exits 1 when no session windowserver is live or the window never appears. Overlays are not reinstalled.
-# The launch environment is duplicated from sugarplum-vm-apps.sh launch().
 # Run from ~/sugarplum-work/stage on the VM.
-# shellcheck disable=SC2154 # os_log_env comes from sugarplum-vm-os-log.sh
+# shellcheck disable=SC2034,SC2154 # shared with sugarplum-vm-apps.sh and sugarplum-vm-apple-skylight.sh
 set -Eeuo pipefail
 umask 077
 work=$HOME/sugarplum-work
@@ -18,8 +17,10 @@ probe=$stage/dist/experiments/big-sur-cache
 media=$stage/media/20G1443
 session=$work/session
 sock=$session/windowserver.sock
-# shellcheck source=sugarplum-vm-os-log.sh
-source "$stage/sugarplum-vm-os-log.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apps.sh
+source "$stage/sugarplum-vm-apps.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 app=${1:-}
 
 die() { echo "sugarplum-vm-session-app: $*" >&2; exit 1; }
@@ -27,8 +28,8 @@ die() { echo "sugarplum-vm-session-app: $*" >&2; exit 1; }
 pid=$(cat "$session/windowserver.pid" 2>/dev/null || true)
 if [[ -z $pid ]] || ! kill -0 "$pid" 2>/dev/null; then die "no live session windowserver (pid file $session/windowserver.pid)"; fi
 [[ -S $sock ]] || die "no session socket $sock"
-logdir=$(readlink -f "$session/current") || die 'no session/current'
-ws=$logdir/wayland.log
+logs=$(readlink -f "$session/current") || die 'no session/current'
+ws=$logs/wayland.log
 [[ -f $ws ]] || die "missing $ws"
 
 export DPREFIX=$work/prefix-apple-desktop
@@ -39,33 +40,27 @@ for ((i=0; i<180; i++)); do
 done
 ((i < 180)) || die "desktop not ready"
 echo "DPREFIX=$DPREFIX"
+apple_skylight_window_list "$sock" desktop || true
 
-core=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
-selection=$core:$(paste -sd: "$probe/calculator-boundary-selection.txt")
 executable='' images='' frame=''
 app_config() {
     case $app in
         calculator)
             executable=$media/root/System/Applications/Calculator.app/Contents/MacOS/Calculator
-            images=/System/Library/PrivateFrameworks/Calculate.framework/Versions/A/Calculate:/System/Library/PrivateFrameworks/OAuth.framework/Versions/A/OAuth:$selection
+            images=$calc:$apple_skylight
             frame='window flushed.*size=232x321' ;;
         *) die "unknown app '$app' (supported: calculator)" ;;
     esac
 }
 app_config
-attempt_dir=$logdir/$app
+attempt_dir=$logs/$app
 mkdir -p "$attempt_dir"
 first_line=$(( $(wc -l < "$ws") + 1 ))
-setsid timeout -k 3 300 darling shell /usr/bin/env \
-    STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" \
-    "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-    "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$attempt_dir/skylight.log" \
-    DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
-    "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-    DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib \
-    "/Volumes/SystemRoot$executable" -NSWindowHostsLayersInWindowServer NO </dev/null > "$attempt_dir/app.log" 2>&1 &
-host_pid=$!
-echo "START $app host_pid=$host_pid"
+app_pids=()
+SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}
+launch_readback=1
+launch "$app" "$executable" "$images" -ApplePersistenceIgnoreState YES
+host_pid=${app_pids[0]}
 
 # shellcheck source=harness/sugarplum-vm-readiness.sh
 source "$stage/sugarplum-vm-readiness.sh"

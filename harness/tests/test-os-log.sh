@@ -33,13 +33,15 @@ source "$helper"
 # Every runner that launches a Mac app through `darling shell /usr/bin/env` or writes the daemon wrapper or the
 # RunningBoard environment uses os_log_env, and sources the helper itself unless it is sourced by one that does.
 for script in sugarplum-vm-apps.sh sugarplum-vm-paired-iokitd.sh sugarplum-vm-iosurface-wait.sh sugarplum-vm-finder.sh \
-    sugarplum-vm-dock.sh sugarplum-vm-session-app.sh sugarplum-vm-dock-launch.sh sugarplum-vm-dock-setup.sh \
+    sugarplum-vm-dock.sh sugarplum-vm-dock-launch.sh sugarplum-vm-dock-setup.sh \
     sugarplum-vm-apple-lsd.sh; do
     grep -q 'os_log_env' "$here/$script" || fail "$script does not use os_log_env"
     if [[ $script != sugarplum-vm-dock-launch.sh ]]; then
         grep -q 'source "$stage/sugarplum-vm-os-log.sh"' "$here/$script" || fail "$script does not source the helper"
     fi
 done
-# dock-launch gets the helper from apps.sh, which it sources.
-grep -q 'source "$stage/sugarplum-vm-apps.sh"' "$here/sugarplum-vm-dock-launch.sh" || fail 'dock-launch no longer sources apps.sh'
+# dock-launch gets the helper from apps.sh, which it sources. So does session-app, which starts its app with launch().
+for script in sugarplum-vm-dock-launch.sh sugarplum-vm-session-app.sh; do
+    grep -q 'source "$stage/sugarplum-vm-apps.sh"' "$here/$script" || fail "$script no longer sources apps.sh"
+done
 echo 'os-log: ok'

@@ -70,7 +70,9 @@ pub const fn recorded_color_space(id: ColorSpaceId) -> Option<SerializedColorSpa
 pub const RECORDED_COLOR_SPACES: [ColorSpaceId; 2] =
     [ColorSpaceId(0x7ba0_6ee3), ColorSpaceId(0xdf7d_28d9)];
 
-/// The reply to [`GetRealtimeDisplayDataShmemPort`]: complex with one port (`COPY_SEND`) and no body, 40 bytes.
+/// The reply to [`GetRealtimeDisplayDataShmemPort`]: a port to the page.
+///
+/// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`) and no body.
 #[must_use]
 pub fn display_data_port_reply(port: PortHandle) -> Vec<u8> {
     MessageBuilder::reply_to(GetRealtimeDisplayDataShmemPort::ID)
@@ -78,8 +80,9 @@ pub fn display_data_port_reply(port: PortHandle) -> Vec<u8> {
         .build()
 }
 
-/// The reply to [`AcceleratorForDisplayNumber`] that there is no accelerator, 52 bytes: complex with one null port
-/// (`COPY_SEND`), then the accelerator's id.
+/// The reply to [`AcceleratorForDisplayNumber`]: that there is no accelerator.
+///
+/// - **Layout:** 52 bytes, complex: one null port (`COPY_SEND`), then the accelerator's id.
 ///
 /// The id is the accelerator's own number, not the request's unit: for a framebuffer without a GPU both come from one
 /// counter, so they are equal in every sample.
@@ -92,7 +95,10 @@ pub fn accelerator_reply(id: AcceleratorId) -> Vec<u8> {
         .build()
 }
 
-/// The reply to [`GetKeyFocusProcess`] and [`DequeueHideOrShowServiceReq`](crate::connection::DequeueHideOrShowServiceReq) and the like, built from a process serial number.
+/// The reply to [`GetKeyFocusProcess`]: the process that has the keyboard.
+///
+/// - **Layout:** 48 bytes: a status, the process serial number (high, low) and a one-byte boolean flag.
+/// - **Samples:** 45. The flag is 1 in 41 and 0 in 4.
 #[must_use]
 pub fn key_focus_reply(psn: ProcessSerialNumber, has_focus: bool) -> Vec<u8> {
     ReplyMessage::encode(&WordsReply::<GetKeyFocusProcess, 3>::new([

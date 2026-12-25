@@ -324,6 +324,8 @@ Two more were seen only when Calculator ran on our server, and are in no recordi
 | [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) | [#112](https://github.com/ALinuxPerson/sugarplum/issues/112) |
 | [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) | [#113](https://github.com/ALinuxPerson/sugarplum/issues/113) |
 
+GetDisplaySystemState still has one as well ([#110](https://github.com/ALinuxPerson/sugarplum/issues/110)): the server builds the [state](windowserver-mig/displays-and-spaces.md#display-state), but some of its values are the reference VM's and nobody can explain them yet.
+
 GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerson/sugarplum/issues/120)), although its [entry](windowserver-mig/events.md#getportstreamoutofline) says answered: the server builds the stream itself, in layouts copied from recorded events.
 
 **Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).

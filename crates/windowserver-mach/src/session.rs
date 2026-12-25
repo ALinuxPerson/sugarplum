@@ -4,13 +4,16 @@
 //! What the server tells of the display, and the seeds of its configuration, are in `display_state`.
 
 mod display_state;
+mod state;
 
 use euclid::Rect;
-use sugarplum_mig::message::MigError;
+use sugarplum_mig::connection::bool_reply;
+use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::session::{
-    ArrayReply, CreateApplication, GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices,
-    GetDisplaySystemState, GetDockRectWithReasonReply, GetSpaceManagementModeReply,
+    ArrayReply, CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
+    GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
+    GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
     GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply,
     PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionOcclusionNotificationsReply,
@@ -18,7 +21,7 @@ use sugarplum_mig::session::{
     PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
     ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
-    SetProcessNotifyInterests, Word,
+    SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 use sugarplum_models::{
     ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
@@ -28,6 +31,8 @@ use sugarplum_windowserver_base::{Backings, Effects};
 
 use crate::MachWindowServer;
 use crate::request::{Answer, done, reply};
+
+pub(crate) use state::SessionState;
 
 pub(crate) use display_state::DisplayDescription;
 
@@ -165,6 +170,33 @@ impl<B: Backings> MachWindowServer<B> {
         ))
     }
 
+    /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
+    /// for a process that has registered no application over Mach, which is also what a client of the socket protocol gets.
+    pub(super) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
+        reply(if self.clients.application(ask.psn).is_some() {
+            ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
+        } else {
+            let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
+            status_reply(EventAppUnresponsiveStatus::ID, code)
+        })
+    }
+
+    /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
+    /// lets a connection broadcast; on Big Sur it lets it change every window too.
+    pub(super) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
+        if !self.server.claim_universal_owner(client) {
+            peer_warn!(
+                self,
+                client,
+                "second universal owner",
+                cid = client.0,
+                "SetUniversalOwner refused: another connection is the universal owner"
+            );
+            return reply(status_reply(SetUniversalOwner::ID, ReturnCode::CG_FAILURE));
+        }
+        done::<SetUniversalOwner>()
+    }
+
     /// Record the application a client registers. The stub refuses a pid that is not the connection's.
     pub(super) fn create_application(
         &mut self,
@@ -229,6 +261,11 @@ impl<B: Backings> MachWindowServer<B> {
         fx.redraw |= changed;
         done::<SetFrontProcess>()
     }
+}
+
+/// `GetMenuBarAutohideEnabled`: the bar never hides.
+pub(super) fn menu_bar_autohide() -> Answer {
+    reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
 }
 
 /// `GetSpaceManagementMode`.

@@ -19,7 +19,7 @@ use sugarplum_windowserver_base::{
 use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
 use crate::front_report::FrontReports;
 use crate::memory::Memory;
-use crate::session::DisplayDescription;
+use crate::session::{DisplayDescription, SessionState};
 use crate::window::{MachWindow, WindowState};
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
@@ -45,6 +45,8 @@ pub struct MachWindowServer<B> {
     pub(crate) unread_opcodes: FxHashSet<Opcode>,
     /// The display configuration clients were last told of, with the seeds they send back.
     pub(crate) display_description: DisplayDescription,
+    /// What the session's special clients have said about it.
+    pub(crate) session: SessionState,
     /// The next number for a show or hide request queued for an application.
     pub(crate) next_service_request: u32,
     /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
@@ -76,6 +78,7 @@ impl<B: Backings> MachWindowServer<B> {
             color_spaces: ColorSpaces::default(),
             unread_opcodes: FxHashSet::default(),
             display_description,
+            session: SessionState::default(),
             next_service_request: 1,
             presenters: FxHashMap::default(),
             structural: BTreeMap::new(),
@@ -166,6 +169,7 @@ impl<B: Backings> MachWindowServer<B> {
             self.client_backing_presenter_left(presenting);
         }
         self.structural.retain(|_, region| region.owner != client);
+        self.session.forget(client);
         let mach = self.clients.is_mach(client);
         self.clients.remove(client);
         let mut presenter = None;

@@ -9,7 +9,7 @@ use sugarplum_mig::handshake::NewConnectionPort;
 use sugarplum_mig::message::{MigError, error_reply};
 use sugarplum_mig::request::{self, Call, Rejection};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage, routine_by_id};
-use sugarplum_mig::session::StatusReply;
+use sugarplum_mig::session::{InitialEnableOfDisplayUpdates, StatusReply};
 use sugarplum_mig::window::{WordsReply, WordsRoutine};
 use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_protocol::{Header, ServerMessage};
@@ -50,7 +50,10 @@ impl Outcome {
             | Call::GetDockRectWithReason(_)
             | Call::GetWindowServerTimebase(_)
             | Call::GetDebugOptions(_)
-            | Call::GetDisplaySystemState(_) => Self::Answered,
+            | Call::GetDisplaySystemState(_)
+            | Call::GetMenuBarAutohideEnabled(_)
+            | Call::EventAppUnresponsiveStatus(_)
+            | Call::InitialEnableOfDisplayUpdates(_) => Self::Answered,
             Call::SetProcessNotifyInterests(_)
             | Call::SetConnectionNotifyInterests(_)
             | Call::SetNotifications(_)
@@ -58,6 +61,7 @@ impl Outcome {
             | Call::EnableWindowModificationNotifications(_)
             | Call::EnableOcclusionNotifications(_)
             | Call::CreateApplication(_)
+            | Call::SetUniversalOwner(_)
             | Call::Surface(_) => Self::Stored,
             Call::GetEventShmem(_)
             | Call::GetDisplayShmem(_)
@@ -68,12 +72,8 @@ impl Outcome {
             Call::Connection(call) => connection::outcome(call),
             Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
-            Call::SetUniversalOwner(_)
-            | Call::SetDockRectWithReason(_)
+            Call::SetDockRectWithReason(_)
             | Call::PostBroadcastNotification(_)
-            | Call::GetMenuBarAutohideEnabled(_)
-            | Call::EventAppUnresponsiveStatus(_)
-            | Call::InitialEnableOfDisplayUpdates(_)
             | Call::Unhandled(_) => Self::Unhandled,
         }
     }
@@ -228,13 +228,14 @@ impl<B: Backings> MachWindowServer<B> {
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
             Call::Spaces(call) => self.space_call(&call),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
+            Call::SetUniversalOwner(_) => self.set_universal_owner(client),
+            Call::GetMenuBarAutohideEnabled(_) => session::menu_bar_autohide(),
+            Call::EventAppUnresponsiveStatus(ask) => self.unresponsive_status(ask),
+            // This server shows windows from the start.
+            Call::InitialEnableOfDisplayUpdates(_) => done::<InitialEnableOfDisplayUpdates>(),
             Call::Surface(call) => reply(self.surface_call(client, pid, call)),
-            Call::SetUniversalOwner(_)
-            | Call::SetDockRectWithReason(_)
+            Call::SetDockRectWithReason(_)
             | Call::PostBroadcastNotification(_)
-            | Call::GetMenuBarAutohideEnabled(_)
-            | Call::EventAppUnresponsiveStatus(_)
-            | Call::InitialEnableOfDisplayUpdates(_)
             | Call::Unhandled(_) => Err(MigError::BadId),
         }
     }

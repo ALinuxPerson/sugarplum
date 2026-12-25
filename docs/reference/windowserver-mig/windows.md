@@ -316,7 +316,7 @@ Says that a window may cover others without counting as something that hides the
 
 - Status 1001 for a window that does not exist, and 1002 for a process without the entitlement. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect.
 
 ## Shadow and appearance
 

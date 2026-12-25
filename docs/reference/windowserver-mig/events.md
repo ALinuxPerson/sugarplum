@@ -130,7 +130,7 @@ Sends events to the connection, whatever window they are for. Only the app switc
 
 - Status 1001 for a window that does not exist, and 1014 while another connection has a capture with option 4. [binary]
 
-Our server: unhandled.
+Our server: stored, with the statuses above. No effect: events go where they would without it.
 
 ### PostBroadcastNotification
 
@@ -386,7 +386,7 @@ Makes the sender's process the one that a special key is for, or gives the key b
 
 - Status -50 for a key above 6, -600 for an unknown psn, 1010 for a psn that is not the sender's or a key it does not have to give back, and 1011 for a key that another process has. [binary]
 
-Our server: unhandled.
+Our server: stored, with the statuses above. No special key is ever pressed.
 
 ### ExitSpecialKeyMode
 
@@ -400,7 +400,7 @@ Ends the mode that a special key is in. Dock sends it as the app switcher closes
 
 - The status is 0 whatever the server makes of it. [binary]
 
-Our server: unhandled.
+Our server: provisional. Status 0 and no effect.
 
 ### SetGlobalHotKeyOperatingMode
 
@@ -414,7 +414,7 @@ Sets which hot keys work [inferred].
 
 - The server keeps it on the connection. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect.
 
 ## Cursors
 
@@ -433,7 +433,7 @@ Asks whether the server knows a cursor by this name.
 
 - Known in every sample: `com.apple.coregraphics.Arrow` (16) and `com.apple.coregraphics.IBeam` (4). `com.apple.cursor.34` was unknown in 3 samples and known in 1. [mac]
 
-Our server: answered. `com.apple.coregraphics.Arrow` and `com.apple.coregraphics.IBeam` are known, and no other name.
+Our server: answered. `com.apple.coregraphics.Arrow` and `com.apple.coregraphics.IBeam` are known, and what was [registered](#registercursorimages).
 
 ### SetRegisteredCursor
 
@@ -477,7 +477,7 @@ Gives a cursor a name (`SLSRegisterCursorWithImages`), for [SetRegisteredCursor]
 - The seed goes up with each change of the cursor and is also at 0x10 in the [scoreboard](formats.md#shared-pages) (`SLSCurrentCursorSeed`), so an app can tell whether its cursor is still the current one. The stub leaves the word unset for a cursor that is not taken at once. [binary]
 - Status 1001 for an image that is not inside the pixels. [binary]
 
-Our server: unhandled.
+Our server: stored. It keeps the name, not the pixels: the compositor draws the cursor, so the one on screen does not change. It keeps at most 256 names for the session and 256 for each connection, and answers 1000 for more. The seed counts the cursors that were taken as they were registered. The scoreboard stays zeroed, so an app always finds that its cursor was replaced.
 
 ### GetCursorScale
 
@@ -489,7 +489,7 @@ Gets how much larger than normal the cursor is.
 | --- | --- | --- | --- | --- |
 | reply | 36 | f32 | 1.0 in every sample | [mac] |
 
-Our server: unhandled.
+Our server: answered. The compositor draws the cursor at one size, so it is 1.0.
 
 ### ForceWaitCursorActive
 

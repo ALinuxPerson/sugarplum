@@ -5,8 +5,8 @@ use sugarplum_mig::connection::{
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValue,
     GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStates,
     GetSymbolicHotKeyValuesAndStatesReply, HotKeyRepresentation, HotKeyState, HotKeyTrigger,
-    KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RemoveHotKey, SetHotKey, SetSymbolicHotKeyEnabled,
-    SetSymbolicHotKeyWithOption,
+    KeyEquivalent, LAST_SYMBOLIC_HOT_KEY, RegisterForKey, RemoveHotKey, SetHotKey,
+    SetSymbolicHotKeyEnabled, SetSymbolicHotKeyWithOption, SpecialKey,
 };
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -118,6 +118,38 @@ impl<B: Backings> MachWindowServer<B> {
             }
             Err(refusal) => refusal,
         }
+    }
+
+    /// `RegisterForKey`: kept for the session. The checks come in the order of Apple's server.
+    pub(super) fn register_for_key(
+        &mut self,
+        client: ConnectionId,
+        request: RegisterForKey,
+    ) -> Vec<u8> {
+        let refuse = |code| status_reply(RegisterForKey::ID, code);
+        let RegisterForKey { psn, key, register } = request;
+        if key > SpecialKey::LAST {
+            return refuse(ReturnCode::PARAM_ERR);
+        }
+        if self.clients.application(psn).is_none() {
+            return refuse(ReturnCode::PROC_NOT_FOUND);
+        }
+        let holder = self.session.special_keys.get(&key).map(|&(psn, _)| psn);
+        if !register {
+            if holder != Some(psn) {
+                return refuse(ReturnCode::CG_INVALID_OPERATION);
+            }
+            self.session.special_keys.remove(&key);
+            return done::<RegisterForKey>();
+        }
+        if self.clients.mach(client).and_then(MachConnection::psn) != Some(psn) {
+            return refuse(ReturnCode::CG_INVALID_OPERATION);
+        }
+        if holder.is_some_and(|holder| holder != psn) {
+            return refuse(ReturnCode::CG_NONE_AVAILABLE);
+        }
+        self.session.special_keys.insert(key, (psn, client));
+        done::<RegisterForKey>()
     }
 
     /// How a symbolic hot key is pressed, or the reply that refuses the request `R` for it: 1007 for an id past the last

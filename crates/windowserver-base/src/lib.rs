@@ -132,6 +132,8 @@ pub struct WindowServer<B> {
     /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
     /// another surface than it meant.
     next_surface: SurfaceId,
+    /// The connection that speaks for the whole session, which is Dock's ([`WindowServer::claim_universal_owner`]).
+    universal_owner: Option<ConnectionId>,
 }
 
 impl<B: Backings> WindowServer<B> {
@@ -151,6 +153,7 @@ impl<B: Backings> WindowServer<B> {
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
             next_surface: SurfaceId(1),
+            universal_owner: None,
         }
     }
 
@@ -209,6 +212,11 @@ impl<B: Backings> WindowServer<B> {
         self.windows
             .get((pid, wid))
             .is_some_and(|win| win.owner == client)
+    }
+
+    /// Make `client` the session's universal owner, until it disconnects. Returns whether it is: there is only one.
+    pub fn claim_universal_owner(&mut self, client: ConnectionId) -> bool {
+        *self.universal_owner.get_or_insert(client) == client
     }
 
     /// Every window, on screen or not, front to back.
@@ -435,6 +443,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
+        self.universal_owner.take_if(|owner| *owner == client);
         self.background.remove_client(client);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {

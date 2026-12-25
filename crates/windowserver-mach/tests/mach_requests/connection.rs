@@ -1,7 +1,9 @@
 //! The connection-level routines: the session's dictionary, structural regions, and what a connection keeps and how much.
 
+use euclid::{point2, size2};
 use sugarplum_mig::connection::{
-    DisableUpdateForConnection, ReenableUpdateForConnectionSync, SessionUser,
+    CursorImage, DisableUpdateForConnection, IsCursorRegistered, ReenableUpdateForConnectionSync,
+    RegisterCursorImages, SessionUser,
 };
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
@@ -10,7 +12,7 @@ use sugarplum_models::{
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Config, Effects};
-use sugarplum_windowserver_mach::MachWindowServer;
+use sugarplum_windowserver_mach::{MachWindowServer, limits};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, reply, retcode, send, server, window_region, word,
@@ -491,7 +493,6 @@ fn a_show_or_hide_operation_reaches_the_target_as_big_sur_changes_it() {
 
 #[test]
 fn the_cursors_the_recordings_always_find_are_registered_from_the_start() {
-    use sugarplum_mig::connection::IsCursorRegistered;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 2160);
     for (name, registered) in [
@@ -567,5 +568,91 @@ fn reenabling_updates_signals_the_clients_semaphore_once() {
         );
         assert!(signals(&fx).is_empty());
         assert_eq!(held_back(&server, client), 0);
+    }
+}
+
+/// Whether a client is told that a cursor name is registered.
+fn cursor_is_registered(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    name: &str,
+) -> bool {
+    let request = IsCursorRegistered { name: name.into() }.encode();
+    word(&ask(server, client, pid, 62, &request), 12) & 0xff != 0
+}
+
+/// A request to register a cursor of one pixel.
+fn cursor(name: &str, for_session: bool, make_current: bool) -> Vec<u8> {
+    RegisterCursorImages {
+        name: name.into(),
+        for_session,
+        make_current,
+        size: size2(1.0, 1.0),
+        hot_spot: point2(0.0, 0.0),
+        frames: 1,
+        frame_duration: 0.0,
+        images: vec![CursorImage {
+            width: 1,
+            height: 1,
+            first: 0,
+            count: 1,
+        }],
+        pixels: vec![0; 4],
+    }
+    .encode()
+}
+
+#[test]
+fn a_registered_cursor_is_known_to_the_session_or_to_its_connection() {
+    let mut server = server();
+    let dock = connect(&mut server, 50, "com.apple.dock");
+    let text_edit = connect(&mut server, 51, "com.apple.TextEdit");
+    // The status and the seed, which goes up with each cursor that is taken at once.
+    for (name, for_session, make_current, seed) in [
+        ("shared", true, true, 1),
+        ("own", false, false, 1),
+        ("shared", true, true, 2),
+        ("", true, true, 3),
+    ] {
+        let request = cursor(name, for_session, make_current);
+        let reply = ask(&mut server, dock, 50, 5, &request);
+        assert_eq!((reply.len(), retcode(&reply)), (40, 0), "{name}");
+        assert_eq!(word(&reply, 12), seed, "{name}");
+        let current = &server.mach_connection(dock).unwrap().current_cursor;
+        let want = (!name.is_empty()).then_some("shared");
+        assert_eq!(current.as_deref(), want, "after {name:?}");
+    }
+    for (client, pid, name, known) in [
+        (dock, 50, "shared", true),
+        (dock, 50, "own", true),
+        (text_edit, 51, "shared", true),
+        (text_edit, 51, "own", false),
+        (dock, 50, "", false),
+    ] {
+        let registered = cursor_is_registered(&mut server, client, pid, name);
+        assert_eq!(registered, known, "{name:?} for {pid}");
+    }
+    let _ = server.disconnect(dock);
+    assert!(cursor_is_registered(&mut server, text_edit, 51, "shared"));
+}
+
+#[test]
+fn a_connection_registers_a_limited_number_of_cursors() {
+    let mut server = server();
+    let client = connect(&mut server, 50, "com.apple.dock");
+    let mut register = |name: &str, for_session| {
+        let request = cursor(name, for_session, false);
+        retcode(&ask(&mut server, client, 50, 5, &request))
+    };
+    for (for_session, max) in [
+        (true, limits::MAX_SESSION_CURSORS),
+        (false, limits::MAX_CURSORS_PER_CONNECTION),
+    ] {
+        for number in 0..max {
+            assert_eq!(register(&number.to_string(), for_session), 0);
+        }
+        assert_eq!(register("one more", for_session), 1000);
+        assert_eq!(register("0", for_session), 0, "a name it has");
     }
 }

@@ -59,6 +59,8 @@ pub struct MachWindow {
     pub key_appearance: bool,
     /// `SetWindowHasMainAppearance`.
     pub main_appearance: bool,
+    /// `WindowSetTrustedForObscuring`: whether the window does not count as covering others. Nothing asks yet.
+    pub trusted_for_obscuring: bool,
     /// `SetWindowCornerMask`: the parameter bytes and the mask, as sent.
     pub corner_mask: Option<(Vec<u8>, Vec<u8>)>,
     /// `SetWindowRegionInline`: named regions in window coordinates (`kPkgDragRegion`, `kPkgButtonRegion`, ...).
@@ -86,6 +88,7 @@ impl Default for MachWindow {
             active_shadow: false,
             key_appearance: false,
             main_appearance: false,
+            trusted_for_obscuring: false,
             corner_mask: None,
             regions: std::collections::BTreeMap::new(),
             constraints: [0; 12],

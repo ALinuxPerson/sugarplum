@@ -2,6 +2,7 @@
 //! show and hide requests, color spaces, the display-changed seed), answered from or stored in the server's state.
 
 mod color_spaces;
+mod cursors;
 mod hot_keys;
 mod state;
 mod structural_regions;
@@ -10,11 +11,12 @@ use sugarplum_mig::connection::{
     AcceleratorId, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq, ConnectionCall,
     ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
     DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
-    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ForceWaitCursorActive,
-    GetConnectionProperty, GetOnScreenWindowCount, GetPortStreamOutofline, GetWindowListWithTags,
-    GetWindowListWithTagsReply, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
-    ObscureCursor, ReenableUpdateForConnectionSync, SetBackgroundEventMaskAndShape,
-    SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ExitSpecialKeyMode,
+    ForceWaitCursorActive, GetConnectionProperty, GetCursorScaleReply, GetOnScreenWindowCount,
+    GetPortStreamOutofline, GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered,
+    IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
+    SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
+    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
     StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
     accelerator_reply, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
@@ -26,7 +28,7 @@ use sugarplum_mig::shmem::Page;
 use sugarplum_mig::window::done;
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ProcessSerialNumber, ReturnCode, SpaceId,
-    WindowTags,
+    WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
@@ -42,14 +44,6 @@ pub(crate) use color_spaces::ColorSpaces;
 pub(crate) use state::Clients;
 pub use state::{Application, MachConnection, ServiceRequest};
 pub use structural_regions::StructuralRegion;
-
-/// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
-/// 4 replies). `com.apple.cursor.34`, found in 1 of 4, is not among them: TextEdit registers it itself where it is not found
-/// (`RegisterCursorImages`), and the one time it was found is in the recording made minutes after another TextEdit had.
-const SYSTEM_CURSORS: [&str; 2] = [
-    "com.apple.coregraphics.Arrow",
-    "com.apple.coregraphics.IBeam",
-];
 
 pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
     use ConnectionCall as C;
@@ -97,14 +91,14 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::RegionShape(_)
         | C::RemoveRegion(_)
         | C::TrackingEnabled(_)
-        | C::KeyTable(_) => Outcome::Stored,
-        C::AuxConnection(_)
+        | C::KeyTable(_)
+        | C::AuxConnection(_)
         | C::RegisterKey(_)
         | C::HotKeyMode(_)
-        | C::ExitKeyMode(_)
         | C::EventCapture(_)
-        | C::CursorScale(_)
-        | C::RegisterCursor(_) => Outcome::Unhandled,
+        | C::RegisterCursor(_) => Outcome::Stored,
+        C::ExitKeyMode(_) => Outcome::Provisional,
+        C::CursorScale(_) => Outcome::Answered,
     }
 }
 
@@ -178,9 +172,10 @@ impl<B: Backings> MachWindowServer<B> {
             C::EnsureSpace(_) => reply(done::<EnsureSpaceSwitchToActiveProcess>()),
             C::Dequeue(_) => dequeue_service_request(mach),
             C::CursorRegistered(request) => {
-                let registered = SYSTEM_CURSORS.contains(&request.name.as_str());
+                let registered = self.knows_cursor(client, &request.name);
                 reply(bool_reply::<IsCursorRegistered>(registered))
             }
+            C::RegisterCursor(request) => reply(self.register_cursor(client, request)),
             C::SetCursor(request) => {
                 mach.current_cursor = Some(request.name);
                 reply(done::<SetRegisteredCursor>())
@@ -237,13 +232,20 @@ impl<B: Backings> MachWindowServer<B> {
             | C::ObscureCursor(_)
             | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(mach, client, request),
-            C::AuxConnection(_)
-            | C::RegisterKey(_)
-            | C::HotKeyMode(_)
-            | C::ExitKeyMode(_)
-            | C::EventCapture(_)
-            | C::CursorScale(_)
-            | C::RegisterCursor(_) => Err(MigError::BadId),
+            C::AuxConnection(request) => reply(self.set_aux_connection(client, request)),
+            C::RegisterKey(request) => reply(self.register_for_key(client, request)),
+            C::HotKeyMode(request) => {
+                mach.hot_key_mode = request.mode;
+                reply(done::<SetGlobalHotKeyOperatingMode>())
+            }
+            // No special key is ever pressed, so none has a mode to leave.
+            C::ExitKeyMode(request) => {
+                tracing::debug!(key = request.key.0, "ExitSpecialKeyMode: not acted on");
+                reply(done::<ExitSpecialKeyMode>())
+            }
+            C::EventCapture(request) => reply(self.set_event_capture(client, request)),
+            // The compositor draws the cursor at one size.
+            C::CursorScale(_) => reply(ReplyMessage::encode(&GetCursorScaleReply { scale: 1.0 })),
         }
     }
 
@@ -315,6 +317,46 @@ impl<B: Backings> MachWindowServer<B> {
             )),
             _ => return None,
         })
+    }
+
+    /// `SetAuxConn`: another connection is part of the sender's application, such as Dock's second one.
+    fn set_aux_connection(&mut self, client: ConnectionId, request: SetAuxConn) -> Vec<u8> {
+        let refuse = |code| status_reply(SetAuxConn::ID, code);
+        let SetAuxConn { psn, cid } = request;
+        if self.clients.application(psn).is_none() {
+            return refuse(ReturnCode::PROC_NOT_FOUND);
+        }
+        if self.clients.mach(client).and_then(MachConnection::psn) != Some(psn) {
+            return refuse(ReturnCode::CG_INVALID_CONNECTION);
+        }
+        let Some(aux) = self.clients.mach_mut(cid) else {
+            return refuse(ReturnCode::CG_INVALID_CONNECTION);
+        };
+        if aux.psn().is_some_and(|other| other != psn) {
+            return refuse(ReturnCode::CG_INVALID_OPERATION);
+        }
+        aux.auxiliary_of = Some(psn);
+        done::<SetAuxConn>()
+    }
+
+    /// `SetEventCapture`: kept on the connection.
+    fn set_event_capture(&mut self, client: ConnectionId, request: SetEventCapture) -> Vec<u8> {
+        /// Apple's status while another connection has all events to itself.
+        const CAPTURED: ReturnCode = ReturnCode(1014);
+
+        let refuse = |code| status_reply(SetEventCapture::ID, code);
+        if request.wid != WindowId::NONE && self.server.find_window(request.wid).is_none() {
+            return refuse(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        let capture = (!request.mask.is_empty()).then_some(request);
+        if capture.is_some() && self.clients.events_are_captured_from(client) {
+            return refuse(CAPTURED);
+        }
+        if let Some(mach) = self.clients.mach_mut(client) {
+            mach.event_capture = capture;
+        }
+        tracing::debug!(cid = client.0, ?request, "event capture kept, not acted on");
+        done::<SetEventCapture>()
     }
 
     /// `GetWindowListWithTags`: the windows, front to back, whose tags match.

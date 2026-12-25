@@ -203,7 +203,7 @@ Starts showing what the windows draw, which WindowServer holds back while it sta
 - Only the first one in WindowServer's lifetime does anything. [binary] It cancels a timer (`startupEnableUpdateTimeout`), which would do the same if none came. [inferred]
 - The status is always 0. [binary]
 
-Our server: unhandled.
+Our server: answered. Status 0 and no effect: it shows windows from the start.
 
 ## Color
 
@@ -549,7 +549,7 @@ Sets the user's preferences for Spaces.
 
 - The status is always 0. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect.
 
 ### SetNotificationConnectionForWorkspaces
 
@@ -563,7 +563,7 @@ Says which connection hears of changes to Spaces [inferred].
 
 - The status is always 0. [binary]
 
-Our server: unhandled.
+Our server: stored. No effect: the connection is told nothing.
 
 ## Menu bar
 
@@ -650,7 +650,7 @@ Gets whether the menu bar hides itself.
 | --- | --- | --- | --- | --- |
 | reply | 36 | u8 | 0 in every sample | [mac] |
 
-Our server: unhandled.
+Our server: answered. The menu bar never hides.
 
 ### CopyActiveMenuBarDisplayIdentifier
 

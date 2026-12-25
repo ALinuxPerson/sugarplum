@@ -29,7 +29,8 @@ use sugarplum_mig::window::{
     SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
     SetWindowTransform, ShapeBoundsReply, ShapeWindow, SnappingEdges, SnappingRect,
     TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn, WindowRight,
-    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowTransformReply, done,
+    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowSetTrustedForObscuring,
+    WindowTransformReply, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
@@ -99,8 +100,8 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::KeyAppearance(_)
         | W::MainAppearance(_)
         | W::ShadowProperties(_)
-        | W::CornerMask(_) => Outcome::Stored,
-        W::TrustedForObscuring(_) => Outcome::Unhandled,
+        | W::CornerMask(_)
+        | W::TrustedForObscuring(_) => Outcome::Stored,
     }
 }
 
@@ -159,7 +160,6 @@ impl<B: Backings> MachWindowServer<B> {
                 }
                 return words::<BlockWindowOrdering, _>([0]);
             }
-            W::TrustedForObscuring(_) => return Err(MigError::BadId),
             W::MouseFocus(request) => {
                 tracing::debug!(
                     pid = pid.0,
@@ -328,8 +328,7 @@ impl<B: Backings> MachWindowServer<B> {
             | W::RoutingRecords(_)
             | W::SnappingRects(_)
             | W::BlockOrdering(_)
-            | W::MouseFocus(_)
-            | W::TrustedForObscuring(_) => unreachable!("handled in `window_call`"),
+            | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
                 let tags = self
                     .server
@@ -437,6 +436,10 @@ impl<B: Backings> MachWindowServer<B> {
                     mach.corner_mask = Some((request.parameters, request.mask))
                 });
                 reply(done::<SetWindowCornerMask>())
+            }
+            W::TrustedForObscuring(request) => {
+                self.set_on_window(key, |mach| mach.trusted_for_obscuring = request.trusted);
+                reply(done::<WindowSetTrustedForObscuring>())
             }
             W::SetRegion(request) => {
                 self.set_on_window(key, |mach| {

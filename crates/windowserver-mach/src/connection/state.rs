@@ -2,10 +2,12 @@
 //!
 //! The interests, masks and switches are stored and not used yet: they will drive which events a client is sent.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashSet;
-use sugarplum_mig::connection::{HotKeyId, SetHotKey};
+use sugarplum_mig::connection::{
+    EventCaptureOptions, HotKeyId, HotKeyMode, SetEventCapture, SetHotKey,
+};
 use sugarplum_mig::formats::plist::Plist;
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
 use sugarplum_models::{
@@ -30,6 +32,8 @@ pub struct MachConnection {
     pub event_port: PortHandle,
     /// The application it registered, if it has.
     pub application: Option<Application>,
+    /// `SetAuxConn`: the application of another connection of the process, which this one belongs to.
+    pub auxiliary_of: Option<ProcessSerialNumber>,
     /// The option word and the kinds of `SetProcessNotifyInterests`, from its latest call.
     pub process_interests: (Word, Vec<NotifyKind>),
     /// The kinds of `SetConnectionNotifyInterests`, from its latest call.
@@ -51,10 +55,16 @@ pub struct MachConnection {
     pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, [u32; 4]>,
     /// `SetHotKey`: the hot keys the client asked for itself, by the number it gave each. No event is sent for one yet.
     pub own_hot_keys: std::collections::BTreeMap<HotKeyId, SetHotKey>,
+    /// `SetGlobalHotKeyOperatingMode`: which hot keys are to work. Nothing goes by it yet.
+    pub hot_key_mode: HotKeyMode,
+    /// `SetEventCapture`: the events the connection wants, whatever window they are for. No event is routed by it yet.
+    pub event_capture: Option<SetEventCapture>,
     /// The structural region id ranges the connection reserved (`ReserveStructuralRegionIDRange`); its regions' ids lie in them.
     pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
-    /// `SetRegisteredCursor`: the cursor the client made current.
+    /// The cursor the client made current, by `SetRegisteredCursor` or as it registered it, if that has a name.
     pub current_cursor: Option<String>,
+    /// `RegisterCursorImages`: the names of the cursors that are for this connection alone.
+    pub cursors: BTreeSet<String>,
     /// `ConnectionSetSpinning`: whether the app stopped responding. Big Sur shows the wait cursor over its windows then, which
     /// there is none of here.
     pub spinning: bool,
@@ -79,6 +89,14 @@ pub struct ServiceRequest {
 }
 
 impl MachConnection {
+    /// The application the connection is part of: the one it registered or, for an auxiliary connection, the one that named
+    /// it.
+    #[must_use]
+    pub fn psn(&self) -> Option<ProcessSerialNumber> {
+        let own = self.application.as_ref().map(|app| app.psn);
+        own.or(self.auxiliary_of)
+    }
+
     /// A connection that has said only what `NewConnectionPort` carries.
     #[must_use]
     pub const fn new(bundle: String, event_port: PortHandle) -> Self {
@@ -86,6 +104,7 @@ impl MachConnection {
             bundle,
             event_port,
             application: None,
+            auxiliary_of: None,
             process_interests: (Word(0), Vec::new()),
             connection_interests: Vec::new(),
             notifications: SetNotifications::INITIAL,
@@ -96,8 +115,11 @@ impl MachConnection {
             updates_disabled: 0,
             hot_keys: std::collections::BTreeMap::new(),
             own_hot_keys: std::collections::BTreeMap::new(),
+            hot_key_mode: HotKeyMode(0),
+            event_capture: None,
             structural_ranges: Vec::new(),
             current_cursor: None,
+            cursors: BTreeSet::new(),
             spinning: false,
             properties: std::collections::BTreeMap::new(),
             service_requests: std::collections::VecDeque::new(),
@@ -174,6 +196,15 @@ impl Clients {
             let app = client.mach.as_ref()?.application.as_ref()?;
             (app.psn == psn).then_some((id, client.pid?))
         })
+    }
+
+    /// Whether a connection other than `client` captures events and lets nobody else do so.
+    pub fn events_are_captured_from(&self, client: ConnectionId) -> bool {
+        self.clients
+            .iter()
+            .filter(|&(&id, _)| id != client)
+            .filter_map(|(_, client)| client.mach.as_ref()?.event_capture)
+            .any(|capture| capture.options.contains(EventCaptureOptions::EXCLUSIVE))
     }
 
     /// The bundle identifier a Mach client named.

@@ -8,7 +8,8 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCall,
+    ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier,
+    SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, SpaceCall,
     SpaceCopyManagedShape, SpaceCopyName, SpaceGetType, WindowListOptions, current_space_reply,
     space_name_reply, space_type_reply,
 };
@@ -29,16 +30,16 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::Current(_)
         | SpaceCall::Windows(_)
         | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
-        SpaceCall::RoleWindow(_) => Outcome::Stored,
+        SpaceCall::RoleWindow(_)
+        | SpaceCall::Preferences(_)
+        | SpaceCall::NotificationConnection(_) => Outcome::Stored,
         SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
         SpaceCall::Create(_)
         | SpaceCall::Destroy(_)
         | SpaceCall::Show(_)
         | SpaceCall::AddWindows(_)
         | SpaceCall::ManagedDisplays(_)
-        | SpaceCall::MenuBarDisplay(_)
-        | SpaceCall::Preferences(_)
-        | SpaceCall::NotificationConnection(_) => Outcome::Unhandled,
+        | SpaceCall::MenuBarDisplay(_) => Outcome::Unhandled,
     }
 }
 
@@ -93,9 +94,18 @@ impl<B: Backings> MachWindowServer<B> {
             | SpaceCall::Show(_)
             | SpaceCall::AddWindows(_)
             | SpaceCall::ManagedDisplays(_)
-            | SpaceCall::MenuBarDisplay(_)
-            | SpaceCall::Preferences(_)
-            | SpaceCall::NotificationConnection(_) => return Err(MigError::BadId),
+            | SpaceCall::MenuBarDisplay(_) => return Err(MigError::BadId),
+            // Apple's server takes preferences that say nothing too.
+            SpaceCall::Preferences(request) => {
+                if let Some(switch) = request.switches_on_activation() {
+                    self.session.switch_space_on_activation = Some(switch);
+                }
+                done::<SetPreferencesForWorkspaces>()
+            }
+            SpaceCall::NotificationConnection(request) => {
+                self.session.spaces_listener = Some(request.cid);
+                done::<SetNotificationConnectionForWorkspaces>()
+            }
         })
     }
 

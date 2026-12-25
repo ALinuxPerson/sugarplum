@@ -21,13 +21,12 @@
 //!   they share.
 //! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
-//!   color spaces, window lists).
+//!   color spaces, window lists). [`connection::event_stream`] is the event stream `GetPortStreamOutofline` returns (events
+//!   and notifications as typed records).
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
-//! - [`formats`]: the data formats that messages carry:
-//!   - [`formats::event_stream`]: the event stream `GetPortStreamOutofline` returns (events and notifications as typed
-//!     records).
+//! - [`formats`]: the data formats that messages of several of these modules carry:
 //!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
 //!     `plist` crate within a size limit.
 //!   - [`formats::region`]: the serialized region format and a typed [`Region`](formats::region::Region).

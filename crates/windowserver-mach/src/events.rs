@@ -3,7 +3,7 @@
 //! A client of Apple's SkyLight does not get input as messages. WindowServer queues records (events and connection
 //! notifications) for each connection and sends a bare wakeup message to the event port the client named in
 //! `NewConnectionPort`; the client then fetches the queue with `GetPortStreamOutofline` (see
-//! [`sugarplum_mig::formats::event_stream`] for the record format). This module is that queue and the translation of the
+//! [`sugarplum_mig::connection::event_stream`] for the record format). This module is that queue and the translation of the
 //! server's own input messages ([`ServerMessage::Input`], [`ServerMessage::AppActivate`]) into records. Socket clients
 //! (the Rust SkyLight overlay) are untouched: they still get the messages. What a key types is worked out here, with the
 //! session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]); a socket client does that itself.
@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 
 use sugarplum_keyboard::{Key, KeyCharacters};
-use sugarplum_mig::formats::event_stream::{EventRecord, FieldValue, StreamRecord, field};
+use sugarplum_mig::connection::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_models::{
     ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber,
     VirtualKeycode, WindowId,

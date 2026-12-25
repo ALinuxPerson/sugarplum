@@ -17,8 +17,8 @@ fn main() {
 mod imp {
     use evdev::KeyCode;
     use sugarplum_keyboard::Key;
+    use sugarplum_mig::connection::event_stream::{EventRecord, StreamRecord, field};
     use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
-    use sugarplum_mig::formats::event_stream::{EventRecord, StreamRecord, field};
     use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
     use sugarplum_mig::message::Message;
     use sugarplum_mig::routine::RequestMessage;

@@ -10,8 +10,8 @@ mod synthetic_layout;
 use std::time::Duration;
 
 use evdev::KeyCode;
+use sugarplum_mig::connection::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
-use sugarplum_mig::formats::event_stream::{EventRecord, FieldValue, StreamRecord, field};
 use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_mig::message::Message;

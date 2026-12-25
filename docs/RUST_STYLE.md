@@ -36,7 +36,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
    - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with everything between a typed value and its raw bytes: the constants of the layout, the size assertions, the conversions, and the encode or decode `impl`s whose body goes through one of the structs. A larger function or `match` that uses them only in part stays in the parent and calls a conversion or a small method: code outside `raw` makes no `zerocopy` call on a raw struct. Code that uses no raw struct stays out of it.
-   - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. The children are private, their parents re-export what is public, and a module has only the files it needs:
+   - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a module has only the files it needs:
 
      | File | Holds |
      | --- | --- |
@@ -48,10 +48,11 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `window/replies/base.rs` | The helpers of the replies: free functions, constants, recorded data, macros, and the `ArrayRoutine` and `WordsRoutine` traits |
      | `window/replies/impls.rs` | Hand-written `impl`s of the replies that use no raw struct, and of `ArrayRoutine` and `WordsRoutine` for the requests |
      | `window/replies/raw.rs` | The private wire structs of the reply bodies, their conversions from the replies, and the `ReplyMessage` `impl`s of those replies; a struct that two modules share goes in `crates/mig/src/raw.rs` with the function that encodes it |
+     | `connection/event_stream.rs` | A data format that only this module uses, as a public module, with a `raw` submodule if it needs one |
      | `window/tests.rs` | The module's unit tests |
 
      A macro that declares a reply together with its `impl`, such as `shmem_reply!`, is defined in `replies/base.rs` and used in `replies.rs`.
-   - **`formats/` of `sugarplum-mig`** holds the data formats that messages carry (`event_stream`, `plist` and `region`) and depends on no routine module.
+   - **`formats/` of `sugarplum-mig`** holds the data formats that more than one routine module uses (`plist` and `region`) and depends on no routine module. A format that only one uses is in the module of the message that carries it, and moves to `formats/` when a second one needs it.
    - **Handlers of `sugarplum-windowserver-mach`** follow those groups: a request typed in `crates/mig/src/window.rs` or below it is handled in `crates/windowserver-mach/src/window.rs` or below it. The module that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-mig` lists them. A handler reads its request and builds its answer in one function, so the groups have no `requests`, `replies` or `raw` level; split a long one by subject (`connection/hot_keys.rs`, `window/ordering.rs`), with what is kept for each connection or window in its `state.rs`. What belongs to no group, such as `events.rs` and `memory.rs`, stays at the top level.
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.
 3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `color`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.

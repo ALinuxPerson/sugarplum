@@ -8,12 +8,12 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
+use sugarplum_mig::connection::event_stream::{StreamRecord, field};
 use sugarplum_mig::connection::{
     CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
     GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
     RegisterColorSpace, SessionUser, recorded_color_space,
 };
-use sugarplum_mig::formats::event_stream::{StreamRecord, field};
 use sugarplum_mig::formats::plist::{Plist, Value};
 use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};

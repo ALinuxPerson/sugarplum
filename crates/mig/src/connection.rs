@@ -5,7 +5,10 @@
 //! `harness/macos-probe/mig-samples.py`). Each type says what is understood and what is a recorded constant, with
 //! the number of samples. A request that the recordings show without a reply port (header bits `0x1100`) gets no
 //! reply from the server whatever this module could build: the relay passes a zero token.
+//!
+//! [`event_stream`] is the format of what `GetPortStreamOutofline` returns.
 
+pub mod event_stream;
 mod replies;
 mod requests;
 

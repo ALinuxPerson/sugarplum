@@ -2,7 +2,7 @@
 
 use sugarplum_models::{ConnectionId, Pid, PixelSize};
 
-use crate::{Effects, WindowKey};
+use crate::{Effects, KeyFocusNotice, WindowKey};
 
 /// One change, reported in [`Effects::changes`]. Ignoring it is harmless.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -44,6 +44,9 @@ pub enum ChangeKind {
         /// Whether it is in the bar now.
         shown: bool,
     },
+    /// The keys or the typing focus went from one holder to another, which one of those it concerns is to be told. The socket
+    /// protocol has no message for it: its clients cannot take the keys.
+    KeyFocus(KeyFocusNotice),
     /// The last connection of a process closed.
     ProcessLeft(Pid),
 }

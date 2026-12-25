@@ -12,6 +12,7 @@ mod backing;
 mod changes;
 mod groups;
 mod input;
+mod key_focus;
 mod menu_bar;
 mod operations;
 mod pointer;
@@ -36,6 +37,7 @@ use sugarplum_protocol::ServerMessage;
 pub use backing::Backings;
 pub use changes::{Change, ChangeKind};
 pub use input::{HitStart, Hotkey, Input, WindowHit, is_modifier};
+pub use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
 pub use screenshot::ScreenshotRequest;
@@ -48,6 +50,7 @@ pub use window_list::WindowListRequest;
 use background::Background;
 use groups::OrderingGroups;
 use input::{Keyboard, Target};
+use key_focus::KeyFocusStack;
 use menu_bar::MenuBars;
 use pointer::Pointer;
 use sessions::Sessions;
@@ -131,6 +134,7 @@ pub struct WindowServer<B> {
     keyboard: Keyboard,
     background: Background,
     sessions: Sessions,
+    key_focus: KeyFocusStack,
     menu_bars: MenuBars,
     status_items: StatusItems,
     /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
@@ -157,6 +161,7 @@ impl<B: Backings> WindowServer<B> {
             keyboard,
             background: Background::default(),
             sessions: Sessions::default(),
+            key_focus: KeyFocusStack::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
             next_surface: SurfaceId(1),
@@ -480,6 +485,7 @@ impl<B: Backings> WindowServer<B> {
             cid = client.0,
             pid = pid.0,
             windows = released.len(),
+        self.key_focus_disconnected(client, &mut fx);
             "window released at disconnect"
         );
         for &key in &released {
@@ -512,6 +518,8 @@ impl<B: Backings> WindowServer<B> {
 
     /// Drop the pixels of a window that is gone, and its buffer file if that is the server's to remove.
     fn drop_buffer(&mut self, key: WindowKey, buffers: BufferOwner) {
+                } else {
+                    self.key_focus_front_changed(&mut fx);
         match buffers {
             BufferOwner::Client => self.backings.unmap(key),
             BufferOwner::Server => self.backings.discard(key),
@@ -588,6 +596,7 @@ impl<B: Backings> WindowServer<B> {
             // The owner's record decides how much of the bar the status items get.
             self.layout_status(None, fx);
         }
+        self.key_focus_front_changed(fx);
         if let Some(previous) = previous {
             self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
         }

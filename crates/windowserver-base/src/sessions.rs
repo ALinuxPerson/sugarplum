@@ -37,10 +37,12 @@ pub(crate) struct Sessions {
     ui_elements: FxHashSet<Pid>,
     /// Apps already told the keyboard layout.
     layout_sent: FxHashSet<Pid>,
-    /// The front app: it has the menu bar and, unless [`Sessions::key_focus`] says otherwise, the keyboard.
+    /// The front app: it has the menu bar and, unless [`Sessions::key_focus`] or
+    /// [`KeyFocusStack`](crate::key_focus::KeyFocusStack) says otherwise, the keyboard.
     pub active: Option<Pid>,
     /// A window whose app gets the keys although the app is not the front one, such as a
-    /// nonactivating panel that was clicked. Cleared when the front app changes.
+    /// nonactivating panel that was clicked. Cleared when the front app changes. A connection that took the keys goes before
+    /// it.
     pub key_focus: Option<WindowKey>,
     /// The window of a left press whose click activation has not happened yet: it waits for the
     /// owner's deferred-ordering request or for the release.

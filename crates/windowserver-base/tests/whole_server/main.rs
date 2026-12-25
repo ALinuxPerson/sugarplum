@@ -4,6 +4,7 @@ mod activation;
 mod background;
 mod display;
 mod input;
+mod key_focus;
 mod menu_bar;
 mod spaces;
 mod stacking;

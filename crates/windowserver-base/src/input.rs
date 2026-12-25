@@ -92,6 +92,8 @@ pub(crate) enum Target {
     /// when the press or move happened (none if nothing did, and then they are dropped). A drag and
     /// the release stay with that connection even if the bar changes owner meanwhile.
     Bar(Option<ConnectionId>),
+    /// The connection that took the keys ([`WindowServer::take_key_focus`]), for keys only.
+    KeyTaker(ConnectionId),
 }
 
 /// Where [`WindowServer::hit_test`] starts. A window that is not ordered in means the front, and one that is but has not been
@@ -276,7 +278,7 @@ impl<B: Backings> WindowServer<B> {
             .copied()
             .filter(|&target| match target {
                 Target::Window(key) => self.windows.contains(key),
-                Target::Bar(_) => true,
+                Target::Bar(_) | Target::KeyTaker(_) => true,
             })
             .or_else(|| self.target_at(position));
         fx.moved = true;
@@ -385,6 +387,7 @@ impl<B: Backings> WindowServer<B> {
         let owner = match target {
             Target::Window(key) => self.windows.get(key)?.owner,
             Target::Bar(owner) => owner?,
+            Target::KeyTaker(taker) => taker,
         };
         self.sessions.contains(owner).then_some(owner)
     }
@@ -402,6 +405,7 @@ impl<B: Backings> WindowServer<B> {
         };
         if button == MouseButton::Left {
             if pressed {
+                self.key_focus_pressed(target, fx);
                 // Only a left press without Command can activate, and not at once: the owner asks
                 // for it while it handles the press (`DeferredOrdering`), or it happens at the
                 // release. A press on the bar never activates anything.
@@ -479,38 +483,54 @@ impl<B: Backings> WindowServer<B> {
     /// Deliver a key to the active app, whatever windows it has: keys carry no window (as on macOS,
     /// where the app decides which of its windows is key), so a menu being tracked, a desktop window
     /// or no window at all still gets them. A window that took the keyboard without activating its
-    /// app (see [`Self::complete_click`]) takes them from the active app while it is on screen.
+    /// app (see [`Self::complete_click`]) takes them from the active app while it is on screen, and a
+    /// connection that took them ([`Self::take_key_focus`]) from both.
     /// With no active app the owner of the front window gets them, and the press activates it. A
     /// release goes to the app that got the press.
     fn send_key(&mut self, code: XkbKeycode, pressed: bool, fx: &mut Effects) {
-        let held = match self.keyboard.held.get(&Press::Key(code)) {
-            Some(&Target::Window((pid, _))) => Some(pid),
-            _ => None,
+        let held = self.keyboard.held.get(&Press::Key(code)).copied();
+        let app = |pid| Target::Window((pid, WindowId::NONE));
+        let focus = self
+            .key_focus_taker()
+            .map(Target::KeyTaker)
+            .or_else(|| self.key_focus_window().map(|key| app(key.0)));
+        let target = if let Some(target) = held.filter(|_| !pressed).or(focus) {
+            target
+        } else {
+            let front = self.front_window().map(|key| key.0);
+            let Some(pid) = self.sessions.active.or(front) else {
+                return;
+            };
+            // Only a key for the front app, and so none for `focus`, changes which that is.
+            if pressed {
+                fx.redraw |= self.activate(pid, fx);
+            }
+            app(pid)
         };
-        let focus = self.key_focus_window().map(|key| key.0);
-        let pid = match held.filter(|_| !pressed).or(focus) {
-            Some(pid) => pid,
-            None => match self
-                .sessions
-                .active
-                .or_else(|| self.front_window().map(|key| key.0))
-            {
-                Some(pid) => pid,
-                None => return,
-            },
-        };
-        tracing::debug!(code = code.0, pressed, pid = pid.0, "key");
-        // A key for the key-focus window never changes the front app.
-        if pressed && focus.is_none() {
-            fx.redraw |= self.activate(pid, fx);
+        // The VM harness reads the code, the state and the pid.
+        let pid = self.key_receiver(target).map(|(_, pid)| pid.0);
+        tracing::debug!(code = code.0, pressed, pid, "key");
+        self.keyboard.record(Press::Key(code), pressed, target);
+        self.deliver_key(target, Press::Key(code).action(pressed), fx);
+    }
+
+    /// The connection that keys for this target go to, and its process, if it is connected.
+    fn key_receiver(&self, target: Target) -> Option<(ConnectionId, Pid)> {
+        match target {
+            Target::Window((pid, _)) => self.sessions.client_for(pid).map(|to| (to, pid)),
+            Target::KeyTaker(to) => self.sessions.pid_of(to).map(|pid| (to, pid)),
+            Target::Bar(_) => None,
         }
-        self.keyboard.record(
-            Press::Key(code),
-            pressed,
-            Target::Window((pid, WindowId::NONE)),
-        );
-        let event = self.key_event(Press::Key(code).action(pressed), pid);
-        self.notify(pid, ServerMessage::Input(event), fx);
+    }
+
+    /// Send a key action to who gets or got its press. Big Sur puts the receiver's own connection in every key and
+    /// flags-changed event's owner field, as it does for no other event kind here.
+    fn deliver_key(&self, target: Target, action: InputAction, fx: &mut Effects) {
+        if let Some((to, pid)) = self.key_receiver(target) {
+            let mut event = self.input_event(action);
+            event.owner = to;
+            fx.send(to, pid, ServerMessage::Input(event));
+        }
     }
 
     fn release_all(&mut self, timestamp: HostTime, fx: &mut Effects) {
@@ -526,29 +546,14 @@ impl<B: Backings> WindowServer<B> {
                 Press::Button(button) => self.pointer.button(button, false, timestamp),
             }
             tracing::debug!("synthetic release {press:?} {target:?}");
-            match (press, target) {
-                (Press::Key(_), Target::Window((pid, _))) => {
-                    let event = self.key_event(press.action(false), pid);
-                    self.notify(pid, ServerMessage::Input(event), fx);
-                }
-                (Press::Button(_), target) => {
-                    self.send_input(target, self.input_event(press.action(false)), fx);
-                }
-                (Press::Key(_), Target::Bar(_)) => {}
+            let action = press.action(false);
+            match press {
+                Press::Key(_) => self.deliver_key(target, action, fx),
+                Press::Button(_) => self.send_input(target, self.input_event(action), fx),
             }
         }
         self.pointer.reset();
         self.keyboard.reset();
-    }
-
-    /// The event for a key action sent to `pid`. Big Sur puts the receiving app's own connection in
-    /// every key and flags-changed event's owner field, as it does for no other event kind here.
-    fn key_event(&self, action: InputAction, pid: Pid) -> InputEvent {
-        let mut event = self.input_event(action);
-        if let Some(owner) = self.sessions.client_for(pid) {
-            event.owner = owner;
-        }
-        event
     }
 
     /// The event for `action`. [`Self::send_input`] fills in the window.
@@ -590,7 +595,7 @@ impl<B: Backings> WindowServer<B> {
         };
         let pid = match target {
             Target::Window(key) => key.0,
-            Target::Bar(_) => match self.sessions.pid_of(owner) {
+            Target::Bar(_) | Target::KeyTaker(_) => match self.sessions.pid_of(owner) {
                 Some(pid) => pid,
                 None => return,
             },
@@ -617,6 +622,8 @@ impl<B: Backings> WindowServer<B> {
                 event.wid = WindowId::MENU_BAR;
                 event.window_position = event.position.cast_unit();
             }
+            // Keys have no window.
+            Target::KeyTaker(_) => {}
         }
     }
 }

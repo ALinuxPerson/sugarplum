@@ -1,26 +1,28 @@
 //! Apple's routines that return the pages a client shares with the server. The relay makes the pages (see
-//! [`crate::memory`]) zeroed, because no field of any page is decoded yet.
+//! [`crate::memory`]) zeroed, and of their fields the server writes only the pointer's position in the scoreboard.
 
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::ReplyMessage;
 use sugarplum_mig::shmem::{
-    GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply, Page,
+    CursorLocation, GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply,
+    Page,
 };
-use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_models::{ConnectionId, Pid, PortHandle};
 use sugarplum_windowserver_base::{Backings, Effects};
 
 use crate::MachWindowServer;
+use crate::memory::Scoreboard;
 use crate::request::{Answer, reply};
 
 impl<B: Backings> MachWindowServer<B> {
-    /// `GetEventShmem`: the process's two event pages.
+    /// `GetEventShmem`: the scoreboard, and the process's own event source page.
     pub(super) fn event_pages(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         fx: &mut Effects,
     ) -> Answer {
-        let scoreboard = self.page(client, pid, Page::EventScoreboard, &[], fx);
+        let scoreboard = self.scoreboard(client, fx);
         let event_source = self.page(client, pid, Page::EventSource, &[], fx);
         let (Some(scoreboard), Some(event_source)) = (scoreboard, event_source) else {
             return Err(MigError::BadArguments);
@@ -29,6 +31,40 @@ impl<B: Backings> MachWindowServer<B> {
             scoreboard,
             event_source,
         }))
+    }
+
+    /// The scoreboard on `client`'s socket, made with the pointer where it is now if this is the first request for it.
+    fn scoreboard(&mut self, client: ConnectionId, fx: &mut Effects) -> Option<PortHandle> {
+        if let Some(scoreboard) = self.memory.scoreboards.get(&client) {
+            return Some(scoreboard.page);
+        }
+        let kind = Page::EventScoreboard;
+        let cursor = CursorLocation(self.server.pointer_position());
+        let page = self.new_memory(client, kind.size(), &[], kind.access(), fx)?;
+        self.memory_write(client, page, CursorLocation::OFFSET, &cursor.encode(), fx);
+        let scoreboard = Scoreboard { page, cursor };
+        self.memory.scoreboards.insert(client, scoreboard);
+        Some(page)
+    }
+
+    /// Write the pointer's position to every scoreboard that holds another one, ahead of everything else in `fx`: an app reads
+    /// it while it handles the event that moved the pointer. The order is not guaranteed. The write goes to the relay on its
+    /// control socket and the wakeup on the app's own, which the relay reads on another thread, and an app that is awake
+    /// fetches its events without a wakeup.
+    pub(super) fn write_cursor_location(&mut self, fx: &mut Effects) {
+        let cursor = CursorLocation(self.server.pointer_position());
+        let mut moved = Vec::new();
+        for (&socket, scoreboard) in &mut self.memory.scoreboards {
+            if scoreboard.cursor != cursor {
+                scoreboard.cursor = cursor;
+                moved.push((socket, scoreboard.page));
+            }
+        }
+        let after = std::mem::take(&mut fx.deliveries);
+        for (socket, page) in moved {
+            self.memory_write(socket, page, CursorLocation::OFFSET, &cursor.encode(), fx);
+        }
+        fx.deliveries.extend(after);
     }
 
     /// `GetDisplayShmem`: the process's three display pages.
@@ -73,8 +109,10 @@ impl<B: Backings> MachWindowServer<B> {
 mod tests {
     use sugarplum_mig::message::Message;
     use sugarplum_mig::routine::RequestMessage;
-    use sugarplum_models::{MemoryAccess, PortHandle, PortKind};
+    use sugarplum_mig::shmem::GetEventShmem;
+    use sugarplum_models::{DesktopPoint, EvdevCode, HostTime, MemoryAccess, PortHandle, PortKind};
     use sugarplum_protocol::ServerMessage;
+    use sugarplum_windowserver_base::Input;
 
     use super::*;
     use crate::request::tests::{call, effects, header, new_connection, retcode, server};
@@ -93,7 +131,7 @@ mod tests {
             &new_connection("com.apple.calculator"),
         );
         assert_eq!(retcode(&reply), 0);
-        let request = RequestMessage::encode(&sugarplum_mig::shmem::GetEventShmem);
+        let request = RequestMessage::encode(&GetEventShmem);
         let _ = effects(
             &mut server,
             control,
@@ -110,10 +148,10 @@ mod tests {
             .collect();
         assert_eq!(
             destroyed,
-            [control, control],
-            "both event pages, on the socket that made them"
+            [control],
+            "the event source page, on the socket that made it, and not the scoreboard"
         );
-        // The same process asking again makes new ones.
+        // The same process asking again makes a new one.
         let fx = effects(
             &mut server,
             control,
@@ -121,12 +159,11 @@ mod tests {
             PortKind::Session,
             &request,
         );
-        assert_eq!(fx.deliveries.len(), 3);
+        assert_eq!(fx.deliveries.len(), 2);
     }
 
     #[test]
     fn the_event_pages_are_made_once_and_named_in_the_reply() {
-        use sugarplum_mig::shmem::GetEventShmem;
         let mut server = server();
         let control = server.connect().unwrap();
         let request = RequestMessage::encode(&GetEventShmem);
@@ -137,8 +174,11 @@ mod tests {
             PortKind::Session,
             &request,
         );
-        let [create_a, create_b, reply] = &fx.deliveries[..] else {
-            panic!("expected two creates and a reply, got {:?}", fx.deliveries);
+        let [create_a, _, create_b, reply] = &fx.deliveries[..] else {
+            panic!(
+                "expected two creates, a write and a reply, got {:?}",
+                fx.deliveries
+            );
         };
         let (a, b) = (
             PortHandle::memory(0).unwrap(),
@@ -153,8 +193,8 @@ mod tests {
         let message = Message::parse(&reply.payload).unwrap();
         assert_eq!((message.port(0), message.port(1)), (Some(a), Some(b)));
         assert_eq!(message.header.size, 52);
-        // A second process on the same socket (the relay's control socket carries many) gets pages of its own, not the first
-        // process's: two creates and a reply, with the next handles.
+        // A second process on the same socket (the relay's control socket carries many) gets the same scoreboard and an event
+        // source page of its own: a create, with the next handle, and a reply.
         let fx = effects(
             &mut server,
             control,
@@ -162,15 +202,12 @@ mod tests {
             PortKind::Session,
             &request,
         );
-        let [_, _, reply] = &fx.deliveries[..] else {
-            panic!("expected two creates and a reply, got {:?}", fx.deliveries);
+        let [_, reply] = &fx.deliveries[..] else {
+            panic!("expected a create and a reply, got {:?}", fx.deliveries);
         };
-        let (c, d) = (
-            PortHandle::memory(2).unwrap(),
-            PortHandle::memory(3).unwrap(),
-        );
+        let c = PortHandle::memory(2).unwrap();
         let message = Message::parse(&reply.payload).unwrap();
-        assert_eq!((message.port(0), message.port(1)), (Some(c), Some(d)));
+        assert_eq!((message.port(0), message.port(1)), (Some(a), Some(c)));
         // The first process asking again reuses its pages: only the reply goes out.
         let fx = effects(
             &mut server,
@@ -226,6 +263,96 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(handles, [(PortHandle::memory(7).unwrap(), 0x1408)]);
+        assert_eq!(handles, [(PortHandle::memory(6).unwrap(), 0x1408)]);
+    }
+
+    /// Where each write of the effects goes, in order, with its bytes.
+    fn writes(fx: &Effects) -> Vec<(ConnectionId, PortHandle, u32, &[u8])> {
+        let writes = fx.deliveries.iter().filter_map(|d| match d.message {
+            ServerMessage::MachMemoryWrite { handle, offset, .. } => {
+                Some((d.to, handle, offset, &d.payload[..]))
+            }
+            _ => None,
+        });
+        writes.collect()
+    }
+
+    #[test]
+    fn the_scoreboard_has_the_pointers_position_from_the_start_and_after_each_move() {
+        // (640, 400), (100, 12) and (7, 0) as two little-endian `f32`s.
+        const START: [u8; 8] = [0, 0, 0x20, 0x44, 0, 0, 0xc8, 0x43];
+        const MOVED: [u8; 8] = [0, 0, 0xc8, 0x42, 0, 0, 0x40, 0x41];
+        const DRAGGED: [u8; 8] = [0, 0, 0xe0, 0x40, 0, 0, 0, 0];
+        let at = |x, y| Input::Motion(DesktopPoint::new(x, y));
+        let button = |down| Input::Button {
+            code: EvdevCode(0x110),
+            down,
+        };
+        let mut server = server();
+        let relays = [(); 2].map(|()| server.connect().unwrap());
+        // No scoreboard, nothing to write.
+        assert_eq!(writes(&server.input(at(1, 1), HostTime::default())), []);
+        server.place_pointer(DesktopPoint::new(640, 400));
+        let request = RequestMessage::encode(&GetEventShmem);
+        let page = PortHandle::memory(0).unwrap();
+        for relay in relays {
+            let fx = effects(
+                &mut server,
+                relay,
+                header(300, 1),
+                PortKind::Session,
+                &request,
+            );
+            assert_eq!(writes(&fx), [(relay, page, 0, &START[..])]);
+        }
+        for (input, bytes) in [
+            (at(640, 400), None),
+            (at(100, 12), Some(MOVED)),
+            (at(100, 12), None),
+            (button(true), None),
+            (at(7, 0), Some(DRAGGED)),
+            (button(false), None),
+        ] {
+            let fx = server.input(input, HostTime::default());
+            let expected: Vec<_> = bytes
+                .iter()
+                .flat_map(|bytes| relays.map(|relay| (relay, page, 0, &bytes[..])))
+                .collect();
+            assert_eq!(writes(&fx), expected, "{input:?}");
+        }
+        // The page of a relay that is gone is not written to.
+        let _ = server.disconnect(relays[0]);
+        let fx = server.input(at(100, 12), HostTime::default());
+        assert_eq!(writes(&fx), [(relays[1], page, 0, &MOVED[..])]);
+    }
+
+    #[test]
+    fn the_scoreboard_outlives_the_process_that_asked_first() {
+        let mut server = server();
+        let control = server.connect().unwrap();
+        let app = server.connect().unwrap();
+        let connected = call(
+            &mut server,
+            app,
+            header(300, 1),
+            PortKind::Session,
+            &new_connection("com.apple.calculator"),
+        );
+        assert_eq!(retcode(&connected), 0);
+        let request = RequestMessage::encode(&GetEventShmem);
+        let scoreboard_of = |server: &mut _, pid| {
+            let fx = effects(server, control, header(pid, 2), PortKind::Session, &request);
+            let reply = &fx.deliveries.last().unwrap().payload;
+            Message::parse(reply).unwrap().port(0)
+        };
+        let first = scoreboard_of(&mut server, 300);
+        assert_eq!(scoreboard_of(&mut server, 301), first);
+        let _ = server.disconnect(app);
+        assert_eq!(scoreboard_of(&mut server, 302), first);
+        let fx = server.input(
+            Input::Motion(DesktopPoint::new(100, 12)),
+            HostTime::default(),
+        );
+        assert_eq!(writes(&fx).len(), 1);
     }
 }

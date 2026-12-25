@@ -136,6 +136,15 @@ Big Sur `20G1443` Finder and Calculator, with a SkyLight build that passed every
 - During tracking the app also calls `SLSInputButtonState` and `SLSInputModifierKeyState`, which we answer, and `SLSCopyActiveMenuBarDisplayIdentifier`, `SLSSetWindowAlpha` and `SLSSetMenuBars`, which then fell through to stock stubs (the two menu bar calls are ours now, see [Menu bar](#menu-bar)); `SLSSetWindowAlpha` still does. HIToolbox polls the two state calls in its menu tracking loop, so they must not cost a round trip: answering each from a `PointerState` request made a first menu open take about 10 s and the chosen command not take effect, and answering from a local copy made the whole menus run pass. **[run]** WindowServer therefore pushes the pressed buttons and the modifiers to every client (`InputState`, once after `Connect` and whenever either changes, ahead of the input event that changed it) and SkyLight answers from the latest copy without a lock; `SLEventSourceButtonState` reads the same copy. On real macOS they read a shared scoreboard, with no IPC. **[inferred]** Answered while the old menu bar interception dropped the release over the bar, they had made Escape stop closing a menu (HIToolbox saw the real button down when its pop-up tracking started and waited for the release); the interception is gone. **[run]**
 - A bar sweep opened each title 183–393 ms after the pointer reached it, and single opens took 96–281 ms. Thirty clicks 100 ms apart were each carried out in turn, the last menu showing 4.6 s after the last click.
 
+### Whether a click leaves a menu open
+
+A press opens a menu. On the release, HIToolbox decides whether that was a click, which leaves the menu open, or the end of a press, drag and release, which closes it. **[binary]**
+
+- The menu stays open only if the release came less than 1/3 second after tracking started and within 6 points of where it started (`HIMouseTrackingGetParameters` with `stic`). The check is `IsUserStillTracking`.
+- For an app menu in the bar, the time and the point of the start are those of the press event.
+- For a status item's menu they are not. AppKit (`_SLMPerformPopUpCarbonMenu`) gives HIToolbox no event, so HIToolbox takes the time from `GetCurrentEventTime` and the point from `GetGlobalMouse`, which reads the pointer's position from WindowServer's [scoreboard](../reference/windowserver-mig/formats.md#shared-pages) and asks no one.
+- So a server that leaves the scoreboard zeroed breaks only status item menus: tracking seems to start at (0, 0), every release is too far away, and the menu closes at once. SystemUIServer's Eject menu closed 28 ms after it opened that way. **[run]**
+
 ### Menu bar tracking on real macOS
 
 Big Sur `20G1443` Calculator on the Big Sur reference VM, traced with DTrace and lldb while the pointer was driven from the host. The menu bar facts held both with Apple's paravirtualized GPU and in software rendering at 1280×800; the timings below are from the GPU boot. **[mac]**

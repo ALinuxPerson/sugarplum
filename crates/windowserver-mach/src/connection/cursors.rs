@@ -28,8 +28,8 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `RegisterCursorImages`: keep the name. One that is registered already stays so, as on Big Sur, where the new cursor
-    /// replaces the old. The seed is counted here for the cursors that are taken at once. The scoreboard is not written, so
-    /// an app that compares the two finds that its cursor is not the current one, and sets it again.
+    /// replaces the old. The seed is counted here for the cursors that are taken at once. It is not written to the scoreboard,
+    /// so an app that compares the two finds that its cursor is not the current one, and sets it again.
     pub(super) fn register_cursor(
         &mut self,
         client: ConnectionId,

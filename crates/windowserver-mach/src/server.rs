@@ -197,6 +197,7 @@ impl<B: Backings> MachWindowServer<B> {
         self.clock = self.clock.max(timestamp);
         let mut fx = self.server.input(input, timestamp);
         self.settle(&mut fx);
+        self.write_cursor_location(&mut fx);
         self.route_mach(&mut fx);
         fx
     }

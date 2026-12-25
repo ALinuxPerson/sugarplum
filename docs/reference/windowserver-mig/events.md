@@ -28,7 +28,7 @@ Gets the shared pages of event state. [Shared pages](formats.md#shared-pages) li
 | reply | 28 | port | scoreboard page (`MOVE_SEND`) | [binary] |
 | reply | 40 | port | event source page (`MOVE_SEND`) | [binary] |
 
-Our server: provisional. Two zeroed pages. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. The scoreboard has the pointer's position; the rest of it and the event source page are zeroed. All clients get the same scoreboard, and each process an event source page of its own. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
 ### GetDevices
 

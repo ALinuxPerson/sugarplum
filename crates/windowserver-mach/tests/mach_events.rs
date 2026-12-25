@@ -17,6 +17,7 @@ use sugarplum_mig::handshake::{ClientFlags, GetSessionPort, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
+use sugarplum_mig::shmem::GetEventShmem;
 use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, HostTime,
@@ -425,6 +426,25 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
     let (records, fx) = rig.fetch(&app);
     assert!(records.is_empty());
     assert_eq!(wakes(&fx, app.client), 0);
+}
+
+#[test]
+fn the_pointers_position_is_written_before_the_client_is_woken_for_the_move() {
+    let (mut rig, app, _) = calculator();
+    rig.activate(&app, 0x33033);
+    let control = rig.server.connect().unwrap();
+    let request = RequestMessage::encode(&GetEventShmem);
+    let _ = rig.send(control, app.pid, PortKind::Session, &request);
+    let fx = rig.input(Input::Motion(DesktopPoint::new(956, 68)), 1000 * MS);
+    let [write, wake] = &fx.deliveries[..] else {
+        panic!("{:?}", fx.deliveries)
+    };
+    assert_eq!((write.to, wake.to), (control, app.client));
+    assert!(matches!(
+        write.message,
+        ServerMessage::MachMemoryWrite { .. }
+    ));
+    assert!(matches!(wake.message, ServerMessage::MachWake { .. }));
 }
 
 /// The fields a recorded event has that ours may not: the posting process's identity (the recording's events were posted

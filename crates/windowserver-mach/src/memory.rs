@@ -5,11 +5,11 @@
 //! answering a request on the relay's control connection is session-wide; one made on a client's connection is that
 //! client's and goes when it disconnects. Reads are answered later, by the relay, and are collected here.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::ops::Range;
 
 use rustc_hash::FxHashMap;
-use sugarplum_mig::shmem::Page;
+use sugarplum_mig::shmem::{CursorLocation, Page};
 use sugarplum_models::{ConnectionId, MemoryAccess, Pid, PortHandle, Seq};
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, WindowKey};
@@ -28,14 +28,25 @@ pub(super) struct BackingRead {
     pub rows: Range<u32>,
 }
 
+/// The scoreboard that one socket's clients map.
+pub(super) struct Scoreboard {
+    /// The page.
+    pub page: PortHandle,
+    /// The pointer's position that was written to it last.
+    pub cursor: CursorLocation,
+}
+
 /// The relay's memory objects as WindowServer knows them.
 #[derive(Default)]
 pub(crate) struct Memory {
     /// How many handles each connection has used.
     issued: FxHashMap<ConnectionId, u32>,
     /// The page objects made on a socket for a process, so that a page is made once for each process: the relay's control
-    /// socket carries many processes' requests, and each process gets pages of its own.
+    /// socket carries many processes' requests, and each process gets pages of its own, except for the scoreboard.
     pages: FxHashMap<(ConnectionId, Pid, Page), PortHandle>,
+    /// The scoreboard made on each socket. Its processes share it, so it outlives them and goes with the socket: a relay asks
+    /// for all of them on its control socket, so there is one for each relay.
+    pub(super) scoreboards: BTreeMap<ConnectionId, Scoreboard>,
     /// Reads asked for, which the relay has not answered yet, by the token that names each.
     reads: FxHashMap<(ConnectionId, Seq), BackingRead>,
     /// The latest token used.
@@ -49,6 +60,7 @@ impl Memory {
     pub fn forget(&mut self, client: ConnectionId) {
         self.issued.remove(&client);
         self.pages.retain(|&(owner, _, _), _| owner != client);
+        self.scoreboards.remove(&client);
         self.reads.retain(|&(owner, _), _| owner != client);
         self.deferred.remove(&client);
     }

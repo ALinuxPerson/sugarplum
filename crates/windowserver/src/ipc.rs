@@ -11,7 +11,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
-use sugarplum_models::ConnectionId;
+use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_protocol::{
     ClientMessage, Encode, FRAME_LEN, FrameDecoder, InputAction, InputEvent, MAGIC, ServerMessage,
 };
@@ -33,11 +33,44 @@ impl Transport for UnixStream {
     }
 }
 
+/// A message that a newer one of the same kind replaces while it is the last unsent one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Replaceable {
+    /// Pointer motion.
+    Motion,
+    /// A write to this part of a memory object. The pointer's position in the scoreboard is one for each motion.
+    MemoryWrite {
+        handle: PortHandle,
+        offset: u32,
+        len: u32,
+    },
+}
+
+impl Replaceable {
+    const fn of(message: &ServerMessage) -> Option<Self> {
+        match *message {
+            ServerMessage::Input(InputEvent {
+                action: InputAction::Motion,
+                ..
+            }) => Some(Self::Motion),
+            ServerMessage::MachMemoryWrite {
+                handle,
+                offset,
+                len,
+            } => Some(Self::MemoryWrite {
+                handle,
+                offset,
+                len,
+            }),
+            _ => None,
+        }
+    }
+}
+
 struct Outgoing {
     frame: [u8; FRAME_LEN],
     payload: Vec<u8>,
-    /// Pointer motion, which a newer motion event may replace while unsent.
-    motion: bool,
+    replaceable: Option<Replaceable>,
 }
 
 struct Client<T> {
@@ -51,20 +84,15 @@ struct Client<T> {
 
 impl<T: Transport> Client<T> {
     fn queue(&mut self, delivery: Delivery) {
-        let motion = matches!(
-            delivery.message,
-            ServerMessage::Input(InputEvent {
-                action: InputAction::Motion,
-                ..
-            })
-        );
+        let replaceable = Replaceable::of(&delivery.message);
         let frame = delivery.message.encode(delivery.pid.into()).into();
-        if motion
+        if replaceable.is_some()
             && self.outgoing.len() > usize::from(self.written != 0)
             && let Some(last) = self.outgoing.back_mut()
-            && last.motion
+            && last.replaceable == replaceable
         {
             last.frame = frame;
+            last.payload = delivery.payload;
             return;
         }
         if self.outgoing.len() >= QUEUE_LIMIT {
@@ -74,7 +102,7 @@ impl<T: Transport> Client<T> {
         self.outgoing.push_back(Outgoing {
             frame,
             payload: delivery.payload,
-            motion,
+            replaceable,
         });
     }
 
@@ -698,6 +726,41 @@ mod tests {
         );
         assert!(replies.iter().all(|(_, payload)| *payload == want));
         assert_eq!(harness.server.server().visible_windows().count(), 0);
+    }
+
+    #[test]
+    fn a_relay_that_stops_reading_keeps_its_socket_and_gets_the_last_pointer_position() {
+        let mut harness = Harness::new();
+        let pipe = Pipe::default();
+        pipe.0.borrow_mut().room = usize::MAX;
+        harness
+            .clients
+            .add(harness.server.connect().unwrap(), pipe.clone());
+        let request = RequestMessage::encode(&sugarplum_mig::shmem::GetEventShmem);
+        mach_request(&pipe, 40, 1, PortKind::Session, &request);
+        harness.poll();
+        pipe.0.borrow_mut().outgoing.clear();
+        pipe.0.borrow_mut().room = 0;
+        for x in 1..=2 * QUEUE_LIMIT as i32 {
+            harness.input(Input::Motion(DesktopPoint::new(x, 50)));
+            harness.poll();
+        }
+        pipe.0.borrow_mut().room = usize::MAX;
+        harness.poll();
+        let sent = std::mem::take(&mut pipe.0.borrow_mut().outgoing);
+        let (frame, position) = sent.split_first_chunk::<FRAME_LEN>().unwrap();
+        assert!(matches!(
+            ServerMessage::decode(&Frame::from(*frame)),
+            Ok(ServerMessage::MachMemoryWrite {
+                offset: 0,
+                len: 8,
+                ..
+            })
+        ));
+        assert_eq!(
+            position,
+            [512.0_f32, 50.0].map(f32::to_le_bytes).as_flattened()
+        );
     }
 
     #[test]

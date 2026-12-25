@@ -112,7 +112,7 @@ Our server: sent. A wakeup for 1310 or 1311 follows the rule for every notificat
 
 ## Shared pages
 
-Memory that the server hands out as memory entries and the client maps. No field of any page is decoded, except the two generations under [Window backing](#window-backing) and the `u32` at 0x10 of the scoreboard, the [cursor's seed](events.md#registercursorimages). [binary] Our server makes each page zeroed. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
+Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
 
 | Page | From | Size we make | Bytes the client maps | Client access | Tag |
 | --- | --- | --- | --- | --- | --- |
@@ -125,6 +125,18 @@ Memory that the server hands out as memory entries and the client maps. No field
 | Realtime display data | `GetRealtimeDisplayDataShmemPort` | 0x1000 | 0x40 | read | [binary] |
 
 The client requires that mapping the display state for writing succeeds. [binary] The last page's real size is unknown; 0x1000 is our choice.
+
+The session has one scoreboard for all clients. The event source page is made for each client, by its audit token. [binary] Our server makes one scoreboard for each relay, which all of the relay's clients map, and an event source page for each process.
+
+| Page | Offset | Type | Meaning | Read by | Our server | Tag |
+| --- | --- | --- | --- | --- | --- | --- |
+| Scoreboard | 0x0 | 2 f32 | the pointer's position, x and then y, in screen points from the top left | `SLSGetCurrentCursorLocation` | written | [binary] |
+| Scoreboard | 0x8 | u32 | the current event flags | `SLSCurrentEventFlags` | 0 | [binary] |
+| Scoreboard | 0xc | u32 | the keyboard event seed | `SLSCurrentKeyboardEventSeed` | 0 | [binary] |
+| Scoreboard | 0x10 | u32 | the [cursor's seed](events.md#registercursorimages) | `SLSCurrentCursorSeed` | 0 | [binary] |
+| Event source | 0x194 | u8 for each button | whether the button is down, buttons 0 to 31 | `SLSInputButtonState` | 0 | [binary] |
+
+Apple's server writes the position for events of type 5, 6, 7, 23, 24 and 27 (moves, drags and tablet events), and not for presses. [binary] Ours writes it when it makes the page and whenever the pointer has moved, before it wakes a client for the move. An [internals note](../../internals/events-and-menus.md#whether-a-click-leaves-a-menu-open) says what goes wrong without it.
 
 ## Window backing
 

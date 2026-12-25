@@ -33,8 +33,8 @@ pub use id::{
     StructuralRegionId, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{
-    EvdevCode, EventFlags, EventMask, InputSnapshot, KEYBOARD_TYPE, KeyAction, KeyboardType,
-    Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
+    EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
+    KeyboardType, Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
 };
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};

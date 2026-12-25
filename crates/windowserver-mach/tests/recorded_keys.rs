@@ -24,8 +24,8 @@ mod imp {
     use sugarplum_mig::routine::RequestMessage;
     use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
     use sugarplum_models::{
-        ConnectionId, DesktopSize, DisplayScale, EvdevCode, HostTime, Pid, PixelSize, PortHandle,
-        PortKind, ProcessSerialNumber, Seq,
+        ConnectionId, DesktopSize, DisplayScale, EvdevCode, EventType, HostTime, Pid, PixelSize,
+        PortHandle, PortKind, ProcessSerialNumber, Seq,
     };
     use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
     use sugarplum_sys::hitoolbox::InputSource;
@@ -57,7 +57,12 @@ mod imp {
             .lines()
             .filter(|line| !line.starts_with('#'))
             .flat_map(|line| events(&bytes(line)))
-            .filter(|event| matches!(event.event_type(), Some(10 | 11)))
+            .filter(|event| {
+                matches!(
+                    event.event_type(),
+                    Some(EventType::KEY_DOWN | EventType::KEY_UP)
+                )
+            })
             .collect()
     }
 

@@ -121,7 +121,7 @@ bitflags::bitflags! {
 }
 
 bitflags::bitflags! {
-    /// A set of event types: bit n is `CGEventType` n. Only the types this project acts on are
+    /// A set of event types: bit n is [`EventType`] n ([`EventType::mask`]). Only the types this project acts on are
     /// named. Apple's clients set others (`0xee5cffde` is recorded), so decode a mask with
     /// [`from_bits_retain`](Self::from_bits_retain), which keeps them.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -150,6 +150,99 @@ bitflags::bitflags! {
         const OTHER_MOUSE_UP = 1 << 26;
         /// The pointer moved with another button held.
         const OTHER_MOUSE_DRAGGED = 1 << 27;
+    }
+}
+
+newtype! {
+    /// The type of an event (`CGEventType`). Only the types this project acts on are named. Apple's WindowServer sends
+    /// others, which are carried as sent.
+    EventType(u32)
+}
+
+impl EventType {
+    /// The left button went down.
+    pub const LEFT_MOUSE_DOWN: Self = Self(1);
+    /// The left button went up.
+    pub const LEFT_MOUSE_UP: Self = Self(2);
+    /// The right button went down.
+    pub const RIGHT_MOUSE_DOWN: Self = Self(3);
+    /// The right button went up.
+    pub const RIGHT_MOUSE_UP: Self = Self(4);
+    /// The pointer moved with no button held.
+    pub const MOUSE_MOVED: Self = Self(5);
+    /// The pointer moved with the left button held.
+    pub const LEFT_MOUSE_DRAGGED: Self = Self(6);
+    /// The pointer moved with the right button held.
+    pub const RIGHT_MOUSE_DRAGGED: Self = Self(7);
+    /// The pointer entered a region.
+    pub const MOUSE_ENTERED: Self = Self(8);
+    /// The pointer left a region.
+    pub const MOUSE_EXITED: Self = Self(9);
+    /// A key that is not a modifier went down.
+    pub const KEY_DOWN: Self = Self(10);
+    /// A key that is not a modifier went up.
+    pub const KEY_UP: Self = Self(11);
+    /// A modifier key changed.
+    pub const FLAGS_CHANGED: Self = Self(12);
+    /// An event AppKit defines (`NSEventTypeAppKitDefined`), whose subtype says which.
+    pub const KIT_DEFINED: Self = Self(13);
+    /// A process was deactivated: 12 samples, always at (0, 0), flags 64, with the
+    /// process fields 64 to 75.
+    pub const PROCESS_DEACTIVATED: Self = Self(19);
+    /// Another button went down.
+    pub const OTHER_MOUSE_DOWN: Self = Self(25);
+    /// Another button went up.
+    pub const OTHER_MOUSE_UP: Self = Self(26);
+    /// The pointer moved with another button held.
+    pub const OTHER_MOUSE_DRAGGED: Self = Self(27);
+
+    /// The type of a press (`down`) or release of `button`.
+    #[inline]
+    #[must_use]
+    pub const fn button(button: MouseButton, down: bool) -> Self {
+        match (button, down) {
+            (MouseButton::Left, true) => Self::LEFT_MOUSE_DOWN,
+            (MouseButton::Left, false) => Self::LEFT_MOUSE_UP,
+            (MouseButton::Right, true) => Self::RIGHT_MOUSE_DOWN,
+            (MouseButton::Right, false) => Self::RIGHT_MOUSE_UP,
+            (_, true) => Self::OTHER_MOUSE_DOWN,
+            (_, false) => Self::OTHER_MOUSE_UP,
+        }
+    }
+
+    /// The type of a pointer move: a drag by the button that is `held`, if one is.
+    #[inline]
+    #[must_use]
+    pub const fn motion(held: Option<MouseButton>) -> Self {
+        match held {
+            None => Self::MOUSE_MOVED,
+            Some(MouseButton::Left) => Self::LEFT_MOUSE_DRAGGED,
+            Some(MouseButton::Right) => Self::RIGHT_MOUSE_DRAGGED,
+            Some(_) => Self::OTHER_MOUSE_DRAGGED,
+        }
+    }
+
+    /// Whether the pointer moved, with a button held or not.
+    #[inline]
+    #[must_use]
+    pub const fn is_pointer_motion(self) -> bool {
+        matches!(
+            self,
+            Self::MOUSE_MOVED
+                | Self::LEFT_MOUSE_DRAGGED
+                | Self::RIGHT_MOUSE_DRAGGED
+                | Self::OTHER_MOUSE_DRAGGED
+        )
+    }
+
+    /// The set of this type alone, empty for a type over 31, which a mask has no bit for.
+    #[inline]
+    #[must_use]
+    pub const fn mask(self) -> EventMask {
+        match 1u32.checked_shl(self.0) {
+            Some(bit) => EventMask::from_bits_retain(bit),
+            None => EventMask::empty(),
+        }
     }
 }
 
@@ -402,6 +495,60 @@ mod tests {
             unnamed(1 << 8 | 1 << 7).first_pressed(),
             Some(MouseButton::Task)
         );
+    }
+
+    #[test]
+    fn each_event_type_has_its_named_flag() {
+        use bitflags::Flags as _;
+
+        let named = [
+            (EventType::LEFT_MOUSE_DOWN, EventMask::LEFT_MOUSE_DOWN),
+            (EventType::LEFT_MOUSE_UP, EventMask::LEFT_MOUSE_UP),
+            (EventType::RIGHT_MOUSE_DOWN, EventMask::RIGHT_MOUSE_DOWN),
+            (EventType::RIGHT_MOUSE_UP, EventMask::RIGHT_MOUSE_UP),
+            (EventType::MOUSE_MOVED, EventMask::MOUSE_MOVED),
+            (EventType::LEFT_MOUSE_DRAGGED, EventMask::LEFT_MOUSE_DRAGGED),
+            (
+                EventType::RIGHT_MOUSE_DRAGGED,
+                EventMask::RIGHT_MOUSE_DRAGGED,
+            ),
+            (EventType::MOUSE_ENTERED, EventMask::MOUSE_ENTERED),
+            (EventType::MOUSE_EXITED, EventMask::MOUSE_EXITED),
+            (EventType::OTHER_MOUSE_DOWN, EventMask::OTHER_MOUSE_DOWN),
+            (EventType::OTHER_MOUSE_UP, EventMask::OTHER_MOUSE_UP),
+            (
+                EventType::OTHER_MOUSE_DRAGGED,
+                EventMask::OTHER_MOUSE_DRAGGED,
+            ),
+        ];
+        for (kind, flag) in named {
+            assert_eq!(kind.mask(), flag, "{kind}");
+        }
+        assert_eq!(named.len(), EventMask::FLAGS.len(), "every flag is listed");
+        // A type without a flag keeps its bit, and one past the mask has none.
+        assert_eq!(EventType::KEY_DOWN.mask().bits(), 0x400);
+        assert_eq!(EventType(31).mask().bits(), 0x8000_0000);
+        assert_eq!(EventType(32).mask(), EventMask::empty());
+        assert_eq!(EventType(u32::MAX).mask(), EventMask::empty());
+    }
+
+    #[test]
+    fn the_type_of_a_pointer_event_follows_its_button() {
+        for (button, down, up, dragged) in [
+            (MouseButton::Left, 1, 2, 6),
+            (MouseButton::Right, 3, 4, 7),
+            (MouseButton::Center, 25, 26, 27),
+            (MouseButton::Task, 25, 26, 27),
+        ] {
+            assert_eq!(EventType::button(button, true), EventType(down));
+            assert_eq!(EventType::button(button, false), EventType(up));
+            assert_eq!(EventType::motion(Some(button)), EventType(dragged));
+        }
+        assert_eq!(EventType::motion(None), EventType(5));
+        let motions: Vec<u32> = (0..64)
+            .filter(|&kind| EventType(kind).is_pointer_motion())
+            .collect();
+        assert_eq!(motions, [5, 6, 7, 27]);
     }
 
     #[test]

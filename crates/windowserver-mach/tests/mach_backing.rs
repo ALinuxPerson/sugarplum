@@ -26,9 +26,10 @@ use sugarplum_mig::window::{
 };
 use sugarplum_models::{
     BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, HostTime, MemoryAccess, MenuBarRect,
-    OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq,
-    SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
+    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
+    MenuBarRect, OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
+    Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal,
+    WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
@@ -1187,7 +1188,7 @@ fn a_press_on_the_menu_bar_is_an_event_of_its_mach_owner_for_the_servers_bar_win
         panic!("{records:?}")
     };
     // A left mouse-down for window 3, `WindowId::MENU_BAR`.
-    assert_eq!(event.event_type(), Some(1));
+    assert_eq!(event.event_type(), Some(EventType::LEFT_MOUSE_DOWN));
     assert_eq!(event.get_int(field::WINDOW), Some(3));
     assert_eq!(event.get_int(field::OWNER_CONNECTION), Some(front.id.0));
     assert!(fetch(&mut server, back).is_empty());

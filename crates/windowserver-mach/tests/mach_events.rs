@@ -20,9 +20,9 @@ use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_mig::shmem::GetEventShmem;
 use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, HostTime,
-    OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq, WindowBox,
-    WindowId, WindowLocal, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventType,
+    HostTime, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
+    WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
@@ -258,7 +258,10 @@ impl Rig {
         let [down, up] = &events[..] else {
             panic!("{events:?}")
         };
-        assert_eq!((down.event_type(), up.event_type()), (Some(10), Some(11)));
+        assert_eq!(
+            (down.event_type(), up.event_type()),
+            (Some(EventType::KEY_DOWN), Some(EventType::KEY_UP))
+        );
         down.clone()
     }
 
@@ -301,7 +304,7 @@ fn events(records: &[StreamRecord]) -> Vec<&EventRecord> {
     records.iter().filter_map(StreamRecord::as_event).collect()
 }
 
-fn types(records: &[StreamRecord]) -> Vec<u32> {
+fn types(records: &[StreamRecord]) -> Vec<EventType> {
     events(records)
         .iter()
         .map(|event| event.event_type().unwrap())
@@ -375,7 +378,15 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
         "a wakeup is pending until the client fetches"
     );
     let (records, fx) = rig.fetch(&app);
-    assert_eq!(types(&records), [5, 1, 2], "move, press, release");
+    assert_eq!(
+        types(&records),
+        [
+            EventType::MOUSE_MOVED,
+            EventType::LEFT_MOUSE_DOWN,
+            EventType::LEFT_MOUSE_UP
+        ],
+        "move, press, release"
+    );
     assert_eq!(wakes(&fx, app.client), 0, "nothing is left, so no new wake");
     // Everything the press carries.
     let down = events(&records)[1];
@@ -486,7 +497,7 @@ fn a_mouse_down_has_the_fields_and_layout_of_the_recorded_one() {
     );
     let (records, _) = rig.fetch(&app);
     let ours = events(&records)[1];
-    assert_eq!(ours.event_type(), Some(1));
+    assert_eq!(ours.event_type(), Some(EventType::LEFT_MOUSE_DOWN));
     let recorded = match &StreamRecord::decode_stream(&hex(RECORDED_MOUSE_DOWN)).unwrap()[..] {
         [StreamRecord::Event(event)] => event.clone(),
         other => panic!("{other:?}"),
@@ -572,7 +583,13 @@ fn modifier_keys_become_flags_changed_events() {
     let [down, up] = &changes[..] else {
         panic!("{changes:?}")
     };
-    assert_eq!((down.event_type(), up.event_type()), (Some(12), Some(12)));
+    assert_eq!(
+        (down.event_type(), up.event_type()),
+        (
+            Some(EventType::FLAGS_CHANGED),
+            Some(EventType::FLAGS_CHANGED)
+        )
+    );
     assert_eq!(down.get_int(field::KEY_CODE), Some(56));
     assert_eq!(
         down.get_int(field::FLAGS),
@@ -596,7 +613,7 @@ fn modifier_keys_become_flags_changed_events() {
     let (records, _) = rig.fetch(&app);
     let press = events(&records)
         .into_iter()
-        .find(|e| e.event_type() == Some(1))
+        .find(|e| e.event_type() == Some(EventType::LEFT_MOUSE_DOWN))
         .unwrap();
     assert_eq!(press.get_int(field::FLAGS), Some(0x2_0002));
 }
@@ -615,7 +632,7 @@ fn a_key_event_has_the_fields_and_layout_of_the_recorded_ones() {
     let recorded: Vec<StreamRecord> = recorded.collect();
     assert_eq!(ours.len(), 2);
     // The recording has Q (12) typed without modifiers, and the made-up layout has it in the same place.
-    for (ours, kind) in ours.iter().zip([10, 11]) {
+    for (ours, kind) in ours.iter().zip([EventType::KEY_DOWN, EventType::KEY_UP]) {
         let theirs = events(&recorded)
             .into_iter()
             .find(|event| {
@@ -967,7 +984,7 @@ fn a_connection_that_closes_loses_its_queue_and_another_connection_never_sees_it
     assert!(fx.deliveries.iter().all(|d| d.to != a.client));
     // The front app went away, so b is next in line and is told it is front: that is all it hears.
     let (records, _) = rig.fetch(&b);
-    assert_eq!(types(&records), [13]);
+    assert_eq!(types(&records), [EventType::KIT_DEFINED]);
     let fx = rig.input(Input::Motion(DesktopPoint::new(901, 100)), 3000 * MS);
     assert!(
         fx.deliveries.is_empty(),
@@ -1062,7 +1079,7 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let [activated] = events(&records)[..] else {
         panic!("{records:?}")
     };
-    assert_eq!(activated.event_type(), Some(13));
+    assert_eq!(activated.event_type(), Some(EventType::KIT_DEFINED));
     assert_eq!(activated.get_int(field::SUBTYPE), Some(1));
     let FieldValue::Int(data) = activated.get(field::KIT_DATA).unwrap() else {
         panic!()
@@ -1097,12 +1114,15 @@ fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let [deactivated] = events(&lost)[..] else {
         panic!("{lost:?}")
     };
-    assert_eq!(deactivated.event_type(), Some(19));
+    assert_eq!(
+        deactivated.event_type(),
+        Some(EventType::PROCESS_DEACTIVATED)
+    );
     assert_eq!(deactivated.get_int(field::FLAGS), Some(64));
     assert_eq!(deactivated.get_int(field::PROCESS_PSN), Some(0x33033));
     assert_eq!(deactivated.get_int(65), Some(64));
     let (gained, _) = rig.fetch(&second);
-    assert_eq!(types(&gained), [13]);
+    assert_eq!(types(&gained), [EventType::KIT_DEFINED]);
     // Asking again for the app that is already front changes nothing and queues nothing.
     let fx = rig.send(
         second.client,
@@ -1254,15 +1274,23 @@ fn an_app_hears_of_its_activation_after_launch_services_has() {
     let fx = answer(&mut rig, relay, first, TOLD);
     assert_eq!(wakes(&fx, a.client), 1);
     assert!(!rig.server.awaits_front_report());
-    assert_eq!(types(&rig.fetch(&a).0), [13]);
+    assert_eq!(types(&rig.fetch(&a).0), [EventType::KIT_DEFINED]);
 
     // A click activates b: its press was queued before that and is not held, the release and the move after it are.
     click(&mut rig, DesktopPoint::new(200, 200), 1000 * MS);
     let _ = rig.input(Input::Motion(DesktopPoint::new(210, 200)), 1060 * MS);
     let lost = types(&rig.fetch(&a).0);
-    assert_eq!(lost.last(), Some(&19), "a is told at once: {lost:?}");
+    assert_eq!(
+        lost.last(),
+        Some(&EventType::PROCESS_DEACTIVATED),
+        "a is told at once: {lost:?}"
+    );
     let before = types(&rig.fetch(&b).0);
-    assert_eq!(before.last(), Some(&1), "{before:?}");
+    assert_eq!(
+        before.last(),
+        Some(&EventType::LEFT_MOUSE_DOWN),
+        "{before:?}"
+    );
     // An answer to another token, or from a client that is not the relay, is none.
     let second = Seq(first.0 + 1);
     let _ = answer(&mut rig, relay, first, TOLD);
@@ -1273,7 +1301,14 @@ fn an_app_hears_of_its_activation_after_launch_services_has() {
     let failed = FrontAppOutcome::Told(ReturnCode(-600));
     let fx = answer(&mut rig, relay, second, failed);
     assert_eq!(wakes(&fx, b.client), 1);
-    assert_eq!(types(&rig.fetch(&b).0), [13, 2, 5]);
+    assert_eq!(
+        types(&rig.fetch(&b).0),
+        [
+            EventType::KIT_DEFINED,
+            EventType::LEFT_MOUSE_UP,
+            EventType::MOUSE_MOVED
+        ]
+    );
     // The app that is already in front is not reported again.
     assert!(reports(&set_front(&mut rig, &b, 0x34034)).is_empty());
 }
@@ -1302,7 +1337,10 @@ fn a_socket_app_is_not_reported_to_launch_services_and_ends_the_wait_of_the_one_
     assert!(told, "{:?}", fx.deliveries);
     assert_eq!(wakes(&fx, mach.client), 1);
     assert!(!rig.server.awaits_front_report());
-    assert_eq!(types(&rig.fetch(&mach).0), [13, 19]);
+    assert_eq!(
+        types(&rig.fetch(&mach).0),
+        [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
+    );
     // An app that registered no serial number cannot be reported, and does not wait.
     let nameless = rig.server.connect().unwrap();
     let new = RequestMessage::encode(&NewConnectionPort {
@@ -1343,7 +1381,7 @@ fn a_front_app_report_that_is_not_answered_holds_the_activation_for_a_while_only
     let fx = rig.server.advance(now(5000 * MS + FRONT_REPORT_TIMEOUT));
     assert_eq!(wakes(&fx, app.client), 1);
     assert!(!rig.server.awaits_front_report());
-    assert_eq!(types(&rig.fetch(&app).0), [13]);
+    assert_eq!(types(&rig.fetch(&app).0), [EventType::KIT_DEFINED]);
     // The late answer changes nothing.
     assert!(answer(&mut rig, relay, token, TOLD).deliveries.is_empty());
     assert!(rig.fetch(&app).0.is_empty());
@@ -1359,7 +1397,7 @@ fn a_relay_or_an_app_that_leaves_ends_the_wait_for_launch_services() {
     let fx = rig.server.disconnect(first);
     assert_eq!(wakes(&fx, a.client), 1);
     assert!(!rig.server.awaits_front_report());
-    assert_eq!(types(&rig.fetch(&a).0), [13]);
+    assert_eq!(types(&rig.fetch(&a).0), [EventType::KIT_DEFINED]);
     // With no relay there is nobody to wait for.
     let fx = set_front(&mut rig, &b, 0x34034);
     assert!(reports(&fx).is_empty());
@@ -1389,12 +1427,18 @@ fn two_quick_switches_leave_only_the_newest_app_waiting() {
     // b takes over before the relay has answered: a hears of both changes at once, in order.
     let fx = set_front(&mut rig, &b, 0x34034);
     assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (1, 0));
-    assert_eq!(types(&rig.fetch(&a).0), [13, 19]);
+    assert_eq!(
+        types(&rig.fetch(&a).0),
+        [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
+    );
     sent.extend(reports(&fx));
     // And back to a.
     let fx = set_front(&mut rig, &a, 0x33033);
     assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (0, 1));
-    assert_eq!(types(&rig.fetch(&b).0), [13, 19]);
+    assert_eq!(
+        types(&rig.fetch(&b).0),
+        [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
+    );
     sent.extend(reports(&fx));
     let [(_, _, one), (_, _, two), (_, psn, three)] = sent[..] else {
         panic!("{sent:?}")
@@ -1409,6 +1453,6 @@ fn two_quick_switches_leave_only_the_newest_app_waiting() {
     }
     let fx = answer(&mut rig, relay, three, TOLD);
     assert_eq!((wakes(&fx, a.client), wakes(&fx, b.client)), (1, 0));
-    assert_eq!(types(&rig.fetch(&a).0), [13]);
+    assert_eq!(types(&rig.fetch(&a).0), [EventType::KIT_DEFINED]);
     assert!(rig.fetch(&b).0.is_empty());
 }

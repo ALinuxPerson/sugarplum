@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopRect, EventMask, MouseButton, WindowLevel,
+    ConnectionId, DesktopPoint, DesktopRect, EventMask, EventType, MouseButton, WindowLevel,
 };
 use sugarplum_protocol::{InputAction, ServerMessage};
 
@@ -44,9 +44,9 @@ impl Shape {
         }
     }
 
-    /// Whether the mask has `event`, which is one event type.
-    const fn wants(&self, event: EventMask) -> bool {
-        self.mask.contains(event)
+    /// Whether the mask has `event`.
+    const fn wants(&self, event: EventType) -> bool {
+        self.mask.intersects(event.mask())
     }
 }
 
@@ -79,25 +79,13 @@ fn open_menu_window(
         .map(Window::key)
 }
 
-/// The one event type an action is, if background events can carry it.
-const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<EventMask> {
+/// The event type an action is, if background events can carry it.
+const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option<EventType> {
     Some(match action {
-        InputAction::Entered => EventMask::MOUSE_ENTERED,
-        InputAction::Exited => EventMask::MOUSE_EXITED,
-        InputAction::Motion => match pressed {
-            None => EventMask::MOUSE_MOVED,
-            Some(MouseButton::Left) => EventMask::LEFT_MOUSE_DRAGGED,
-            Some(MouseButton::Right) => EventMask::RIGHT_MOUSE_DRAGGED,
-            Some(_) => EventMask::OTHER_MOUSE_DRAGGED,
-        },
-        InputAction::Button { button, down } => match (button, down) {
-            (MouseButton::Left, true) => EventMask::LEFT_MOUSE_DOWN,
-            (MouseButton::Left, false) => EventMask::LEFT_MOUSE_UP,
-            (MouseButton::Right, true) => EventMask::RIGHT_MOUSE_DOWN,
-            (MouseButton::Right, false) => EventMask::RIGHT_MOUSE_UP,
-            (_, true) => EventMask::OTHER_MOUSE_DOWN,
-            (_, false) => EventMask::OTHER_MOUSE_UP,
-        },
+        InputAction::Entered => EventType::MOUSE_ENTERED,
+        InputAction::Exited => EventType::MOUSE_EXITED,
+        InputAction::Motion => EventType::motion(pressed),
+        InputAction::Button { button, down } => EventType::button(button, down),
         InputAction::Key { .. } => return None,
     })
 }
@@ -221,7 +209,7 @@ impl<B: Backings> WindowServer<B> {
         let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
             owner == client
                 && matches!(shape.region, Region::Screen)
-                && shape.wants(EventMask::MOUSE_MOVED)
+                && shape.wants(EventType::MOUSE_MOVED)
         });
         let menu = open_menu_window(&self.stacking, &self.windows, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)

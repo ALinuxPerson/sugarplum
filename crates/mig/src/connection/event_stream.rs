@@ -19,7 +19,7 @@
 //!
 //! What the fields mean is in `docs/internals/windowserver-mig.md`; [`field`] names the ones the server fills.
 
-use sugarplum_models::WindowId;
+use sugarplum_models::{EventType, WindowId};
 
 use crate::session::NotifyKind;
 
@@ -274,8 +274,8 @@ impl EventRecord {
 
     /// The event type (field 55).
     #[must_use]
-    pub fn event_type(&self) -> Option<u32> {
-        self.get_int(field::TYPE)
+    pub fn event_type(&self) -> Option<EventType> {
+        self.get_int(field::TYPE).map(EventType)
     }
 }
 
@@ -628,7 +628,7 @@ mod tests {
             .iter()
             .flat_map(|stream| StreamRecord::decode_stream(stream).unwrap())
             .filter_map(|record| record.as_event().cloned())
-            .find(|event| event.event_type() == Some(1))
+            .find(|event| event.event_type() == Some(EventType::LEFT_MOUSE_DOWN))
             .unwrap();
         assert_eq!(
             down.get(field::LOCATION),

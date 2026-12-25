@@ -15,8 +15,8 @@ use sugarplum_mig::spaces::{SpaceCreate, SpaceCreateOptions, SpaceDestroy};
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::{GetWindowLevel, OrderWindow, SetWindowLevel};
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, HostTime, OrderMode,
-    OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
+    ConnectionId, DesktopPoint, DockOrientation, DockReason, EvdevCode, EventType, HostTime,
+    OrderMode, OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Input, SurfaceContent};
@@ -459,7 +459,9 @@ fn the_connections_of_one_process_have_their_own_windows_and_events() {
         [first, second].map(|client| {
             let records = fetch(server, client, DOCK);
             let events = records.iter().filter_map(StreamRecord::as_event);
-            events.filter(|event| event.event_type() == Some(1)).count()
+            events
+                .filter(|event| event.event_type() == Some(EventType::LEFT_MOUSE_DOWN))
+                .count()
         })
     };
     assert_eq!(click(&mut server), [0, 0]);

@@ -25,7 +25,7 @@ use sugarplum_mig::connection::event_stream::{
     EventRecord, FieldValue, NotificationRecord, StreamRecord, field,
 };
 use sugarplum_models::{
-    ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber,
+    ConnectionId, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid, ProcessSerialNumber,
     VirtualKeycode, WindowId,
 };
 use sugarplum_protocol::{Geometry, InputAction, InputEvent, ServerMessage};
@@ -33,28 +33,6 @@ use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
 use crate::MachWindowServer;
 use crate::limits::{MAX_QUEUED_EVENT_BYTES, MAX_QUEUED_EVENTS};
-
-/// Event type numbers (field 55), from the recordings.
-mod etype {
-    pub const LEFT_DOWN: u32 = 1;
-    pub const LEFT_UP: u32 = 2;
-    pub const RIGHT_DOWN: u32 = 3;
-    pub const RIGHT_UP: u32 = 4;
-    pub const MOVED: u32 = 5;
-    pub const LEFT_DRAGGED: u32 = 6;
-    pub const RIGHT_DRAGGED: u32 = 7;
-    pub const ENTERED: u32 = 8;
-    pub const EXITED: u32 = 9;
-    pub const KEY_DOWN: u32 = 10;
-    pub const KEY_UP: u32 = 11;
-    pub const FLAGS_CHANGED: u32 = 12;
-    pub const KIT_DEFINED: u32 = 13;
-    /// A process was deactivated: 12 samples, always at (0, 0), flags 64, with the process fields 64 to 75.
-    pub const PROCESS_DEACTIVATED: u32 = 19;
-    pub const OTHER_DOWN: u32 = 25;
-    pub const OTHER_UP: u32 = 26;
-    pub const OTHER_DRAGGED: u32 = 27;
-}
 
 /// Field 53, 3 in all 289 events of `goal27-mig-paired-3`.
 const CONSTANT_3: u32 = 3;
@@ -78,7 +56,7 @@ const PROCESS_65: u32 = 64;
 /// What lets a record that is a pointer motion be replaced by a newer one for the same window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Motion {
-    kind: u32,
+    kind: EventType,
     window: WindowId,
 }
 
@@ -201,7 +179,7 @@ impl Recipient {
     )]
     fn base(
         &self,
-        kind: u32,
+        kind: EventType,
         location: [f32; 2],
         window_location: [f32; 2],
         flags: EventFlags,
@@ -213,7 +191,7 @@ impl Recipient {
         event
             .int(field::CONSTANT_3, CONSTANT_3)
             .int(field::ZERO_54, 0)
-            .int(field::TYPE, kind)
+            .int(field::TYPE, kind.0)
             .floats(field::LOCATION, &location)
             .floats(field::WINDOW_LOCATION, &window_location)
             .wide(field::TIMESTAMP, self.timestamp.as_nanos())
@@ -247,52 +225,23 @@ impl Recipient {
     /// The event for a pointer action, and what lets a newer move replace it.
     fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Motion>) {
         let snapshot = input.snapshot;
-        let button_kind = |button: MouseButton, left, right, other| match button {
-            MouseButton::Left => left,
-            MouseButton::Right => right,
-            _ => other,
-        };
         // As the Rust overlay names them: a move with a button held is a drag of the lowest held button.
         let (kind, down, click, button_number) = match input.action {
             InputAction::Button { button, down } => (
-                button_kind(
-                    button,
-                    if down {
-                        etype::LEFT_DOWN
-                    } else {
-                        etype::LEFT_UP
-                    },
-                    if down {
-                        etype::RIGHT_DOWN
-                    } else {
-                        etype::RIGHT_UP
-                    },
-                    if down {
-                        etype::OTHER_DOWN
-                    } else {
-                        etype::OTHER_UP
-                    },
-                ),
+                EventType::button(button, down),
                 down,
                 snapshot.click_count,
                 u32::from(button),
             ),
-            InputAction::Entered => (etype::ENTERED, false, 0, 0),
-            InputAction::Exited => (etype::EXITED, false, 0, 0),
-            InputAction::Motion | InputAction::Key { .. } => match snapshot.first_pressed() {
-                Some(button) => (
-                    button_kind(
-                        button,
-                        etype::LEFT_DRAGGED,
-                        etype::RIGHT_DRAGGED,
-                        etype::OTHER_DRAGGED,
-                    ),
-                    true,
-                    snapshot.click_count,
-                    u32::from(button),
-                ),
-                None => (etype::MOVED, false, 0, 0),
-            },
+            InputAction::Entered => (EventType::MOUSE_ENTERED, false, 0, 0),
+            InputAction::Exited => (EventType::MOUSE_EXITED, false, 0, 0),
+            InputAction::Motion | InputAction::Key { .. } => {
+                let held = snapshot.first_pressed();
+                let (down, click, button_number) = held.map_or((false, 0, 0), |button| {
+                    (true, snapshot.click_count, u32::from(button))
+                });
+                (EventType::motion(held), down, click, button_number)
+            }
         };
         let window_location = if input.wid == WindowId::NONE {
             [0.0, 0.0]
@@ -335,11 +284,7 @@ impl Recipient {
             .wide(field::TRACKING_REGION, 0)
             .wide(field::TRACKING_62, 0)
             .int(field::TRACKING_63, 0);
-        let motion = matches!(
-            kind,
-            etype::MOVED | etype::LEFT_DRAGGED | etype::RIGHT_DRAGGED | etype::OTHER_DRAGGED
-        )
-        .then_some(Motion {
+        let motion = kind.is_pointer_motion().then_some(Motion {
             kind,
             window: input.wid,
         });
@@ -349,7 +294,7 @@ impl Recipient {
     /// A key-down, key-up or flags-changed event, which share their layout.
     fn key(
         &self,
-        kind: u32,
+        kind: EventType,
         code: VirtualKeycode,
         characters: &KeyCharacters,
         input: &InputEvent,
@@ -392,7 +337,7 @@ impl Recipient {
     /// process event, which is [`Self::process_event`] with type 20 and field 69 = 8.
     fn activated(&self) -> EventRecord {
         let mut event = self.base(
-            etype::KIT_DEFINED,
+            EventType::KIT_DEFINED,
             [0.0, 0.0],
             [0.0, 0.0],
             ACTIVATION_FLAGS,
@@ -414,7 +359,7 @@ impl Recipient {
     fn window_moved(&self, frame: &Geometry, owner: ConnectionId) -> EventRecord {
         let size = frame.rect.size;
         let mut event = self.base(
-            etype::KIT_DEFINED,
+            EventType::KIT_DEFINED,
             point(frame.rect.origin),
             [0.0, 0.0],
             EventFlags::empty(),
@@ -433,7 +378,7 @@ impl Recipient {
 
     /// A process event (types 19 and 20, which share their layout): flags 64, the receiver's own connection as owner,
     /// and fields 64 to 75 of which only the process serial number (67) and the reason (69) are not constant.
-    fn process_event(&self, kind: u32, reason: u32) -> EventRecord {
+    fn process_event(&self, kind: EventType, reason: u32) -> EventRecord {
         let mut event = self.base(
             kind,
             [0.0, 0.0],
@@ -555,9 +500,13 @@ impl<B: Backings> MachWindowServer<B> {
                 };
                 let flags = event.modifiers.event_flags();
                 let (kind, characters) = if key.modifier.is_some() {
-                    (etype::FLAGS_CHANGED, KeyCharacters::none(flags))
+                    (EventType::FLAGS_CHANGED, KeyCharacters::none(flags))
                 } else {
-                    let kind = if down { etype::KEY_DOWN } else { etype::KEY_UP };
+                    let kind = if down {
+                        EventType::KEY_DOWN
+                    } else {
+                        EventType::KEY_UP
+                    };
                     (kind, self.key_translation.translate(&key, down, flags))
                 };
                 (recipient.key(kind, key.code, &characters, event), None)
@@ -583,7 +532,7 @@ impl<B: Backings> MachWindowServer<B> {
         let record = if active {
             recipient.activated()
         } else {
-            recipient.process_event(etype::PROCESS_DEACTIVATED, 0)
+            recipient.process_event(EventType::PROCESS_DEACTIVATED, 0)
         };
         self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
     }
@@ -691,7 +640,7 @@ impl<B: Backings> MachWindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::MouseButtons;
+    use sugarplum_models::{MouseButton, MouseButtons};
 
     use super::*;
 
@@ -759,7 +708,7 @@ mod tests {
 
     fn motion(window: u32) -> Option<Motion> {
         Some(Motion {
-            kind: etype::MOVED,
+            kind: EventType::MOUSE_MOVED,
             window: WindowId(window),
         })
     }

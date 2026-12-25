@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # Sourced by sugarplum-vm-finder.sh after opening FinderTest on the 1280x800 DRM desktop, with every app on Apple's SkyLight.
-# sugarplum-vm-desktop-test.sh sources it too, for menu_launch and the pixel checks.
+# sugarplum-vm-desktop-test.sh sources it too, for menu_launch and the pixel checks it brings (sugarplum-vm-pixels.sh).
 # shellcheck disable=SC2154,SC2034
 # shellcheck source=harness/sugarplum-vm-apps.sh
 source "$stage/sugarplum-vm-apps.sh"
 # shellcheck source=harness/sugarplum-vm-readiness.sh
 source "$stage/sugarplum-vm-readiness.sh"
+# shellcheck source=harness/tests/sugarplum-vm-pixels.sh
+source "$stage/sugarplum-vm-pixels.sh"
 
 menu_apps_alive() {
     local child
@@ -37,54 +39,6 @@ menu_launch() {
         fi
         sleep .25
     done
-}
-
-# The desktop screenshot is in backing pixels. All crop arguments are points.
-desktop_scale() {
-    local dimensions
-    dimensions=$(timeout 5 identify -format '%wx%h' "$1") || return 1
-    case $dimensions in
-        1280x800) echo 1 ;;
-        2560x1600) echo 2 ;;
-        *) echo "Unexpected desktop size $dimensions" >&2; return 1 ;;
-    esac
-}
-
-desktop_crop() {
-    local scale=$1
-    [[ $2 =~ ^([0-9]+)x([0-9]+)\+([0-9]+)\+([0-9]+)$ ]] || return 1
-    printf '%dx%d+%d+%d' "$((BASH_REMATCH[1]*scale))" "$((BASH_REMATCH[2]*scale))" \
-        "$((BASH_REMATCH[3]*scale))" "$((BASH_REMATCH[4]*scale))"
-}
-
-# SHA-256 of raw RGBA crops at 1x and 2x, respectively. Each scale
-# rasterizes glyphs independently. Avoid the cursor and caret.
-check_region() {
-    local image=$1 region=$2 expected=$3 actual scale
-    scale=$(desktop_scale "$logs/$image.png") || return 1
-    if ((scale == 2)); then expected=${4:?missing 2x reference for $image}; fi
-    region=$(desktop_crop "$scale" "$region") || return 1
-    actual=$(timeout 5 convert "$logs/$image.png" -crop "$region" -depth 8 rgba:- | sha256sum)
-    echo "$image $region $actual"
-    if [[ ${actual%% *} != "$expected" ]]; then
-        echo "Unexpected pixels in $image $region, expected $expected, got ${actual%% *}" >&2
-        # SUGARPLUM_HARNESS_PIXEL_REPORT=1: keep going and count it, so one run reports every mismatch. The
-        # runner that sets up pixel_report_exit fails at its end.
-        if [[ ${SUGARPLUM_HARNESS_PIXEL_REPORT:-} == 1 ]]; then
-            pixel_mismatches=$((pixel_mismatches + 1))
-            return 0
-        fi
-        return 1
-    fi
-}
-pixel_mismatches=0
-# For a runner's EXIT trap: with SUGARPLUM_HARNESS_PIXEL_REPORT=1 a run that otherwise passed fails here if any pixel check did not match.
-pixel_report_exit() {
-    local status=$?
-    if ((status == 0 && pixel_mismatches > 0)); then
-        echo "$pixel_mismatches pixel checks did not match (SUGARPLUM_HARNESS_PIXEL_REPORT=1)" >&2
-        exit 1
-    fi
 }
 
 check_menu_frame() {

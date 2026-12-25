@@ -10,6 +10,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Both are [protected binaries](dyld-sha
 - AppKit's search field needs `magnifyingglass` and `xmark.circle.fill` from CoreGlyphs and `magnifyingglass.and.chevron.down` from CoreGlyphsPrivate, and throws on nil. **[run]**
 - DesktopServices crashed in `TNode::VolumeIs` when browsing a volume backed by Linux. **[run]**
 - PackageKit, which Finder loads, imports `freadlink` (syscall 551), for descriptors opened with `O_SYMLINK`. **[binary]**
+- A Finder window's look follows the scroll bar style (`AppleShowScrollBars`). With classic scroll bars there is a line under the toolbar in icon view and the sidebar is about 143 points wide; with overlay ones (`WhenScrolling`) the line is gone and the sidebar is 134 points. **[mac]**
+- Share and Tag in the toolbar are enabled once a file is selected, and grey without a selection. **[mac]**
+- On Apple's SkyLight under Darling the line is there and the sidebar is about 149 points wide, 6 more than on Big Sur with classic scroll bars, and the view switcher is collapsed to one button where Big Sur's is expanded in a window of the same size (920x436). Why is not known ([#147](https://github.com/ALinuxPerson/sugarplum/issues/147)). On our own SkyLight the sidebar was 134 points and there was no line. **[run]**
 
 ## Dock
 

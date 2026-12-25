@@ -194,6 +194,17 @@ Gets the graphics accelerator (IOKit service) behind one unit of a display. The 
 
 Our server: provisional. A null port and the request's unit, for any display.
 
+### InitialEnableOfDisplayUpdates
+
+`29810` · session port · request 24 bytes · one-way, no reply · 2 samples (`goal27-mig-dock`)
+
+Starts showing what the windows draw, which WindowServer holds back while it starts. Dock sends it each time it starts.
+
+- Only the first one in WindowServer's lifetime does anything. [binary] It cancels a timer (`startupEnableUpdateTimeout`), which would do the same if none came. [inferred]
+- The status is always 0. [binary]
+
+Our server: unhandled.
+
 ## Color
 
 ### CopyColorSpace
@@ -268,6 +279,23 @@ Gets the Dock's frame.
 | reply | 56 | i32 | orientation, 2 for a Dock at the bottom | [mac] |
 
 Our server: answered. From the state that the Dock reported to our server.
+
+### SetDockRectWithReason
+
+`29446` · connection port · request 56 bytes · one-way, no reply · 4 samples (`goal27-mig-dock`)
+
+Says where the Dock is.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | f32[4] | x, y, width, height, in points: 43, 730, 1193, 70 in 3 of the 4 samples | [mac] |
+| request | 48 | i32 | reason, 5 in every sample | [mac] |
+| request | 52 | i32 | orientation: 2 is the bottom, the only one recorded | [mac] |
+
+- The server keeps it for the session, whoever sent it, and [GetDockRectWithReason](#getdockrectwithreason) returns it. Nothing clears it when the Dock goes. [binary]
+- Dock [broadcasts](events.md#postbroadcastnotification) the same 24 bytes 1 or 2 ms earlier. [mac]
+
+Our server: unhandled.
 
 ## Spaces
 
@@ -422,6 +450,121 @@ By the name, switches to a Space that shows the active app. [inferred] No argume
 
 Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
+### SpaceCreate
+
+`29528` · connection port · request 60 bytes · reply 44 bytes · 4 samples, and 7 in `goal27-mig-dock`
+
+Makes a Space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist, a dictionary: `type` (3), `uuid` (a name) and, from Notification Center, `pid` (a list with its own pid) | [mac] |
+| request | 52 | u32 | options: bit 0 makes the Space the connection's; 1 in every sample | [binary] |
+| request | 56 | u32 | byte count of the plist | [mac] |
+| reply | 36 | u64 | Space id | [mac] |
+
+- `uuid` is a plain name here: `dock`, `mission-control`, `NotificationCenter` or `ApplicationSwitcher`. [mac]
+- With bit 0 set the Space goes when the connection does, and a `type` of 0, 1, 2 or 4 becomes 3. Without it only those four are taken, and any other becomes 0. No `type` is 3. [binary]
+- Status 1000 if no Space can be made. [binary]
+- Ids count up across the session, 0xc to 0x12 in the recording. [mac]
+
+Our server: unhandled.
+
+### SpaceDestroy
+
+`29529` · connection port · request 40 bytes · one-way, no reply · 1 sample (`goal27-mig-dock`)
+
+Destroys a Space.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u64 | Space id | [mac] |
+
+- Status 1001 for a Space that does not exist. Only a connection of the process that made it can destroy it; for any other the status is 0 and nothing changes. [binary]
+- Dock destroys the app switcher's Space 320 ms after making it, when the switcher has closed. [mac]
+
+Our server: unhandled.
+
+### ShowSpaces
+
+`29522` · connection port · request 56 bytes · one-way, no reply · 8 samples, and 7 in `goal27-mig-dock`
+
+Shows Spaces over the current one.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | u64 Space ids, one in every sample | [mac] |
+| request | 52 | u32 | number of Spaces | [mac] |
+
+- The number is the size of the region divided by 8, without the remainder. [binary]
+- The status is 0, and a Space that does not exist is passed over. [binary]
+
+Our server: unhandled.
+
+### AddWindowsToSpaces
+
+`29519` · connection port · request 76 bytes · one-way, no reply · 4 samples, and 9 in `goal27-mig-dock`
+
+Puts every window in every Space, beside those it is in.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | u32 window ids, one in every sample | [mac] |
+| request | 44 | ool | u64 Space ids, one in every sample | [mac] |
+| request | 68 | u32 | number of windows | [binary] |
+| request | 72 | u32 | number of Spaces | [binary] |
+
+- The numbers are the sizes of the regions divided by 4 and 8, without the remainder. [binary]
+- The status is 0, and a Space that does not exist is passed over. [binary]
+- Dock puts its desktop pictures in Space 1, and its other windows in a Space of its own. [mac]
+
+Our server: unhandled.
+
+### CopyManagedDisplaySpaces
+
+`29556` · connection port · request 24 bytes · reply 56 bytes · 3 samples (`goal27-mig-dock`)
+
+Gets the displays and the Spaces that each can switch to.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | ool | binary plist, a list with a dictionary for each display | [mac] |
+| reply | 52 | u32 | byte count, 214 in every sample | [mac] |
+
+- A display has `Display Identifier` (its UUID, all F for the main one), `Current Space` and `Spaces`. A Space has `id64`, `ManagedSpaceID` and `wsid`, all 1, `type` 0, and an empty `uuid`. [mac]
+- Only the user Space was in the list, although Dock had made one of its own 7 ms before. [mac]
+
+Our server: unhandled.
+
+### SetPreferencesForWorkspaces
+
+`29456` · connection port · request 56 bytes · reply 36 bytes, status only · 2 samples (`goal27-mig-dock`)
+
+Sets the user's preferences for Spaces.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | binary plist, a dictionary: `WorkspaceSwitchOnAppActivation` true | [mac] |
+| request | 52 | u32 | byte count, 80 in every sample | [mac] |
+
+- The status is always 0. [binary]
+
+Our server: unhandled.
+
+### SetNotificationConnectionForWorkspaces
+
+`29440` · connection port · request 36 bytes · reply 36 bytes, status only · 2 samples (`goal27-mig-dock`)
+
+Says which connection hears of changes to Spaces [inferred].
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | connection id, the sender's own in every sample | [mac] |
+
+- The status is always 0. [binary]
+
+Our server: unhandled.
+
 ## Menu bar
 
 ### SetMenuBars
@@ -496,3 +639,28 @@ Says on which display the menu bar in use is. Calculator sends it when it opens 
 | request | after | u64 | time in nanoseconds [inferred] | [mac] |
 
 Our server: provisional. Not acted on: there is one display.
+
+### GetMenuBarAutohideEnabled
+
+`29374` · connection port · request 24 bytes · reply 40 bytes · 4 samples, and 5 in `goal27-mig-dock`
+
+Gets whether the menu bar hides itself.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u8 | 0 in every sample | [mac] |
+
+Our server: unhandled.
+
+### CopyActiveMenuBarDisplayIdentifier
+
+`29566` · connection port · request 24 bytes · reply 56 bytes · 1 sample (`goal27-mig-dock`)
+
+Gets the display whose menu bar is in use.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | ool | binary plist that is one string, the UUID of the display: all F, the main one | [mac] |
+| reply | 52 | u32 | byte count, 80 | [mac] |
+
+Our server: unhandled.

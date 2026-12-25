@@ -3,13 +3,14 @@
 use zerocopy::little_endian::F64;
 
 use super::GetRevealedMenuBarBoundsReply;
+use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
 use crate::raw::double_rect;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::spaces::requests::{
-    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBounds, ManagedDisplayGetCurrentSpace,
-    SpaceCopyManagedShape, SpaceGetType,
+    CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces, CopyWindowsWithOptionsAndTags,
+    GetRevealedMenuBarBounds, ManagedDisplayGetCurrentSpace, SpaceCopyManagedShape, SpaceGetType,
 };
 use crate::window::WordsRoutine;
 
@@ -22,6 +23,18 @@ impl ArrayRoutine for CopyWindowsWithOptionsAndTags {
 // The count is the byte length: 36 in the recorded reply.
 impl ArrayRoutine for SpaceCopyManagedShape {
     type Array = Vec<u8>;
+    const BYTES_PER_COUNT: usize = 1;
+}
+
+// The count is the byte length: 214 in 3 of 3 replies.
+impl ArrayRoutine for CopyManagedDisplaySpaces {
+    type Array = Plist;
+    const BYTES_PER_COUNT: usize = 1;
+}
+
+// The count is the byte length: 80 in the recorded reply.
+impl ArrayRoutine for CopyActiveMenuBarDisplayIdentifier {
+    type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
 

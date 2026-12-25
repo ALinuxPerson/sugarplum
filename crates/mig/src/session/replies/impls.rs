@@ -1,15 +1,17 @@
 //! How the session replies that `reply!` does not declare are encoded, and the unit of each array reply's count.
 
-use sugarplum_models::{DesktopRect, ReturnCode};
+use sugarplum_models::ReturnCode;
 
 use super::{
-    ArrayReply, ArrayRoutine, GetDockRectWithReasonReply, SetNotificationsReply, StatusReply,
+    ArrayReply, ArrayRoutine, EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply,
+    SetNotificationsReply, StatusReply,
 };
 use crate::formats::plist::Plist;
 use crate::message::{MessageBuilder, status_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{
-    GetDevices, GetDisplaySystemState, GetDockRectWithReason, SetNotifications,
+    EventAppUnresponsiveStatus, GetDevices, GetDisplaySystemState, GetDockRectWithReason,
+    SetNotifications,
 };
 
 impl<R> StatusReply<R> {
@@ -50,18 +52,29 @@ impl ReplyMessage for SetNotificationsReply {
     }
 }
 
+impl ReplyMessage for EventAppUnresponsiveStatusReply {
+    type Request = EventAppUnresponsiveStatus;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(EventAppUnresponsiveStatus::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(self.unresponsive_for.as_secs_f32())
+            .value(self.flags)
+            .build()
+    }
+}
+
 impl ReplyMessage for GetDockRectWithReasonReply {
     type Request = GetDockRectWithReason;
 
     fn encode(&self) -> Vec<u8> {
-        let DesktopRect { origin, size } = self.rect;
         MessageBuilder::reply_to(GetDockRectWithReason::ID)
             .ndr()
             .value(ReturnCode::SUCCESS.0)
-            .value([origin.x as f32, origin.y as f32])
-            .value([size.width as f32, size.height as f32])
-            .value(self.reason.0)
-            .value(i32::from(self.orientation))
+            .value(self.rect)
+            .value(self.reason)
+            .value(self.orientation)
             .build()
     }
 }

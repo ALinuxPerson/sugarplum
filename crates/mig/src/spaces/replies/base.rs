@@ -1,9 +1,11 @@
 //! The replies about Spaces that have no type of their own.
 
-use sugarplum_models::{SpaceId, SpaceType};
+use sugarplum_models::{DisplayUuid, SpaceId, SpaceType};
 
+use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::MessageBuilder;
 use crate::routine::{ReplyMessage, RequestMessage};
+use crate::spaces::replies::ManagedSpace;
 use crate::spaces::requests::{ManagedDisplayGetCurrentSpace, SpaceCopyName, SpaceGetType};
 use crate::window::WordsReply;
 
@@ -33,4 +35,45 @@ pub fn space_type_reply(kind: SpaceType) -> Vec<u8> {
 pub fn current_space_reply(space: SpaceId) -> Vec<u8> {
     let words = [space.0 as u32, (space.0 >> 32) as u32];
     ReplyMessage::encode(&WordsReply::<ManagedDisplayGetCurrentSpace, 2>::new(words))
+}
+
+/// The reply plist of [`CopyManagedDisplaySpaces`](crate::spaces::CopyManagedDisplaySpaces): one display with the Space it
+/// shows and the Spaces it can switch to. The keys and types are the recording's; a dictionary has no order a reader may
+/// rely on.
+#[must_use]
+pub fn managed_displays(
+    display: DisplayUuid,
+    current: ManagedSpace,
+    spaces: &[ManagedSpace],
+) -> Plist {
+    let dictionary = |entries: Vec<(&str, Value)>| -> Value {
+        Value::from(entries.into_iter().collect::<Dictionary>())
+    };
+    let space = |space: &ManagedSpace| {
+        let uuid = space.uuid.map(|uuid| uuid.to_string());
+        dictionary(vec![
+            ("id64", Value::from(space.id.0)),
+            ("ManagedSpaceID", Value::from(space.id.0)),
+            // The number of the workspace the Space is made of, which is the Space's own in every sample.
+            ("wsid", Value::from(space.id.0)),
+            ("type", Value::from(i32::from(space.kind))),
+            ("uuid", Value::from(uuid.unwrap_or_default())),
+        ])
+    };
+    let display = dictionary(vec![
+        ("Current Space", space(&current)),
+        (
+            "Spaces",
+            Value::from(spaces.iter().map(space).collect::<Vec<_>>()),
+        ),
+        ("Display Identifier", Value::from(display.to_string())),
+    ]);
+    Plist::write(&Value::from(vec![display]))
+}
+
+/// The reply plist of [`CopyActiveMenuBarDisplayIdentifier`](crate::spaces::CopyActiveMenuBarDisplayIdentifier): a display's
+/// UUID as text.
+#[must_use]
+pub fn display_identifier(display: DisplayUuid) -> Plist {
+    Plist::write(&Value::from(display.to_string()))
 }

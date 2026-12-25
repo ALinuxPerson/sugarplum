@@ -67,7 +67,14 @@ impl Outcome {
             Call::Connection(call) => connection::outcome(call),
             Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
-            Call::Unhandled(_) => Self::Unhandled,
+            Call::SetUniversalOwner(_)
+            | Call::SetDockRectWithReason(_)
+            | Call::PostBroadcastNotification(_)
+            | Call::GetMenuBarAutohideEnabled(_)
+            | Call::EventAppUnresponsiveStatus(_)
+            | Call::InitialEnableOfDisplayUpdates(_)
+            | Call::Surface(_)
+            | Call::Unhandled(_) => Self::Unhandled,
         }
     }
 }
@@ -170,14 +177,23 @@ impl<B: Backings> MachWindowServer<B> {
             );
             return Err(MigError::BadArguments);
         }
+        let outcome = Outcome::of(&call);
         // One line per request for the exploratory run's summary: first use, counts, and how each was answered.
         tracing::debug!(
             "mach routine={} id={} port={port:?} pid={} outcome={}",
             routine_by_id(msgh_id).map_or("?", |routine| routine.name),
             msgh_id,
             pid.0,
-            Outcome::of(&call)
+            outcome
         );
+        if outcome == Outcome::Unhandled {
+            let name = routine_by_id(msgh_id).map_or("?", |routine| routine.name);
+            if self.clients.first_unhandled(client, msgh_id) {
+                tracing::info!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
+            } else {
+                tracing::debug!("unhandled routine={name} id={msgh_id} port={port:?} pid={pid}");
+            }
+        }
         match call {
             Call::GetSessionPort(_) => handshake::session_port(),
             Call::GetCoreGraphicsServerVersion(_) => handshake::server_version(),
@@ -212,15 +228,14 @@ impl<B: Backings> MachWindowServer<B> {
             Call::Connection(call) => self.connection_call(client, pid, call, fx),
             Call::Spaces(call) => self.space_call(&call),
             Call::Backing(call) => self.backing_call(client, pid, call, fx),
-            Call::Unhandled(routine) => {
-                let (name, id, pid) = (routine.name, routine.id, pid.0);
-                if self.clients.first_unhandled(client, id) {
-                    tracing::info!("unhandled routine={name} id={id} port={port:?} pid={pid}");
-                } else {
-                    tracing::debug!("unhandled routine={name} id={id} port={port:?} pid={pid}");
-                }
-                Err(MigError::BadId)
-            }
+            Call::SetUniversalOwner(_)
+            | Call::SetDockRectWithReason(_)
+            | Call::PostBroadcastNotification(_)
+            | Call::GetMenuBarAutohideEnabled(_)
+            | Call::EventAppUnresponsiveStatus(_)
+            | Call::InitialEnableOfDisplayUpdates(_)
+            | Call::Surface(_)
+            | Call::Unhandled(_) => Err(MigError::BadId),
         }
     }
 }

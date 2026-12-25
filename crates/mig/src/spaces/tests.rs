@@ -1,9 +1,10 @@
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, DisplayUuid, SpaceId, SpaceType, WindowId, WindowRole,
-    WindowTags,
+    ConnectionId, Desktop, DesktopRect, DisplayUuid, Pid, SpaceId, SpaceType, SpaceUuid, WindowId,
+    WindowRole, WindowTags,
 };
 
 use super::*;
+use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::formats::region::Region;
 use crate::message::Message;
 use crate::routine::{ReplyMessage, RequestMessage};
@@ -156,4 +157,145 @@ fn a_spaces_shape_is_asked_for_and_answered_as_recorded() {
         Some(&words.map(u32::to_le_bytes).concat()[..])
     );
     assert_eq!(message.body[8..], 36_u32.to_le_bytes());
+}
+
+/// The attributes of a [`SpaceCreate`].
+fn attributes(entries: &[(&str, Value)]) -> Plist {
+    let entries = entries.iter().map(|(key, value)| (*key, value.clone()));
+    Plist::write(&Value::Dictionary(Dictionary::from_iter(entries)))
+}
+
+#[test]
+fn docks_space_is_made_from_its_attributes() {
+    let create = |options, attributes| SpaceCreate {
+        options,
+        attributes,
+    };
+    // The recorded one, and Notification Center's with its process.
+    let connection = SpaceCreateOptions::CONNECTION;
+    let dock = attributes(&[("type", 3.into()), ("uuid", "dock".into())]);
+    let request = create(connection, dock);
+    let payload = request.encode();
+    let message = Message::parse(&payload).unwrap();
+    assert_eq!(message.header.size, 60);
+    assert_eq!(SpaceCreate::decode(&message).as_ref(), Ok(&request));
+    let want = NewSpace {
+        kind: NewSpaceType::Known(SpaceType::Connection),
+        identifier: "dock".into(),
+        pids: vec![],
+    };
+    assert_eq!(request.new_space(), want);
+    let with_pid = attributes(&[
+        ("type", 3.into()),
+        ("uuid", "NotificationCenter".into()),
+        ("pid", Value::Array(vec![4321.into()])),
+    ]);
+    assert_eq!(create(connection, with_pid).new_space().pids, [Pid(4321)]);
+
+    // The type a Space gets for the type that was asked for: a connection's is never one of the server's own.
+    let kind = |options, asked: i32| {
+        create(options, attributes(&[("type", asked.into())]))
+            .new_space()
+            .kind
+    };
+    let none = SpaceCreateOptions::empty();
+    assert_eq!(
+        [0, 1, 2, 3, 4, 5].map(|t| kind(connection, t)),
+        [3, 3, 3, 3, 3, 5].map(NewSpaceType::from)
+    );
+    assert_eq!(
+        [0, 1, 2, 3, 4, 5].map(|t| kind(none, t)),
+        [0, 1, 2, 0, 4, 0].map(NewSpaceType::from)
+    );
+
+    // Attributes that are no dictionary, or have other types, count as none.
+    for wrong in [
+        Plist::default(),
+        Plist::write(&Value::Array(vec![])),
+        attributes(&[("type", "3".into()), ("uuid", 1.into()), ("pid", 1.into())]),
+    ] {
+        let want = NewSpace {
+            kind: NewSpaceType::Known(SpaceType::Connection),
+            identifier: String::new(),
+            pids: vec![],
+        };
+        assert_eq!(create(connection, wrong).new_space(), want);
+    }
+    let reply = SpaceCreateReply {
+        space: SpaceId(0xc),
+    }
+    .encode();
+    assert_eq!(
+        (reply.len(), values(&reply)),
+        (44, vec![0xc, 0, 0, 0, 0, 0, 0, 0])
+    );
+}
+
+#[test]
+fn a_type_below_zero_is_none_of_the_servers_own() {
+    let request = SpaceCreate {
+        options: SpaceCreateOptions::empty(),
+        attributes: attributes(&[("type", (-1).into())]),
+    };
+    assert_eq!(
+        request.new_space().kind,
+        NewSpaceType::Known(SpaceType::User)
+    );
+}
+
+#[test]
+fn the_managed_display_and_its_spaces_are_the_recorded_plists() {
+    /// The list with one user Space that is shown, 214 bytes in the recording.
+    #[rustfmt::skip]
+    const DISPLAYS: &[&[u8]] = &[
+        b"bplist00\xa1\x01\xd3\x02\x03\x04\x05\x0f\x11]Current SpaceVSpaces_\x10\x12Dis",
+        b"play Identifier\xd5\x06\x07\x08\x09\x0a\x0b\x0b\x0c\x0d\x0eTid64^ManagedSpace",
+        b"IDTwsidTtypeTuuid\x10\x01\x10\x01\x10\0P\xa1\x10\xd5\x06\x07\x08\x09\x0a\x0b\x0b\x0c\x0d\x0e_\x10$FFFF",
+        b"FFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF\x08\x0a\x11\x1f&;FKZ_di",
+        b"kmopr}\0\0\0\0\0\0\x01\x01\0\0\0\0\0\0\0\x12\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\xa4",
+    ];
+    let user = ManagedSpace {
+        id: SpaceId(1),
+        kind: SpaceType::User,
+        uuid: None,
+    };
+    let ours = managed_displays(DisplayUuid::MAIN, user, &[user]);
+    assert_eq!(
+        ours.read().unwrap(),
+        Plist::from(DISPLAYS.concat()).read().unwrap()
+    );
+    // Another Space has its UUID as text.
+    let uuid = SpaceUuid::random();
+    let second = ManagedSpace {
+        id: SpaceId(2),
+        uuid: Some(uuid),
+        ..user
+    };
+    let two = managed_displays(DisplayUuid::MAIN, user, &[user, second]);
+    let read = two.read().unwrap();
+    let spaces = read.as_array().unwrap()[0].as_dictionary().unwrap();
+    let spaces = spaces.get("Spaces").unwrap().as_array().unwrap();
+    let written = spaces[1].as_dictionary().unwrap().get("uuid");
+    assert_eq!(written.unwrap().as_string(), Some(&*uuid.to_string()));
+    let reply = ArrayReply::<CopyManagedDisplaySpaces>::new(ours.clone()).encode();
+    let message = Message::parse(&reply).unwrap();
+    assert_eq!(message.header.size, 56);
+    assert_eq!(message.body[8..], (ours.len() as u32).to_le_bytes());
+
+    // The menu bar's display is a string at the root.
+    let display = display_identifier(DisplayUuid::MAIN);
+    assert_eq!(
+        display.read().unwrap().as_string(),
+        Some("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF")
+    );
+}
+
+#[test]
+fn switching_on_activation_is_a_boolean_of_the_preferences() {
+    let switches =
+        |preferences| SetPreferencesForWorkspaces { preferences }.switches_on_activation();
+    let key = "WorkspaceSwitchOnAppActivation";
+    assert_eq!(switches(attributes(&[(key, true.into())])), Some(true));
+    assert_eq!(switches(attributes(&[(key, 1.into())])), None);
+    assert_eq!(switches(Plist::default()), None);
 }

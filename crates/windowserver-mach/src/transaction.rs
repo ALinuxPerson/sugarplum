@@ -46,7 +46,9 @@ impl<B: Backings> MachWindowServer<B> {
                 | Operation::OrderGroup {
                     mode: OrderMode::Other(_),
                     ..
-                } => return None,
+                }
+                // Not acted on yet.
+                | Operation::SetSystemLevel { .. } => return None,
                 Operation::SetLevel { wid, level } => {
                     transaction::Operation::SetLevel { wid, level }
                 }

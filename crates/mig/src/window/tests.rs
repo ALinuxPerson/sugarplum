@@ -66,6 +66,28 @@ fn every_recorded_request_of_a_menu_decodes_and_encodes_back_to_the_recorded_byt
 }
 
 #[test]
+fn every_recorded_request_of_a_starting_dock_decodes_and_encodes_back_to_the_recorded_bytes() {
+    /// What Dock sends on its first two connections as it starts and as its app switcher opens and closes, from the Big Sur
+    /// recording `goal27-mig-dock`.
+    const DOCK: &str = include_str!("../../../windowserver-mach/tests/fixtures/dock-startup.txt");
+    let mut seen = std::collections::BTreeSet::new();
+    for line in DOCK.lines().filter(|line| !line.starts_with('#')) {
+        let mut fields = line.split(' ');
+        let id = MessageId(fields.next().unwrap().parse().unwrap());
+        let request = hex(fields.next().unwrap());
+        let decoded =
+            decode(PortKind::Connection, id, &request).unwrap_or_else(|e| panic!("{id}: {e}"));
+        seen.insert(id.0);
+        assert_eq!(
+            decoded.encode(),
+            Some(request),
+            "encode of the decoded {id}"
+        );
+    }
+    assert_eq!(seen.len(), 46, "{seen:?}");
+}
+
+#[test]
 fn a_window_transform_is_asked_for_and_answered_as_recorded() {
     // The request of `goal27-mig-paired-3` for window 0x3f, whose bounds there start at 118 54, in the relay's form.
     let recorded = hex(concat!(

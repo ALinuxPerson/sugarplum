@@ -1,11 +1,14 @@
 //! The requests about Spaces and managed displays, and the enum that decodes them.
 
+mod impls;
+
 use sugarplum_models::{
     ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowRole, WindowTags,
 };
 
-use super::{DisplayIdentifier, WindowListOptions};
-use crate::body::{LossyText, MAX_NAME, OutOfLineList};
+use super::{DisplayIdentifier, SpaceCreateOptions, WindowListOptions};
+use crate::body::{LossyText, MAX_NAME, OutOfLine, OutOfLineList};
+use crate::formats::plist::Plist;
 use crate::macros::{calls, request};
 
 calls! {
@@ -20,6 +23,14 @@ calls! {
         ActiveMenuBarDisplay(SetActiveMenuBarDisplayIdentifier),
         RoleWindow(ManagedDisplaySetRoleWindow),
         Windows(CopyWindowsWithOptionsAndTags),
+        Create(SpaceCreate),
+        Destroy(SpaceDestroy),
+        Show(ShowSpaces),
+        AddWindows(AddWindowsToSpaces),
+        ManagedDisplays(CopyManagedDisplaySpaces),
+        MenuBarDisplay(CopyActiveMenuBarDisplayIdentifier),
+        Preferences(SetPreferencesForWorkspaces),
+        NotificationConnection(SetNotificationConnectionForWorkspaces),
     }
 }
 
@@ -130,5 +141,83 @@ request! {
         set: WindowTags,
         /// Tags a listed window has none of ([`WindowListOptions::ANY_CLEAR`]: not all of), or none for any window.
         clear: WindowTags,
+    }
+}
+
+request! {
+    /// `SpaceCreate` (29528, 4 samples and 7 in `goal27-mig-dock`): make a Space, which is not shown and has no windows.
+    /// Reply: [`SpaceCreateReply`](super::SpaceCreateReply), or status 1000.
+    #[derive(Eq)]
+    SpaceCreate = 29528 {
+        /// Whose it is: [the connection's](SpaceCreateOptions::CONNECTION) in every sample.
+        options: SpaceCreateOptions,
+        /// What it is, a dictionary: see [`Self::new_space`].
+        attributes: Plist as OutOfLine,
+    }
+}
+
+request! {
+    /// `SpaceDestroy` (29529, 1 sample in `goal27-mig-dock`, no reply port): destroy a Space. The status is 1001 for a Space
+    /// that does not exist, and 0 for one of another process, which stays.
+    #[derive(Copy, Eq)]
+    SpaceDestroy = 29529 {
+        /// The Space.
+        space: SpaceId,
+    }
+}
+
+request! {
+    /// `ShowSpaces` (29522, 8 samples and 7 in `goal27-mig-dock`, no reply port): show Spaces over the current one. The
+    /// status is 0, also for a Space that does not exist, which is passed over.
+    #[derive(Eq)]
+    ShowSpaces = 29522 {
+        /// The Spaces, one in every sample.
+        spaces: Vec<SpaceId> as OutOfLineList,
+    }
+}
+
+request! {
+    /// `AddWindowsToSpaces` (29519, 4 samples and 9 in `goal27-mig-dock`, no reply port): put every window in every Space,
+    /// beside those it is in. The status is 0, also for a Space that does not exist.
+    #[derive(Eq)]
+    AddWindowsToSpaces = 29519 {
+        /// The windows, one in every sample.
+        windows: Vec<WindowId> as OutOfLineList,
+        /// The Spaces, one in every sample.
+        spaces: Vec<SpaceId> as OutOfLineList,
+    }
+}
+
+request! {
+    /// `CopyManagedDisplaySpaces` (29556, 3 samples in `goal27-mig-dock`): the displays with the Spaces that can be switched
+    /// to on each. Reply: [`ArrayReply`](crate::session::ArrayReply) of a property list
+    /// ([`managed_displays`](super::managed_displays)), whose count is its length in bytes.
+    CopyManagedDisplaySpaces = 29556
+}
+
+request! {
+    /// `CopyActiveMenuBarDisplayIdentifier` (29566, 1 sample in `goal27-mig-dock`): the display whose menu bar is the active
+    /// one. Reply: [`ArrayReply`](crate::session::ArrayReply) of a property list that is its UUID as a string
+    /// ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
+    CopyActiveMenuBarDisplayIdentifier = 29566
+}
+
+request! {
+    /// `SetPreferencesForWorkspaces` (29456, 2 samples in `goal27-mig-dock`): the user's settings for Spaces. Reply: a
+    /// status, 0.
+    #[derive(Eq)]
+    SetPreferencesForWorkspaces = 29456 {
+        /// The settings, a dictionary: see [`Self::switches_on_activation`].
+        preferences: Plist as OutOfLine,
+    }
+}
+
+request! {
+    /// `SetNotificationConnectionForWorkspaces` (29440, 2 samples in `goal27-mig-dock`): which connection hears of changes
+    /// to Spaces. What it is sent is not known. Reply: a status, 0.
+    #[derive(Copy, Eq)]
+    SetNotificationConnectionForWorkspaces = 29440 {
+        /// The connection: the sender's own in both samples.
+        cid: ConnectionId,
     }
 }

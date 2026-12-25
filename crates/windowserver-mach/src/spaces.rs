@@ -3,7 +3,7 @@
 use euclid::Box2D;
 use sugarplum_mig::connection::{array_reply, bool_reply};
 use sugarplum_mig::formats::region::Region;
-use sugarplum_mig::message::status_reply;
+use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
@@ -31,6 +31,14 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::MenuBarBounds(_) => Outcome::Answered,
         SpaceCall::RoleWindow(_) => Outcome::Stored,
         SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
+        SpaceCall::Create(_)
+        | SpaceCall::Destroy(_)
+        | SpaceCall::Show(_)
+        | SpaceCall::AddWindows(_)
+        | SpaceCall::ManagedDisplays(_)
+        | SpaceCall::MenuBarDisplay(_)
+        | SpaceCall::Preferences(_)
+        | SpaceCall::NotificationConnection(_) => Outcome::Unhandled,
     }
 }
 
@@ -80,6 +88,14 @@ impl<B: Backings> MachWindowServer<B> {
             }
             SpaceCall::RoleWindow(request) => self.set_role_window(request),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),
+            SpaceCall::Create(_)
+            | SpaceCall::Destroy(_)
+            | SpaceCall::Show(_)
+            | SpaceCall::AddWindows(_)
+            | SpaceCall::ManagedDisplays(_)
+            | SpaceCall::MenuBarDisplay(_)
+            | SpaceCall::Preferences(_)
+            | SpaceCall::NotificationConnection(_) => return Err(MigError::BadId),
         })
     }
 

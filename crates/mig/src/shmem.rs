@@ -6,7 +6,8 @@
 //!
 //! Sizes come from the stubs' `mach_make_memory_entry_64` calls, in SkyLight (`_XGetEventShmem`) and CoreDisplay
 //! (`_CGXGetDisplayShmem`, `CoreDisplay_CopyRealtimeDisplayInfoShmem`), both 20G1443. What the pages contain is not
-//! decoded for any of them: they are handed out zeroed, which is a documented gap and not a layout.
+//! decoded for any of them, but for the [`CursorSeed`](crate::connection::CursorSeed) at 0x10 of the scoreboard. They are
+//! handed out zeroed, which is a documented gap and not a layout.
 
 mod replies;
 mod requests;

@@ -3,14 +3,15 @@
 mod base;
 mod impls;
 
-use sugarplum_models::{Pid, ProcessSerialNumber};
+use euclid::Rect;
+use sugarplum_models::{Desktop, DockOrientation, DockReason, Pid, ProcessSerialNumber};
 
 use super::display_state::DisplayStateSeed;
 use super::{GestureMask, NotifyKind, Word};
-use crate::body::{List, LossyText, MAX_NAME};
+use crate::body::{InlineBytes, List, LossyText, MAX_NAME};
 use crate::macros::request;
 
-use base::MAX_KINDS;
+use base::{MAX_BROADCAST, MAX_KINDS};
 
 // ---------------------------------------------------------------- interests, stored on the connection
 
@@ -142,6 +143,61 @@ request! {
     }
 }
 
+request! {
+    /// `EventAppUnresponsiveStatus` (29407, 34 samples and 24 in `goal27-mig-dock`): whether an app has stopped taking its
+    /// events, and for how long. Reply: [`EventAppUnresponsiveStatusReply`](super::EventAppUnresponsiveStatusReply), or
+    /// status 1001 for a process with no application, which is what loginwindow gets in the 34 samples and 20 others: it
+    /// asks about each process just before that one's [`CreateApplication`].
+    #[derive(Copy, Eq)]
+    EventAppUnresponsiveStatus = 29407 {
+        /// The process.
+        psn: ProcessSerialNumber,
+    }
+}
+
+// ---------------------------------------------------------------- the Dock
+
+request! {
+    /// `SetUniversalOwner` (29201, 2 samples in `goal27-mig-dock`): make this connection the session's universal owner,
+    /// which has every right on every window and is the only one that may send a [`PostBroadcastNotification`]. Dock is it.
+    /// Reply: a status, 1002 for a process without the entitlement and 1000 while another connection is the universal owner.
+    SetUniversalOwner = 29201
+}
+
+request! {
+    /// `SetDockRectWithReason` (29446, 4 samples in `goal27-mig-dock`, no reply port): where the Dock is and why, which
+    /// [`GetDockRectWithReason`] returns.
+    #[derive(Copy)]
+    SetDockRectWithReason = 29446 {
+        /// The Dock's bounds in points: (46, 727, 1188, 73) in a sample.
+        rect: Rect<f32, Desktop>,
+        /// Why it has them: 5 in every sample.
+        reason: DockReason,
+        /// Which edge it is on: the bottom in every sample.
+        orientation: DockOrientation,
+    }
+}
+
+request! {
+    /// `PostBroadcastNotification` (29322, 7 samples in `goal27-mig-dock`, no reply port): send a notification to every
+    /// connection of the session. The status is 1000 for a sender that is not the [universal owner](SetUniversalOwner) and
+    /// for a kind that is none of [`NotifyKind::BROADCASTS`].
+    #[derive(Eq)]
+    PostBroadcastNotification = 29322 {
+        /// What it is about.
+        kind: NotifyKind,
+        /// What it carries, as sent: 4 bytes for 1200 and 1202, and 24 for 1201.
+        payload: Vec<u8> as InlineBytes<MAX_BROADCAST>,
+    }
+}
+
+request! {
+    /// `InitialEnableOfDisplayUpdates` (29810, session port, 2 samples in `goal27-mig-dock`, no reply port): start showing
+    /// what the windows draw, which WindowServer holds back when it starts. Only the first one in its lifetime does anything.
+    /// The status is always 0.
+    InitialEnableOfDisplayUpdates = 29810
+}
+
 // ---------------------------------------------------------------- questions answered from state
 
 request! {
@@ -167,6 +223,12 @@ request! {
 request! {
     /// `GetDockRectWithReason` (29447): where the Dock is and why. The client's `SLSGetDockRectWithOrientation`.
     GetDockRectWithReason = 29447
+}
+
+request! {
+    /// `GetMenuBarAutohideEnabled` (29374, 4 samples and 5 in `goal27-mig-dock`): whether the menu bar hides itself. Reply:
+    /// [`BoolReply`](crate::window::BoolReply), false in every sample.
+    GetMenuBarAutohideEnabled = 29374
 }
 
 // ---------------------------------------------------------------- session-wide queries

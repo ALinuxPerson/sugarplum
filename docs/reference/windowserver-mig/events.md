@@ -116,6 +116,40 @@ By the name, changes how a trackpad with pressure sensing behaves. [inferred]
 
 Our server: provisional. Checked and not acted on: there is no such trackpad. Big Sur also sets status 1001 for a plist that is not a [valid configuration](#trackingregionsetforceconfig) [binary]; ours does not check that.
 
+### SetEventCapture
+
+`29255` · connection port · request 44 bytes · one-way, no reply · 1 sample (`goal27-mig-dock`)
+
+Sends events to the connection, whatever window they are for. Only the app switcher asks for it.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id, 0 in the sample | [mac] |
+| request | 36 | u32 | event mask, 0x3fc010fe in the sample; 0 ends the capture | [binary] |
+| request | 40 | u32 | options, 1 in the sample. The server knows 1, 2, 4 (nobody else may capture meanwhile) and 0x10000 | [binary] |
+
+- Status 1001 for a window that does not exist, and 1014 while another connection has a capture with option 4. [binary]
+
+Our server: unhandled.
+
+### PostBroadcastNotification
+
+`29322` · connection port · request 40 to 16424 bytes (44 and 64 recorded) · one-way, no reply · 7 samples (`goal27-mig-dock`)
+
+Sends a notification to every connection of the session.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | type: 1200, 1201 or 1202 | [mac] |
+| request | 36 | u32 | byte count, at most 0x4000 | [binary] |
+| request | 40 | u8[] | what the notification carries, padded to 4 bytes | [mac] |
+
+- Status 1000 for a sender that is not the [universal owner](connections.md#setuniversalowner), and for a type other than 1200, 1201, 1202, 1204, 1205, 1207 and 1208. [binary]
+- Every connection with an event stream gets the [notification](formats.md#event-stream), the sender too, with the same sequence number. The [interests](connections.md#setprocessnotifyinterests) only say who is woken for it: a connection that has set some is woken for those types alone, and one that never did for every type. For the others it waits in the queue. [binary]
+- Dock sends 1200 with `newo` as it starts, 1201 with the 24 bytes of [SetDockRectWithReason](displays-and-spaces.md#setdockrectwithreason) before it sets a new rectangle, and 1202 with `aleA` as the app switcher opens. [mac]
+
+Our server: unhandled.
+
 ## Finding the window at a point
 
 [How the server searches](../../internals/events-and-menus.md#which-window-is-at-a-point).
@@ -337,6 +371,51 @@ Gives the server the table that turns key codes into characters.
 
 Our server: stored, one table for the session as Apple's, and used for the characters of every key event. The table's outline is checked when it arrives, and one that fails leaves the session without a table. Damage deeper inside is found by the first key that reaches it, which drops the table. Both log a warning. At most 64 KiB. Differences from Apple's: a key with no output has 0 in fields 77 and 78, where Apple's sends uninitialized memory; and with no table at all, some Control and Command with Caps Lock combinations may give other characters, because Apple's has a separate Control map. [binary]
 
+### RegisterForKey
+
+`29344` · connection port · request 48 bytes · reply 36 bytes, status only · 4 samples (`goal27-mig-dock`)
+
+Makes the sender's process the one that a special key is for, or gives the key back.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn of the sender, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | key, 0 to 6: 1 and 2 are recorded. Which key each is, is unknown | [binary] |
+| request | 44 | u32 | 1 to register, 0 to give the key back; 1 in every sample | [binary] |
+
+- Status -50 for a key above 6, -600 for an unknown psn, 1010 for a psn that is not the sender's or a key it does not have to give back, and 1011 for a key that another process has. [binary]
+
+Our server: unhandled.
+
+### ExitSpecialKeyMode
+
+`29348` · connection port · request 36 bytes · one-way, no reply · 1 sample (`goal27-mig-dock`)
+
+Ends the mode that a special key is in. Dock sends it as the app switcher closes.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | key; 0x3e7, any, in the sample | [binary] |
+
+- The status is 0 whatever the server makes of it. [binary]
+
+Our server: unhandled.
+
+### SetGlobalHotKeyOperatingMode
+
+`29410` · connection port · request 36 bytes · reply 36 bytes, status only · 2 samples (`goal27-mig-dock`)
+
+Sets which hot keys work [inferred].
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | 2 as the app switcher opens and 0 as it closes | [mac] |
+
+- The server keeps it on the connection. [binary]
+
+Our server: unhandled.
+
 ## Cursors
 
 ### IsCursorRegistered
@@ -369,6 +448,48 @@ Sets the connection's cursor by name.
 | request | 40 | str | cursor name, padded; the three of [IsCursorRegistered](#iscursorregistered) | [mac] |
 
 Our server: stored. The cursor on screen does not change.
+
+### RegisterCursorImages
+
+`29493` · connection port · request 100 to 1252 bytes (152 recorded) · reply 40 bytes · 3 samples, and 1 in `goal27-mig-dock`
+
+Gives a cursor a name (`SLSRegisterCursorWithImages`), for [SetRegisteredCursor](#setregisteredcursor) to use it by. TextEdit registers `com.apple.cursor.34`, and Dock `com.apple.cursor.13` for the app switcher.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | the pixels of all images, 4 bytes each | [mac] |
+| request | 52 | u32 | the string's offset word, 0 in every sample; the stub does not read it | [binary] |
+| request | 56 | u32 | length of the name with its NUL, at most 128 | [binary] |
+| request | 60 | str | cursor name, padded; *n* is its padded length | [mac] |
+| request | 60+n | u8 | 1: the name is for the whole session, 0: for this connection; 1 in every sample | [binary] |
+| request | 64+n | u8 | 1: the connection takes the cursor at once; 1 in every sample | [binary] |
+| request | 68+n | f32 | width and height in points | [binary] |
+| request | 76+n | f32 | x and y of the point that is at the pointer | [binary] |
+| request | 84+n | u32 | number of frames, 1 in every sample | [binary] |
+| request | 88+n | f32 | how long a frame is shown, 0 in every sample | [binary] |
+| request | 92+n | u32 | number of words that follow, at most 256: four for each image | [binary] |
+| request | 96+n | u32 | for each image: width, height, first pixel, number of pixels (not read) | [binary] |
+| request | end - 4 | u32 | number of pixels out of line | [binary] |
+| reply | 36 | u32 | the seed of the session's cursor: 14, 16 (twice) and 18 in the samples | [binary] |
+
+- A name that is registered already gets the new cursor, with status 0. An empty name registers nothing. [binary]
+- A cursor for the session stays when its connection closes, which is why another TextEdit finds `com.apple.cursor.34`. One for the connection goes with it. A connection's own cursors are found before the session's. [binary]
+- The seed goes up with each change of the cursor and is also at 0x10 in the [scoreboard](formats.md#shared-pages) (`SLSCurrentCursorSeed`), so an app can tell whether its cursor is still the current one. The stub leaves the word unset for a cursor that is not taken at once. [binary]
+- Status 1001 for an image that is not inside the pixels. [binary]
+
+Our server: unhandled.
+
+### GetCursorScale
+
+`29335` · connection port · request 24 bytes · reply 40 bytes · 3 samples, and 1 in `goal27-mig-dock`
+
+Gets how much larger than normal the cursor is.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | f32 | 1.0 in every sample | [mac] |
+
+Our server: unhandled.
 
 ### ForceWaitCursorActive
 

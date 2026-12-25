@@ -27,6 +27,7 @@
 //!   and notifications as typed records).
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
+//! - [`surface`]: the routines of a window's surfaces, the layers of a window that show something of their own.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
 //! - [`formats`]: the data formats that messages of several of these modules carry:
 //!   - [`formats::plist`]: [`Plist`](formats::plist::Plist), the bytes of a binary property list, read and written by the
@@ -35,8 +36,8 @@
 //! - [`request`]: [`request::decode`], which validates a request and returns it typed.
 //!
 //! Sample counts in the documentation of a routine are requests in the four recordings together (`goal27-mig-paired`, `-2`,
-//! `-3` and `-nohost`); `tests/recordings.rs` prints them per routine and `harness/macos-probe/mig-samples.py --list` lists
-//! them.
+//! `-3` and `-nohost`) unless it names another one; `tests/recordings.rs` prints them per routine and
+//! `harness/macos-probe/mig-samples.py --list` lists them.
 //!
 //! How the messages reach the server (ports become handles, out-of-line memory a blob) is the relay's
 //! envelope, in `sugarplum-protocol`. The message layouts here are the envelope's payload.
@@ -59,6 +60,7 @@ pub mod routine;
 pub mod session;
 pub mod shmem;
 pub mod spaces;
+pub mod surface;
 mod table;
 pub mod transaction;
 pub mod window;

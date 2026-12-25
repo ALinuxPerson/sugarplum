@@ -101,7 +101,7 @@ Fields that are understood. Fields that are always 0, or whose meaning is unknow
 
 ## Shared pages
 
-Memory that the server hands out as memory entries and the client maps. No field of any page is decoded, except the two generations under [Window backing](#window-backing). Our server makes each page zeroed. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
+Memory that the server hands out as memory entries and the client maps. No field of any page is decoded, except the two generations under [Window backing](#window-backing) and the `u32` at 0x10 of the scoreboard, the [cursor's seed](events.md#registercursorimages). [binary] Our server makes each page zeroed. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).
 
 | Page | From | Size we make | Bytes the client maps | Client access | Tag |
 | --- | --- | --- | --- | --- | --- |

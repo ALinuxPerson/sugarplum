@@ -3,9 +3,32 @@
 mod base;
 mod impls;
 
-use sugarplum_models::DesktopRect;
+use sugarplum_models::{DesktopRect, SpaceId, SpaceType, SpaceUuid};
+
+use super::requests::SpaceCreate;
+use crate::macros::reply;
 
 pub use base::*;
+
+reply! {
+    /// The reply to [`SpaceCreate`](super::SpaceCreate), 44 bytes: a status of 0 and the Space.
+    SpaceCreateReply for SpaceCreate, 44 bytes
+    status body {
+        /// The new Space.
+        space: SpaceId,
+    }
+}
+
+/// A Space as [`managed_displays`] describes one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ManagedSpace {
+    /// The Space.
+    pub id: SpaceId,
+    /// Its type.
+    pub kind: SpaceType,
+    /// Its UUID, which the first user Space does not have.
+    pub uuid: Option<SpaceUuid>,
+}
 
 /// The reply to [`GetRevealedMenuBarBounds`](super::GetRevealedMenuBarBounds), 68 bytes: a status that is always 0 and a rectangle of four `f64`s, which are
 /// not aligned.

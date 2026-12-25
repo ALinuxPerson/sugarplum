@@ -23,6 +23,7 @@
 //! | [`Text`], [`Name`] | [`String`] | an inline string, refused if it is not UTF-8 |
 //! | [`LossyText`] | [`String`] | an inline string, with U+FFFD for what is not UTF-8 |
 //! | [`List`] | [`Vec`] of [`Words`] | a count, then the values |
+//! | [`InlineBytes`] | [`Vec<u8>`] | counted bytes, padded to four |
 //! | [`InlineRegion`] | [`Region`] | counted bytes, padded to four |
 //! | [`OutOfLine`] | [`Vec<u8>`] and types made from it, such as [`Plist`](crate::formats::plist::Plist), [`Region`], [`PropertyValue`](crate::window::PropertyValue) | a count, whose bytes are out of line |
 //! | [`OutOfLineList`] | [`Vec`] of [`Field`] | a count, whose words are out of line |
@@ -45,12 +46,13 @@
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
 //! `tests/stub_errors.rs` names the stubs and tests each rule.
 
-use euclid::Transform2D;
+use euclid::{Rect, Transform2D};
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
-    EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
-    SpaceId, SpaceMask, Stride, StructuralRegionId, SymbolicHotKey, TransformPlacement, UpdateSeed,
-    VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    DockOrientation, DockReason, EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale,
+    PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId,
+    SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel,
+    WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -117,6 +119,22 @@ impl Words for DesktopPoint {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(self.to_array())
+    }
+}
+
+/// A rectangle: x, y, the width and the height.
+impl<T: Field, U> Words for Rect<T, U> {
+    const WORDS: usize = 4;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        let [x, y, width, height] = body.value()?;
+        Ok(Self::new(
+            euclid::point2(x, y),
+            euclid::size2(width, height),
+        ))
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        let Self { origin, size } = self;
+        message.value([origin.x, origin.y, size.width, size.height])
     }
 }
 
@@ -260,13 +278,23 @@ impl Field for OrderMode {
         i32::from(self).word()
     }
 }
+impl Field for DockOrientation {
+    fn from_word(word: u32) -> Self {
+        i32::from_word(word).into()
+    }
+    fn word(self) -> u32 {
+        i32::from(self).word()
+    }
+}
 wire!(newtype Field:
     Pid,
     ConnectionId,
     DisplayId,
     DisplayChangedSeed,
+    DockReason,
     UpdateSeed,
     ColorSpaceId,
+    SurfaceId,
     SymbolicHotKey,
     SpaceMask,
     Stride,
@@ -620,6 +648,18 @@ impl<T: Words + Copy, const MAX: usize> Codec<Vec<T>> for List<MAX> {
     }
     fn write(value: &Vec<T>, message: MessageBuilder) -> MessageBuilder {
         message.list(value)
+    }
+}
+
+/// [`Codec`] of at most `MAX` bytes in the body, as they are.
+pub enum InlineBytes<const MAX: usize> {}
+
+impl<const MAX: usize> Codec<Vec<u8>> for InlineBytes<MAX> {
+    fn read(body: &mut BodyReader<'_>) -> Result<Vec<u8>, MigError> {
+        body.bytes(MAX).map(<[u8]>::to_vec)
+    }
+    fn write(value: &Vec<u8>, message: MessageBuilder) -> MessageBuilder {
+        message.bytes(value)
     }
 }
 

@@ -98,6 +98,13 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::RemoveRegion(_)
         | C::TrackingEnabled(_)
         | C::KeyTable(_) => Outcome::Stored,
+        C::AuxConnection(_)
+        | C::RegisterKey(_)
+        | C::HotKeyMode(_)
+        | C::ExitKeyMode(_)
+        | C::EventCapture(_)
+        | C::CursorScale(_)
+        | C::RegisterCursor(_) => Outcome::Unhandled,
     }
 }
 
@@ -230,6 +237,13 @@ impl<B: Backings> MachWindowServer<B> {
             | C::ObscureCursor(_)
             | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(mach, client, request),
+            C::AuxConnection(_)
+            | C::RegisterKey(_)
+            | C::HotKeyMode(_)
+            | C::ExitKeyMode(_)
+            | C::EventCapture(_)
+            | C::CursorScale(_)
+            | C::RegisterCursor(_) => Err(MigError::BadId),
         }
     }
 

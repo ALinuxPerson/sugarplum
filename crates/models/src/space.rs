@@ -16,6 +16,9 @@ pub enum SpaceType {
     User = 0,
     /// A Space the system owns, such as the Dock's.
     System = 2,
+    /// A Space of a connection, which goes with it: the Dock's, Mission Control's, the app switcher's and Notification
+    /// Center's are such.
+    Connection = 3,
     /// A fullscreen app's Space.
     Fullscreen = 4,
 }

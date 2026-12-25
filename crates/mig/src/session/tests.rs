@@ -1,6 +1,9 @@
+use std::time::Duration;
+
+use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    DesktopRect, DockOrientation, DockReason, MessageId, Pid, PortHandle, PortKind,
-    ProcessSerialNumber, ReturnCode,
+    DockOrientation, DockReason, MessageId, Pid, PortHandle, PortKind, ProcessSerialNumber,
+    ReturnCode,
 };
 use zerocopy::IntoBytes;
 
@@ -471,7 +474,7 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
 fn the_dock_reply_is_four_floats_the_reason_and_the_orientation() {
     // Big Sur's Dock at the time: x 43, y 730, 1193 by 70 as floats, reason 5, orientation 2.
     let reply = GetDockRectWithReasonReply {
-        rect: DesktopRect::new(43, 730, 1193, 70),
+        rect: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
         reason: DockReason(5),
         orientation: DockOrientation::Bottom,
     };
@@ -715,7 +718,7 @@ fn whole_replies_the_recordings_do_not_pin() {
     assert_eq!(watch.encode(), payload(expected));
 
     let dock = GetDockRectWithReasonReply {
-        rect: DesktopRect::new(-1, 2, 3, 4),
+        rect: Rect::new(point2(-1.0, 2.0), size2(3.0, 4.0)),
         reason: DockReason(5),
         orientation: DockOrientation::Other(6),
     };
@@ -738,4 +741,96 @@ fn whole_replies_the_recordings_do_not_pin() {
         3, 0, 4, 0,
     ];
     assert_eq!(spaces.encode(), payload(expected));
+}
+
+/// The 24 bytes of the Dock's rectangle, which it both broadcasts and sets: (43, 730, 1193, 70), reason 5, at the bottom.
+const DOCK_RECT: [u32; 6] = [0x422c_0000, 0x4436_8000, 0x4495_2000, 0x428c_0000, 5, 2];
+
+#[test]
+fn the_dock_sets_and_broadcasts_its_rectangle_as_recorded() {
+    let recorded = |words: &[u32]| {
+        words
+            .iter()
+            .flat_map(|word| word.to_le_bytes())
+            .collect::<Vec<_>>()
+    };
+    let rect = recorded(&DOCK_RECT);
+    let set = SetDockRectWithReason {
+        rect: Rect::new(point2(43.0, 730.0), size2(1193.0, 70.0)),
+        reason: DockReason(5),
+        orientation: DockOrientation::Bottom,
+    };
+    let bytes = [&recorded(&[0, 56, 0, 0, 0, 29446, 0, 1])[..], &rect].concat();
+    assert_eq!(set.encode(), bytes);
+    assert_eq!(
+        SetDockRectWithReason::decode(&Message::parse(&bytes).unwrap()),
+        Ok(set)
+    );
+    let post = PostBroadcastNotification {
+        kind: NotifyKind::DOCK_RECT,
+        payload: rect.clone(),
+    };
+    let bytes = [
+        &recorded(&[0, 64, 0, 0, 0, 29322, 0, 1, 1201, 24])[..],
+        &rect,
+    ]
+    .concat();
+    assert_eq!(post.encode(), bytes);
+    assert_eq!(
+        PostBroadcastNotification::decode(&Message::parse(&bytes).unwrap()),
+        Ok(post)
+    );
+}
+
+#[test]
+fn a_broadcast_is_as_long_as_its_count_padded_to_four() {
+    let decoded = |count: u32, bytes: &[u8]| {
+        let body = [
+            &[0; 8][..],
+            &1200_u32.to_le_bytes(),
+            &count.to_le_bytes(),
+            bytes,
+        ]
+        .concat();
+        let payload = crate::message::MessageBuilder::request(PostBroadcastNotification::ID)
+            .body(&body)
+            .build();
+        PostBroadcastNotification::decode(&Message::parse(&payload).unwrap())
+            .map(|post| post.payload)
+    };
+    assert_eq!(decoded(0, &[]), Ok(vec![]));
+    assert_eq!(decoded(3, b"abc\0"), Ok(b"abc".to_vec()));
+    assert_eq!(decoded(0x4000, &[1; 0x4000]), Ok(vec![1; 0x4000]));
+    for (count, bytes) in [
+        (4, &b"abcdefgh"[..]),
+        (5, b"abcd"),
+        (u32::MAX, b"abcd"),
+        (0x4001, &[1; 0x4004]),
+    ] {
+        assert_eq!(
+            decoded(count, bytes),
+            Err(MigError::BadArguments),
+            "{count}"
+        );
+    }
+}
+
+#[test]
+fn how_long_an_app_is_unresponsive_is_a_float() {
+    let words = |reply: EventAppUnresponsiveStatusReply| {
+        reply.encode()[24..]
+            .as_chunks()
+            .0
+            .iter()
+            .map(|&word| u32::from_le_bytes(word))
+            .collect::<Vec<_>>()
+    };
+    // The recorded reply for an app that takes its events.
+    let responsive = EventAppUnresponsiveStatusReply::default();
+    assert_eq!(words(responsive), [0, 1, 0, 0, 0]);
+    let stuck = EventAppUnresponsiveStatusReply {
+        unresponsive_for: Duration::from_millis(2500),
+        flags: UnresponsiveFlags::from_bits_retain(3),
+    };
+    assert_eq!(words(stuck), [0, 1, 0, 0x4020_0000, 3]);
 }

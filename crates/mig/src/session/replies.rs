@@ -3,15 +3,18 @@
 mod base;
 mod impls;
 
-use sugarplum_models::{DesktopRect, DockOrientation, DockReason, ReturnCode};
+use std::time::Duration;
 
-use super::Word;
+use euclid::Rect;
+use sugarplum_models::{Desktop, DockOrientation, DockReason, ReturnCode};
+
 use super::requests::{
     GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
     GetWindowServerTimebase, PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
     SessionDeathWatchPort,
 };
+use super::{UnresponsiveFlags, Word};
 use crate::macros::reply;
 
 pub use base::*;
@@ -91,14 +94,24 @@ reply! {
 /// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason) (60 bytes): a status, the rectangle as four `f32` (x, y, width,
 /// height), the reason (5 in 17 of 17) and the orientation (2, the bottom, in 17 of 17). The order of the last
 /// two is the one the overlay's `SLSGetDockRectWithOrientation` documents (reason, then orientation).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GetDockRectWithReasonReply {
-    /// The Dock's bounds.
-    pub rect: DesktopRect,
+    /// The Dock's bounds in points.
+    pub rect: Rect<f32, Desktop>,
     /// Why it has them.
     pub reason: DockReason,
     /// Which edge it is on.
     pub orientation: DockOrientation,
+}
+
+/// The reply to [`EventAppUnresponsiveStatus`](super::EventAppUnresponsiveStatus) (44 bytes): a status of 0, a number of
+/// seconds as an `f32` and a flags word, both 0 in 4 of 4.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct EventAppUnresponsiveStatusReply {
+    /// For how long the app has not taken its events, or 0 if it does.
+    pub unresponsive_for: Duration,
+    /// How it is doing.
+    pub flags: UnresponsiveFlags,
 }
 
 reply! {

@@ -11,15 +11,18 @@ use crate::macros::calls;
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{Routine, routine_by_id, served_on};
 use crate::session::{
-    CreateApplication, GetAppearanceTheme, GetDebugOptions, GetDevices, GetDisplaySystemState,
-    GetDockRectWithReason, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
-    GetWindowServerTimebase, PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
-    SessionDeathWatchPort, SetConnectionNotifyInterests, SetFrontProcess, SetGestureEventSubmask,
-    SetNotifications, SetProcessNotifyInterests,
+    CreateApplication, EventAppUnresponsiveStatus, GetAppearanceTheme, GetDebugOptions, GetDevices,
+    GetDisplaySystemState, GetDockRectWithReason, GetMenuBarAutohideEnabled,
+    GetSpaceManagementMode, GetSystemUIHasRTLDirection, GetWindowServerTimebase,
+    InitialEnableOfDisplayUpdates, PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
+    ServerMightHaveAcceleration, SessionDeathWatchPort, SetConnectionNotifyInterests,
+    SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask, SetNotifications,
+    SetProcessNotifyInterests, SetUniversalOwner,
 };
 use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
 use crate::spaces::SpaceCall;
+use crate::surface::SurfaceCall;
 use crate::window::WindowCall;
 
 calls! {
@@ -50,6 +53,12 @@ calls! {
         SessionDeathWatchPort(SessionDeathWatchPort),
         GetDevices(GetDevices),
         GetDisplaySystemState(GetDisplaySystemState),
+        SetUniversalOwner(SetUniversalOwner),
+        SetDockRectWithReason(SetDockRectWithReason),
+        PostBroadcastNotification(PostBroadcastNotification),
+        GetMenuBarAutohideEnabled(GetMenuBarAutohideEnabled),
+        EventAppUnresponsiveStatus(EventAppUnresponsiveStatus),
+        InitialEnableOfDisplayUpdates(InitialEnableOfDisplayUpdates),
     }
     groups {
         /// A window routine, see [`window`](crate::window).
@@ -60,6 +69,8 @@ calls! {
         Spaces(SpaceCall),
         /// A routine of a window's backing, see [`backing`](crate::backing).
         Backing(BackingCall),
+        /// A routine of a window's surfaces, see [`surface`](crate::surface).
+        Surface(SurfaceCall),
     }
     otherwise {
         /// A routine the server has, valid in size and shape, that is not decoded yet.
@@ -912,8 +923,8 @@ mod tests {
                 typed += 1;
             }
         }
-        // 75 when this was written, by hand or with `request!`.
-        assert!(typed >= 75, "only {typed} typed routines were checked");
+        // 95 when this was written, by hand or with `request!`.
+        assert!(typed >= 95, "only {typed} typed routines were checked");
     }
 
     #[test]
@@ -924,6 +935,7 @@ mod tests {
             ConnectionCall::IDS,
             SpaceCall::IDS,
             BackingCall::IDS,
+            SurfaceCall::IDS,
         ]
         .concat();
         for id in &ids {

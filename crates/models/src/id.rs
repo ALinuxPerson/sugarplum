@@ -112,6 +112,11 @@ impl WindowId {
     pub const MENU_BAR: Self = Self(3);
 }
 
+impl SurfaceId {
+    /// No surface.
+    pub const NONE: Self = Self(0);
+}
+
 impl DisplayId {
     /// The only display.
     pub const MAIN: Self = Self(1);
@@ -131,7 +136,8 @@ impl Pid {
 }
 
 newtype! {
-    /// A surface within one window (`CGSSurfaceID`). Zero names no surface.
+    /// A window's surface (`CGSSurfaceID`). Its number is unique in the session, not only in the window. Zero names no
+    /// surface.
     SurfaceId(u32)
 }
 newtype! {
@@ -245,11 +251,15 @@ impl ReturnCode {
     /// `kCGErrorIllegalArgument`: `CreateWindow`'s answer to a backing type it does not take, and the Spaces and
     /// transaction routines' to a display, Space, window or list that does not exist or is malformed.
     pub const CG_ILLEGAL_ARGUMENT: Self = Self(1001);
+    /// `kCGErrorInvalidConnection`: `SetAuxConn`'s answer to a connection that does not exist or is not the sender's.
+    pub const CG_INVALID_CONNECTION: Self = Self(1002);
     /// `kCGErrorRangeCheck`: the answer of `GetSymbolicHotKeyRepresentation` and `GetSymbolicHotKeyValue` to an id past the
     /// last hot key, and of `RemoveHotKey` to one that is not set.
     pub const CG_RANGE_CHECK: Self = Self(1007);
     /// `kCGErrorInvalidOperation`: `SpaceGetType`'s answer to a Space that does not exist.
     pub const CG_INVALID_OPERATION: Self = Self(1010);
+    /// `kCGErrorNoneAvailable`: `RegisterForKey`'s answer for a key that another process has.
+    pub const CG_NONE_AVAILABLE: Self = Self(1011);
     /// `procNotFound`: the Carbon status for a process serial number nobody registered.
     pub const PROC_NOT_FOUND: Self = Self(-600);
     /// `paramErr`.

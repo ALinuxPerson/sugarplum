@@ -2,6 +2,7 @@
 """Write one client's recorded MIG requests in the relay's forwarded form, for the replay tests of windowserver-mach.
 
 Usage: mig-fixture.py RECORDING --app NAME --routines A,B,... [--limit N] > fixture.txt
+       mig-fixture.py RECORDING --ports PORT,PORT,... --routines A,B,... [--limit N] > fixture.txt
        mig-fixture.py --self-test
 
 RECORDING is a `ws-dtrace.txt` of ws-mig.d. The client is the one whose `CreateApplication` carries NAME. Each output
@@ -9,6 +10,9 @@ line is `<msgh_id> <request hex> <reply hex>`: the request as the relay forwards
 out-of-line descriptor's address replaced by its offset in the blob, the blob appended) and the reply message
 WindowServer built (empty if the recording has none). Requests of routines not in --routines are left out, and so are
 requests the recording cut short (nothing is padded); the leading `#` lines say which.
+
+An app with several connections, or one that starts more than once in a recording, is named by its connection ports instead (the
+`local` fields of its `req` records). Each line then ends with a fourth field, the position of the request's port in PORTS.
 """
 import argparse
 import collections
@@ -59,16 +63,20 @@ def forwarded(call):
     return bytes(data) + bytes(blob)
 
 
-def fixture_lines(all_calls, app, wanted, limit):
-    """The fixture lines for one client's calls: the client is the one whose `CreateApplication` carries `app`.
+def port_of_app(all_calls, app):
+    """The port of the client whose `CreateApplication` carries `app`."""
+    return next(c.local for c in all_calls if c.name == "CreateApplication" and app.encode() in bytes(c.request.data))
 
-    Returns the lines, the left-out routine names (a Counter) and the client's port.
+
+def fixture_lines(all_calls, ports, wanted, limit):
+    """The fixture lines for the calls on `ports`, and the left-out routine names (a Counter).
+
+    With more than one port, each line ends with the position of its own.
     """
-    local = next(c.local for c in all_calls if c.name == "CreateApplication" and app.encode() in bytes(c.request.data))
     left_out = collections.Counter()
     lines = []
     for call in all_calls:
-        if call.local != local or call.name not in wanted:
+        if call.local not in ports or call.name not in wanted:
             continue
         request = forwarded(call)
         if request is None:
@@ -77,10 +85,11 @@ def fixture_lines(all_calls, app, wanted, limit):
         # A reply the dump cut short is not a recorded reply either.
         whole = call.reply is not None and len(call.reply.data) == int(call.reply.fields["size"])
         reply = bytes(call.reply.data).hex() if whole else ""
-        lines.append("%d %s %s" % (call.msgh_id, request.hex(), reply))
+        line = "%d %s %s" % (call.msgh_id, request.hex(), reply)
+        lines.append("%s %d" % (line, ports.index(call.local)) if len(ports) > 1 else line)
         if len(lines) >= limit:
             break
-    return lines, left_out, local
+    return lines, left_out
 
 
 def dump(header, data):
@@ -115,8 +124,10 @@ def self_test():
         # Another client's request is not this client's.
         dump("2 req _XPlain tid=2 id=7000 size=%d bits=0x1112 remote=0x100 local=0xbb" % len(simple), simple),
     ])
-    lines, left_out, local = fixture_lines(ms.calls(ms.parse(text)), "TestApp", {"Plain", "Complex", "Cut"}, 400)
+    calls = list(ms.calls(ms.parse(text)))
+    local = port_of_app(calls, "TestApp")
     assert local == "0xaa", local
+    lines, left_out = fixture_lines(calls, [local], {"Plain", "Complex", "Cut"}, 400)
     assert dict(left_out) == {"Cut": 1}, left_out
     assert len(lines) == 2, lines
     # The plain request: remote, local and voucher cleared, bits reduced to the complex flag (0), nothing appended.
@@ -128,7 +139,11 @@ def self_test():
     want_complex = cleared + struct.pack("<I", 2) + port_descriptor + want_ool + bytes(range(8))
     assert lines[1] == "7001 %s " % want_complex.hex(), lines[1]
     # A limit stops the output.
-    assert len(fixture_lines(ms.calls(ms.parse(text)), "TestApp", {"Plain", "Complex"}, 1)[0]) == 1
+    assert len(fixture_lines(calls, [local], {"Plain", "Complex"}, 1)[0]) == 1
+    # Two ports: both clients' requests in the recording's order, each with the position of its port.
+    both, _ = fixture_lines(calls, ["0xbb", "0xaa"], {"Plain"}, 400)
+    assert [line.rsplit(" ", 1)[1] for line in both] == ["1", "0"], both
+    assert both[1] == "7000 %s  0" % want_plain.hex(), both
     print("self-test ok", file=sys.stderr)
     return 0
 
@@ -137,21 +152,26 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("recording", type=Path, nargs="?")
     ap.add_argument("--app")
+    ap.add_argument("--ports", help="connection ports as the recording writes them, such as 0x1f11b,0x1eb1b")
     ap.add_argument("--routines")
     ap.add_argument("--limit", type=int, default=400)
     ap.add_argument("--self-test", action="store_true")
     args = ap.parse_args()
     if args.self_test:
         return self_test()
-    if not (args.recording and args.app and args.routines):
-        ap.error("give RECORDING, --app and --routines")
+    if not (args.recording and args.routines and bool(args.app) != bool(args.ports)):
+        ap.error("give RECORDING, --routines and one of --app and --ports")
     wanted = set(args.routines.split(","))
-    lines, left_out, local = fixture_lines(ms.calls(ms.parse(args.recording.read_text(errors="replace"))), args.app, wanted, args.limit)
+    calls = list(ms.calls(ms.parse(args.recording.read_text(errors="replace"))))
+    ports = args.ports.split(",") if args.ports else [port_of_app(calls, args.app)]
+    lines, left_out = fixture_lines(calls, ports, wanted, args.limit)
     print("# Recorded bytes only (written by harness/macos-probe/mig-fixture.py from %s): `<msgh_id> <request> <reply>`," % args.recording.parent.name)
     print("# the request in the relay's forwarded form, the reply as WindowServer built it. Requests the recording cut short")
     print("# are left out: " + (", ".join("%s x%d" % item for item in sorted(left_out.items())) or "none") + ".")
+    if len(ports) > 1:
+        print("# The last field is the connection: the position of its port in %s." % ", ".join(ports))
     print("\n".join(lines))
-    print("%d requests of %s on port %s, %d left out as truncated" % (len(lines), args.app, local, sum(left_out.values())), file=sys.stderr)
+    print("%d requests of %s on %s, %d left out as truncated" % (len(lines), args.app or "one app", ", ".join(ports), sum(left_out.values())), file=sys.stderr)
     return 0
 
 

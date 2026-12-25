@@ -5,6 +5,7 @@
 
 mod display_state;
 
+use euclid::Rect;
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::session::{
@@ -107,7 +108,7 @@ impl<B: Backings> MachWindowServer<B> {
     pub(super) fn dock_rect(&self) -> Answer {
         let dock = self.server.dock_bounds();
         reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: dock.rect,
+            rect: Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
             reason: dock.reason,
             orientation: dock.orientation,
         }))
@@ -617,7 +618,7 @@ mod tests {
             &RequestMessage::encode(&GetDockRectWithReason),
         );
         let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: dock.rect,
+            rect: Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
             reason: dock.reason,
             orientation: dock.orientation,
         });

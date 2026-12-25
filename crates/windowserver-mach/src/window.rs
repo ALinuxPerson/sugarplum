@@ -100,6 +100,7 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::MainAppearance(_)
         | W::ShadowProperties(_)
         | W::CornerMask(_) => Outcome::Stored,
+        W::TrustedForObscuring(_) => Outcome::Unhandled,
     }
 }
 
@@ -158,6 +159,7 @@ impl<B: Backings> MachWindowServer<B> {
                 }
                 return words::<BlockWindowOrdering, _>([0]);
             }
+            W::TrustedForObscuring(_) => return Err(MigError::BadId),
             W::MouseFocus(request) => {
                 tracing::debug!(
                     pid = pid.0,
@@ -326,7 +328,8 @@ impl<B: Backings> MachWindowServer<B> {
             | W::RoutingRecords(_)
             | W::SnappingRects(_)
             | W::BlockOrdering(_)
-            | W::MouseFocus(_) => unreachable!("handled in `window_call`"),
+            | W::MouseFocus(_)
+            | W::TrustedForObscuring(_) => unreachable!("handled in `window_call`"),
             W::GetTags(_) => {
                 let tags = self
                     .server
@@ -822,6 +825,7 @@ const fn named_window(call: &WindowCall) -> WindowId {
         | W::SnappingRects(_)
         | W::BlockOrdering(_)
         | W::MouseFocus(_) => WindowId::NONE,
+        W::TrustedForObscuring(r) => r.wid,
         W::Shape(r) => r.wid,
         W::OpaqueShape(r) => r.wid,
         W::EventShape(r) => r.wid,

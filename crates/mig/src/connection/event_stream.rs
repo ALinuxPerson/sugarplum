@@ -7,7 +7,7 @@
 //! ```text
 //! record = u32 kind, u32 len, then `len` bytes
 //! kind 0 = an event:        a u32 format word (3 in every sample, stored big-endian), then fields to the end
-//! kind 1 = a notification:  a u32 notification type, then its payload (the first 8 bytes are a sequence number)
+//! kind 1 = a notification:  a u32 notification type, a u32 sequence number, a u32 0, then its payload
 //! field  = u32 key (id = key & 0x3fff, type = key >> 14 & 3, count = key >> 16), then `count` values
 //!          type 0: 8-byte integers   type 1: 4-byte integers   type 3: 4-byte big-endian IEEE floats
 //! ```
@@ -18,6 +18,8 @@
 //! streams and over arbitrary bytes).
 //!
 //! What the fields mean is in `docs/internals/windowserver-mig.md`; [`field`] names the ones the server fills.
+
+use crate::session::NotifyKind;
 
 /// The record kinds of a stream.
 const KIND_EVENT: u32 = 0;
@@ -275,18 +277,50 @@ impl EventRecord {
     }
 }
 
+/// A notification record.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NotificationRecord {
+    /// Its type.
+    pub kind: NotifyKind,
+    /// Its number, counted across the session: a notification has the same one for every connection.
+    pub sequence: u32,
+    /// What is after the number and a word that is 0 in every sample, by type: empty for 1507 and 1508.
+    pub payload: Vec<u8>,
+}
+
+impl NotificationRecord {
+    /// `at` is where the record starts in the stream, which errors name.
+    fn decode(body: &[u8], at: usize) -> Result<Self, StreamError> {
+        let word = |index: usize| u32_at(body, 4 * index).ok_or(StreamError::ShortRecord { at });
+        let (kind, sequence, zero) = (word(0)?, word(1)?, word(2)?);
+        if zero != 0 {
+            return Err(StreamError::NotificationWord { at, word: zero });
+        }
+        Ok(Self {
+            kind: NotifyKind(kind),
+            sequence,
+            payload: body[12..].to_vec(),
+        })
+    }
+
+    /// The bytes after the record's header.
+    fn encode(&self) -> Vec<u8> {
+        let mut body: Vec<u8> = [self.kind.0, self.sequence, 0]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        body.extend(&self.payload);
+        body
+    }
+}
+
 /// One record of a stream.
 #[derive(Clone, Debug, PartialEq)]
 pub enum StreamRecord {
     /// An input or system event.
     Event(EventRecord),
-    /// A connection notification: its type and the payload that follows (a sequence number, then type-specific data).
-    Notification {
-        /// The notification type (1508, 1507, 912, ... in the samples).
-        kind: u32,
-        /// The bytes after the type word.
-        payload: Vec<u8>,
-    },
+    /// A connection notification.
+    Notification(NotificationRecord),
 }
 
 /// Why a stream does not decode.
@@ -314,11 +348,19 @@ pub enum StreamError {
         /// The kind.
         kind: u32,
     },
-    /// An event shorter than its format word, or a notification shorter than its type word.
+    /// An event shorter than its format word, or a notification shorter than its three words.
     #[error("the record at offset {at} is too short for its kind")]
     ShortRecord {
         /// Where the record starts.
         at: usize,
+    },
+    /// A notification whose third word, 0 in every sample, is something else.
+    #[error("the notification at offset {at} has {word} after its sequence number")]
+    NotificationWord {
+        /// Where the record starts.
+        at: usize,
+        /// The word.
+        word: u32,
     },
     /// A field key with fewer than 4 bytes left.
     #[error("a field key is cut off at offset {at}")]
@@ -445,10 +487,7 @@ impl StreamRecord {
                 .ok_or(StreamError::RecordPastEnd { at, len })?;
             records.push(match kind {
                 KIND_EVENT => Self::Event(decode_event(body, at)?),
-                KIND_NOTIFICATION => Self::Notification {
-                    kind: u32_at(body, 0).ok_or(StreamError::ShortRecord { at })?,
-                    payload: body[4..].to_vec(),
-                },
+                KIND_NOTIFICATION => Self::Notification(NotificationRecord::decode(body, at)?),
                 kind => return Err(StreamError::UnknownKind { at, kind }),
             });
             at = start + body.len();
@@ -496,9 +535,8 @@ impl StreamRecord {
                 }
                 KIND_EVENT
             }
-            Self::Notification { kind, payload } => {
-                body.extend(kind.to_le_bytes());
-                body.extend(payload);
+            Self::Notification(notification) => {
+                body = notification.encode();
                 KIND_NOTIFICATION
             }
         };
@@ -515,7 +553,7 @@ impl StreamRecord {
     pub const fn as_event(&self) -> Option<&EventRecord> {
         match self {
             Self::Event(event) => Some(event),
-            Self::Notification { .. } => None,
+            Self::Notification(_) => None,
         }
     }
 }
@@ -561,7 +599,7 @@ mod tests {
                         assert_eq!(event.format, EVENT_FORMAT);
                         assert!(event.event_type().is_some());
                     }
-                    StreamRecord::Notification { .. } => notifications += 1,
+                    StreamRecord::Notification(_) => notifications += 1,
                 }
             }
         }
@@ -613,23 +651,21 @@ mod tests {
     }
 
     #[test]
-    fn a_notification_keeps_its_type_and_payload() {
-        let record = StreamRecord::Notification {
-            kind: 1508,
-            payload: vec![0x86, 0, 0, 0, 0, 0, 0, 0],
-        };
-        let bytes = record.encode().unwrap();
-        assert_eq!(bytes[..8], [1, 0, 0, 0, 12, 0, 0, 0]);
-        assert_eq!(StreamRecord::decode_stream(&bytes).unwrap(), vec![record]);
-        // A notification with no payload is a type word alone.
-        let bare = StreamRecord::Notification {
-            kind: 9,
-            payload: Vec::new(),
-        };
-        assert_eq!(
-            StreamRecord::decode_stream(&bare.encode().unwrap()).unwrap(),
-            vec![bare]
-        );
+    fn a_notification_keeps_its_type_number_and_payload() {
+        for (kind, payload) in [(1508, vec![]), (912, vec![0x44, 0, 0, 0])] {
+            let record = StreamRecord::Notification(NotificationRecord {
+                kind: NotifyKind(kind),
+                sequence: 0x86,
+                payload,
+            });
+            let bytes = record.encode().unwrap();
+            let length = (bytes.len() - 8) as u32;
+            assert_eq!(
+                bytes[..20],
+                [1, length, kind, 0x86, 0].map(u32::to_le_bytes).concat()
+            );
+            assert_eq!(StreamRecord::decode_stream(&bytes).unwrap(), vec![record]);
+        }
     }
 
     #[test]
@@ -642,15 +678,16 @@ mod tests {
         let decode = StreamRecord::decode_stream;
         // A header cut short, at the start and after a whole record.
         assert_eq!(decode(&[0, 0, 0]), Err(StreamError::ShortHeader { at: 0 }));
-        let whole = StreamRecord::Notification {
-            kind: 1,
+        let whole = StreamRecord::Notification(NotificationRecord {
+            kind: NotifyKind(1),
+            sequence: 0,
             payload: vec![],
-        }
+        })
         .encode()
         .unwrap();
         let mut two = whole.clone();
         two.extend([0, 0, 0, 0, 1, 0]);
-        assert_eq!(decode(&two), Err(StreamError::ShortHeader { at: 12 }));
+        assert_eq!(decode(&two), Err(StreamError::ShortHeader { at: 20 }));
         // A length past the end, also the largest one.
         assert_eq!(
             decode(&[1, 0, 0, 0, 9, 0, 0, 0, 0, 0, 0, 0]),
@@ -668,14 +705,20 @@ mod tests {
             decode(&[2, 0, 0, 0, 0, 0, 0, 0]),
             Err(StreamError::UnknownKind { at: 0, kind: 2 })
         );
-        // Too short for the kind: an event with no format word, a notification with no type word.
+        // Too short for the kind: an event with no format word, a notification with only a type and part of a number.
         assert_eq!(
             decode(&[0, 0, 0, 0, 2, 0, 0, 0, 0, 0]),
             Err(StreamError::ShortRecord { at: 0 })
         );
         assert_eq!(
-            decode(&[1, 0, 0, 0, 3, 0, 0, 0, 1, 2, 3]),
+            decode(&[1, 0, 0, 0, 7, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7]),
             Err(StreamError::ShortRecord { at: 0 })
+        );
+        let mut odd = whole;
+        odd[16] = 1;
+        assert_eq!(
+            decode(&odd),
+            Err(StreamError::NotificationWord { at: 0, word: 1 })
         );
         // A field key with fewer than four bytes left.
         assert_eq!(

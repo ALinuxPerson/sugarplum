@@ -14,7 +14,7 @@ mod requests;
 use std::fmt;
 
 use bitflags::bitflags;
-use sugarplum_models::DisplayUuid;
+use sugarplum_models::{DisplayUuid, Pid, SpaceType};
 
 use crate::body::{BodyReader, Codec, LossyText};
 use crate::macros::wire;
@@ -116,6 +116,43 @@ bitflags! {
 }
 
 wire!(bitflags Field: WindowListOptions);
+
+bitflags! {
+    /// How [`SpaceCreate`] makes a Space. The name is ours; the meaning is read from the server's binary.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SpaceCreateOptions: u32 {
+        /// The Space is the connection's and goes with it.
+        const CONNECTION = 0x1;
+    }
+}
+
+wire!(bitflags Field: SpaceCreateOptions);
+
+/// The type a [`SpaceCreate`] asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NewSpaceType {
+    /// A type that is known.
+    Known(SpaceType),
+    /// A number that is none.
+    Other(i32),
+}
+
+impl From<i32> for NewSpaceType {
+    fn from(number: i32) -> Self {
+        SpaceType::try_from(number).map_or(Self::Other(number), Self::Known)
+    }
+}
+
+/// The Space a [`SpaceCreate`] asks for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NewSpace {
+    /// Its type (`type`).
+    pub kind: NewSpaceType,
+    /// What the client calls it (`uuid`), or empty: a plain name such as `dock` in every sample, and no UUID.
+    pub identifier: String,
+    /// The processes it is for (`pid`): Notification Center names its own, and Dock none.
+    pub pids: Vec<Pid>,
+}
 
 #[cfg(test)]
 mod tests;

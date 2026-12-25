@@ -75,6 +75,7 @@ calls! {
         Reorder(ReorderWindows),
         Constraints(PackagesSetWindowConstraints),
         MenuBars(SetMenuBars),
+        TrustedForObscuring(WindowSetTrustedForObscuring),
     }
 }
 
@@ -726,6 +727,19 @@ request! {
         w10: u32,
         /// The high word of the sixth `f64`.
         w11: u32,
+    }
+}
+
+request! {
+    /// `WindowSetTrustedForObscuring` (29679, 2 samples in `goal27-mig-dock`, no reply port): say that a window may cover
+    /// others without counting as something that hides them. Dock says it of one window. What it changes is not understood.
+    /// The status is 1001 for a window that does not exist and 1002 for a process without the entitlement.
+    #[derive(Copy, Eq)]
+    WindowSetTrustedForObscuring = 29679 {
+        /// The window.
+        wid: WindowId,
+        /// Whether it is trusted, true in every sample.
+        trusted: bool,
     }
 }
 

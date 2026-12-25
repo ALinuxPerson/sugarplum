@@ -3,12 +3,12 @@
 use sugarplum_models::ReturnCode;
 
 use super::{
-    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply,
-    GetWindowListWithTagsReply, HotKeyState,
+    GetCursorScaleReply, GetSymbolicHotKeyRepresentationReply,
+    GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply, HotKeyState,
 };
 use crate::connection::requests::{
     CopyColorSpace, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
-    DequeueHideOrShowServiceReq, DisplayGetRefreshTiming, GetConnectionProperty,
+    DequeueHideOrShowServiceReq, DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale,
     GetKeyFocusProcess, GetOnScreenWindowCount, GetPortStreamOutofline,
     GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags,
     IsSymbolicHotKeyEnabled, RegisterColorSpace, ReserveStructuralRegionIDRange,
@@ -19,6 +19,18 @@ use crate::message::MessageBuilder;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::WordsReply;
+
+impl ReplyMessage for GetCursorScaleReply {
+    type Request = GetCursorScale;
+
+    fn encode(&self) -> Vec<u8> {
+        MessageBuilder::reply_to(GetCursorScale::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(self.scale)
+            .build()
+    }
+}
 
 impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
     type Request = GetSymbolicHotKeyRepresentation;

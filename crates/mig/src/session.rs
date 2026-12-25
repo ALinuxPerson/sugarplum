@@ -12,6 +12,8 @@ pub mod display_state;
 mod replies;
 mod requests;
 
+use bitflags::bitflags;
+
 use crate::macros::wire;
 
 pub use replies::*;
@@ -28,6 +30,36 @@ wire!(newtype Field: Word);
 pub struct NotifyKind(pub u32);
 
 wire!(newtype Field: NotifyKind);
+
+impl NotifyKind {
+    /// Dock's `newo`, once at each launch, by the four bytes it carries. What it says is not understood.
+    pub const DOCK_STARTED: Self = Self(1200);
+    /// The Dock's rectangle changed: the payload is the body of a [`SetDockRectWithReason`] after the NDR record.
+    pub const DOCK_RECT: Self = Self(1201);
+
+    /// The kinds a client may post itself ([`PostBroadcastNotification`]). Only the first three are in the recording.
+    pub const BROADCASTS: [Self; 7] = [
+        Self::DOCK_STARTED,
+        Self::DOCK_RECT,
+        Self(1202),
+        Self(1204),
+        Self(1205),
+        Self(1207),
+        Self(1208),
+    ];
+}
+
+bitflags! {
+    /// How an app is doing that may have stopped taking its events: empty for one that takes them. Read from the server's
+    /// binary, which sets three bits.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UnresponsiveFlags: u32 {
+        /// The bits that are not understood.
+        const UNDECODED = 0x1 | 0x2 | 0x4;
+    }
+}
+
+wire!(bitflags Field: UnresponsiveFlags);
 
 /// A gesture event mask: bits of Big Sur's gesture event types, not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

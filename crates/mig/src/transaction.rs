@@ -1,7 +1,8 @@
 //! `TransactionCommitAsync`: the operations an app collected in a SkyLight transaction, and the packed list they are in.
 //!
 //! The format is from the disassembly of the server's stub and of the reader it hands the list to, in SkyLight 20G1443, and
-//! agrees with the 84 samples of the Big Sur recordings, which have only the four operations of [`Operation`].
+//! agrees with the 84 samples of the first Big Sur recordings and the 6 of `goal27-mig-dock`, which have only the operations
+//! of [`Operation`].
 
 use sugarplum_models::{MessageId, OrderMode, WindowId, WindowLevel};
 
@@ -85,6 +86,14 @@ pub enum Operation {
         /// Its new level.
         level: WindowLevel,
     },
+    /// Opcode 0x13, `SLSTransactionSetWindowSystemLevel`: a level that takes the place of the window's own until it is
+    /// cleared. Dock's app switcher has one, in the only sample.
+    SetSystemLevel {
+        /// The window.
+        wid: WindowId,
+        /// Its system level.
+        level: WindowLevel,
+    },
     /// Opcode 0x16, `SLSTransactionResetWindow`.
     Reset {
         /// The window.
@@ -100,6 +109,7 @@ impl Opcode {
     const ORDER: Self = Self(0x01);
     const ORDER_GROUP: Self = Self(0x02);
     const SET_LEVEL: Self = Self(0x06);
+    const SET_SYSTEM_LEVEL: Self = Self(0x13);
     const RESET: Self = Self(0x16);
     /// The last opcode the server has an operation for.
     const LAST: Self = Self(0x3d);
@@ -142,7 +152,12 @@ impl OperationList {
                             relative,
                         })
                 }
-                Opcode::SET_LEVEL => reader.set_level(),
+                Opcode::SET_LEVEL => reader
+                    .window_and_level()
+                    .map(|(wid, level)| Operation::SetLevel { wid, level }),
+                Opcode::SET_SYSTEM_LEVEL => reader
+                    .window_and_level()
+                    .map(|(wid, level)| Operation::SetSystemLevel { wid, level }),
                 Opcode::RESET => reader.window().map(|wid| Operation::Reset { wid }),
                 _ if (1..=Opcode::LAST.0).contains(&opcode.0) => {
                     list.unread_opcode = Some(opcode);
@@ -184,8 +199,14 @@ impl OperationList {
                     bytes.push(i32::from(mode) as u8);
                     pack(relative.0.into(), &mut bytes);
                 }
-                Operation::SetLevel { wid, level } => {
-                    bytes.push(Opcode::SET_LEVEL.0);
+                Operation::SetLevel { wid, level } | Operation::SetSystemLevel { wid, level } => {
+                    let own = matches!(operation, Operation::SetLevel { .. });
+                    let opcode = if own {
+                        Opcode::SET_LEVEL
+                    } else {
+                        Opcode::SET_SYSTEM_LEVEL
+                    };
+                    bytes.push(opcode.0);
                     pack(wid.0.into(), &mut bytes);
                     pack(i32::from(level).into(), &mut bytes);
                 }
@@ -251,11 +272,9 @@ impl PackedReader<'_> {
         Some((wid, mode, self.window()?))
     }
 
-    fn set_level(&mut self) -> Option<Operation> {
-        Some(Operation::SetLevel {
-            wid: self.window()?,
-            level: WindowLevel::from(self.integer()? as i32),
-        })
+    fn window_and_level(&mut self) -> Option<(WindowId, WindowLevel)> {
+        let wid = self.window()?;
+        Some((wid, WindowLevel::from(self.integer()? as i32)))
     }
 }
 
@@ -281,7 +300,8 @@ mod tests {
 
     #[test]
     fn recorded_lists_are_read_and_written_back() {
-        // Lists of the recordings: a sheet that opens, one that closes, and a menu that gets its level.
+        // Lists of the recordings: a sheet that opens, one that closes, a menu that gets its level, and the app switcher
+        // that opens.
         let sheet = [
             0x02, 0x10, 0x47, 0x01, 0x10, 0x3f, 0x06, 0x10, 0x48, 0x00, 0x06, 0x10, 0x48, 0x00,
             0xff,
@@ -293,6 +313,13 @@ mod tests {
         let menu = [
             0x06, 0x10, 0x4b, 0x10, 0x65, 0x06, 0x10, 0x4b, 0x10, 0x65, 0xff,
         ];
+        let switcher = [
+            0x13, 0x10, 0x58, 0x20, 0x01, 0xf2, 0x02, 0x10, 0x58, 0x01, 0x00, 0xff,
+        ];
+        let system_level = Operation::SetSystemLevel {
+            wid: WindowId(0x58),
+            level: WindowLevel::from(498),
+        };
         let reset = Operation::Reset {
             wid: WindowId(0x3f),
         };
@@ -312,6 +339,7 @@ mod tests {
                 ],
             ),
             (&menu, &[level(0x4b, 0x65), level(0x4b, 0x65)]),
+            (&switcher, &[system_level, group(0x58, 1, 0)]),
         ] {
             let list = OperationList::read(bytes);
             assert_eq!(list.operations, operations);

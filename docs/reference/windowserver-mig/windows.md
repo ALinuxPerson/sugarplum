@@ -303,6 +303,21 @@ Turns on notifications about a window being covered. [inferred]
 
 Our server: stored. Replies 0; no notification is sent yet.
 
+### WindowSetTrustedForObscuring
+
+`29679` · connection port · request 40 bytes · one-way, no reply · 2 samples (`goal27-mig-dock`)
+
+Says that a window may cover others without counting as something that hides them [inferred].
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u8 | 1 in every sample | [mac] |
+
+- Status 1001 for a window that does not exist, and 1002 for a process without the entitlement. [binary]
+
+Our server: unhandled.
+
 ## Shadow and appearance
 
 ### SetWindowShadowParametersWithStretch
@@ -684,7 +699,7 @@ Our server: provisional. Always 0: it has no such counter. A number other than 0
 
 ### TransactionCommitAsync
 
-`29629` · connection port · request 60 to 16444 bytes (68 to 92 recorded) · one-way, no reply · 84 samples
+`29629` · connection port · request 60 to 16444 bytes (68 to 92 recorded) · one-way, no reply · 84 samples, and 6 in `goal27-mig-dock`
 
 Applies a list of operations on windows as one step ([how AppKit uses it](../../internals/events-and-menus.md#window-levels-and-ordering-through-transactions)).
 
@@ -699,13 +714,14 @@ Applies a list of operations on windows as one step ([how AppKit uses it](../../
 - An operation is an opcode byte and its operands. 0xff ends the list, and so do the end of the data, an opcode of 0 or above 0x3d, and an operand that is cut short. What was read before that is applied. [binary]
 - A packed integer is a tag byte and then as many bytes as its high nibble says, most significant first. The low bit of the tag is the sign: the value starts from all ones instead of 0. So `00` is 0, `01` is -1 and `10 47` is 0x47. [binary]
 
-Our server: answered. Applies the four operations below as one step, by the same code as the socket protocol's `Transaction`. An operation on a window of another connection or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
+Our server: answered. Applies the operations below as one step, except 0x13, which it skips, by the same code as the socket protocol's `Transaction`. An operation on a window of another connection or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
 
 | Opcode | Operation | Operands |
 | --- | --- | --- |
 | 0x01 | order a window | packed window id, mode in one signed byte, packed id of the window it is placed against |
 | 0x02 | order a window with its group | the same |
 | 0x06 | set a window's level | packed window id, packed level |
+| 0x13 | set a window's system level, which takes the place of its level until it is cleared; only in `goal27-mig-dock`, for the app switcher | packed window id, packed level |
 | 0x16 | reset a window | packed window id |
 
 The opcodes are [binary] and the recorded lists use no others. [mac]
@@ -809,6 +825,144 @@ Our server: answered. Not modelled: the parent of a window with tag bit 7 (and s
 | 0x80000000 | windows with tag bit 49 need no owner or right |
 
 The options are [binary].
+
+## Surfaces
+
+A surface is a layer of a window that shows something of its own, such as what CoreAnimation draws in a context. Dock draws all of its windows with one. [mac] The [internals note](../../internals/skylight-windows.md) has the client's side.
+
+### AddSurface
+
+`29290` · connection port · request 36 bytes · reply 40 bytes · 7 samples (`goal27-mig-dock`)
+
+Gives a window another surface.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | u32 | surface id: 0x1009, then one more for each new surface of any connection | [mac] |
+
+- Status 1000 for a window that does not exist or that the sender may not change. The window's owner may, and so may the [universal owner](connections.md#setuniversalowner). [binary]
+- The server takes the id from IOKit (`IOAccelCreateAccelID`). It is unique among the surfaces that exist, but a number is used again after its surface is gone. [binary]
+- The new surface is the first of the window's list. It is not ordered in, has the opacity 1 and shows nothing. [binary]
+
+Our server: unhandled.
+
+### RemoveSurface
+
+`29291` · connection port · request 40 bytes · reply 36 bytes, status only · no samples
+
+Removes a surface.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [binary] |
+| request | 36 | u32 | surface id | [binary] |
+
+- Status 1000 for a window the sender may not change, and 0 for a surface that the window does not have. [binary]
+
+Our server: unhandled.
+
+### RemoveAllSurfaces
+
+`29292` · connection port · request 36 bytes · reply 36 bytes, status only · no samples
+
+Removes every surface of a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [binary] |
+
+- Status 1000 for a window the sender may not change. [binary]
+
+Our server: unhandled.
+
+### BindSurface
+
+`29293` · connection port · request 52 bytes · reply 36 bytes, status only · 7 samples (`goal27-mig-dock`)
+
+Says what a surface shows.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | surface id | [mac] |
+| request | 40 | u32 | what the id at 48 is: 0 nothing (ends a binding), 1 a window, 2 a display, 4 a `CAContext`; 4 in every sample | [binary] |
+| request | 44 | u32 | flags, 0 in every sample; unknown | [mac] |
+| request | 48 | u32 | the id: of a `CAContext`, its `contextId` | [mac] |
+
+- Status 1000 for a window the sender may not change. [binary]
+- Status 1001 for a surface that the window does not have, for kind 3, and for a window (kind 1) that does not exist. 1004 for a window of the wrong type. A kind above 4 is status 0 and changes nothing. [binary]
+- Binding the context that is already bound, with the same flags, changes nothing. [binary]
+
+Our server: unhandled.
+
+### OrderSurface
+
+`29295` · connection port · request 48 bytes · one-way, no reply · 7 samples (`goal27-mig-dock`)
+
+Puts a surface above or below another of its window, or takes it out.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | surface id | [mac] |
+| request | 40 | i32 | place: 1 above, -1 below, 0 out; 1 in every sample | [binary] |
+| request | 44 | u32 | surface id that the place is relative to, 0 for all; 0 in every sample | [binary] |
+
+- The status is 0 whatever the server makes of it. [binary] Another place changes nothing. [binary]
+
+Our server: unhandled.
+
+### ShapeSurfaceInline
+
+`29300` · connection port · request 60 to 16444 bytes (60 recorded) · one-way, no reply · 7 samples (`goal27-mig-dock`)
+
+Sets where a surface is in its window. `SLSSetSurfaceBounds` and `SLSSetSurfaceShape` send it.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | surface id | [mac] |
+| request | 40 | i32[4] | x, y, width, height, in points from the top left of the window | [mac] |
+| request | 56 | u32 | byte count of the shape, at most 0x4000; 0 in every sample | [binary] |
+| request | 60 | u8[] | the shape, a [region](formats.md#regions) padded to 4 bytes; none for all of the bounds | [binary] |
+
+- Status 1000 for bytes that are not a region, and 0 for a window the sender may not change. [binary]
+
+Our server: unhandled.
+
+### SetSurfaceOpacity
+
+`29304` · connection port · request 44 bytes · one-way, no reply · 7 samples (`goal27-mig-dock`)
+
+Says whether a surface is opaque.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| request | 36 | u32 | surface id | [mac] |
+| request | 40 | u8 | 1 opaque, 0 not; 0 in every sample | [mac] |
+
+- The status is 0 whatever the server makes of it. [binary]
+
+Our server: unhandled.
+
+### SetSurfaceResolution
+
+`29481` · connection port · request 44 bytes · one-way, no reply · no samples; Dock sends it to our server on a display with a scale of 2 [run]
+
+Says how many pixels of a surface make a point.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [binary] |
+| request | 36 | u32 | surface id | [binary] |
+| request | 40 | f32 | resolution; 0 is for 1 | [binary] |
+
+- A value that is not from 1 to 16 changes nothing, and `SLSSetSurfaceResolution` does not send one, except 0. [binary]
+- The status is 0 whatever the server makes of it. [binary]
+
+Our server: unhandled.
 
 ## Backing
 

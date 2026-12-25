@@ -199,6 +199,33 @@ Turns on notifications about windows being covered. [inferred]
 
 Our server: stored. Replies 0; no notification is sent yet.
 
+### SetUniversalOwner
+
+`29201` · connection port · request 24 bytes · reply 36 bytes, status only · 2 samples (`goal27-mig-dock`)
+
+Makes the connection the session's universal owner. Dock is it.
+
+- The universal owner may change every window, and only it may [broadcast](events.md#postbroadcastnotification). [binary]
+- Status 1002 for a process without the entitlement, and 1000 while another connection is the universal owner. [binary]
+
+Our server: unhandled.
+
+### SetAuxConn
+
+`29351` · connection port · request 44 bytes · one-way, no reply · 12 samples, and 7 in `goal27-mig-dock`
+
+Says that another connection belongs to the sender's application. Dock sends it for its second and third connection.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn of the sender, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| request | 40 | u32 | connection id | [mac] |
+
+- Status -600 for an unknown psn, 1002 for a connection that does not exist or a psn that is not the sender's, and 1010 for a connection of another application. [binary]
+
+Our server: unhandled.
+
 ### ConnectionSetSpinning
 
 `29582` · connection port · request 36 bytes · reply 36 bytes · no samples
@@ -333,6 +360,24 @@ Gets the process that has the key focus.
 | reply | 44 | u8 | 1 in 41 samples, 0 in 4; whether the psn is valid | [inferred] |
 
 Our server: answered. The active app and 1, or zeros when there is none.
+
+### EventAppUnresponsiveStatus
+
+`29407` · connection port · request 40 bytes · reply 44 bytes · 34 samples, and 24 in `goal27-mig-dock`
+
+Gets whether an app has stopped taking its events.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | psn, high word | [mac] |
+| request | 36 | u32 | psn, low word | [mac] |
+| reply | 36 | f32 | seconds that it has not taken its events, 0 in every sample | [binary] |
+| reply | 40 | u32 | flags, 0 in every sample; bits 0 to 2 are set for an app that is stuck | [binary] |
+
+- Status 1001 for a psn with no application that is connected. That is the answer in all 34 samples and in 20 of the 24, where loginwindow asks just before the process sends its [CreateApplication](#createapplication). [mac]
+- Dock asks about two other apps as it starts, and gets status 0. [mac]
+
+Our server: unhandled.
 
 ### AppShowHideOp
 

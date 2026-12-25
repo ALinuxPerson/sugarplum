@@ -5,14 +5,15 @@
 //!   `SetWindowEventShape`, `SetWindowCornerMask`, `SetBackgroundEventMaskAndShape`, `SetKeyTranslationTable`, `ShapeWindow`,
 //!   `CreateWindow`, `FlushRegion`, `CopySpacesForWindows`, `CopyWindowsWithOptionsAndTags`,
 //!   `SetPressureConfigurationOverride`, `TrackingRegionSetForceConfig`, `TransactionCommitAsync`, `AddStructuralRegionOfType`, `StructuralRegionSetShape`,
-//!   `SetWindowProperty`, `SetConnectionProperty`, `SetMenuBars`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
+//!   `SetWindowProperty`, `SetConnectionProperty`, `RegisterCursorImages`, `SetMenuBars`, `SpaceCreate`, `SetPreferencesForWorkspaces`, `ShowSpaces`,
+//!   `AddWindowsToSpaces`, `ReenableUpdateForConnectionSync` and `NewConnectionPort`,
 //!   in this order:
 //!   1. A message that is not complex, has another number of descriptors than the routine or has the wrong size is
 //!      `MIG_BAD_ARGUMENTS`.
 //!   2. A descriptor that is not out-of-line, or for the last two not a port sent with `MOVE_SEND`, is `MIG_TYPE_ERROR`.
 //!   3. An out-of-line region whose size is not the body's count is `MIG_TYPE_ERROR`. `CopySpacesForWindows` counts windows of
 //!      four bytes and ignores what is left of a size that is not a multiple of four, and `CopyWindowsWithOptionsAndTags`
-//!      does the same with Spaces of eight.
+//!      does the same with Spaces of eight. `ShowSpaces` and `AddWindowsToSpaces` count like these two.
 //! - `TransactionCommitAsync`, after those: the list of operations is in the message or out of line, and one that is in both
 //!   or neither is status 1001. In the message it is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
 //! - `CreateWindow`, after those: a backing type outside 2, 3 and 5 is status 1001; a null or zero-size region, or one that
@@ -33,9 +34,9 @@ use sugarplum_mig::backing::FlushRegion;
 use sugarplum_mig::connection::{
     AddStructuralRegionOfType, ConnectionCall, CopySpacesForWindows, GetConnectionProperty,
     GetSymbolicHotKeyValuesAndStates, IsCursorRegistered, ReenableUpdateForConnectionSync,
-    RegisterColorSpace, SetBackgroundEventMaskAndShape, SetConnectionProperty,
-    SetKeyTranslationTable, SetPressureConfigurationOverride, SetRegisteredCursor,
-    StructuralRegionSetShape, TrackingRegionSetForceConfig,
+    RegisterColorSpace, RegisterCursorImages, SetBackgroundEventMaskAndShape,
+    SetConnectionProperty, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    SetRegisteredCursor, StructuralRegionSetShape, TrackingRegionSetForceConfig,
 };
 use sugarplum_mig::formats::region::{Region, Unestablished};
 use sugarplum_mig::handshake::NewConnectionPort;
@@ -47,8 +48,9 @@ use sugarplum_mig::session::{
     CreateApplication, SetConnectionNotifyInterests, SetProcessNotifyInterests,
 };
 use sugarplum_mig::spaces::{
-    CopyWindowsWithOptionsAndTags, ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier,
-    SpaceCall,
+    AddWindowsToSpaces, CopyWindowsWithOptionsAndTags, ManagedDisplaySetRoleWindow,
+    SetActiveMenuBarDisplayIdentifier, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
+    SpaceCreate,
 };
 use sugarplum_mig::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
 use sugarplum_mig::window::{
@@ -536,8 +538,8 @@ struct Described {
     port: PortKind,
     /// The bytes of each out-of-line region, or `None` for a port sent with `MOVE_SEND`.
     descriptors: &'static [Option<&'static [u8]>],
-    /// How many bytes a region's count counts as one.
-    unit: usize,
+    /// How many bytes the count of each region counts as one.
+    units: &'static [usize],
     /// The words between the NDR record and the counts of the regions.
     before: &'static [u32],
     /// The words after the counts.
@@ -558,7 +560,7 @@ const EMPTY_REGION_BYTES: &[u8] = &[0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff,
 const NAME_WORDS: [u32; 4] = [0, 5, u32::from_le_bytes(*b"name"), 0];
 
 /// Every typed request with descriptors.
-static DESCRIBED: [Described; 22] = {
+static DESCRIBED: [Described; 27] = {
     /// A request on the connection port with one out-of-line region.
     const fn one(
         routine: &'static str,
@@ -572,7 +574,7 @@ static DESCRIBED: [Described; 22] = {
             id,
             port: PortKind::Connection,
             descriptors: region,
-            unit: 1,
+            units: &[1],
             before,
             after,
         }
@@ -641,13 +643,14 @@ static DESCRIBED: [Described; 22] = {
         ),
         Described {
             descriptors: &[Some(EMPTY_REGION_BYTES), Some(b"")],
+            units: &[1, 1],
             ..one("ShapeWindow", ShapeWindow::ID, SHAPE, &[7, 5, 1], &[])
         },
         one("CreateWindow", CreateWindow::ID, SHAPE, &[2], &[0; 4]),
         one("FlushRegion", FlushRegion::ID, SHAPE, &[7], &[]),
         Described {
             descriptors: &[Some(&[7, 0, 0, 0, 8, 0, 0, 0])],
-            unit: 4,
+            units: &[4],
             ..one(
                 "CopySpacesForWindows",
                 CopySpacesForWindows::ID,
@@ -658,7 +661,7 @@ static DESCRIBED: [Described; 22] = {
         },
         Described {
             descriptors: &[Some(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0])],
-            unit: 8,
+            units: &[8],
             ..one(
                 "CopyWindowsWithOptionsAndTags",
                 CopyWindowsWithOptionsAndTags::ID,
@@ -720,10 +723,66 @@ static DESCRIBED: [Described; 22] = {
             PROPERTY,
             &[],
         ),
+        // One image of one pixel.
+        Described {
+            units: &[4],
+            ..one(
+                "RegisterCursorImages",
+                RegisterCursorImages::ID,
+                BYTES,
+                &[
+                    NAME_WORDS[0],
+                    NAME_WORDS[1],
+                    NAME_WORDS[2],
+                    NAME_WORDS[3],
+                    1,
+                    1,
+                    0,
+                    0,
+                    0,
+                    0,
+                    1,
+                    0,
+                    4,
+                    1,
+                    1,
+                    0,
+                    1,
+                ],
+                &[],
+            )
+        },
         Described {
             descriptors: &[Some(&[0; 116])],
-            unit: 116,
+            units: &[116],
             ..one("SetMenuBars", SetMenuBars::ID, BYTES, &[], &[0; 14])
+        },
+        one("SpaceCreate", SpaceCreate::ID, BYTES, &[1], &[]),
+        one(
+            "SetPreferencesForWorkspaces",
+            SetPreferencesForWorkspaces::ID,
+            BYTES,
+            &[],
+            &[],
+        ),
+        Described {
+            descriptors: &[Some(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0])],
+            units: &[8],
+            ..one("ShowSpaces", ShowSpaces::ID, BYTES, &[], &[])
+        },
+        Described {
+            descriptors: &[
+                Some(&[7, 0, 0, 0, 8, 0, 0, 0]),
+                Some(&[1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0]),
+            ],
+            units: &[4, 8],
+            ..one(
+                "AddWindowsToSpaces",
+                AddWindowsToSpaces::ID,
+                BYTES,
+                &[],
+                &[],
+            )
         },
         Described {
             descriptors: &[None, None],
@@ -763,7 +822,8 @@ impl Described {
         self.descriptors
             .iter()
             .flatten()
-            .map(|region| (region.len() / self.unit) as u32)
+            .zip(self.units)
+            .map(|(region, unit)| (region.len() / unit) as u32)
             .collect()
     }
 
@@ -928,8 +988,9 @@ fn a_region_of_another_size_than_its_count_is_a_type_error() {
                     });
                 // The count stays and the region is one unit longer or shorter.
                 let whole = request.descriptors[index].unwrap();
-                let longer = [whole, &vec![0; request.unit]].concat();
-                let shorter = whole[..whole.len().saturating_sub(request.unit)].to_vec();
+                let unit = request.units[index];
+                let longer = [whole, &vec![0; unit]].concat();
+                let shorter = whole[..whole.len().saturating_sub(unit)].to_vec();
                 let by_size = [longer, shorter]
                     .into_iter()
                     .filter(move |bytes| bytes.len() != whole.len())

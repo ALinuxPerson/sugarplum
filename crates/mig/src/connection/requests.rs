@@ -3,15 +3,16 @@
 mod base;
 mod impls;
 
+use euclid::{Point2D, Size2D};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DisplayChangedSeed, DisplayId, EventMask, PortHandle,
+    ColorSpaceId, ConnectionId, Desktop, DisplayChangedSeed, DisplayId, EventMask, PortHandle,
     ProcessSerialNumber, SpaceMask, StructuralRegionId, SymbolicHotKey, UpdateSeed, WindowId,
     WindowLocal, WindowTags,
 };
 
 use super::{
-    HotKeyId, HotKeyOptions, KeyEquivalent, PressureConfiguration, SerializedColorSpace,
-    UndecodedWords,
+    CursorImage, EventCaptureOptions, HotKeyId, HotKeyMode, HotKeyOptions, KeyEquivalent,
+    PressureConfiguration, SerializedColorSpace, SpecialKey, UndecodedWords,
 };
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
 use crate::formats::plist::Plist;
@@ -49,6 +50,7 @@ calls! {
         Dequeue(DequeueHideOrShowServiceReq),
         CursorRegistered(IsCursorRegistered),
         SetCursor(SetRegisteredCursor),
+        RegisterCursor(RegisterCursorImages),
         ShowCursor(ShowCursor),
         ObscureCursor(ObscureCursor),
         GetProperty(GetConnectionProperty),
@@ -70,6 +72,12 @@ calls! {
         Spaces(CopySpaces),
         SpacesForWindows(CopySpacesForWindows),
         SessionDictionary(CopySessionClientDictionary),
+        AuxConnection(SetAuxConn),
+        RegisterKey(RegisterForKey),
+        HotKeyMode(SetGlobalHotKeyOperatingMode),
+        ExitKeyMode(ExitSpecialKeyMode),
+        EventCapture(SetEventCapture),
+        CursorScale(GetCursorScale),
     }
 }
 
@@ -354,6 +362,35 @@ request! {
         name: String as Name,
     }
 }
+/// `RegisterCursorImages` (29493, 3 samples and 1 in `goal27-mig-dock`): give a cursor a name, for [`SetRegisteredCursor`]
+/// to use it by. A cursor that had the name is replaced. Complex: the pixels are out of line. The flags are the arguments of
+/// `SLSRegisterCursorWithImages`.
+///
+/// Reply: [`RegisterCursorImagesReply`](super::RegisterCursorImagesReply), or status 1001 for an image that is not inside the
+/// pixels.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RegisterCursorImages {
+    /// The cursor's name, such as `com.apple.cursor.13`. One without a name is not registered.
+    pub name: String,
+    /// Whether the name is for every connection and outlives this one: true in every sample. Otherwise it is for this
+    /// connection alone.
+    pub for_session: bool,
+    /// Whether the connection takes the cursor at once: true in every sample.
+    pub make_current: bool,
+    /// Its size in points.
+    pub size: Size2D<f32, Desktop>,
+    /// The point of it that is at the pointer.
+    pub hot_spot: Point2D<f32, Desktop>,
+    /// How many frames it has: 1 in every sample.
+    pub frames: u32,
+    /// How long each frame is shown, in seconds: 0 in every sample.
+    pub frame_duration: f32,
+    /// Its drawings: at 1 and 2 pixels to a point in every sample.
+    pub images: Vec<CursorImage>,
+    /// The pixels of all images, four bytes each.
+    pub pixels: Vec<u8>,
+}
+
 request! {
     /// `ShowCursor` (29817, session port, one-way): undo one `HideCursor` of a connection, or all of them (6 samples, only in
     /// `goal27-mig-menu3`). The server counts a connection's hides. Its status is always 0.
@@ -609,4 +646,75 @@ request! {
         /// Not understood: 0.
         zero: u32,
     }
+}
+
+request! {
+    /// `SetAuxConn` (29351, 12 samples and 7 in `goal27-mig-dock`, no reply port): say that another connection belongs to
+    /// the sender's application, such as the second one that Dock opens. The status is -600 for a process with no
+    /// application, 1002 for a connection that does not exist or a process that is not the sender's, and 1010 if the
+    /// connection belongs to another application.
+    #[derive(Copy, Eq)]
+    SetAuxConn = 29351 {
+        /// The sender's process serial number.
+        psn: ProcessSerialNumber,
+        /// The other connection.
+        cid: ConnectionId,
+    }
+}
+
+request! {
+    /// `RegisterForKey` (29344, 4 samples in `goal27-mig-dock`): become the process that a special key is for, or stop being
+    /// it. Reply: a status, -600 for a process with no application, -50 for a key past [`SpecialKey::LAST`], 1010 for a
+    /// process that is not the sender's or does not have the key it gives back, and 1011 for a key that another process has.
+    #[derive(Copy, Eq)]
+    RegisterForKey = 29344 {
+        /// The sender's process serial number.
+        psn: ProcessSerialNumber,
+        /// The key: Dock registers for 1 and 2.
+        key: SpecialKey,
+        /// Whether to register, true in every sample, or to give the key back.
+        register: bool,
+    }
+}
+
+request! {
+    /// `SetGlobalHotKeyOperatingMode` (29410, 2 samples in `goal27-mig-dock`): which hot keys work while this connection
+    /// says so. Dock sends 2 when the app switcher opens and 0 when it closes. Reply: a status, 0.
+    #[derive(Copy, Eq)]
+    SetGlobalHotKeyOperatingMode = 29410 {
+        /// The mode.
+        mode: HotKeyMode,
+    }
+}
+
+request! {
+    /// `ExitSpecialKeyMode` (29348, 1 sample in `goal27-mig-dock`, no reply port): end the mode a special key is in. Dock
+    /// sends it when the app switcher closes. The status is 0 whatever the server makes of it.
+    #[derive(Copy, Eq)]
+    ExitSpecialKeyMode = 29348 {
+        /// The key, or [`SpecialKey::ANY`], as in the sample.
+        key: SpecialKey,
+    }
+}
+
+request! {
+    /// `SetEventCapture` (29255, 1 sample in `goal27-mig-dock`, no reply port): send events to this connection, whatever
+    /// window they are for. The app switcher sends it. The status is 1001 for a window that does not exist and 1014 while
+    /// another connection has an exclusive capture.
+    #[derive(Copy, Eq)]
+    SetEventCapture = 29255 {
+        /// A window, or 0 for none, as in the sample.
+        wid: WindowId,
+        /// The events, or none to end the capture. `0x3fc010fe` in the sample: everything of the mouse, the scroll wheel and
+        /// tablets, modifier changes and the events 28 and 29, but no keys.
+        mask: EventMask,
+        /// How to capture them: 1 in the sample.
+        options: EventCaptureOptions,
+    }
+}
+
+request! {
+    /// `GetCursorScale` (29335, 3 samples and 1 in `goal27-mig-dock`): how much larger than normal the user has made the
+    /// cursor. Reply: [`GetCursorScaleReply`](super::GetCursorScaleReply).
+    GetCursorScale = 29335
 }

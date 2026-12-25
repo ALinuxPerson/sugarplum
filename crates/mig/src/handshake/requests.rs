@@ -10,24 +10,29 @@ use crate::macros::request;
 request! {
     /// `GetSessionPort` (29010): the client asks for a send right to the session port.
     ///
-    /// The request is a bare 24-byte header: its only argument is the reply port. The reply
-    /// ([`GetSessionPortReply`](super::GetSessionPortReply)) is 40 bytes, complex, with one port descriptor. 139 of the 145 requests in the four recordings
-    /// got it; the other 6 got the 36-byte status reply 1000 (`kCGErrorFailure`).
+    /// - **Request:** service port, a bare 24-byte header: its only argument is the reply port.
+    /// - **Reply:** [`GetSessionPortReply`](super::GetSessionPortReply), or status 1000 (`kCGErrorFailure`).
+    /// - **Samples:** 145. 139 got the port, and the other 6 the 36-byte status reply 1000.
     GetSessionPort = 29010
 }
 
 request! {
-    /// `GetCoreGraphicsServerVersion` (29000): the request is a bare 24-byte header.
+    /// `GetCoreGraphicsServerVersion` (29000): the server's version.
+    ///
+    /// - **Request:** service and session ports, a bare 24-byte header.
+    /// - **Reply:** [`GetCoreGraphicsServerVersionReply`](super::GetCoreGraphicsServerVersionReply).
+    /// - **Samples:** 51.
     GetCoreGraphicsServerVersion = 29000
 }
 
 /// `NewConnectionPort` (29800): the client asks for a connection.
 ///
-/// The request is complex, `0x44` bytes plus the padded string: one port descriptor, the port the server
-/// later wakes the client on, sent `MOVE_SEND` (the stub refuses another disposition with
-/// `MIG_TYPE_ERROR`); the NDR record; a `u32` zero (the inline array's offset, 33 of 33 recordings);
-/// the bundle identifier's length including its NUL; the identifier, padded to four bytes; and three
-/// `u32` flag words ([`ClientFlags`]).
+/// - **Request:** session port, complex, `0x44` bytes plus the padded string: one port descriptor, the port the server
+///   later wakes the client on, sent `MOVE_SEND` (the stub refuses another disposition with `MIG_TYPE_ERROR`); the NDR
+///   record; a `u32` zero (the inline array's offset); the bundle identifier's length including its NUL; the
+///   identifier, padded to four bytes; and three `u32` flag words ([`ClientFlags`]).
+/// - **Reply:** [`NewConnectionPortReply`](super::NewConnectionPortReply).
+/// - **Samples:** 69. The array's offset is 0 in all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewConnectionPort {
     /// The relay's handle for the event wakeup port.
@@ -39,8 +44,11 @@ pub struct NewConnectionPort {
 }
 
 request! {
-    /// `ConnectionGetPIDAndVersion` (29801): the request is 36 bytes, simple: the NDR record and the
-    /// connection id.
+    /// `ConnectionGetPIDAndVersion` (29801): the process behind a connection id.
+    ///
+    /// - **Request:** session port, simple, 36 bytes: the NDR record and the connection id.
+    /// - **Reply:** [`ConnectionGetPidAndVersionReply`](super::ConnectionGetPidAndVersionReply).
+    /// - **Samples:** 8.
     #[derive(Copy, Eq)]
     ConnectionGetPidAndVersion = 29801 {
         /// The connection id, as `NewConnectionPort` replied it.

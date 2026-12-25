@@ -11,7 +11,9 @@ use crate::macros::reply;
 pub use base::*;
 
 reply! {
-    /// The reply to [`SpaceCreate`](super::SpaceCreate), 44 bytes: a status of 0 and the Space.
+    /// The reply to [`SpaceCreate`](super::SpaceCreate): the new Space.
+    ///
+    /// - **Layout:** 44 bytes: a status of 0 and the Space.
     SpaceCreateReply for SpaceCreate, 44 bytes
     status body {
         /// The new Space.
@@ -30,8 +32,9 @@ pub struct ManagedSpace {
     pub uuid: Option<SpaceUuid>,
 }
 
-/// The reply to [`GetRevealedMenuBarBounds`](super::GetRevealedMenuBarBounds), 68 bytes: a status that is always 0 and a rectangle of four `f64`s, which are
-/// not aligned.
+/// The reply to [`GetRevealedMenuBarBounds`](super::GetRevealedMenuBarBounds): where the menu bar is.
+///
+/// - **Layout:** 68 bytes: a status that is always 0 and a rectangle of four `f64`s, which are not aligned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct GetRevealedMenuBarBoundsReply {
     /// The bar, or `None` for a Space that does not exist: `CGRectNull`, whose origin is infinite and whose size is 0.

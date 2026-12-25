@@ -17,9 +17,12 @@ calls! {
 }
 
 request! {
-    /// `SystemStatusBarGetWindowPreferredPosition` (29274, 13 samples): how far from the right end of the bar a status item
-    /// wants to be. Reply: [`PreferredPositionReply`](super::PreferredPositionReply), or status 1001 for a window that does not
-    /// exist or is no status item.
+    /// `SystemStatusBarGetWindowPreferredPosition` (29274): how far from the right end of the bar a status item wants
+    /// to be.
+    ///
+    /// - **Reply:** [`PreferredPositionReply`](super::PreferredPositionReply), or status 1001 for a window that does
+    ///   not exist or is no status item.
+    /// - **Samples:** 13 in `goal27-mig-status-items`.
     #[derive(Copy, Eq)]
     SystemStatusBarGetWindowPreferredPosition = 29274 {
         /// The item's window.
@@ -28,15 +31,20 @@ request! {
 }
 
 request! {
-    /// `MenuBarExists` (29370, 2 samples): whether the session has a menu bar. Reply:
-    /// [`MenuBarExistsReply`](super::MenuBarExistsReply).
+    /// `MenuBarExists` (29370): whether the session has a menu bar.
+    ///
+    /// - **Reply:** [`MenuBarExistsReply`](super::MenuBarExistsReply).
+    /// - **Samples:** 2 in `goal27-mig-status-items`.
     MenuBarExists = 29370
 }
 
 request! {
-    /// `GetMenuBarUsesRTLLayoutOnDisplayLegacy` (29639, 7 samples of 80 bytes): whether the menu bar of a display is laid out
-    /// from right to left. Reply: [`BoolReply`](crate::window::BoolReply), false in every sample, or status 1001 for a display
-    /// that does not exist.
+    /// `GetMenuBarUsesRTLLayoutOnDisplayLegacy` (29639): whether the menu bar of a display is laid out from right to
+    /// left.
+    ///
+    /// - **Request:** 80 bytes in every sample.
+    /// - **Reply:** [`BoolReply`](crate::window::BoolReply), or status 1001 for a display that does not exist.
+    /// - **Samples:** 7 in `goal27-mig-status-items`. The reply is false in all.
     #[derive(Eq)]
     GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 {
         /// The display: [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN) in every sample.
@@ -45,8 +53,10 @@ request! {
 }
 
 request! {
-    /// `CopySystemStatusBarMetrics` (29700, 11 samples): which displays have a status bar and how it looks on each. Reply:
-    /// [`ArrayReply`](crate::session::ArrayReply) of a property list ([`status_bar_metrics`](super::status_bar_metrics)), whose
-    /// count is its length in bytes.
+    /// `CopySystemStatusBarMetrics` (29700): which displays have a status bar and how it looks on each.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list
+    ///   ([`status_bar_metrics`](super::status_bar_metrics)), whose count is its length in bytes.
+    /// - **Samples:** 11 in `goal27-mig-status-items`.
     CopySystemStatusBarMetrics = 29700
 }

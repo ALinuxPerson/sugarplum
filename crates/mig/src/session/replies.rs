@@ -19,11 +19,15 @@ use crate::macros::reply;
 
 pub use base::*;
 
-/// The reply of a routine that returns only its status.
+/// The reply of the routines that return only their status.
+///
+/// - **Layout:** 36 bytes: the status.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StatusReply<R>(pub ReturnCode, std::marker::PhantomData<R>);
 
-/// The reply to [`SetNotifications`](super::SetNotifications) (40 bytes): the status and the connection's new word.
+/// The reply to [`SetNotifications`](super::SetNotifications): the connection's new word.
+///
+/// - **Layout:** 40 bytes: the status and the word.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SetNotificationsReply {
     /// The status, 0 or an `OSStatus`.
@@ -33,7 +37,12 @@ pub struct SetNotificationsReply {
 }
 
 reply! {
-    /// The reply: a status and a boolean (40 bytes), as described on the request.
+    /// The reply to
+    /// [`PackagesEnableConnectionWindowModificationNotifications`](super::PackagesEnableConnectionWindowModificationNotifications):
+    /// whether the connection's modification time (a `double`) is still zero, which it is until a window is modified.
+    ///
+    /// - **Layout:** 40 bytes: a status and a boolean.
+    /// - **Samples:** 34, and the boolean is true in all.
     PackagesEnableConnectionWindowModificationNotificationsReply
         for PackagesEnableConnectionWindowModificationNotifications, 40 bytes
     status body {
@@ -43,7 +52,12 @@ reply! {
 }
 
 reply! {
-    /// The reply: a status and a boolean (40 bytes), as described on the request.
+    /// The reply to
+    /// [`PackagesEnableConnectionOcclusionNotifications`](super::PackagesEnableConnectionOcclusionNotifications):
+    /// whether the connection's occlusion state word is nonzero, which it is not until a window is occluded.
+    ///
+    /// - **Layout:** 40 bytes: a status and a boolean.
+    /// - **Samples:** 68, and the boolean is false in all.
     PackagesEnableConnectionOcclusionNotificationsReply
         for PackagesEnableConnectionOcclusionNotifications, 40 bytes
     status body {
@@ -53,7 +67,11 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetAppearanceTheme`](super::GetAppearanceTheme) (40 bytes): a status and the theme number, 0 in 36 of 36 replies (light).
+    /// The reply to [`GetAppearanceTheme`](super::GetAppearanceTheme): the theme.
+    ///
+    /// - **Layout:** 40 bytes: a status and the theme number.
+    /// - **Samples:** 74, and the theme is 0 (light) in all.
+    ///
     /// The Rust overlay's `SLSAppearanceThemeForEnvironment` answers 0 too.
     GetAppearanceThemeReply for GetAppearanceTheme, 40 bytes
     status body {
@@ -63,7 +81,11 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetSystemUIHasRTLDirection`](super::GetSystemUIHasRTLDirection) (40 bytes): a status and a boolean, false in 8 of 8.
+    /// The reply to [`GetSystemUIHasRTLDirection`](super::GetSystemUIHasRTLDirection): whether the system UI is right
+    /// to left.
+    ///
+    /// - **Layout:** 40 bytes: a status and a boolean.
+    /// - **Samples:** 16, and the boolean is false in all.
     GetSystemUIHasRTLDirectionReply for GetSystemUIHasRTLDirection, 40 bytes
     status body {
         /// Whether it is.
@@ -72,8 +94,13 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`ServerMightHaveAcceleration`](super::ServerMightHaveAcceleration) (40 bytes): a status and a boolean, false in 6 of 6 on the
-    /// reference VM, which has no GPU. The Rust overlay's `SLSServerMightHaveAcceleration` answers 0.
+    /// The reply to [`ServerMightHaveAcceleration`](super::ServerMightHaveAcceleration): whether the server may draw
+    /// with a GPU.
+    ///
+    /// - **Layout:** 40 bytes: a status and a boolean.
+    /// - **Samples:** 11, and the boolean is false in all: the reference VM has no GPU.
+    ///
+    /// The Rust overlay's `SLSServerMightHaveAcceleration` answers 0.
     ServerMightHaveAccelerationReply for ServerMightHaveAcceleration, 40 bytes
     status body {
         /// Whether it may.
@@ -82,8 +109,12 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetSpaceManagementMode`](super::GetSpaceManagementMode) (44 bytes): a status and the mode as a `u64`, 1 in 17 of 17. The
-    /// Rust overlay's `SLSGetSpaceManagementMode` returns the same `u64`, from `protocol::spaces::MANAGEMENT_MODE`.
+    /// The reply to [`GetSpaceManagementMode`](super::GetSpaceManagementMode): the mode.
+    ///
+    /// - **Layout:** 44 bytes: a status and the mode as a `u64`.
+    /// - **Samples:** 35, and the mode is 1 in all.
+    ///
+    /// The Rust overlay's `SLSGetSpaceManagementMode` returns the same `u64`, from `protocol::spaces::MANAGEMENT_MODE`.
     GetSpaceManagementModeReply for GetSpaceManagementMode, 44 bytes
     status body {
         /// The mode.
@@ -91,9 +122,11 @@ reply! {
     }
 }
 
-/// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason) (60 bytes): a status, the rectangle as four `f32` (x, y, width,
-/// height), the reason (5 in 17 of 17) and the orientation (2, the bottom, in 17 of 17). The order of the last
-/// two is the one the overlay's `SLSGetDockRectWithOrientation` documents (reason, then orientation).
+/// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason): where the Dock is and why.
+///
+/// - **Layout:** 60 bytes: a status, the rectangle as four `f32` (x, y, width, height), the reason and the orientation.
+///   The order of the last two is the one the overlay's `SLSGetDockRectWithOrientation` documents.
+/// - **Samples:** 34. The reason is 5 in all, and the orientation is 2 (the bottom) in the 17 that were decoded.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GetDockRectWithReasonReply {
     /// The Dock's bounds in points.
@@ -104,8 +137,11 @@ pub struct GetDockRectWithReasonReply {
     pub orientation: DockOrientation,
 }
 
-/// The reply to [`EventAppUnresponsiveStatus`](super::EventAppUnresponsiveStatus) (44 bytes): a status of 0, a number of
-/// seconds as an `f32` and a flags word, both 0 in 4 of 4.
+/// The reply to [`EventAppUnresponsiveStatus`](super::EventAppUnresponsiveStatus): for how long the app has not taken
+/// its events, and how it is doing.
+///
+/// - **Layout:** 44 bytes: a status of 0, a number of seconds as an `f32` and a flags word.
+/// - **Samples:** 4 in `goal27-mig-dock`, and both are 0 in all.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct EventAppUnresponsiveStatusReply {
     /// For how long the app has not taken its events, or 0 if it does.
@@ -115,8 +151,10 @@ pub struct EventAppUnresponsiveStatusReply {
 }
 
 reply! {
-    /// The reply to [`GetWindowServerTimebase`](super::GetWindowServerTimebase) (44 bytes): a status, then numerator and denominator, 1 and 1 in 10
-    /// of 10 (an Intel Mac's timebase).
+    /// The reply to [`GetWindowServerTimebase`](super::GetWindowServerTimebase): the timebase.
+    ///
+    /// - **Layout:** 44 bytes: a status, then the numerator and the denominator.
+    /// - **Samples:** 20, and both are 1 in all, an Intel Mac's timebase.
     GetWindowServerTimebaseReply for GetWindowServerTimebase, 44 bytes
     status body {
         /// `mach_timebase_info.numer`.
@@ -127,7 +165,10 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetDebugOptions`](super::GetDebugOptions) (40 bytes): a status and the option word, 0 in 8 of 8.
+    /// The reply to [`GetDebugOptions`](super::GetDebugOptions): the option bits.
+    ///
+    /// - **Layout:** 40 bytes: a status and the option word.
+    /// - **Samples:** 16, and the word is 0 in all.
     GetDebugOptionsReply for GetDebugOptions, 40 bytes
     status body {
         /// The option bits.
@@ -136,9 +177,13 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`SessionDeathWatchPort`](super::SessionDeathWatchPort) (40 bytes, complex): one port descriptor, `MAKE_SEND` in 8 of 8. Big
-    /// Sur's is a port of the session; the relay's session port dies with the relay, which ends the session here, so
-    /// that is what the server names.
+    /// The reply to [`SessionDeathWatchPort`](super::SessionDeathWatchPort): the port that dies with the session.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port descriptor, `MAKE_SEND`.
+    /// - **Samples:** 16.
+    ///
+    /// Big Sur's is a port of the session. The relay's session port dies with the relay, which ends the session here,
+    /// so that is what the server names.
     SessionDeathWatchPortReply for SessionDeathWatchPort, 40 bytes
     ports {
         /// The port the client holds a send right to.
@@ -146,8 +191,10 @@ reply! {
     }
 }
 
-/// The reply of the routines that return an out-of-line array (56 bytes): one out-of-line descriptor, the NDR record and
-/// the array's length in the routine's own unit ([`ArrayRoutine::BYTES_PER_COUNT`]).
+/// The reply of the routines that return an out-of-line array.
+///
+/// - **Layout:** 56 bytes, complex: one out-of-line descriptor, the NDR record and the array's length in the routine's
+///   own unit ([`ArrayRoutine::BYTES_PER_COUNT`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArrayReply<R: ArrayRoutine> {
     /// The array, possibly empty.

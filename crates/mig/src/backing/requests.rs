@@ -18,8 +18,12 @@ calls! {
 }
 
 request! {
-    /// `SynchronizeWindowBackingStore` (29286): 36 bytes, the window (960 samples). Reply: a status that is always 0, for a
-    /// window that does not exist too. The client may draw into the backing again once it has the reply.
+    /// `SynchronizeWindowBackingStore` (29286): wait until the client may draw into a window's backing again, which it
+    /// may once it has the reply.
+    ///
+    /// - **Request:** 36 bytes.
+    /// - **Reply:** a status that is always 0, for a window that does not exist too.
+    /// - **Samples:** 960.
     #[derive(Copy)]
     SynchronizeWindowBackingStore = 29286 {
         /// The window.
@@ -27,7 +31,11 @@ request! {
     }
 }
 request! {
-    /// `GetWindowBackingInfo` (29283): 36 bytes, the window (48 samples). Reply: [`GetWindowBackingInfoReply`](super::GetWindowBackingInfoReply).
+    /// `GetWindowBackingInfo` (29283): the info page of a window's backing.
+    ///
+    /// - **Request:** 36 bytes.
+    /// - **Reply:** [`GetWindowBackingInfoReply`](super::GetWindowBackingInfoReply).
+    /// - **Samples:** 48.
     #[derive(Copy)]
     GetWindowBackingInfo = 29283 {
         /// The window.
@@ -35,7 +43,11 @@ request! {
     }
 }
 request! {
-    /// `GetWindowBackingPort` (29284): 36 bytes, the window (96 samples). Reply: [`GetWindowBackingPortReply`](super::GetWindowBackingPortReply).
+    /// `GetWindowBackingPort` (29284): the pixels of a window's backing.
+    ///
+    /// - **Request:** 36 bytes.
+    /// - **Reply:** [`GetWindowBackingPortReply`](super::GetWindowBackingPortReply).
+    /// - **Samples:** 96.
     #[derive(Copy)]
     GetWindowBackingPort = 29284 {
         /// The window.
@@ -43,9 +55,12 @@ request! {
     }
 }
 
-/// `FlushRegion` (29281): the client drew into a window's backing (58 samples, all 36-byte regions). Complex, 60 bytes and no
-/// reply port: one out-of-line region, the NDR record, the window and the region's byte count, which must be the
-/// descriptor's size.
+/// `FlushRegion` (29281): the client drew into a window's backing.
+///
+/// - **Request:** 60 bytes, complex: one out-of-line region, the NDR record, the window and the region's byte count,
+///   which must be the descriptor's size.
+/// - **Reply:** none.
+/// - **Samples:** 58, all of 36-byte regions.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlushRegion {
     /// The window.

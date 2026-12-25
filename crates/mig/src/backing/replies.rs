@@ -6,7 +6,9 @@ use super::requests::{GetWindowBackingInfo, GetWindowBackingPort};
 use crate::macros::reply;
 
 reply! {
-    /// The reply to [`GetWindowBackingInfo`](super::GetWindowBackingInfo): complex, 40 bytes, one port (`MOVE_SEND`) to the info page and nothing else.
+    /// The reply to [`GetWindowBackingInfo`](super::GetWindowBackingInfo): the info page.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port (`MOVE_SEND`) to the page and nothing else.
     GetWindowBackingInfoReply for GetWindowBackingInfo, 40 bytes
     ports {
         /// The memory object the client maps read-only; its first word is the backing's generation.
@@ -15,8 +17,10 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetWindowBackingPort`](super::GetWindowBackingPort): complex, 64 bytes, one port (`MOVE_SEND`) to the pixels, then the NDR record,
-    /// the size, the bytes per row and whether the window has alpha.
+    /// The reply to [`GetWindowBackingPort`](super::GetWindowBackingPort): the pixels and how they are laid out.
+    ///
+    /// - **Layout:** 64 bytes, complex: one port (`MOVE_SEND`) to the pixels, then the NDR record, the size, the bytes
+    ///   per row and whether the window has alpha.
     GetWindowBackingPortReply for GetWindowBackingPort, 64 bytes
     ports {
         /// The memory object the client maps read-write.

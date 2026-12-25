@@ -11,8 +11,10 @@ use crate::macros::reply;
 
 pub use base::*;
 
-/// The reply to [`SystemStatusBarGetWindowPreferredPosition`](super::SystemStatusBarGetWindowPreferredPosition), 40 bytes: a
-/// status of 0 and the position as an `f32`.
+/// The reply to [`SystemStatusBarGetWindowPreferredPosition`](super::SystemStatusBarGetWindowPreferredPosition): where
+/// the item wants to be.
+///
+/// - **Layout:** 40 bytes: a status of 0 and the position as an `f32`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PreferredPositionReply {
     /// How far from the right end of the bar the item wants to be, or `None` if it did not say: `f32::MAX`, in 8 of 13.
@@ -20,7 +22,9 @@ pub struct PreferredPositionReply {
 }
 
 reply! {
-    /// The reply to [`MenuBarExists`](super::MenuBarExists), 40 bytes: a status of 0 and a boolean, which is a whole word here.
+    /// The reply to [`MenuBarExists`](super::MenuBarExists): whether the session has a menu bar.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and a boolean, which is a whole word here.
     MenuBarExistsReply for MenuBarExists, 40 bytes
     status body {
         /// Whether it does: true in both samples.

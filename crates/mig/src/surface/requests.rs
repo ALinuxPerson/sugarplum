@@ -25,8 +25,11 @@ calls! {
 }
 
 request! {
-    /// `AddSurface` (29290, 7 samples): give a window another surface, which is not ordered in and shows nothing yet. Reply:
-    /// [`AddSurfaceReply`](super::AddSurfaceReply), or status 1000 for a window the connection may not change.
+    /// `AddSurface` (29290): give a window another surface, which is not ordered in and shows nothing yet.
+    ///
+    /// - **Reply:** [`AddSurfaceReply`](super::AddSurfaceReply), or status 1000 for a window the connection may not
+    ///   change.
+    /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
     AddSurface = 29290 {
         /// The window.
@@ -35,8 +38,11 @@ request! {
 }
 
 request! {
-    /// `RemoveSurface` (29291, no samples): remove a surface. Reply: a status, 1000 for a window the connection may not
-    /// change and 0 for a surface that the window does not have.
+    /// `RemoveSurface` (29291): remove a surface.
+    ///
+    /// - **Reply:** a status: 1000 for a window the connection may not change and 0 for a surface that the window does
+    ///   not have.
+    /// - **Samples:** none.
     #[derive(Copy, Eq)]
     RemoveSurface = 29291 {
         /// The window.
@@ -47,8 +53,10 @@ request! {
 }
 
 request! {
-    /// `RemoveAllSurfaces` (29292, no samples): remove every surface of a window. Reply: a status, 1000 for a window the
-    /// connection may not change.
+    /// `RemoveAllSurfaces` (29292): remove every surface of a window.
+    ///
+    /// - **Reply:** a status: 1000 for a window the connection may not change.
+    /// - **Samples:** none.
     #[derive(Copy, Eq)]
     RemoveAllSurfaces = 29292 {
         /// The window.
@@ -56,9 +64,12 @@ request! {
     }
 }
 
-/// `BindSurface` (29293, 7 samples, 52 bytes): what a surface shows. Reply: a status, 1000 for a window the connection may not
-/// change, 1001 for a surface that the window does not have and for content that does not exist, and 1004 for a window that
-/// cannot be shown in another one.
+/// `BindSurface` (29293): what a surface shows.
+///
+/// - **Request:** 52 bytes.
+/// - **Reply:** a status: 1000 for a window the connection may not change, 1001 for a surface that the window does not
+///   have and for content that does not exist, and 1004 for a window that cannot be shown in another one.
+/// - **Samples:** 7 in `goal27-mig-dock`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BindSurface {
     /// The window.
@@ -72,8 +83,10 @@ pub struct BindSurface {
 }
 
 request! {
-    /// `OrderSurface` (29295, 7 samples, no reply port): put a surface above or below another of its window, or take it out.
-    /// The status is 0 whatever the server makes of it.
+    /// `OrderSurface` (29295): put a surface above or below another of its window, or take it out.
+    ///
+    /// - **Reply:** none. The status is 0 whatever the server makes of it.
+    /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
     OrderSurface = 29295 {
         /// The window.
@@ -89,8 +102,12 @@ request! {
     }
 }
 
-/// `ShapeSurfaceInline` (29300, 7 samples, 60 bytes and the region's, no reply port): where a surface is in its window
-/// (`SLSSetSurfaceBounds` and `SLSSetSurfaceShape`).
+/// `ShapeSurfaceInline` (29300): where a surface is in its window.
+///
+/// - **Client:** `SLSSetSurfaceBounds` and `SLSSetSurfaceShape`.
+/// - **Request:** 60 bytes and the region's.
+/// - **Reply:** none.
+/// - **Samples:** 7 in `goal27-mig-dock`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeSurfaceInline {
     /// The window.
@@ -104,8 +121,10 @@ pub struct ShapeSurfaceInline {
 }
 
 request! {
-    /// `SetSurfaceOpacity` (29304, 7 samples, no reply port): whether a surface has no alpha channel. The status is 0
-    /// whatever the server makes of it.
+    /// `SetSurfaceOpacity` (29304): whether a surface has no alpha channel.
+    ///
+    /// - **Reply:** none. The status is 0 whatever the server makes of it.
+    /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
     SetSurfaceOpacity = 29304 {
         /// The window.
@@ -118,8 +137,12 @@ request! {
 }
 
 request! {
-    /// `SetSurfaceResolution` (29481, no samples, no reply port): how many pixels of a surface make a point. Dock sends it on
-    /// a display with a scale of 2. The status is 0 whatever the server makes of it.
+    /// `SetSurfaceResolution` (29481): how many pixels of a surface make a point.
+    ///
+    /// - **Reply:** none. The status is 0 whatever the server makes of it.
+    /// - **Samples:** none.
+    ///
+    /// Dock sends it on a display with a scale of 2.
     #[derive(Copy)]
     SetSurfaceResolution = 29481 {
         /// The window.

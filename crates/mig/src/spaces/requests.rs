@@ -35,8 +35,10 @@ calls! {
 }
 
 request! {
-    /// `SpaceCopyName` (29533, 22 samples): a Space's name. Reply: [`space_name_reply`](super::space_name_reply), or status 1010 for a Space that does
-    /// not exist.
+    /// `SpaceCopyName` (29533): a Space's name.
+    ///
+    /// - **Reply:** [`space_name_reply`](super::space_name_reply), or status 1010 for a Space that does not exist.
+    /// - **Samples:** 22.
     #[derive(Copy, Eq)]
     SpaceCopyName = 29533 {
         /// The Space: 1 in every sample.
@@ -45,8 +47,10 @@ request! {
 }
 
 request! {
-    /// `SpaceGetType` (29535, 33 samples): a Space's type. Reply: [`space_type_reply`](super::space_type_reply), or status 1010 for a Space that does
-    /// not exist.
+    /// `SpaceGetType` (29535): a Space's type.
+    ///
+    /// - **Reply:** [`space_type_reply`](super::space_type_reply), or status 1010 for a Space that does not exist.
+    /// - **Samples:** 33.
     #[derive(Copy, Eq)]
     SpaceGetType = 29535 {
         /// The Space.
@@ -55,8 +59,11 @@ request! {
 }
 
 request! {
-    /// `ManagedDisplayGetCurrentSpace` (29558, 15 samples): the Space a display shows. Reply: [`current_space_reply`](super::current_space_reply), or
-    /// status 1001 for a display that does not exist.
+    /// `ManagedDisplayGetCurrentSpace` (29558): the Space a display shows.
+    ///
+    /// - **Reply:** [`current_space_reply`](super::current_space_reply), or status 1001 for a display that does not
+    ///   exist.
+    /// - **Samples:** 15.
     #[derive(Copy, Eq)]
     ManagedDisplayGetCurrentSpace = 29558 {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
@@ -65,9 +72,11 @@ request! {
 }
 
 request! {
-    /// `ManagedDisplayCurrentSpaceAllowsWindow` (29573, 4 samples): whether a window can be shown in the Space a display shows.
-    /// Reply: [`BoolReply`](crate::window::BoolReply), 1 in every sample, or status 1001 for a window that does not exist and
-    /// 1000 for a display that does not.
+    /// `ManagedDisplayCurrentSpaceAllowsWindow` (29573): whether a window can be shown in the Space a display shows.
+    ///
+    /// - **Reply:** [`BoolReply`](crate::window::BoolReply), or status 1001 for a window that does not exist and 1000
+    ///   for a display that does not.
+    /// - **Samples:** 4, and the reply is true in all.
     #[derive(Copy, Eq)]
     ManagedDisplayCurrentSpaceAllowsWindow = 29573 {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
@@ -78,8 +87,10 @@ request! {
 }
 
 request! {
-    /// `GetRevealedMenuBarBounds` (29568, 3 samples): where the menu bar of a Space is when it is shown. Reply:
-    /// [`GetRevealedMenuBarBoundsReply`](super::GetRevealedMenuBarBoundsReply).
+    /// `GetRevealedMenuBarBounds` (29568): where the menu bar of a Space is when it is shown.
+    ///
+    /// - **Reply:** [`GetRevealedMenuBarBoundsReply`](super::GetRevealedMenuBarBoundsReply).
+    /// - **Samples:** 3 in `goal27-mig-menu3`.
     #[derive(Copy, Eq)]
     GetRevealedMenuBarBounds = 29568 {
         /// The Space.
@@ -88,9 +99,12 @@ request! {
 }
 
 request! {
-    /// `SpaceCopyManagedShape` (29562, 4 samples): the part of the desktop a Space is shown on. Reply:
-    /// [`ArrayReply`](crate::session::ArrayReply) of a serialized [`Region`](crate::formats::region::Region), all of
-    /// the one display in every sample, whose count is its length in bytes, or status 1010 for a Space that does not exist.
+    /// `SpaceCopyManagedShape` (29562): the part of the desktop a Space is shown on.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a serialized
+    ///   [`Region`](crate::formats::region::Region), whose count is its length in bytes, or status 1010 for a Space
+    ///   that does not exist.
+    /// - **Samples:** 4. The region is all of the one display in all.
     #[derive(Copy, Eq)]
     SpaceCopyManagedShape = 29562 {
         /// The Space: 1 in every sample.
@@ -99,8 +113,12 @@ request! {
 }
 
 request! {
-    /// `SetActiveMenuBarDisplayIdentifier` (29567, 3 samples, 88 bytes, no reply port): make the display with the menu the
-    /// user opened the active one, whose bar is not dimmed. The identifier is an inline string.
+    /// `SetActiveMenuBarDisplayIdentifier` (29567): make the display with the menu the user opened the active one,
+    /// whose bar is not dimmed.
+    ///
+    /// - **Request:** 88 bytes in every sample: the identifier is an inline string.
+    /// - **Reply:** none.
+    /// - **Samples:** 3 in `goal27-mig-menu3`.
     #[derive(Eq)]
     SetActiveMenuBarDisplayIdentifier = 29567 {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
@@ -111,8 +129,12 @@ request! {
 }
 
 request! {
-    /// `ManagedDisplaySetRoleWindow` (29577, no recording; the layout is from the client and the stub; no reply port): name the
-    /// window that has a role on a display. Finder names its desktop window. The status is 0 whatever the server makes of it.
+    /// `ManagedDisplaySetRoleWindow` (29577): name the window that has a role on a display.
+    ///
+    /// - **Reply:** none. The status is 0 whatever the server makes of it.
+    /// - **Samples:** none; the layout is from the client and the stub.
+    ///
+    /// Finder names its desktop window.
     #[derive(Eq)]
     ManagedDisplaySetRoleWindow = 29577 {
         /// The display, or an empty text for the one the window is on.
@@ -125,10 +147,13 @@ request! {
 }
 
 request! {
-    /// `CopyWindowsWithOptionsAndTags` (29526, 50 samples): the windows of Spaces, front to back. Complex, one out-of-line
-    /// array of `u64` Space ids whose number is in the body, with what is left of a size that is not a multiple of eight
-    /// ignored. Reply: [`ArrayReply`](crate::session::ArrayReply) of `u32` window ids, whose count is the number of ids, or
-    /// status 1001 if there are Space ids and none of them exists.
+    /// `CopyWindowsWithOptionsAndTags` (29526): the windows of Spaces, front to back.
+    ///
+    /// - **Request:** complex, one out-of-line array of `u64` Space ids whose number is in the body, with what is left
+    ///   of a size that is not a multiple of eight ignored.
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of `u32` window ids, whose count is the number of ids,
+    ///   or status 1001 if there are Space ids and none of them exists.
+    /// - **Samples:** 50.
     #[derive(Eq)]
     CopyWindowsWithOptionsAndTags = 29526 {
         /// The connection whose windows to list, or 0 for everyone's.
@@ -145,8 +170,10 @@ request! {
 }
 
 request! {
-    /// `SpaceCreate` (29528, 4 samples and 7 in `goal27-mig-dock`): make a Space, which is not shown and has no windows.
-    /// Reply: [`SpaceCreateReply`](super::SpaceCreateReply), or status 1000.
+    /// `SpaceCreate` (29528): make a Space, which is not shown and has no windows.
+    ///
+    /// - **Reply:** [`SpaceCreateReply`](super::SpaceCreateReply), or status 1000.
+    /// - **Samples:** 4, and 7 in `goal27-mig-dock`.
     #[derive(Eq)]
     SpaceCreate = 29528 {
         /// Whose it is: [the connection's](SpaceCreateOptions::CONNECTION) in every sample.
@@ -157,8 +184,11 @@ request! {
 }
 
 request! {
-    /// `SpaceDestroy` (29529, 1 sample in `goal27-mig-dock`, no reply port): destroy a Space. The status is 1001 for a Space
-    /// that does not exist, and 0 for one of another process, which stays.
+    /// `SpaceDestroy` (29529): destroy a Space.
+    ///
+    /// - **Reply:** none. The status is 1001 for a Space that does not exist, and 0 for one of another process, which
+    ///   stays.
+    /// - **Samples:** 1 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
     SpaceDestroy = 29529 {
         /// The Space.
@@ -167,8 +197,10 @@ request! {
 }
 
 request! {
-    /// `ShowSpaces` (29522, 8 samples and 7 in `goal27-mig-dock`, no reply port): show Spaces over the current one. The
-    /// status is 0, also for a Space that does not exist, which is passed over.
+    /// `ShowSpaces` (29522): show Spaces over the current one.
+    ///
+    /// - **Reply:** none. The status is 0, also for a Space that does not exist, which is passed over.
+    /// - **Samples:** 8, and 7 in `goal27-mig-dock`.
     #[derive(Eq)]
     ShowSpaces = 29522 {
         /// The Spaces, one in every sample.
@@ -177,8 +209,10 @@ request! {
 }
 
 request! {
-    /// `AddWindowsToSpaces` (29519, 4 samples and 9 in `goal27-mig-dock`, no reply port): put every window in every Space,
-    /// beside those it is in. The status is 0, also for a Space that does not exist.
+    /// `AddWindowsToSpaces` (29519): put every window in every Space, beside those it is in.
+    ///
+    /// - **Reply:** none. The status is 0, also for a Space that does not exist.
+    /// - **Samples:** 4, and 9 in `goal27-mig-dock`.
     #[derive(Eq)]
     AddWindowsToSpaces = 29519 {
         /// The windows, one in every sample.
@@ -189,22 +223,28 @@ request! {
 }
 
 request! {
-    /// `CopyManagedDisplaySpaces` (29556, 3 samples in `goal27-mig-dock`): the displays with the Spaces that can be switched
-    /// to on each. Reply: [`ArrayReply`](crate::session::ArrayReply) of a property list
-    /// ([`managed_displays`](super::managed_displays)), whose count is its length in bytes.
+    /// `CopyManagedDisplaySpaces` (29556): the displays with the Spaces that can be switched to on each.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list
+    ///   ([`managed_displays`](super::managed_displays)), whose count is its length in bytes.
+    /// - **Samples:** 3 in `goal27-mig-dock`.
     CopyManagedDisplaySpaces = 29556
 }
 
 request! {
-    /// `CopyActiveMenuBarDisplayIdentifier` (29566, 1 sample in `goal27-mig-dock`): the display whose menu bar is the active
-    /// one. Reply: [`ArrayReply`](crate::session::ArrayReply) of a property list that is its UUID as a string
-    /// ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
+    /// `CopyActiveMenuBarDisplayIdentifier` (29566): the display whose menu bar is the active one.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list that is its UUID as a string
+    ///   ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
+    /// - **Samples:** 1 in `goal27-mig-dock`.
     CopyActiveMenuBarDisplayIdentifier = 29566
 }
 
 request! {
-    /// `SetPreferencesForWorkspaces` (29456, 2 samples in `goal27-mig-dock`): the user's settings for Spaces. Reply: a
-    /// status, 0.
+    /// `SetPreferencesForWorkspaces` (29456): the user's settings for Spaces.
+    ///
+    /// - **Reply:** a status, 0.
+    /// - **Samples:** 2 in `goal27-mig-dock`.
     #[derive(Eq)]
     SetPreferencesForWorkspaces = 29456 {
         /// The settings, a dictionary: see [`Self::switches_on_activation`].
@@ -213,8 +253,12 @@ request! {
 }
 
 request! {
-    /// `SetNotificationConnectionForWorkspaces` (29440, 2 samples in `goal27-mig-dock`): which connection hears of changes
-    /// to Spaces. What it is sent is not known. Reply: a status, 0.
+    /// `SetNotificationConnectionForWorkspaces` (29440): which connection hears of changes to Spaces.
+    ///
+    /// - **Reply:** a status, 0.
+    /// - **Samples:** 2 in `goal27-mig-dock`.
+    ///
+    /// What the connection is sent is not known.
     #[derive(Copy, Eq)]
     SetNotificationConnectionForWorkspaces = 29440 {
         /// The connection: the sender's own in both samples.

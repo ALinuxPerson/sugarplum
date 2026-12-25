@@ -5,7 +5,9 @@ use super::requests::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShme
 use crate::macros::reply;
 
 reply! {
-    /// The reply to [`GetEventShmem`] (52 bytes): the handles of the event pages.
+    /// The reply to [`GetEventShmem`]: the handles of the event pages.
+    ///
+    /// - **Layout:** 52 bytes, complex: two port descriptors.
     GetEventShmemReply for GetEventShmem, 52 bytes
     ports {
         /// The memory object of [`Page::EventScoreboard`](super::Page::EventScoreboard).
@@ -16,7 +18,9 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetDisplayShmem`] (64 bytes): the handles of the display pages.
+    /// The reply to [`GetDisplayShmem`]: the handles of the display pages.
+    ///
+    /// - **Layout:** 64 bytes, complex: three port descriptors.
     GetDisplayShmemReply for GetDisplayShmem, 64 bytes
     ports {
         /// The memory object of [`Page::DisplayState`](super::Page::DisplayState).
@@ -29,7 +33,9 @@ reply! {
 }
 
 reply! {
-    /// The reply to [`GetRealtimeDisplayInfoShmem`] (40 bytes): the handle of the realtime display info page.
+    /// The reply to [`GetRealtimeDisplayInfoShmem`]: the handle of the realtime display info page.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port descriptor.
     GetRealtimeDisplayInfoShmemReply for GetRealtimeDisplayInfoShmem, 40 bytes
     ports {
         /// The memory object of [`Page::RealtimeDisplayInfo`](super::Page::RealtimeDisplayInfo).

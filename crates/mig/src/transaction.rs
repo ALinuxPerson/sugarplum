@@ -21,9 +21,13 @@ pub const MAX_INLINE_LIST: usize = 0x4000;
 /// The preferred position of a status item that has none.
 pub(crate) const NO_PREFERRED_POSITION: f32 = f32::MAX;
 
-/// `TransactionCommitAsync` (29629, 84 samples, no reply port): apply a transaction (`SLSTransactionCommit`). Complex: one
-/// out-of-line descriptor, then the byte count of the list and the list itself, padded to four, then the byte count of the
-/// out-of-line region. The list is in one of the two places and the other is empty; in the message in every sample.
+/// `TransactionCommitAsync` (29629): apply a transaction.
+///
+/// - **Client:** `SLSTransactionCommit`.
+/// - **Request:** complex: one out-of-line descriptor, then the byte count of the list and the list itself, padded to
+///   four, then the byte count of the out-of-line region. The list is in one of the two places and the other is empty.
+/// - **Reply:** none.
+/// - **Samples:** 84, 6 in `goal27-mig-dock` and 29 in `goal27-mig-status-items`. The list is in the message in all.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransactionCommitAsync {
     /// The packed operations, which [`OperationList::read`] reads.

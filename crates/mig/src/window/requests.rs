@@ -80,13 +80,14 @@ calls! {
 }
 
 request! {
-    /// `DoDeferredOrdering` (29368): `SLSDoDeferredOrdering(cid, wid, force, activate, time, event number, activation number)`,
-    /// with which the app finishes a click whose ordering the server left to it. 68 bytes and no reply port in any of the 29
-    /// samples: the client does not wait and the server never answers. The words are the process serial number (high, low),
-    /// `force`, `activate` (both tested against 0 as whole words by the stub), the window, the event's time (unaligned at 52),
-    /// its event number and its activation number. In all 29 samples `force` and the event number are 0 (the probe posts
-    /// events without numbers), and the activation number is 0 where `activate` is 0 and otherwise counts up (`0xa` to
-    /// `0x16`).
+    /// `DoDeferredOrdering` (29368): finish a click whose ordering the server left to the app.
+    ///
+    /// - **Client:** `SLSDoDeferredOrdering(cid, wid, force, activate, time, event number, activation number)`.
+    /// - **Request:** 68 bytes. The event's time is unaligned, at 52. The stub tests `force` and `activate` against 0
+    ///   as whole words.
+    /// - **Reply:** none: the client does not wait.
+    /// - **Samples:** 29. `force` and the event number are 0 in all (the probe posts events without numbers), and the
+    ///   activation number is 0 where `activate` is 0 and otherwise counts up (`0xa` to `0x16`).
     #[derive(Copy)]
     DoDeferredOrdering = 29368 {
         /// The process serial number.
@@ -107,8 +108,12 @@ request! {
 }
 
 request! {
-    /// `TerminateWindow` (29205): release a window (`SLSReleaseWindow`, 24 samples, no reply port). The status is 0 for a
-    /// window that does not exist or that the sender may not release, and nothing happens then.
+    /// `TerminateWindow` (29205): release a window.
+    ///
+    /// - **Client:** `SLSReleaseWindow`.
+    /// - **Reply:** none. The status is 0 for a window that does not exist or that the sender may not release, and
+    ///   nothing happens then.
+    /// - **Samples:** 24.
     #[derive(Copy, Eq)]
     TerminateWindow = 29205 {
         /// The window.
@@ -117,9 +122,11 @@ request! {
 }
 
 request! {
-    /// `OrderWindow` (29210): put a window above or below another, or take it off the screen (`SLSOrderWindow`; 5 samples in
-    /// the recording of Calculator's menu, `goal27-mig-menu3`, all of a menu being taken off). Reply: a status, 1000 for a
-    /// window that does not exist or that the sender may not order.
+    /// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
+    ///
+    /// - **Client:** `SLSOrderWindow`.
+    /// - **Reply:** a status: 1000 for a window that does not exist or that the sender may not order.
+    /// - **Samples:** 5 in `goal27-mig-menu3`, the recording of Calculator's menu, all of a menu being taken off.
     #[derive(Copy, Eq)]
     OrderWindow = 29210 {
         /// The window.
@@ -132,9 +139,11 @@ request! {
 }
 
 request! {
-    /// `BlockWindowOrdering` (29367, 2 samples in `goal27-mig-menu3`, both 0): hold back the ordering that a click left
-    /// pending, if the request is newer than what the server has done. Reply: [`WordsReply`](super::WordsReply) of one word, 1 if it was held
-    /// back and 0 if not (0 in both).
+    /// `BlockWindowOrdering` (29367): hold back the ordering that a click left pending, if the request is newer than
+    /// what the server has done.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word: 1 if it was held back and 0 if not.
+    /// - **Samples:** 2 in `goal27-mig-menu3`. The number is 0 in both, and so is the reply's word.
     #[derive(Copy, Eq)]
     BlockWindowOrdering = 29367 {
         /// The number the server compares with a counter of the session's.
@@ -143,8 +152,12 @@ request! {
 }
 
 request! {
-    /// `SetMouseFocusWindow` (29288, 12 samples, no reply port): name the window that has the mouse, which
-    /// Calculator does with its menu window when a menu opens. What the server uses it for is not understood.
+    /// `SetMouseFocusWindow` (29288): name the window that has the mouse.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 12.
+    ///
+    /// Calculator does this with its menu window when a menu opens. What the server uses it for is not understood.
     #[derive(Copy, Eq)]
     SetMouseFocusWindow = 29288 {
         /// The window.
@@ -153,7 +166,11 @@ request! {
 }
 
 request! {
-    /// `FindWindow` (29214): the front window under a point (`SLSFindWindowAndOwner`, 7 samples). Reply: [`FindWindowReply`](super::FindWindowReply).
+    /// `FindWindow` (29214): the front window under a point.
+    ///
+    /// - **Client:** `SLSFindWindowAndOwner`.
+    /// - **Reply:** [`FindWindowReply`](super::FindWindowReply).
+    /// - **Samples:** 7.
     #[derive(Copy, Eq)]
     FindWindow = 29214 {
         /// Where to start, with [`relation`](Self::relation), or [`WindowId::NONE`] for the front, as in every sample.
@@ -171,8 +188,11 @@ request! {
 }
 
 request! {
-    /// `WindowRoutingRecordsForScreenLocation` (29604): who gets an event at a point (45 samples). Reply:
-    /// [`ArrayReply`](crate::session::ArrayReply) of a property list, see [`routing_records`](super::routing_records), or status 1000 if there is no window at the point.
+    /// `WindowRoutingRecordsForScreenLocation` (29604): who gets an event at a point.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list, see
+    ///   [`routing_records`](super::routing_records), or status 1000 if there is no window at the point.
+    /// - **Samples:** 45.
     #[derive(Copy, Eq)]
     WindowRoutingRecordsForScreenLocation = 29604 {
         /// The point.
@@ -181,8 +201,11 @@ request! {
 }
 
 request! {
-    /// `SetWindowLevel` (29212): set a window's level. Request: the window and the level (24 in all 8 requests;
-    /// the overlay's `SLSSetWindowLevel`). No reply port in any of its 8 recorded requests: it is never answered.
+    /// `SetWindowLevel` (29212): set a window's level.
+    ///
+    /// - **Client:** `SLSSetWindowLevel`.
+    /// - **Reply:** none.
+    /// - **Samples:** 8, all of level 24.
     #[derive(Copy)]
     SetWindowLevel = 29212 {
         /// The window.
@@ -192,8 +215,11 @@ request! {
     }
 }
 request! {
-    /// `GetWindowLevel` (29213): a window's level (283 samples). Reply: [`WordsReply`](super::WordsReply) of one word, the level (0, 20, 23, 24, 25,
-    /// 2147483630, -2147483603, -2147483624 and -2147483626 recorded; the overlay's `SLSGetWindowLevel`).
+    /// `GetWindowLevel` (29213): a window's level.
+    ///
+    /// - **Client:** `SLSGetWindowLevel`.
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the level.
+    /// - **Samples:** 283. The levels are 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626.
     #[derive(Copy)]
     GetWindowLevel = 29213 {
         /// The window.
@@ -202,11 +228,16 @@ request! {
 }
 
 request! {
-    /// `SetWindowListTags` (29247): set or clear tag bits of a list of windows. Request: the number of windows (1 in all 436
-    /// samples; the stub takes 0 to `0x400` and a size of `0x30 + 4 * count`, and no windows is a success that changes
-    /// nothing), the window ids, the tags as a 64-bit word (low, then high) and a flag, 0 to set and 1 to clear (understood from the recorded values: `0x40 0x2000` and similar
-    /// with 0, the same bits again with 1). No reply port in any of its 436 recorded
-    /// requests: it is never answered.
+    /// `SetWindowListTags` (29247): set or clear tag bits of a list of windows.
+    ///
+    /// - **Request:** the number of windows, their ids, the tags as a 64-bit word (low, then high) and a flag, 0 to set
+    ///   and 1 to clear. The stub takes 0 to `0x400` windows and a size of `0x30 + 4 * count`. No windows is a success
+    ///   that changes nothing.
+    /// - **Reply:** none.
+    /// - **Samples:** 436, each of one window.
+    ///
+    /// The flag is understood from the recorded values: `0x40 0x2000` and similar with 0, and the same bits again with
+    /// 1.
     #[derive(Eq)]
     SetWindowListTags = 29247 {
         /// The windows.
@@ -219,8 +250,10 @@ request! {
 }
 
 request! {
-    /// `GetWindowTags` (29246): a window's tags (208 samples). Reply: [`WordsReply`](super::WordsReply) of two words, the 64 low tag bits
-    /// (low word first; 0, 0x80000, 0x80001, 0x90000, 0x90401 recorded in the low word).
+    /// `GetWindowTags` (29246): a window's tags.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of two words, the 64 low tag bits, low word first.
+    /// - **Samples:** 208. The low word is 0, 0x80000, 0x80001, 0x90000 or 0x90401.
     #[derive(Copy)]
     GetWindowTags = 29246 {
         /// The window.
@@ -228,9 +261,10 @@ request! {
     }
 }
 request! {
-    /// `SetWindowEventMask` (29251): which events a window receives (159 samples). Request: the window and a 32-bit mask
-    /// (`0x5c08`, `0xee5cffde`, `0xee5cfffe`, `0xee5effde`, ...). No reply port in any of its 159 recorded requests: it is
-    /// never answered.
+    /// `SetWindowEventMask` (29251): which events a window receives.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 159, with masks such as `0x5c08`, `0xee5cffde`, `0xee5cfffe` and `0xee5effde`.
     #[derive(Copy)]
     SetWindowEventMask = 29251 {
         /// The window.
@@ -240,8 +274,12 @@ request! {
     }
 }
 request! {
-    /// `SetWindowResolution` (29479): a window's backing scale (80 samples). Request: the window and the scale as an `f32` on the
-    /// wire (1.0 in 80 of 80; the overlay's `SLSSetWindowResolution` takes an `f64`). No reply port in any of its 80 recorded requests: it is never answered.
+    /// `SetWindowResolution` (29479): a window's backing scale.
+    ///
+    /// - **Client:** `SLSSetWindowResolution`, which takes an `f64`.
+    /// - **Request:** the scale is an `f32` on the wire.
+    /// - **Reply:** none.
+    /// - **Samples:** 80, all of scale 1.0.
     #[derive(Copy)]
     SetWindowResolution = 29479 {
         /// The window.
@@ -252,7 +290,10 @@ request! {
 }
 
 request! {
-    /// `GetWindowResolution` (29480): a window's backing scale (40 samples). Reply: [`ResolutionReply`](super::ResolutionReply).
+    /// `GetWindowResolution` (29480): a window's backing scale.
+    ///
+    /// - **Reply:** [`ResolutionReply`](super::ResolutionReply).
+    /// - **Samples:** 40.
     #[derive(Copy)]
     GetWindowResolution = 29480 {
         /// The window.
@@ -261,8 +302,11 @@ request! {
 }
 
 request! {
-    /// `SetWindowHasAlpha` (29261): whether a window has an alpha channel (8 samples, 1 in 2). Request: the window and a
-    /// flag. No reply port in any of its 8 recorded requests: it is never answered. The overlay stores the opposite as `SLSSetWindowOpacity`.
+    /// `SetWindowHasAlpha` (29261): whether a window has an alpha channel.
+    ///
+    /// - **Client:** `SLSSetWindowOpacity`, which takes the opposite.
+    /// - **Reply:** none.
+    /// - **Samples:** 8, all with the flag 1.
     #[derive(Copy)]
     SetWindowHasAlpha = 29261 {
         /// The window.
@@ -272,8 +316,11 @@ request! {
     }
 }
 request! {
-    /// `GetWindowHasAlpha` (29262): the same (48 samples). Reply: a status and a one-byte boolean (the other bytes of
-    /// the word are not written: `aaaaaa00` and `aaaaaa01` recorded).
+    /// `GetWindowHasAlpha` (29262): whether a window has an alpha channel, as [`SetWindowHasAlpha`] sets it.
+    ///
+    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Samples:** 48. The stub does not write the other bytes of the boolean's word: `aaaaaa00` and `aaaaaa01` were
+    ///   recorded.
     #[derive(Copy)]
     GetWindowHasAlpha = 29262 {
         /// The window.
@@ -281,8 +328,12 @@ request! {
     }
 }
 request! {
-    /// `GetWindowDepth` (29222): the depth of a window's backing (48 samples). Reply: [`WordsReply`](super::WordsReply) of one word, 4 in 12
-    /// of 12 (recorded constant; not understood: bytes per pixel is the guess that fits a 32-bit backing).
+    /// `GetWindowDepth` (29222): the depth of a window's backing.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the depth.
+    /// - **Samples:** 48, and the word is 4 in all.
+    ///
+    /// The unit is not understood: bytes per pixel is the guess that fits a 32-bit backing.
     #[derive(Copy)]
     GetWindowDepth = 29222 {
         /// The window.
@@ -290,7 +341,10 @@ request! {
     }
 }
 request! {
-    /// `WindowIsOrderedIn` (29511): whether a window is on screen (331 samples). Reply: a status and a one-byte boolean.
+    /// `WindowIsOrderedIn` (29511): whether a window is on screen.
+    ///
+    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Samples:** 331.
     #[derive(Copy)]
     WindowIsOrderedIn = 29511 {
         /// The window.
@@ -298,8 +352,10 @@ request! {
     }
 }
 request! {
-    /// `GetWindowShapeBounds` (29259): the bounds of a window's frame on the desktop (207 samples; `0 0 0 0` before the first
-    /// shape and `840 60 232 321` after a move and a shape). Reply: [`ShapeBoundsReply`](super::ShapeBoundsReply).
+    /// `GetWindowShapeBounds` (29259): the bounds of a window's frame on the desktop.
+    ///
+    /// - **Reply:** [`ShapeBoundsReply`](super::ShapeBoundsReply).
+    /// - **Samples:** 207: `0 0 0 0` before the first shape, and `840 60 232 321` after a move and a shape.
     #[derive(Copy)]
     GetWindowShapeBounds = 29259 {
         /// The window.
@@ -308,8 +364,11 @@ request! {
 }
 
 request! {
-    /// `GetWindowTransform` (29234): the transform from the desktop to a window (4 samples). Reply:
-    /// [`WindowTransformReply`](super::WindowTransformReply).
+    /// `GetWindowTransform` (29234): the transform from the desktop to a window.
+    ///
+    /// - **Client:** `SLSGetWindowTransform`.
+    /// - **Reply:** [`WindowTransformReply`](super::WindowTransformReply).
+    /// - **Samples:** 4.
     #[derive(Copy)]
     GetWindowTransform = 29234 {
         /// The window.
@@ -322,8 +381,10 @@ request! {
 }
 
 request! {
-    /// `SetWindowTransform` (29233, 92 samples, no reply port): draw a window scaled, moved or turned without changing its
-    /// frame. AppKit animates TextEdit's window with it when it opens it, and slides one.
+    /// `SetWindowTransform` (29233): draw a window scaled, moved or turned without changing its frame.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 92. AppKit animates TextEdit's window with it when it opens it, and slides one.
     ///
     /// The window keeps one transform for each placement. An identity removes it, and one that cannot be inverted is
     /// logged and changes nothing.
@@ -344,8 +405,10 @@ request! {
 }
 
 request! {
-    /// `SetWindowListAlpha` (29241, no recording; the layout is from the stub): set how opaque a window is, at once or with a
-    /// fade. In our runs it has no reply port.
+    /// `SetWindowListAlpha` (29241): set how opaque a window is, at once or with a fade.
+    ///
+    /// - **Reply:** none, in our runs.
+    /// - **Samples:** none; the layout is from the stub.
     #[derive(Copy)]
     SetWindowListAlpha = 29241 {
         /// The window.
@@ -358,8 +421,12 @@ request! {
 }
 
 request! {
-    /// `GetWindowSnappingRects2` (29264, 4 samples): what a window can snap to while it is resized, which AppKit asks when a live
-    /// resize starts. Reply: [`GetWindowSnappingRects2Reply`](super::GetWindowSnappingRects2Reply).
+    /// `GetWindowSnappingRects2` (29264): what a window can snap to while it is resized.
+    ///
+    /// - **Reply:** [`GetWindowSnappingRects2Reply`](super::GetWindowSnappingRects2Reply).
+    /// - **Samples:** 4.
+    ///
+    /// AppKit asks when a live resize starts.
     #[derive(Copy, Eq)]
     GetWindowSnappingRects2 = 29264 {
         /// The window that is resized.
@@ -372,8 +439,12 @@ request! {
 }
 
 request! {
-    /// `SetWindowIsOneShot` (29256): a one-shot window is released after its first order out (8 samples, 1 in 2).
-    /// No reply port in any of its 8 recorded requests: it is never answered. The meaning is from the name; nothing records its effect.
+    /// `SetWindowIsOneShot` (29256): make a window a one-shot window, which is released after its first order out.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 8. The flag was 1 in the 2 that were decoded.
+    ///
+    /// The meaning is from the name; nothing records its effect.
     #[derive(Copy)]
     SetWindowIsOneShot = 29256 {
         /// The window.
@@ -383,8 +454,12 @@ request! {
     }
 }
 request! {
-    /// `SetWindowColorProfile` (29452): the color space identifier of a window (8 samples, `0x7ba06ee3`). The same
-    /// number `CGColorSpaceGetIdentifier` gives. No reply port in any of its 8 recorded requests: it is never answered.
+    /// `SetWindowColorProfile` (29452): the color space of a window.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 8, all of `0x7ba06ee3`.
+    ///
+    /// The identifier is the number `CGColorSpaceGetIdentifier` gives.
     #[derive(Copy)]
     SetWindowColorProfile = 29452 {
         /// The window.
@@ -394,8 +469,11 @@ request! {
     }
 }
 request! {
-    /// `GetWindowColorProfile` (29453): the same (32 samples). Reply: [`WordsReply`](super::WordsReply) of one word, `0xdf7d28d9` in 8 of 8
-    /// (the Big Sur VM's default, which `CreateWindow`'s reply also carries).
+    /// `GetWindowColorProfile` (29453): the color space of a window.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the identifier.
+    /// - **Samples:** 32, and the identifier is `0xdf7d28d9` in all: the Big Sur VM's default, which `CreateWindow`'s
+    ///   reply also carries.
     #[derive(Copy)]
     GetWindowColorProfile = 29453 {
         /// The window.
@@ -403,8 +481,10 @@ request! {
     }
 }
 request! {
-    /// `PackagesEnableWindowOcclusionNotifications` (29471): ask for occlusion notifications for a window (32 samples, 1
-    /// in 8). Reply: a status and a one-byte boolean, false in 8 of 8.
+    /// `PackagesEnableWindowOcclusionNotifications` (29471): ask for occlusion notifications for a window.
+    ///
+    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Samples:** 32, and the reply is false in all.
     #[derive(Copy)]
     PackagesEnableWindowOcclusionNotifications = 29471 {
         /// The window.
@@ -414,8 +494,10 @@ request! {
     }
 }
 request! {
-    /// `GetWindowMovementGroup` (29387): the windows that move with a window (218 samples). Reply:
-    /// [`MovementGroupReply`](super::MovementGroupReply).
+    /// `GetWindowMovementGroup` (29387): the windows that move with a window.
+    ///
+    /// - **Reply:** [`MovementGroupReply`](super::MovementGroupReply).
+    /// - **Samples:** 218.
     #[derive(Copy)]
     GetWindowMovementGroup = 29387 {
         /// The window.
@@ -426,10 +508,14 @@ request! {
 // ---------------------------------------------------------------------------------------------- regions
 
 request! {
-    /// `SetWindowOpaqueShape` (29225): the part of a window that is opaque (172 samples). Request (complex, one out-of-line
-    /// region): the window and the region's byte count. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124
-    /// of 172 and a 68-byte one (a rectangle with rounded corners) in 48. No reply port in any of its 172 recorded requests: it is never answered. Stored on the window; what the renderer
-    /// does with it is not decided.
+    /// `SetWindowOpaqueShape` (29225): the part of a window that is opaque.
+    ///
+    /// - **Request:** complex, one out-of-line region: the window and the region's byte count.
+    /// - **Reply:** none.
+    /// - **Samples:** 172. The region is `80000000 2 7fffffff` (12 bytes, empty) in 124 and a 68-byte one (a rectangle
+    ///   with rounded corners) in 48.
+    ///
+    /// Stored on the window; what the renderer does with it is not decided.
     #[derive(Eq)]
     SetWindowOpaqueShape = 29225 {
         /// The window.
@@ -440,9 +526,14 @@ request! {
 }
 
 request! {
-    /// `SetWindowEventShape` (29425): the part of a window that receives events (56 samples). The same layout as
-    /// [`SetWindowOpaqueShape`]. The recorded regions extend four points beyond the window on every side (`-4 -4`
-    /// to the window size plus 4), which is the resize margin AppKit asks for. No reply port in any of its 56 recorded requests: it is never answered. Stored on the window.
+    /// `SetWindowEventShape` (29425): the part of a window that receives events.
+    ///
+    /// - **Request:** the same layout as [`SetWindowOpaqueShape`].
+    /// - **Reply:** none.
+    /// - **Samples:** 56. The regions extend four points beyond the window on every side (`-4 -4` to the window size
+    ///   plus 4), which is the resize margin AppKit asks for.
+    ///
+    /// Stored on the window.
     #[derive(Eq)]
     SetWindowEventShape = 29425 {
         /// The window.
@@ -452,11 +543,14 @@ request! {
     }
 }
 
-/// `ShapeWindow` (29442): set a window's shape (92 samples). Request (complex, two out-of-line regions): the window, two
-/// words, and the byte counts of the regions. The first region is the shape in window coordinates: it starts at
-/// 0 0 in every sample (`0 0 326 215`, `0 0 232 321`, `0 0 1280 24`), and the window keeps its origin. The second
-/// region is empty (size 0) in 92 of 92. The two words are (5, 1) in 84 requests and (1, 0) in 8; neither is understood.
-/// Reply: a status.
+/// `ShapeWindow` (29442): set a window's shape.
+///
+/// - **Request:** complex, two out-of-line regions: the window, two words, and the byte counts of the regions. The
+///   first region is the shape in window coordinates.
+/// - **Reply:** a status.
+/// - **Samples:** 92. The shape starts at 0 0 in all (`0 0 326 215`, `0 0 232 321`, `0 0 1280 24`), and the window
+///   keeps its origin. The second region is empty (size 0) in all. The two words are (5, 1) in 84 and (1, 0) in 8;
+///   neither is understood.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ShapeWindow {
     /// The window.
@@ -469,15 +563,22 @@ pub struct ShapeWindow {
     pub flag: bool,
 }
 
-/// `CreateWindow` (29463): make a window (the first of an app's windows is among its first calls; 80 samples). Request
-/// (complex, one out-of-line region): the backing type (2 in 48, 5 in 32; the stub accepts 2, 3 and 5), the region's byte
-/// count, a flags word (`0x20d` in 8, `0x94` in 40, 0 in 32; the stub masks it into WSWindowCreate's flags, not
-/// understood), a 64-bit tag word (0 in 80 of 80) and a word that goes to `WSCALayerBackingInitialize` (0 in 80 of 80).
-/// The region is the window's initial shape, whose bytes the dump kept in 60 samples: with flags `0x94` a 1280x24 rectangle
-/// (30 of 40: menu bar windows at their real size), with `0x20d` a 1x1 one (6 of 8) and with 0 the 12-byte encoded empty
-/// region (24 of 32). A later `ShapeWindow` sets the real frame of the last two. The stub answers 1000 for a zero-size region (a null address) or bytes that
-/// are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor that is not an
-/// out-of-line region of the body's count; `tests/stub_errors.rs` has each. Reply: [`CreateWindowReply`](super::CreateWindowReply).
+/// `CreateWindow` (29463): make a window.
+///
+/// - **Request:** complex, one out-of-line region: the backing type (the stub accepts 2, 3 and 5), the region's byte
+///   count, a flags word that the stub masks into WSWindowCreate's flags (not understood), a 64-bit tag word and a word
+///   that goes to `WSCALayerBackingInitialize`. The region is the window's initial shape.
+/// - **Reply:** [`CreateWindowReply`](super::CreateWindowReply), or status 1000 for a zero-size region (a null address)
+///   or bytes that are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor
+///   that is not an out-of-line region of the body's count; `tests/stub_errors.rs` has each.
+/// - **Samples:** 80. The backing type is 2 in 48 and 5 in 32, the flags are `0x20d` in 8, `0x94` in 40 and 0 in 32,
+///   and the tags and the last word are 0 in all.
+///
+/// The first of an app's windows is among its first calls.
+///
+/// The dump kept the region's bytes in 60 samples: with flags `0x94` a 1280x24 rectangle (30 of 40: menu bar windows at
+/// their real size), with `0x20d` a 1x1 one (6 of 8) and with 0 the 12-byte encoded empty region (24 of 32). A later
+/// `ShapeWindow` sets the real frame of the last two.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CreateWindow {
     /// The backing type.
@@ -496,10 +597,14 @@ pub struct CreateWindow {
 // ------------------------------------------------------------------------------------------ properties
 
 request! {
-    /// `SetWindowProperty` (29248): set a named property of a window (24 samples: `kCGSWindowTitle`, `SpacesUnmovable`,
-    /// `CaptureOnlyEventRegion`, `SetsCursorInBackground`, ...). Request (complex, one out-of-line region): NDR, the window,
-    /// the key as an inline string (a 4-byte offset that is 0, a length that counts the terminating NUL, the bytes
-    /// padded to four) and the byte count of the value, which is a binary plist of one object. No reply port in any of its 96 recorded requests: it is never answered.
+    /// `SetWindowProperty` (29248): set a named property of a window.
+    ///
+    /// - **Request:** complex, one out-of-line region: the window, the key as an inline string (a 4-byte offset that is
+    ///   0, a length that counts the terminating NUL, the bytes padded to four) and the byte count of the value, which
+    ///   is a binary plist of one object.
+    /// - **Reply:** none.
+    /// - **Samples:** 96, of `kCGSWindowTitle`, `SpacesUnmovable`, `CaptureOnlyEventRegion` and
+    ///   `SetsCursorInBackground`.
     SetWindowProperty = 29248 {
         /// The window.
         wid: WindowId,
@@ -511,8 +616,11 @@ request! {
 }
 
 request! {
-    /// `DeleteWindowProperty` (29249): remove a property (16 samples, `kCGSActiveWindowLevel`). Request (simple): the window
-    /// and the key as above. No reply port in any of its 16 recorded requests: it is never answered.
+    /// `DeleteWindowProperty` (29249): remove a property that [`SetWindowProperty`] set.
+    ///
+    /// - **Request:** simple: the window and the key, laid out as in [`SetWindowProperty`].
+    /// - **Reply:** none.
+    /// - **Samples:** 16, all of `kCGSActiveWindowLevel`.
     #[derive(Eq)]
     DeleteWindowProperty = 29249 {
         /// The window.
@@ -525,9 +633,11 @@ request! {
 // ---------------------------------------------------------------------------------- the rest of the window routines
 
 request! {
-    /// `GetWindowRightHolder` (29216): the connection that has a right to a window (81 samples, 64 of them for right 4 and
-    /// 17 for right 1). Reply: [`WordsReply`](super::WordsReply) of one word, the connection, or status 1000 for a window that does not exist
-    /// or a right that is not known.
+    /// `GetWindowRightHolder` (29216): the connection that has a right to a window.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the connection, or status 1000 for a window that
+    ///   does not exist or a right that is not known.
+    /// - **Samples:** 81: 64 for right 4 and 17 for right 1.
     #[derive(Copy)]
     GetWindowRightHolder = 29216 {
         /// The window.
@@ -538,10 +648,15 @@ request! {
 }
 
 request! {
-    /// `GetWindowOwner` (29270): the connection that owns a window (812 samples). Reply: [`WordsReply`](super::WordsReply) of three words:
-    /// the owner's connection id (understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator, and 0 for
-    /// WindowServer's own windows, the menu bar among them), the caller's access bits (`0x10000` in every sample) and the
-    /// window's sharing state (1 in every sample). An unknown window (`0xffffffff` in 2 samples) gets the status 1000.
+    /// `GetWindowOwner` (29270): the connection that owns a window.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of three words: the owner's connection id, the caller's access
+    ///   bits and the window's sharing state. An unknown window gets status 1000.
+    /// - **Samples:** 812. The access bits are `0x10000` and the sharing state is 1 in all. The window is unknown
+    ///   (`0xffffffff`) in 2.
+    ///
+    /// The connection id is understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator, and 0 for
+    /// WindowServer's own windows, the menu bar among them.
     #[derive(Copy)]
     GetWindowOwner = 29270 {
         /// The window.
@@ -549,8 +664,10 @@ request! {
     }
 }
 request! {
-    /// `CopyManagedDisplayForWindow` (29571): the display a window is on (8 samples). Reply: [`WordsReply`](super::WordsReply) of four
-    /// words, all `0xffffffff` in 2 of 2: a 16-byte identifier that means no managed display, as far as the samples go.
+    /// `CopyManagedDisplayForWindow` (29571): the display a window is on.
+    ///
+    /// - **Reply:** [`WordsReply`](super::WordsReply) of four words, a 16-byte identifier.
+    /// - **Samples:** 8. The words are `0xffffffff` in all, which means no managed display, as far as the samples go.
     #[derive(Copy)]
     CopyManagedDisplayForWindow = 29571 {
         /// The window.
@@ -558,10 +675,16 @@ request! {
     }
 }
 request! {
-    /// `MoveWindowOnMatchingDisplayChangedSeed` (29207): move a window if the display configuration has not changed since
-    /// `seed` (76 samples, no reply port). Two integer words, the point (`171 157`, `840 60`: after the move the window's
-    /// bounds are `840 60 232 321`), and the seed, 4 in 19 of 19. The window moves to the point when the seed matches (the
-    /// overlay's `SLSMoveWindowOnMatchingDisplayChangedSeed` moves whatever the seed).
+    /// `MoveWindowOnMatchingDisplayChangedSeed` (29207): move a window if the display configuration has not changed
+    /// since `seed`.
+    ///
+    /// - **Client:** `SLSMoveWindowOnMatchingDisplayChangedSeed`.
+    /// - **Request:** the point is two integer words.
+    /// - **Reply:** none.
+    /// - **Samples:** 76, all with seed 4. The points include `171 157` and `840 60`: after the move to the second the
+    ///   window's bounds are `840 60 232 321`.
+    ///
+    /// The window moves to the point when the seed matches. The overlay's function moves it whatever the seed.
     #[derive(Copy, Eq)]
     MoveWindowOnMatchingDisplayChangedSeed = 29207 {
         /// The window.
@@ -574,7 +697,12 @@ request! {
 }
 
 request! {
-    /// `SetWindowShadowParametersWithStretch` (29450): seven words (all 0 but the last, 4; 2 samples), stored as sent.
+    /// `SetWindowShadowParametersWithStretch` (29450): set the parameters of a window's shadow.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 8. The seven words are 0 but for the last, which is 4.
+    ///
+    /// Stored as sent.
     #[derive(Copy)]
     SetWindowShadowParametersWithStretch = 29450 {
         /// The window.
@@ -596,7 +724,12 @@ request! {
     }
 }
 request! {
-    /// `WindowSetActiveShadowLegacy` (29644): a flag (68 samples, no reply port), stored.
+    /// `WindowSetActiveShadowLegacy` (29644): choose a window's active or inactive shadow, by its name.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 68.
+    ///
+    /// Stored.
     #[derive(Copy)]
     WindowSetActiveShadowLegacy = 29644 {
         /// The window.
@@ -606,7 +739,12 @@ request! {
     }
 }
 request! {
-    /// `SetWindowHasKeyAppearance` (29378): whether a window draws as the key window (60 samples, no reply port), stored.
+    /// `SetWindowHasKeyAppearance` (29378): whether a window draws as the key window.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 60.
+    ///
+    /// Stored.
     #[derive(Copy)]
     SetWindowHasKeyAppearance = 29378 {
         /// The window.
@@ -616,7 +754,12 @@ request! {
     }
 }
 request! {
-    /// `SetWindowHasMainAppearance` (29379): the same for main (48 samples), stored.
+    /// `SetWindowHasMainAppearance` (29379): whether a window draws as the main window.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 48.
+    ///
+    /// Stored.
     #[derive(Copy)]
     SetWindowHasMainAppearance = 29379 {
         /// The window.
@@ -627,8 +770,13 @@ request! {
 }
 
 request! {
-    /// `WindowSetShadowProperties` (29224): a window's shadow properties as a binary plist out of line (32 samples). Request:
-    /// the window and the plist's byte count. Stored as sent. No reply port in any of its 32 recorded requests: it is never answered.
+    /// `WindowSetShadowProperties` (29224): a window's shadow properties.
+    ///
+    /// - **Request:** complex, one out-of-line region that is a binary plist: the window and the plist's byte count.
+    /// - **Reply:** none.
+    /// - **Samples:** 32.
+    ///
+    /// Stored as sent.
     #[derive(Eq)]
     WindowSetShadowProperties = 29224 {
         /// The window.
@@ -638,10 +786,15 @@ request! {
     }
 }
 
-/// `SetWindowCornerMask` (29227): the mask that rounds a window's corners (16 samples, 104 bytes, one out-of-line region).
-/// Request: the window, the region's byte count, three more words (`0x17`, `0x17`, `0xf` in 8 samples; the third is `0xf`
-/// in all) and four doubles (two pairs of equal values in 12 of 16; in the other 4 all four differ), carried as bytes;
-/// the out-of-line bytes are the mask. Stored as sent. No reply port in any of its 16 recorded requests: it is never answered.
+/// `SetWindowCornerMask` (29227): the mask that rounds a window's corners.
+///
+/// - **Request:** 104 bytes, complex, one out-of-line region that is the mask: the window, the region's byte count,
+///   three more words and four doubles, carried as bytes.
+/// - **Reply:** none.
+/// - **Samples:** 16. The three words are `0x17`, `0x17`, `0xf` in 8, and the third is `0xf` in all. The doubles are
+///   two pairs of equal values in 12, and all four differ in the other 4.
+///
+/// Stored as sent.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SetWindowCornerMask {
     /// The window.
@@ -653,9 +806,14 @@ pub struct SetWindowCornerMask {
 }
 
 request! {
-    /// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline (221 samples: `kPkgDragRegion`,
-    /// `kPkgButtonRegion` and `kPkgActivationRegion`). Request: the window, the name as an inline string
-    /// and the region as a byte count and the bytes of [`crate::formats::region`]. No reply port in any of its 221 recorded requests: it is never answered. Stored on the window.
+    /// `SetWindowRegionInline` (29462): set a named region of a window, with the region inline.
+    ///
+    /// - **Request:** the window, the name as an inline string and the region as a byte count and the bytes of
+    ///   [`crate::formats::region`].
+    /// - **Reply:** none.
+    /// - **Samples:** 221, of `kPkgDragRegion`, `kPkgButtonRegion` and `kPkgActivationRegion`.
+    ///
+    /// Stored on the window.
     #[derive(Eq)]
     SetWindowRegionInline = 29462 {
         /// The window.
@@ -668,8 +826,11 @@ request! {
 }
 
 request! {
-    /// `DeleteWindowRegion` (29355): remove a named region (447 samples: the names of [`SetWindowRegionInline`], and
-    /// `kCGSSpecialCommandRegion`, which no request sets). Request: the window and the name. No reply port in any of its 447 recorded requests: it is never answered.
+    /// `DeleteWindowRegion` (29355): remove a named region.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 447, of the names of [`SetWindowRegionInline`] and of `kCGSSpecialCommandRegion`, which no
+    ///   request sets.
     #[derive(Eq)]
     DeleteWindowRegion = 29355 {
         /// The window.
@@ -680,10 +841,16 @@ request! {
 }
 
 request! {
-    /// `OrderFrontConditionally` (29369): `SLSOrderFrontConditionally(cid, wid, arg)` (20 samples). Request: a process serial
-    /// number (high 0, low the app's own: `0x2f02f` is TextEdit's in the recording), the window, and a 64-bit
-    /// event time in nanoseconds, 0 at launch (`docs/internals/events-and-menus.md`). No reply
-    /// port in any of its 20 recorded requests: it is never answered. The overlay orders the window in front whatever the time; so does the server.
+    /// `OrderFrontConditionally` (29369): put a window in front, by its name unless a newer ordering happened since the
+    /// given time.
+    ///
+    /// - **Client:** `SLSOrderFrontConditionally(cid, wid, arg)`.
+    /// - **Request:** a process serial number, the window, and a 64-bit event time in nanoseconds.
+    /// - **Reply:** none.
+    /// - **Samples:** 20. The high word of the serial number is 0 and the low word is the app's own (`0x2f02f` is
+    ///   TextEdit's). The time is 0 at launch (`docs/internals/events-and-menus.md`).
+    ///
+    /// The overlay orders the window in front whatever the time; so does the server.
     #[derive(Copy, Eq)]
     OrderFrontConditionally = 29369 {
         /// The sender's process serial number.
@@ -696,9 +863,14 @@ request! {
 }
 
 request! {
-    /// `PackagesSetWindowConstraints` (29607, 44 samples, no reply port): a window's size constraints. The window and twelve
-    /// words that are six little-endian `f64`s in the samples (`0x406b8000_00000000` = 220.0, `0x40654000_00000000` = 170.0,
-    /// ...: probably minimum and maximum width and height and two more); carried as words and stored.
+    /// `PackagesSetWindowConstraints` (29607): a window's size constraints.
+    ///
+    /// - **Request:** the window and twelve words that are six little-endian `f64`s in the samples.
+    /// - **Reply:** none.
+    /// - **Samples:** 44, with values such as `0x406b8000_00000000` (220.0) and `0x40654000_00000000` (170.0).
+    ///
+    /// The values are probably the minimum and maximum width and height and two more. They are carried as words and
+    /// stored.
     #[derive(Copy)]
     PackagesSetWindowConstraints = 29607 {
         /// The window.
@@ -731,9 +903,14 @@ request! {
 }
 
 request! {
-    /// `WindowSetTrustedForObscuring` (29679, 2 samples in `goal27-mig-dock`, no reply port): say that a window may cover
-    /// others without counting as something that hides them. Dock says it of one window. What it changes is not understood.
-    /// The status is 1001 for a window that does not exist and 1002 for a process without the entitlement.
+    /// `WindowSetTrustedForObscuring` (29679): say that a window may cover others without counting as something that
+    /// hides them.
+    ///
+    /// - **Reply:** none. The status is 1001 for a window that does not exist and 1002 for a process without the
+    ///   entitlement.
+    /// - **Samples:** 2 in `goal27-mig-dock`. Dock says it of one window.
+    ///
+    /// What it changes is not understood.
     #[derive(Copy, Eq)]
     WindowSetTrustedForObscuring = 29679 {
         /// The window.
@@ -744,6 +921,10 @@ request! {
 }
 
 request! {
-    /// `ReorderWindows` (29380): 24 bytes, no arguments (6 samples). What it reorders is not known.
+    /// `ReorderWindows` (29380): not understood beyond the name: what it reorders is not known.
+    ///
+    /// - **Request:** 24 bytes, no arguments.
+    /// - **Reply:** none.
+    /// - **Samples:** 6.
     ReorderWindows = 29380
 }

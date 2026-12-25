@@ -15,8 +15,10 @@ use crate::macros::reply;
 
 pub use base::*;
 
-/// A reply that is a status and `N` words, for the request `R`, where `N` is the routine's own
+/// The reply of the routines that return a status and `N` words, for the request `R`, where `N` is the routine's own
 /// ([`WordsRoutine::REPLY_WORDS`]).
+///
+/// - **Layout:** 36 bytes and 4 for each word: a status and the words.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct WordsReply<R: WordsRoutine, const N: usize> {
     /// The words after the status.
@@ -35,30 +37,37 @@ pub struct FoundWindow {
     pub point: WindowPoint,
 }
 
-/// The reply to [`FindWindow`](super::FindWindow), 52 bytes: a status of 0, the point, the window and its owner.
+/// The reply to [`FindWindow`](super::FindWindow): the window under the point.
+///
+/// - **Layout:** 52 bytes: a status of 0, the point, the window and its owner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FindWindowReply(
     /// The window, or `None` for none: window 0 of connection 0, with the least `i32` for both coordinates.
     pub Option<FoundWindow>,
 );
 
-/// The reply to [`GetWindowResolution`](super::GetWindowResolution) (40 bytes): a status and the scale as an `f32` (1.0 in 10 of 10).
+/// The reply to [`GetWindowResolution`](super::GetWindowResolution): the window's backing scale.
+///
+/// - **Layout:** 40 bytes: a status and the scale as an `f32`.
+/// - **Samples:** 40, and the scale is 1.0 in all.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ResolutionReply {
     /// Backing pixels per point.
     pub resolution: PixelScale,
 }
 
-/// The reply to [`GetWindowShapeBounds`](super::GetWindowShapeBounds) (52 bytes): a status and four words, x and y as `i32`s and the width and height as
-/// `u32`s.
+/// The reply to [`GetWindowShapeBounds`](super::GetWindowShapeBounds): the window's frame.
+///
+/// - **Layout:** 52 bytes: a status and four words, x and y as `i32`s and the width and height as `u32`s.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ShapeBoundsReply {
     /// The window's frame on the desktop.
     pub rect: DesktopRect,
 }
 
-/// The reply to [`GetWindowTransform`](super::GetWindowTransform) (64 bytes): a status, the options and the transform as six
-/// `f32`s in the order of a `CGAffineTransform`.
+/// The reply to [`GetWindowTransform`](super::GetWindowTransform): the transform the request asked for.
+///
+/// - **Layout:** 64 bytes: a status, the options and the transform as six `f32`s in the order of a `CGAffineTransform`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum WindowTransformReply {
     /// The window's main transform, from desktop points to the window's; the options are 0. The one of a window at rest is
@@ -73,8 +82,11 @@ pub enum WindowTransformReply {
     },
 }
 
-/// The reply to [`WindowIsOrderedIn`](super::WindowIsOrderedIn) and [`GetWindowHasAlpha`](super::GetWindowHasAlpha) and
-/// [`PackagesEnableWindowOcclusionNotifications`](super::PackagesEnableWindowOcclusionNotifications): a status and a one-byte boolean.
+/// The reply of the routines that return a boolean, such as [`WindowIsOrderedIn`](super::WindowIsOrderedIn),
+/// [`GetWindowHasAlpha`](super::GetWindowHasAlpha) and
+/// [`PackagesEnableWindowOcclusionNotifications`](super::PackagesEnableWindowOcclusionNotifications).
+///
+/// - **Layout:** 40 bytes: a status and a one-byte boolean.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoolReply<R> {
     /// The value.
@@ -82,11 +94,14 @@ pub struct BoolReply<R> {
     request: std::marker::PhantomData<R>,
 }
 
-/// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup) (56 bytes, complex): the window ids as an out-of-line array of
-/// `u32`s, then a word that is the array's length in bytes. Recorded in the four recordings: an empty array in 206
-/// of 218 replies and one window in 12. In the 6 of those 12 whose region the dump kept, the window is not the one asked
-/// about (0x49 gives 0x4b, 0x4a gives 0x4c). Which windows join a group is not known: the server answers the empty group,
-/// provisionally.
+/// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup): the windows of the group.
+///
+/// - **Layout:** 56 bytes, complex: the window ids as an out-of-line array of `u32`s, then a word that is the array's
+///   length in bytes.
+/// - **Samples:** 218: an empty array in 206 and one window in 12. In the 6 of those 12 whose region the dump kept, the
+///   window is not the one asked about (0x49 gives 0x4b, 0x4a gives 0x4c).
+///
+/// Which windows join a group is not known: the server answers the empty group, provisionally.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MovementGroupReply {
     /// The windows.
@@ -94,11 +109,16 @@ pub struct MovementGroupReply {
 }
 
 reply! {
-    /// The reply to [`CreateWindow`](super::CreateWindow) (68 bytes, complex): a send right to a memory entry, then the window id, the owner's
-    /// connection id, a word that is `0x30007` in 80 of 80 and not
-    /// understood, a word that comes from the window (1 in 80 of 80, probably its resolution as an integer), and the
-    /// color space identifier (`0xdf7d28d9`, the same number `GetWindowColorProfile` answers). The memory entry is 0x28
-    /// bytes of the window's state, made with `mach_make_memory_entry_64`; what is in it is not known.
+    /// The reply to [`CreateWindow`](super::CreateWindow): the new window and a memory entry with its state.
+    ///
+    /// - **Layout:** 68 bytes, complex: a send right to the memory entry, then the window id, the owner's connection
+    ///   id, a word that is not understood, a word that comes from the window (probably its resolution as an integer)
+    ///   and the color space identifier.
+    /// - **Samples:** 80. The word that is not understood is `0x30007`, and the one after it 1, in all. The color space
+    ///   is `0xdf7d28d9`, the same number `GetWindowColorProfile` answers.
+    ///
+    /// The memory entry is 0x28 bytes of the window's state, made with `mach_make_memory_entry_64`; what is in it is
+    /// not known.
     CreateWindowReply for CreateWindow, 68 bytes
     ports {
         /// The memory entry the relay makes, as the relay's handle.
@@ -127,9 +147,13 @@ pub struct SnappingRect {
     pub edges: SnappingEdges,
 }
 
-/// The reply to [`GetWindowSnappingRects2`](super::GetWindowSnappingRects2), 208 bytes for two rectangles and one display:
-/// a status of 0, the rectangles, their edges, how many there are, the displays, how many there are, and the window's
-/// frame. Each list has its length in front, the edges have their own, and a rectangle is four `f64`s that are not aligned.
+/// The reply to [`GetWindowSnappingRects2`](super::GetWindowSnappingRects2): the rectangles and displays the window can
+/// snap to, and its frame.
+///
+/// - **Layout:** 96 bytes, 40 for each rectangle and 32 for each display: a status of 0, the rectangles, their edges,
+///   how many there are, the displays, how many there are, and the window's frame. Each list has its length in front,
+///   the edges have their own, and a rectangle is four `f64`s that are not aligned.
+/// - **Samples:** 4, each of 208 bytes for two rectangles and one display.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct GetWindowSnappingRects2Reply {
     /// The rectangles.

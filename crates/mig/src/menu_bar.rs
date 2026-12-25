@@ -8,8 +8,13 @@ mod raw;
 use color::{AlphaColor, Srgb};
 use sugarplum_models::{DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, SpaceId, WindowId};
 
-/// `SetMenuBars` (29490, 112 bytes, no reply port): the app's menu bars (`SLSSetMenuBars`). Complex: one out-of-line array
-/// of 116-byte bars, then the NDR record, the number of bars and the attributes.
+/// `SetMenuBars` (29490): the app's menu bars.
+///
+/// - **Client:** `SLSSetMenuBars`.
+/// - **Request:** 112 bytes, complex: one out-of-line array of 116-byte bars, then the NDR record, the number of bars
+///   and the attributes.
+/// - **Reply:** none.
+/// - **Samples:** 42, of which 32 have the array of bars.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SetMenuBars {
     /// The bars: one in every sample.

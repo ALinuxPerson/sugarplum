@@ -9,9 +9,11 @@
 # browser_due=1. $app_end says how the apps ended. The app.log, layer-readback.log, stack.log, threads.log and
 # failed-processes.txt of an app are in $logs or in a directory of its own in there.
 # shellcheck disable=SC2154,SC2034
-# What an app adds to its image list to get Apple's SkyLight.
+# What an app adds to its image list to get Apple's SkyLight. SkyLight itself opens login by the short name, and the cache probe
+# matches exact paths: with only the Versions/A name of the other lists, it gets Darling's stub, which has no LFVolume class, and
+# then so does SystemAdministration, which TimeMachine.menu needs.
 private=/System/Library/PrivateFrameworks
-apple_skylight=$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient
+apple_skylight=$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient:$private/login.framework/login
 # SkyLight in the shared cache of Big Sur 20G1443. The pinned build of ours has another UUID, and so has Darling's stock one.
 apple_skylight_uuid=370EFABF-8439-32C8-9136-0CB058CEE1A1
 # Which SkyLight an app loaded, from the `dyld: loaded:` lines of its output (DYLD_PRINT_LIBRARIES=1): a cache image has the same

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # TextEdit and Calculator on Apple's own SkyLight against our compositor, in prefix-apple-skylight (the apple-skylight layer: no
 # SkyLight of ours). The Mach relay job (sugarplum-vm-relay.sh) carries their messages, the readback library presents their
-# pixels, and SkyLight and WatchdogClient are in their image lists. Run it through sugarplum-vm-apple-lsd.sh (just vm-test MODE),
+# pixels, and SkyLight, WatchdogClient and login are in their image lists. Run it through sugarplum-vm-apple-lsd.sh (just vm-test MODE),
 # which prepares the prefix and its launchservicesd.
 #
 # SUGARPLUM_HARNESS_MODE:

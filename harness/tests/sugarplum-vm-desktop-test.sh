@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling. Dock, Finder, Calculator and TextEdit
-# are on Apple's own SkyLight, and SystemUIServer and ControlCenter on our pinned one. Saves the window lists aw-<label>.json by
-# which sugarplum-vm-sddm-session.sh judges the four: desktop, finder, calculator and textedit-ready.
+# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling. Dock, Finder, Calculator, TextEdit
+# and SystemUIServer are on Apple's own SkyLight, and ControlCenter on our pinned one. Saves the window lists aw-<label>.json by
+# which sugarplum-vm-sddm-session.sh judges the five: desktop, finder, calculator, textedit-ready and systemuiserver.
 # shellcheck disable=SC2034,SC2154 # shared runner variables
 set -Eeuo pipefail
 work=$HOME/sugarplum-work
@@ -96,7 +96,8 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     dsmos_key=$(< "$work/secrets/dsmos-key")
     test "${#dsmos_key}" = 64
     images="$selection:$(cat "$stage"/{finder,dock,systemuiserver}-images.txt | paste -sd: -)"
-    start_desktop_client SystemUIServer "$images" '' -menuExtras "($paths)"
+    # For this launch only: ControlCenter is on our SkyLight.
+    launch_readback=1 start_desktop_client SystemUIServer "$images:$apple_skylight" '' -menuExtras "($paths)"
     ui=$!
     # Big Sur can defer loading extras for 20 seconds when CGSMenuBarExists is false.
     wait_for_event 'window titled .*title="(EjectExtra|AppleTimeMachineExtra)"' 1 225
@@ -113,11 +114,15 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
         wid=$(sed -nE "s/.*window titled pid=$owner wid=([0-9]+) title=\"$title\".*/\\1/p" "$log" | tail -1)
         [[ $wid =~ ^[0-9]+$ ]]
         grep -F " /System/Library/CoreServices/Menu Extras/$name.menu/Contents/MacOS/$name" "$logs/SystemUIServer/app.log"
-        wait_for_event "window flushed pid=$owner wid=$wid pos=\($x,0\) size=38x24"
+        # The app draws an item before the server gives it its place, and on Apple's SkyLight not again after that. The pixels
+        # below say whether it is drawn there.
+        wait_for_event "window flushed pid=$owner wid=$wid pos=\([-0-9]+,[-0-9]+\) size=38x24"
+        wait_for_event "status frame pid=$owner wid=$wid x=$x width=38$"
         x=$((x - 38))
     done
     sleep 1
     snapshot systemuiserver
+    apple_skylight_window_list "$sock" systemuiserver || true
     # Test the fixed-width status slots separately from the popup. This
     # works with one or both extras and avoids the ticking clock.
     check_extras() {
@@ -216,10 +221,10 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
         case $name in
             Eject) check_region "$open_snap" 260x106+1020+24 \
                 634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 \
-                7f10f68e4c3e61680efa77c5e7f091884bb909c718fe29aeb951db9e25a2d4b1 ;;
+                156528dcff67b8eddfd3587a5023ab4eb9f267a18ccab260dcc57e318f98a55e ;;
             TimeMachine) check_region "$open_snap" 260x106+1020+24 \
                 00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 \
-                5dd0e8459a1bcd1287361d2a5b97f5bd1b0e993869ad9d2a5814d2e11ca50f07 ;;
+                071fa3461d4b8db87786cc7ffecaa5fb618446599b0d5d4938efc31bc9d80259 ;;
         esac
         front finder "tracking-$name"
         mouse "$x,12"

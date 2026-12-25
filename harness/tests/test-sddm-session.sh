@@ -316,7 +316,7 @@ grep -q '^KEYBOARD_LAYOUT layout=de source=com.apple.keylayout.German$' "$desk/o
 [[ $(sed -n 's/^export DARLING_DYLD_CACHE_PROBE_IMAGE=//p' "$dprefix/usr/local/libexec/sugarplum-mach-relay.sh") == /A/One:/B/Two ]] || fail "the relay does not get launchservicesd's images"
 # Finder and Dock are on Apple's SkyLight, with what the readback library needs and nothing of ours. Calculator, which
 # RunningBoard starts, logs in its own directory.
-apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient
+apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient:/System/Library/PrivateFrameworks/login.framework/login
 inserts=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
 readback=/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib
 socket=/Volumes/SystemRoot$desk/ws.sock
@@ -351,19 +351,24 @@ expect_client Finder sugarplum_layer_readback=debug "/F/Finder:$apple_images" ''
 libexec=/usr/local/libexec
 expect_client Dock sugarplum_layer_readback=debug,sugarplum_layer_readback::bitmap=info "/F/Finder:/D/Dock:$apple_images" \
     ":$libexec/libapple-db-shim.dylib:$libexec/libapple-icons-cache.dylib:$libexec/libapple-dock-prefs-shim.dylib"
-# SystemUIServer and ControlCenter, which the desktop test starts, are on ours, without the readback library.
-for name in SystemUIServer ControlCenter; do
-    (
-        export HOME="$desk" DPREFIX="$dprefix" DESK_OUT="$dlogs" PATH="$desk/bin:$PATH"
-        work=$dwork stage=$dstage probe=$selection_dir logs=$dlogs sock=$desk/ws.sock dsmos_key=key
-        source "$dstage/sugarplum-vm-apps.sh"
-        start_desktop_client "$name" /S/Images ''
-        wait
-    )
-    for each in "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=$socket" "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$dlogs/$name/skylight.log" \
-        SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DARLING_DYLD_CACHE_PROBE_IMAGE=/S/Images "DYLD_INSERT_LIBRARIES=$inserts"; do
-        grep -qxF -- "$each" "$dlogs/$name.args" || fail "$name's environment lacks $each"
-    done
+# SystemUIServer and ControlCenter, which the desktop test starts by these two lines, one after the other: the first is on
+# Apple's SkyLight, and the second on ours, without the readback library.
+starts=$(grep -E '^ *(launch_readback=1 )?start_desktop_client (SystemUIServer|ControlCenter) ' "$here/sugarplum-vm-desktop-test.sh")
+[[ $(wc -l <<< "$starts") -eq 2 ]] || fail "how the desktop test starts SystemUIServer and ControlCenter: $starts"
+(
+    export HOME="$desk" DPREFIX="$dprefix" DESK_OUT="$dlogs" PATH="$desk/bin:$PATH"
+    work=$dwork stage=$dstage probe=$selection_dir logs=$dlogs sock=$desk/ws.sock
+    dsmos_key=$(cat "$dwork/secrets/dsmos-key")
+    images=/C/Cache:/A/One:/B/Two:/S/Images paths='"/M/Eject.menu"'
+    source "$dstage/sugarplum-vm-apps.sh"
+    source "$dstage/sugarplum-vm-apple-skylight.sh"
+    eval "$starts"
+    wait
+)
+expect_client SystemUIServer sugarplum_layer_readback=debug "/S/Images:$apple_images" '' -menuExtras '("/M/Eject.menu")'
+for each in "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=$socket" "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$dlogs/ControlCenter/skylight.log" \
+    SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DARLING_DYLD_CACHE_PROBE_IMAGE=/C/Cache:/A/One:/B/Two:/S/Images "DYLD_INSERT_LIBRARIES=$inserts"; do
+    grep -qxF -- "$each" "$dlogs/ControlCenter.args" || fail "ControlCenter's environment lacks $each"
 done
 grep -qxF "SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$dlogs/calculator/app.log" "$dprefix/var/db/sugarplum-runningboard.env" || fail "Calculator's output does not go to calculator/app.log"
 python3 -I - "$dprefix/System/Library/LaunchDaemons/org.sugarplum.mach-relay.plist" "$desk/ws.sock" "$dlogs/mach-relay.log" <<'PY' || fail "the relay's job has the wrong socket or log"
@@ -457,7 +462,7 @@ finish_status() { # RC: the output, and the status the run would exit with as th
 logs=$tmp/verdict
 session_logs=$logs/session
 ours=B6B28367-511E-3573-A48B-ABB3C25BD484
-declare -A pids=([Dock]=100 [Finder]=400 [calculator]=200 [textedit]=300)
+declare -A pids=([Dock]=100 [Finder]=400 [calculator]=200 [textedit]=300 [SystemUIServer]=500)
 session_of() { # LAYOUT APP-DIR...: a good session with this layout, in which these apps were started
     local layout=$1 app pid
     shift
@@ -481,7 +486,7 @@ window_list() { # LABEL APP-DIR...: a saved window list with a window of each of
     shift
     for app; do
         level=0
-        if [[ $app == Dock ]]; then level=20; fi
+        case $app in Dock) level=20 ;; SystemUIServer) level=25 ;; esac
         windows+="${windows:+,}{\"number\":${pids[$app]},\"owner_pid\":${pids[$app]},\"level\":$level,\"title\":\"FinderTest\",\"onscreen\":true,\"ordered_in\":true,\"tags\":0,\"connection\":1,\"bounds\":{\"x\":0,\"y\":0,\"w\":9,\"h\":9}}"
     done
     echo "{\"count\":$#,\"windows\":[$windows]}" > "$session_logs/aw-$label.json"
@@ -546,11 +551,18 @@ expect_verdict 'a session with no app started' rc=0
 [[ -s $session_logs/apple-skylight-report.txt ]] || fail 'no report on a session with no app started'
 rm -r "$logs"
 expect_verdict 'no session' rc=0
-# The other modes: Finder by the list of when the desktop came up, and Calculator in check.
+# The other modes: Finder by the list of when the desktop came up, SystemUIServer by that of when its items were there, and
+# Calculator in check.
+ui_images=$'APPLE_SKYLIGHT_IMAGE app=finder skylight=apple \nAPPLE_SKYLIGHT_IMAGE app=dock skylight=apple \nAPPLE_SKYLIGHT_IMAGE app=systemuiserver skylight=apple \n'
 for mode in systemuiserver controlcenter; do
-    session_of de Dock Finder
+    session_of de Dock Finder SystemUIServer
     window_list desktop Dock Finder
-    expect_verdict "$mode" $'APPLE_SKYLIGHT_IMAGE app=finder skylight=apple \nAPPLE_SKYLIGHT_IMAGE app=dock skylight=apple \nAPPLE_SKYLIGHT_LAYOUT app=finder expected=none\nAPPLE_SKYLIGHT_RESULT ok reasons=none\nrc=0'
+    window_list systemuiserver Dock Finder SystemUIServer
+    expect_verdict "$mode" "$ui_images"$'APPLE_SKYLIGHT_LAYOUT app=finder expected=none\nAPPLE_SKYLIGHT_RESULT ok reasons=none\nrc=0'
+    window_list systemuiserver Dock Finder
+    [[ $(verdict) == *$'RESULT degraded reasons=systemuiserver:not-visible,systemuiserver:not-drawn\nrc=0' ]] || fail "SystemUIServer without an item: $(verdict)"
+    sed -i.bak "s/$apple_skylight_uuid/$ours/" "$session_logs/SystemUIServer/app.log"
+    [[ $(verdict) == *"app=systemuiserver skylight=not-apple"*"$failed"'rc=1' ]] || fail "our SkyLight in SystemUIServer passed: $(verdict)"
 done
 mode=check
 session_of us Dock Finder calculator
@@ -566,6 +578,7 @@ order=$(sed -n '/^finish() {/,/^}/p' "$runner" | grep -oE '^ *(restore_state_con
 for label in desktop finder calculator; do
     grep -qE "^apple_skylight_window_list \"\\\$sock\" $label \|\| true$" "$here/sugarplum-vm-desktop-test.sh" || fail "the desktop test does not save the list $label"
 done
+grep -q '^    apple_skylight_window_list "$sock" systemuiserver || true$' "$here/sugarplum-vm-desktop-test.sh" || fail 'the desktop test does not save the list systemuiserver'
 grep -q '^apple_skylight_window_list "$sock" desktop || true$' "$here/sugarplum-vm-session-app.sh" || fail 'session-app does not save the list desktop'
 grep -q '^    save_window_list calculator || true$' "$runner" || fail 'check does not save the list calculator'
 sed -n '/^step_f() {/,/^}/p' "$runner" | grep -q '^    snapshot_processes "$ws_logdir/failed-processes.txt"$' || fail 'step f does not save the process list'

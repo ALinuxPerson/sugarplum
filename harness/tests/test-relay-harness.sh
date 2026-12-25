@@ -205,6 +205,10 @@ done
 if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line in dock-launch still has variables of our SkyLight"; fi
 grep -q '^    finder_images=.*:$apple_skylight"$' "$here/sugarplum-vm-dock-launch.sh" || fail "Finder does not get Apple's SkyLight in dock-launch"
 grep -q '^apple_skylight_forget_windows com.apple.calculator com.apple.finder com.apple.TextEdit$' "$dock" || fail "the Dock runner does not forget the apps' windows"
+# SkyLight opens login by its short name, and only an exact path is taken from the cache. The mach-relay runner uses the same list.
+skylight_images=$(source "$here/sugarplum-vm-apple-skylight.sh"; echo "$apple_skylight")
+[[ :$skylight_images: == *:/System/Library/PrivateFrameworks/login.framework/login:* ]] || fail "the short path of login is not in \$apple_skylight: $skylight_images"
+grep -q '^images=.*:$apple_skylight$' "$here/sugarplum-vm-mach-relay.sh" || fail "the mach-relay probe does not get Apple's SkyLight"
 # Calculator gets its environment from the file dock-setup.sh writes for RunningBoard, in dock-launch and in the desktop session:
 # Apple's SkyLight and nothing of ours.
 rbs_stage=$tmp/rbs-stage
@@ -225,7 +229,7 @@ rbs_env() { # [APP_LOG]: the file dock-setup.sh writes
     )
 }
 rbs_file=$(rbs_env)
-apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient
+apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient:/System/Library/PrivateFrameworks/login.framework/login
 for each in "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot/run/ws.sock" \
     "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$tmp/rbs-logs/calculator/layer-readback.log" \
     "SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$tmp/rbs-logs/calculator/app.log" \
@@ -593,6 +597,25 @@ PY
     [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good Dock run: $(result)"
     dock_log 100 > "$logs/windowserver.log"
     [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=not-drawn' ]] || fail "only the desktop picture drawn: $(result)"
+)
+
+# SystemUIServer: its window is a status item, not a larger one at another level.
+(
+    mode=systemuiserver apps=(systemuiserver) windows_up=1 logs=$tmp/ui-logs
+    mkdir "$logs"
+    python3 -I - "$logs/aw-systemuiserver.json" <<'PY'
+import json, sys
+def window(number, level, w, h, onscreen):
+    return {"number": number, "owner_pid": 95, "level": level, "title": "", "onscreen": onscreen, "ordered_in": onscreen,
+            "bounds": {"x": 0, "y": 0, "w": w, "h": h}}
+windows = [window(111, 25, 38, 24, True), window(112, 0, 240, 320, False)]
+json.dump({"count": len(windows), "windows": windows}, open(sys.argv[1], "w"))
+PY
+    echo 'INFO x: Mach connection pid=95 cid=65539 bundle=com.apple.systemuiserver flags=0
+INFO x: window flushed pid=95 wid=111 pos=(0,0) size=38x24 seq=1
+DEBUG x: texture upload pid=95 wid=111 width=38' > "$logs/windowserver.log"
+    [[ $(window systemuiserver) == 'APPLE_SKYLIGHT_WINDOW app=systemuiserver visible=yes drawn=yes frames=1 wid=111 size=38x24 ordered_in=yes onscreen=yes' ]] || fail "SystemUIServer's window: $(window systemuiserver)"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good SystemUIServer run: $(result)"
 )
 
 # Finder: a line for its largest window, the desktop, and one for its browser window, which only counts where it was due.

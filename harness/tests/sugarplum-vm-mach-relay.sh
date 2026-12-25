@@ -3,8 +3,8 @@
 # Runs on the VM from ~/sugarplum-work/stage (`just vm-test mach-relay`).
 #  - the prefix ~/sugarplum-work/prefix-mach-relay has the `apple-skylight` layer: the base layer without the Rust SkyLight
 #    overlay, so `dlopen(.../SkyLight)` gets Big Sur's SkyLight from the shared cache. The runtime settings are those of
-#    the Calculator runners (private shared region, the Calculator image list, the crash tracer) plus SkyLight and
-#    WatchdogClient (the one dependency of SkyLight that list lacks) in the image list;
+#    the Calculator runners (private shared region, the Calculator image list, the crash tracer) plus $apple_skylight of
+#    sugarplum-vm-apple-skylight.sh in the image list: SkyLight and what it needs that list lacks;
 #  - a LaunchDaemon plist runs stage/sugarplum-mach-relay with MachServices com.apple.windowserver.active (the names in
 #    SERVICE_NAMES of crates/mach-relay/src/relay.rs; add com.apple.windowserver to both if a run shows the client looks it up);
 #  - sugarplum-windowserver starts as in the other runners (SUGARPLUM_HARNESS_BACKEND=drm: vt8 under seatd, with the VT
@@ -44,6 +44,8 @@ source "$stage/sugarplum-vm-backend.sh"
 source "$stage/sugarplum-vm-prefix.sh"
 # shellcheck source=harness/tests/sugarplum-vm-relay.sh
 source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
 source "$stage/sugarplum-vm-thermal.sh"
 # shellcheck source=harness/tests/sugarplum-vm-binaries.sh
@@ -120,8 +122,7 @@ log "relay_up=$relay_up"
 aqua_check_binaries "$ws_pid" "$DPREFIX"
 
 # Apple's SkyLight, from the Big Sur cache.
-private=/System/Library/PrivateFrameworks
-images=$(paste -sd: "$probe_dir/calculator-boundary-selection.txt"):$private/SkyLight.framework/Versions/A/SkyLight:$private/WatchdogClient.framework/Versions/A/WatchdogClient
+images=$(paste -sd: "$probe_dir/calculator-boundary-selection.txt"):$apple_skylight
 probe_rc=0
 timeout -k 5 150 darling shell /usr/bin/env DYLD_SHARED_REGION=private "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
     "DARLING_DYLD_CACHE_PROBE_IMAGE=$images" OBJC_DISABLE_PREOPTIMIZATION=YES \

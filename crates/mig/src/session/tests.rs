@@ -2,8 +2,8 @@ use std::time::Duration;
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
-    DockOrientation, DockReason, MessageId, Pid, PortHandle, PortKind, ProcessSerialNumber,
-    ReturnCode,
+    AppearanceTheme, DockOrientation, DockReason, MessageId, Pid, PortHandle, PortKind,
+    ProcessSerialNumber, ReturnCode,
 };
 use zerocopy::IntoBytes;
 
@@ -406,7 +406,9 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
     let pad = [37, 38, 39];
     for (reply, recorded, uninitialized) in [
         (
-            ReplyMessage::encode(&GetAppearanceThemeReply { theme: Word(0) }),
+            ReplyMessage::encode(&GetAppearanceThemeReply {
+                theme: AppearanceTheme::LIGHT,
+            }),
             &recorded::APPEARANCE_THEME_REPLY[..],
             &[][..],
         ),
@@ -657,7 +659,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     );
     assert_eq!(
         body(&GetAppearanceThemeReply {
-            theme: Word(0x0403_0201)
+            theme: AppearanceTheme(0x0403_0201)
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );

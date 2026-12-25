@@ -74,7 +74,7 @@ impl Outcome {
             Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
             Call::PostBroadcastNotification(_) => Self::Answered,
-            Call::Unhandled(_) => Self::Unhandled,
+            Call::StatusBar(_) | Call::Unhandled(_) => Self::Unhandled,
         }
     }
 }
@@ -240,7 +240,7 @@ impl<B: Backings> MachWindowServer<B> {
             Call::Surface(call) => reply(self.surface_call(client, pid, call)),
             Call::SetDockRectWithReason(set) => self.set_dock_rect(client, set),
             Call::PostBroadcastNotification(post) => self.broadcast(client, post, fx),
-            Call::Unhandled(_) => Err(MigError::BadId),
+            Call::StatusBar(_) | Call::Unhandled(_) => Err(MigError::BadId),
         }
     }
 }

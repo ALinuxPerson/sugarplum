@@ -700,7 +700,7 @@ Our server: provisional. Always 0: it has no such counter. A number other than 0
 
 ### TransactionCommitAsync
 
-`29629` · connection port · request 60 to 16444 bytes (68 to 92 recorded) · one-way, no reply · 84 samples, and 6 in `goal27-mig-dock`
+`29629` · connection port · request 60 to 16444 bytes (68 to 120 recorded) · one-way, no reply · 84 samples, 6 in `goal27-mig-dock` and 29 in `goal27-mig-status-items`
 
 Applies a list of operations on windows as one step ([how AppKit uses it](../../internals/events-and-menus.md#window-levels-and-ordering-through-transactions)).
 
@@ -714,6 +714,8 @@ Applies a list of operations on windows as one step ([how AppKit uses it](../../
 - The list is in one of the two places. With both or neither the status is 1001. [binary]
 - An operation is an opcode byte and its operands. 0xff ends the list, and so do the end of the data, an opcode of 0 or above 0x3d, and an operand that is cut short. What was read before that is applied. [binary]
 - A packed integer is a tag byte and then as many bytes as its high nibble says, most significant first. The low bit of the tag is the sign: the value starts from all ones instead of 0. So `00` is 0, `01` is -1 and `10 47` is 0x47. [binary]
+- A packed `f32` or `f64` is a packed integer if it is whole. Otherwise it is the tag 0x48 or 0x88 and then the number's own 4 or 8 bytes, least significant first. [binary] In the samples 283 is `20 01 1b`, and the largest `f32` is `48 ff ff 7f 7f`. [mac]
+- A text is one byte for its encoding, a `u32` count of units and the units: 1 is UTF-16, whose unit is 2 bytes, 2 is UTF-8, and 0 is no text, without a count. Any other first byte, a count of 0 or a text that is cut short ends the list. [binary] Every sample is UTF-8. [mac]
 
 Our server: answered. Applies the operations below as one step, by the same code as the socket protocol's `Transaction`. An operation on a window that the sender may not change or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
 
@@ -724,8 +726,29 @@ Our server: answered. Applies the operations below as one step, by the same code
 | 0x06 | set a window's level | packed window id, packed level |
 | 0x13 | set a window's system level, which takes the place of its level until it is cleared; only in `goal27-mig-dock`, for the app switcher | packed window id, packed level |
 | 0x16 | reset a window | packed window id |
+| 0x3a | make a window a status item, or change how it is one | see [Status items](#status-items) |
+| 0x3c | the window is a status item no more; in no recording | packed window id |
+| 0x3d | highlight a status item while its menu is open | packed window id, then x, y, width and height as packed `f64`s, in the window's coordinates: (-2, 0) and 4 points wider than the window when it opens, all 0 when it closes |
 
-The opcodes are [binary] and the recorded lists use no others. [mac]
+The opcodes are [binary] and the recorded lists use no others. [mac] 0x3b, which registers a copy of an item for another display, is one of those that are not read.
+
+#### Status items
+
+The operands of 0x3a (`SLSTransactionSystemStatusBarRegisterSortedWindow`), in order:
+
+| Type | Meaning | Tag |
+| --- | --- | --- |
+| packed | window id | [mac] |
+| packed | priority, an `i32`: 1000 for most items, `i32::MAX` - 10 for the clock and - 30 for Control Center | [mac] |
+| text | UUID of the display, all F in every sample, or no text | [mac] |
+| packed | flags: 0x2 the owner is not told when the item is shown or hidden, 0x40 an item with a preferred position counts as priority 1000. 0x51 or 0x11 in every sample; 0x1 and 0x10 are not understood | [binary] |
+| packed | index, an `i32`: after how many of the items that have one it is inserted. Negative for none | [binary] |
+| packed `f32` | preferred position: points from the right end of the bar, or the largest `f32` for none | [mac] |
+| packed | appearance, 0 in every sample | [mac] |
+
+What the server does with them is in [Status items and menu extras](../../internals/events-and-menus.md#status-items-and-menu-extras).
+
+Our server: not applied yet. The operations are read and skipped.
 
 ### ReorderWindows
 

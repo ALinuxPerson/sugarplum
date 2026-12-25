@@ -24,7 +24,7 @@ use sugarplum_mig::session::{
     SetNotifications, SetNotificationsReply, SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 use sugarplum_models::{
-    ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
+    AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
 use sugarplum_protocol::spaces::MANAGEMENT_MODE;
 use sugarplum_windowserver_base::{Backings, DockPlace, Effects};
@@ -358,7 +358,7 @@ pub(super) fn acceleration() -> Answer {
 /// `GetAppearanceTheme`.
 pub(super) fn appearance_theme() -> Answer {
     reply(ReplyMessage::encode(&GetAppearanceThemeReply {
-        theme: Word(0),
+        theme: AppearanceTheme::LIGHT,
     }))
 }
 

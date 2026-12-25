@@ -6,7 +6,7 @@ mod impls;
 use std::time::Duration;
 
 use euclid::Rect;
-use sugarplum_models::{Desktop, DockOrientation, DockReason, ReturnCode};
+use sugarplum_models::{AppearanceTheme, Desktop, DockOrientation, DockReason, ReturnCode};
 
 use super::requests::{
     GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
@@ -58,7 +58,7 @@ reply! {
     GetAppearanceThemeReply for GetAppearanceTheme, 40 bytes
     status body {
         /// The theme.
-        theme: Word,
+        theme: AppearanceTheme,
     }
 }
 

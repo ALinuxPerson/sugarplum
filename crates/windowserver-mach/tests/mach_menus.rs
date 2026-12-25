@@ -530,7 +530,7 @@ fn the_recorded_menu_requests_open_and_close_the_menu() {
                 wid: menu,
                 level: WindowLevel::PopUpMenu,
             };
-            let list = OperationList::write(&[menu_level, menu_level]);
+            let list = OperationList::write(&[menu_level.clone(), menu_level]);
             request = TransactionCommitAsync { list }.encode();
         }
         let count = counts.entry(id.0).or_default();

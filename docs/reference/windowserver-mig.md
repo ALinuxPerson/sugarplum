@@ -24,7 +24,7 @@ The tags are those of the [internals notes](../internals/README.md):
 
 A tag in a table covers the meaning in that row. Offsets, types and the sample counts come from the recordings.
 
-**Samples** are requests in the four recordings of the `paired` scenario (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, December 21, 2026): 24,450 requests of 155 routines. "Every sample" means these. A few routines are only in a fifth one, `goal27-mig-menu3` (December 23, 2026: Calculator's View menu opened and closed three times by mouse) or a sixth one, `goal27-mig-dock` (December 25, 2026: Dock restarted twice, an app launched and another activated from it, and the app switcher opened with Command-Tab), and there "every sample" means that one; their sample count names it. The recordings cover one scenario on one VM with a 1280×800 display and no GPU, so a constant here may vary elsewhere.
+**Samples** are requests in the four recordings of the `paired` scenario (`goal27-mig-paired`, `-2`, `-3` and `-nohost`, December 21, 2026): 24,450 requests of 155 routines. "Every sample" means these. A few routines are only in a fifth one, `goal27-mig-menu3` (December 23, 2026: Calculator's View menu opened and closed three times by mouse), a sixth one, `goal27-mig-dock` (December 25, 2026: Dock restarted twice, an app launched and another activated from it, and the app switcher opened with Command-Tab), or a seventh one, `goal27-mig-status-items` (December 25, 2026: SystemUIServer and ControlCenter restarted, and the menus of their items opened), and there "every sample" means that one; their sample count names it. The recordings cover one scenario on one VM with a 1280×800 display and no GPU, so a constant here may vary elsewhere.
 
 A routine is **typed** when [`sugarplum-mig`](../../crates/mig/src/lib.rs) decodes its request. "Our server" starts with one of these words:
 
@@ -125,7 +125,7 @@ What the region holds is checked after that, and the error for it varies.
 
 ## Routines by id
 
-The 166 routines that are typed. All but seven of them are in the recordings, eight only in `goal27-mig-menu3` and 19 only in `goal27-mig-dock`. RemoveSurface and RemoveAllSurfaces are known from the binary, and the other five from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
+The 170 routines that are typed. All but seven of them are in the recordings, eight only in `goal27-mig-menu3`, 19 only in `goal27-mig-dock` and four only in `goal27-mig-status-items`. RemoveSurface and RemoveAllSurfaces are known from the binary, and the other five from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
 
 | Id | Routine |
 | --- | --- |
@@ -165,6 +165,7 @@ The 166 routines that are typed. All but seven of them are in the recordings, ei
 | 29266 | [GetWindowListWithTags](windowserver-mig/windows.md#getwindowlistwithtags) |
 | 29268 | [GetOnScreenWindowCount](windowserver-mig/windows.md#getonscreenwindowcount) |
 | 29270 | [GetWindowOwner](windowserver-mig/windows.md#getwindowowner) |
+| 29274 | [SystemStatusBarGetWindowPreferredPosition](windowserver-mig/displays-and-spaces.md#systemstatusbargetwindowpreferredposition) |
 | 29281 | [FlushRegion](windowserver-mig/windows.md#flushregion) |
 | 29283 | [GetWindowBackingInfo](windowserver-mig/windows.md#getwindowbackinginfo) |
 | 29284 | [GetWindowBackingPort](windowserver-mig/windows.md#getwindowbackingport) |
@@ -195,6 +196,7 @@ The 166 routines that are typed. All but seven of them are in the recordings, ei
 | 29367 | [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering) |
 | 29368 | [DoDeferredOrdering](windowserver-mig/windows.md#dodeferredordering) |
 | 29369 | [OrderFrontConditionally](windowserver-mig/windows.md#orderfrontconditionally) |
+| 29370 | [MenuBarExists](windowserver-mig/displays-and-spaces.md#menubarexists) |
 | 29374 | [GetMenuBarAutohideEnabled](windowserver-mig/displays-and-spaces.md#getmenubarautohideenabled) |
 | 29376 | [GetAppearanceTheme](windowserver-mig/displays-and-spaces.md#getappearancetheme) |
 | 29378 | [SetWindowHasKeyAppearance](windowserver-mig/windows.md#setwindowhaskeyappearance) |
@@ -267,6 +269,7 @@ The 166 routines that are typed. All but seven of them are in the recordings, ei
 | 29604 | [WindowRoutingRecordsForScreenLocation](windowserver-mig/events.md#windowroutingrecordsforscreenlocation) |
 | 29607 | [PackagesSetWindowConstraints](windowserver-mig/windows.md#packagessetwindowconstraints) |
 | 29629 | [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) |
+| 29639 | [GetMenuBarUsesRTLLayoutOnDisplayLegacy](windowserver-mig/displays-and-spaces.md#getmenubarusesrtllayoutondisplaylegacy) |
 | 29641 | [GetSystemUIHasRTLDirection](windowserver-mig/displays-and-spaces.md#getsystemuihasrtldirection) |
 | 29644 | [WindowSetActiveShadowLegacy](windowserver-mig/windows.md#windowsetactiveshadowlegacy) |
 | 29645 | [ReserveStructuralRegionIDRange](windowserver-mig/events.md#reservestructuralregionidrange) |
@@ -274,6 +277,7 @@ The 166 routines that are typed. All but seven of them are in the recordings, ei
 | 29655 | [GetDevices](windowserver-mig/events.md#getdevices) |
 | 29672 | [DisplayChangedSeedCheckValidity](windowserver-mig/displays-and-spaces.md#displaychangedseedcheckvalidity) |
 | 29679 | [WindowSetTrustedForObscuring](windowserver-mig/windows.md#windowsettrustedforobscuring) |
+| 29700 | [CopySystemStatusBarMetrics](windowserver-mig/displays-and-spaces.md#copysystemstatusbarmetrics) |
 | 29703 | [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport) |
 | 29800 | [NewConnectionPort](windowserver-mig/connections.md#newconnectionport) |
 | 29801 | [ConnectionGetPIDAndVersion](windowserver-mig/connections.md#connectiongetpidandversion) |
@@ -367,7 +371,7 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 - The fields of the [shared pages](windowserver-mig/formats.md#shared-pages).
 - What each notification kind reports, and the payloads of notifications in the event stream.
 - The display state and the packed data of WindowQuery.
-- The operations of [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) other than five.
+- The operations of [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) other than eight.
 - The flag words of NewConnectionPort, and the flags and state page of CreateWindow.
 
 ## Keeping this current

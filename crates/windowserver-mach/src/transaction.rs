@@ -19,7 +19,7 @@ impl<B: Backings> MachWindowServer<B> {
         request: &TransactionCommitAsync,
         fx: &mut Effects,
     ) -> Answer {
-        const fn shared(operation: Operation) -> Option<transaction::Operation> {
+        fn shared(operation: Operation) -> Option<transaction::Operation> {
             Some(match operation {
                 Operation::Order {
                     wid,
@@ -47,7 +47,10 @@ impl<B: Backings> MachWindowServer<B> {
                     mode: OrderMode::Other(_),
                     ..
                 }
-                | Operation::SetSystemLevel { .. } => return None,
+                | Operation::SetSystemLevel { .. }
+                | Operation::RegisterStatusItem { .. }
+                | Operation::UnregisterStatusItem { .. }
+                | Operation::SetSelectedContentFrame { .. } => return None,
                 Operation::SetLevel { wid, level } => {
                     transaction::Operation::SetLevel { wid, level }
                 }

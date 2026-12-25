@@ -22,6 +22,7 @@ use crate::session::{
 };
 use crate::shmem::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
 use crate::spaces::SpaceCall;
+use crate::status_bar::StatusBarCall;
 use crate::surface::SurfaceCall;
 use crate::window::WindowCall;
 
@@ -71,6 +72,8 @@ calls! {
         Backing(BackingCall),
         /// A routine of a window's surfaces, see [`surface`](crate::surface).
         Surface(SurfaceCall),
+        /// A routine about the menu bar's status items, see [`status_bar`](crate::status_bar).
+        StatusBar(StatusBarCall),
     }
     otherwise {
         /// A routine the server has, valid in size and shape, that is not decoded yet.

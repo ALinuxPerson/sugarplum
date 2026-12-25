@@ -26,6 +26,7 @@
 //!   color spaces, window lists). [`connection::event_stream`] is the event stream `GetPortStreamOutofline` returns (events
 //!   and notifications as typed records).
 //! - [`spaces`]: the typed routines about Spaces and managed displays, and the list of a Space's windows.
+//! - [`status_bar`]: the typed questions about the menu bar and the status items in it.
 //! - [`transaction`]: `TransactionCommitAsync` and the packed list of operations in it.
 //! - [`surface`]: the routines of a window's surfaces, the layers of a window that show something of their own.
 //! - [`backing`]: the routines of a window's backing (the memory a client draws into, and what it flushes).
@@ -60,6 +61,7 @@ pub mod routine;
 pub mod session;
 pub mod shmem;
 pub mod spaces;
+pub mod status_bar;
 pub mod surface;
 mod table;
 pub mod transaction;

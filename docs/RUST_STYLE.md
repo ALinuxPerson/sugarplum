@@ -36,7 +36,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 1. **Module layout:** use `src/foo.rs` with children in `src/foo/`; never use `mod.rs` (`clippy::mod_module_files`).
    - **`raw` submodules:** a module whose code mirrors a wire or file layout keeps its `#[repr(C)]` structs in a private `raw` submodule, with everything between a typed value and its raw bytes: the constants of the layout, the size assertions, the conversions, and the encode or decode `impl`s whose body goes through one of the structs. A larger function or `match` that uses them only in part stays in the parent and calls a conversion or a small method: code outside `raw` makes no `zerocopy` call on a raw struct. Code that uses no raw struct stays out of it.
-   - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `surface`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a module has only the files it needs:
+   - **Routine modules of `sugarplum-mig`** (`window`, `session`, `connection`, `spaces`, `surface`, `status_bar`, `handshake`, `shmem` and `backing`) keep declarations apart from the code that implements them. Place an item by what it is part of: a field, a request or a reply. Except for a data format, the children are private and their parents re-export what is public, and a module has only the files it needs:
 
      | File | Holds |
      | --- | --- |

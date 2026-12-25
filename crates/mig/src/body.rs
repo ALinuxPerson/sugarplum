@@ -48,11 +48,11 @@
 
 use euclid::{Rect, Transform2D};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
-    DockOrientation, DockReason, EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale,
-    PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId,
-    SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel,
-    WindowRole, WindowTags,
+    AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId,
+    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, HostTime, OrderMode, Pid,
+    PixelScale, PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId,
+    SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId,
+    WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -287,6 +287,7 @@ impl Field for DockOrientation {
     }
 }
 wire!(newtype Field:
+    AppearanceTheme,
     Pid,
     ConnectionId,
     DisplayId,

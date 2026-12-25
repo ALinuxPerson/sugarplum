@@ -21,7 +21,7 @@
 //!   `CreateWindow` samples and gets a window.
 //! - The requests with an inline string, `SetWindowProperty`, `DeleteWindowProperty`, `SetWindowRegionInline`,
 //!   `DeleteWindowRegion`, `GetConnectionProperty`, `SetConnectionProperty`, `IsCursorRegistered`, `SetRegisteredCursor`,
-//!   `SetActiveMenuBarDisplayIdentifier`, `ManagedDisplaySetRoleWindow`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
+//!   `SetActiveMenuBarDisplayIdentifier`, `ManagedDisplaySetRoleWindow`, `GetMenuBarUsesRTLLayoutOnDisplayLegacy`, `CreateApplication` and `NewConnectionPort`: the message is exactly as long as its fields with the string padded to four,
 //!   the string has a NUL and is at most `0x80` bytes with it (`NewConnectionPort`: `0x400`), else `MIG_BAD_ARGUMENTS`. It
 //!   ends at the first NUL, and the offset word before its count is not read.
 //! - `SetWindowRegionInline`: the inline region is at most `0x4000` bytes, else `MIG_BAD_ARGUMENTS`.
@@ -52,6 +52,7 @@ use sugarplum_mig::spaces::{
     SetActiveMenuBarDisplayIdentifier, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
     SpaceCreate,
 };
+use sugarplum_mig::status_bar::{GetMenuBarUsesRTLLayoutOnDisplayLegacy, StatusBarCall};
 use sugarplum_mig::transaction::{MAX_INLINE_LIST, TransactionCommitAsync};
 use sugarplum_mig::window::{
     CreateWindow, DeleteWindowProperty, DeleteWindowRegion, SetWindowCornerMask,
@@ -188,7 +189,7 @@ const VALUE_SIZE: u32 = VALUE.len() as u32;
 const EMPTY_REGION: [u32; 3] = [0x8000_0000, 2, 0x7fff_ffff];
 
 /// Every typed request with an inline string.
-const NAMED: [Named; 12] = {
+const NAMED: [Named; 13] = {
     const fn plain(routine: &'static str, id: MessageId, before: &'static [u32]) -> Named {
         Named {
             routine,
@@ -234,6 +235,11 @@ const NAMED: [Named; 12] = {
                 &[],
             )
         },
+        plain(
+            "GetMenuBarUsesRTLLayoutOnDisplayLegacy",
+            GetMenuBarUsesRTLLayoutOnDisplayLegacy::ID,
+            &[],
+        ),
         Named {
             after: &[0, 0, 0x10],
             ..plain("CreateApplication", CreateApplication::ID, &[0; 6])
@@ -304,6 +310,9 @@ impl Named {
                 Ok(request.display.to_string())
             }
             Ok(Call::Spaces(SpaceCall::RoleWindow(request))) => Ok(request.display.to_string()),
+            Ok(Call::StatusBar(StatusBarCall::UsesRtlLayout(request))) => {
+                Ok(request.display.to_string())
+            }
             Ok(Call::CreateApplication(request)) => Ok(request.name),
             Ok(Call::NewConnectionPort(request)) => Ok(request.bundle),
             Err(Rejection::Arguments { error, .. }) => Err(error),
@@ -348,7 +357,7 @@ fn a_string_at_the_end_of_a_request_is_padded() {
         .into_iter()
         .filter(|named| named.after.is_empty())
         .collect();
-    assert_eq!(last.len(), 5);
+    assert_eq!(last.len(), 6);
     assert_each(&last, Err(MigError::BadArguments), |named| {
         // The message ends right after the NUL, which is the first of the last four bytes.
         let mut payload = named.request([0, 5], b"name\0\0\0\0");

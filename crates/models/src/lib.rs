@@ -15,6 +15,7 @@ pub mod paths;
 pub mod process;
 pub mod space;
 pub mod status;
+pub mod status_item;
 pub mod surfaces;
 pub mod time;
 pub mod window;
@@ -40,6 +41,9 @@ pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
 pub use process::ProcessSerialNumber;
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
+pub use status_item::{
+    AppearanceTheme, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
+};
 pub use surfaces::{Surface, Surfaces};
 pub use time::HostTime;
 pub use window::{

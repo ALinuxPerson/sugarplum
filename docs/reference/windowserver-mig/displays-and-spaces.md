@@ -669,3 +669,61 @@ Gets the display whose menu bar is in use.
 | reply | 52 | u32 | byte count, 80 | [mac] |
 
 Our server: answered. There is one display, and it is the main one.
+
+### MenuBarExists
+
+`29370` · connection port · request 24 bytes · reply 40 bytes · 2 samples (`goal27-mig-status-items`)
+
+Gets whether the session has a menu bar. SystemUIServer waits for one before it loads its menu extras ([more](../../internals/events-and-menus.md#status-items-and-menu-extras)).
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 36 | u32 | 1 in both samples. It is a byte of the session's state | [mac] |
+
+Our server: unhandled.
+
+### GetMenuBarUsesRTLLayoutOnDisplayLegacy
+
+`29639` · connection port · request 40 to 168 bytes (80 recorded) · reply 40 bytes · 7 samples (`goal27-mig-status-items`)
+
+Gets whether the menu bar on a display is laid out from right to left.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 36 | u32 | length of the string with its NUL, at most 128 | [binary] |
+| request | 40 | str | UUID of the display as text, padded; all F, the main one, in every sample | [mac] |
+| reply | 36 | u8 | 0 in every sample | [mac] |
+
+- An empty text, or a display that does not exist, gets 1001. [binary]
+
+Our server: unhandled.
+
+### CopySystemStatusBarMetrics
+
+`29700` · connection port · request 24 bytes · reply 56 bytes · 11 samples (`goal27-mig-status-items`)
+
+Gets the displays that have a status bar and the appearances that items are to be drawn for on each.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| reply | 28 | ool | binary plist, the same 226 bytes in every sample | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+The plist has `activeDisplayIdentifier`, a display's UUID as text, and `displays`, an array of dictionaries with `identifier`, the same kind of text, `appearances`, an array of integers, and `currentAppearance`, an integer. The samples have one display, all F, with appearances [0] and current appearance 0. [mac]
+
+Our server: unhandled.
+
+### SystemStatusBarGetWindowPreferredPosition
+
+`29274` · connection port · request 36 bytes · reply 40 bytes · 13 samples (`goal27-mig-status-items`)
+
+Gets how far from the right end of the bar a status item wants to be. AppKit asks each time the item moved.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 36 | f32 | the position in points, or the largest `f32` for none (8 of 13) | [mac] |
+
+- A window that does not exist or is no status item gets 1001. [binary]
+
+Our server: unhandled.

@@ -22,7 +22,8 @@ use std::collections::VecDeque;
 
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_mig::connection::event_stream::{
-    ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord, StreamRecord,
+    ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord,
+    ProcessNotification, StreamRecord,
 };
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid,
@@ -44,6 +45,8 @@ const PRESSURE_HELD: u32 = 255;
 const ACTIVATION_FLAGS: EventFlags = EventFlags::from_bits_retain(64);
 /// Field 65 of a process event, 64 in all 18 samples of types 19 and 20.
 const PROCESS_65: u32 = 64;
+/// Field 75 of a key focus event, 3 in all 24 samples of `goal27-mig-status-items`.
+const KEY_FOCUS_75: u32 = 3;
 
 /// What lets a record that is a pointer motion be replaced by a newer one for the same window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -385,23 +388,77 @@ impl Recipient {
             self.connection,
             0,
         );
+        ProcessFields {
+            kind: 0,
+            unknown_65: PROCESS_65,
+            psn: self.psn,
+            value: reason.0,
+            pid: Pid::default(),
+            unknown_75: 0,
+        }
+        .add_to(&mut event);
+        event
+    }
+
+    /// A key focus event of type 21, about the process `psn`, `pid` that has now what the event is about. The shape is that of
+    /// the recorded ones of `goal27-mig-status-items`, which have no flags. [`ProcessNotification::KEY_FOCUS_DISPLACED`] is in
+    /// no recording: that it has the same shape is inferred, as they are all made in one place.
+    fn key_focus(
+        &self,
+        kind: ProcessNotification,
+        value: bool,
+        (psn, pid): (ProcessSerialNumber, Pid),
+    ) -> EventRecord {
+        let mut event = self.base(
+            EventType::PROCESS_NOTIFICATION,
+            DesktopPoint::zero(),
+            WindowPoint::zero(),
+            EventFlags::empty(),
+            WindowId::NONE,
+            self.connection,
+            0,
+        );
+        ProcessFields {
+            kind: kind.0,
+            unknown_65: 0,
+            psn,
+            value: value.into(),
+            pid,
+            unknown_75: KEY_FOCUS_75,
+        }
+        .add_to(&mut event);
+        event
+    }
+}
+
+/// The fields 64 to 75 of a process event that are not always 0.
+struct ProcessFields {
+    kind: u32,
+    unknown_65: u32,
+    psn: ProcessSerialNumber,
+    value: u32,
+    pid: Pid,
+    unknown_75: u32,
+}
+
+impl ProcessFields {
+    fn add_to(self, event: &mut EventRecord) {
         for (id, value) in [
-            (FieldId::PROCESS_FLAGS, 0),
-            (FieldId::PROCESS_65, PROCESS_65),
+            (FieldId::PROCESS_FLAGS, self.kind),
+            (FieldId::PROCESS_65, self.unknown_65),
             (FieldId::PROCESS_66, 0),
             (FieldId::PROCESS_PSN_LOW, self.psn.low),
             (FieldId::PROCESS_PSN_HIGH, self.psn.high),
-            (FieldId::PROCESS_REASON, reason.0),
+            (FieldId::PROCESS_REASON, self.value),
             (FieldId::PROCESS_70, 0),
             (FieldId::PROCESS_71, 0),
             (FieldId::PROCESS_72, 0),
-            (FieldId::PROCESS_PID, 0),
+            (FieldId::PROCESS_PID, self.pid.0),
             (FieldId::PROCESS_74, 0),
-            (FieldId::PROCESS_75, 0),
+            (FieldId::PROCESS_75, self.unknown_75),
         ] {
             event.int(id, value);
         }
-        event
     }
 }
 
@@ -527,6 +584,27 @@ impl<B: Backings> MachWindowServer<B> {
         } else {
             recipient.process_event(EventType::PROCESS_DEACTIVATED, ActivationReason::NONE)
         };
+        self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
+    }
+
+    /// Queue a key focus event for the connection `to` of process `pid`, about the process `subject`.
+    pub(crate) fn queue_process_notification(
+        &mut self,
+        (to, pid): (ConnectionId, Pid),
+        kind: ProcessNotification,
+        value: bool,
+        subject: (ProcessSerialNumber, Pid),
+        out: &mut Vec<Delivery>,
+    ) {
+        tracing::debug!(
+            cid = to.0,
+            pid = pid.0,
+            kind = format_args!("{:#x}", kind.0),
+            value,
+            subject = subject.1.0,
+            "key focus event"
+        );
+        let record = self.recipient(to, pid).key_focus(kind, value, subject);
         self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
     }
 

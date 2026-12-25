@@ -186,6 +186,8 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29328 | [SetRegisteredCursor](windowserver-mig/events.md#setregisteredcursor) |
 | 29329 | [IsCursorRegistered](windowserver-mig/events.md#iscursorregistered) |
 | 29335 | [GetCursorScale](windowserver-mig/events.md#getcursorscale) |
+| 29337 | [StealKeyFocusReturningID](windowserver-mig/connections.md#stealkeyfocusreturningid) |
+| 29338 | [ReleaseKeyFocusWithID](windowserver-mig/connections.md#releasekeyfocuswithid) |
 | 29339 | [GetKeyFocusProcess](windowserver-mig/connections.md#getkeyfocusprocess) |
 | 29341 | [CompleteServiceReq](windowserver-mig/connections.md#completeservicereq) |
 | 29343 | [AppShowHideOp](windowserver-mig/connections.md#appshowhideop) |
@@ -308,8 +310,6 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | --- | --- | --- | --- | --- | --- |
 | 29003 | CopySessionList | service | 8 | 24, 56 | Binary plist: a list of session dictionaries, each like CopySessionClientDictionary's |
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
-| 29337 | StealKeyFocusReturningID | connection | 4 | 36, 40 | 0x880 @32. Reply: an id @36 for ReleaseKeyFocusWithID |
-| 29338 | ReleaseKeyFocusWithID | connection | 4 | 36, 36 | The id from StealKeyFocusReturningID @32 |
 | 29340 | GetTypingFocusProcess | connection | 34 | 24, 40 | Reply: a pid @36 |
 | 29386 | SetWindowOriginRelativeToWindow | connection | 24 | 52, one-way | Window id @32, another window id @36, `f32` x and y @40, 0 @48 |
 | 29388 | GetWindowOrderingGroup | connection | 88 | 36, 56 | Window id @32. Reply: out-of-line `u32` window ids, byte count @52. The parent comes last, as in 0x49, 0x3f |
@@ -369,6 +369,7 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 **Not decoded:**
 
 - The fields of the [shared pages](windowserver-mig/formats.md#shared-pages).
+- [ReleaseKeyFocusWithID](windowserver-mig/connections.md#releasekeyfocuswithid) refuses the id of another connection, which Big Sur releases.
 - What each notification kind reports, and the payloads of notifications in the event stream.
 - The display state and the packed data of WindowQuery.
 - The operations of [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) other than eight.

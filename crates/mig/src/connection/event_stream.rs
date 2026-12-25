@@ -21,7 +21,7 @@
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
 
-use crate::session::NotifyKind;
+use crate::session::{NotifyKind, ProcessNotificationMask};
 
 /// The record kinds of a stream.
 const KIND_EVENT: u32 = 0;
@@ -109,9 +109,9 @@ impl FieldId {
     pub const TRACKING_62: Self = Self(62);
     /// Entered and exited events: 5 in every sample; 0 on mouse events.
     pub const TRACKING_63: Self = Self(63);
-    /// Process events (types 19, 20 and 21): flags. 0 is sent.
+    /// Process events of type 21: the [`ProcessNotification`]. 0 on types 19 and 20, which is sent.
     pub const PROCESS_FLAGS: Self = Self(64);
-    /// Process events: not understood; 64 in all 18 samples of types 19 and 20, which is sent.
+    /// Process events: not understood; 64 in all 18 samples of types 19 and 20 and 0 on key focus events, which is sent.
     pub const PROCESS_65: Self = Self(65);
     /// Process events: not understood; 0 is sent.
     pub const PROCESS_66: Self = Self(66);
@@ -119,7 +119,7 @@ impl FieldId {
     pub const PROCESS_PSN_LOW: Self = Self(67);
     /// Process events: the subject's process serial number, high word.
     pub const PROCESS_PSN_HIGH: Self = Self(68);
-    /// Process events of types 19 and 20: the [`ActivationReason`].
+    /// Process events of types 19 and 20: the [`ActivationReason`]. Key focus events: whether the typing focus goes along.
     pub const PROCESS_REASON: Self = Self(69);
     /// Process events: not understood; 0 is sent.
     pub const PROCESS_70: Self = Self(70);
@@ -131,7 +131,7 @@ impl FieldId {
     pub const PROCESS_PID: Self = Self(73);
     /// Process events: not understood; 0 is sent.
     pub const PROCESS_74: Self = Self(74);
-    /// Process events: not understood; 0 is sent.
+    /// Process events: not understood; 3 on key focus events and 0 on types 19 and 20, which is sent.
     pub const PROCESS_75: Self = Self(75);
     /// Key events: 252 when 77 and 78 come from a keyboard layout or are a special key's; 0 on flags-changed events, as
     /// are all the fields up to 82.
@@ -203,6 +203,37 @@ impl ActivationReason {
     pub const SELF_ACTIVATED: Self = Self(8);
     /// A click activated the app: the reason in the type 20 process event, and `data1` of the other of those samples.
     pub const CLICK: Self = Self(9);
+}
+
+/// What a process notification ([`EventType::PROCESS_NOTIFICATION`]) is about (`CPSNotificationCode`). There are more; the names
+/// of these are ours.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct ProcessNotification(pub u32);
+
+impl ProcessNotification {
+    /// The receiver lost the keys to another connection for good.
+    pub const KEY_FOCUS_DISPLACED: Self = Self(0x1000);
+    /// The receiver lost the keys to another connection, until that releases them.
+    pub const KEY_FOCUS_TAKEN: Self = Self(0x4000);
+    /// The receiver has the keys back.
+    pub const KEY_FOCUS_RETURNED: Self = Self(0x8000);
+    /// The receiver gained (1) or lost (0) the typing focus.
+    pub const TYPING_FOCUS_CHANGED: Self = Self(0xf105);
+
+    /// The bit of the connection's notification word ([`SetNotifications`](crate::session::SetNotifications)) without which it is
+    /// not sent, read from the server's binary: the same number, and for the kinds from `0xf100` up the bits from `0x10000` on.
+    #[must_use]
+    pub const fn interest(self) -> ProcessNotificationMask {
+        let bit = match self.0.checked_sub(0xf100) {
+            Some(kind) => 0x1_0000_u32.checked_shl(kind),
+            None => Some(self.0),
+        };
+        match bit {
+            Some(bit) => ProcessNotificationMask::from_bits_retain(bit),
+            None => ProcessNotificationMask::empty(),
+        }
+    }
 }
 
 /// What an AppKit-defined event ([`EventType::KIT_DEFINED`]) says: its subtype and its data.
@@ -691,6 +722,22 @@ mod tests {
                     .collect()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_process_notification_is_asked_for_with_its_bit() {
+        type Kind = ProcessNotification;
+        type Mask = ProcessNotificationMask;
+        for (kind, bit) in [
+            (Kind::KEY_FOCUS_DISPLACED, Mask::KEY_FOCUS_DISPLACED),
+            (Kind::KEY_FOCUS_TAKEN, Mask::KEY_FOCUS_TAKEN),
+            (Kind::KEY_FOCUS_RETURNED, Mask::KEY_FOCUS_RETURNED),
+            (Kind::TYPING_FOCUS_CHANGED, Mask::TYPING_FOCUS_CHANGED),
+        ] {
+            assert_eq!(kind.interest(), bit);
+        }
+        // A kind past the last bit cannot be asked for.
+        assert_eq!(ProcessNotification(0xf110).interest(), Mask::empty());
     }
 
     #[test]

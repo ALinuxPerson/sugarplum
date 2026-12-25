@@ -328,9 +328,10 @@ Changes a process's word of notification bits and returns the new word.
 | request | 44 | u32 | bits to clear | [mac] |
 | reply | 36 | u32 | the new word | [mac] |
 
-- `new = (set & 0x24d01e) | ((~clear | 0xffdb2fe1) & old)`, starting from 0x10. All 95 replies follow it. [mac] What each bit means is unknown.
+- `new = (set & 0x24d01e) | ((~clear | 0xffdb2fe1) & old)`, starting from 0x10. All 95 replies follow it. [mac]
+- Each bit asks for one kind of type 21 event, which carries it in field 64: bit n for the kind `1 << n`, and `0x10000 << n` for the kind `0xf100 + n`. [binary] The kinds we know are the [key focus events](formats.md#key-focus-events). What the other bits are for is unknown.
 
-Our server: stored. The same formula. An unknown psn gets -600, and one of another connection gets -50.
+Our server: stored. The same formula. The bits of the key focus events decide who is sent them; the others are not used. An unknown psn gets -600, and one of another connection gets -50.
 
 ### SetFrontProcess
 
@@ -359,7 +360,49 @@ Gets the process that has the key focus.
 | reply | 40 | u32 | psn, low word | [mac] |
 | reply | 44 | u8 | 1 in 41 samples, 0 in 4; whether the psn is valid | [inferred] |
 
-Our server: answered. The active app and 1, or zeros when there is none.
+- It is the process that took the keys with [StealKeyFocusReturningID](#stealkeyfocusreturningid), if there is one, and else the front one. [binary]
+
+Our server: answered. Zeros when there is neither.
+
+### StealKeyFocusReturningID
+
+`29337` · connection port · request 36 bytes · reply 40 bytes · 4 samples, and 4 in `goal27-mig-status-items`
+
+Sends the keys to the sender, though its app is not the front one. SystemUIServer and ControlCenter do it while a menu of theirs is open. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | options, below: 0x880 in the four samples; 0xc80 from SystemUIServer and 0x80 from ControlCenter in the others | [mac] |
+| reply | 36 | i32 | an id for [ReleaseKeyFocusWithID](#releasekeyfocuswithid) | [mac] |
+
+| Option | Meaning | Tag |
+| --- | --- | --- |
+| 0x80 | the taker gets the keys back when another connection that took them after it gives them back | [binary] |
+| 0x400 | the typing focus stays where it is | [binary] |
+| 0x800 | the keys stay with the taker when another app comes to the front or is clicked | [binary] |
+
+- The session has a stack of connections that took the keys, each with the ids it has not released. The top one has the keys. Taking them drops the top one if it is another connection without option 0x80. [binary]
+- Ids count up from 101, and start there again after the largest `i32`. [binary]
+- The status is -600 for a sender with no application, and 1010 for the front app while nobody took the keys. [binary]
+- When the front process changes, or the left button is pressed in a window of another process than the top one's, the connections are dropped from the top down to the first with option 0x800. A press in a window that ignores events, or avoids or prevents activation (tag bits 9, 15 and 16), does not count. [binary]
+- Those concerned are sent [events](formats.md#key-focus-events).
+
+Our server: answered. The same rules, with at most 64 ids for a connection; more get 1000. The process is not asked whether it may be frontmost, which Big Sur does.
+
+### ReleaseKeyFocusWithID
+
+`29338` · connection port · request 36 bytes · reply 36 bytes, status only · 4 samples, and 4 in `goal27-mig-status-items`
+
+Gives back the keys that one [StealKeyFocusReturningID](#stealkeyfocusreturningid) took. They stay with the connection until its last id is released.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | i32 | the id | [mac] |
+
+- The status is -600 for a sender with no application, -50 for the id 0 and 1010 for an unknown one. [binary]
+- There is no check of who asks: any connection may release any id. [binary]
+
+Our server: answered. The id of another connection gets 1010 like an unknown one, so that no client can take the keys away from another.
 
 ### EventAppUnresponsiveStatus
 

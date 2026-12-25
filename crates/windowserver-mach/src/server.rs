@@ -317,6 +317,7 @@ impl<B: Backings> MachWindowServer<B> {
                     released(self, state, key, owner, fx);
                 }
                 ChangeKind::ProcessLeft(pid) => self.drop_pages(pid, fx),
+                ChangeKind::KeyFocus(notice) => self.key_focus_changed(notice, fx),
                 ChangeKind::StatusItemShown { key, owner, shown } => {
                     self.status_item_shown(key, owner, shown, fx);
                 }

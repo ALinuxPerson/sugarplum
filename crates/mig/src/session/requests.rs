@@ -7,7 +7,7 @@ use euclid::Rect;
 use sugarplum_models::{Desktop, DockOrientation, DockReason, Pid, ProcessSerialNumber};
 
 use super::display_state::DisplayStateSeed;
-use super::{GestureMask, NotifyKind, Word};
+use super::{GestureMask, NotifyKind, ProcessNotificationMask, Word};
 use crate::body::{InlineBytes, List, LossyText, MAX_NAME};
 use crate::macros::request;
 
@@ -77,15 +77,17 @@ request! {
     ///
     /// The stub computes `new = (set & 0x24d01e) | ((!clear | 0xffdb2fe1) & old)` over the connection's word
     /// (disassembly of `_XSetNotifications`) and replies with the new word. The word starts as `0x10`, which the first
-    /// recorded reply shows (set `0xd000` gave `0xd010`). What the bits mean is not known.
+    /// recorded reply shows (set `0xd000` gave `0xd010`). Each bit asks for the process notifications of one kind
+    /// ([`ProcessNotification::interest`](crate::connection::event_stream::ProcessNotification::interest)), of which only the
+    /// ones about the key focus are known.
     #[derive(Copy, Eq)]
     SetNotifications = 29319 {
         /// The process.
         psn: ProcessSerialNumber,
         /// Bits to set, masked to the ones the stub allows.
-        set: Word,
+        set: ProcessNotificationMask,
         /// Bits to clear.
-        clear: Word,
+        clear: ProcessNotificationMask,
     }
 }
 

@@ -209,6 +209,8 @@ impl EventType {
     /// A process was deactivated: 12 samples, always at (0, 0), flags 64, with the
     /// process fields 64 to 75.
     pub const PROCESS_DEACTIVATED: Self = Self(19);
+    /// Something happened to a process or its key focus: which is in the process fields 64 to 75.
+    pub const PROCESS_NOTIFICATION: Self = Self(21);
     /// Another button went down.
     pub const OTHER_MOUSE_DOWN: Self = Self(25);
     /// Another button went up.

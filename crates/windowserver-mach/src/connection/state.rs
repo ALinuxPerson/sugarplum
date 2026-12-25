@@ -11,7 +11,9 @@ use sugarplum_mig::connection::{
     SetSymbolicHotKeyWithOption,
 };
 use sugarplum_mig::formats::plist::Plist;
-use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
+use sugarplum_mig::session::{
+    GestureMask, NotifyKind, ProcessNotificationMask, SetNotifications, Word,
+};
 use sugarplum_models::{
     ConnectionId, MessageId, Pid, PortHandle, ProcessSerialNumber, SymbolicHotKey,
 };
@@ -41,7 +43,7 @@ pub struct MachConnection {
     /// The kinds of `SetConnectionNotifyInterests`, from its latest call.
     pub connection_interests: Vec<NotifyKind>,
     /// The word `SetNotifications` changes.
-    pub notifications: Word,
+    pub notifications: ProcessNotificationMask,
     /// The mask of `SetGestureEventSubmask`.
     pub gesture_mask: GestureMask,
     /// Whether the client asked for window modification notifications.

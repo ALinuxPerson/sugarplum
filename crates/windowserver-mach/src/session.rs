@@ -19,9 +19,10 @@ use sugarplum_mig::session::{
     PackagesEnableConnectionOcclusionNotificationsReply,
     PackagesEnableConnectionWindowModificationNotifications,
     PackagesEnableConnectionWindowModificationNotificationsReply, PostBroadcastNotification,
-    RECORDED_DEVICES, ServerMightHaveAccelerationReply, SessionDeathWatchPortReply,
-    SetConnectionNotifyInterests, SetDockRectWithReason, SetFrontProcess, SetGestureEventSubmask,
-    SetNotifications, SetNotificationsReply, SetProcessNotifyInterests, SetUniversalOwner, Word,
+    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAccelerationReply,
+    SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
+    SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
+    SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
@@ -34,7 +35,7 @@ use crate::request::{Answer, done, reply};
 
 pub(crate) use state::SessionState;
 
-pub(crate) use display_state::DisplayDescription;
+pub(crate) use display_state::{DisplayDescription, system_state};
 
 const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
@@ -162,13 +163,13 @@ impl<B: Backings> MachWindowServer<B> {
         let Some((owner, _)) = self.clients.application(set.psn) else {
             return reply(ReplyMessage::encode(&SetNotificationsReply {
                 status: PROC_NOT_FOUND,
-                word: Word(0),
+                word: ProcessNotificationMask::empty(),
             }));
         };
         if owner != client {
             return reply(ReplyMessage::encode(&SetNotificationsReply {
                 status: PARAM_ERR,
-                word: Word(0),
+                word: ProcessNotificationMask::empty(),
             }));
         }
         let Some(mach) = self.clients.mach_mut(client) else {
@@ -601,8 +602,8 @@ mod tests {
         for (set, answered) in [(0xd000, 0xd010), (0x20d000, 0x20d010), (0xc000, 0x20d010)] {
             let request = SetNotifications {
                 psn: app.psn,
-                set: Word(set),
-                clear: Word(0),
+                set: ProcessNotificationMask::from_bits_retain(set),
+                clear: ProcessNotificationMask::empty(),
             };
             let reply = call(
                 &mut server,
@@ -619,13 +620,13 @@ mod tests {
         }
         assert_eq!(
             server.clients.mach(client).unwrap().notifications,
-            Word(0x20d010)
+            ProcessNotificationMask::from_bits_retain(0x20d010)
         );
         // An unknown process, and a process of another connection.
         let unknown = SetNotifications {
             psn: ProcessSerialNumber { high: 0, low: 9 },
-            set: Word(1),
-            clear: Word(0),
+            set: ProcessNotificationMask::from_bits_retain(1),
+            clear: ProcessNotificationMask::empty(),
         };
         let reply = call(
             &mut server,
@@ -638,8 +639,8 @@ mod tests {
         let other = mach_client(&mut server, 31);
         let foreign = SetNotifications {
             psn: app.psn,
-            set: Word(1),
-            clear: Word(0),
+            set: ProcessNotificationMask::from_bits_retain(1),
+            clear: ProcessNotificationMask::empty(),
         };
         let reply = call(
             &mut server,

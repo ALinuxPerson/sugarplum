@@ -27,6 +27,8 @@ pub const MAX_SURFACES_PER_WINDOW: usize = 64;
 pub const MAX_SESSION_CURSORS: usize = 256;
 /// Cursor names one connection has registered for itself. Observed: 0.
 pub const MAX_CURSORS_PER_CONNECTION: usize = 256;
+/// How often one connection may take the keys without releasing them (`StealKeyFocusReturningID`). Observed: 1.
+pub const MAX_KEY_FOCUS_PER_CONNECTION: usize = 64;
 /// Structural regions one connection may hold. Observed: 246.
 pub const MAX_STRUCTURAL_REGIONS_PER_CONNECTION: usize = 4096;
 /// Structural region ids one connection may reserve in all (`ReserveStructuralRegionIDRange`; one request asked for

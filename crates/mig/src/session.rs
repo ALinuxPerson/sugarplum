@@ -3,7 +3,7 @@
 //! Layouts come from the Big Sur recording (`goal27-mig-paired` and `-2`, hex of every message WindowServer
 //! received and built; decode them with `harness/macos-probe/mig-samples.py`) and the disassembly of the
 //! server stubs in SkyLight 20G1443. Each type says which fields are understood and how that is known, and which
-//! are recorded constants with the number of samples. Notification numbers, masks and options are carried as
+//! are recorded constants with the number of samples. Most notification numbers, masks and options are carried as
 //! typed words and not decoded: what they mean is not known.
 //!
 //! [`display_state`] is the format of what `GetDisplaySystemState` returns.
@@ -64,6 +64,25 @@ bitflags! {
 }
 
 wire!(bitflags Field: UnresponsiveFlags);
+
+bitflags! {
+    /// The process notifications a connection asks for with [`SetNotifications`], a bit for each kind
+    /// ([`ProcessNotification::interest`](crate::connection::event_stream::ProcessNotification::interest)). Clients set bits of
+    /// other kinds too, and every connection starts with one, which are kept without a name.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct ProcessNotificationMask: u32 {
+        /// [`KEY_FOCUS_DISPLACED`](crate::connection::event_stream::ProcessNotification::KEY_FOCUS_DISPLACED).
+        const KEY_FOCUS_DISPLACED = 0x1000;
+        /// [`KEY_FOCUS_TAKEN`](crate::connection::event_stream::ProcessNotification::KEY_FOCUS_TAKEN).
+        const KEY_FOCUS_TAKEN = 0x4000;
+        /// [`KEY_FOCUS_RETURNED`](crate::connection::event_stream::ProcessNotification::KEY_FOCUS_RETURNED).
+        const KEY_FOCUS_RETURNED = 0x8000;
+        /// [`TYPING_FOCUS_CHANGED`](crate::connection::event_stream::ProcessNotification::TYPING_FOCUS_CHANGED).
+        const TYPING_FOCUS_CHANGED = 0x20_0000;
+    }
+}
+
+wire!(bitflags Field: ProcessNotificationMask);
 
 /// A gesture event mask: bits of Big Sur's gesture event types, not decoded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -110,6 +110,24 @@ What the connection that owns a [status item](windows.md#status-items) gets abou
 
 Our server: sent. A wakeup for 1310 or 1311 follows the rule for every notification: only if the connection's interests have the kind, or it never named any.
 
+### Key focus events
+
+Type 21 events, sent when a connection [takes the keys](connections.md#stealkeyfocusreturningid) or they go back. Field 64 is the kind:
+
+| Kind | To | Field 67, and its pid in 73 | Field 69 | Tag |
+| --- | --- | --- | --- | --- |
+| 0x1000 | a connection that was dropped, and does not get the keys back | the process that has the keys now | whether the typing focus goes too | [binary] |
+| 0x4000 | the app that loses the keys for now | the process that has them now | 1 if the typing focus goes too, 0 if not | [mac] |
+| 0x8000 | the app that gets them back | itself | 1 in every sample | [mac] |
+| 0xf105 | the connection that takes or gives back the typing focus | the process that has it now | 1 for taken, 0 for given back | [mac] |
+
+- Taking the keys with option 0x400 leaves the typing focus where it is: no 0xf105 comes, and field 69 of 0x4000 is 0. [mac]
+- Fields 51, 59, 65, 66, 70 to 72 and 74 are 0, and 75 is 3 in every sample; what 75 means is unknown. [mac]
+- A connection is sent a kind only if its [SetNotifications](connections.md#setnotifications) word has the bit for it. Big Sur does not check that for the 0x1000 it sends when the front app changes. [binary]
+- One process that is not concerned was sent copies of all of them, with field 105 set to 1. [mac] Why is unknown.
+
+Our server: sent, but not the copies. A connection without the bit of the first three kinds that has the one of 0xf105 is sent that if its typing focus changes. The connection or app that has the typing focus after another was dropped is told so too, which Big Sur does not do.
+
 ## Shared pages
 
 Memory that the server hands out as memory entries and the client maps. Few fields are decoded: the ones below, and the two generations under [Window backing](#window-backing). Our server makes each page zeroed and writes only the pointer's position. The code is [`shmem.rs`](../../../crates/mig/src/shmem.rs).

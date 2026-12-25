@@ -14,7 +14,7 @@ use super::requests::{
     PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
     SessionDeathWatchPort,
 };
-use super::{UnresponsiveFlags, Word};
+use super::{ProcessNotificationMask, UnresponsiveFlags, Word};
 use crate::macros::reply;
 
 pub use base::*;
@@ -33,7 +33,7 @@ pub struct SetNotificationsReply {
     /// The status, 0 or an `OSStatus`.
     pub status: ReturnCode,
     /// The connection's word after the request.
-    pub word: Word,
+    pub word: ProcessNotificationMask,
 }
 
 reply! {

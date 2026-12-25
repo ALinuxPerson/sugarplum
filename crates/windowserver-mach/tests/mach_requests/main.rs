@@ -5,6 +5,7 @@
 mod connection;
 mod dock;
 mod presenter;
+mod key_focus;
 mod request;
 mod session;
 mod spaces;

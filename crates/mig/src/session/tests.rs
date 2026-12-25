@@ -275,7 +275,13 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
             low: 0x34034
         }
     );
-    assert_eq!((request.set, request.clear), (Word(0xd000), Word(0)));
+    assert_eq!(
+        (request.set, request.clear),
+        (
+            ProcessNotificationMask::from_bits_retain(0xd000),
+            ProcessNotificationMask::empty()
+        )
+    );
     // The three calls Calculator made on its connection, in order, and what WindowServer answered.
     let mut word = SetNotifications::INITIAL;
     for (set, clear, answered) in [
@@ -285,22 +291,25 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
     ] {
         let request = SetNotifications {
             psn: request.psn,
-            set: Word(set),
-            clear: Word(clear),
+            set: ProcessNotificationMask::from_bits_retain(set),
+            clear: ProcessNotificationMask::from_bits_retain(clear),
         };
         word = request.apply(word);
-        assert_eq!(word, Word(answered));
+        assert_eq!(word.bits(), answered);
     }
     // Clearing is the other half of the formula, checked against another recorded reply (set 0, clear 0xd000).
     let clearing = SetNotifications {
         psn: request.psn,
-        set: Word(0),
-        clear: Word(0xd000),
+        set: ProcessNotificationMask::empty(),
+        clear: ProcessNotificationMask::from_bits_retain(0xd000),
     };
-    assert_eq!(clearing.apply(Word(0x20d010)), Word(0x200010));
+    assert_eq!(
+        clearing.apply(ProcessNotificationMask::from_bits_retain(0x20d010)),
+        ProcessNotificationMask::from_bits_retain(0x200010)
+    );
     let reply = SetNotificationsReply {
         status: ReturnCode::SUCCESS,
-        word: Word(0xd010),
+        word: ProcessNotificationMask::from_bits_retain(0xd010),
     };
     let (ours, recorded) = same_as(
         &ReplyMessage::encode(&reply),
@@ -653,7 +662,7 @@ fn every_field_of_a_reply_has_its_own_place() {
     assert_eq!(
         body(&SetNotificationsReply {
             status: ReturnCode::SUCCESS,
-            word: Word(0x0403_0201)
+            word: ProcessNotificationMask::from_bits_retain(0x0403_0201)
         }),
         [0, 0, 0, 0, 1, 2, 3, 4]
     );
@@ -708,7 +717,7 @@ fn whole_replies_the_recordings_do_not_pin() {
     // A status that is not success is all there is: `procNotFound`, -600.
     let refused = SetNotificationsReply {
         status: ReturnCode(-600),
-        word: Word(2),
+        word: ProcessNotificationMask::from_bits_retain(2),
     };
     let expected = [0, 36, 0, 0, 0, 29419, 0, 1, 0xffff_fda8];
     assert_eq!(refused.encode(), payload(expected));

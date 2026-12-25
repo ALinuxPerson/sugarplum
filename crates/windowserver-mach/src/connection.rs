@@ -5,6 +5,7 @@ mod color_spaces;
 mod cursors;
 mod hot_keys;
 mod state;
+mod key_focus;
 mod structural_regions;
 
 use sugarplum_mig::connection::{
@@ -13,14 +14,14 @@ use sugarplum_mig::connection::{
     DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
     DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ExitSpecialKeyMode,
     ForceWaitCursorActive, GetConnectionProperty, GetCursorScaleReply, GetOnScreenWindowCount,
-    GetPortStreamOutofline, GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered,
-    IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
-    ServiceRequestId, SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty,
-    SetEventCapture, SetGlobalHotKeyOperatingMode, SetKeyTranslationTable,
-    SetPressureConfigurationOverride, SetRegisteredCursor, ShowCursor,
-    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
-    TrackingRegionSetIsEnabled, accelerator_reply, array_reply, bool_reply,
-    display_data_port_reply, key_focus_reply, session_dictionary,
+    GetPortStreamOutofline, GetWindowListWithTags, GetWindowListWithTagsReply,
+    InterruptMenuBarReveal, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
+    ObscureCursor, ReenableUpdateForConnectionSync, ServiceRequestId, SetAuxConn,
+    SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
+    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
+    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
+    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
+    accelerator_reply, array_reply, bool_reply, display_data_port_reply, session_dictionary,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -57,6 +58,11 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         | C::RegisterColorSpace(_)
         | C::SeedValid(_)
         | C::KeyFocus(_)
+        | C::StealKeyFocus(_)
+        | C::ReleaseKeyFocus(_)
+        | C::PresetCount(_)
+        | C::ThermallyLimited(_)
+        | C::DisplayInfo(_)
         | C::CursorRegistered(_)
         | C::ObscureCursor(_)
         | C::ColorSpace(_)
@@ -170,6 +176,13 @@ impl<B: Backings> MachWindowServer<B> {
             C::KeyFocus(_) => self.key_focus_process(),
             // Provisional: nothing is known of what it does beyond the name.
             C::EnsureSpace(_) => reply(done::<EnsureSpaceSwitchToActiveProcess>()),
+            C::StealKeyFocus(request) => reply(self.steal_key_focus(client, request, fx)),
+            C::ReleaseKeyFocus(request) => reply(self.release_key_focus(client, request, fx)),
+            // The menu bar never hides, so no animation reveals it that could be interrupted.
+            C::InterruptMenuBar(_) => {
+                tracing::debug!("InterruptMenuBarReveal: nothing to interrupt");
+                reply(done::<InterruptMenuBarReveal>())
+            }
             C::Dequeue(_) => dequeue_service_request(mach),
             C::CursorRegistered(request) => {
                 let registered = self.knows_cursor(client, &request.name);
@@ -410,16 +423,6 @@ impl<B: Backings> MachWindowServer<B> {
             peer_warn!(self, client, "show or hide request refused", op = request.op, psn = %psn, "AppShowHideOp refused: no application for the process or its queue is full");
         }
         reply(done::<AppShowHideOp>())
-    }
-
-    /// `GetKeyFocusProcess`: the front app, if it registered an application.
-    fn key_focus_process(&self) -> Answer {
-        let active = self.server.active_pid();
-        let psn = active.and_then(|pid| self.clients.psn_of(pid));
-        reply(key_focus_reply(
-            psn.unwrap_or(ProcessSerialNumber { high: 0, low: 0 }),
-            psn.is_some(),
-        ))
     }
 
     /// `GetRealtimeDisplayDataShmemPort`: the process's page of realtime display data.

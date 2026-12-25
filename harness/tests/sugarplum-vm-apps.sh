@@ -46,8 +46,7 @@ launch() {
 }
 
 # CoreServices clients in the SDDM session. The caller also supplies logs and dsmos_key. With launch_readback=1, which goes with
-# $apple_skylight in the images, they are on Apple's SkyLight, as Dock, Finder and SystemUIServer are. ControlCenter is on our
-# pinned one.
+# $apple_skylight in the images, they are on Apple's SkyLight, as Dock, Finder, SystemUIServer and ControlCenter are.
 start_desktop_client() {
     local name=$1 images=$2 extra=$3
     shift 3

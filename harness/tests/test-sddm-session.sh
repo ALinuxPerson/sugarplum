@@ -351,8 +351,8 @@ expect_client Finder sugarplum_layer_readback=debug "/F/Finder:$apple_images" ''
 libexec=/usr/local/libexec
 expect_client Dock sugarplum_layer_readback=debug,sugarplum_layer_readback::bitmap=info "/F/Finder:/D/Dock:$apple_images" \
     ":$libexec/libapple-db-shim.dylib:$libexec/libapple-icons-cache.dylib:$libexec/libapple-dock-prefs-shim.dylib"
-# SystemUIServer and ControlCenter, which the desktop test starts by these two lines, one after the other: the first is on
-# Apple's SkyLight, and the second on ours, without the readback library.
+# SystemUIServer and ControlCenter, which the desktop test starts by these two lines, one after the other. Both are on
+# Apple's SkyLight.
 starts=$(grep -E '^ *(launch_readback=1 )?start_desktop_client (SystemUIServer|ControlCenter) ' "$here/sugarplum-vm-desktop-test.sh")
 [[ $(wc -l <<< "$starts") -eq 2 ]] || fail "how the desktop test starts SystemUIServer and ControlCenter: $starts"
 (
@@ -366,10 +366,10 @@ starts=$(grep -E '^ *(launch_readback=1 )?start_desktop_client (SystemUIServer|C
     wait
 )
 expect_client SystemUIServer sugarplum_layer_readback=debug "/S/Images:$apple_images" '' -menuExtras '("/M/Eject.menu")'
-for each in "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=$socket" "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$dlogs/ControlCenter/skylight.log" \
-    SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug DARLING_DYLD_CACHE_PROBE_IMAGE=/C/Cache:/A/One:/B/Two:/S/Images "DYLD_INSERT_LIBRARIES=$inserts"; do
-    grep -qxF -- "$each" "$dlogs/ControlCenter.args" || fail "ControlCenter's environment lacks $each"
-done
+# ControlCenter also gets STUB_VERBOSE, and TZ where the machine has a zone.
+grep -qxF STUB_VERBOSE=1 "$dlogs/ControlCenter.args" || fail "ControlCenter's environment lacks STUB_VERBOSE=1"
+sed -i.bak -E '/^(STUB_VERBOSE|TZ)=/d' "$dlogs/ControlCenter.args"
+expect_client ControlCenter sugarplum_layer_readback=debug "/S/Images:$apple_images" ''
 grep -qxF "SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$dlogs/calculator/app.log" "$dprefix/var/db/sugarplum-runningboard.env" || fail "Calculator's output does not go to calculator/app.log"
 python3 -I - "$dprefix/System/Library/LaunchDaemons/org.sugarplum.mach-relay.plist" "$desk/ws.sock" "$dlogs/mach-relay.log" <<'PY' || fail "the relay's job has the wrong socket or log"
 import plistlib, sys
@@ -462,7 +462,7 @@ finish_status() { # RC: the output, and the status the run would exit with as th
 logs=$tmp/verdict
 session_logs=$logs/session
 ours=B6B28367-511E-3573-A48B-ABB3C25BD484
-declare -A pids=([Dock]=100 [Finder]=400 [calculator]=200 [textedit]=300 [SystemUIServer]=500)
+declare -A pids=([Dock]=100 [Finder]=400 [calculator]=200 [textedit]=300 [SystemUIServer]=500 [ControlCenter]=600)
 session_of() { # LAYOUT APP-DIR...: a good session with this layout, in which these apps were started
     local layout=$1 app pid
     shift
@@ -486,7 +486,7 @@ window_list() { # LABEL APP-DIR...: a saved window list with a window of each of
     shift
     for app; do
         level=0
-        case $app in Dock) level=20 ;; SystemUIServer) level=25 ;; esac
+        case $app in Dock) level=20 ;; SystemUIServer|ControlCenter) level=25 ;; esac
         windows+="${windows:+,}{\"number\":${pids[$app]},\"owner_pid\":${pids[$app]},\"level\":$level,\"title\":\"FinderTest\",\"onscreen\":true,\"ordered_in\":true,\"tags\":0,\"connection\":1,\"bounds\":{\"x\":0,\"y\":0,\"w\":9,\"h\":9}}"
     done
     echo "{\"count\":$#,\"windows\":[$windows]}" > "$session_logs/aw-$label.json"
@@ -551,18 +551,29 @@ expect_verdict 'a session with no app started' rc=0
 [[ -s $session_logs/apple-skylight-report.txt ]] || fail 'no report on a session with no app started'
 rm -r "$logs"
 expect_verdict 'no session' rc=0
-# The other modes: Finder by the list of when the desktop came up, SystemUIServer by that of when its items were there, and
-# Calculator in check.
+# The other modes: Finder by the list of when the desktop came up, SystemUIServer and ControlCenter by those of when their
+# items were there, and Calculator in check.
 ui_images=$'APPLE_SKYLIGHT_IMAGE app=finder skylight=apple \nAPPLE_SKYLIGHT_IMAGE app=dock skylight=apple \nAPPLE_SKYLIGHT_IMAGE app=systemuiserver skylight=apple \n'
 for mode in systemuiserver controlcenter; do
-    session_of de Dock Finder SystemUIServer
-    window_list desktop Dock Finder
-    window_list systemuiserver Dock Finder SystemUIServer
-    expect_verdict "$mode" "$ui_images"$'APPLE_SKYLIGHT_LAYOUT app=finder expected=none\nAPPLE_SKYLIGHT_RESULT ok reasons=none\nrc=0'
-    window_list systemuiserver Dock Finder
-    [[ $(verdict) == *$'RESULT degraded reasons=systemuiserver:not-visible,systemuiserver:not-drawn\nrc=0' ]] || fail "SystemUIServer without an item: $(verdict)"
-    sed -i.bak "s/$apple_skylight_uuid/$ours/" "$session_logs/SystemUIServer/app.log"
-    [[ $(verdict) == *"app=systemuiserver skylight=not-apple"*"$failed"'rc=1' ]] || fail "our SkyLight in SystemUIServer passed: $(verdict)"
+    ui_apps=(SystemUIServer)
+    if [[ $mode == controlcenter ]]; then
+        ui_apps+=(ControlCenter)
+        ui_images+=$'APPLE_SKYLIGHT_IMAGE app=controlcenter skylight=apple \n'
+    fi
+    for app in "${ui_apps[@]}"; do
+        session_of de Dock Finder "${ui_apps[@]}"
+        window_list desktop Dock Finder
+        window_list systemuiserver Dock Finder SystemUIServer
+        window_list controlcenter Dock Finder SystemUIServer ControlCenter
+        expect_verdict "$mode" "$ui_images"$'APPLE_SKYLIGHT_LAYOUT app=finder expected=none\nAPPLE_SKYLIGHT_RESULT ok reasons=none\nrc=0'
+        # The exact directory: on the Mac's disk, unlike the VM's, controlcenter/ would do as well.
+        logs_read=$(apple_skylight_image_line() { echo "$2"; }; session_verdict)
+        grep -qxF "$session_logs/$app/app.log" <<< "$logs_read" || fail "the verdict in $mode does not read $app/app.log"
+        window_list "${app,,}" Dock Finder
+        [[ $(verdict) == *"RESULT degraded reasons=${app,,}:not-visible,${app,,}:not-drawn"$'\nrc=0' ]] || fail "$app without an item in $mode: $(verdict)"
+        sed -i.bak "s/$apple_skylight_uuid/$ours/" "$session_logs/$app/app.log"
+        [[ $(verdict) == *"app=${app,,} skylight=not-apple"*"$failed"'rc=1' ]] || fail "our SkyLight in $app passed in $mode: $(verdict)"
+    done
 done
 mode=check
 session_of us Dock Finder calculator
@@ -578,7 +589,9 @@ order=$(sed -n '/^finish() {/,/^}/p' "$runner" | grep -oE '^ *(restore_state_con
 for label in desktop finder calculator; do
     grep -qE "^apple_skylight_window_list \"\\\$sock\" $label \|\| true$" "$here/sugarplum-vm-desktop-test.sh" || fail "the desktop test does not save the list $label"
 done
-grep -q '^    apple_skylight_window_list "$sock" systemuiserver || true$' "$here/sugarplum-vm-desktop-test.sh" || fail 'the desktop test does not save the list systemuiserver'
+for label in systemuiserver controlcenter; do
+    grep -qE "^    apple_skylight_window_list \"\\\$sock\" $label \|\| true$" "$here/sugarplum-vm-desktop-test.sh" || fail "the desktop test does not save the list $label"
+done
 grep -q '^apple_skylight_window_list "$sock" desktop || true$' "$here/sugarplum-vm-session-app.sh" || fail 'session-app does not save the list desktop'
 grep -q '^    save_window_list calculator || true$' "$runner" || fail 'check does not save the list calculator'
 sed -n '/^step_f() {/,/^}/p' "$runner" | grep -q '^    snapshot_processes "$ws_logdir/failed-processes.txt"$' || fail 'step f does not save the process list'
@@ -586,6 +599,115 @@ sed -n '/^step_f() {/,/^}/p' "$runner" | grep -q '^    snapshot_processes "$ws_l
 grep -A3 '^launch_readback=1$' "$here/sugarplum-vm-desktop-test.sh" | grep -q '^menu_launch textedit .* "$selection:$apple_skylight" ' || fail "TextEdit does not get Apple's SkyLight"
 grep -A1 '^launch_readback=1$' "$here/sugarplum-vm-session-app.sh" | grep -q '^launch ' || fail 'session-app does not turn the readback library on'
 grep -q '^ *images=$calc:$apple_skylight$' "$here/sugarplum-vm-session-app.sh" || fail "session-app does not get Apple's SkyLight"
+# A ControlCenter panel counts where it ended up, by its own lines, whether or not it was drawn again there.
+for function in window_frame panel_frame wait_for_event wait_shown opened_window menu_frame status_item check_status_row; do
+    eval "$(sed -n "/^$function() {/,/^}/p" "$here/sugarplum-vm-desktop-test.sh")"
+done
+panel_of() { # LINE...: what panel_frame makes of window 126 in a log with these lines after those that make and draw it
+    {
+        cat <<'LOG'
+INFO x::windows: window created pid=185 wid=126 pos=(0,0) size=240x320
+INFO x::windows: window titled pid=185 wid=126 title="Control Center"
+INFO x::windows: window shaped pid=185 wid=126 pos=(0,0) size=510x817
+INFO x::frames: window flushed pid=185 wid=126 pos=(0,0) size=510x817 backing=1020x1634 stride=4080 seq=1
+LOG
+        printf '%s\n' "$@"
+        echo 'INFO x::ordering: window ordered pid=185 wid=126 place=1'
+    } > "$tmp/panel-ops"
+    local left='' top='' width='' height=''
+    if panel_frame "$tmp/panel-ops" 126 2>&1; then echo "$left $width"; fi
+}
+moved='INFO x::windows: window moved pid=185 wid=126 pos=(608,24)'
+others='INFO x::windows: window moved pid=185 wid=12 pos=(700,24)
+INFO x::frames: window flushed pid=185 wid=1261 pos=(800,24) size=490x822 backing=980x1644 stride=3920 seq=2'
+[[ $(panel_of "$moved") == '608 510' ]] || fail "a panel moved without a new frame: $(panel_of "$moved")"
+[[ $(panel_of "$moved" "$others") == '608 510' ]] || fail "a panel took the place of another window: $(panel_of "$moved" "$others")"
+[[ $(panel_of "$moved" 'INFO x::windows: window shaped pid=185 wid=126 pos=(618,24) size=490x822') == '618 490' ]] || fail 'a panel that changed its size after the move'
+[[ $(panel_of) == 'Panel wid=126 ended at (0,0), not right below'* ]] || fail "a panel that was never moved: $(panel_of)"
+[[ $(panel_of "$others") == 'Panel wid=126 ended at (0,0),'* ]] || fail "a panel passed by the place of another window: $(panel_of "$others")"
+[[ $(panel_of "$moved" "${moved/608,24/0,800}") == 'Panel wid=126 ended at (0,800),'* ]] || fail 'a panel that was moved away again passed'
+echo "$others" > "$tmp/panel-ops"
+[[ $(panel_frame "$tmp/panel-ops" 126 2>&1) == "No place and size of window wid=126 in $tmp/panel-ops" ]] || fail 'a panel without a line of its own passed'
+# The menu of a menu bar extra is found by its own window, which goes through two placeholder sizes, and must be under the click.
+menu_of() { # FIRST_LINE X
+    local left='' top='' width='' height='' log=$tmp/menu-ops
+    if menu_frame 159 "$1" "$2" 2>&1; then echo "${width}x$height+$left+$top"; fi
+}
+cat > "$tmp/menu-ops" <<'LOG'
+INFO x::windows: window created pid=159 wid=111 pos=(1128,0) size=38x24
+INFO x::ordering: window ordered pid=159 wid=111 place=1
+INFO x::windows: window created pid=159 wid=117 pos=(0,0) size=0x0
+INFO x::windows: window moved pid=159 wid=117 pos=(1128,25)
+INFO x::windows: window shaped pid=159 wid=117 pos=(1128,25) size=1x1
+INFO x::ordering: window ordered pid=159 wid=117 place=1
+INFO x::windows: window shaped pid=159 wid=117 pos=(1128,25) size=87x32
+INFO x::ordering: window ordered pid=185 wid=130 place=1
+INFO x::frames: window flushed pid=159 wid=111 pos=(1128,0) size=38x24 backing=76x48 stride=304 seq=2
+INFO x::ordering: window ordered pid=159 wid=111 place=0
+LOG
+[[ $(menu_of 3 1147) == 87x32+1128+25 ]] || fail "the menu of an extra: $(menu_of 3 1147)"
+[[ $(menu_of 3 1260) == 'Menu wid=117 ended at x=1128 width=87, not under the click at x=1260' ]] || fail "a menu somewhere else: $(menu_of 3 1260)"
+[[ $(menu_of 3 1215) == 'Menu wid=117 '* && $(menu_of 3 1214) == 87x32+1128+25 ]] || fail 'the right edge of a menu'
+[[ $(menu_of 7 1147) == 'pid=159 opened no window after line 7' ]] || fail "a menu from before the click passed: $(menu_of 7 1147)"
+# A window is waited for until it is drawn and ordered in, in either order.
+shown_of() { # FIRST_LINE LINE...: whether wait_shown sees window 125 in a log of these lines, and what it misses if not
+    local log=$tmp/shown-ops first=$1
+    shift
+    printf '%s\n' "$@" > "$log"
+    (
+        sleep() { :; }
+        if wait_shown 186 125 "$first" 2>&1; then echo shown; fi
+    )
+}
+titled='INFO x::windows: window titled pid=186 wid=125 title="Control Center"'
+ordered='INFO x::ordering: window ordered pid=186 wid=125 place=1'
+flushed='INFO x::frames: window flushed pid=186 wid=125 pos=(0,0) size=490x822 backing=980x1644 stride=3920 seq=1'
+[[ $(shown_of 1 "$titled" "$ordered" "$flushed") == shown && $(shown_of 1 "$titled" "$flushed" "$ordered" "$moved") == shown ]] \
+    || fail 'a window that is drawn and ordered in'
+[[ $(shown_of 1 "$titled" "$ordered" "${flushed/wid=125/wid=1251}") == 'Missing event window flushed pid=186 wid=125 ' ]] || fail 'a window that was not drawn passed'
+[[ $(shown_of 1 "$titled" "$flushed" "${ordered/place=1/place=0}") == 'Missing event window ordered pid=186 wid=125 '* ]] || fail 'a window that was not ordered in passed'
+[[ $(shown_of 2 "$flushed" "$titled" "$ordered") == 'Missing event window flushed '* ]] || fail 'a frame from before the click passed'
+# A menu bar item is where the server put it last, which is somewhere else once ControlCenter's items have come.
+log=$tmp/status-log
+cat > "$log" <<'LOG'
+INFO x::windows: window titled pid=159 wid=11 title="EjectExtra"
+INFO x::windows: window titled pid=159 wid=114 title="AppleTimeMachineExtra"
+INFO x::menu_bar: status frame pid=159 wid=11 x=1242 width=38
+INFO x::menu_bar: status frame pid=159 wid=114 x=1204 width=38
+LOG
+item_of() { # PID TITLE
+    local item_wid='' item_x='' item_w=''
+    if status_item "$@" 2>&1; then echo "$item_wid $item_x $item_w"; fi
+}
+row_of() { # PID:TITLE...
+    local item_wid='' item_x='' item_w=''
+    if check_status_row "$@" 2>&1; then echo ok; fi
+}
+extras=(159:EjectExtra 159:AppleTimeMachineExtra)
+[[ $(item_of 159 EjectExtra) == '11 1242 38' && $(item_of 159 AppleTimeMachineExtra) == '114 1204 38' ]] || fail "the extras alone: $(item_of 159 EjectExtra)"
+[[ $(row_of "${extras[@]}") == ok ]] || fail "the row of the extras alone: $(row_of "${extras[@]}")"
+[[ $(item_of 185 Clock) == 'No place of the menu bar item Clock of pid=185' ]] || fail "an item that is not there: $(item_of 185 Clock)"
+cat >> "$log" <<'LOG'
+INFO x::windows: window titled pid=185 wid=117 title="Clock"
+INFO x::windows: window titled pid=185 wid=119 title="BentoBox"
+INFO x::windows: window titled pid=185 wid=121 title="WiFi"
+INFO x::menu_bar: status frame pid=185 wid=117 x=1198 width=82
+INFO x::menu_bar: status frame pid=159 wid=11 x=1160 width=38
+INFO x::menu_bar: status frame pid=159 wid=114 x=1122 width=38
+INFO x::menu_bar: status frame pid=185 wid=119 x=1166 width=32
+INFO x::menu_bar: status frame pid=159 wid=11 x=1128 width=38
+INFO x::menu_bar: status frame pid=159 wid=114 x=1090 width=38
+INFO x::menu_bar: status frame pid=185 wid=121 x=1054 width=36
+LOG
+row=(185:Clock 185:BentoBox "${extras[@]}" 185:WiFi)
+[[ $(item_of 159 EjectExtra) == '11 1128 38' && $(item_of 185 WiFi) == '121 1054 36' ]] || fail "the items after ControlCenter came: $(item_of 159 EjectExtra)"
+[[ $(row_of "${row[@]}") == ok ]] || fail "the whole row: $(row_of "${row[@]}")"
+[[ $(row_of 185:BentoBox 185:Clock "${extras[@]}" 185:WiFi) == 'Menu bar item BentoBox is at x=1166 width=32, but should end at 1280' ]] || fail 'a row in another order passed'
+[[ $(row_of "${extras[@]}") == 'Menu bar item EjectExtra is at '* ]] || fail 'extras that are not at the end of the bar passed'
+echo 'INFO x::menu_bar: status frame pid=185 wid=121 x=1050 width=36' >> "$log"
+[[ $(row_of "${row[@]}") == 'Menu bar item WiFi is at x=1050 width=36, but should end at 1090' ]] || fail "a gap in the row passed: $(row_of "${row[@]}")"
+# No place in the menu bar is written down.
+! grep -nE '\b(1204|1242|1260)\b' "$here/sugarplum-vm-desktop-test.sh" || fail 'a fixed place of a menu bar item'
 # The checks of Finder's window go by where it is, with a Dock or without.
 region_of() { # LABEL [FOLDER_Y]: the last region that check_menu_frame looks at
     (

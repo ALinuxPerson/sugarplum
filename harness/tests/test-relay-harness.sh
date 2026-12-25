@@ -599,11 +599,11 @@ PY
     [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=not-drawn' ]] || fail "only the desktop picture drawn: $(result)"
 )
 
-# SystemUIServer: its window is a status item, not a larger one at another level.
-(
-    mode=systemuiserver apps=(systemuiserver) windows_up=1 logs=$tmp/ui-logs
+# SystemUIServer and ControlCenter: the window is a status item, not a larger one at another level.
+for name in systemuiserver controlcenter; do (
+    mode=$name apps=("$name") windows_up=1 logs=$tmp/$name-logs
     mkdir "$logs"
-    python3 -I - "$logs/aw-systemuiserver.json" <<'PY'
+    python3 -I - "$logs/aw-$name.json" <<'PY'
 import json, sys
 def window(number, level, w, h, onscreen):
     return {"number": number, "owner_pid": 95, "level": level, "title": "", "onscreen": onscreen, "ordered_in": onscreen,
@@ -611,12 +611,12 @@ def window(number, level, w, h, onscreen):
 windows = [window(111, 25, 38, 24, True), window(112, 0, 240, 320, False)]
 json.dump({"count": len(windows), "windows": windows}, open(sys.argv[1], "w"))
 PY
-    echo 'INFO x: Mach connection pid=95 cid=65539 bundle=com.apple.systemuiserver flags=0
+    echo "INFO x: Mach connection pid=95 cid=65539 bundle=com.apple.$name flags=0
 INFO x: window flushed pid=95 wid=111 pos=(0,0) size=38x24 seq=1
-DEBUG x: texture upload pid=95 wid=111 width=38' > "$logs/windowserver.log"
-    [[ $(window systemuiserver) == 'APPLE_SKYLIGHT_WINDOW app=systemuiserver visible=yes drawn=yes frames=1 wid=111 size=38x24 ordered_in=yes onscreen=yes' ]] || fail "SystemUIServer's window: $(window systemuiserver)"
-    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good SystemUIServer run: $(result)"
-)
+DEBUG x: texture upload pid=95 wid=111 width=38" > "$logs/windowserver.log"
+    [[ $(window "$name") == "APPLE_SKYLIGHT_WINDOW app=$name visible=yes drawn=yes frames=1 wid=111 size=38x24 ordered_in=yes onscreen=yes" ]] || fail "the window of $name: $(window "$name")"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good run of $name: $(result)"
+); done
 
 # Finder: a line for its largest window, the desktop, and one for its browser window, which only counts where it was due.
 (

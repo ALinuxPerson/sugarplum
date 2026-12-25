@@ -15,10 +15,10 @@ Usage:
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
 `texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
 
-APP is `calculator` (the default), `textedit`, `finder`, `dock` or `systemuiserver`, with `@LABEL` to judge its window by the
-list saved under that label alone, for an app whose window is closed before the run ends. Without it the list used is the
-latest one that has a window of the app's pid (else the latest), picked by file time. An app is found by the bundle id of
-its first Mach connection.
+APP is `calculator` (the default), `textedit`, `finder`, `dock`, `systemuiserver` or `controlcenter`, with `@LABEL` to judge its
+window by the list saved under that label alone, for an app whose window is closed before the run ends. Without it the list
+used is the latest one that has a window of the app's pid (else the latest), picked by file time. An app is found by the
+bundle id of its first Mach connection.
 
 window   prints one line:
            APPLE_SKYLIGHT_WINDOW app=APP visible=yes|no drawn=yes|no frames=N wid=W size=WxH ordered_in=yes|no onscreen=yes|no
@@ -30,7 +30,7 @@ window   prints one line:
          browser is its largest titled window at level 0 that is not the Go to Folder sheet, from the newest list that has one.
          For dock the window is one at Dock's own level 20, not the desktop picture. Several of those are as large as the
          display, and most stay blank, so it is the one with the most frames.
-         For systemuiserver it is the largest status item, a window at level 25.
+         For systemuiserver and controlcenter it is the largest status item, a window at level 25.
 events   prints one informational line, which no verdict reads:
            APPLE_SKYLIGHT_EVENTS app=APP wakes=N fetches=N records=N
          for the app's pid: the wakeups the server queued for it (`mach event wake pid=P` debug lines of
@@ -77,7 +77,8 @@ from pathlib import Path
 
 # The bundle ids as SkyLight sends them, which are lowercase.
 BUNDLES = {"calculator": "com.apple.calculator", "textedit": "com.apple.textedit", "finder": "com.apple.finder",
-           "dock": "com.apple.dock", "systemuiserver": "com.apple.systemuiserver"}
+           "dock": "com.apple.dock", "systemuiserver": "com.apple.systemuiserver",
+           "controlcenter": "com.apple.controlcenter"}
 MENU_LEVEL = 101  # kCGPopUpMenuWindowLevel
 DOCK_LEVEL = 20  # kCGDockWindowLevel
 STATUS_LEVEL = 25  # kCGStatusWindowLevel
@@ -154,7 +155,7 @@ def observe(lines, logdir, app, wanted=any_window):
     choose = [wanted]
     if name == "dock":
         choose = [is_dock, lambda w: count(lines, "window flushed", pid, w["number"])]
-    elif name == "systemuiserver":
+    elif name in ("systemuiserver", "controlcenter"):
         choose = [is_status_item]
     window = largest_window(pid, listings(logdir, label), *choose) if pid is not None else None
     if window is None:

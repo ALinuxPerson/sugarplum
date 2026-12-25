@@ -30,6 +30,7 @@ calls! {
         ManagedDisplays(CopyManagedDisplaySpaces),
         MenuBarDisplay(CopyActiveMenuBarDisplayIdentifier),
         Preferences(SetPreferencesForWorkspaces),
+        ReassociateWindows(ReassociateWindowsSpacesByGeometry),
         NotificationConnection(SetNotificationConnectionForWorkspaces),
     }
 }
@@ -219,6 +220,20 @@ request! {
         windows: Vec<WindowId> as OutOfLineList,
         /// The Spaces, one in every sample.
         spaces: Vec<SpaceId> as OutOfLineList,
+    }
+}
+
+request! {
+    /// `ReassociateWindowsSpacesByGeometry` (29575): put windows in the Spaces of the display they are on now.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 12, 3 in `goal27-mig-status-items`, 2 in `goal27-mig-dock` and 1 in `goal27-mig-menu3`.
+    ///
+    /// The meaning is from the name.
+    #[derive(Eq)]
+    ReassociateWindowsSpacesByGeometry = 29575 {
+        /// The windows, one in every sample.
+        windows: Vec<WindowId> as OutOfLineList,
     }
 }
 

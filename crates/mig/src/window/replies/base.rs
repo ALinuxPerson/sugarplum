@@ -1,7 +1,10 @@
 //! The number of words in a routine's reply, and the window replies that have no type of their own.
 
+use sugarplum_models::WindowId;
+
 use super::FoundWindow;
 use crate::formats::plist::{Dictionary, Plist, Value};
+use crate::message::MessageBuilder;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::StatusReply;
 
@@ -21,6 +24,19 @@ macro_rules! words_routines {
 }
 
 pub(super) use words_routines;
+
+/// The reply that is a list of windows out of line, and the list's length in bytes.
+pub(super) fn window_ids_reply<R: RequestMessage>(windows: &[WindowId]) -> Vec<u8> {
+    let bytes: Vec<u8> = windows
+        .iter()
+        .flat_map(|window| window.0.to_le_bytes())
+        .collect();
+    MessageBuilder::reply_to(R::ID)
+        .region(&bytes)
+        .ndr()
+        .value(bytes.len() as u32)
+        .build()
+}
 
 /// The reply plist of [`WindowRoutingRecordsForScreenLocation`](crate::window::WindowRoutingRecordsForScreenLocation): the window and one record of who gets the event, its owner
 /// with the point in the window's coordinates. The server puts more records before that one for the parts of a window that

@@ -5,9 +5,9 @@ mod impls;
 
 use euclid::Transform2D;
 use sugarplum_models::{
-    BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, HostTime, OrderMode,
-    PixelScale, ProcessSerialNumber, TransformPlacement, WindowId, WindowLevel, WindowLocal,
-    WindowTags,
+    BackingType, ColorSpaceId, DesktopPoint, DisplayChangedSeed, EventMask, GroupOrdering,
+    HostTime, OrderMode, PixelScale, ProcessSerialNumber, TransformPlacement, WindowId,
+    WindowLevel, WindowLocal, WindowTags,
 };
 
 use super::{FadeTime, PropertyValue, WindowRight};
@@ -57,6 +57,9 @@ calls! {
         GetColorProfile(GetWindowColorProfile),
         EnableOcclusion(PackagesEnableWindowOcclusionNotifications),
         MovementGroup(GetWindowMovementGroup),
+        OrderingGroup(GetWindowOrderingGroup),
+        AddToOrderingGroup(AddWindowToWindowOrderingGroup),
+        RemoveFromOrderingGroup(RemoveWindowFromWindowOrderingGroup),
         SetProperty(SetWindowProperty),
         DeleteProperty(DeleteWindowProperty),
         Owner(GetWindowOwner),
@@ -501,6 +504,43 @@ request! {
     #[derive(Copy)]
     GetWindowMovementGroup = 29387 {
         /// The window.
+        wid: WindowId,
+    }
+}
+request! {
+    /// `GetWindowOrderingGroup` (29388): the windows that are ordered together with a window.
+    ///
+    /// - **Reply:** [`OrderingGroupReply`](super::OrderingGroupReply).
+    /// - **Samples:** 88, and 12 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    GetWindowOrderingGroup = 29388 {
+        /// The window.
+        wid: WindowId,
+    }
+}
+request! {
+    /// `AddWindowToWindowOrderingGroup` (29393): attach a window to a parent, with which it is ordered from then on.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 28.
+    #[derive(Copy, Eq)]
+    AddWindowToWindowOrderingGroup = 29393 {
+        /// The window to attach.
+        wid: WindowId,
+        /// How it sits against the parent: above it in every sample.
+        ordering: GroupOrdering,
+        /// The parent.
+        parent: WindowId,
+    }
+}
+request! {
+    /// `RemoveWindowFromWindowOrderingGroup` (29394): detach a window from its parent.
+    ///
+    /// - **Reply:** none.
+    /// - **Samples:** 60, and 4 in `goal27-mig-status-items`, also for windows with no parent.
+    #[derive(Copy, Eq)]
+    RemoveWindowFromWindowOrderingGroup = 29394 {
+        /// The window to detach.
         wid: WindowId,
     }
 }

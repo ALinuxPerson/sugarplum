@@ -3,9 +3,11 @@
 mod base;
 mod impls;
 
-use sugarplum_models::{SymbolicHotKey, WindowId};
+use sugarplum_models::{KeyFocusId, SymbolicHotKey, WindowId};
 
-use super::requests::{GetSymbolicHotKeyValue, RegisterCursorImages};
+use super::requests::{
+    GetSymbolicHotKeyValue, RegisterCursorImages, ServiceForDisplayNumber, StealKeyFocusReturningID,
+};
 use super::{CursorSeed, HotKeyRepresentation, KeyEquivalent};
 use crate::macros::reply;
 
@@ -55,6 +57,17 @@ reply! {
     }
 }
 
+reply! {
+    /// The reply to [`StealKeyFocusReturningID`](super::StealKeyFocusReturningID): what to release the keys with.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and the id.
+    StealKeyFocusReturningIDReply for StealKeyFocusReturningID, 40 bytes
+    status body {
+        /// The id: 101 for a session's first, and one more for each after that.
+        id: KeyFocusId,
+    }
+}
+
 /// What [`GetSymbolicHotKeyValuesAndStates`](super::GetSymbolicHotKeyValuesAndStates) answers for one hot key.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct HotKeyState {
@@ -83,4 +96,12 @@ pub struct GetSymbolicHotKeyValuesAndStatesReply {
 pub struct GetWindowListWithTagsReply {
     /// The windows, front to back: at most [`MAX_LISTED_WINDOWS`].
     pub windows: Vec<WindowId>,
+}
+
+reply! {
+    /// The reply to [`ServiceForDisplayNumber`]: that there is no service.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`), null here, and no body.
+    ServiceForDisplayNumberReply for ServiceForDisplayNumber, 40 bytes
+    fixed ports { NULL: CopySend }
 }

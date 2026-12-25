@@ -7,11 +7,12 @@ use super::{
     GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply, HotKeyState,
 };
 use crate::connection::requests::{
-    CopyColorSpace, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
-    DequeueHideOrShowServiceReq, DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale,
-    GetKeyFocusProcess, GetOnScreenWindowCount, GetPortStreamOutofline,
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags,
-    IsSymbolicHotKeyEnabled, RegisterColorSpace, ReserveStructuralRegionIDRange,
+    CopyColorSpace, CopyDisplayInfoDictionary, CopySessionClientDictionary, CopySpaces,
+    CopySpacesForWindows, DequeueHideOrShowServiceReq, DisplayGetPresetCount,
+    DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale, GetKeyFocusProcess,
+    GetOnScreenWindowCount, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
+    GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
+    RegisterColorSpace, ReserveStructuralRegionIDRange,
 };
 use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 use crate::formats::plist::Plist;
@@ -116,6 +117,11 @@ impl ArrayRoutine for CopySessionClientDictionary {
     type Array = Plist;
     const BYTES_PER_COUNT: usize = 1;
 }
+// The count is the byte length: 3036 in the one reply.
+impl ArrayRoutine for CopyDisplayInfoDictionary {
+    type Array = Plist;
+    const BYTES_PER_COUNT: usize = 1;
+}
 // The count is the byte length in all 1777 replies, 936 of them not empty.
 impl ArrayRoutine for GetPortStreamOutofline {
     type Array = Vec<u8>;
@@ -144,6 +150,9 @@ impl crate::window::WordsRoutine for GetKeyFocusProcess {
 }
 impl crate::window::WordsRoutine for DequeueHideOrShowServiceReq {
     const REPLY_WORDS: usize = 4;
+}
+impl crate::window::WordsRoutine for DisplayGetPresetCount {
+    const REPLY_WORDS: usize = 1;
 }
 impl crate::window::WordsRoutine for DisplayGetRefreshTiming {
     const REPLY_WORDS: usize = 4;

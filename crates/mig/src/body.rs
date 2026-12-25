@@ -49,10 +49,10 @@
 use euclid::{Rect, Transform2D};
 use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId,
-    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, HostTime, OrderMode, Pid,
-    PixelScale, PortHandle, ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId,
-    SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId,
-    WindowLevel, WindowRole, WindowTags,
+    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, GroupOrdering, HostTime,
+    KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
+    SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId, SymbolicHotKey, TransformPlacement,
+    UpdateSeed, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{U32, U64};
@@ -278,6 +278,14 @@ impl Field for OrderMode {
         i32::from(self).word()
     }
 }
+impl Field for GroupOrdering {
+    fn from_word(word: u32) -> Self {
+        i32::from_word(word).into()
+    }
+    fn word(self) -> u32 {
+        i32::from(self).word()
+    }
+}
 impl Field for DockOrientation {
     fn from_word(word: u32) -> Self {
         i32::from_word(word).into()
@@ -293,6 +301,7 @@ wire!(newtype Field:
     DisplayId,
     DisplayChangedSeed,
     DockReason,
+    KeyFocusId,
     UpdateSeed,
     ColorSpaceId,
     SurfaceId,
@@ -301,7 +310,7 @@ wire!(newtype Field:
     TransformPlacement,
     WindowId,
 );
-wire!(bitflags Field: EventFlags, EventMask, SpaceMask);
+wire!(bitflags Field: EventFlags, EventMask, KeyFocusOptions, SpaceMask);
 impl Field for WindowLevel {
     fn from_word(word: u32) -> Self {
         Self::from(word as i32)

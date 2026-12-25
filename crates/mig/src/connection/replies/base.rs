@@ -1,6 +1,8 @@
 //! The connection-level replies that have no type of their own, and the recorded color spaces.
 
-use sugarplum_models::{ColorSpaceId, PortHandle, ProcessSerialNumber, SessionId};
+use sugarplum_models::{
+    ColorSpaceId, DisplayId, DisplayUuid, PixelSize, PortHandle, ProcessSerialNumber, SessionId,
+};
 
 use crate::connection::requests::{
     AcceleratorForDisplayNumber, CopySessionClientDictionary, GetKeyFocusProcess,
@@ -10,6 +12,7 @@ use crate::connection::{AcceleratorId, SerializedColorSpace, SessionUser};
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::{Disposition, MessageBuilder};
 use crate::routine::{ReplyMessage, RequestMessage};
+use crate::session::display_state::{ModelNumber, VendorNumber};
 use crate::session::{ArrayReply, ArrayRoutine};
 use crate::window::{BoolReply, WordsReply};
 
@@ -93,6 +96,34 @@ pub fn accelerator_reply(id: AcceleratorId) -> Vec<u8> {
         .ndr()
         .value(id.0)
         .build()
+}
+
+/// The reply plist of [`CopyDisplayInfoDictionary`](crate::connection::CopyDisplayInfoDictionary): a dictionary with keys
+/// and value types of the recorded one, for a display that is neither an AirPlay nor a virtual one.
+///
+/// Left out are the recorded keys that describe an IOKit display (its paths, flags and product names), `tinf` and `tovr`, which
+/// are not understood, and `display-icon`.
+#[must_use]
+pub fn display_info_dictionary(
+    display: DisplayId,
+    uuid: DisplayUuid,
+    pixel_size: PixelSize,
+    vendor: VendorNumber,
+    model: ModelNumber,
+) -> Plist {
+    let entries: Dictionary = [
+        ("kCGDisplayID", Value::from(display.0)),
+        ("kCGDisplayUUID", Value::from(uuid.to_string())),
+        ("kCGDisplayPixelWidth", Value::from(pixel_size.width)),
+        ("kCGDisplayPixelHeight", Value::from(pixel_size.height)),
+        ("kCGDisplayIsAirPlay", Value::from(false)),
+        ("kCGDisplayIsVirtualDevice", Value::from(false)),
+        ("DisplayVendorID", Value::from(vendor.0)),
+        ("DisplayProductID", Value::from(model.0)),
+    ]
+    .into_iter()
+    .collect();
+    Plist::write(&Value::from(entries))
 }
 
 /// The reply to [`GetKeyFocusProcess`]: the process that has the keyboard.

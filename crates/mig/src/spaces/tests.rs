@@ -299,3 +299,22 @@ fn switching_on_activation_is_a_boolean_of_the_preferences() {
     assert_eq!(switches(attributes(&[(key, 1.into())])), None);
     assert_eq!(switches(Plist::default()), None);
 }
+
+#[test]
+fn windows_are_reassociated_by_a_list_out_of_line() {
+    let request = ReassociateWindowsSpacesByGeometry {
+        windows: vec![WindowId(0x50)],
+    };
+    let bytes = request.encode();
+    let message = Message::parse(&bytes).unwrap();
+    assert_eq!(
+        (message.header.size, message.region(0)),
+        (56, Some(&[0x50, 0, 0, 0][..]))
+    );
+    // The count is a number of windows, not of bytes.
+    assert_eq!(message.body[message.body.len() - 4..], [1, 0, 0, 0]);
+    assert_eq!(
+        ReassociateWindowsSpacesByGeometry::decode(&message),
+        Ok(request)
+    );
+}

@@ -34,7 +34,8 @@ pub use id::{
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
-    KeyboardType, Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
+    KeyFocusId, KeyFocusOptions, KeyboardType, Modifiers, MouseButton, MouseButtons,
+    VirtualKeycode, XkbKeycode,
 };
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};

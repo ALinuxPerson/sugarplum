@@ -1,13 +1,16 @@
 use euclid::{point2, size2};
 use sugarplum_models::{
-    ConnectionId, EventFlags, EventMask, PortHandle, ProcessSerialNumber, StructuralRegionId,
-    UpdateSeed, VirtualKeycode, WindowId,
+    ConnectionId, DisplayId, DisplayUuid, EventFlags, EventMask, KeyFocusId, KeyFocusOptions,
+    PixelSize, PortHandle, ProcessSerialNumber, StructuralRegionId, UpdateSeed, VirtualKeycode,
+    WindowId,
 };
 
 use super::*;
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::{Message, MigError};
 use crate::routine::{ReplyMessage, RequestMessage};
+use crate::session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
+use crate::window::WordsReply;
 
 /// Control-F4, which Calculator asks for while a menu is open.
 const CONTROL_F4: KeyEquivalent = KeyEquivalent {
@@ -211,7 +214,7 @@ fn a_pressure_configuration_has_a_version_and_behaviors_with_ids() {
     assert!(!valid(vec![1, 2, 3].into()));
 }
 
-/// Check that a request is these words after its header, as recorded in `goal27-mig-dock`, both ways.
+/// Check that a request is these recorded words after its header, both ways.
 #[track_caller]
 fn assert_recorded<R: RequestMessage + PartialEq + std::fmt::Debug>(request: &R, recorded: &[u32]) {
     let bytes = request.encode();
@@ -255,6 +258,78 @@ fn docks_connection_requests_are_as_recorded() {
     assert_recorded(&capture, &[0, 0x3fc0_10fe, 1]);
     let scale = ReplyMessage::encode(&GetCursorScaleReply { scale: 1.0 });
     assert_eq!((scale.len(), words(&scale)), (40, vec![0, 0x3f80_0000]));
+}
+
+#[test]
+fn taking_and_releasing_the_keys_is_as_recorded() {
+    let options = KeyFocusOptions::PERSISTS | KeyFocusOptions::RESUMES;
+    let steal = StealKeyFocusReturningID { options };
+    assert_recorded(&steal, &[0x880]);
+    let options = options | KeyFocusOptions::NOT_TYPING;
+    assert_recorded(&StealKeyFocusReturningID { options }, &[0xc80]);
+    // A bit without a name is kept. This one is in no recording.
+    let options = options | KeyFocusOptions::from_bits_retain(0x1);
+    assert_recorded(&StealKeyFocusReturningID { options }, &[0xc81]);
+    let id = KeyFocusId(101);
+    let taken = ReplyMessage::encode(&StealKeyFocusReturningIDReply { id });
+    assert_eq!((taken.len(), words(&taken)), (40, vec![0, 0x65]));
+    assert_recorded(&ReleaseKeyFocusWithID { id }, &[0x65]);
+}
+
+#[test]
+fn control_centers_display_requests_are_as_recorded() {
+    let display = DisplayId(0x5b81_c5c0);
+    assert_recorded(&DisplayGetPresetCount { display }, &[display.0]);
+    assert_recorded(&DisplayIsThermallyLimited { display }, &[display.0]);
+    assert_recorded(&CopyDisplayInfoDictionary { display }, &[display.0]);
+    let unit = DisplayUnit(0);
+    assert_recorded(&ServiceForDisplayNumber { display, unit }, &[display.0, 0]);
+
+    let presets = ReplyMessage::encode(&WordsReply::<DisplayGetPresetCount, 1>::new([0]));
+    assert_eq!((presets.len(), words(&presets)), (40, vec![0, 0]));
+    let limited = bool_reply::<DisplayIsThermallyLimited>(false);
+    assert_eq!((limited.len(), words(&limited)), (40, vec![0, 0]));
+    // The recorded reply but for the names of its ports, here null and its reply port's.
+    let service = ReplyMessage::encode(&ServiceForDisplayNumberReply {});
+    let service: Vec<_> = service
+        .as_chunks()
+        .0
+        .iter()
+        .copied()
+        .map(u32::from_le_bytes)
+        .collect();
+    assert_eq!(service[1..], [40, 0, 0, 0, 32104, 1, 0, 0, 0x13_0000]);
+}
+
+#[test]
+fn a_displays_info_has_the_recorded_keys_and_types() {
+    let info = display_info_dictionary(
+        DisplayId(0x5b81_c5c0),
+        DisplayUuid::MAIN,
+        PixelSize::new(1280, 800),
+        VendorNumber(0x756e_6b6e),
+        ModelNumber(0x717),
+    );
+    let value = info.read().unwrap();
+    // The recorded values.
+    let recorded: Dictionary = [
+        ("DisplayProductID", Value::from(1815)),
+        ("DisplayVendorID", Value::from(1_970_170_734)),
+        ("kCGDisplayID", Value::from(1_535_231_424)),
+        ("kCGDisplayPixelWidth", Value::from(1280)),
+        ("kCGDisplayPixelHeight", Value::from(800)),
+        (
+            "kCGDisplayUUID",
+            Value::from("FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF"),
+        ),
+        ("kCGDisplayIsAirPlay", Value::from(false)),
+        ("kCGDisplayIsVirtualDevice", Value::from(false)),
+    ]
+    .into_iter()
+    .collect();
+    assert_eq!(value, Value::from(recorded));
+    let reply = array_reply::<CopyDisplayInfoDictionary>(info.clone());
+    assert_eq!(words(&reply)[..1], [info.len() as u32]);
 }
 
 /// Dock's cursor for the app switcher, as recorded in `goal27-mig-dock`, without its pixels.

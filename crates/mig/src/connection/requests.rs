@@ -5,9 +5,9 @@ mod impls;
 
 use euclid::{Point2D, Size2D};
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DisplayChangedSeed, DisplayId, EventMask, PortHandle,
-    ProcessSerialNumber, SpaceMask, StructuralRegionId, SymbolicHotKey, UpdateSeed, WindowId,
-    WindowLocal, WindowTags,
+    ColorSpaceId, ConnectionId, Desktop, DisplayChangedSeed, DisplayId, EventMask, KeyFocusId,
+    KeyFocusOptions, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
+    SymbolicHotKey, UpdateSeed, WindowId, WindowLocal, WindowTags,
 };
 
 use super::{
@@ -47,6 +47,9 @@ calls! {
         ShowHide(AppShowHideOp),
         ColorSpace(CopyColorSpace),
         KeyFocus(GetKeyFocusProcess),
+        StealKeyFocus(StealKeyFocusReturningID),
+        ReleaseKeyFocus(ReleaseKeyFocusWithID),
+        InterruptMenuBar(InterruptMenuBarReveal),
         EnsureSpace(EnsureSpaceSwitchToActiveProcess),
         Dequeue(DequeueHideOrShowServiceReq),
         CursorRegistered(IsCursorRegistered),
@@ -59,7 +62,11 @@ calls! {
         EventStream(GetPortStreamOutofline),
         DisplayDataPort(GetRealtimeDisplayDataShmemPort),
         RefreshTiming(DisplayGetRefreshTiming),
+        PresetCount(DisplayGetPresetCount),
+        ThermallyLimited(DisplayIsThermallyLimited),
+        DisplayInfo(CopyDisplayInfoDictionary),
         Accelerator(AcceleratorForDisplayNumber),
+        DisplayService(ServiceForDisplayNumber),
         ReserveRegions(ReserveStructuralRegionIDRange),
         AddRegion(AddStructuralRegionOfType),
         RegionEventMask(StructuralRegionSetEventMask),
@@ -406,6 +413,39 @@ request! {
     GetKeyFocusProcess = 29339
 }
 request! {
+    /// `StealKeyFocusReturningID` (29337): send the keys to this connection, though its app is not the front one.
+    ///
+    /// - **Reply:** [`StealKeyFocusReturningIDReply`](super::StealKeyFocusReturningIDReply), or status -600 for a connection
+    ///   without an application and 1010 for the front app while nobody has taken the keys.
+    /// - **Samples:** 4, and 4 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    StealKeyFocusReturningID = 29337 {
+        /// How to take them: `0x880` in the four, `0xc80` twice and `0x80` twice in the others.
+        options: KeyFocusOptions,
+    }
+}
+request! {
+    /// `ReleaseKeyFocusWithID` (29338): give back the keys that one [`StealKeyFocusReturningID`] took.
+    ///
+    /// - **Reply:** a status: -600 for a connection without an application, -50 for the id 0 and 1010 for an unknown one.
+    /// - **Samples:** 4, and 4 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    ReleaseKeyFocusWithID = 29338 {
+        /// The id the taking was answered.
+        id: KeyFocusId,
+    }
+}
+request! {
+    /// `InterruptMenuBarReveal` (29628): stop the animation that shows a hidden menu bar.
+    ///
+    /// - **Request:** 24 bytes, no arguments.
+    /// - **Reply:** none.
+    /// - **Samples:** 6 in `goal27-mig-status-items`.
+    ///
+    /// The meaning is from the name.
+    InterruptMenuBarReveal = 29628
+}
+request! {
     /// `EnsureSpaceSwitchToActiveProcess` (29650): not understood beyond the name.
     ///
     /// - **Request:** 24 bytes, no arguments.
@@ -582,6 +622,42 @@ request! {
     }
 }
 request! {
+    /// `DisplayGetPresetCount` (29709): how many presets, such as reference modes, a display has.
+    ///
+    /// - **Reply:** [`WordsReply`](crate::window::WordsReply) of one word, the number.
+    /// - **Samples:** 1 in `goal27-mig-status-items`, answered 0.
+    #[derive(Copy, Eq)]
+    DisplayGetPresetCount = 29709 {
+        /// The display.
+        display: DisplayId,
+    }
+}
+request! {
+    /// `DisplayIsThermallyLimited` (29719): whether a display is dimmed because it is too hot.
+    ///
+    /// - **Reply:** [`BoolReply`](crate::window::BoolReply).
+    /// - **Samples:** 1 in `goal27-mig-status-items`, answered false.
+    ///
+    /// The meaning is from the name.
+    #[derive(Copy, Eq)]
+    DisplayIsThermallyLimited = 29719 {
+        /// The display.
+        display: DisplayId,
+    }
+}
+request! {
+    /// `CopyDisplayInfoDictionary` (30027): what a display is.
+    ///
+    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list
+    ///   ([`display_info_dictionary`](super::display_info_dictionary)), whose count is its length in bytes.
+    /// - **Samples:** 1 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    CopyDisplayInfoDictionary = 30027 {
+        /// The display.
+        display: DisplayId,
+    }
+}
+request! {
     /// `AcceleratorForDisplayNumber` (32005): the graphics accelerator behind one unit of a display, asked once for
     /// each unit.
     ///
@@ -594,6 +670,21 @@ request! {
         /// The display: the main one, `0x5b81c5c0`, and four others, `0x3f003d` to `0x3f0040`, in the samples.
         display: DisplayId,
         /// The unit, which Apple calls the display's device alias: 0 for the main display and 1 to 4 for the others.
+        unit: DisplayUnit,
+    }
+}
+request! {
+    /// `ServiceForDisplayNumber` (32004): the IOKit service of one unit of a display.
+    ///
+    /// - **Request:** session port.
+    /// - **Reply:** [`ServiceForDisplayNumberReply`](super::ServiceForDisplayNumberReply), or the statuses of
+    ///   [`AcceleratorForDisplayNumber`].
+    /// - **Samples:** 1 in `goal27-mig-status-items`.
+    #[derive(Copy, Eq)]
+    ServiceForDisplayNumber = 32004 {
+        /// The display.
+        display: DisplayId,
+        /// The unit, 0 in the sample.
         unit: DisplayUnit,
     }
 }

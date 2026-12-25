@@ -31,6 +31,26 @@ newtype! {
     KeyboardType(u32)
 }
 
+newtype! {
+    /// One taking of the key focus: what `StealKeyFocusReturningID` answers and `ReleaseKeyFocusWithID` gives back.
+    KeyFocusId(u32)
+}
+
+bitflags::bitflags! {
+    /// How a client takes the key focus. The meanings are read from Big Sur's server, and the names are ours. The recorded values
+    /// (`0x80`, `0x880` and `0xc80`) have no other bits. Decode them with [`from_bits_retain`](Self::from_bits_retain) all the same,
+    /// which keeps any that a client sets.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeyFocusOptions: u32 {
+        /// Get the keys back when a connection that takes them later releases them. Without it, that ends this taking.
+        const RESUMES = 0x80;
+        /// Take the keys but not the typing focus, which stays with the app that had it.
+        const NOT_TYPING = 0x400;
+        /// Keep the keys when another app comes to the front or a window of another app is pressed.
+        const PERSISTS = 0x800;
+    }
+}
+
 /// What a key does, in `UCKeyTranslate`'s numbering (`kUCKeyAction*`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive)]
 #[repr(u16)]

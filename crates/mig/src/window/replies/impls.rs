@@ -4,11 +4,11 @@ use sugarplum_models::{ConnectionId, DesktopRect, ReturnCode, WindowId, WindowPo
 use zerocopy::IntoBytes;
 use zerocopy::little_endian::{F64, U32};
 
-use super::base::{MAX_SNAPPING_RECTS, words_routines};
+use super::base::{MAX_SNAPPING_RECTS, window_ids_reply, words_routines};
 use super::{
     BoolReply, FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, MovementGroupReply,
-    ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply, WordsReply,
-    WordsRoutine,
+    OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply,
+    WordsReply, WordsRoutine,
 };
 use crate::body::Field;
 use crate::formats::plist::Plist;
@@ -18,9 +18,9 @@ use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::requests::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
-    GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOwner, GetWindowResolution,
-    GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2, GetWindowTags,
-    GetWindowTransform, WindowRoutingRecordsForScreenLocation,
+    GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOrderingGroup, GetWindowOwner,
+    GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2,
+    GetWindowTags, GetWindowTransform, WindowRoutingRecordsForScreenLocation,
 };
 
 impl<R: WordsRoutine, const N: usize> WordsReply<R, N> {
@@ -192,16 +192,15 @@ impl ReplyMessage for MovementGroupReply {
     type Request = GetWindowMovementGroup;
 
     fn encode(&self) -> Vec<u8> {
-        let bytes: Vec<u8> = self
-            .windows
-            .iter()
-            .flat_map(|window| window.0.to_le_bytes())
-            .collect();
-        MessageBuilder::reply_to(GetWindowMovementGroup::ID)
-            .region(&bytes)
-            .ndr()
-            .value(bytes.len() as u32)
-            .build()
+        window_ids_reply::<GetWindowMovementGroup>(&self.windows)
+    }
+}
+
+impl ReplyMessage for OrderingGroupReply {
+    type Request = GetWindowOrderingGroup;
+
+    fn encode(&self) -> Vec<u8> {
+        window_ids_reply::<GetWindowOrderingGroup>(&self.windows)
     }
 }
 

@@ -27,6 +27,7 @@ check:
     bash harness/tests/test-relay-harness.sh
     bash harness/tests/test-sddm-session.sh
     bash harness/tests/test-readiness.sh
+    bash harness/tests/test-icons.sh
     bash harness/tests/test-vm-forward.sh
     bash harness/tests/test-vm-current.sh
     bash scripts/test-agent-lock.sh

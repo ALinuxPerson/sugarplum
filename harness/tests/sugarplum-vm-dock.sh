@@ -99,6 +99,12 @@ if [[ -n ${database_mode:-} ]]; then
     trace=$DPREFIX/var/log/libtrace_messages.log
     offset=$(stat -c %s "$trace" 2>/dev/null || echo 0)
 fi
+if [[ ${database_mode:-} == icons ]]; then
+    # In a new prefix the icon store has no index, and Dock's lookups miss (sugarplum-vm-check-icons.sh).
+    icon_store=cold
+    if [[ -s $DPREFIX/var/db/aqua-icon-cache/com.apple.iconservices/store.index ]]; then icon_store=warm; fi
+    echo "$icon_store" > "$logs/icon-store.txt"
+fi
 # shellcheck disable=SC2329 # Invoked by the EXIT trap.
 cleanup() {
     rc=$?
@@ -260,7 +266,8 @@ dock_log=info,${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug,sugarp
 SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug} # for launch()
 trace_setup "$logs/trace"
 # The database check counts Dock's debug-level "Loaded LS database" message, so a database run turns debug os_log on
-# for the Dock process alone, whatever SUGARPLUM_HARNESS_OS_LOG_DEBUG says (the daemons and the other apps stay quiet).
+# for the Dock process alone, whatever SUGARPLUM_HARNESS_OS_LOG_DEBUG says (launchservicesd, lsd and
+# the other apps stay quiet; for the icon services see sugarplum-vm-icons.sh).
 dock_os_log_env=("${os_log_env[@]}")
 if [[ -n ${database_mode:-} ]]; then dock_os_log_env=(OS_ACTIVITY_MODE=debug); fi
 timeout -k 3 "$dock_timeout" darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=$dock_log" \

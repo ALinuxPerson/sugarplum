@@ -4,6 +4,12 @@ set -euo pipefail
 work=$HOME/sugarplum-work
 [[ ( $DPREFIX == "$work/prefix-apple-icons" || $DPREFIX == "$work/prefix-apple-dock-launch" || $DPREFIX == "$work/prefix-apple-desktop" ) && ! -L $DPREFIX ]]
 stage=$work/stage/apple-lsd
+# The check of the icons mode reads debug-level messages of both services (sugarplum-vm-check-icons.sh). In the other
+# prefixes they stay quiet unless SUGARPLUM_HARNESS_OS_LOG_DEBUG asks for them.
+# shellcheck source=harness/tests/sugarplum-vm-os-log.sh
+source "$work/stage/sugarplum-vm-os-log.sh"
+icons_os_log_env=("${os_log_env[@]}")
+if [[ $DPREFIX == "$work/prefix-apple-icons" ]]; then icons_os_log_env=(OS_ACTIVITY_MODE=debug); fi
 install -m 0755 "$stage"/libapple-icons-{shim,cache}.dylib "$DPREFIX/usr/local/libexec/"
 mkdir -p "$DPREFIX/var/db/aqua-icon-cache"
 profiles=$DPREFIX/System/Library/Sandbox/Profiles
@@ -14,8 +20,9 @@ for name in iconservicesagent iconservicesd; do
     wrapper=/usr/local/libexec/$name.sh
     job=com.apple.iconservices.$name.plist
     install -m 0755 "$stage/$name" "$DPREFIX$exe"
-    # Reuse the process manager's cache selection, without its XPC interposer.
+    # Reuse the process manager's cache selection, without its XPC interposer and what follows it (its os_log switch).
     sed '/^export DYLD_INSERT_LIBRARIES=/,$d' "$1" > "$DPREFIX$wrapper"
+    printf '%s\n' "${icons_os_log_env[@]/#/export }" >> "$DPREFIX$wrapper"
     cat >> "$DPREFIX$wrapper" <<'EOF'
 export DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/local/libexec/libapple-icons-shim.dylib
 if [[ $1 == /System/Library/CoreServices/iconservicesagent ]]; then

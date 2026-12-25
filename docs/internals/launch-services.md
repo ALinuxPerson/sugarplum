@@ -85,4 +85,6 @@ For launches flagged `rbExitNotification`, the daemon learns of exits from [Runn
 - Dock gets icons from `com.apple.iconservices` (the user agent) and `com.apple.iconservices.store`. **[run]**
 - The root variant of the agent rejects peers with a UID above 500, so desktop apps need the per-user agent. **[binary]** **[run]**
 - Both processes must agree on the user cache directory (`confstr` `0x10002`). **[run]**
+- Dock looks an app's icon up in the store itself (`com.apple.iconservices/store.index` in that directory), once per run. On a miss it asks the agent, which generates the icon and adds it to the store, so a new prefix gets its first hits on the second run. **[run]**
+- The services announce themselves, and log each step of the store, only at debug level. **[run]**
 - `CoreTypes`, `IconFoundation` and `IconServices` resources must be present, or AppKit asserts on a nil image. **[run]**

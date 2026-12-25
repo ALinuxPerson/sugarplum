@@ -671,7 +671,7 @@ mod tests {
         // Window 5's frame is queued (the display is not known yet), and the table holds the window with a frame sent.
         let t0 = Instant::now();
         let mut table: Table<&str, u8> = Table::default();
-        table.set(WindowId(5), "context", t0);
+        table.set(ConnectionId(5), WindowId(5), "context", t0);
         let drawn = Drawn {
             new_buffer: Some(1),
             changed: true,

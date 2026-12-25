@@ -1,12 +1,12 @@
 //! `CAContext`, its layer tree and software rendering.
 
 use objc2::rc::Retained;
-use objc2::runtime::{AnyObject, Bool};
-use objc2::{msg_send, sel};
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use objc2::{Message, msg_send, sel};
 use objc2_core_graphics::CGColor;
 use objc2_foundation::{NSArray, NSString};
-use objc2_quartz_core::CALayer;
-use sugarplum_models::LayerRect;
+use objc2_quartz_core::{CALayer, CATransaction};
+use sugarplum_models::{ContextId, LayerRect};
 
 use crate::coregraphics::{self, RoundedRect};
 use crate::darwin::{Point, Raw, Rect, Size};
@@ -29,6 +29,57 @@ impl CaContext {
         unsafe { Retained::retain(context.cast()) }.map(Self)
     }
 
+    /// The live context of this process with this `contextId`, among `+[CAContext allContexts]`.
+    pub fn find(context_id: ContextId) -> Option<Self> {
+        let class = AnyClass::get(c"CAContext")?;
+        objc2::rc::autoreleasepool(|_| {
+            // SAFETY: `allContexts` returns an NSArray of CAContext.
+            let all: Option<Retained<NSArray<AnyObject>>> =
+                unsafe { msg_send![class, allContexts] };
+            let all = all?;
+            (0..all.count()).find_map(|index| {
+                let context = all.objectAtIndex(index);
+                // SAFETY: a CAContext answers `contextId` with a u32.
+                let found: u32 = unsafe { msg_send![&context, contextId] };
+                (found == context_id.0).then_some(Self(context))
+            })
+        })
+    }
+
+    /// A context of this process with one gray layer of this size that has a shadow, for tests that link QuartzCore.
+    #[cfg(feature = "link-frameworks")]
+    #[doc(hidden)]
+    pub fn shadowed_square(side: f64, gray: f64) -> Option<Self> {
+        let class = AnyClass::get(c"CAContext")?;
+        // SAFETY: `localContext` returns a CAContext.
+        let context: Option<Retained<AnyObject>> = unsafe { msg_send![class, localContext] };
+        let context = context?;
+        let root = CALayer::layer();
+        let layer = CALayer::layer();
+        let frame = Rect {
+            origin: Point { x: 0.0, y: 0.0 },
+            size: Size {
+                width: side,
+                height: side,
+            },
+        };
+        // SAFETY: `layer` is a live `CALayer` taking a `CGRect`.
+        unsafe {
+            let _: () = msg_send![&layer, setFrame: frame];
+        }
+        // SAFETY: `layer` is a live `CALayer` taking a `float`.
+        unsafe {
+            let _: () = msg_send![&layer, setShadowOpacity: 1.0f32];
+        }
+        layer.setBackgroundColor(Some(&CGColor::new_generic_gray(gray, 1.0)));
+        root.addSublayer(&layer);
+        // SAFETY: `context` is a live `CAContext` taking a `CALayer`.
+        unsafe {
+            let _: () = msg_send![&context, setLayer: &*root];
+        }
+        Some(Self(context))
+    }
+
     /// The root layer, if the context has one.
     pub fn layer(&self) -> Option<Layer> {
         // SAFETY: a CAContext's `layer` returns a CALayer or nil.
@@ -41,15 +92,27 @@ impl CaContext {
 pub struct Layer(Retained<CALayer>);
 
 impl Layer {
-    /// Draw the layer tree into `context` with `renderInContext:`.
+    /// Draw the layer tree into `context` with `renderInContext:`. Without `shadows`, layers draw as if their shadow opacity
+    /// were zero, which saves the Gaussian blur CoreGraphics runs on the CPU for each shadow.
     ///
     /// The context is clipped to [`Layer::drawn_bounds`] first. CoreGraphics
     /// sizes the transparency layers behind shadows and filters by the clip, so
     /// without this a Dock-sized tree in a screen-sized window blurs the screen.
-    pub fn render_in(&self, context: &coregraphics::Context) {
-        if let Some(area) = self.drawn_bounds() {
-            context.within(area, || self.0.renderInContext(context.graphics()));
+    pub fn render_in(&self, context: &coregraphics::Context, shadows: bool) {
+        let draw = || {
+            if let Some(area) = self.drawn_bounds() {
+                context.within(area, || self.0.renderInContext(context.graphics()));
+            }
+        };
+        if shadows {
+            draw();
+            return;
         }
+        let mut shadowed = Vec::new();
+        collect_shadows(&self.0, &mut shadowed);
+        set_shadows(&shadowed, |_| 0.0);
+        draw();
+        set_shadows(&shadowed, |original| original);
     }
 
     /// The layer's bounds in its own coordinates, in points: CoreGraphics' doubles turned into a typed rectangle here, at the
@@ -399,6 +462,35 @@ const fn typed(rect: Rect) -> LayerRect {
     )
 }
 
+/// Every layer of the tree with a shadow, and its shadow opacity.
+fn collect_shadows(layer: &CALayer, out: &mut Vec<(Retained<CALayer>, f32)>) {
+    // SAFETY: this reads a documented `CALayer` property.
+    let opacity: f32 = unsafe { msg_send![layer, shadowOpacity] };
+    if opacity > 0.0 {
+        out.push((layer.retain(), opacity));
+    }
+    // SAFETY: `sublayers` returns an NSArray of CALayer or nil.
+    let sublayers: Option<Retained<NSArray<CALayer>>> = unsafe { msg_send![layer, sublayers] };
+    if let Some(sublayers) = sublayers {
+        for index in 0..sublayers.count() {
+            collect_shadows(&sublayers.objectAtIndex(index), out);
+        }
+    }
+}
+
+/// Set each layer's shadow opacity to `value(original)`, without animating it.
+fn set_shadows(layers: &[(Retained<CALayer>, f32)], value: impl Fn(f32) -> f32) {
+    CATransaction::begin();
+    CATransaction::setDisableActions(true);
+    for (layer, original) in layers {
+        // SAFETY: `layer` is a live `CALayer` and the property takes a `float`.
+        unsafe {
+            let _: () = msg_send![&**layer, setShadowOpacity: value(*original)];
+        }
+    }
+    CATransaction::commit();
+}
+
 /// How far past its bounds a layer with filters is assumed to draw.
 const FILTER_MARGIN: f64 = 32.0;
 
@@ -468,7 +560,26 @@ mod tests {
         let pixels = Arc::new(Pixels::private(4 * 4 * 3));
         let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
         objc2::rc::autoreleasepool(|_| {
-            Layer(CALayer::layer()).render_in(&context);
+            Layer(CALayer::layer()).render_in(&context, true);
+        });
+    }
+
+    #[test]
+    fn rendering_without_shadows_leaves_them_as_they_were() {
+        objc2::rc::autoreleasepool(|_| {
+            let root = CALayer::layer();
+            let child = CALayer::layer();
+            // SAFETY: `child` is a live `CALayer` taking a `float`.
+            unsafe {
+                let _: () = msg_send![&child, setShadowOpacity: 0.25f32];
+            }
+            root.addSublayer(&child);
+            let pixels = Arc::new(Pixels::private(4 * 4 * 3));
+            let context = coregraphics::Context::bitmap(&pixels, 4, 3).expect("bitmap context");
+            Layer(root).render_in(&context, false);
+            // SAFETY: `child` is a live `CALayer`.
+            let shadow: f32 = unsafe { msg_send![&child, shadowOpacity] };
+            assert_eq!(shadow, 0.25);
         });
     }
 
@@ -834,7 +945,7 @@ mod tests {
 
             let unscaled = Arc::new(Pixels::private(8 * 8 * 4));
             let ctx1 = coregraphics::Context::bitmap(&unscaled, 8, 8).expect("unscaled");
-            layer.render_in(&ctx1);
+            layer.render_in(&ctx1, true);
             ctx1.flush();
             let mut bytes = Vec::new();
             unscaled.write_to(&mut bytes).expect("unscaled bytes");
@@ -851,7 +962,7 @@ mod tests {
             let scaled = Arc::new(Pixels::private(8 * 8 * 4));
             let ctx2 = coregraphics::Context::bitmap(&scaled, 8, 8).expect("scaled");
             ctx2.scale(sugarplum_models::PixelScale::new(2.0));
-            layer.render_in(&ctx2);
+            layer.render_in(&ctx2, true);
             ctx2.flush();
             bytes.clear();
             scaled.write_to(&mut bytes).expect("scaled bytes");

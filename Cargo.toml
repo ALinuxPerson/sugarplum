@@ -22,6 +22,7 @@ sugarplum-windowserver-mach = { path = "crates/windowserver-mach" }
 
 anyhow = "1"
 bitflags = "2"
+block2 = "0.6"
 calloop = { version = "0.14", features = ["signals"] }
 clap = { version = "4", features = ["derive", "env"] }
 color = "0.3.3"
@@ -35,10 +36,10 @@ mach2 = "0.8"
 memmap2 = "0.9"
 num_enum = "0.7"
 objc2 = "0.6"
-objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFString"] }
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "block2", "CFArray", "CFBase", "CFCGTypes", "CFData", "CFDictionary", "CFRunLoop", "CFString"] }
 objc2-core-graphics = { version = "0.3", default-features = false, features = ["std", "CGBitmapContext", "CGColor", "CGColorSpace", "CGContext", "CGImage", "CGPath"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSString"] }
-objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "objc2-core-graphics"] }
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CALayer", "CATransaction", "objc2-core-graphics"] }
 plist = { version = "1.11", default-features = false }
 png = { version = "0.18", default-features = false }
 rustc-hash = "2"

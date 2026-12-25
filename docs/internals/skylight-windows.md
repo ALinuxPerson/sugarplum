@@ -46,6 +46,9 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight is a pinned build and
 - It also probes that function with cid `0x21cef90` and NULL pointers. Real SkyLight answers with the cid, which selects the remote render server. Returning an error keeps rendering in the app. **[binary]** **[run]**
 - A surface is added to a window, given window-relative top-left bounds (a `CGRect` passed on the stack), bound to a context ID (kind 4; kind 1 names a window) and ordered. **[binary]**
 - `SLSOrderSurface` place: 1 above, -1 below, 0 out. **[binary]**
+- The [readback library](../../crates/layer-readback/src/bitmap.rs) draws a surface's layers with their origin at the window's and cuts them off at the surface's bounds, as our own SkyLight did. This has only been seen with surfaces that cover the whole window, as all of Dock's do **[run]**, where it makes no difference whose origin it is. What Big Sur does with a smaller surface is not known: check it before relying on one.
+- `SLSAddSurface` writes 0 to its out-pointer and returns nonzero on failure. `SLSSetSurfaceBounds` sends `CGRectIntegral` of the bounds. `SLSBindSurface(cid, wid, sid, int kind, int flags, uint32_t id)` returns 1000 for a window the client does not know. **[binary]**
+- `SLSGetWindowResolution` asks WindowServer the first time and then answers from the client's record of the window. **[binary]**
 
 ## Rendering cost of layer trees
 
@@ -55,6 +58,7 @@ Software readback with `-[CALayer renderInContext:]` on `20G1443` under Darling.
 - The transparency layer is as large as the context's clip, not the layer. Dock's tree covers about 280x150 points, but its window is the whole screen, so one `shadowRadius` of 20 blurred the full window: 264 ms per frame, 58% of all samples in convolution. Clipping the context to the union of the visible layers' frames, grown by about three shadow radii, cut a frame to 33 ms with the same pixels. **[run]**
 - The blur costs about kernel width times area and does not change between frames while the shadow's layer does not. Dock's floor layer is its only shadowed layer. Leaving shadows out of frames drawn while the window is changing, then drawing one full frame once it settles, brought a frame to 11 ms. **[run]**
 - Layer shadow opacity can be set to zero and restored around a render inside a `CATransaction` with actions disabled. The render has to run on the thread that owns the layers. **[inferred]**
+- Comparing a frame without shadows with the last one shown never settles if that one has shadows: the two take turns. The readback library compares it with the last frame without shadows instead. **[inferred]**
 - Dock does not flush its windows after a CoreAnimation commit, so a run-loop observer repaints surface windows. A 100 ms minimum interval between passes capped Dock at 10 frames a second before render time counted. **[run]**
 
 ## Menus drawn in software
@@ -68,6 +72,8 @@ What `renderInContext:` does to a light Big Sur menu, and why the readback libra
 - Filling the panel's color in behind the finished drawing closes the holes. The labels are then blended normally, a little lighter than plus darker makes them. **[run]**
 
 ## When window contents are read back and published
+
+This is what the pinned build of our own SkyLight does. For apps on Apple's SkyLight, see the [readback library](../../crates/layer-readback/src/lib.rs).
 
 SkyLight reads a window's layers with software readback and sends the frame to WindowServer only when something asks. A layer change by itself triggers nothing: there is no hook on a CoreAnimation commit. **[run]**
 

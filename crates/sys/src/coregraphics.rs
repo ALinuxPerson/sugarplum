@@ -123,6 +123,16 @@ impl Context {
         });
     }
 
+    /// Draw clipped to `rect`, with its origin as the origin.
+    pub fn clipped(&self, rect: Rect, draw: impl FnOnce()) {
+        self.saved(|| {
+            let context = Some(self.graphics());
+            CGContext::clip_to_rect(context, rect);
+            CGContext::translate_ctm(context, rect.origin.x, rect.origin.y);
+            draw();
+        });
+    }
+
     /// Scale subsequent drawing on this context uniformly along both axes.
     pub fn scale(&self, factor: PixelScale) {
         let factor = factor.get();

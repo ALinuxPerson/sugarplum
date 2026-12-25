@@ -1868,6 +1868,7 @@ dependencies = [
 name = "sugarplum-sys"
 version = "0.1.0"
 dependencies = [
+ "block2",
  "dispatch2",
  "euclid",
  "libc",

@@ -7,25 +7,41 @@
 //! the compositor about (`ClientMessage::Present`, then `Flush`). Nothing else of SkyLight is replaced: the
 //! connection, windows, ordering and events stay Apple's, over Mach.
 //!
-//! [`create_layer_context`] and [`set_window_layer_context`] have the ABIs of the two interposed symbols, see
-//! `exports.txt` for the list and the reason for each.
+//! [`create_layer_context`] and [`set_window_layer_context`] have the ABIs of the two replaced symbols. Six more calls are
+//! watched: Apple's function runs first, and the library hears of the call if it succeeded. `interposed.txt` lists them all,
+//! with the reason for each.
 //!
-//! Size and scale: the buffer follows the `CAContext`'s root layer (its bounds in points and `contentsScale`), which
-//! AppKit sets from the window's frame and backing scale when it hosts the content view. A window made at 0x0 and
-//! shaped later is covered: the buffer is sized at each frame.
+//! # Surfaces
+//!
+//! Dock draws its windows in **surfaces**: layers of a window that each show a `CAContext` within their own bounds.
+//! WindowServer keeps them, and the library keeps a copy of what it needs to draw them: the bounds, order and context of
+//! each. A surface names its context by the number that [`create_layer_context`] gave it.
+//!
+//! # Size and scale
+//!
+//! The buffer of a window without surfaces follows the `CAContext`'s root layer (its bounds in points and `contentsScale`),
+//! which AppKit sets from the window's frame and backing scale when it hosts the content view. A window made at 0x0 and
+//! shaped later is covered: the buffer is sized at each frame. For a window with surfaces the library asks SkyLight for the
+//! bounds and the resolution, because neither a surface nor all of them together have to be as large as their window.
 //!
 //! # Threads
 //!
-//! The readback runs on the app's **main queue**, on a tick of [`ACTIVE_TICK`] while a window's pixels changed in the
-//! last [`ACTIVE_FOR`] and of [`IDLE_TICK`] otherwise, and it publishes a frame only when the pixels changed. It has no
-//! other trigger, because the flush calls that would trigger it go to WindowServer over Mach inside Apple's SkyLight.
-//! The tick stops when no window has a context and starts again with the next [`set_window_layer_context`].
+//! The readback runs on the app's **main queue** and publishes a frame only when the pixels changed. A window belongs to one
+//! of two schedules at a time:
+//!
+//! - **The tick** draws the windows with a context and no surface that is shown, every [`ACTIVE_TICK`] while a window's
+//!   pixels changed in the last [`ACTIVE_FOR`] and every [`IDLE_TICK`] otherwise. It has no other trigger, because the flush
+//!   calls that would trigger it go to WindowServer over Mach inside Apple's SkyLight. It stops when no such window is left.
+//! - **The surface pass** draws the windows with a surface that is shown. A run-loop observer schedules it when the app is
+//!   about to wait, 16 ms after the last pass while pixels change and up to a second after it when nothing does. A change to
+//!   a surface, and an event the app takes, bring it back to 16 ms. While a window changes, it is drawn without the shadows
+//!   of its layers, which cost more than everything else, and once with them when it stops.
 //!
 //! The main queue never waits for the compositor. A **writer thread** (started off the main queue, by a dispatch
 //! block) owns the socket: it connects, reconnects (at most once per [`presenter::RECONNECT_INTERVAL`]), sends the
-//! frames the tick queued and writes nothing else; one **reader thread** per connection takes what the compositor
+//! frames the two schedules queued and writes nothing else; one **reader thread** per connection takes what the compositor
 //! says (the display, frame acknowledgements, [`WindowGone`](sugarplum_protocol::ServerMessage::WindowGone)). The
-//! tick only locks short critical sections and hands frames to the writer through a bounded queue in which a newer
+//! main queue only locks short critical sections and hands frames to the writer through a bounded queue in which a newer
 //! frame of a window replaces an unsent older one.
 //!
 //! # Windows that go
@@ -33,7 +49,7 @@
 //! The library cannot see a window close: that goes over Mach, inside Apple's SkyLight. The compositor says so: when a
 //! window of a Mach connection is released or its connection goes away, it sends the process's presenter
 //! `WindowGone`, and answers a `Flush` for a window it does not have the same way. The library then drops the window's
-//! entry, releases its retained `CAContext` outside any lock, and forgets what it had sent and what was acknowledged.
+//! entry, releases its retained `CAContext`s outside any lock, and forgets what it had sent and what was acknowledged.
 //!
 //! # Buffers, generations and frames
 //!
@@ -52,7 +68,7 @@
 //!
 //! # State
 //!
-//! The two interposed C functions carry no context pointer, so the library keeps one process-wide
+//! The interposed C functions carry no context pointer, so the library keeps one process-wide
 //! `Library` behind a `OnceLock`; everything else (the window table, the queue, the presenter) is plain values that
 //! the unit tests build themselves.
 
@@ -60,9 +76,11 @@
 
 mod bitmap;
 mod outbox;
+mod pacing;
 pub mod present;
 pub mod presenter;
 mod readback;
+mod surfaces;
 pub mod table;
 
 use std::time::Duration;
@@ -87,11 +105,16 @@ pub const ACTIVE_FOR: Duration = Duration::from_secs(1);
 /// so that QuartzCore keeps its context local.
 pub const FAILURE: i32 = 1000;
 
-/// The C ABI of the library: the replacements for `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, which the
-/// C shim in `overlays/src/layer_readback.c` lists in its `__DATA,__interpose` section.
+/// The C ABI of the library, for the C shim in `overlays/src/layer_readback.c`: the replacements for
+/// `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, which the shim lists in its `__DATA,__interpose` section, and what
+/// the shim's own replacements call once Apple's function has succeeded.
 #[allow(unsafe_code)]
 mod abi {
     use std::ffi::c_void;
+
+    use sugarplum_sys::darwin::Rect;
+
+    use crate::surfaces;
 
     /// `int SLSCreateLayerContext(int cid, uint32_t *context_id, mach_port_t *port)`.
     ///
@@ -120,5 +143,51 @@ mod abi {
     ) -> i32 {
         // SAFETY: the caller's contract is that of the replaced call.
         unsafe { super::set_window_layer_context(cid, wid, context) }
+    }
+
+    /// `SLSAddSurface` added the surface `sid`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_surface_added(cid: u32, wid: u32, sid: u32) {
+        surfaces::surface_added(cid, wid, sid);
+    }
+
+    /// `SLSRemoveSurface` removed the surface `sid`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_surface_removed(wid: u32, sid: u32) {
+        surfaces::surface_removed(wid, sid);
+    }
+
+    /// `SLSSetSurfaceBounds` set the bounds of the surface `sid`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_surface_moved(wid: u32, sid: u32, bounds: Rect) {
+        surfaces::surface_moved(wid, sid, bounds);
+    }
+
+    /// `SLSBindSurface` bound the surface `sid` to the thing `id` of this `kind`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_surface_bound(
+        wid: u32,
+        sid: u32,
+        kind: i32,
+        id: u32,
+    ) {
+        surfaces::surface_bound(wid, sid, kind, id);
+    }
+
+    /// `SLSOrderSurface` ordered the surface `sid`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_surface_ordered(
+        wid: u32,
+        sid: u32,
+        place: i32,
+        relative: u32,
+    ) {
+        surfaces::surface_ordered(wid, sid, place, relative);
+    }
+
+    /// `SLEventCreateNextEvent` returned an event.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn sugarplum_layer_readback_event_taken() {
+        surfaces::event_taken();
     }
 }

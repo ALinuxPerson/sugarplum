@@ -11,6 +11,7 @@ workspace = true
 # The Objective-C, CoreFoundation, CoreGraphics, QuartzCore and HIToolbox bindings. Without it the crate has only the
 # modules that link no framework, for a process that must start without the Big Sur frameworks (the Mach relay).
 frameworks = [
+    "dep:block2",
     "dep:dispatch2",
     "dep:memmap2",
     "dep:objc2",
@@ -25,6 +26,7 @@ link-frameworks = ["frameworks"]
 [target.'cfg(target_os = "macos")'.dependencies]
 sugarplum-models.workspace = true
 
+block2 = { workspace = true, optional = true }
 dispatch2 = { workspace = true, optional = true }
 euclid.workspace = true
 libc.workspace = true

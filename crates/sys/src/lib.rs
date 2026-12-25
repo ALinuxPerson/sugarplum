@@ -24,6 +24,8 @@ pub mod hitoolbox;
 pub mod quartzcore;
 #[cfg(all(target_os = "macos", feature = "frameworks"))]
 pub mod shm;
+#[cfg(all(target_os = "macos", feature = "frameworks"))]
+pub mod skylight;
 
 #[cfg(target_os = "macos")]
 pub mod launch_services;

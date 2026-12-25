@@ -104,13 +104,13 @@ rust_build -p sugarplum-layer-readback --crate-type staticlib
     diff -u "$readback_exports" -
 # The interpose table has exactly the listed replacees, and the dylib needs no other SkyLight symbol.
 interposed=$(grep -v '^#' "$project_root/crates/layer-readback/interposed.txt" | sed 's/:.*//' | LC_ALL=C sort)
-/Library/Developer/CommandLineTools/usr/bin/nm -u "$readback_out" | awk '$1 ~ /^_(SLS|CGS)/ {print substr($1, 2)}' | LC_ALL=C sort |
+/Library/Developer/CommandLineTools/usr/bin/nm -u "$readback_out" | awk '$1 ~ /^_(SL|CGS)/ {print substr($1, 2)}' | LC_ALL=C sort |
     diff -u <(printf '%s\n' "$interposed") -
 # Each of them is a weak import, so that a process that inherits the insert and never loads SkyLight still launches (the
 # non-weak flat-namespace bind of an absent symbol fails the launch). `nm -m` says "weak external" for those, and the
 # list has no other kind.
-weak_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -E ' _(SLS|CGS)' | grep -c 'weak external' || true)
-all_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -cE ' _(SLS|CGS)' || true)
+weak_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -E ' _(SL|CGS)' | grep -c 'weak external' || true)
+all_imports=$(/Library/Developer/CommandLineTools/usr/bin/nm -m -u "$readback_out" | grep -cE ' _(SL|CGS)' || true)
 [[ $weak_imports -eq $(printf '%s\n' "$interposed" | wc -l) && $weak_imports -eq $all_imports ]] ||
     { echo "the readback library's SkyLight imports are not all weak imports ($weak_imports weak of $all_imports)" >&2; exit 1; }
 tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')

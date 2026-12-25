@@ -1,4 +1,5 @@
-//! The two replaced calls and the readback tick.
+//! The library's state, the two replaced calls, the tick that draws the windows of a layer context, and what it shares with
+//! the pass over the windows with surfaces ([`crate::surfaces`]).
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -6,13 +7,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use sugarplum_models::{DisplayConfig, Pid, WindowId, paths};
+use sugarplum_models::{ConnectionId, DisplayConfig, Pid, WindowId, paths};
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 
 use crate::FAILURE;
-use crate::bitmap::Bitmap;
-use crate::present::plan;
+use crate::bitmap::{Bitmap, Detail};
+use crate::pacing::Pacing;
+use crate::present::{Plan, Sent, plan};
 use crate::presenter::Presenter;
 use crate::table::{Drawn, Table};
 
@@ -25,26 +27,34 @@ thread_local! {
 /// set up.
 const LOG_FOR: Duration = Duration::from_secs(5);
 
-/// The windows and when a context was last set.
+/// The windows, when a context was last set, and when the windows with surfaces are drawn next.
 #[derive(Default)]
-struct State {
-    table: Table<CaContext, Bitmap>,
+pub(crate) struct State {
+    pub(crate) table: Table<CaContext, Bitmap>,
     context_set: Option<Instant>,
+    pub(crate) pacing: Pacing,
 }
 
-/// Everything the two C entry points share, which carry no context pointer of their own: the process has one.
-struct Library {
+/// Everything the C entry points share, which carry no context pointer of their own: the process has one.
+pub(crate) struct Library {
     /// The library's log. The library runs inside another app's process and must leave its subscriber alone, so
     /// every entry point, the tick and the threads run inside a scope that uses this one.
-    dispatch: tracing::Dispatch,
+    pub(crate) dispatch: tracing::Dispatch,
     state: Mutex<State>,
-    presenter: Arc<Presenter>,
+    pub(crate) presenter: Arc<Presenter>,
     next_context: AtomicU32,
+    /// Set once the run-loop observer that paces the surface pass is installed.
+    pub(crate) observing: OnceLock<()>,
 }
 
 static LIBRARY: OnceLock<Library> = OnceLock::new();
 
-fn library() -> &'static Library {
+/// The library, if anything has used it yet.
+pub(crate) fn started() -> Option<&'static Library> {
+    LIBRARY.get()
+}
+
+pub(crate) fn library() -> &'static Library {
     LIBRARY.get_or_init(|| {
         // Before the log opens, which would create the directory without the shared mode.
         let _ = paths::create_runtime_dirs(paths::runtime_dir().to_darling());
@@ -55,19 +65,44 @@ fn library() -> &'static Library {
             state: Mutex::default(),
             presenter: Presenter::new(paths::layer_readback_socket().into_path_buf()),
             next_context: AtomicU32::new(1),
+            observing: OnceLock::new(),
         }
     })
 }
 
+/// Says that this thread draws a layer tree, until it is dropped.
+pub(crate) struct Rendering(());
+
+impl Rendering {
+    /// `None` if this thread draws one already.
+    pub(crate) fn start() -> Option<Self> {
+        (!RENDERING.replace(true)).then_some(Self(()))
+    }
+}
+
+impl Drop for Rendering {
+    fn drop(&mut self) {
+        RENDERING.set(false);
+    }
+}
+
 impl Library {
-    fn state(&self) -> MutexGuard<'_, State> {
+    pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         self.state
             .lock()
             .unwrap_or_else(|poison| poison.into_inner())
     }
 
-    fn with_logging<T>(&self, operation: impl FnOnce() -> T) -> T {
+    pub(crate) fn with_logging<T>(&self, operation: impl FnOnce() -> T) -> T {
         tracing::dispatcher::with_default(&self.dispatch, operation)
+    }
+
+    /// Start the tick if a window needs it and it does not run.
+    pub(crate) fn ensure_ticking(&'static self) {
+        let start = self.state().table.start_tick();
+        if start {
+            self.tick_later(Duration::ZERO);
+        }
     }
 
     /// Run the next tick on the main queue after `delay`.
@@ -89,10 +124,9 @@ impl Library {
         }
     }
 
-    /// Read every window back, then schedule the next pass if any window is left.
-    fn tick(&'static self) {
+    /// The windows the compositor says are gone since the last call. The caller removes them from the table.
+    pub(crate) fn take_gone(&self) -> Vec<WindowId> {
         let gone = self.presenter.take_gone();
-        let begin = self.state().table.begin_tick(&gone);
         if !gone.is_empty() {
             tracing::debug!(windows = ?gone, "windows the compositor says are gone");
         }
@@ -106,10 +140,17 @@ impl Library {
                 tracing::debug!(wid = wid.0, %error, "gone window's buffer not removed");
             }
         }
+        gone
+    }
+
+    /// Read every window without surfaces back, then schedule the next tick if any such window is left.
+    fn tick(&'static self) {
+        let gone = self.take_gone();
+        let begin = self.state().table.begin_tick(&gone);
         // Released here, after the lock: deallocating a `CAContext` may call back into SkyLight.
         drop(begin.removed);
         if begin.work.is_empty() {
-            // The table is empty: the next `SLSSetWindowLayerContext` starts the tick again.
+            // No window is left for the tick: `ensure_ticking` starts it again.
             return;
         }
         let display = self.presenter.display();
@@ -159,16 +200,9 @@ impl Library {
             );
         }
 
-        if RENDERING.replace(true) {
+        let Some(_rendering) = Rendering::start() else {
             return;
-        }
-        struct Reset;
-        impl Drop for Reset {
-            fn drop(&mut self) {
-                RENDERING.set(false);
-            }
-        }
-        let _reset = Reset;
+        };
         let Some(layer) = context.layer() else {
             self.outcome(id, "skipped: the context has no layer yet");
             return;
@@ -190,32 +224,10 @@ impl Library {
             );
             return;
         };
-        let (bitmap, replaced) = match buffer {
-            Some(bitmap) if bitmap.matches(plan.logical, plan.scale) => (bitmap, false),
-            _ => match Bitmap::new(plan.logical, plan.scale, id) {
-                Some(bitmap) => (bitmap, true),
-                None => {
-                    tracing::debug!(wid = id.0, "no bitmap context for the window");
-                    return;
-                }
-            },
+        let Some((bitmap, replaced)) = buffer_for(id, plan, buffer, display) else {
+            return;
         };
-        if replaced {
-            let display_scale = display.map(DisplayConfig::scale_factor);
-            tracing::debug!(
-                wid = id.0,
-                layer = ?bounds.size,
-                contents_scale = contents_scale.get(),
-                display_scale,
-                scale = plan.scale.get(),
-                width = plan.pixels.width,
-                height = plan.pixels.height,
-                bitmap_width = bitmap.size.width,
-                bitmap_height = bitmap.size.height,
-                "new buffer"
-            );
-        }
-        bitmap.render(context, id);
+        bitmap.render(Some(context), &[], Detail::Full, id);
         if replaced && tracing::enabled!(tracing::Level::TRACE) {
             log_layer_tree(id, &layer);
         }
@@ -224,37 +236,82 @@ impl Library {
         if changed && !published {
             self.outcome(id, "rendered, blank: nothing to publish");
         }
+        if self.submit(id, &bitmap, replaced, published) {
+            self.outcome(
+                id,
+                match (published, replaced) {
+                    (true, true) => "rendered, new buffer, changed",
+                    (true, false) => "rendered, changed",
+                    (false, _) => {
+                        "rendered, unchanged, but the last frame is not acknowledged: sent again"
+                    }
+                },
+            );
+        } else if !changed {
+            self.outcome(id, "rendered, unchanged");
+        }
+    }
+
+    /// Record what was drawn of a window, in a buffer that is new if it `replaced` the old one, and hand the frame to the
+    /// writer: a new one if the pixels were `published`, or the last one if the compositor has not taken it. Returns
+    /// whether there was one to send.
+    pub(crate) fn submit(
+        &self,
+        id: WindowId,
+        bitmap: &Bitmap,
+        replaced: bool,
+        published: bool,
+    ) -> bool {
         let drawn = Drawn {
             new_buffer: replaced.then(|| bitmap.clone()),
             changed: published,
             size: bitmap.size,
             stride: bitmap.stride(),
         };
-        let presenter = &self.presenter;
         let frame = self
             .state()
             .table
-            .record(id, drawn, Instant::now(), |sent| {
-                presenter.is_accepted(sent.wid, sent.generation, sent.frame)
-            });
-        match frame {
-            Some(frame) => {
-                self.outcome(
-                    id,
-                    match (published, replaced) {
-                        (true, true) => "rendered, new buffer, changed",
-                        (true, false) => "rendered, changed",
-                        (false, _) => {
-                            "rendered, unchanged, but the last frame is not acknowledged: sent again"
-                        }
-                    },
-                );
-                self.presenter.submit(frame);
-            }
-            None if !changed => self.outcome(id, "rendered, unchanged"),
-            None => {}
-        }
+            .record(id, drawn, Instant::now(), |sent| self.is_accepted(sent));
+        frame.map(|frame| self.presenter.submit(frame)).is_some()
     }
+
+    /// Whether the compositor has taken a frame.
+    pub(crate) fn is_accepted(&self, sent: &Sent) -> bool {
+        self.presenter
+            .is_accepted(sent.wid, sent.generation, sent.frame)
+    }
+}
+
+/// The buffer to draw a window in: `buffer` if it is what `plan` says, or a new one, which the second value says. `None` if
+/// none could be made.
+pub(crate) fn buffer_for(
+    id: WindowId,
+    plan: Plan,
+    buffer: Option<Bitmap>,
+    display: Option<DisplayConfig>,
+) -> Option<(Bitmap, bool)> {
+    if let Some(bitmap) = buffer
+        && bitmap.matches(plan.logical, plan.scale)
+    {
+        return Some((bitmap, false));
+    }
+    let Some(bitmap) = Bitmap::new(plan.logical, plan.scale, id) else {
+        tracing::debug!(wid = id.0, "no bitmap context for the window");
+        return None;
+    };
+    let display_scale = display.map(DisplayConfig::scale_factor);
+    tracing::debug!(
+        wid = id.0,
+        logical = ?plan.logical,
+        display_scale,
+        scale = plan.scale.get(),
+        width = plan.pixels.width,
+        height = plan.pixels.height,
+        bitmap_width = bitmap.size.width,
+        bitmap_height = bitmap.size.height,
+        "new buffer"
+    );
+    Some((bitmap, true))
 }
 
 /// `SLSCreateLayerContext`: with null out pointers (QuartzCore's probe) fail, so QuartzCore keeps its context local;
@@ -324,17 +381,19 @@ pub unsafe fn set_window_layer_context(cid: u32, wid: u32, context: *mut c_void)
     };
     library.with_logging(|| tracing::debug!(cid, wid, "SLSSetWindowLayerContext"));
     let now = Instant::now();
-    let (previous, start) = {
+    let previous = {
         let mut state = library.state();
         state.context_set = Some(now);
-        state.table.set(WindowId(wid), context, now)
+        // A window with surfaces shows the new context at the next pass.
+        state.pacing.reset();
+        state
+            .table
+            .set(ConnectionId(cid), WindowId(wid), context, now)
     };
     // A replaced context is released after the lock: deallocating one may call back into SkyLight.
     drop(previous);
     library.presenter.ensure_running(library.dispatch.clone());
-    if start {
-        library.tick_later(Duration::ZERO);
-    }
+    library.ensure_ticking();
     0
 }
 

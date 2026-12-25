@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The greppable verdict lines of sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and sugarplum-vm-dock.sh (Finder in
-dock-launch), from the compositor's log and the window lists.
+"""The greppable verdict lines of sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and sugarplum-vm-dock.sh (Calculator
+and Finder in dock-launch), from the compositor's log and the window lists.
 
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR [--app APP]

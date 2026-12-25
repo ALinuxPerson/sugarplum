@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and, for
-# Finder in dock-launch, sugarplum-vm-dock.sh): the images that select it, which one an app got, the compositor's window lists,
-# the report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
+# Calculator and Finder in dock-launch, sugarplum-vm-dock.sh): the images that select it, which one an app got, the
+# compositor's window lists, the report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
 # $mode, $windows_up (1 once the windows the runner waits for are up), $apple_skylight_expected_unhandled,
@@ -56,11 +56,10 @@ apple_skylight_layout_line() { # WSLOG
         --expect-letters "${apple_skylight_expected_letters:-}"
 }
 # Informational: how long the app took to draw after each press (no verdict reads it). Only in the modes with one app, because
-# the log does not say which process a click went to. So not in dock-launch either: $apps has only Finder there, but most of the
-# clicks go to Dock.
+# the log does not say which process a click went to.
 apple_skylight_latency_line() {
     local pid
-    [[ ${#apps[@]} == 1 && $mode != dock-launch ]] || return 0
+    [[ ${#apps[@]} == 1 ]] || return 0
     pid=$(python3 -I "$stage/sugarplum-vm-apple-skylight.py" pid "$1" "$logs" --app "${apps[0]}")
     if [[ -z $pid ]]; then
         echo 'APPLE_SKYLIGHT_LATENCY none (no Mach connection logged)'

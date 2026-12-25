@@ -164,7 +164,7 @@ for runner in "$finder" "$here/sugarplum-vm-native-events.sh"; do
         || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
     grep -q '^ *SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" ' "$runner" || fail "${runner##*/} does not give the compositor the layout"
 done
-# The Dock runner does the same for Finder in dock-launch, and only there. Dock keeps our SkyLight.
+# The Dock runner does the same for Calculator and Finder in dock-launch, and only there. Dock keeps our SkyLight.
 dock=$here/sugarplum-vm-dock.sh
 order=$(sed -n '/^trap cleanup EXIT/,$p' "$dock" | grep -oE '^ *(source "\$stage/sugarplum-vm-dock-setup|apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$dock_timeout" darling shell)' | awk '{print $1}' | xargs)
 [[ $order == 'source apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Dock runner's steps: $order"
@@ -177,6 +177,80 @@ for each in '$finder_dir/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/V
 done
 if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line in dock-launch still has variables of our SkyLight"; fi
 grep -q '^    finder_images=.*:$apple_skylight"$' "$here/sugarplum-vm-dock-launch.sh" || fail "Finder does not get Apple's SkyLight in dock-launch"
+grep -q '^    apple_skylight_forget_windows com.apple.calculator com.apple.finder$' "$dock" || fail "the Dock runner does not forget both apps' windows"
+# Calculator gets its environment from the file dock-setup.sh writes for RunningBoard: Apple's SkyLight and nothing of ours with
+# rbs_apple_skylight=1, which only the Dock runner sets, and ours without it, as in the desktop session.
+dock_setup=$here/sugarplum-vm-dock-setup.sh
+rbs_stage=$tmp/rbs-stage
+mkdir -p "$rbs_stage/dist/experiments/big-sur-cache"
+printf '/A/One\n/B/Two\n' > "$rbs_stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt"
+cp "$here/sugarplum-vm-os-log.sh" "$rbs_stage/"
+rbs_env() { # SWITCH [APP_LOG]: the file dock-setup.sh writes with rbs_apple_skylight=SWITCH, not set if that is empty
+    (
+        unset SUGARPLUM_HARNESS_APP_LOG SUGARPLUM_HARNESS_OS_LOG_DEBUG SUGARPLUM_HARNESS_DOCK_SWEEP rbs_apple_skylight
+        if [[ -n ${2:-} ]]; then SUGARPLUM_HARNESS_APP_LOG=$2; fi
+        DPREFIX=$tmp/rbs-prefix-$1 stage=$rbs_stage logs=$tmp/rbs-logs-$1 sock=/run/ws.sock work=/home/tester/work
+        mkdir -p "$DPREFIX" "$logs"
+        if [[ -n $1 ]]; then
+            rbs_apple_skylight=$1
+            # shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+            source "$here/sugarplum-vm-apple-skylight.sh"
+        fi
+        # shellcheck source=harness/tests/sugarplum-vm-dock-setup.sh
+        source "$dock_setup"
+        cat "$DPREFIX/var/db/sugarplum-runningboard.env"
+    )
+}
+rbs_apple=$(rbs_env 1)
+apple_images=/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight:/System/Library/PrivateFrameworks/WatchdogClient.framework/Versions/A/WatchdogClient
+rbs_libraries=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib
+for each in "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot/run/ws.sock" \
+    "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$tmp/rbs-logs-1/calculator/layer-readback.log" \
+    "SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$tmp/rbs-logs-1/calculator/app.log" \
+    DYLD_PRINT_LIBRARIES=1 SUGARPLUM_LOG=info,sugarplum_layer_readback=debug \
+    "DYLD_INSERT_LIBRARIES=$rbs_libraries:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib"; do
+    grep -qxF "$each" <<< "$rbs_apple" || fail "Calculator's environment on Apple's SkyLight lacks $each"
+done
+grep -qE "^DARLING_DYLD_CACHE_PROBE_IMAGE=.*:/A/One:/B/Two:$apple_images\$" <<< "$rbs_apple" || fail "Calculator does not get Apple's SkyLight in dock-launch"
+if grep -qE 'SUGARPLUM_SKYLIGHT_|sugarplum_skylight' <<< "$rbs_apple"; then fail "Calculator's environment on Apple's SkyLight still has variables of ours"; fi
+[[ -d $tmp/rbs-logs-1/calculator ]] || fail "dock-setup.sh does not make Calculator's log directory"
+grep -qx 'SUGARPLUM_LOG=info,x=trace' <<< "$(rbs_env 1 x=trace)" || fail 'Calculator does not get SUGARPLUM_HARNESS_APP_LOG'
+rbs_ours=$(rbs_env '')
+for each in SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot/run/ws.sock \
+    "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$tmp/rbs-logs-/rbs-child-skylight.log" \
+    "SUGARPLUM_RBS_CHILD_LOG=/Volumes/SystemRoot$tmp/rbs-logs-/rbs-child.log" \
+    SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug "DYLD_INSERT_LIBRARIES=$rbs_libraries"; do
+    grep -qxF "$each" <<< "$rbs_ours" || fail "the RunningBoard environment on our SkyLight lacks $each"
+done
+if grep -qE 'SkyLight\.framework|WatchdogClient|READBACK|layer-readback|preference-access|DYLD_PRINT_LIBRARIES' <<< "$rbs_ours"; then
+    fail "the RunningBoard environment on our SkyLight has something of Apple's"
+fi
+[[ $(grep -oE '^ *(rbs_apple_skylight=1|source "\$stage/sugarplum-vm-dock-setup\.sh")' "$dock" | awk '{print $1}' | xargs) == 'rbs_apple_skylight=1 source' ]] \
+    || fail "the Dock runner does not choose Apple's SkyLight before it sources dock-setup.sh"
+if grep -q 'rbs_apple_skylight' "$here/sugarplum-vm-desktop.sh"; then fail "the desktop session chooses Apple's SkyLight for the apps RunningBoard starts"; fi
+# The runner's cleanup reports once Calculator was started, before Finder too, and checks the image of each app that was.
+dock_verdict() { # MODE WRONG_APP APP...: the steps of cleanup() with these apps started, and the status it exits with
+    local dock_mode=$1 wrong=$2 rc=0 prior=x stock=x name apple_apps logs=$tmp/dock-verdict
+    shift 2
+    rm -rf "$logs"
+    for name; do mkdir -p "$logs/$name"; : > "$logs/$name/app.log"; done
+    (
+        stat() { echo x; }
+        apple_skylight_report() { echo report; }
+        apple_skylight_image_line() { echo "$1"; [[ $1 != "$wrong" ]]; }
+        apple_skylight_verdict() { echo verdict; }
+        eval "$(grep '^apps=(' "$dock")"
+        eval "$(sed -n '/^    apple_apps=()/,/apple_skylight_verdict/p' "$dock")"
+        echo "rc=$rc"
+    ) | grep -v '^Stock dyld' | xargs
+}
+[[ $(dock_verdict dock-launch none calculator finder) == 'report calculator finder verdict rc=0' ]] || fail "both apps: $(dock_verdict dock-launch none calculator finder)"
+[[ $(dock_verdict dock-launch none calculator) == 'report calculator verdict rc=0' ]] || fail "Calculator alone: $(dock_verdict dock-launch none calculator)"
+for wrong in calculator finder; do
+    [[ $(dock_verdict dock-launch "$wrong" calculator finder) == 'report calculator finder verdict rc=1' ]] || fail "the wrong SkyLight in $wrong passed"
+done
+[[ $(dock_verdict dock-launch none) == rc=0 ]] || fail 'a report with no app started'
+[[ $(dock_verdict lifecycle none calculator) == rc=0 ]] || fail 'a report outside dock-launch'
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh

@@ -6,9 +6,10 @@
 # still running, the expected result for a healthy agent). Prints DOCK_WINDOWS creates= flushes= titles=.
 #
 # With --apple-lsd, `lifecycle`, `bundles`, `db`, `icons` and `dock-launch` run their own steps against Dock instead. Dock is on
-# our pinned SkyLight in every mode. dock-launch (sugarplum-vm-dock-launch.sh) also starts Finder, on Apple's own SkyLight: that
-# mode alone has the Mach relay, and once Finder was started it ends with the report and the APPLE_SKYLIGHT_* lines of
-# sugarplum-vm-finder.sh. It fails unless Finder loaded Apple's SkyLight; a degraded result does not change the exit status.
+# our pinned SkyLight in every mode. dock-launch (sugarplum-vm-dock-launch.sh) also starts Calculator, with a click on its Dock
+# tile, and Finder, both on Apple's own SkyLight: that mode alone has the Mach relay, and once Calculator was started it ends
+# with the report and the APPLE_SKYLIGHT_* lines of sugarplum-vm-finder.sh. It fails unless each of the two that was started
+# loaded Apple's SkyLight; a degraded result does not change the exit status.
 set -euo pipefail
 umask 077
 work=$HOME/sugarplum-work
@@ -79,11 +80,11 @@ if [[ ! -s $stage/dock-images.txt ]]; then
     exit 1
 fi
 app_pids=()
-# For the verdict on Finder in dock-launch (sugarplum-vm-apple-skylight.sh).
-apps=(finder)
+# For the verdict on Calculator and Finder in dock-launch (sugarplum-vm-apple-skylight.sh).
+apps=(calculator finder)
 mode=${dock_mode:-dock}
 windows_up=0 # 1 once Finder has a drawn window
-# The routines Finder asks for that the server is known to leave unhandled, as in sugarplum-vm-finder.sh.
+# The routines the apps ask for that the server is known to leave unhandled, as in sugarplum-vm-finder.sh.
 apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 stock_root=/usr/local/libexec/darling
@@ -106,8 +107,8 @@ cleanup() {
             wait "$finder_host_pid"
             app_end="Finder exited rc=$?"
         fi
-        snapshot_processes "$logs/failed-processes.txt"
     fi
+    if [[ ${dock_mode:-} == dock-launch ]]; then snapshot_processes "$logs/failed-processes.txt"; fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
     if [[ ${dock_mode:-} == dock-launch ]]; then
         cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null
@@ -155,14 +156,21 @@ cleanup() {
         fi
     fi
     rm -f "$sock"
-    if [[ -f $logs/finder/app.log ]]; then apple_skylight_report; fi
+    # The apps on Apple's SkyLight that were started: a run can fail before Finder is.
+    apple_apps=()
+    if [[ ${dock_mode:-} == dock-launch ]]; then
+        for name in "${apps[@]}"; do
+            if [[ -f $logs/$name/app.log ]]; then apple_apps+=("$name"); fi
+        done
+    fi
+    if ((${#apple_apps[@]})); then apple_skylight_report; fi
     after=$(stat -c %y "$stock")
     echo "Stock dyld mtime before=$prior after=$after"
     [[ $prior == "$after" ]] || rc=1
-    if [[ -f $logs/finder/app.log ]]; then
-        apple_skylight_image_line finder "$logs/finder/app.log" || { [[ $rc != 0 ]] || rc=1; }
-        apple_skylight_verdict "$logs/windowserver.log"
-    fi
+    for name in "${apple_apps[@]}"; do
+        apple_skylight_image_line "$name" "$logs/$name/app.log" || { [[ $rc != 0 ]] || rc=1; }
+    done
+    if ((${#apple_apps[@]})); then apple_skylight_verdict "$logs/windowserver.log"; fi
     exit "$rc"
 }
 lsd=$DPREFIX/var/log/sugarplum-launchservicesd.log
@@ -193,8 +201,10 @@ sample_host() {
 }
 sample_host
 if [[ ${dock_mode:-} == dock-launch ]]; then
+    # shellcheck disable=SC2034 # read by dock-setup.sh, for Calculator
+    rbs_apple_skylight=1
     source "$stage/sugarplum-vm-dock-setup.sh"
-    apple_skylight_forget_windows com.apple.finder
+    apple_skylight_forget_windows com.apple.calculator com.apple.finder
     apple_skylight_keyboard_layout "$keyboard_layout"
     # The images of launchservicesd, from the same list: the relay tells it which app is in front.
     relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")"

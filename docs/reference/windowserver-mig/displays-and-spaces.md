@@ -278,7 +278,7 @@ Gets the Dock's frame.
 | reply | 52 | i32 | reason, 5 in every sample; the values are not decoded | [mac] |
 | reply | 56 | i32 | orientation, 2 for a Dock at the bottom | [mac] |
 
-Our server: answered. What [SetDockRectWithReason](#setdockrectwithreason) set or, without that, where the Dock's window has pixels, which is how a Dock on the socket protocol is found.
+Our server: answered. What [SetDockRectWithReason](#setdockrectwithreason) set or, without that, where the Dock's window has pixels.
 
 ### SetDockRectWithReason
 

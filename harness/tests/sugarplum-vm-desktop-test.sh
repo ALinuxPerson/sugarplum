@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling. Finder, Calculator and TextEdit are on
-# Apple's own SkyLight, and Dock, SystemUIServer and ControlCenter on our pinned one. Saves the window lists aw-<label>.json by
-# which sugarplum-vm-sddm-session.sh judges the three: desktop, finder, calculator and textedit-ready.
+# Drive a real SDDM login on the pinned 1280x800 DRM desktop, without rebooting Darling. Dock, Finder, Calculator and TextEdit
+# are on Apple's own SkyLight, and SystemUIServer and ControlCenter on our pinned one. Saves the window lists aw-<label>.json by
+# which sugarplum-vm-sddm-session.sh judges the four: desktop, finder, calculator and textedit-ready.
 # shellcheck disable=SC2034,SC2154 # shared runner variables
 set -Eeuo pipefail
 work=$HOME/sugarplum-work
@@ -69,10 +69,13 @@ quit_front() {
 }
 sample_host
 wait_for_event 'window level set .*level=20' 1 350
-wait_for_event 'window flushed .*pos=\(510,148\) size=260x284' 1 250
+# How high up AppKit puts Finder's alert, and later its folder window, depends on whether Dock had said where it is by then.
+wait_for_event 'window flushed .*pos=\(510,[0-9]+\) size=260x284' 1 250
 app=$(cat "$logs/Finder/host.pid")
 app_pids=("$(cat "$logs/Dock/host.pid")")
 sleep 1
+alert_y=$(sed -nE 's/.*window flushed .*pos=\(510,([0-9]+)\) size=260x284 .*/\1/p' "$log" | tail -1)
+alert_ok=640,$((alert_y + 250))
 snapshot desktop
 apple_skylight_window_list "$sock" desktop || true
 if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
@@ -87,7 +90,7 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     for name in "${extras[@]}"; do
         paths+="${paths:+,}\"/System/Library/CoreServices/Menu Extras/$name.menu\""
     done
-    mouse 640,398
+    mouse "$alert_ok"
     sleep 1
     front finder before-extra
     dsmos_key=$(< "$work/secrets/dsmos-key")
@@ -137,7 +140,7 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
     check_extras systemuiserver
 fi
 if [[ ${2:-} == controlcenter ]]; then
-    mouse 640,398
+    mouse "$alert_ok"
     sleep 1
     front finder before-controlcenter
     dsmos_key=$(< "$work/secrets/dsmos-key")
@@ -271,7 +274,7 @@ if [[ ${2:-} == controlcenter ]]; then
     sample_host
     exit 0
 fi
-mouse 640,398
+mouse "$alert_ok"
 sleep 1
 keys 125 42 34 -34 -42 -125
 wait_for_event 'window titled .*title="Go to Folder"'
@@ -285,6 +288,8 @@ mouse 950,350
 keys 125 2 -2 -125 # Icons, including after an interrupted List test
 keys 48 -48
 sleep 1
+folder_y=$(sed -nE 's/.*window flushed .*pos=\(180,([0-9]+)\) size=920x436 .*/\1/p' "$log" | tail -1)
+[[ $folder_y =~ ^[0-9]+$ ]]
 snapshot finder
 apple_skylight_window_list "$sock" finder || true
 front finder finder

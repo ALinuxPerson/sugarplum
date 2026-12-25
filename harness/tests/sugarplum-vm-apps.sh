@@ -45,24 +45,30 @@ launch() {
     app_pids+=("$!")
 }
 
-# CoreServices clients in the SDDM session. The caller also supplies logs and dsmos_key. They are on our pinned SkyLight, and
-# with launch_readback=1, which goes with $apple_skylight in the images, on Apple's.
+# CoreServices clients in the SDDM session. The caller also supplies logs and dsmos_key. With launch_readback=1, which goes with
+# $apple_skylight in the images, they are on Apple's SkyLight, as Dock and Finder are. SystemUIServer and ControlCenter are on
+# our pinned one.
 start_desktop_client() {
     local name=$1 images=$2 extra=$3
     shift 3
-    local diagnostics=() skylight_env=(
-        "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock"
-        "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log"
-    )
+    # apple_skylight_image_line reads the loaded libraries.
+    local diagnostics=(DYLD_PRINT_LIBRARIES=1) skylight_env
     readback_setup "$logs/$name"
     if [[ ${launch_readback:-} == 1 ]]; then
-        # apple_skylight_image_line reads the loaded libraries.
-        diagnostics=("SUGARPLUM_LOG=info,${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}" DYLD_PRINT_LIBRARIES=1)
+        local app_log=sugarplum_layer_readback=debug
+        # Not debug for the bitmap module: it would write every frame of Dock's screen-sized window to a file.
+        if [[ $name == Dock ]]; then app_log+=,sugarplum_layer_readback::bitmap=info; fi
+        diagnostics+=("SUGARPLUM_LOG=info,${SUGARPLUM_HARNESS_APP_LOG:-$app_log}")
         skylight_env=("${readback_env[@]}")
-    elif [[ $name == SystemUIServer ]]; then
-        diagnostics=("SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" DYLD_PRINT_LIBRARIES=1)
-    elif [[ $name == ControlCenter ]]; then
-        diagnostics=("SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}" DYLD_PRINT_LIBRARIES=1 STUB_VERBOSE=1)
+    else
+        diagnostics+=("SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug${SUGARPLUM_HARNESS_APP_LOG:+,$SUGARPLUM_HARNESS_APP_LOG}")
+        skylight_env=(
+            "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock"
+            "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$logs/$name/skylight.log"
+        )
+    fi
+    if [[ $name == ControlCenter ]]; then
+        diagnostics+=(STUB_VERBOSE=1)
         local zone
         zone=$(realpath /etc/localtime 2>/dev/null || true)
         if [[ $zone == /usr/share/zoneinfo/* ]]; then

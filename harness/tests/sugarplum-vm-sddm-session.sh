@@ -9,9 +9,9 @@
 #                                      and defaults to a 480 s deadline.
 #   sugarplum-vm-sddm-session.sh check      greeter round trip: SwitchToGreeter, log in as alp through uinput, Calculator
 #                                      2+3=, Ctrl+Alt+Backspace logout, back to KDE's VT (tty1, or tty2 with autologin). Needs install first.
-# In every mode Finder, Calculator and TextEdit are on Apple's own SkyLight, and Dock, SystemUIServer and ControlCenter on our
+# In every mode Dock, Finder, Calculator and TextEdit are on Apple's own SkyLight, and SystemUIServer and ControlCenter on our
 # pinned one. Once there was a session, the run ends with session/apple-skylight-report.txt and the APPLE_SKYLIGHT_* lines
-# (sugarplum-vm-apple-skylight.sh) on those of the three it started. It fails if one loaded another SkyLight, or if Calculator
+# (sugarplum-vm-apple-skylight.sh) on those of the four it started. It fails if one loaded another SkyLight, or if Calculator
 # does not have the keyboard layout of the session. A degraded result alone does not change the exit status.
 # check evidence goes to ~/sugarplum-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
 # a copy of the session logs). Steps a..h print PASS/FAIL/SKIP at the end; exit status is non-zero on any FAIL.
@@ -271,13 +271,13 @@ session_verdict() {
     local app dir layout due i status=0 windows_up=1 browser_due=0 apps=() app_logs=()
     local apple_skylight_expected_letters='' apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
     case $mode in
-        desktop) due=(calculator@calculator finder@finder textedit@textedit-ready) browser_due=1 ;;
-        check) due=(calculator@calculator finder@desktop) ;;
-        *) due=(finder@desktop) ;;
+        desktop) due=(calculator@calculator finder@finder textedit@textedit-ready dock@desktop) browser_due=1 ;;
+        check) due=(calculator@calculator finder@desktop dock@desktop) ;;
+        *) due=(finder@desktop dock@desktop) ;;
     esac
     for app in "${due[@]}"; do
         dir=${app%@*}
-        if [[ $dir == finder ]]; then dir=Finder; fi # as start_desktop_client names it
+        case $dir in finder) dir=Finder ;; dock) dir=Dock ;; esac # as start_desktop_client names them
         [[ -f $logs/$dir/app.log ]] || continue
         apps+=("$app")
         app_logs+=("$logs/$dir/app.log")

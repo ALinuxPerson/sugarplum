@@ -59,7 +59,7 @@ Guidance for coding agents working on Sugarplum.
    ```bash
    just check
    ```
-   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-sddm-session.sh`, `test-readiness.sh`, `test-icons.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
+   - Runs `cargo fmt --all -- --check`, `cargo clippy` (`-D warnings`), `cargo test` and `cargo doc` (`-D warnings`) for macOS-buildable crates, the Mach relay's `relay` test again as a native build (the run that counts leaked port names), `python3 scripts/check-cargo-manifests.py`, `python3 scripts/check-mig-docs.py`, `python3 scripts/check-md-links.py`, and the harness's offline tests (the self-tests of `skylight-mig-table.py`, `mig-samples.py`, `mig-fixture.py`, `symbolize-frames.py` and `sugarplum-vm-input-latency.py`, and `test-relay-harness.sh`, `test-sddm-session.sh`, `test-readiness.sh`, `test-icons.sh`, `test-vm-forward.sh` and `test-vm-current.sh`; they need Bash 5), and `test-agent-lock.sh`.
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash

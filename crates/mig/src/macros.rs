@@ -7,7 +7,10 @@
 //!
 //! ```text
 //! request! {
-//!     /// `GetKeyFocusProcess` (29339): ...
+//!     /// `GetKeyFocusProcess` (29339): which process has the keyboard.
+//!     ///
+//!     /// - **Reply:** [`key_focus_reply`](super::key_focus_reply).
+//!     /// - **Samples:** 45.
 //!     GetKeyFocusProcess = 29339
 //! }
 //! request! {
@@ -29,7 +32,8 @@
 //!   order of their descriptors, and each is a field where its count is in the body.
 //! - `as` names the [`Codec`](crate::body::Codec) that reads and writes a field. Without it the field is
 //!   [`Plain`](crate::body::Plain): a type that is a fixed number of words.
-//! - The documentation and attributes go to the type or field they are on. A type with fields is `Clone`, `Debug` and
+//! - The documentation and attributes go to the type or field they are on. `docs/RUST_STYLE.md` sets the shape of a message's
+//!   documentation, and `scripts/check-mig-docs.py` checks it. A type with fields is `Clone`, `Debug` and
 //!   `PartialEq`, and takes the traits that only some requests can have from a `#[derive(Copy, Eq)]` of its own. A bare
 //!   request is `Copy` and `Eq` too.
 //!
@@ -43,7 +47,9 @@
 //!
 //! ```text
 //! reply! {
-//!     /// The reply to `CreateWindow`: ...
+//!     /// The reply to [`CreateWindow`](super::CreateWindow): the new window and a memory entry with its state.
+//!     ///
+//!     /// - **Layout:** 68 bytes, complex: ...
 //!     CreateWindowReply for CreateWindow, 68 bytes
 //!     ports {
 //!         /// The memory entry.

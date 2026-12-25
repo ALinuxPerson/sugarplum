@@ -4,7 +4,7 @@ set positional-arguments
 default:
     @just --list
 
-# Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, Markdown links, and the harness tools' self-tests
+# Run offline checks: formatting, clippy, macOS tests, rustdoc, Cargo manifests, the docs of the MIG messages, Markdown links, and the harness tools' self-tests
 check:
     cargo fmt --all -- --check
     AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo clippy --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --all-targets -- -D warnings
@@ -14,6 +14,8 @@ check:
     RUSTDOCFLAGS="-D warnings" AR=/Library/Developer/CommandLineTools/usr/bin/ar RANLIB=/Library/Developer/CommandLineTools/usr/bin/ranlib cargo doc --target x86_64-apple-darwin --workspace --exclude sugarplum-windowserver --no-deps
     python3 scripts/check-cargo-manifests.py --self-test
     python3 scripts/check-cargo-manifests.py
+    python3 scripts/check-mig-docs.py --self-test
+    python3 scripts/check-mig-docs.py
     python3 scripts/check-md-links.py
     python3 harness/tools/skylight-mig-table.py --self-test
     python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
@@ -88,6 +90,6 @@ vm-bootstrap *args:
 build-dyld-probe *args:
     bash scripts/build-dyld-probe.sh "$@"
 
-# Use the Git hooks in scripts/git-hooks (once per clone; covers its worktrees): no commit while another AI agent holds the tree
+# Use the Git hooks in scripts/git-hooks (once per clone; covers its worktrees): no commit while another AI agent holds the tree, or with MIG message docs out of shape
 install-git-hooks:
     git config core.hooksPath scripts/git-hooks

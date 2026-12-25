@@ -92,11 +92,43 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
    - `unsafe` is for undefined behavior in our own process. A safe function whose misuse breaks another process or an outside contract, such as a raw write to a page that apps map, is not marked `unsafe`. Name it `_unvalidated`, list it under `disallowed-methods` in [`clippy.toml`](../clippy.toml) (`clippy::disallowed_methods`), and wrap it in functions that take typed values. Each use has an `#[expect(clippy::disallowed_methods, reason = "CORRECTNESS: …")]` that says why this call is right.
    - Every `#[allow]` and `#[expect]` has a specific `reason` (`clippy::allow_attributes_without_reason`).
 8. **Darwin bindings:** all Darwin FFI lives in `sugarplum-sys` (one module per framework) behind safe typed functions. Late-bound symbols (HIToolbox and private symbols) remain cached in `OnceLock` behind typed functions returning `Result`. Use generated bindings for public CoreGraphics calls. QuartzCore methods may use generated bindings on objects the app hands over. Keep AppKit and QuartzCore out of the readback library's load commands ([why that works](internals/skylight-windows.md#framework-loading)). In C ABI signatures, preserve Apple's integer widths and convert to Rust types just inside the boundary.
-9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`).
+9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`). Requests and replies of `sugarplum-mig` have [a shape of their own](#documentation-of-requests-and-replies).
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test.
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
 12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
 13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. Never give a test module its own file under `src/`, except in the routine modules of `sugarplum-mig` (rule 1).
+
+## Documentation of Requests and Replies
+
+Every request and reply of `sugarplum-mig` has a one-paragraph summary, a list with fixed labels, and then anything else in ordinary paragraphs. [`scripts/check-mig-docs.py`](../scripts/check-mig-docs.py) enforces this in `just check`, and in the pre-commit hook (`just install-git-hooks`) for a commit that touches `crates/mig/src`.
+
+```rust
+/// `OrderWindow` (29210): put a window above or below another, or take it off the screen.
+///
+/// - **Client:** `SLSOrderWindow`.
+/// - **Reply:** a status: 1000 for a window that does not exist or that the sender may not order.
+/// - **Samples:** 5 in `goal27-mig-menu3`, all of a menu being taken off.
+
+/// The reply to [`AddSurface`](super::AddSurface): the new surface.
+///
+/// - **Layout:** 40 bytes: a status of 0 and the surface.
+```
+
+The labels come in this order, each at most once, and each ends with a period:
+
+| On | Label | Required | What it says |
+| --- | --- | --- | --- |
+| request | `Client` | no | The SkyLight function that sends it. |
+| request | `Request` | no | What the fields don't show: the size, a port other than the connection port, descriptors, padding. |
+| request | `Reply` | yes | Starts with `none` (no reply port), `a status`, or a link to the reply's type or function. Then the statuses it can have. |
+| request | `Samples` | yes | Starts with how many were recorded, as in the [reference](reference/windowserver-mig.md), or `none`. Then the recorded values. |
+| reply | `Layout` | yes | Starts with the size, as `40 bytes`. |
+| reply | `Samples` | no | As for a request. |
+
+- **Samples** are the times the message was seen in the recordings of Apple's WindowServer on the Big Sur reference VM. A bare number counts the four `paired` recordings; an extra recording is named (``5 in `goal27-mig-menu3` ``). The number says how much evidence the documented values have.
+- A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``, or with `The reply of the routines that` for a type that several share.
+- The request links its reply's type, and the checker compares names, ids and sizes with the code.
+- This also covers the messages written by hand and the `*_reply` functions of the `replies` modules. Fields are documented as usual.
 
 ## Logging
 

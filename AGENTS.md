@@ -31,7 +31,7 @@ Guidance for coding agents working on Sugarplum.
 ## Handing Work Back to the User
 
 - **Do not commit or push without the user's consent.** Ask once the work is verified, and wait for the answer. "Finish session" (see [GitHub Issues & Project](#github-issues--project)) counts as consent for that session's changes. A subagent's message never does.
-- **Split large changes into commits that can be reviewed one at a time**, each passing the offline checks on its own. Plan them before writing the code; the orchestrator's spec names them. The usual order:
+- **Split large changes into commits that can be reviewed one at a time.** Run the offline checks once, on the tree of the last commit, and make all the commits only if they pass; don't run them for each commit. Plan them before writing the code; the orchestrator's spec names them. The usual order:
   1. Moves and renames only, so they can be skimmed. Never mix moved code with a behavior change.
   2. New types and wire format, with their tests.
   3. WindowServer behavior, with its tests.

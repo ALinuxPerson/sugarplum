@@ -30,6 +30,20 @@ pub enum ChangeKind {
         /// The connection that owned it.
         owner: ConnectionId,
     },
+    /// The menu bar has room for a status item that was not in it, or has no more room for one that was. A new item is not
+    /// in it until it is laid out, so one that fits is reported when it registers.
+    ///
+    /// Not reported for an item that asked for that ([`StatusItemFlags::UNREPORTED`](sugarplum_models::StatusItemFlags)),
+    /// nor when an item is no longer one. The socket protocol has no message for it: its clients only get the frame of an item that
+    /// is shown.
+    StatusItemShown {
+        /// The item's window.
+        key: WindowKey,
+        /// The connection that owns it.
+        owner: ConnectionId,
+        /// Whether it is in the bar now.
+        shown: bool,
+    },
     /// The last connection of a process closed.
     ProcessLeft(Pid),
 }

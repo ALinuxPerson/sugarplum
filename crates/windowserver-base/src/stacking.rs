@@ -10,9 +10,6 @@ pub(crate) struct Stacking {
     /// go in through [`Stacking::insert`] at an index within its own level ([`Stacking::own_level`]),
     /// and a stacked window whose level changes must be moved ([`Stacking::level_changed`]).
     order: Vec<WindowKey>,
-    /// Menu-bar status items in registration order, which is right to left and
-    /// independent of stacking and per-process window numbers.
-    pub status: Vec<WindowKey>,
 }
 
 impl Stacking {
@@ -140,7 +137,6 @@ impl Stacking {
     /// Forget windows that no longer exist.
     pub fn retain(&mut self, windows: &Windows) {
         self.order.retain(|&key| windows.contains(key));
-        self.status.retain(|&key| windows.contains(key));
     }
 
     /// The windows that are mapped and have a frame, or are fading out when `fading`, and are not

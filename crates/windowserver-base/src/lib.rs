@@ -20,6 +20,7 @@ mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
+mod status_items;
 mod surfaces;
 mod transform;
 mod window;
@@ -52,6 +53,7 @@ use pointer::Pointer;
 use sessions::Sessions;
 use spaces::Spaces;
 use stacking::Stacking;
+use status_items::StatusItems;
 use window::Windows;
 
 /// How often a fade wants a new frame: about 34 ms, as Big Sur's WindowServer steps its fades.
@@ -130,6 +132,7 @@ pub struct WindowServer<B> {
     background: Background,
     sessions: Sessions,
     menu_bars: MenuBars,
+    status_items: StatusItems,
     /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
     /// another surface than it meant.
     next_surface: SurfaceId,
@@ -155,6 +158,7 @@ impl<B: Backings> WindowServer<B> {
             background: Background::default(),
             sessions: Sessions::default(),
             menu_bars: MenuBars::default(),
+            status_items: StatusItems::default(),
             next_surface: SurfaceId(1),
             universal_owner: None,
             dock_place: None,
@@ -484,6 +488,7 @@ impl<B: Backings> WindowServer<B> {
         }
         if !released.is_empty() {
             self.stacking.retain(&self.windows);
+            self.status_items.retain(|key| self.windows.contains(key));
             fx.redraw = true;
         }
         if !released.is_empty() || bar_changed {

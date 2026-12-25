@@ -15,7 +15,7 @@ mod windows;
 
 pub use screen::DockPlace;
 
-use sugarplum_models::{Pid, PixelSize, Seq};
+use sugarplum_models::{Pid, PixelSize, Seq, StatusItemRegistration};
 use sugarplum_protocol::{ClientMessage, ServerMessage};
 
 use crate::{Backings, ChangeKind, Effects, Window, WindowKey, WindowServer};
@@ -39,14 +39,17 @@ impl<B: Backings> WindowServer<B> {
         self.send_keyboard_layout(pid, fx);
         let key = (pid, message.wid());
         self.stack_new_window(key, &message);
-        let status = self.stacking.status.contains(&key);
+        let status = self.status_items.contains(key);
         self.keep_origin(key, status, &mut message);
         let slot_resized = status && self.changes_size(key, &message);
         let size_before = self.windows.get(key).map(Window::pixel_size);
         let changed = match message {
-            C::StatusItem { registered, .. } => {
-                self.register_status_item(key, registered, status, fx)
-            }
+            C::StatusItem {
+                registered: true, ..
+            } => self.add_status_item(key, StatusItemRegistration::default(), true, fx),
+            C::StatusItem {
+                registered: false, ..
+            } => self.remove_status_item(key, fx),
             C::AppPolicy(policy) => self.set_app_policy(pid, policy),
             C::Create {
                 rect, backing_type, ..

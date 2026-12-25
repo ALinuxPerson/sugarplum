@@ -316,6 +316,8 @@ impl<B: Backings> MachWindowServer<B> {
                     released(self, state, key, owner, fx);
                 }
                 ChangeKind::ProcessLeft(pid) => self.drop_pages(pid, fx),
+                // No Mach client can register a status item yet.
+                ChangeKind::StatusItemShown { .. } => {}
             }
         }
         fx.deliveries.extend(deliveries);

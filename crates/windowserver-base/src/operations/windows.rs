@@ -213,7 +213,7 @@ impl<B: Backings> WindowServer<B> {
             self.drop_buffer(key, self.sessions.buffers_of(win.owner));
         }
         if status {
-            self.stacking.status.retain(|&k| k != key);
+            self.status_items.remove(key);
             self.layout_status(None, fx);
         }
         self.stacking.remove(key);

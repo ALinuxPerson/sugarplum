@@ -2,13 +2,13 @@
 
 use color::Rgba8;
 use sugarplum_models::{
-    ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid, WindowId,
-    WindowLevel,
+    ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid, StatusItemFlags,
+    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
 };
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Geometry, InputAction, InputEvent, ServerMessage,
 };
-use sugarplum_windowserver_base::{Effects, Window, WindowKey};
+use sugarplum_windowserver_base::{ChangeKind, Effects, Window, WindowKey};
 
 use crate::support::{
     Client, Server, TRACKING_MASK, add_window, at, connect, create, events_to, flush, geometry,
@@ -606,4 +606,136 @@ fn status_layout_follows_the_owner_and_its_disconnect() {
     let fx = server.disconnect(a.id);
     assert!(fx.redraw);
     assert!(!hidden(&server));
+}
+
+/// A connection with a window of 60 points that is not in the bar yet.
+fn item_window(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+    let (client, _) = connect(server, pid);
+    let bounds = rect(0, 0, 60, 24);
+    let item = add_window(server, client, "Item", WindowLevel::Status, bounds);
+    (client, item)
+}
+
+fn register(
+    server: &mut Server,
+    (client, item): (Client, WindowKey),
+    registration: StatusItemRegistration,
+) -> Effects {
+    let mut fx = Effects::default();
+    fx.redraw = server.register_status_item(client.id, item, registration, &mut fx);
+    fx
+}
+
+/// The items that were shown or hidden, and how many messages were to be sent before each.
+fn shown_reports(fx: &Effects) -> Vec<(usize, WindowKey, ConnectionId, bool)> {
+    fx.changes
+        .iter()
+        .filter_map(|change| match change.kind {
+            ChangeKind::StatusItemShown { key, owner, shown } => {
+                Some((change.position, key, owner, shown))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
+    let mut server = server();
+    let socket = item_window(&mut server, 10);
+    let _ = send(&mut server, socket.0, status_item(socket.1.1.0, true));
+    let mach = item_window(&mut server, 20);
+    let high = item_window(&mut server, 30);
+    let indexed = StatusItemRegistration {
+        index: Some(5),
+        ..StatusItemRegistration::default()
+    };
+    let first = StatusItemRegistration {
+        priority: StatusItemPriority(2000),
+        ..StatusItemRegistration::default()
+    };
+    let x = |server: &Server| {
+        [socket, mach, high].map(|(client, item)| x_of(server, client.pid.0, item.1.0))
+    };
+    // An item with an index goes in before those without one.
+    let fx = register(&mut server, mach, indexed);
+    assert!(fx.redraw);
+    assert_eq!(x(&server)[..2], [1160, 1220]);
+    let told: Vec<_> = status_frames(&fx).iter().map(|&(to, _)| to).collect();
+    assert_eq!(told, [mach.0.id, socket.0.id]);
+    // A higher priority is further right than both.
+    let _ = register(&mut server, high, first);
+    assert_eq!(x(&server), [1100, 1160, 1220]);
+    assert_eq!(server.status_item(mach.1), Some(indexed));
+    assert_eq!(server.window(mach.1).unwrap().level(), WindowLevel::Status);
+
+    // The same registration again says nothing to anybody; the socket protocol's always answers.
+    assert!(status_frames(&register(&mut server, mach, indexed)).is_empty());
+    let again = send(&mut server, socket.0, status_item(socket.1.1.0, true));
+    assert_eq!(status_frames(&again).len(), 1);
+
+    // Another priority is refused, and so is a window of another connection.
+    let fx = register(&mut server, mach, first);
+    assert!(!fx.redraw && fx.deliveries.is_empty());
+    let fx = register(&mut server, (socket.0, mach.1), first);
+    assert!(!fx.redraw && fx.deliveries.is_empty());
+    assert_eq!(server.status_item(mach.1), Some(indexed));
+
+    // Only its connection takes an item out, once.
+    let mut fx = Effects::default();
+    assert!(!server.unregister_status_item(socket.0.id, high.1, &mut fx));
+    assert!(server.unregister_status_item(high.0.id, high.1, &mut fx));
+    assert!(!server.unregister_status_item(high.0.id, high.1, &mut fx));
+    assert_eq!(x(&server)[..2], [1160, 1220]);
+    assert_eq!(server.status_item(high.1), None);
+    assert!(server.visible_windows().all(|win| win.key() != high.1));
+}
+
+#[test]
+fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_not_to_be() {
+    let mut server = server();
+    let (owner, image) = bar_owner(&mut server, 10);
+    let loud = item_window(&mut server, 20);
+    let quiet = item_window(&mut server, 30);
+    let socket = item_window(&mut server, 40);
+    let report =
+        |(client, item): (Client, WindowKey), position, shown| (position, item, client.id, shown);
+
+    let fx = register(&mut server, loud, StatusItemRegistration::default());
+    assert_eq!(shown_reports(&fx), [report(loud, 0, true)]);
+    assert_eq!(status_frames(&fx).len(), 1);
+    let unreported = StatusItemRegistration {
+        flags: StatusItemFlags::UNREPORTED,
+        ..StatusItemRegistration::default()
+    };
+    let fx = register(&mut server, quiet, unreported);
+    assert_eq!(shown_reports(&fx), []);
+    assert_eq!(status_frames(&fx).len(), 1);
+    let fx = send(&mut server, socket.0, status_item(socket.1.1.0, true));
+    assert_eq!(shown_reports(&fx), [report(socket, 0, true)]);
+
+    // Room for none: no message says so, only the reports.
+    let fx = send(&mut server, owner, bar_space(image, 0));
+    assert_eq!(
+        shown_reports(&fx),
+        [report(loud, 0, false), report(socket, 0, false)]
+    );
+    assert!(status_frames(&fx).is_empty());
+    let fx = send(&mut server, owner, bar_space(image, 0));
+    assert_eq!(shown_reports(&fx), []);
+
+    // All come back, each report before the frame of its item.
+    let fx = send(&mut server, owner, bar_space(image, 1000));
+    assert_eq!(
+        shown_reports(&fx),
+        [report(loud, 0, true), report(socket, 2, true)]
+    );
+    assert_eq!(status_frames(&fx).len(), 3);
+
+    // An item that does not fit when it registers was never shown, so nothing is reported.
+    let _ = send(&mut server, owner, bar_space(image, 180));
+    let late = item_window(&mut server, 50);
+    let fx = register(&mut server, late, StatusItemRegistration::default());
+    assert_eq!(shown_reports(&fx), []);
+    assert!(status_frames(&fx).is_empty());
 }

@@ -49,7 +49,7 @@ use euclid::Transform2D;
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId, DisplayUuid,
     EventFlags, EventMask, HostTime, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
-    SpaceId, SpaceMask, StructuralRegionId, SymbolicHotKey, TransformPlacement, UpdateSeed,
+    SpaceId, SpaceMask, Stride, StructuralRegionId, SymbolicHotKey, TransformPlacement, UpdateSeed,
     VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
@@ -269,6 +269,7 @@ wire!(newtype Field:
     ColorSpaceId,
     SymbolicHotKey,
     SpaceMask,
+    Stride,
     TransformPlacement,
     WindowId,
 );

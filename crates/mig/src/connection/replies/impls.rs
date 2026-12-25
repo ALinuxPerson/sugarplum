@@ -3,16 +3,15 @@
 use sugarplum_models::ReturnCode;
 
 use super::{
-    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValueReply,
-    GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply, HotKeyState,
+    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValuesAndStatesReply,
+    GetWindowListWithTagsReply, HotKeyState,
 };
 use crate::connection::requests::{
     CopyColorSpace, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
     DequeueHideOrShowServiceReq, DisplayGetRefreshTiming, GetConnectionProperty,
     GetKeyFocusProcess, GetOnScreenWindowCount, GetPortStreamOutofline,
-    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValue, GetSymbolicHotKeyValuesAndStates,
-    GetWindowListWithTags, IsSymbolicHotKeyEnabled, RegisterColorSpace,
-    ReserveStructuralRegionIDRange,
+    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags,
+    IsSymbolicHotKeyEnabled, RegisterColorSpace, ReserveStructuralRegionIDRange,
 };
 use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 use crate::formats::plist::Plist;
@@ -51,18 +50,6 @@ impl ReplyMessage for GetSymbolicHotKeyRepresentationReply {
         ReplyMessage::encode(&WordsReply::<GetSymbolicHotKeyRepresentation, 13>::new(
             words,
         ))
-    }
-}
-
-impl ReplyMessage for GetSymbolicHotKeyValueReply {
-    type Request = GetSymbolicHotKeyValue;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(GetSymbolicHotKeyValue::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(self.key)
-            .build()
     }
 }
 

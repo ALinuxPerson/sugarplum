@@ -8,6 +8,8 @@
 mod replies;
 mod requests;
 
+use crate::macros::wire;
+
 pub use replies::*;
 pub use requests::*;
 
@@ -19,6 +21,8 @@ pub struct UnknownWord(pub u32);
 /// The version of the server, which `GetCoreGraphicsServerVersion` reports.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServerVersion(pub u32);
+
+wire!(newtype Field: UnknownWord, ServerVersion);
 
 /// The three flag words of a `NewConnectionPort` request, copied from the client's call. They mean what
 /// that call's caller meant and are not decoded. The 33 recordings show (0,0,1) for most apps, (1,0,0)

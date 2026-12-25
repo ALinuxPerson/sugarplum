@@ -2,15 +2,16 @@
 
 mod base;
 mod impls;
-mod raw;
 
 use euclid::Transform2D;
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, PortHandle, WindowId,
-    WindowLocal, WindowPoint,
+    ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, WindowId, WindowLocal,
+    WindowPoint,
 };
 
 use super::SnappingEdges;
+use super::requests::CreateWindow;
+use crate::macros::reply;
 
 pub use base::*;
 
@@ -92,25 +93,29 @@ pub struct MovementGroupReply {
     pub windows: Vec<WindowId>,
 }
 
-/// The reply to [`CreateWindow`](super::CreateWindow) (68 bytes, complex): a send right to a memory entry, then the window id, the owner's
-/// connection id, a word that is `0x30007` in 80 of 80 and not
-/// understood, a word that comes from the window (1 in 80 of 80, probably its resolution as an integer), and the
-/// color space identifier (`0xdf7d28d9`, the same number `GetWindowColorProfile` answers). The memory entry is 0x28
-/// bytes of the window's state, made with `mach_make_memory_entry_64`; what is in it is not known.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CreateWindowReply {
-    /// The memory entry the relay makes, as the relay's handle.
-    pub state: PortHandle,
-    /// The new window.
-    pub wid: WindowId,
-    /// The connection that owns it.
-    pub connection: ConnectionId,
-    /// Not understood: `0x30007`.
-    pub unknown: u32,
-    /// Recorded constant 1.
-    pub one: u32,
-    /// The color space identifier.
-    pub color_space: ColorSpaceId,
+reply! {
+    /// The reply to [`CreateWindow`](super::CreateWindow) (68 bytes, complex): a send right to a memory entry, then the window id, the owner's
+    /// connection id, a word that is `0x30007` in 80 of 80 and not
+    /// understood, a word that comes from the window (1 in 80 of 80, probably its resolution as an integer), and the
+    /// color space identifier (`0xdf7d28d9`, the same number `GetWindowColorProfile` answers). The memory entry is 0x28
+    /// bytes of the window's state, made with `mach_make_memory_entry_64`; what is in it is not known.
+    CreateWindowReply for CreateWindow, 68 bytes
+    ports {
+        /// The memory entry the relay makes, as the relay's handle.
+        state: MoveSend,
+    }
+    body {
+        /// The new window.
+        wid: WindowId,
+        /// The connection that owns it.
+        connection: ConnectionId,
+        /// Not understood: `0x30007`.
+        unknown: u32,
+        /// Recorded constant 1.
+        one: u32,
+        /// The color space identifier.
+        color_space: ColorSpaceId,
+    }
 }
 
 /// A rectangle a window can snap to, and at which edges.

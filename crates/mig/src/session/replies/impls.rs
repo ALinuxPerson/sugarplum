@@ -1,18 +1,15 @@
-//! How the session replies without a raw body are encoded, and the unit of each array reply's count.
+//! How the session replies that `reply!` does not declare are encoded, and the unit of each array reply's count.
 
-use sugarplum_models::ReturnCode;
+use sugarplum_models::{DesktopRect, ReturnCode};
 
 use super::{
-    ArrayReply, ArrayRoutine, GetSystemUIHasRTLDirectionReply, ServerMightHaveAccelerationReply,
-    SessionDeathWatchPortReply, StatusReply,
+    ArrayReply, ArrayRoutine, GetDockRectWithReasonReply, SetNotificationsReply, StatusReply,
 };
 use crate::formats::plist::Plist;
-use crate::message::{Disposition, MessageBuilder, status_reply};
-use crate::raw::bool_reply;
+use crate::message::{MessageBuilder, status_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{
-    GetDevices, GetDisplaySystemState, GetSystemUIHasRTLDirection, ServerMightHaveAcceleration,
-    SessionDeathWatchPort,
+    GetDevices, GetDisplaySystemState, GetDockRectWithReason, SetNotifications,
 };
 
 impl<R> StatusReply<R> {
@@ -37,28 +34,34 @@ impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
     }
 }
 
-impl ReplyMessage for GetSystemUIHasRTLDirectionReply {
-    type Request = GetSystemUIHasRTLDirection;
+/// Without the word if the status is not success.
+impl ReplyMessage for SetNotificationsReply {
+    type Request = SetNotifications;
 
     fn encode(&self) -> Vec<u8> {
-        bool_reply(GetSystemUIHasRTLDirection::ID, self.rtl)
+        if self.status != ReturnCode::SUCCESS {
+            return status_reply(SetNotifications::ID, self.status);
+        }
+        MessageBuilder::reply_to(SetNotifications::ID)
+            .ndr()
+            .value(self.status.0)
+            .value(self.word)
+            .build()
     }
 }
 
-impl ReplyMessage for ServerMightHaveAccelerationReply {
-    type Request = ServerMightHaveAcceleration;
+impl ReplyMessage for GetDockRectWithReasonReply {
+    type Request = GetDockRectWithReason;
 
     fn encode(&self) -> Vec<u8> {
-        bool_reply(ServerMightHaveAcceleration::ID, self.accelerated)
-    }
-}
-
-impl ReplyMessage for SessionDeathWatchPortReply {
-    type Request = SessionDeathWatchPort;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(SessionDeathWatchPort::ID)
-            .port(self.port, Disposition::MakeSend)
+        let DesktopRect { origin, size } = self.rect;
+        MessageBuilder::reply_to(GetDockRectWithReason::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value([origin.x as f32, origin.y as f32])
+            .value([size.width as f32, size.height as f32])
+            .value(self.reason.0)
+            .value(i32::from(self.orientation))
             .build()
     }
 }
@@ -68,6 +71,19 @@ impl<R: ArrayRoutine> ArrayReply<R> {
     #[must_use]
     pub const fn new(array: R::Array) -> Self {
         Self { array }
+    }
+}
+
+impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
+    type Request = R;
+
+    fn encode(&self) -> Vec<u8> {
+        let bytes = self.array.as_ref();
+        MessageBuilder::reply_to(R::ID)
+            .region(bytes)
+            .ndr()
+            .value((bytes.len() / R::BYTES_PER_COUNT) as u32)
+            .build()
     }
 }
 

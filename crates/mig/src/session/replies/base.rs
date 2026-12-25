@@ -3,28 +3,6 @@
 use crate::formats::plist::Plist;
 use crate::routine::RequestMessage;
 
-/// The reply of a connection notification switch.
-macro_rules! switch_reply {
-    ($reply:ident for $request:ident) => {
-        /// The reply: a status and a boolean (40 bytes), as described on the request.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub struct $reply {
-            /// The boolean.
-            pub value: bool,
-        }
-
-        impl ReplyMessage for $reply {
-            type Request = $request;
-
-            fn encode(&self) -> Vec<u8> {
-                bool_reply($request::ID, self.value)
-            }
-        }
-    };
-}
-
-pub(super) use switch_reply;
-
 /// A routine whose reply is an out-of-line array and a count ([`ArrayReply`](crate::session::ArrayReply)). Big Sur counts bytes in some of these
 /// replies and elements in others, so each routine states its own unit.
 pub trait ArrayRoutine: RequestMessage {

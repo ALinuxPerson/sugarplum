@@ -4,7 +4,7 @@
 //! the last one any client sent in `SetKeyTranslationTable`. The rules are those of `CGSInternalKeyEventTranslate` in
 //! Big Sur 20G1443's SkyLight, described in `docs/internals/windowserver-mig.md`.
 
-use sugarplum_models::{EventFlags, KEYBOARD_TYPE, KeyAction, VirtualKeycode};
+use sugarplum_models::{EvdevCode, EventFlags, KEYBOARD_TYPE, KeyAction, VirtualKeycode};
 
 use crate::keymap::{Key, fixed_character};
 use crate::uchr::{CarbonModifiers, DeadKeyState, Keystroke, Layout, LayoutError, TranslateError};
@@ -87,6 +87,33 @@ impl KeyTranslation {
         }
         self.session = Some(layout);
         Ok(())
+    }
+
+    /// What the ten keys from Q to P of a US keyboard type without modifiers in the session's layout, which tells layouts
+    /// apart: `qwertzuiop` is German. A key that types nothing visible or is dead is a `-`, and so is every key while the
+    /// session has no layout.
+    #[must_use]
+    pub fn top_row(&self) -> String {
+        const Q_TO_P: std::ops::RangeInclusive<u32> = 16..=25;
+        let typed = |code| {
+            let stroke = Keystroke {
+                code: Key::from_evdev(EvdevCode(code))?.code,
+                action: KeyAction::Down,
+                modifiers: CarbonModifiers::empty(),
+                keyboard_type: KEYBOARD_TYPE,
+                dead_keys: true,
+            };
+            let (mut dead_state, mut text) = (DeadKeyState::default(), [0; MAX_TEXT]);
+            let layout = self.session.as_ref()?;
+            let length = layout.translate(stroke, &mut dead_state, &mut text).ok()?;
+            let text = String::from_utf16_lossy(&text[..length]);
+            let invisible = |c: char| c.is_whitespace() || c.is_control();
+            let shows = !text.is_empty() && !text.contains(invisible);
+            (shows && dead_state == DeadKeyState::default()).then_some(text)
+        };
+        Q_TO_P
+            .map(|code| typed(code).unwrap_or_else(|| "-".to_owned()))
+            .collect()
     }
 
     /// Translate a key that is not a modifier, as it goes down or up. `flags` are the modifiers' event flags.

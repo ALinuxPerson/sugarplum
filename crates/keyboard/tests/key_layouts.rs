@@ -18,6 +18,7 @@ mod imp {
     use std::collections::{BTreeMap, BTreeSet};
     use std::time::Instant;
 
+    use sugarplum_keyboard::KeyTranslation;
     use sugarplum_keyboard::uchr::{
         CarbonModifiers, DeadKeyState, Keystroke, Layout, TranslateError,
     };
@@ -164,6 +165,18 @@ mod imp {
             .collect()
     }
 
+    fn the_top_row_tells_layouts_apart(layouts: &BTreeMap<String, HostLayout>) {
+        for (id, letters) in [
+            (US, "qwertyuiop"),
+            (GERMAN, "qwertzuiop"),
+            ("com.apple.keylayout.French", "azertyuiop"),
+        ] {
+            let mut translation = KeyTranslation::default();
+            translation.set_table(&layouts[id].to_bytes()).unwrap();
+            assert_eq!(translation.top_row(), letters, "{id}");
+        }
+    }
+
     fn every_installed_layout_translates_as_the_mac_does(layouts: BTreeMap<String, HostLayout>) {
         let started = Instant::now();
         assert!(layouts.len() >= LEAST_LAYOUTS, "{} layouts", layouts.len());
@@ -201,6 +214,8 @@ mod imp {
     }
 
     pub(super) fn main() {
-        every_installed_layout_translates_as_the_mac_does(installed_layouts());
+        let layouts = installed_layouts();
+        the_top_row_tells_layouts_apart(&layouts);
+        every_installed_layout_translates_as_the_mac_does(layouts);
     }
 }

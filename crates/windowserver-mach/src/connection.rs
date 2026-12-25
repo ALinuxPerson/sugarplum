@@ -211,7 +211,7 @@ impl<B: Backings> MachWindowServer<B> {
                 });
                 reply(done::<TrackingRegionSetIsEnabled>())
             }
-            C::KeyTable(request) => self.set_key_table(client, &request.table),
+            C::KeyTable(request) => self.set_key_table(client, pid, &request.table),
             C::BackgroundMask(request) => self.set_background_shape(client, request, fx),
             // Answered above, before the connection is looked up.
             C::Spaces(_)
@@ -375,7 +375,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `SetKeyTranslationTable`: the keyboard layout every Mach client's key events are translated with.
-    fn set_key_table(&mut self, client: ConnectionId, table: &[u8]) -> Answer {
+    fn set_key_table(&mut self, client: ConnectionId, pid: Pid, table: &[u8]) -> Answer {
         if table.len() > MAX_KEY_TABLE_BYTES {
             return refuse::<SetKeyTranslationTable>();
         }
@@ -390,6 +390,13 @@ impl<B: Backings> MachWindowServer<B> {
                 "SetKeyTranslationTable: the table cannot be read, so the session has none"
             );
         }
+        // What the layout has on its keys, not what anyone types. The VM harness reads this line, also for a table that was
+        // empty or unusable, so that it does not take an earlier one for the app's.
+        tracing::debug!(
+            pid = pid.0,
+            letters = %self.key_translation.top_row(),
+            "key translation layout"
+        );
         reply(done::<SetKeyTranslationTable>())
     }
 

@@ -5,7 +5,10 @@
 //! server stubs in SkyLight 20G1443. Each type says which fields are understood and how that is known, and which
 //! are recorded constants with the number of samples. Notification numbers, masks and options are carried as
 //! typed words and not decoded: what they mean is not known.
+//!
+//! [`display_state`] is the format of what `GetDisplaySystemState` returns.
 
+pub mod display_state;
 mod replies;
 mod requests;
 

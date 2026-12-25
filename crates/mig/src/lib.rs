@@ -15,7 +15,8 @@
 //!   shape check every stub makes.
 //! - [`handshake`]: the typed requests and replies of the connection handshake, with their layouts.
 //! - [`session`]: the typed session-port routines (notification interests, applications, the front process, the display
-//!   system state, devices, and the questions answered from state).
+//!   system state, devices, and the questions answered from state). [`session::display_state`] is the state of the displays
+//!   `GetDisplaySystemState` returns.
 //! - [`shmem`]: the routines that return the shared pages Apple's client maps.
 //! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering) and the reply types
 //!   they share.

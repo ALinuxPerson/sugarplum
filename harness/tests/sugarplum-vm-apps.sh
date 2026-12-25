@@ -20,10 +20,10 @@ launch() {
     trace_setup "$attempt_dir/trace" || return 1
     inserts+=$trace_inserts
     # An app on Apple's SkyLight (the caller sets launch_readback=1): the pixel readback library, after the crash tracer, and
-    # what it reads (socket and log).
+    # what it reads (socket and log), and the library that lets HIToolbox read the keyboard layout.
     local readback_env=()
     if [[ ${launch_readback:-} == 1 ]]; then
-        inserts+=:/usr/lib/libsugarplum-layer-readback.dylib
+        inserts+=:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib
         readback_env=("SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock" "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$attempt_dir/layer-readback.log")
     fi
     echo "START $name"

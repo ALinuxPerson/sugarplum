@@ -118,6 +118,26 @@ tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out" | 
 readback_commands=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$readback_out")
 [[ $readback_commands == *LC_DYLD_INFO_ONLY* && $readback_commands != *LC_DYLD_CHAINED_FIXUPS* ]] || { echo "the readback library has the wrong fixup load commands" >&2; exit 1; }
 
+# Lets the same apps read HIToolbox's preferences, for the keyboard layout. It is not part of the readback library, which
+# interposes pixel functions only.
+preference_out="$overlay_dir/usr/lib/libsugarplum-preference-access.dylib"
+"$clang_bin" \
+    -arch x86_64 \
+    -mmacosx-version-min=11.0 \
+    -isysroot "$sdk_dir" \
+    -O2 \
+    -Wall \
+    -dynamiclib \
+    -Wl,-no_fixup_chains \
+    -Wl,-not_for_dyld_shared_cache \
+    -install_name /usr/lib/libsugarplum-preference-access.dylib \
+    -o "$preference_out" \
+    "$src_dir/preference_access.c" \
+    -lbsm
+# sandbox_check and sandbox_check_by_audit_token, and nothing else. The load commands are checked with the others' below.
+preference_tuples=$(/Library/Developer/CommandLineTools/usr/bin/otool -l "$preference_out" | awk '/sectname __interpose/{f=1} f&&/ size /{print strtonum($2); exit}')
+[[ $preference_tuples -eq 32 ]] || { echo "the preference access library's interpose table does not have two tuples" >&2; exit 1; }
+
 # Startup metadata probe inserted into Calculator and TextEdit after the crash tracer (docs/archive/checkpoints.md, checkpoint 36).
 "$clang_bin" \
     -arch x86_64 \
@@ -166,7 +186,7 @@ install -m 0755 "$rust_target/x86_64-apple-darwin/release/sugarplum-mach-relay" 
 install -m 0644 "$src_dir/SystemVersion.plist" "$sysver_out"
 
 echo "=== Verification: load commands ==="
-check_bins=("$sys_out" "$sky_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
+check_bins=("$sys_out" "$sky_out" "$preference_out" "$metadata_out" "$probe_out" "$client_out" "$relay_out")
 if [[ -f "$crash_out" ]]; then
     check_bins+=("$crash_out")
 fi

@@ -23,11 +23,13 @@
 #     SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 #     `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 #     compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
-#   layout-de  TextEdit alone with the de layout: types q w e r t y space z shift+2.
+#   layout-de  TextEdit alone with the de layout: types q w e r t y space z shift+2. It fails unless TextEdit has the German
+#     layout (the APPLE_SKYLIGHT_LAYOUT line).
 #   textedit-windows  TextEdit alone: Cmd+T shows the Fonts panel (level 3) and a second Cmd+T hides it, checked through the
 #     compositor's window list (#99). Cmd+M, the save panel and the alert sheet are skipped (see the SKIP lines). It prints PASS
 #     or FAIL per step and fails on the first FAIL. On winit it stops KDE from taking the shortcuts meanwhile.
-# The other modes use the keyboard layout of SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT (default us).
+# The other modes use the keyboard layout of SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT (default us). Before Darling starts, the
+# runner writes the same layout to the prefix's HIToolbox preferences, where the apps get theirs from.
 #
 # Each app gets one start: a failed one fails the run (SUGARPLUM_HARNESS_ATTEMPTS allows more). Before Darling starts, the
 # runner removes the apps' saved window state from the prefix: a run ends by killing them, and AppKit would open the next
@@ -40,13 +42,15 @@
 # `drawn=yes` needs a frame the server accepted for that window in this run and the compositor's texture upload of it), and two
 # informational ones: `APPLE_SKYLIGHT_EVENTS app=... wakes=N fetches=N records=N`, how many wakeups, event fetches and records
 # the server had for it, and `APPLE_SKYLIGHT_BACKING app=... windows=N frames=N opaque=yes|no`, how many frames the server
-# published from its Mach window backings and whether any had a visible pixel. In the modes with one app,
+# published from its Mach window backings and whether any had a visible pixel. `APPLE_SKYLIGHT_LAYOUT app=... pid=...
+# letters=... expected=...` says what the keys Q to P type in the keyboard layout the first app has. In the modes with one app,
 # `APPLE_SKYLIGHT_LATENCY pid=P presses=N answered=N median_ms=N max_ms=N slow=N no_frame=N` (informational, from
 # sugarplum-vm-input-latency.py) says how long the app took to draw after each key and left button press. The very last line is
 # `APPLE_SKYLIGHT_RESULT ok|degraded reasons=...`: `ok` only if every app's window came up in time (else `startup`), its
 # connection was made, its window is visible and drawn (TextEdit's in paired as it was when both were ready, since the run closes
-# it), every menu step of calculator gave the state it should (else `menu:<label>`), and every routine the server logged as
-# unhandled is in apple_skylight_expected_unhandled below. It does not change the exit status.
+# it), every menu step of calculator gave the state it should (else `menu:<label>`), the first app has the layout de or us if
+# that was chosen (else `layout:<letters>`), and every routine the server logged as unhandled is in
+# apple_skylight_expected_unhandled below. It does not change the exit status, but a wrong layout fails layout-de.
 #
 # Backs up the prior launchservicesd and compositor once, and copies the new launchservicesd log lines to
 # $logs/launchservicesd.log. Runs on the VM from ~/sugarplum-work/stage.
@@ -75,7 +79,7 @@ aqua_prefix_ensure "$layer" "$DPREFIX"
 # The helpers are installed by sugarplum-vm-apple-lsd.sh (just vm-test $mode runs it). Do not launch
 # an app into a prefix that has no launchservicesd job: the app would wait for it forever.
 for f in System/Library/LaunchDaemons/com.apple.coreservices.launchservicesd.plist System/Library/CoreServices/launchservicesd \
-    usr/local/libexec/apple-launchservicesd.sh usr/lib/libsugarplum-layer-readback.dylib; do
+    usr/local/libexec/apple-launchservicesd.sh usr/lib/libsugarplum-{layer-readback,preference-access}.dylib; do
     [[ -s $DPREFIX/$f ]] || { echo "ERROR: $DPREFIX/$f is missing: run this mode through sugarplum-vm-apple-lsd.sh (just vm-test $mode)" >&2; exit 1; }
 done
 aqua_prefix_skylight_expect "$DPREFIX" || exit 1
@@ -103,6 +107,12 @@ windows_up=0 # 1 once start_ready has seen the window of every app of the mode
 failed_checks=0 # paired: the FAIL lines so far; the run exits nonzero if there is one
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
+# What Q to P must type in the app's layout. Other layouts are not checked.
+case $keyboard_layout in
+    de) apple_skylight_expected_letters=qwertzuiop ;;
+    us) apple_skylight_expected_letters=qwertyuiop ;;
+    *) apple_skylight_expected_letters= ;;
+esac
 lsd_candidates=("$DPREFIX/private/var/log/sugarplum-launchservicesd.log" "$DPREFIX/var/log/sugarplum-launchservicesd.log" "$DPREFIX/private/tmp/sugarplum-launchservicesd.log")
 declare -A lsd_base=()
 for f in "${lsd_candidates[@]}"; do
@@ -168,6 +178,10 @@ cleanup() {
         tail -n 6 "$logs/setup.log" || true
     fi
     apple_skylight_verdict "$logs/windowserver.log"
+    # The other modes are only degraded by a wrong layout, but it is what this one is for.
+    if [[ $mode == layout-de ]] && ! apple_skylight_layout_line "$logs/windowserver.log" > /dev/null; then
+        [[ $rc != 0 ]] || rc=1
+    fi
     exit "$rc"
 }
 trap cleanup EXIT
@@ -186,6 +200,7 @@ darling_setup() {
     timeout -k 2 10 darling shell sw_vers </dev/null
 } >> "$logs/setup.log" 2>&1
 apple_skylight_forget_windows com.apple.calculator com.apple.TextEdit
+apple_skylight_keyboard_layout "$keyboard_layout"
 # The images of launchservicesd, from the same list: the relay tells it which app is in front.
 relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$probe/calculator-boundary-selection.txt")"
 aqua_backend_enter "$logs/compositor.pid"

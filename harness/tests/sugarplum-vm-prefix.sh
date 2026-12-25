@@ -256,10 +256,12 @@ aqua_prefix_overlays() {
         printf '%s|%s|%s\n' "$o/$sky/SkyLight" "$sky/SkyLight" 0755 "$o/$sky/SkyLightStock" "$sky/SkyLightStock" 0755
     fi
     if [[ $1 == apple-skylight || $1 == finder ]]; then
-        # The readback library (crates/layer-readback) that apps on Apple's SkyLight run with, for pixels. The only
-        # SkyLight-related file the apple-skylight layer adds, under its own name: still nothing at SkyLight's path. The
-        # finder layer has it for Finder, beside our SkyLight overlay for Dock.
-        printf '%s|%s|%s\n' "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755
+        # The libraries that apps on Apple's SkyLight run with: readback (crates/layer-readback) for pixels and preference
+        # access (overlays/src/preference_access.c) for the keyboard layout. The apple-skylight layer still has nothing at
+        # SkyLight's path. The finder layer has them for Finder, beside our SkyLight overlay for Dock.
+        printf '%s|%s|%s\n' \
+            "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755 \
+            "$o/usr/lib/libsugarplum-preference-access.dylib" usr/lib/libsugarplum-preference-access.dylib 0755
     fi
     printf '%s|%s|%s\n' \
         "$o/usr/lib/libdarling_crash_trace.dylib" usr/lib/libdarling_crash_trace.dylib 0755 \

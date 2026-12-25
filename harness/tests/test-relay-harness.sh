@@ -141,10 +141,10 @@ grep -q '^relay_uninstall "$prefix"' "$here/sugarplum-vm-apple-lsd.sh" || fail '
 # Finder's runner has the compositor up before Darling's first boot, when launchd starts the relay, and gives Finder what an
 # app on Apple's SkyLight needs and nothing of ours.
 finder=$here/sugarplum-vm-finder.sh
-order=$(grep -nE '^(apple_skylight_forget_windows|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$finder_timeout" darling shell) ?' "$finder" | sed -E 's/^[0-9]+:([a-z_]+).*/\1/' | xargs)
-[[ $order == 'apple_skylight_forget_windows relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Finder runner's steps: $order"
+order=$(grep -nE '^(apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$finder_timeout" darling shell) ?' "$finder" | sed -E 's/^[0-9]+:([a-z_]+).*/\1/' | xargs)
+[[ $order == 'apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Finder runner's steps: $order"
 finder_launch=$(sed -n '/^timeout -k 3 "$finder_timeout"/,/^app=/p' "$finder")
-for each in '$logs/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
+for each in '$logs/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
     [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line lacks $each"
 done
 if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line still has variables of our SkyLight"; fi
@@ -156,6 +156,14 @@ alert_frame='INFO x: window flushed pid=94 wid=107 pos=(510,148) size=260x284 ba
 [[ -z $(alert_in "${alert_frame/510,148/0,0}" "${alert_frame/260x284/1280x800}") ]] || fail 'another window is taken for the iCloud alert'
 grep -q '^images+=:$apple_skylight$' "$finder" || fail "Finder does not get Apple's SkyLight"
 grep -q '^launch_readback=1$' "$finder" || fail "the menus runner's apps do not get the readback library"
+grep -qF 'inserts+=:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' "$here/sugarplum-vm-apps.sh" \
+    || fail 'launch() does not insert the preference library with the readback library'
+# Both runners give the apps and the compositor the same layout, and the apps theirs before Darling's launchd is up.
+for runner in "$finder" "$here/sugarplum-vm-native-events.sh"; do
+    [[ $(grep -oE '^(apple_skylight_keyboard_layout "\$keyboard_layout"|relay_install)' "$runner" | cut -d' ' -f1 | xargs) == 'apple_skylight_keyboard_layout relay_install' ]] \
+        || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
+    grep -q '^ *SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" ' "$runner" || fail "${runner##*/} does not give the compositor the layout"
+done
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
@@ -358,6 +366,44 @@ for each in layout-de textedit-windows; do
 done
 { text_log; echo 'WARN x: unhandled routine=SetWindowListAlpha id=1'; } > "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SetWindowListAlpha' ]] || fail "TextEdit's unhandled routine: $(result)"
+# The layout the first app has, by the last of its own lines: a wrong or missing one degrades the result, and fails layout-de.
+layout() { apple_skylight_layout_line "$logs/windowserver.log"; }
+letters() { echo "DEBUG sugarplum_windowserver_mach::connection: key translation layout pid=$1 letters=$2"; }
+use_layout() { # MODE [LAYOUT]: the mode's app, and the letters the runner expects, from its own lines
+    unset SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT
+    if (($# > 1)); then local SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT=$2; fi
+    use_mode "$1"
+    eval "$(sed -n '/^keyboard_layout=/p;/^if .*; then keyboard_layout=de; fi$/p;/^case $keyboard_layout in/,/^esac/p' "$native")"
+}
+layout_status() { # RC: the status cleanup() exits with
+    local rc=$1
+    eval "$(sed -n '/^    if \[\[ $mode == layout-de \]\]/,/^    fi/p' "$native")"
+    echo "$rc"
+}
+use_layout layout-de
+{ text_log; letters 300 qwertyuiop; letters 300 qwertzuiop; letters 3000 qwertyuiop; } > "$logs/windowserver.log"
+[[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=qwertzuiop expected=qwertzuiop' ]] || fail "German: $(layout)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "German in layout-de: $(result)"
+[[ $(layout_status 0) == 0 && $(layout_status 3) == 3 ]] || fail "German changes layout-de's exit status"
+{ text_log; letters 300 qwertzuiop; letters 300 qwertyuiop; } > "$logs/windowserver.log"
+[[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=qwertyuiop expected=qwertzuiop' ]] || fail "US in layout-de: $(layout)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:qwertyuiop' ]] || fail "US in layout-de: $(result)"
+[[ $(layout_status 0) == 1 && $(layout_status 3) == 3 ]] || fail 'US does not fail layout-de'
+{ text_log; letters 3000 qwertzuiop; } > "$logs/windowserver.log"
+[[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=none expected=qwertzuiop' ]] || fail "no layout: $(layout)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:none' ]] || fail "no layout in layout-de: $(result)"
+[[ $(layout_status 0) == 1 ]] || fail 'no layout does not fail layout-de'
+# The other modes expect the layout they were given, if it is one of the two, and keep their exit status.
+use_layout textedit-windows
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:none' && $(layout_status 0) == 0 ]] || fail "no layout in textedit-windows: $(result)"
+{ text_log; letters 300 qwertyuiop; } > "$logs/windowserver.log"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "US by default: $(result)"
+use_layout textedit-windows de
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:qwertyuiop' ]] || fail "US for de: $(result)"
+use_layout textedit-windows fr
+[[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=qwertyuiop expected=none' ]] || fail "a layout that is not checked: $(layout)"
+[[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a layout that is not checked: $(result)"
+unset apple_skylight_expected_letters
 use_mode paired
 { base_log; text_log; } > "$logs/windowserver.log"
 mv "$logs/aw-deadline.json" "$logs/aw-both-ready.json"
@@ -429,7 +475,7 @@ PY
         'finder says hello' 'textedit says hello' 'relay says hello' '-- aw-finder.json' "$desktop"; do
         [[ $report == *"$each"* ]] || fail "the report lacks: $each"
     done
-    [[ $printed == 'APPLE_SKYLIGHT_EVENTS app=finder '*$'\n''APPLE_SKYLIGHT_BACKING app=finder '*$'\n''APPLE_SKYLIGHT_LATENCY '*$'\n''APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SomethingNew' \
+    [[ $printed == 'APPLE_SKYLIGHT_EVENTS app=finder '*$'\n''APPLE_SKYLIGHT_BACKING app=finder '*$'\n''APPLE_SKYLIGHT_LAYOUT app=finder pid=400 letters=none expected=none'$'\n''APPLE_SKYLIGHT_LATENCY '*$'\n''APPLE_SKYLIGHT_RESULT degraded reasons=unhandled:SomethingNew' \
         && $report == *"$printed" ]] || fail "the verdict lines: $printed"
 )
 # Which SkyLight an app loaded: Apple's from the cache passes; ours, which brings SkyLightStock, both, or none do not.
@@ -470,6 +516,28 @@ ln -s "$outside" "$saved"
 [[ -d $outside/com.apple.calculator.savedState && -d $outside/com.apple.TextEdit.savedState ]] || fail 'the saved state outside the prefix was removed'
 ! forget '' > /dev/null || fail 'an empty DPREFIX was accepted'
 ! forget "$tmp/no-prefix" > /dev/null || fail 'a prefix that does not exist was accepted'
+
+# Choosing the keyboard layout writes HIToolbox's preferences in the prefix, and nothing at all outside it.
+choose() { (DPREFIX=$1; apple_skylight_keyboard_layout "$2") 2>&1; }
+chosen() { python3 -I -c 'import plistlib, sys; print(plistlib.load(open(sys.argv[1], "rb"))["AppleCurrentKeyboardLayoutInputSourceID"])' "$1/com.apple.HIToolbox.plist"; }
+prefix=$tmp/layout-prefix
+preferences=$prefix/Users/$(id -un)/Library/Preferences
+mkdir "$prefix"
+choose "$prefix" de > /dev/null || fail 'a prefix without a preferences folder is an error'
+[[ $(chosen "$preferences") == com.apple.keylayout.German ]] || fail "de: $(chosen "$preferences")"
+[[ $(choose "$prefix" xx) == *WARNING*"'xx'"* && $(chosen "$preferences") == com.apple.keylayout.US ]] || fail "an unknown layout: $(chosen "$preferences")"
+outside=$tmp/layout-outside
+mkdir "$outside"
+# The preferences folder itself leads out, and then a folder above it, where the rest would have to be made.
+for link in "$preferences" "$prefix/Users"; do
+    rm -r "$link"
+    ln -s "$outside" "$link"
+    ! choose "$prefix" de > /dev/null || fail "a preferences folder that leads out of the prefix was accepted (${link##*/})"
+    [[ -z $(ls -A "$outside") ]] || fail "something was written outside the prefix (${link##*/})"
+done
+! choose '' de > /dev/null || fail 'an empty DPREFIX was accepted for the layout'
+! choose "$tmp/no-prefix" de > /dev/null || fail 'a prefix that does not exist was accepted for the layout'
+[[ ! -e $tmp/no-prefix ]] || fail 'a prefix was made for the layout'
 
 # The compositor-exit step: skipped for an undrawn window, `yes` while the app runs, `no` once it is gone.
 base_log > "$logs/windowserver.log"

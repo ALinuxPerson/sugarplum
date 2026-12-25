@@ -37,7 +37,7 @@ mkdir -p "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources"
 echo p > "$b/ui/System/Library/Frameworks/AppKit.framework/Versions/C/Resources/Info.plist"
 echo icu > "$b/ui/usr/share/icu/icudt66l.dat"
 for f in "$sky/SkyLight" "$sky/SkyLightStock" System/Library/CoreServices/SystemVersion.plist usr/lib/libdarling_crash_trace.dylib usr/lib/libsugarplum-layer-readback.dylib \
-    usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do echo "$f" > "$b/overlays/$f"; done
+    usr/lib/libsugarplum-preference-access.dylib usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do echo "$f" > "$b/overlays/$f"; done
 echo ui1 > "$b/ui.sig"; echo ov1 > "$b/overlays.sig"
 # shellcheck source=harness/tests/sugarplum-vm-prefix.sh
 source "$here/sugarplum-vm-prefix.sh"
@@ -86,6 +86,7 @@ aqua_prefix_ensure apple-skylight "$asprefix" 2>/dev/null
 [[ ! -e $asprefix/$sky/SkyLight && ! -e $asprefix/$sky/SkyLightStock ]] || fail 'the apple-skylight layer has a SkyLight file'
 [[ -s $asprefix/usr/lib/libdarling_crash_trace.dylib && -x $asprefix/usr/lib/dyld ]] || fail 'the apple-skylight layer lacks the other base files'
 [[ -s $asprefix/usr/lib/libsugarplum-layer-readback.dylib ]] || fail 'the apple-skylight layer lacks the readback library'
+[[ -s $asprefix/usr/lib/libsugarplum-preference-access.dylib ]] || fail 'the apple-skylight layer lacks the preference library'
 aqua_prefix_skylight_expect "$asprefix" 2>/dev/null || fail 'the apple-skylight expectation fails on a correct prefix'
 mkdir -p "$asprefix/$sky"; echo rust > "$asprefix/$sky/SkyLight"
 if aqua_prefix_skylight_expect "$asprefix" 2>/dev/null; then fail 'the expectation accepted our overlay in an apple-skylight prefix'; fi
@@ -105,6 +106,7 @@ fw=$prefix/System/Library/Frameworks/AppKit.framework
 [[ -L $fw/Versions/Current && $(readlink "$fw/Versions/Current") == C && $(readlink "$fw/Resources") == Versions/Current/Resources ]] || fail 'framework links'
 [[ -x $prefix/usr/lib/dyld && -x $prefix/usr/sbin/iokitd && -s $prefix/$sky/SkyLightStock && -s $prefix/usr/share/icu/icudt66l.dat ]] || fail 'base layer files'
 [[ ! -e $prefix/usr/lib/libsugarplum-layer-readback.dylib ]] || fail 'the base layer has the readback library'
+[[ ! -e $prefix/usr/lib/libsugarplum-preference-access.dylib ]] || fail 'the base layer has the preference library'
 [[ $(cat "$prefix/usr/lib/dyld") == probe ]] || fail 'dyld probe installed as usr/lib/dyld'
 echo runtime-state > "$prefix/var-log-marker"
 inode=$(stat -c %i "$prefix/.sugarplum-prefix")
@@ -143,10 +145,10 @@ chmod 000 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 if aqua_prefix_ensure base "$prefix" 2>/dev/null; then fail 'a failed assembly was accepted'; fi
 chmod 644 "$b/overlays/usr/lib/libdarling_crash_trace.dylib"
 [[ ! -e $prefix && -z $(ls -d "$work"/prefix-test.* 2>/dev/null) ]] || fail 'failed assembly left files'
-# The finder layer has our SkyLight for Dock and the readback library for Finder, which runs on Apple's from the cache.
+# The finder layer has our SkyLight for Dock and, for Finder on Apple's from the cache, the readback and preference libraries.
 finder_overlays=$(aqua_prefix_overlays finder | cut -d'|' -f2 | xargs)
 for f in "$sky/SkyLight" "$sky/SkyLightStock" usr/lib/libsugarplum-layer-readback.dylib usr/lib/libdarling_crash_trace.dylib \
-    usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do
+    usr/lib/libsugarplum-preference-access.dylib usr/lib/libaqua-app-metadata-test.dylib usr/lib/system/libsystem_eligibility.dylib; do
     [[ " $finder_overlays " == *" $f "* ]] || fail "the finder layer lacks $f"
 done
 # The apple-skylight layer is the base layer without the SkyLight overlay files, and refreshes only the others.

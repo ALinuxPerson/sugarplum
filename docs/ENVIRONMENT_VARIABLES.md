@@ -81,7 +81,7 @@ The desktop harness writes `SUGARPLUM_RBS_CHILD_LOG` into the RunningBoard shim'
 
 ### Native event runner
 
-[`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) also reads `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`) and passes it on.
+[`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) and [`sugarplum-vm-finder.sh`](../harness/tests/sugarplum-vm-finder.sh) also read `SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT` (default `us`), pass it on and write the same layout to the prefix's HIToolbox preferences for the apps ([layouts](../harness/tests/sugarplum-vm-keyboard-layout.py)). `just vm-test` does not forward it from the Mac.
 
 | Variable | Values and default |
 | --- | --- |

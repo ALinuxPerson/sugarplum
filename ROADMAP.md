@@ -139,7 +139,7 @@ On the [configured VM](HANDOFF.md#active-runtime-workflow), run `just vm-test` f
 | --- | --- |
 | `MODE=calculator` | Full keypad, Calculator menu and 5 (`dist/logs/debian13-vm/mldr-region-calculator-20261211.png`) |
 | Default native pair | Type in TextEdit, resize and close it, then return to Calculator and get 5 (`dist/logs/debian13-vm/mldr-region-paired-calculator-return-20261211.png`). |
-| `MODE=layout-de` | TextEdit shows German key mapping (`dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png`), including `qwertz y"`. Fails since TextEdit moved to Apple's SkyLight (#142); the runner does not check the text. |
+| `MODE=layout-de` | TextEdit shows German key mapping (`dist/logs/debian13-vm/mldr-region-layout-de-typed-20261211.png`), including `qwertz y"`. The run fails unless TextEdit sent WindowServer a German layout. |
 
 Keep the controls green at every milestone. Follow [AGENTS.md](AGENTS.md) for build checks, isolation and cleanup. Compare stock dyld mtime before and after every run. Save logs and screenshots in VM evidence and link them from the handoff. Keep Apple media local.
 

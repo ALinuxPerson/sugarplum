@@ -43,7 +43,7 @@ builder() { # SCRIPT NAME OUTPUT...
 sky=dist/overlays/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight
 builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
 builder overlays/build-compat-overlays.sh overlays "$sky" dist/overlays/System/Library/CoreServices/SystemVersion.plist \
-    dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback}.dylib \
+    dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback,sugarplum-preference-access}.dylib \
     dist/overlays/probes/{memory-entry-probe,skylight-client-probe} dist/overlays/relay/sugarplum-mach-relay
 builder scripts/build-legacy-skylight.sh unused
 builder harness/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}

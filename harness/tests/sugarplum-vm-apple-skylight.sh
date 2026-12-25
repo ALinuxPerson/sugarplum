@@ -4,8 +4,9 @@
 # sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
-# $mode, $windows_up (1 once the windows the runner waits for are up), $apple_skylight_expected_unhandled and, if Finder was to
-# open a folder, browser_due=1. $app_end says how the apps ended. The app.log, layer-readback.log, stack.log, threads.log and
+# $mode, $windows_up (1 once the windows the runner waits for are up), $apple_skylight_expected_unhandled,
+# $apple_skylight_expected_letters if the apps' keyboard layout is to be checked and, if Finder was to open a folder,
+# browser_due=1. $app_end says how the apps ended. The app.log, layer-readback.log, stack.log, threads.log and
 # failed-processes.txt of an app are in $logs or in a directory of its own in there.
 # shellcheck disable=SC2154,SC2034
 # What an app adds to its image list to get Apple's SkyLight.
@@ -48,6 +49,12 @@ apple_skylight_events_line() { # WSLOG APP
 apple_skylight_backing_line() { # WSLOG APP
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" backing "$1" "$logs" --app "$2"
 }
+# The keyboard layout the first app has, by what its keys Q to P type. Fails if that is not what $apple_skylight_expected_letters
+# says.
+apple_skylight_layout_line() { # WSLOG
+    python3 -I "$stage/sugarplum-vm-apple-skylight.py" layout "$1" "$logs" --app "${apps[0]}" \
+        --expect-letters "${apple_skylight_expected_letters:-}"
+}
 # Informational: how long the app took to draw after each press (no verdict reads it). Only in the modes with one app, because
 # the log does not say which process a click went to.
 apple_skylight_latency_line() {
@@ -72,6 +79,7 @@ apple_skylight_result_line() {
         args+=(--require-menus)
     fi
     if [[ ${browser_due:-0} == 1 ]]; then args+=(--require-browser); fi
+    if [[ -n ${apple_skylight_expected_letters:-} ]]; then args+=(--expect-letters "$apple_skylight_expected_letters"); fi
     python3 -I "$stage/sugarplum-vm-apple-skylight.py" result "$1" "$logs" "${args[@]}"
 }
 # The lines a run ends with, on stdout and in the report, which must be there already.
@@ -82,6 +90,7 @@ apple_skylight_verdict() { # WSLOG
             apple_skylight_events_line "$1" "$name" || true
             apple_skylight_backing_line "$1" "$name" || true
         done
+        apple_skylight_layout_line "$1" || true
         apple_skylight_latency_line "$1" || true
         apple_skylight_result_line "$1" || true
     } | tee -a "$logs/apple-skylight-report.txt" || true
@@ -100,6 +109,24 @@ apple_skylight_forget_windows() { # BUNDLE_ID...
         return 1
     fi
     for id; do rm -rf -- "$saved/$id.savedState"; done
+}
+# Choose the apps' keyboard layout, an XKB name as the compositor takes it, in the prefix's HIToolbox preferences. Refuses a
+# folder that is not inside $DPREFIX once links are followed. Call it while Darling is down.
+apple_skylight_keyboard_layout() { # LAYOUT
+    local prefix preferences parent
+    [[ -n ${DPREFIX:-} ]] || { echo 'ERROR: DPREFIX is not set: not writing any keyboard layout' >&2; return 1; }
+    prefix=$(cd -P -- "$DPREFIX" && pwd -P) || return 1
+    preferences=$prefix/Users/$(id -un)/Library/Preferences
+    # What is there of the path decides where mkdir would make the rest.
+    parent=$preferences
+    while [[ ! -e $parent && ! -L $parent ]]; do parent=${parent%/*}; done
+    parent=$(cd -P -- "$parent" && pwd -P) || return 1
+    if [[ $parent != "$prefix" && $parent != "$prefix"/?* ]]; then
+        echo "ERROR: $parent is not inside $prefix: not writing any keyboard layout" >&2
+        return 1
+    fi
+    mkdir -p -- "$preferences" || return 1
+    python3 -I "$stage/sugarplum-vm-keyboard-layout.py" "$1" "$preferences"
 }
 # The report on the apps, from the compositor's and the relay's logs and the apps' output.
 apple_skylight_report() {

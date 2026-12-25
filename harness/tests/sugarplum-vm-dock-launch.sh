@@ -2,6 +2,10 @@
 # Checkpoint 86 Part 2A Dock click-to-launch probe and reactivation/focus integration helper.
 # Sourced by sugarplum-vm-dock.sh for --apple-lsd dock-launch.
 # Caller sets work, stage, logs, sock, probe, dsmos_key, DPREFIX, app, app_pids, ws, images.
+# run_dock_launch starts Finder on Apple's own SkyLight. For it the caller also has the Mach relay running and
+# sugarplum-vm-apple-skylight.sh sourced, and reads finder_host_pid (Finder's host process) and windows_up (1 once Finder has a
+# drawn window). Dock, and Calculator, which RunningBoard starts, are on our pinned SkyLight.
+# sugarplum-vm-desktop-test.sh sources this file for the other functions, which need none of that.
 # shellcheck disable=SC2154,SC2034
 
 # shellcheck source=harness/sugarplum-vm-apps.sh
@@ -223,7 +227,7 @@ check_minimize() {
 run_dock_launch() {
     local dock_pid= dock_wid= deadline tile tile_count tile_x tile_y i
     local launched=0 calc_first_line attempt_dir calc_host_pid= owner
-    local calc_pid calc_asn finder_test finder_dir finder_images finder_first_line finder_host_pid
+    local calc_pid calc_asn finder_test finder_dir finder_images finder_first_line
     local finder_pid= finder_asn= non_desktop_deadline click_info wid fx fy fw fh cx cy
     local react_tile react_count react_x react_y react_ws_line
 
@@ -332,15 +336,15 @@ run_dock_launch() {
 
     finder_dir=$logs/finder
     mkdir -p "$finder_dir"
-    finder_images="$selection:$(paste -sd: "$stage/finder-images.txt")"
+    finder_images="$selection:$(paste -sd: "$stage/finder-images.txt"):$apple_skylight"
     trace_setup "$finder_dir/trace"
     finder_first_line=$(($(wc -l < "$logs/wayland.log") + 1))
-    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 SUGARPLUM_LOG=info,sugarplum_skylight_ffi::stubs=debug "${os_log_env[@]}" \
-        "SUGARPLUM_SKYLIGHT_WINDOWSERVER_SOCK=/Volumes/SystemRoot$sock" \
-        "SUGARPLUM_SKYLIGHT_LOG_FILE=/Volumes/SystemRoot$finder_dir/skylight.log" DYLD_SHARED_REGION=private \
+    timeout -k 3 240 darling shell /usr/bin/env STUB_VERBOSE=1 "SUGARPLUM_LOG=info,${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_readback=debug}" \
+        DYLD_PRINT_LIBRARIES=1 "${os_log_env[@]}" "SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock" \
+        "SUGARPLUM_LAYER_READBACK_LOG_FILE=/Volumes/SystemRoot$finder_dir/layer-readback.log" DYLD_SHARED_REGION=private \
         "DYLD_SHARED_CACHE_DIR=/Volumes/SystemRoot$work/media/dyld" \
         "DARLING_DYLD_CACHE_PROBE_IMAGE=$finder_images" OBJC_DISABLE_PREOPTIMIZATION=YES \
-        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$trace_inserts" \
+        "DYLD_INSERT_LIBRARIES=/usr/lib/libdarling_crash_trace.dylib:/usr/lib/libaqua-app-metadata-test.dylib$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib" \
         ${trace_env[@]+"${trace_env[@]}"} \
         "DARLING_DSMOS_KEY=$dsmos_key" \
         /System/Library/CoreServices/Finder.app/Contents/MacOS/Finder \
@@ -372,6 +376,7 @@ run_dock_launch() {
 
     # Prefer a non-1280x800 FinderTest or modal alert window if it flushes shortly after Desktop.
     click_info=$(pick_finder_click "$finder_pid" "$finder_first_line")
+    windows_up=1
     read -r wid fx fy fw fh cx cy <<< "$click_info"
     if ((fw == 1280 && fh == 800)); then
         non_desktop_deadline=$((SECONDS + 5))
@@ -389,6 +394,7 @@ run_dock_launch() {
     sleep 1.5
     list_front "$logs/finder-focused.list"
     aqua_snap "$sock" finder-focused 10
+    apple_skylight_window_list "$sock" finder-focused || true
     if [[ $(ws_active_pid) != "$finder_pid" ]]; then
         echo "Expected compositor active_pid=$finder_pid after Finder click, got '$(ws_active_pid)'" >&2
         return 1
@@ -414,6 +420,7 @@ run_dock_launch() {
     aqua_input 18 mouse "$logs/wayland.log" "$react_x,$react_y"
     sleep 2
     aqua_snap "$sock" reactivated 10
+    apple_skylight_window_list "$sock" reactivated || true
     list_front "$logs/reactivated.list"
 
     if ! tail -n "+$react_ws_line" "$logs/wayland.log" \

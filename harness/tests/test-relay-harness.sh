@@ -11,7 +11,7 @@
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
 #     pattern B, fails the run.
 # Needs Bash 5.
-# shellcheck disable=SC2034,SC2154,SC2329 # variables and stubs the functions eval'd from the runners read ($stage, $logs, $ws_pid, $app_pids)
+# shellcheck disable=SC2016,SC2034,SC2154,SC2329 # literal text of the runners, and variables and stubs the functions eval'd from the runners read ($stage, $logs, $ws_pid, $app_pids)
 set -Eeuo pipefail
 ((BASH_VERSINFO[0] >= 5)) || { echo "FAIL: needs Bash 5 (this is $BASH_VERSION); run it from the dev shell" >&2; exit 1; }
 here=$(cd "$(dirname "$0")" && pwd)
@@ -127,7 +127,7 @@ relay_uninstall "$tmp/never-installed"
 relay_uninstall "$tmp/prefix-cache"
 [[ -z $(find "$tmp/prefix-cache" -type f) ]] || fail "relay_uninstall left $(find "$tmp/prefix-cache" -type f)"
 # Every runner that installs the relay removes it in its cleanup function, which its EXIT trap runs.
-for runner in $(grep -lE '^relay_install ' "$here"/sugarplum-vm-*.sh); do
+for runner in $(grep -lE '^ *relay_install ' "$here"/sugarplum-vm-*.sh); do
     runner=${runner##*/}
     body=$(sed -n '/^cleanup() {/,/^}/p' "$here/$runner")
     [[ $body == *'relay_remove "$DPREFIX"'* || $body == *'relay_uninstall "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
@@ -164,6 +164,19 @@ for runner in "$finder" "$here/sugarplum-vm-native-events.sh"; do
         || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
     grep -q '^ *SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" ' "$runner" || fail "${runner##*/} does not give the compositor the layout"
 done
+# The Dock runner does the same for Finder in dock-launch, and only there. Dock keeps our SkyLight.
+dock=$here/sugarplum-vm-dock.sh
+order=$(sed -n '/^trap cleanup EXIT/,$p' "$dock" | grep -oE '^ *(source "\$stage/sugarplum-vm-dock-setup|apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$dock_timeout" darling shell)' | awk '{print $1}' | xargs)
+[[ $order == 'source apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Dock runner's steps: $order"
+for each in relay_install relay_wait; do
+    sed -n '/^if \[\[ ${dock_mode:-} == dock-launch \]\]; then$/,/^fi$/p' "$dock" | grep -q "^    $each " || fail "the Dock runner calls $each outside dock-launch"
+done
+finder_launch=$(sed -n '/^    timeout -k 3 240 darling shell/,/^    finder_host_pid=/p' "$here/sugarplum-vm-dock-launch.sh")
+for each in '$finder_dir/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
+    [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line in dock-launch lacks $each"
+done
+if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line in dock-launch still has variables of our SkyLight"; fi
+grep -q '^    finder_images=.*:$apple_skylight"$' "$here/sugarplum-vm-dock-launch.sh" || fail "Finder does not get Apple's SkyLight in dock-launch"
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh

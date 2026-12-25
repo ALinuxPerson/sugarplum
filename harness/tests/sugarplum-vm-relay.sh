@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, sugarplum-vm-native-events.sh and sugarplum-vm-finder.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
+# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and, in dock-launch, sugarplum-vm-dock.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
 # relay_install PREFIX SOCKET LOGFILE [IMAGES]  installs stage/sugarplum-mach-relay (and the client probe when staged) and the
 #                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot).
 #                                       With IMAGES (colon-separated) the relay gets those from the Big Sur cache in $work, as

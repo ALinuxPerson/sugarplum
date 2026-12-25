@@ -4,6 +4,11 @@
 # with the Calculator, Finder and Dock image lists, screenshots the first flush (dock-first) and a stack sample
 # at 20 s, then waits for Dock or the timeout (SUGARPLUM_HARNESS_DOCK_TIMEOUT, default 45 s, 10..600; 124 = Dock was
 # still running, the expected result for a healthy agent). Prints DOCK_WINDOWS creates= flushes= titles=.
+#
+# With --apple-lsd, `lifecycle`, `bundles`, `db`, `icons` and `dock-launch` run their own steps against Dock instead. Dock is on
+# our pinned SkyLight in every mode. dock-launch (sugarplum-vm-dock-launch.sh) also starts Finder, on Apple's own SkyLight: that
+# mode alone has the Mach relay, and once Finder was started it ends with the report and the APPLE_SKYLIGHT_* lines of
+# sugarplum-vm-finder.sh. It fails unless Finder loaded Apple's SkyLight; a degraded result does not change the exit status.
 set -euo pipefail
 umask 077
 work=$HOME/sugarplum-work
@@ -44,6 +49,10 @@ source "$stage/sugarplum-vm-os-log.sh"
 source "$stage/sugarplum-vm-trace.sh"
 # shellcheck source=harness/tests/sugarplum-vm-binaries.sh
 source "$stage/sugarplum-vm-binaries.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
+# shellcheck source=harness/tests/sugarplum-vm-apple-skylight.sh
+source "$stage/sugarplum-vm-apple-skylight.sh"
 aqua_prefix_ensure finder "$DPREFIX"
 exe=/System/Library/CoreServices/Dock.app/Contents/MacOS/Dock
 echo "daefa8a250c97dbf4e08e0d36a66b67a82669f811a639ad65608b3159f3cc3bd  $DPREFIX$exe" | sha256sum -c -
@@ -70,6 +79,13 @@ if [[ ! -s $stage/dock-images.txt ]]; then
     exit 1
 fi
 app_pids=()
+# For the verdict on Finder in dock-launch (sugarplum-vm-apple-skylight.sh).
+apps=(finder)
+mode=${dock_mode:-dock}
+windows_up=0 # 1 once Finder has a drawn window
+# The routines Finder asks for that the server is known to leave unhandled, as in sugarplum-vm-finder.sh.
+apple_skylight_expected_unhandled=(HWCaptureWindowListToIOSurface)
+keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 stock_root=/usr/local/libexec/darling
 stock=$stock_root/usr/lib/dyld
 prior=$(stat -c %y "$stock")
@@ -83,7 +99,20 @@ fi
 cleanup() {
     rc=$?
     set +e
+    if [[ -n ${finder_host_pid:-} ]]; then
+        if kill -0 "$finder_host_pid" 2>/dev/null; then
+            app_end='Finder was running at the end of the run'
+        else
+            wait "$finder_host_pid"
+            app_end="Finder exited rc=$?"
+        fi
+        snapshot_processes "$logs/failed-processes.txt"
+    fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
+    if [[ ${dock_mode:-} == dock-launch ]]; then
+        cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null
+        relay_uninstall "$DPREFIX"
+    fi
     for child in "${app_pids[@]}"; do
         kill "$child" 2>/dev/null
         wait "$child"
@@ -126,9 +155,14 @@ cleanup() {
         fi
     fi
     rm -f "$sock"
+    if [[ -f $logs/finder/app.log ]]; then apple_skylight_report; fi
     after=$(stat -c %y "$stock")
     echo "Stock dyld mtime before=$prior after=$after"
     [[ $prior == "$after" ]] || rc=1
+    if [[ -f $logs/finder/app.log ]]; then
+        apple_skylight_image_line finder "$logs/finder/app.log" || { [[ $rc != 0 ]] || rc=1; }
+        apple_skylight_verdict "$logs/windowserver.log"
+    fi
     exit "$rc"
 }
 lsd=$DPREFIX/var/log/sugarplum-launchservicesd.log
@@ -160,17 +194,14 @@ sample_host() {
 sample_host
 if [[ ${dock_mode:-} == dock-launch ]]; then
     source "$stage/sugarplum-vm-dock-setup.sh"
+    apple_skylight_forget_windows com.apple.finder
+    apple_skylight_keyboard_layout "$keyboard_layout"
+    # The images of launchservicesd, from the same list: the relay tells it which app is in front.
+    relay_install "$DPREFIX" "$sock" "$logs/mach-relay.log" "$(paste -sd: "$stage/dist/experiments/big-sur-cache/calculator-boundary-selection.txt")"
 fi
-timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
-# Darling resets the system version on boot. Restore the same identity as the controls.
-version=/System/Library/CoreServices/SystemVersion.plist
-probe=$stage/dist/experiments/big-sur-cache
-timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays$version" "$version" </dev/null >> "$logs/setup.log" 2>&1
-timeout -k 2 10 darling shell sw_vers </dev/null >> "$logs/setup.log" 2>&1
-grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
-grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
 aqua_backend_enter "$logs/compositor.pid"
-SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
+SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" SUGARPLUM_WINDOWSERVER_LOG_FILE="$logs/windowserver.log" \
+    SUGARPLUM_LOG=info,sugarplum_windowserver=debug,sugarplum_windowserver_base=debug \
     aqua_backend_exec "${SUGARPLUM_HARNESS_WINDOWSERVER_BIN:-$work/bin/sugarplum-windowserver}" --socket "$sock" --width 1280 --height 800 > "$logs/wayland.log" 2>&1 &
 ws=$!
 echo "$ws" > "$logs/compositor.pid"
@@ -180,6 +211,18 @@ for ((i=0; i<75; i++)); do
 done
 test -S "$sock"
 grep -q "$(aqua_backend_started_pattern)" "$logs/wayland.log"
+# The relay connects to the compositor as launchd loads its job, so Darling boots after the compositor.
+timeout -k 3 25 darling shell uname -a </dev/null >> "$logs/setup.log" 2>&1
+# Darling resets the system version on boot. Restore the same identity as the controls.
+version=/System/Library/CoreServices/SystemVersion.plist
+probe=$stage/dist/experiments/big-sur-cache
+timeout -k 2 10 darling shell /bin/cp -f "/Volumes/SystemRoot$probe/overlays$version" "$version" </dev/null >> "$logs/setup.log" 2>&1
+timeout -k 2 10 darling shell sw_vers </dev/null >> "$logs/setup.log" 2>&1
+grep -Eq '^ProductVersion:[[:space:]]+11\.7\.11$' "$logs/setup.log"
+grep -Eq '^BuildVersion:[[:space:]]+20G1443$' "$logs/setup.log"
+if [[ ${dock_mode:-} == dock-launch ]]; then
+    relay_wait "$logs/mach-relay.log" || { echo 'the relay did not start (see relay-launchd.log)' >&2; exit 1; }
+fi
 aqua_check_binaries "$ws" "$DPREFIX"
 images=/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit:/System/Library/PrivateFrameworks/RemoteViewServices.framework/Versions/A/RemoteViewServices
 images+=:/usr/lib/libFosl_dynamic.dylib

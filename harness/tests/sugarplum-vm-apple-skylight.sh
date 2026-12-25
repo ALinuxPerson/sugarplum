@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh and sugarplum-vm-finder.sh): the images
-# that select it, which one an app got, the compositor's window lists, the report on a run and the verdict lines of
-# sugarplum-vm-apple-skylight.py.
+# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh and, for
+# Finder in dock-launch, sugarplum-vm-dock.sh): the images that select it, which one an app got, the compositor's window lists,
+# the report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
 # $mode, $windows_up (1 once the windows the runner waits for are up), $apple_skylight_expected_unhandled,
@@ -56,10 +56,11 @@ apple_skylight_layout_line() { # WSLOG
         --expect-letters "${apple_skylight_expected_letters:-}"
 }
 # Informational: how long the app took to draw after each press (no verdict reads it). Only in the modes with one app, because
-# the log does not say which process a click went to.
+# the log does not say which process a click went to. So not in dock-launch either: $apps has only Finder there, but most of the
+# clicks go to Dock.
 apple_skylight_latency_line() {
     local pid
-    ((${#apps[@]} == 1)) || return 0
+    [[ ${#apps[@]} == 1 && $mode != dock-launch ]] || return 0
     pid=$(python3 -I "$stage/sugarplum-vm-apple-skylight.py" pid "$1" "$logs" --app "${apps[0]}")
     if [[ -z $pid ]]; then
         echo 'APPLE_SKYLIGHT_LATENCY none (no Mach connection logged)'
@@ -211,8 +212,8 @@ for w in d["windows"]:
             if [[ -f $log ]]; then tail -n 25 "$log" | sed 's/^/   | /'; else echo "   (no log at $log)"; fi
         }
         helper_section launchservicesd '/CoreServices/launchservicesd|apple-launchservicesd' "$DPREFIX/var/log/apple-launchservicesd.stderr"
-        helper_section 'RunningBoard (the empty RunningBoard library only; no sugarplum-runningboardd job)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
-        helper_section 'lsd (not started by this runner)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
+        helper_section 'RunningBoard (sugarplum-runningboardd; a job in dock-launch only)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
+        helper_section 'lsd (a job in dock-launch only)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
         echo "-- launchservicesd lines the run copied: $(wc -l < "$logs/launchservicesd.log" 2>/dev/null || echo 0)"
         tail -n 20 "$logs/launchservicesd.log" 2>/dev/null || true
         echo "== last 30 relay lines"

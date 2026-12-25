@@ -4,6 +4,7 @@ use sugarplum_models::{
 };
 use zerocopy::IntoBytes;
 
+use super::display_state::DisplayStateSeed;
 use super::*;
 use crate::formats::plist::Plist;
 use crate::message::{Message, MigError, encode_request};
@@ -619,7 +620,16 @@ fn the_occlusion_switch_and_the_display_system_state_decode_from_the_recording()
     else {
         panic!("wrong routine");
     };
-    assert_eq!((state.first, state.second), (Word(0), Word(0)));
+    assert_eq!(state.seed, DisplayStateSeed(0));
+    // The seed is one little-endian number, low word first, right after the NDR.
+    let ask = GetDisplaySystemState {
+        seed: DisplayStateSeed(0x0807_0605_0403_0201),
+    };
+    let bytes = RequestMessage::encode(&ask);
+    assert_eq!(bytes.len(), 40);
+    assert_eq!(bytes[32..], [1, 2, 3, 4, 5, 6, 7, 8]);
+    let decoded = GetDisplaySystemState::decode(&Message::parse(&bytes).unwrap());
+    assert_eq!(decoded, Ok(ask));
     // The recorded reply is complex with one out-of-line descriptor, as ours is.
     let reply = ArrayReply::<GetDisplaySystemState>::new(Vec::new());
     let ours = ReplyMessage::encode(&reply);

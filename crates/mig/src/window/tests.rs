@@ -281,15 +281,9 @@ fn plist_values_decode_booleans_reals_and_both_string_kinds() {
 }
 
 #[test]
-fn the_recorded_devices_are_a_plist_and_the_display_state_has_its_seed_in_place() {
-    use crate::session::{RECORDED_DEVICES, RECORDED_DISPLAY_SYSTEM_STATE, display_system_state};
+fn the_recorded_devices_are_a_plist() {
+    use crate::session::RECORDED_DEVICES;
     assert!(RECORDED_DEVICES.as_bytes().starts_with(b"bplist00") && RECORDED_DEVICES.len() == 827);
-    assert_eq!(RECORDED_DISPLAY_SYSTEM_STATE.len(), 2534);
-    assert_eq!(&RECORDED_DISPLAY_SYSTEM_STATE[4..12], &8u64.to_le_bytes());
-    assert_eq!(display_system_state(8), RECORDED_DISPLAY_SYSTEM_STATE);
-    let other = display_system_state(0x1_0000_0009);
-    assert_eq!(&other[4..12], &0x1_0000_0009_u64.to_le_bytes());
-    assert_eq!(other[12..], RECORDED_DISPLAY_SYSTEM_STATE[12..]);
 }
 
 #[test]

@@ -1,5 +1,9 @@
 //! Apple's session-level routines: which notifications a connection wants, the application a client registers, the front
 //! process, and the state of the displays.
+//!
+//! What the server tells of the display, and the seeds of its configuration, are in `display_state`.
+
+mod display_state;
 
 use sugarplum_mig::message::MigError;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -13,7 +17,7 @@ use sugarplum_mig::session::{
     PackagesEnableConnectionWindowModificationNotificationsReply, RECORDED_DEVICES,
     ServerMightHaveAccelerationReply, SessionDeathWatchPortReply, SetConnectionNotifyInterests,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
-    SetProcessNotifyInterests, Word, display_system_state,
+    SetProcessNotifyInterests, Word,
 };
 use sugarplum_models::{
     ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
@@ -23,6 +27,8 @@ use sugarplum_windowserver_base::{Backings, Effects};
 
 use crate::MachWindowServer;
 use crate::request::{Answer, done, reply};
+
+pub(crate) use display_state::DisplayDescription;
 
 const PROC_NOT_FOUND: ReturnCode = ReturnCode::PROC_NOT_FOUND;
 const PARAM_ERR: ReturnCode = ReturnCode::PARAM_ERR;
@@ -136,18 +142,20 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
-    /// empty array. Otherwise the state, which is the reference VM's recorded one with our seed in it.
-    pub(super) fn display_state(&self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
-        let cached = u64::from(ask.first.0) | (u64::from(ask.second.0) << 32);
-        let full = cached != self.display_seed;
+    /// empty array. Otherwise the state of the session's display.
+    pub(super) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
+        let config = self.server.display();
+        let seeds = self.display_description.seeds(config);
+        let full = ask.seed != seeds.state;
         tracing::debug!(
-            "display system state pid={} cached_seed={cached} seed={} answer={}",
+            "display system state pid={} cached_seed={} seed={} answer={}",
             pid.0,
-            self.display_seed,
+            ask.seed,
+            seeds.state,
             if full { "full" } else { "unchanged" }
         );
         let state = if full {
-            display_system_state(self.display_seed)
+            display_state::system_state(config, seeds).encode()
         } else {
             Vec::new()
         };
@@ -281,12 +289,82 @@ pub(super) fn devices() -> Answer {
 
 #[cfg(test)]
 mod tests {
+    use sugarplum_mig::connection::DisplayChangedSeedCheckValidity;
     use sugarplum_mig::message::Message;
-    use sugarplum_models::PortKind;
+    use sugarplum_mig::session::display_state::{DisplayStateSeed, DisplaySystemState};
+    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PortKind};
     use sugarplum_protocol::ServerMessage;
+    use sugarplum_windowserver_base::{Config, WindowServer};
 
     use super::*;
-    use crate::request::tests::{call, code, effects, header, mach_client, retcode, server};
+    use crate::request::tests::{
+        NoPixels, call, code, effects, header, mach_client, retcode, server,
+    };
+
+    #[test]
+    fn a_changed_display_configuration_gets_new_seeds_and_the_old_ones_are_refused() {
+        let ask_state = |server: &mut MachWindowServer<NoPixels>, client, cached| {
+            let ask = GetDisplaySystemState {
+                seed: DisplayStateSeed(cached),
+            };
+            let reply = call(
+                server,
+                client,
+                header(30, 2),
+                PortKind::Session,
+                &RequestMessage::encode(&ask),
+            );
+            let message = Message::parse(&reply).unwrap();
+            match message.region(0).unwrap() {
+                [] => None,
+                state => Some(DisplaySystemState::decode(state).unwrap()),
+            }
+        };
+        let is_current = |server: &mut MachWindowServer<NoPixels>, client, seed| {
+            let ask = DisplayChangedSeedCheckValidity {
+                seed: DisplayChangedSeed(seed),
+            };
+            let reply = call(
+                server,
+                client,
+                header(30, 3),
+                PortKind::Connection,
+                &RequestMessage::encode(&ask),
+            );
+            reply[36] != 0
+        };
+        let mut server = server();
+        // Nothing changes the configuration of a session yet, so another session takes this one's place.
+        let config = Config {
+            desktop: DesktopSize::new(1440, 900),
+            scale: DisplayScale::new(2),
+            keyboard_layout: "us".to_string(),
+            hotkeys: false,
+        };
+        let first = server.server.display();
+        server.server = WindowServer::new(config, NoPixels);
+        let client = mach_client(&mut server, 30);
+        // Whichever request comes first after the change sees it.
+        assert!(!is_current(&mut server, client, 4));
+        assert!(is_current(&mut server, client, 5));
+        let state = ask_state(&mut server, client, 8).expect("the cached state is out of date");
+        assert_eq!(state.seeds.state, DisplayStateSeed(9));
+        assert_eq!(state.seeds.changed, DisplayChangedSeed(5));
+        let mode = state.displays[0].mode().unwrap();
+        assert_eq!(mode.size, DesktopSize::new(1440, 900));
+        assert_eq!(
+            (mode.pixel_size.width, mode.pixel_size.height),
+            (2880, 1800)
+        );
+        // Asking again changes nothing, and going back to the first configuration is a change too.
+        assert_eq!(ask_state(&mut server, client, 9), None);
+        assert!(is_current(&mut server, client, 5));
+        let seeds = server.display_description.seeds(first);
+        assert_eq!(
+            (seeds.state, seeds.changed),
+            (DisplayStateSeed(10), DisplayChangedSeed(6))
+        );
+    }
 
     fn create_application(pid: u32, low: u32) -> CreateApplication {
         CreateApplication {

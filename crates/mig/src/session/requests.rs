@@ -5,6 +5,7 @@ mod impls;
 
 use sugarplum_models::{Pid, ProcessSerialNumber};
 
+use super::display_state::DisplayStateSeed;
 use super::{GestureMask, NotifyKind, Word};
 use crate::body::{List, LossyText, MAX_NAME};
 use crate::macros::request;
@@ -193,20 +194,17 @@ request! {
 request! {
     /// `GetDisplaySystemState` (32003): the display system's state, asked 2473 times in the four recordings.
     ///
-    /// Request (simple, 40 bytes): NDR and the 64-bit seed of the state the client has cached, as two words. SkyLight's
+    /// Request (simple, 40 bytes): NDR and the 64-bit seed of the state the client has cached. SkyLight's
     /// `get_current_display_system_state` sends `cached->seed` (0 when it has none; it is the value at wire offset 4 of
     /// the state it decoded) and, in the recordings, the seed is 0 in 43 requests and 8 in the other 2430. Reply
     /// ([`ArrayReply`](super::ArrayReply), 56 bytes): complex with one out-of-line region and its byte count. Recorded: the 43 with seed 0 got
     /// 2534 bytes (the serialized state, identical in the 23 whose region the dump kept), the other 2430 got address 0, size 0
     /// and count 0, meaning "unchanged". The client's decode: a reply whose region is empty returns its cached state, which
-    /// is NULL when it has none, so with an empty answer it asks again on every use; a non-empty one is decoded as
-    /// u32, u64 seed, four u32 (one a bool), the display count at 0x20 and then each display with its modes (the recorded
-    /// reply is [`RECORDED_DISPLAY_SYSTEM_STATE`](super::RECORDED_DISPLAY_SYSTEM_STATE), served as it is apart from the seed).
+    /// is NULL when it has none, so with an empty answer it asks again on every use; a non-empty one is a
+    /// [`DisplaySystemState`](super::display_state::DisplaySystemState).
     #[derive(Copy, Eq)]
     GetDisplaySystemState = 32003 {
-        /// The low word of the client's cached seed: 0 in 43 requests and 8 in 2430.
-        first: Word,
-        /// The high word: 0 in 2473 of 2473.
-        second: Word,
+        /// The client's cached seed: 0 in 43 requests and 8 in 2430.
+        seed: DisplayStateSeed,
     }
 }

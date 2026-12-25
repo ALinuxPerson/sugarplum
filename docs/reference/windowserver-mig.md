@@ -321,10 +321,8 @@ Two more were seen only when Calculator ran on our server, and are in no recordi
 | [CreateWindow](windowserver-mig/windows.md#createwindow) | [#114](https://github.com/ALinuxPerson/sugarplum/issues/114) |
 | [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) | [#118](https://github.com/ALinuxPerson/sugarplum/issues/118) |
 | [GetDevices](windowserver-mig/events.md#getdevices) | [#111](https://github.com/ALinuxPerson/sugarplum/issues/111) |
-| [DisplayChangedSeedCheckValidity](windowserver-mig/displays-and-spaces.md#displaychangedseedcheckvalidity) | [#119](https://github.com/ALinuxPerson/sugarplum/issues/119) |
 | [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) | [#112](https://github.com/ALinuxPerson/sugarplum/issues/112) |
 | [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) | [#113](https://github.com/ALinuxPerson/sugarplum/issues/113) |
-| [GetDisplaySystemState](windowserver-mig/displays-and-spaces.md#getdisplaysystemstate) | [#110](https://github.com/ALinuxPerson/sugarplum/issues/110) |
 
 GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerson/sugarplum/issues/120)), although its [entry](windowserver-mig/events.md#getportstreamoutofline) says answered: the server builds the stream itself, in layouts copied from recorded events.
 

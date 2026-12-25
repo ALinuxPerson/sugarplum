@@ -77,7 +77,7 @@ impl ArrayRoutine for GetDevices {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-// The count is the byte length: 2534 in 43 replies, 0 in 2430.
+// The count is the byte length: 2534 in 43 replies, 0 in 2430. The array is an encoded `DisplaySystemState`, or empty.
 impl ArrayRoutine for GetDisplaySystemState {
     type Array = Vec<u8>;
     const BYTES_PER_COUNT: usize = 1;

@@ -13,13 +13,75 @@ Gets the state of all displays, unless the client's cached copy is current.
 | | Offset | Type | Meaning | Tag |
 | --- | --- | --- | --- | --- |
 | request | 32 | u64 | seed of the client's cached state, 0 for none; 8 in 2430 samples, 0 in 43 | [mac] |
-| reply | 28 | ool | the state, 2534 bytes; empty when the cached state is current | [mac] |
+| reply | 28 | ool | the [state](#display-state), 2534 bytes; empty when the cached state is current | [mac] |
 | reply | 52 | u32 | byte count | [mac] |
 
-- The state is a field-by-field archive with no alignment: `u32`, the seed as `u64` at byte 4, four `u32`, the display count at byte 0x20, then each display with its modes. [binary] The other fields are not decoded.
 - A client that never got a full state asks again on every use. [binary]
 
-Our server: recorded. The reference VM's 2534 bytes (one 1280×800 display) with our seed, or empty when the seed matches. [#110](https://github.com/ALinuxPerson/sugarplum/issues/110).
+Our server: answered. One display in one mode, with the session's size, refresh rate and scale, or empty when the seed matches. The seed starts at 8 and goes up when the display configuration changes, which no session does yet. The display's identity (id, vendor, model, UUID, color space) and the fields nobody understands have the values of the reference VM's screen.
+
+#### Display state
+
+What `GetDisplaySystemState` returns: every display and its modes, field by field, little-endian and without alignment. The code is [`display_state.rs`](../../../crates/mig/src/session/display_state.rs), and what our server puts in it is chosen in the [server's module of the same name](../../../crates/windowserver-mach/src/session/display_state.rs). Offsets and types are [binary]: CoreDisplay writes them and SkyLight reads them. Read this way, the recorded 2534 bytes end exactly at the last field.
+
+| Offset | Type | Meaning | Recorded |
+| --- | --- | --- | --- |
+| 0x00 | u32 | unknown | 0 |
+| 0x04 | u64 | seed of the state, which the client sends back | 8 |
+| 0x0c | u32 | display-changed seed (`SLSDisplayChangedSeed`) | 4 |
+| 0x10 | u32 | display-mapping-changed seed (`SLSDisplayMappingChangedSeed`) | 1 |
+| 0x14 | u32 | a boolean, unknown | 0 |
+| 0x18 | u32 | unknown | 0 |
+| 0x1c | u32 | where the configuration comes from: 0 unset, 1 hardware default, 2 saved preferences, 3 unknown, 4 app request | 1 |
+| 0x20 | u32 | number of displays | 5 |
+
+The reference VM has one real display and four offline 1×1 ones, with ids 0x3f003d to 0x3f0040.
+
+**Display**, from its own start:
+
+| Offset | Type | Meaning | Recorded |
+| --- | --- | --- | --- |
+| 0x00 | u32 | not 0: a 16-byte link description follows the display | 0 |
+| 0x04 | u32 | display id | 0x5b81c5c0 |
+| 0x08 | u32 × 2 | mirror parent, hardware mirror master | 0, 0 |
+| 0x10 | u32 | unit number | |
+| 0x14 | u32 | OpenGL mask, `1 << unit` | |
+| 0x18 | u32 | unit again. If it differs from 0x10, the client takes the id XOR 0x7fffffff | |
+| 0x1c | u32 × 2 | unknown | 0, 0 (0x33 on the spares) |
+| 0x24 | u32 | rotation | 0 |
+| 0x28 | u32 | id of the display's color space: the one whose [CopyColorSpace](#copycolorspace) reply is an ICC profile [inferred] | 0x7ba06ee3 (0 on the spares) |
+| 0x2c | u32 | unknown | 1 |
+| 0x30 | u32 × 3 | vendor, model, serial number | 0x756e6b6e, 0x717, 0 |
+| 0x3c | 16 bytes | UUID | all 0xff |
+| 0x4c | 4 f64 | bounds in points | 0, 0, 1280, 800 |
+| 0x6c | 4 f64 | bounds to use instead while flag 0xc0 is set | the same |
+| 0x8c | 4 f64 | unknown rectangle | the same |
+| 0xac | 2 f64 | a size, unknown | 0, 0 |
+| 0xbc | 20 × u8 | flags, below | |
+| 0xd0 | u32 × 2 | unknown | 0, 0 |
+| 0xd8 | u32 | number of modes, which follow from 0xdc | 9 |
+| end | i32 | index of the current mode | 8 |
+
+Flags, one byte each: 0xbc OpenGL acceleration, 0xbd asleep, 0xbf built in, 0xc0 use the second bounds, 0xc1 does not dim, 0xc3 always in a mirror set, 0xc7 in a hardware mirror set, 0xc8 in a mirror set, 0xc9 main, 0xca online, 0xcd stereo. A display is active if it is online and awake, 0xc2 is 1 and 0xc5 is 0. The others are unknown; 0xbe, 0xc6 and 0xcc are 1 on the recorded display.
+
+**Mode**, from its own start:
+
+| Offset | Type | Meaning | Recorded, current mode |
+| --- | --- | --- | --- |
+| 0x00 | u32 | not 0: a count and that many 16-byte links follow the mode | 0 |
+| 0x04 | u32 × 2 | mode number, IOKit mode id (the number plus 1) | |
+| 0x0c | u32 × 2 | IOKit mode flags (`kDisplayMode…Flag`), twice; how the two differ is unknown | 0x2000409, 0x200040b |
+| 0x14 | f32 | refresh rate | |
+| 0x18 | u32 × 2 | size in **pixels** | 1280, 800 |
+| 0x20 | u32 × 2 | size in **points** | 1280, 800 |
+| 0x28 | u32 | bytes in a row, 4 per pixel | 5120 |
+| 0x2c | u32 × 2 | DPI, horizontal and vertical | 72, 72 |
+| 0x34 | f32 | pixels per point | 1 |
+| 0x38 | string | pixel encoding, ends with a 0 byte | `--------RRRRRRRRGGGGGGGGBBBBBBBB` |
+| then | u32 × 4 | depth, bits per pixel, bits per sample, samples per pixel | 4, 32, 8, 3 |
+| then | u8 | not 0: not a valid mode | 0 |
+
+The recording has no 2× mode. On macOS 27.2 the same description of a 2× mode has twice the pixels and DPI of the 1× mode with the same points, and 2 pixels per point. [mac]
 
 ### DisplayChangedSeedCheckValidity
 
@@ -32,7 +94,7 @@ Asks whether the display configuration is still the one with this seed.
 | request | 32 | u32 | display-changed seed, 4 in every sample | [mac] |
 | reply | 36 | u8 | 1 if still current (every sample) | [mac] |
 
-Our server: recorded. Compares with our seed, which is fixed at the recorded 4. [#119](https://github.com/ALinuxPerson/sugarplum/issues/119).
+Our server: answered. Compares with the server's own seed, which clients get in the [display state](#display-state). It starts at 4 and goes up when the display configuration changes, which no session does yet.
 
 ### DisplayGetRefreshTiming
 

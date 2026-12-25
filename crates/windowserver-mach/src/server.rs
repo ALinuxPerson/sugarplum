@@ -7,8 +7,8 @@ use sugarplum_keyboard::KeyTranslation;
 use sugarplum_mig::connection::SessionUser;
 use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DisplayChangedSeed, HostTime, Pid, PortHandle, ScreenshotError,
-    Seq, StructuralRegionId, SymbolicHotKey,
+    ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, ScreenshotError, Seq,
+    StructuralRegionId, SymbolicHotKey,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{
@@ -19,6 +19,7 @@ use sugarplum_windowserver_base::{
 use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
 use crate::front_report::FrontReports;
 use crate::memory::Memory;
+use crate::session::DisplayDescription;
 use crate::window::{MachWindow, WindowState};
 
 /// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
@@ -42,12 +43,8 @@ pub struct MachWindowServer<B> {
     pub(crate) color_spaces: ColorSpaces,
     /// The opcodes of transaction operations that were met and are not read, each logged once.
     pub(crate) unread_opcodes: FxHashSet<Opcode>,
-    /// The seed of the display system state Apple's SkyLight caches: it sends back the one it has, and gets the
-    /// state only when it differs. Starts at 8 (what the Big Sur reference VM answered) and is bumped by nothing yet:
-    /// the display configuration does not change after the session starts.
-    pub(crate) display_seed: u64,
-    /// The seed of the display configuration `DisplayChangedSeedCheckValidity` compares against: 4 as recorded.
-    pub(crate) display_changed_seed: DisplayChangedSeed,
+    /// The display configuration clients were last told of, with the seeds they send back.
+    pub(crate) display_description: DisplayDescription,
     /// The next number for a show or hide request queued for an application.
     pub(crate) next_service_request: u32,
     /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
@@ -67,8 +64,10 @@ pub struct MachWindowServer<B> {
 impl<B: Backings> MachWindowServer<B> {
     /// An empty session of the user `session_user`.
     pub fn new(config: Config, session_user: SessionUser, backings: B) -> Self {
+        let server = WindowServer::new(config, backings);
+        let display_description = DisplayDescription::new(server.display());
         Self {
-            server: WindowServer::new(config, backings),
+            server,
             session_user,
             clients: Clients::default(),
             windows: FxHashMap::default(),
@@ -76,8 +75,7 @@ impl<B: Backings> MachWindowServer<B> {
             memory: Memory::default(),
             color_spaces: ColorSpaces::default(),
             unread_opcodes: FxHashSet::default(),
-            display_seed: 8,
-            display_changed_seed: DisplayChangedSeed(4),
+            display_description,
             next_service_request: 1,
             presenters: FxHashMap::default(),
             structural: BTreeMap::new(),

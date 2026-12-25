@@ -10,12 +10,13 @@ use crate::support::{NoPixels, ask, client_with_window, reply, retcode, send, se
 #[test]
 fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_that_has_it() {
     use sugarplum_mig::session::GetDisplaySystemState;
+    use sugarplum_mig::session::display_state::{DisplayStateSeed, DisplaySystemState};
+    use sugarplum_models::DisplayChangedSeed;
     let mut server = server();
     let (client, _) = client_with_window(&mut server, 900);
-    let ask = |server: &mut MachWindowServer<NoPixels>, seed: u32, token: u32| {
+    let ask = |server: &mut MachWindowServer<NoPixels>, seed: u64, token: u32| {
         let request = RequestMessage::encode(&GetDisplaySystemState {
-            first: sugarplum_mig::session::Word(seed),
-            second: sugarplum_mig::session::Word(0),
+            seed: DisplayStateSeed(seed),
         });
         reply(&send(
             server,
@@ -28,8 +29,18 @@ fn the_display_state_is_sent_to_a_client_that_has_none_and_withheld_from_one_tha
     };
     let state = ask(&mut server, 0, 20);
     let message = Message::parse(&state).unwrap();
-    assert_eq!(message.region(0).map(<[u8]>::len), Some(2534));
-    assert_eq!(&message.region(0).unwrap()[4..12], &8u64.to_le_bytes());
+    let state = DisplaySystemState::decode(message.region(0).unwrap()).unwrap();
+    assert_eq!(state.seeds.state, DisplayStateSeed(8));
+    assert_eq!(state.seeds.changed, DisplayChangedSeed(4));
+    let [display] = &state.displays[..] else {
+        panic!("{} displays", state.displays.len());
+    };
+    let (config, mode) = (server.server().display(), display.mode().unwrap());
+    assert_eq!(display.bounds.size, config.size.to_f64());
+    assert_eq!(
+        (mode.size, mode.pixel_size),
+        (config.size, config.pixel_size())
+    );
     let unchanged = ask(&mut server, 8, 21);
     assert_eq!(
         Message::parse(&unchanged)

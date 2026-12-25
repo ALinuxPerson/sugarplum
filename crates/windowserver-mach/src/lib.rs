@@ -6,7 +6,7 @@
 //!
 //! - `request`: takes a request the relay forwards, has it decoded, and hands it to its handler.
 //! - `handshake`: a session, a connection, and who a connection is.
-//! - `session`: the session port's routines.
+//! - `session`: the session port's routines, and what clients are told of the session's display.
 //! - `shmem`: the pages a process shares with the server.
 //! - `connection`: the connection-level routines and what is kept for each connection.
 //! - `window`: the window routines and what is kept for each window.

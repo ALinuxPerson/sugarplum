@@ -49,7 +49,8 @@ impl Outcome {
             | Call::GetSpaceManagementMode(_)
             | Call::GetDockRectWithReason(_)
             | Call::GetWindowServerTimebase(_)
-            | Call::GetDebugOptions(_) => Self::Answered,
+            | Call::GetDebugOptions(_)
+            | Call::GetDisplaySystemState(_) => Self::Answered,
             Call::SetProcessNotifyInterests(_)
             | Call::SetConnectionNotifyInterests(_)
             | Call::SetNotifications(_)
@@ -61,8 +62,7 @@ impl Outcome {
             | Call::GetDisplayShmem(_)
             | Call::GetRealtimeDisplayInfoShmem(_)
             | Call::SessionDeathWatchPort(_)
-            | Call::GetDevices(_)
-            | Call::GetDisplaySystemState(_) => Self::Provisional,
+            | Call::GetDevices(_) => Self::Provisional,
             Call::Window(call) => window::outcome(call),
             Call::Connection(call) => connection::outcome(call),
             Call::Spaces(call) => spaces::outcome(call),

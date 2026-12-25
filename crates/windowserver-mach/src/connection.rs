@@ -155,8 +155,10 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(status_reply(SetPressureConfigurationOverride::ID, code))
             }
             C::SeedValid(request) => {
-                let current = request.seed == self.display_changed_seed;
-                reply(bool_reply::<DisplayChangedSeedCheckValidity>(current))
+                let seeds = self.display_description.seeds(self.server.display());
+                reply(bool_reply::<DisplayChangedSeedCheckValidity>(
+                    request.seed == seeds.changed,
+                ))
             }
             C::CompleteService(request) => {
                 // Dequeueing took it off the queue already: completing is the client's acknowledgement.

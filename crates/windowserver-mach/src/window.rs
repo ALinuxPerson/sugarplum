@@ -400,7 +400,8 @@ impl<B: Backings> MachWindowServer<B> {
             W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
                 // As the overlay's SLSMoveWindowOnMatchingDisplayChangedSeed: move, and only while the seed is current.
-                if request.seed == self.display_changed_seed {
+                let seeds = self.display_description.seeds(self.server.display());
+                if request.seed == seeds.changed {
                     let (wid, origin) = (request.wid, request.point);
                     self.apply_request(pid, ClientMessage::Move { wid, origin }, fx);
                 }

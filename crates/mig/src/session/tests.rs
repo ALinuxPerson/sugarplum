@@ -676,3 +676,56 @@ fn every_field_of_a_reply_has_its_own_place() {
         [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
     );
 }
+
+#[test]
+fn whole_replies_the_recordings_do_not_pin() {
+    fn payload<const N: usize>(words: [u32; N]) -> Vec<u8> {
+        words.map(u32::to_le_bytes).concat()
+    }
+    // The three bytes after a switch's boolean, which Big Sur leaves uninitialized, are zero.
+    let modification = PackagesEnableConnectionWindowModificationNotificationsReply { value: true };
+    let expected = [0, 40, 0, 0, 0, 29572, 0, 1, 0, 1];
+    assert_eq!(modification.encode(), payload(expected));
+    let occlusion = PackagesEnableConnectionOcclusionNotificationsReply { value: true };
+    let expected = [0, 40, 0, 0, 0, 29570, 0, 1, 0, 1];
+    assert_eq!(occlusion.encode(), payload(expected));
+
+    // A status that is not success is all there is: `procNotFound`, -600.
+    let refused = SetNotificationsReply {
+        status: ReturnCode(-600),
+        word: Word(2),
+    };
+    let expected = [0, 36, 0, 0, 0, 29419, 0, 1, 0xffff_fda8];
+    assert_eq!(refused.encode(), payload(expected));
+
+    let watch = SessionDeathWatchPortReply {
+        port: PortHandle(2),
+    };
+    let expected = [0x8000_0000, 40, 0, 0, 0, 29104, 1, 2, 0, 0x14_0000];
+    assert_eq!(watch.encode(), payload(expected));
+
+    let dock = GetDockRectWithReasonReply {
+        rect: DesktopRect::new(-1, 2, 3, 4),
+        reason: DockReason(5),
+        orientation: DockOrientation::Other(6),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        0, 60, 0, 0, 0, 29547,
+        0, 1, 0,
+        0xbf80_0000, 0x4000_0000, 0x4040_0000, 0x4080_0000,
+        5, 6,
+    ];
+    assert_eq!(dock.encode(), payload(expected));
+
+    // Two `u64` ids: 16 bytes after the message, and a count of 2.
+    let spaces = ArrayReply::<CopySpaces>::new([3u64, 4].as_bytes().to_vec());
+    #[rustfmt::skip]
+    let expected = [
+        0x8000_0000, 56, 0, 0, 0, 29624, 1,
+        0, 0, 0x0100_0101, 16,
+        0, 1, 2,
+        3, 0, 4, 0,
+    ];
+    assert_eq!(spaces.encode(), payload(expected));
+}

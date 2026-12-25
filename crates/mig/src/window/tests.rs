@@ -440,6 +440,28 @@ fn every_field_of_a_reply_has_its_own_place() {
     }
 }
 
+#[test]
+fn whole_replies_that_create_a_window_and_that_answer_a_boolean() {
+    let create = CreateWindowReply {
+        state: PortHandle(2),
+        wid: WindowId(3),
+        connection: ConnectionId(4),
+        unknown: 5,
+        one: 6,
+        color_space: ColorSpaceId(7),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        0x8000_0000, 68, 0, 0, 0, 29563, 1,
+        2, 0, 0x11_0000,
+        0, 1, 3, 4, 5, 6, 7,
+    ];
+    assert_eq!(create.encode(), expected.map(u32::to_le_bytes).concat());
+    let ordered = BoolReply::<WindowIsOrderedIn>::new(true);
+    let expected = [0, 40, 0, 0, 0, 29611, 0, 1, 0, 1];
+    assert_eq!(ordered.encode(), expected.map(u32::to_le_bytes).concat());
+}
+
 /// A request in the relay's form, from its words after the header.
 fn recorded_request(id: MessageId, words: &[u32]) -> Vec<u8> {
     let size = (HEADER_LEN + size_of_val(words)) as u32;

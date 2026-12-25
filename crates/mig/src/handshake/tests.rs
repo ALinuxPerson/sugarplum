@@ -64,3 +64,41 @@ fn every_field_of_a_reply_has_its_own_place() {
         [0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8]
     );
 }
+
+#[test]
+fn whole_replies_name_the_relays_ports() {
+    fn payload<const N: usize>(words: [u32; N]) -> Vec<u8> {
+        words.map(u32::to_le_bytes).concat()
+    }
+    // `PortHandle::SESSION` and `CONNECTION`, sent with `MAKE_SEND`.
+    let (complex, make_send) = (0x8000_0000, 0x14_0000);
+    let (session, connection) = (0xffff_fffe, 0xffff_ffff);
+    let version = GetCoreGraphicsServerVersionReply {
+        version: ServerVersion(2),
+        unknown: UnknownWord(3),
+        session_flag: UnknownWord(4),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        complex, 60, 0, 0, 0, 29100, 1,
+        session, 0, make_send,
+        0, 1, 2, 3, 4,
+    ];
+    assert_eq!(version.encode(), payload(expected));
+    let port = NewConnectionPortReply {
+        cid: ConnectionId(2),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        complex, 52, 0, 0, 0, 29900, 1,
+        connection, 0, make_send,
+        0, 1, 2,
+    ];
+    assert_eq!(port.encode(), payload(expected));
+    let pid = ConnectionGetPidAndVersionReply {
+        pid: Pid(2),
+        version: UnknownWord(3),
+    };
+    let expected = [0, 44, 0, 0, 0, 29901, 0, 1, 0, 2, 3];
+    assert_eq!(pid.encode(), payload(expected));
+}

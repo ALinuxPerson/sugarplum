@@ -327,7 +327,10 @@ pub(crate) fn buffer_for(
 /// # Safety
 ///
 /// `context_id` and `port` must each be null or valid for a `u32` write. They are only written.
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "writes through the two out pointers that the C caller passes"
+)]
 pub unsafe fn create_layer_context(cid: u32, context_id: *mut u32, port: *mut u32) -> i32 {
     let library = library();
     if context_id.is_null() || port.is_null() {
@@ -370,7 +373,10 @@ pub unsafe fn create_layer_context(cid: u32, context_id: *mut u32, port: *mut u3
 /// # Safety
 ///
 /// `context` must be null or a live `CAContext`.
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "retains the `CAContext` that the C caller passes as a raw pointer"
+)]
 pub unsafe fn set_window_layer_context(cid: u32, wid: u32, context: *mut c_void) -> i32 {
     let library = library();
     // SAFETY: the caller guarantees null or a live CAContext.
@@ -398,7 +404,7 @@ pub unsafe fn set_window_layer_context(cid: u32, wid: u32, context: *mut c_void)
 }
 
 #[cfg(test)]
-#[allow(unsafe_code)]
+#[allow(unsafe_code, reason = "the tests call the two unsafe functions above")]
 mod tests {
     use super::*;
 

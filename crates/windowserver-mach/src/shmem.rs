@@ -23,7 +23,7 @@ impl<B: Backings> MachWindowServer<B> {
         fx: &mut Effects,
     ) -> Answer {
         let scoreboard = self.scoreboard(client, fx);
-        let event_source = self.page(client, pid, Page::EventSource, &[], fx);
+        let event_source = self.page(client, pid, Page::EventSource, fx);
         let (Some(scoreboard), Some(event_source)) = (scoreboard, event_source) else {
             return Err(MigError::BadArguments);
         };
@@ -40,11 +40,27 @@ impl<B: Backings> MachWindowServer<B> {
         }
         let kind = Page::EventScoreboard;
         let cursor = CursorLocation(self.server.pointer_position());
-        let page = self.new_memory(client, kind.size(), &[], kind.access(), fx)?;
-        self.memory_write(client, page, CursorLocation::OFFSET, &cursor.encode(), fx);
+        let page = self.new_memory(client, kind.size(), kind.access(), fx)?;
+        self.write_cursor(client, page, cursor, fx);
         let scoreboard = Scoreboard { page, cursor };
         self.memory.scoreboards.insert(client, scoreboard);
         Some(page)
+    }
+
+    /// Write the pointer's position to one scoreboard, `page` on `socket`.
+    fn write_cursor(
+        &self,
+        socket: ConnectionId,
+        page: PortHandle,
+        cursor: CursorLocation,
+        fx: &mut Effects,
+    ) {
+        let bytes = cursor.encode();
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "CORRECTNESS: `CursorLocation` gives both the offset in the scoreboard and the bytes Apple's SkyLight reads there, and both callers pass a page made as a scoreboard"
+        )]
+        self.memory_write_unvalidated(socket, page, CursorLocation::OFFSET, &bytes, fx);
     }
 
     /// Write the pointer's position to every scoreboard that holds another one, ahead of everything else in `fx`: an app reads
@@ -62,7 +78,7 @@ impl<B: Backings> MachWindowServer<B> {
         }
         let after = std::mem::take(&mut fx.deliveries);
         for (socket, page) in moved {
-            self.memory_write(socket, page, CursorLocation::OFFSET, &cursor.encode(), fx);
+            self.write_cursor(socket, page, cursor, fx);
         }
         fx.deliveries.extend(after);
     }
@@ -74,9 +90,9 @@ impl<B: Backings> MachWindowServer<B> {
         pid: Pid,
         fx: &mut Effects,
     ) -> Answer {
-        let state = self.page(client, pid, Page::DisplayState, &[], fx);
-        let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, &[], fx);
-        let callbacks = self.page(client, pid, Page::DisplayCallbacks, &[], fx);
+        let state = self.page(client, pid, Page::DisplayState, fx);
+        let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, fx);
+        let callbacks = self.page(client, pid, Page::DisplayCallbacks, fx);
         let (Some(state), Some(read_only_info), Some(callbacks)) =
             (state, read_only_info, callbacks)
         else {
@@ -97,7 +113,7 @@ impl<B: Backings> MachWindowServer<B> {
         fx: &mut Effects,
     ) -> Answer {
         let info = self
-            .page(client, pid, Page::RealtimeDisplayInfo, &[], fx)
+            .page(client, pid, Page::RealtimeDisplayInfo, fx)
             .ok_or(MigError::BadArguments)?;
         reply(ReplyMessage::encode(&GetRealtimeDisplayInfoShmemReply {
             info,

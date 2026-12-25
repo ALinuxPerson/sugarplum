@@ -424,7 +424,7 @@ impl<B: Backings> MachWindowServer<B> {
 
     /// `GetRealtimeDisplayDataShmemPort`: the process's page of realtime display data.
     fn display_data_port(&mut self, client: ConnectionId, pid: Pid, fx: &mut Effects) -> Answer {
-        let page = self.page(client, pid, Page::RealtimeDisplayData, &[], fx);
+        let page = self.page(client, pid, Page::RealtimeDisplayData, fx);
         page.map_or(Err(MigError::BadArguments), |page| {
             reply(display_data_port_reply(page))
         })

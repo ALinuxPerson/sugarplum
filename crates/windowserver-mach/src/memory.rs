@@ -119,31 +119,29 @@ fn command(to: ConnectionId, message: ServerMessage, payload: Vec<u8>) -> Delive
 }
 
 impl<B: Backings> MachWindowServer<B> {
-    /// The handle of `page` on `client`'s connection, asking the relay to make it (zeroed, then holding
-    /// `contents` from its start) the first time. `None` once the connection has used all its handles.
+    /// The handle of `page` on `client`'s connection, asking the relay to make it, zeroed, the first time. `None` once the
+    /// connection has used all its handles.
     pub(crate) fn page(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         page: Page,
-        contents: &[u8],
         fx: &mut Effects,
     ) -> Option<PortHandle> {
         if let Some(&handle) = self.memory.pages.get(&(client, pid, page)) {
             return Some(handle);
         }
         // Each page has its own access: read-only only where the client is known to map it read-only (`Page::access`).
-        let handle = self.new_memory(client, page.size(), contents, page.access(), fx)?;
+        let handle = self.new_memory(client, page.size(), page.access(), fx)?;
         self.memory.pages.insert((client, pid, page), handle);
         Some(handle)
     }
 
-    /// Ask the relay to make an object of `size` bytes holding `contents` from its start.
+    /// Ask the relay to make a zeroed object of `size` bytes. `None` once the connection has used all its handles.
     pub(crate) fn new_memory(
         &mut self,
         client: ConnectionId,
         size: u32,
-        contents: &[u8],
         access: MemoryAccess,
         fx: &mut Effects,
     ) -> Option<PortHandle> {
@@ -159,20 +157,16 @@ impl<B: Backings> MachWindowServer<B> {
             },
             Vec::new(),
         ));
-        if !contents.is_empty() {
-            let write = ServerMessage::MachMemoryWrite {
-                handle,
-                offset: 0,
-                len: contents.len() as u32,
-            };
-            fx.deliveries
-                .push(command(client, write, contents.to_vec()));
-        }
         Some(handle)
     }
 
     /// Write `bytes` at `offset` of an object on `client`'s connection.
-    pub(super) fn memory_write(
+    ///
+    /// Nothing checks that something belongs at `offset` or that `bytes` make sense there: the relay only refuses a write that
+    /// does not fit in the object. Apple's code in every app that maps the page trusts what it reads, so a wrong write can
+    /// make those apps misbehave or crash. Write through a function that takes the page's typed value, or justify the call as
+    /// `docs/RUST_STYLE.md` says.
+    pub(super) fn memory_write_unvalidated(
         &self,
         client: ConnectionId,
         handle: PortHandle,

@@ -108,7 +108,10 @@ pub const FAILURE: i32 = 1000;
 /// The C ABI of the library, for the C shim in `overlays/src/layer_readback.c`: the replacements for
 /// `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, which the shim lists in its `__DATA,__interpose` section, and what
 /// the shim's own replacements call once Apple's function has succeeded.
-#[allow(unsafe_code)]
+#[allow(
+    unsafe_code,
+    reason = "exporting an unmangled C symbol is unsafe, and the C callers pass raw pointers"
+)]
 mod abi {
     use std::ffi::c_void;
 

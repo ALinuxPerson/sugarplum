@@ -63,6 +63,8 @@ unsafe_op_in_unsafe_fn = "warn"
 broken_intra_doc_links = "warn"
 
 [workspace.lints.clippy]
+allow_attributes_without_reason = "warn"
+disallowed_methods = "warn"
 disallowed_types = "warn"
 missing_const_for_fn = "warn"
 missing_errors_doc = "warn"

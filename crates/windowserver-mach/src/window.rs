@@ -599,13 +599,9 @@ impl<B: Backings> MachWindowServer<B> {
         }
         // The window's state page stays read-write: nothing known says the client only reads it (unlike the
         // event and display pages), so it keeps the access the relay always gave.
-        let Some(state) = self.new_memory(
-            client,
-            WINDOW_STATE_PAGE_SIZE,
-            &[],
-            MemoryAccess::ReadWrite,
-            fx,
-        ) else {
+        let Some(state) =
+            self.new_memory(client, WINDOW_STATE_PAGE_SIZE, MemoryAccess::ReadWrite, fx)
+        else {
             return Err(MigError::BadArguments);
         };
         if let Some(kept) = self.window_state((pid, wid)) {

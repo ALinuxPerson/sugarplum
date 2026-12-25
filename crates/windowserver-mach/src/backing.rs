@@ -177,19 +177,14 @@ impl<B: Backings> MachWindowServer<B> {
         };
         let size = win.pixel_size();
         let backing = self.client_backing((pid, wid));
-        let generation = backing.generation;
         let info = match backing.info {
             Some(info) => info,
             None => {
-                let Some(info) = self.new_memory(
-                    client,
-                    PAGE_SIZE,
-                    &generation.to_bytes(),
-                    MemoryAccess::ReadOnly,
-                    fx,
-                ) else {
+                let Some(info) = self.new_memory(client, PAGE_SIZE, MemoryAccess::ReadOnly, fx)
+                else {
                     return failure;
                 };
+                self.write_generation(client, info, backing.generation, fx);
                 info
             }
         };
@@ -200,6 +195,21 @@ impl<B: Backings> MachWindowServer<B> {
         Ok(Some(ReplyMessage::encode(&GetWindowBackingInfoReply {
             info,
         })))
+    }
+
+    /// Write the generation to `info`, a window's info page on `owner`'s socket.
+    fn write_generation(
+        &self,
+        owner: ConnectionId,
+        info: PortHandle,
+        generation: BackingGeneration,
+        fx: &mut Effects,
+    ) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "CORRECTNESS: the generation is the first word of an info page, `to_bytes` gives that word, and both callers pass a window's info page"
+        )]
+        self.memory_write_unvalidated(owner, info, 0, &generation.to_bytes(), fx);
     }
 
     /// `GetWindowBackingPort`: the window's pixels, made for its current pixel size on first use. Only the owner may write
@@ -257,7 +267,7 @@ impl<B: Backings> MachWindowServer<B> {
             None => {
                 // At most the per-window limit, so it fits.
                 let Some(pixels) =
-                    self.new_memory(client, bytes as u32, &[], MemoryAccess::ReadWrite, fx)
+                    self.new_memory(client, bytes as u32, MemoryAccess::ReadWrite, fx)
                 else {
                     return failure;
                 };
@@ -465,7 +475,7 @@ impl<B: Backings> MachWindowServer<B> {
         backing.generation = backing.generation.next();
         let (generation, info, pixels) = (backing.generation, backing.info, backing.pixels.take());
         if let Some(info) = info {
-            self.memory_write(owner, info, 0, &generation.to_bytes(), fx);
+            self.write_generation(owner, info, generation, fx);
         }
         if let Some(pixels) = pixels {
             self.memory_destroy(owner, pixels, fx);

@@ -7,7 +7,10 @@
 //! The framework modules are behind the `frameworks` feature. [`mach`] and
 //! [`launch_services`] are not, and link nothing but libSystem.
 
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "this crate makes the calls to Darwin's C functions, so that the other crates need not"
+)]
 
 #[cfg(target_os = "macos")]
 mod late;

@@ -195,7 +195,10 @@ struct Recipient {
 impl Recipient {
     /// The fields every event starts with, in the order Big Sur sends them (the layout of its entered and exited events,
     /// which WindowServer makes itself). `owner` is field 52, `flags` field 59 and `window_height` field 106.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "each argument is a field of the event that the callers set differently"
+    )]
     fn base(
         &self,
         kind: u32,

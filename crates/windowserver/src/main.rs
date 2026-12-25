@@ -1,7 +1,10 @@
 //! The Sugarplum window server: the client sockets, input devices and screen
 //! around the state machine of [`sugarplum_windowserver_base`] and [`sugarplum_windowserver_mach`].
 
-#![allow(unsafe_code)]
+#![allow(
+    unsafe_code,
+    reason = "mapping a client's pixel file and making Smithay's EGL display and renderer are unsafe calls"
+)]
 
 mod compositor;
 mod cursor;

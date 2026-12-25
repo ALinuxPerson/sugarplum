@@ -133,9 +133,11 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
             esac
             left=$((left - 38))
         done
+        # The 1x references of this region, here and with a menu open, are from before Finder moved to Apple's SkyLight. They have
+        # not been recorded again, because the session runs at 2x on our VM.
         check_region "$image" 260x106+1020+24 \
             6d47d1a8ab7d7c4df5a8e4f10078ed8b245c65a2e2bb095169bd1133c4f9f532 \
-            44b847d64afb61130a317157f3746afa063bb26d46a17a494a40e67865d64346
+            4cbc441010487f7ea473ee3c133b5f6413f44505f59c42131528bf68fb585e7d
     }
     check_extras systemuiserver
 fi
@@ -214,10 +216,10 @@ if [[ ${2:-} == systemuiserver || ${2:-} == controlcenter ]]; then
         case $name in
             Eject) check_region "$open_snap" 260x106+1020+24 \
                 634cbf3c0b0f891ad046fe5746dcd5b42d4af2a46939569a405d831f23e1a797 \
-                c310d55cce9b7a152e74e79e25d2e821c2304c27f8da1d725adb5d740f2c82f5 ;;
+                7f10f68e4c3e61680efa77c5e7f091884bb909c718fe29aeb951db9e25a2d4b1 ;;
             TimeMachine) check_region "$open_snap" 260x106+1020+24 \
                 00ba66ae17033f50a16afbae49cee79f5c5a8ce48da6a13221d00dade9137da5 \
-                69767572434bae8cea163506675c0867be707ee799c26b75013ce716f29072f5 ;;
+                5dd0e8459a1bcd1287361d2a5b97f5bd1b0e993869ad9d2a5814d2e11ca50f07 ;;
         esac
         front finder "tracking-$name"
         mouse "$x,12"

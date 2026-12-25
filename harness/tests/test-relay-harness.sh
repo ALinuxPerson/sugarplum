@@ -126,9 +126,11 @@ relay_uninstall "$tmp/never-installed"
 # Uninstalling leaves no binary of ours for the binaries check of a later run without the relay.
 relay_uninstall "$tmp/prefix-cache"
 [[ -z $(find "$tmp/prefix-cache" -type f) ]] || fail "relay_uninstall left $(find "$tmp/prefix-cache" -type f)"
-# Every runner that installs the relay removes it in its cleanup function, which its EXIT trap runs.
+# Every runner that installs the relay removes it in its cleanup function, which its EXIT trap runs. For the desktop session the
+# launcher does it (test-sddm-session.sh).
 for runner in $(grep -lE '^ *relay_install ' "$here"/sugarplum-vm-*.sh); do
     runner=${runner##*/}
+    [[ $runner != sugarplum-vm-desktop.sh ]] || continue
     body=$(sed -n '/^cleanup() {/,/^}/p' "$here/$runner")
     [[ $body == *'relay_remove "$DPREFIX"'* || $body == *'relay_uninstall "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
     grep -q '^trap cleanup EXIT' "$here/$runner" || fail "$runner: cleanup is not the EXIT trap"

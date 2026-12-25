@@ -25,6 +25,7 @@ check:
     python3 harness/tests/sugarplum-vm-input-latency.py --self-test
     python3 harness/tests/sugarplum-vm-keyboard-layout.py --self-test
     bash harness/tests/test-relay-harness.sh
+    bash harness/tests/test-sddm-session.sh
     bash harness/tests/test-readiness.sh
     bash harness/tests/test-vm-forward.sh
     bash harness/tests/test-vm-current.sh

@@ -12,7 +12,7 @@
 # check evidence goes to ~/sugarplum-work/logs/sddm-session-<stamp>.XXXXXX/ (harness.log, PNGs, loginctl dumps,
 # a copy of the session logs). Steps a..h print PASS/FAIL/SKIP at the end; exit status is non-zero on any FAIL.
 # The EXIT trap (and a detached watchdog that survives SSH loss) stops the session windowserver, restores
-# /var/lib/sddm/state.conf and returns to KDE's VT. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
+# /var/lib/sddm/state.conf, removes session/keyboard-layout and returns to KDE's VT. Bounded by SUGARPLUM_HARNESS_SDDM_DEADLINE seconds (default 300).
 # shellcheck disable=SC2034  # aqua_input_dir is read by aqua_input
 set -Eeuo pipefail
 umask 077
@@ -111,6 +111,8 @@ source "$stage/sugarplum-vm-vt.sh"
 source "$stage/sugarplum-vm-input.sh"
 # shellcheck source=harness/tests/sugarplum-vm-binaries.sh
 source "$stage/sugarplum-vm-binaries.sh"
+# shellcheck source=harness/tests/sugarplum-vm-relay.sh
+source "$stage/sugarplum-vm-relay.sh"
 aqua_input_dir=$logs
 start=$SECONDS
 python=/usr/bin/python3
@@ -276,6 +278,8 @@ finish() {
     fi
     restore_state_conf || rc=1
     ensure_kde || { echo "VT_RESTORE_FAILED active=$(active_tty)"; rc=1; }
+    # An ordinary login must not get the layout of this run.
+    rm -f "$session/keyboard-layout" || log "could not remove $session/keyboard-layout"
     log "greeter pids now: $(greeter_pids | tr '\n' ' ')"
     dump_sessions > "$logs/sessions-final.txt"
     if [[ -n $ws_logdir && -d $ws_logdir ]]; then
@@ -341,10 +345,19 @@ setsid bash -c '
     if [[ -f $saved ]]; then
         sudo -A install -o "$(cut -d: -f1 "$saved.owner")" -g "$(cut -d: -f2 "$saved.owner")" -m "$(cat "$saved.mode")" "$saved" "$conf"
     fi
+    rm -f "$session/keyboard-layout"
     [[ -z $home || $(cat /sys/class/tty/tty0/active) == "tty$home" ]] || timeout 5 sudo -A chvt "$home"
 ' watchdog "$watchdog_file" "$$" "$deadline" "$logs/state.conf.saved" "$state_conf" "$session" "$SUDO_ASKPASS" "$kde_vt" \
     </dev/null >/dev/null 2>&1 &
 log "watchdog started deadline=${deadline}s+30"
+
+# The launcher gets the keyboard layout as a file too. finish() and the watchdog remove it, so it is only written now that both
+# are there.
+if [[ -n ${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-} ]]; then
+    printf '%s\n' "$SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT" > "$session/keyboard-layout"
+else
+    rm -f "$session/keyboard-layout"
+fi
 
 step_a() {
     local ok=0
@@ -456,6 +469,8 @@ step_e() {
     ws_logdir=$(readlink -f "$session/current")
     log "session logs: $ws_logdir"
     log "windowserver pid=$(ws_pid) active VT=$(active_tty)"
+    # The session installs the relay in the prefix, so what is there can only be checked once it serves.
+    wait_for 'the Mach relay' 90 relay_wait "$ws_logdir/mach-relay.log" 1 || return 1
     aqua_check_binaries "$(ws_pid)" "$work/prefix-apple-desktop" || return 1
     grep -iE 'libseat|logind|seatd' "$ws_logdir/wayland.log" "$ws_logdir/windowserver.log" 2>/dev/null | head -n 5 | tee "$logs/libseat.txt" || true
     loginctl show-session "$new_id" -p State -p Active | tee -a "$logs/session-show.txt"

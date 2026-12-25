@@ -17,6 +17,7 @@ use sugarplum_mig::formats::region::Region;
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::session::display_state::DisplayUnit;
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
@@ -1085,7 +1086,10 @@ fn the_session_port_shows_the_cursor_and_has_no_accelerators() {
         }
     }
     for (display, unit) in [(DisplayId::MAIN, 0), (DisplayId(0x3f_003d), 1)] {
-        let request = AcceleratorForDisplayNumber { display, unit };
+        let request = AcceleratorForDisplayNumber {
+            display,
+            unit: DisplayUnit(unit),
+        };
         let fx = send(&mut server, client, PortKind::Session, 9, &request.encode());
         let reply = reply(&fx);
         let message = Message::parse(&reply).unwrap();

@@ -25,11 +25,11 @@ use sugarplum_mig::window::{
     SetWindowHasAlpha, SetWindowListTags, SetWindowResolution, ShapeWindow, WindowIsOrderedIn,
 };
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DesktopSize,
+    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
-    MenuBarRect, OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind, ProcessSerialNumber,
-    Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel, WindowLocal,
-    WindowTags,
+    MenuBarRect, MenuBarTitle, OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind,
+    ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel,
+    WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Effects, Input, WindowKey};
@@ -1073,7 +1073,11 @@ fn a_symbolic_hot_keys_representation_is_its_default_on_the_session_port_with_or
 /// A `SetMenuBars` like the recorded ones: one bar with this image window, and a title highlighted at `highlight` if a menu
 /// is open.
 fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
-    let null = [f64::INFINITY, f64::INFINITY, 0.0, 0.0];
+    let title = |x| MenuBarTitle::new(euclid::point2(x, 0.0), euclid::size2(52.0, 24.0));
+    let null = MenuBarTitle::new(
+        euclid::point2(f64::INFINITY, f64::INFINITY),
+        euclid::Size2D::zero(),
+    );
     SetMenuBars {
         bars: vec![MenuBar {
             image: MenuBarImage {
@@ -1086,8 +1090,8 @@ fn menu_bars(image: WindowId, highlight: Option<f64>) -> SetMenuBars {
             space: SpaceId(0),
             reveal: 1.0,
             reveal_duration: 0.0,
-            available_space: 844,
-            titles: [highlight.map_or(null, |x| [x, 0.0, 52.0, 24.0]), null],
+            available_space: Some(DesktopLength::new(844)),
+            titles: [highlight.map_or(null, title), null],
         }],
         attributes: MenuBarAttributes {
             full_screen_fill_window: WindowId::NONE,

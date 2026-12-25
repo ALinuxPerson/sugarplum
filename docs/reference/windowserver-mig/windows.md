@@ -252,7 +252,7 @@ Sets or clears tag bits on a list of windows.
 | request | after | u32 | 0 to set (232 samples), 1 to clear (204) | [mac] |
 
 - With no windows the stub answers 0 and changes nothing. [binary]
-- Bits 15, 16, 19, 20 and 21 decide how a click activates the app; [`activation_tag`](../../../crates/models/src/window.rs) names them. [binary] The other bits are not decoded here.
+- Bits 15, 16, 19, 20 and 21 decide how a click activates the app; [`WindowTags`](../../../crates/models/src/window.rs) names them. [binary] The other bits are not decoded here.
 
 Our server: answered. Changes the windows that the sender owns and skips the rest; status 1000 if the list names windows and it owns none.
 

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use sugarplum_keyboard::KeyTranslation;
-use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::connection::{ServiceRequestId, SessionUser};
 use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, ScreenshotError, Seq,
@@ -48,7 +48,7 @@ pub struct MachWindowServer<B> {
     /// What the session's special clients have said about it.
     pub(crate) session: SessionState,
     /// The next number for a show or hide request queued for an application.
-    pub(crate) next_service_request: u32,
+    pub(crate) next_service_request: ServiceRequestId,
     /// Connections that present buffers for their process's windows, and the process (`ClientMessage::Present`).
     pub(crate) presenters: FxHashMap<ConnectionId, Pid>,
     /// The structural regions clients added, by id, and the next id to hand out.
@@ -79,7 +79,7 @@ impl<B: Backings> MachWindowServer<B> {
             unread_opcodes: FxHashSet::default(),
             display_description,
             session: SessionState::default(),
-            next_service_request: 1,
+            next_service_request: ServiceRequestId(1),
             presenters: FxHashMap::default(),
             structural: BTreeMap::new(),
             next_structural_id: StructuralRegionId(1),

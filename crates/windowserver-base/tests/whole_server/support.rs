@@ -238,7 +238,7 @@ pub(crate) fn inputs(fx: &Effects) -> Vec<(ConnectionId, InputEvent)> {
 /// Set an app's background mask without a shape, as HIToolbox does when menu tracking starts.
 pub(crate) fn set_background_mask(server: &mut Server, client: Client, mask: EventMask) -> Effects {
     let message = ClientMessage::BackgroundEvents {
-        cid: 7,
+        cid: ConnectionId(7),
         mask,
         keep_shape: true,
         len: 0,

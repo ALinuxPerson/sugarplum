@@ -7,6 +7,13 @@ use crate::{DesktopLength, WindowId};
 /// The height of the menu bar, in desktop points.
 pub const MENU_BAR_HEIGHT: u32 = 24;
 
+/// The unit of a menu bar's own coordinates: points with the origin at the bar's top left corner.
+#[derive(Clone, Copy, Debug)]
+pub enum MenuBarLocal {}
+
+/// Where a title is on the menu bar, in fractional points. `CGRectNull`, which has an infinite origin, for none.
+pub type MenuBarTitle = euclid::Rect<f64, MenuBarLocal>;
+
 /// A rectangle in menu bar points, from the bar's top left corner.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MenuBarRect {

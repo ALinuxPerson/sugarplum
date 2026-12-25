@@ -53,7 +53,7 @@ impl Shape {
 /// Every app's background event shapes, by connection and `cid`.
 #[derive(Debug, Default)]
 pub(crate) struct Background {
-    shapes: BTreeMap<(ConnectionId, u32), Shape>,
+    shapes: BTreeMap<(ConnectionId, ConnectionId), Shape>,
     /// Which apps were sent each button's press and for which window, so its release reaches them
     /// wherever the pointer has gone.
     pressed: Vec<(MouseButton, ConnectionId, Option<Target>)>,
@@ -92,7 +92,7 @@ const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option
 
 impl<B: Backings> WindowServer<B> {
     /// The mask `client` last set for `cid`, empty if it set none.
-    pub(crate) fn background_mask(&self, client: ConnectionId, cid: u32) -> EventMask {
+    pub(crate) fn background_mask(&self, client: ConnectionId, cid: ConnectionId) -> EventMask {
         self.background
             .shapes
             .get(&(client, cid))
@@ -107,14 +107,14 @@ impl<B: Backings> WindowServer<B> {
     pub fn set_background(
         &mut self,
         client: ConnectionId,
-        cid: u32,
+        cid: ConnectionId,
         mask: EventMask,
         rects: Option<Vec<DesktopRect>>,
         fx: &mut Effects,
     ) {
         tracing::debug!(
             client = client.0,
-            cid,
+            cid = cid.0,
             mask = mask.bits(),
             rects = rects.as_ref().map(Vec::len),
             "background events"

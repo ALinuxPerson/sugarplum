@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use rustc_hash::FxHashSet;
 use sugarplum_mig::connection::{
-    EventCaptureOptions, HotKeyId, HotKeyMode, SetEventCapture, SetHotKey,
+    EventCaptureOptions, HotKeyId, HotKeyMode, ServiceRequestId, SetEventCapture, SetHotKey,
     SetSymbolicHotKeyWithOption,
 };
 use sugarplum_mig::formats::plist::Plist;
@@ -83,7 +83,7 @@ pub struct MachConnection {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ServiceRequest {
     /// The request number the client completes it by.
-    pub id: u32,
+    pub id: ServiceRequestId,
     /// The operation as the target gets it, which is not always the one `AppShowHideOp` sent (not decoded).
     pub op: u32,
     /// The process that asked is not recorded; the target is the queue's owner.

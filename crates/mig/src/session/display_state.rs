@@ -106,6 +106,8 @@ pub struct DisplaySystemState {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DisplayUnit(pub u32);
 
+wire!(newtype Field: DisplayUnit);
+
 /// A display's bit in OpenGL's display masks (`CGOpenGLDisplayMask`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OpenGlDisplayMask(pub u32);

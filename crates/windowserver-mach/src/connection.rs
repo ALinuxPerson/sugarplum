@@ -15,12 +15,12 @@ use sugarplum_mig::connection::{
     ForceWaitCursorActive, GetConnectionProperty, GetCursorScaleReply, GetOnScreenWindowCount,
     GetPortStreamOutofline, GetWindowListWithTags, GetWindowListWithTagsReply, IsCursorRegistered,
     IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
-    SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
-    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
-    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
-    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
-    accelerator_reply, array_reply, bool_reply, display_data_port_reply, key_focus_reply,
-    session_dictionary,
+    ServiceRequestId, SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty,
+    SetEventCapture, SetGlobalHotKeyOperatingMode, SetKeyTranslationTable,
+    SetPressureConfigurationOverride, SetRegisteredCursor, ShowCursor,
+    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
+    TrackingRegionSetIsEnabled, accelerator_reply, array_reply, bool_reply,
+    display_data_port_reply, key_focus_reply, session_dictionary,
 };
 use sugarplum_mig::message::{MigError, status_reply};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
@@ -292,7 +292,7 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<ObscureCursor>())
             }
             // No display has an accelerator. Its id is the unit, as in every recorded reply.
-            C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit))),
+            C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit.0))),
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
                 let count = self.windows_by_order(request.cid, true).count();
@@ -400,7 +400,7 @@ impl<B: Backings> MachWindowServer<B> {
                     return false;
                 }
                 let id = self.next_service_request;
-                self.next_service_request = self.next_service_request.wrapping_add(1);
+                self.next_service_request = ServiceRequestId(id.0.wrapping_add(1));
                 target
                     .service_requests
                     .push_back(ServiceRequest { id, op, psn });
@@ -474,7 +474,7 @@ impl<B: Backings> MachWindowServer<B> {
             .map(DesktopRect::from_box)
             .collect();
         self.server
-            .set_background(client, client.0, request.mask, Some(rects), fx);
+            .set_background(client, client, request.mask, Some(rects), fx);
         reply(done::<SetBackgroundEventMaskAndShape>())
     }
 
@@ -502,7 +502,7 @@ fn refuse<R: RequestMessage>() -> Answer {
 fn dequeue_service_request(mach: &mut MachConnection) -> Answer {
     let next = mach.service_requests.pop_front();
     words::<DequeueHideOrShowServiceReq, _>(next.map_or([0; 4], |next| {
-        [next.op, next.id, next.psn.high, next.psn.low]
+        [next.op, next.id.0, next.psn.high, next.psn.low]
     }))
 }
 

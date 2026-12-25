@@ -6,7 +6,9 @@
 mod raw;
 
 use color::{AlphaColor, Srgb};
-use sugarplum_models::{DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, SpaceId, WindowId};
+use sugarplum_models::{
+    DesktopLength, DisplayId, MenuBarRecord, MenuBarRect, MenuBarTitle, SpaceId, WindowId,
+};
 
 /// `SetMenuBars` (29490): the app's menu bars.
 ///
@@ -40,11 +42,10 @@ pub struct MenuBar {
     pub reveal: f32,
     /// `kSLMenuBarRevealDurationKey`, as sent. Its unit is not established: it is 0 in every sample.
     pub reveal_duration: f32,
-    /// `menuBarStatusBarAvailableSpace` in points, -1 if absent.
-    pub available_space: i32,
-    /// The highlighted titles in bar points, each x, y, width and height as sent; `CGRectNull` for none. The client fills
-    /// the second only when there are exactly two.
-    pub titles: [[f64; 4]; 2],
+    /// `menuBarStatusBarAvailableSpace`, `None` if absent, which is -1 on the wire. Any other number is as sent.
+    pub available_space: Option<DesktopLength>,
+    /// The highlighted titles, as sent; `CGRectNull` for none. The client fills the second only when there are exactly two.
+    pub titles: [MenuBarTitle; 2],
 }
 
 /// The windows that hold a bar's titles.
@@ -105,7 +106,9 @@ impl SetMenuBars {
         let Some(bar) = self.bars.first() else {
             return attributes;
         };
-        let [x, y, width, height] = bar.titles[0].map(|value| value as f32);
+        let MenuBarTitle { origin, size } = bar.titles[0];
+        let [x, y, width, height] =
+            [origin.x, origin.y, size.width, size.height].map(|value| value as f32);
         // `CGRectNull` has an infinite origin. Checked as `f32`, which a large `f64` overflows.
         let highlight = [x, y, width, height]
             .iter()
@@ -119,8 +122,7 @@ impl SetMenuBars {
         MenuBarRecord {
             image_window: bar.image.window,
             inactive_image_window: bar.inactive_image.window,
-            available_space: (bar.available_space >= 0)
-                .then(|| DesktopLength::new(bar.available_space)),
+            available_space: bar.available_space.filter(|space| space.get() >= 0),
             flags: bar.flags,
             revealed: bar.reveal != 0.0,
             highlight,
@@ -172,6 +174,10 @@ mod tests {
         request
     }
 
+    fn title(x: f64, y: f64, width: f64, height: f64) -> MenuBarTitle {
+        MenuBarTitle::new(euclid::point2(x, y), euclid::size2(width, height))
+    }
+
     fn typed(payload: &[u8]) -> SetMenuBars {
         match decode(PortKind::Connection, SetMenuBars::ID, payload) {
             Ok(Call::Window(WindowCall::MenuBars(request))) => request,
@@ -190,7 +196,7 @@ mod tests {
         let open = request(&hex(&[BAR, TITLE, NULL_RECT].concat()), 1);
         let decoded = typed(&open);
         assert_eq!(decoded.encode(), open);
-        let null = [f64::INFINITY, f64::INFINITY, 0.0, 0.0];
+        let null = title(f64::INFINITY, f64::INFINITY, 0.0, 0.0);
         let image = |window| MenuBarImage {
             window: WindowId(window),
             ..MenuBarImage::default()
@@ -206,8 +212,8 @@ mod tests {
                     space: SpaceId(0),
                     reveal: 1.0,
                     reveal_duration: 0.0,
-                    available_space: 844,
-                    titles: [[158.0, 0.0, 52.0, 24.0], null],
+                    available_space: Some(DesktopLength::new(844)),
+                    titles: [title(158.0, 0.0, 52.0, 24.0), null],
                 }],
                 attributes: MenuBarAttributes {
                     full_screen_fill_window: WindowId::NONE,
@@ -303,10 +309,14 @@ mod tests {
                 bar.reveal_duration.to_bits(),
                 bar.available_space
             ),
-            (0x2c2b_2a29, 0x302f_2e2d, 0x3433_3231)
+            (
+                0x2c2b_2a29,
+                0x302f_2e2d,
+                Some(DesktopLength::new(0x3433_3231))
+            )
         );
-        assert_eq!(bar.titles[0][0].to_bits(), 0x3c3b_3a39_3837_3635);
-        assert_eq!(bar.titles[1][3].to_bits(), 0x7473_7271_706f_6e6d);
+        assert_eq!(bar.titles[0].origin.x.to_bits(), 0x3c3b_3a39_3837_3635);
+        assert_eq!(bar.titles[1].size.height.to_bits(), 0x7473_7271_706f_6e6d);
         let attributes = decoded.attributes;
         assert_eq!(
             (
@@ -337,6 +347,32 @@ mod tests {
             ),
             (true, false)
         );
+    }
+
+    #[test]
+    fn any_available_space_and_title_encode_back_to_the_same_bytes() {
+        // A NaN with a payload, minus infinity, a negative width and minus zero.
+        let odd = "010000000000f8ff 000000000000f0ff 00000000000024c0 0000000000000080";
+        for (space, typed_space, recorded) in [
+            (-1, None, None),
+            (-2, Some(-2), None),
+            (i32::MIN, Some(i32::MIN), None),
+            (0, Some(0), Some(0)),
+        ] {
+            let mut bar = hex(&[BAR, odd, NULL_RECT].concat());
+            bar[48..52].copy_from_slice(&i32::to_le_bytes(space));
+            let payload = request(&bar, 1);
+            let decoded = typed(&payload);
+            assert_eq!(decoded.encode(), payload);
+            assert_eq!(
+                decoded.bars[0].available_space,
+                typed_space.map(DesktopLength::new)
+            );
+            assert_eq!(
+                decoded.record().available_space,
+                recorded.map(DesktopLength::new)
+            );
+        }
     }
 
     #[test]
@@ -391,7 +427,7 @@ mod tests {
     #[test]
     fn absent_and_odd_values_are_kept_out_of_the_record() {
         let mut request = typed(&request(&hex(&[BAR, TITLE, NULL_RECT].concat()), 1));
-        request.bars[0].available_space = -1;
+        request.bars[0].available_space = None;
         request.bars[0].reveal = 0.0;
         request.attributes.title_tint = AlphaColor::new([0.0; 4]);
         let record = request.record();
@@ -405,7 +441,7 @@ mod tests {
             Some([0, 255, 0, 128])
         );
         for odd in [f64::NAN, f64::NEG_INFINITY, 1e300] {
-            request.bars[0].titles[0] = [158.0, 0.0, odd, 24.0];
+            request.bars[0].titles[0] = title(158.0, 0.0, odd, 24.0);
             assert_eq!(request.record().highlight, None, "{odd}");
         }
     }

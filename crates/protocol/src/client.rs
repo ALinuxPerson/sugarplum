@@ -5,9 +5,9 @@ mod raw;
 use std::time::Duration;
 
 use sugarplum_models::{
-    BackingType, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions, GroupOrdering,
-    MenuBarRecord, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind, ReturnCode,
-    ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
+    BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, EventMask, FrontOptions,
+    GroupOrdering, MenuBarRecord, MessageId, OrderPlace, Pid, PixelScale, PixelSize, PortKind,
+    ReturnCode, ScreenshotFlags, Stride, WindowId, WindowLevel, WindowTags,
 };
 
 use crate::frame::opcode;
@@ -228,8 +228,8 @@ pub enum ClientMessage {
     /// shape's rectangles, see [`background`](crate::background). With
     /// `keep_shape`, the payload is empty and the shape already set stays.
     BackgroundEvents {
-        /// The connection ID the app set them for.
-        cid: u32,
+        /// The connection the app set them for.
+        cid: ConnectionId,
         /// The events it wants.
         mask: EventMask,
         /// Whether to keep the shape already set instead of replacing it.
@@ -239,8 +239,8 @@ pub enum ClientMessage {
     },
     /// Answered with [`BackgroundMask`](crate::BackgroundMask).
     BackgroundMask {
-        /// The connection ID the app set the mask for.
-        cid: u32,
+        /// The connection the app set the mask for.
+        cid: ConnectionId,
     },
     /// What the app's menu bar looks like (`SLSSetMenuBars`), sent on every change. WindowServer
     /// keeps one record per connection and draws the owner's; this message never changes the owner.
@@ -490,14 +490,14 @@ impl Encode for ClientMessage {
                 keep_shape,
                 len,
             } => {
-                frame.x.set(cid.cast_signed());
+                frame.x.set(cid.0.cast_signed());
                 frame.y.set(keep_shape.into());
                 frame.arg0.set(mask.bits().cast_signed());
                 frame.w.set(len);
                 Opcode::BackgroundEvents
             }
             Self::BackgroundMask { cid } => {
-                frame.x.set(cid.cast_signed());
+                frame.x.set(cid.0.cast_signed());
                 Opcode::BackgroundMask
             }
             Self::MenuBars(record) => {
@@ -644,13 +644,13 @@ impl Decode for ClientMessage {
             Opcode::PointerState => Self::PointerState,
             Opcode::DockBounds => Self::DockBounds,
             Opcode::BackgroundEvents => Self::BackgroundEvents {
-                cid: frame.x.get().cast_unsigned(),
+                cid: ConnectionId(frame.x.get().cast_unsigned()),
                 mask: EventMask::from_bits_retain(arg0.cast_unsigned()),
                 keep_shape: frame.y.get() != 0,
                 len: frame.w.get(),
             },
             Opcode::BackgroundMask => Self::BackgroundMask {
-                cid: frame.x.get().cast_unsigned(),
+                cid: ConnectionId(frame.x.get().cast_unsigned()),
             },
             Opcode::MenuBars => {
                 let text = MenuBarsText::from(frame.text);

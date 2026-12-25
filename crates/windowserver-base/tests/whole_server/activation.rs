@@ -2,7 +2,7 @@
 
 use sugarplum_models::{
     ConnectionId, FrontOptions, HostTime, MouseButton, OrderPlace, Pid, WindowId, WindowLevel,
-    WindowTags, activation_tag,
+    WindowTags,
 };
 use sugarplum_protocol::{AppPolicy, ClientMessage, Metadata, ServerMessage};
 use sugarplum_windowserver_base::{Effects, Input, Window, WindowKey};
@@ -166,10 +166,10 @@ const fn deferred_ordering(window: WindowKey) -> ClientMessage {
     ClientMessage::DeferredOrdering { wid: window.1 }
 }
 
-fn tags(window: WindowKey, bit: u8, clear: bool) -> ClientMessage {
+const fn tags(window: WindowKey, mask: WindowTags, clear: bool) -> ClientMessage {
     ClientMessage::WindowTags {
         wid: window.1,
-        mask: WindowTags::bit(bit),
+        mask,
         clear,
     }
 }
@@ -433,7 +433,7 @@ fn panel_setup() -> (Server, Client, Client, WindowKey, WindowKey) {
     let _ = send(
         &mut server,
         a,
-        tags(panel, activation_tag::PREVENTS_ACTIVATION, false),
+        tags(panel, WindowTags::PREVENTS_ACTIVATION, false),
     );
     let b_window = add_window(&mut server, b, "B", normal, rect(100, 100, 200, 200));
     let _ = send(
@@ -561,13 +561,13 @@ fn a_front_request_ends_the_key_focus() {
 #[test]
 fn tag_bits_other_than_16_are_stored_but_change_nothing_about_a_click() {
     let (mut server, a, _, a_window, _) = two_apps();
-    for bit in [
-        activation_tag::AVOIDS_ACTIVATION,
-        activation_tag::DEFER_ORDERING,
-        activation_tag::DEFER_ACTIVATION,
-        activation_tag::IGNORE_AS_FRONT_WINDOW,
+    for tag in [
+        WindowTags::AVOIDS_ACTIVATION,
+        WindowTags::DEFER_ORDERING,
+        WindowTags::DEFER_ACTIVATION,
+        WindowTags::IGNORE_AS_FRONT_WINDOW,
     ] {
-        let _ = send(&mut server, a, tags(a_window, bit, false));
+        let _ = send(&mut server, a, tags(a_window, tag, false));
     }
     let metadata: Metadata = exchange(
         &mut server,

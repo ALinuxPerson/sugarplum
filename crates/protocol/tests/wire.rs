@@ -166,9 +166,9 @@ fn client_messages_keep_their_frames() {
         (C::Spaces { len: 80 }, (19, 0, 0, 0, 80, 0, 0, 9), text(b"")),
         (C::PointerState, (20, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::DockBounds, (21, 0, 0, 0, 0, 0, 0, 9), text(b"")),
-        (C::BackgroundEvents { cid: 5, mask: EventMask::from_bits_retain(0x302), keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
-        (C::BackgroundEvents { cid: 5, mask: EventMask::from_bits_retain(0x302), keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
-        (C::BackgroundMask { cid: 5 }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
+        (C::BackgroundEvents { cid: ConnectionId(5), mask: EventMask::from_bits_retain(0x302), keep_shape: false, len: 32 }, (22, 0, 5, 0, 32, 0, 0x302, 9), text(b"")),
+        (C::BackgroundEvents { cid: ConnectionId(5), mask: EventMask::from_bits_retain(0x302), keep_shape: true, len: 0 }, (22, 0, 5, 1, 0, 0, 0x302, 9), text(b"")),
+        (C::BackgroundMask { cid: ConnectionId(5) }, (23, 0, 5, 0, 0, 0, 0, 9), text(b"")),
         (C::MenuBars(MenuBarRecord::default()), (25, 0, 0, 0, 0, 0, 0, 9), text(b"")),
         (C::MenuBars(open_menu_bar()), (25, 120, 121, 758, 2, 0, 1 | 2 | 4 | 8 | 64, 9), open_menu_bar_text()),
         (C::MenuBars(MenuBarRecord { rtl: true, increased_contrast: true, ..MenuBarRecord::default() }), (25, 0, 0, 0, 0, 0, 16 | 32, 9), text(b"")),
@@ -291,7 +291,7 @@ fn server_messages_keep_their_frames() {
 fn bits_without_a_name_survive_the_wire() {
     let mask = EventMask::from_bits_retain(0xee5c_ffde);
     let message = ClientMessage::BackgroundEvents {
-        cid: 5,
+        cid: ConnectionId(5),
         mask,
         keep_shape: true,
         len: 0,

@@ -345,7 +345,7 @@ fn event_types_without_a_name_survive_a_round_trip() {
 fn the_routines_the_fixture_lacks_round_trip_too() {
     use crate::connection::{
         AppShowHideOp, CompleteServiceReq, ConnectionCall, CopyColorSpace,
-        DequeueHideOrShowServiceReq,
+        DequeueHideOrShowServiceReq, ServiceRequestId,
     };
     let windows = [
         WindowCall::Owner(GetWindowOwner { wid: WindowId(7) }),
@@ -387,7 +387,10 @@ fn the_routines_the_fixture_lacks_round_trip_too() {
                 low: 0x33033,
             },
         }),
-        ConnectionCall::CompleteService(CompleteServiceReq { id: 0xc, zero: 0 }),
+        ConnectionCall::CompleteService(CompleteServiceReq {
+            id: ServiceRequestId(0xc),
+            zero: 0,
+        }),
         ConnectionCall::Dequeue(DequeueHideOrShowServiceReq),
         ConnectionCall::ColorSpace(CopyColorSpace {
             id: ColorSpaceId(0x7ba0_6ee3),

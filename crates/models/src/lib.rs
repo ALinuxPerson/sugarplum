@@ -37,7 +37,7 @@ pub use input::{
     KeyboardType, Modifiers, MouseButton, MouseButtons, VirtualKeycode, XkbKeycode,
 };
 pub use mach::{MemoryAccess, PortKind};
-pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarRecord, MenuBarRect};
+pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
 pub use process::ProcessSerialNumber;
 pub use space::{SpaceLevel, SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
@@ -48,5 +48,5 @@ pub use surfaces::{Surface, Surfaces};
 pub use time::HostTime;
 pub use window::{
     BackingType, FrontOptions, GroupOrdering, InvalidOrderMode, OrderMode, OrderPlace, WindowLevel,
-    WindowRole, WindowTags, activation_tag,
+    WindowRole, WindowTags,
 };

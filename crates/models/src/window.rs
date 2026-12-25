@@ -271,33 +271,33 @@ bitflags::bitflags! {
     }
 }
 
-/// Window tag bits that decide whether a click on the window activates its app, by their index in
-/// the little-endian tag value. The indices are those Big Sur 20G1443's `SLSSet...` setters use;
-/// the semantics are from their names.
-pub mod activation_tag {
-    /// `SLSSetAvoidsActivation`.
-    pub const AVOIDS_ACTIVATION: u8 = 15;
-    /// `SLSSetPreventsActivation`, set on every `NSWindowStyleMaskNonactivatingPanel` panel.
-    pub const PREVENTS_ACTIVATION: u8 = 16;
-    /// `SLSSetDeferOrdering`.
-    pub const DEFER_ORDERING: u8 = 19;
-    /// `SLSSetDeferActivation`.
-    pub const DEFER_ACTIVATION: u8 = 20;
-    /// `SLSSetIgnoreAsFrontWindow`.
-    pub const IGNORE_AS_FRONT_WINDOW: u8 = 21;
-}
-
 /// A window's 128 tag bits.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, derive_more::From, derive_more::Into)]
 pub struct WindowTags(pub [u8; 16]);
 
+/// The tags that decide whether a click on the window activates its app. The bits are those Big Sur 20G1443's `SLSSet...`
+/// setters use; the semantics are from their names.
+impl WindowTags {
+    /// `SLSSetAvoidsActivation`.
+    pub const AVOIDS_ACTIVATION: Self = Self::bit(15);
+    /// `SLSSetPreventsActivation`, set on every `NSWindowStyleMaskNonactivatingPanel` panel.
+    pub const PREVENTS_ACTIVATION: Self = Self::bit(16);
+    /// `SLSSetDeferOrdering`.
+    pub const DEFER_ORDERING: Self = Self::bit(19);
+    /// `SLSSetDeferActivation`.
+    pub const DEFER_ACTIVATION: Self = Self::bit(20);
+    /// `SLSSetIgnoreAsFrontWindow`.
+    pub const IGNORE_AS_FRONT_WINDOW: Self = Self::bit(21);
+}
+
 impl WindowTags {
     /// Only bit `n` set, counting from the least significant bit of the first byte. Bits past 127
     /// are not representable and give no tags.
-    pub fn bit(n: u8) -> Self {
+    pub const fn bit(n: u8) -> Self {
         let mut tags = [0; 16];
-        if let Some(byte) = tags.get_mut(usize::from(n / 8)) {
-            *byte = 1 << (n % 8);
+        let byte = (n / 8) as usize;
+        if byte < tags.len() {
+            tags[byte] = 1 << (n % 8);
         }
         Self(tags)
     }
@@ -398,6 +398,22 @@ mod tests {
         assert_eq!(WindowTags::bit(127).0[15], 0x80);
         assert_eq!(WindowTags::bit(128), WindowTags::default());
         assert_eq!(WindowTags::bit(20).as_u128(), 1 << 20);
+        for n in 128..=u8::MAX {
+            assert_eq!(WindowTags::bit(n), WindowTags::default());
+        }
+    }
+
+    #[test]
+    fn the_activation_tags_are_the_bits_of_big_surs_setters() {
+        for (tag, bits) in [
+            (WindowTags::AVOIDS_ACTIVATION, 0x8000),
+            (WindowTags::PREVENTS_ACTIVATION, 0x1_0000),
+            (WindowTags::DEFER_ORDERING, 0x8_0000),
+            (WindowTags::DEFER_ACTIVATION, 0x10_0000),
+            (WindowTags::IGNORE_AS_FRONT_WINDOW, 0x20_0000),
+        ] {
+            assert_eq!(tag.as_u128(), bits);
+        }
     }
 
     #[test]

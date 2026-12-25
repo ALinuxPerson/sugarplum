@@ -8,7 +8,6 @@ use sugarplum_keyboard::Key;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, Modifiers,
     MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
-    activation_tag,
 };
 use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
 
@@ -436,9 +435,7 @@ impl<B: Backings> WindowServer<B> {
         let Some(win) = self.windows.get(key).filter(|win| win.mapped) else {
             return false;
         };
-        let prevents = win
-            .tags
-            .contains(WindowTags::bit(activation_tag::PREVENTS_ACTIVATION));
+        let prevents = win.tags.contains(WindowTags::PREVENTS_ACTIVATION);
         self.stacking.raise_in_level(key, &self.windows);
         tracing::debug!(pid = key.0.0, wid = key.1.0, prevents, "click activation");
         if prevents {

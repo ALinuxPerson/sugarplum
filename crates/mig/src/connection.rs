@@ -118,6 +118,13 @@ pub struct HotKeyId(pub u64);
 
 wire!(newtype u64: HotKeyId);
 
+/// The number the server gives a show or hide request, by which the client that carried it out completes it
+/// ([`CompleteServiceReq`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ServiceRequestId(pub u32);
+
+wire!(newtype Field: ServiceRequestId);
+
 bitflags! {
     /// How [`SetHotKey`] sets a hot key. The meanings are read from the server's binary; the names are ours.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

@@ -24,7 +24,7 @@ fn set_background(
 ) -> Effects {
     let payload = sugarplum_protocol::background::encode(rects);
     let message = ClientMessage::BackgroundEvents {
-        cid: 7,
+        cid: ConnectionId(7),
         mask,
         keep_shape: false,
         len: payload.len() as u32,
@@ -175,10 +175,16 @@ fn a_mask_alone_keeps_the_shape_and_is_read_back() {
     let (app, _) = connect(&mut server, 10);
     server.place_pointer(DesktopPoint::new(500, 500));
     let mask = |server: &mut Server| {
-        exchange(server, app, ClientMessage::BackgroundMask { cid: 7 })
-            .body::<sugarplum_protocol::BackgroundMask>()
-            .expect("mask")
-            .mask
+        exchange(
+            server,
+            app,
+            ClientMessage::BackgroundMask {
+                cid: ConnectionId(7),
+            },
+        )
+        .body::<sugarplum_protocol::BackgroundMask>()
+        .expect("mask")
+        .mask
     };
     assert_eq!(mask(&mut server).bits(), 0);
     let _ = set_background(&mut server, app, CROSSINGS, &[rect(200, 0, 50, 50)]);
@@ -188,7 +194,7 @@ fn a_mask_alone_keeps_the_shape_and_is_read_back() {
         seq: Seq::default(),
     };
     let keep = ClientMessage::BackgroundEvents {
-        cid: 7,
+        cid: ConnectionId(7),
         mask: CROSSINGS | EventMask::MOUSE_MOVED,
         keep_shape: true,
         len: 0,

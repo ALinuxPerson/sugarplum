@@ -2,7 +2,8 @@
 //! encoded.
 
 use color::AlphaColor;
-use sugarplum_models::{DisplayId, MessageId, SpaceId, WindowId};
+use euclid::{point2, size2};
+use sugarplum_models::{DesktopLength, DisplayId, MenuBarTitle, MessageId, SpaceId, WindowId};
 use zerocopy::little_endian::{F32, F64, I32, U32, U64};
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
@@ -61,6 +62,9 @@ struct RawImage {
     dark: U32,
 }
 const _: () = assert!(size_of::<RawImage>() == 12);
+
+/// The [`MenuBar::available_space`] of a bar whose app did not give it.
+const NO_AVAILABLE_SPACE: i32 = -1;
 
 /// One element of the out-of-line array. Its fields are not naturally aligned.
 #[derive(FromBytes, IntoBytes, Immutable, KnownLayout)]
@@ -144,8 +148,14 @@ impl From<&RawBar> for MenuBar {
             space: SpaceId(raw.space.get()),
             reveal: raw.reveal.get(),
             reveal_duration: raw.reveal_duration.get(),
-            available_space: raw.available_space.get(),
-            titles: raw.titles.map(|title| title.map(F64::get)),
+            available_space: match raw.available_space.get() {
+                NO_AVAILABLE_SPACE => None,
+                space => Some(DesktopLength::new(space)),
+            },
+            titles: raw.titles.map(|title| {
+                let [x, y, width, height] = title.map(F64::get);
+                MenuBarTitle::new(point2(x, y), size2(width, height))
+            }),
         }
     }
 }
@@ -160,8 +170,13 @@ impl From<&MenuBar> for RawBar {
             space: bar.space.0.into(),
             reveal: bar.reveal.into(),
             reveal_duration: bar.reveal_duration.into(),
-            available_space: bar.available_space.into(),
-            titles: bar.titles.map(|title| title.map(F64::new)),
+            available_space: bar
+                .available_space
+                .map_or(NO_AVAILABLE_SPACE, DesktopLength::get)
+                .into(),
+            titles: bar.titles.map(|MenuBarTitle { origin, size }| {
+                [origin.x, origin.y, size.width, size.height].map(F64::new)
+            }),
         }
     }
 }

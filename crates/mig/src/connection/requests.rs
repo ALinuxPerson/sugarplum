@@ -12,12 +12,13 @@ use sugarplum_models::{
 
 use super::{
     CursorImage, EventCaptureOptions, HotKeyId, HotKeyMode, HotKeyOptions, KeyEquivalent,
-    PressureConfiguration, SerializedColorSpace, SpecialKey, UndecodedWords,
+    PressureConfiguration, SerializedColorSpace, ServiceRequestId, SpecialKey, UndecodedWords,
 };
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
 use crate::formats::plist::Plist;
 use crate::formats::region::{Region, Unestablished};
 use crate::macros::{calls, request};
+use crate::session::display_state::DisplayUnit;
 
 pub use base::*;
 
@@ -166,7 +167,7 @@ request! {
     #[derive(Copy)]
     CompleteServiceReq = 29341 {
         /// The id of the show or hide request.
-        id: u32,
+        id: ServiceRequestId,
         /// Not understood: 0.
         zero: u32,
     }
@@ -593,7 +594,7 @@ request! {
         /// The display: the main one, `0x5b81c5c0`, and four others, `0x3f003d` to `0x3f0040`, in the samples.
         display: DisplayId,
         /// The unit, which Apple calls the display's device alias: 0 for the main display and 1 to 4 for the others.
-        unit: u32,
+        unit: DisplayUnit,
     }
 }
 request! {

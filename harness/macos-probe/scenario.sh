@@ -6,8 +6,8 @@
 #   ./scenario.sh [--trace] [--ws-dtrace | --ws-dtrace-script NAME.d] [--client-dtrace APPNAME [--client-dtrace-script NAME.d]] [--trace-launched] [--trace-dock] [--app-arg ARG]... [--reset each|once|none]
 #                 [--reset-keep NAME]... [--out DIR] SCENARIO...
 #
-# Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open menu-calculator sheet modal
-# activation-launch activation-clicks close-key ordering-textedit ordering-finder ordering-raw
+# Scenarios: paired click double-click drag keys-modifiers dead-key layout-key scroll menu-open menu-calculator status-items sheet
+# modal activation-launch activation-clicks close-key ordering-textedit ordering-finder ordering-raw
 # (see README.md, "Scenarios"). --trace launches TextEdit and Calculator through `launch.sh --trace`
 # (and without it `open`) go through launch.sh, which needs sudo: SUGARPLUM_HARNESS_SUDO_PASSWORD must be set.
 # Output: DIR (default ~/sugarplum-probe/scenarios/<time>/) with, per scenario, <s>-tap.jsonl,
@@ -481,6 +481,125 @@ sc_menu_calculator() {
     click 245 12; nap 1.5
     key "$KEY_ESCAPE"; nap 1
     pc windows >/dev/null; printf '%s\n' "$reply" >"$out/menu-calculator-closed.json"
+}
+# status-items: what SystemUIServer and ControlCenter send WindowServer when they start and when their menus open. Each is
+# killed (launchd starts it again), then each of its items is clicked open and closed. A stock guest shows no
+# SystemUIServer items, so the run puts Eject and Time Machine in its menuExtras; the domain is restored at the end and, if
+# the run fails, by cleanup_all. Positions come from the window list. Meant for `--ws-dtrace-script ws-mig.d`.
+menu_extras_domain=com.apple.systemuiserver
+menu_extras_saved=""   # the exported domain, while it is changed
+plist_keys() { python3 -c 'import plistlib, sys; print("\n".join(plistlib.load(open(sys.argv[1], "rb"))))' "$1"; }
+restore_menu_extras() {
+    local saved=$menu_extras_saved keys now key
+    [[ -n $saved ]] || return 0
+    step "restore $menu_extras_domain and restart SystemUIServer"
+    now="$out/menu-extras-now.plist"
+    keys=$(plist_keys "$saved")
+    if [[ -n $keys ]]; then
+        gui_user_run /usr/bin/defaults import "$menu_extras_domain" "$saved" ||
+            echo "scenario.sh: WARNING: could not restore $menu_extras_domain; run: defaults import $menu_extras_domain $saved" >&2
+    fi
+    # The import may keep keys that were not there before (menuExtras itself, or what SystemUIServer added).
+    if gui_user_run /usr/bin/defaults export "$menu_extras_domain" - >"$now"; then
+        while IFS= read -r key; do
+            [[ -n $key ]] || continue
+            if ! grep -qxF -- "$key" <<<"$keys"; then
+                gui_user_run /usr/bin/defaults delete "$menu_extras_domain" "$key" ||
+                    echo "scenario.sh: WARNING: could not delete $menu_extras_domain '$key'" >&2
+            fi
+        done <<<"$(plist_keys "$now")"
+    fi
+    gui_user_run /usr/bin/killall SystemUIServer || echo "scenario.sh: WARNING: could not restart SystemUIServer" >&2
+    if ! gui_user_run /usr/bin/defaults export "$menu_extras_domain" - >"$now" ||
+        ! python3 -c 'import plistlib, sys; a, b = (plistlib.load(open(p, "rb")).get("menuExtras") for p in sys.argv[1:]); sys.exit(a != b)' "$saved" "$now"; then
+        echo "scenario.sh: WARNING: menuExtras of $menu_extras_domain is not what it was; the saved domain is $saved" >&2
+    fi
+    menu_extras_saved=""
+}
+prep_status_items() {
+    local extras="/System/Library/CoreServices/Menu Extras" saved="$out/menu-extras-saved.plist"
+    ensure_textedit
+    step "add Eject and Time Machine to SystemUIServer's menuExtras"
+    if ! gui_user_run /usr/bin/defaults export "$menu_extras_domain" - >"$saved" || ! plist_keys "$saved" >/dev/null; then
+        echo "FAIL: could not save $menu_extras_domain" >&2
+        exit 1
+    fi
+    menu_extras_saved=$saved
+    gui_user_run /usr/bin/defaults write "$menu_extras_domain" menuExtras -array "$extras/Eject.menu" "$extras/TimeMachine.menu"
+}
+# status_windows PID [NAME...]: "wid x y w h name" of the on-screen layer-25 windows of PID in the last window list, right
+# to left; with NAMEs only the windows with those names.
+status_windows() {
+    printf '%s' "$reply" | python3 -c '
+import json, sys
+pid, names = int(sys.argv[1]), sys.argv[2:]
+ws = [w for w in json.load(sys.stdin).get("windows", []) if w.get("owner_pid") == pid and w.get("layer") == 25 and w.get("onscreen") and (w.get("bounds") or {}).get("Width")]
+for w in sorted(ws, key=lambda w: -w["bounds"]["X"]):
+    b = w["bounds"]
+    if not names or w.get("name") in names:
+        print("%d %d %d %d %d %s" % (w["number"], b["X"], b["Y"], b["Width"], b["Height"], w.get("name") or "-"))
+' "$@"
+}
+# restart_status_owner PROCESS: kills it, waits up to 40 s until its successor shows status items and saves the window list 2 s later.
+restart_status_owner() {
+    local name=$1 file old pid="" deadline
+    file="$out/status-items-$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]').json"
+    step "restart $name"
+    old=$(pgrep -n -x "$name") || { echo "FAIL: $name is not running" >&2; exit 1; }
+    note "restart-$name" "killall $name (pid $old)"
+    gui_user_run /usr/bin/killall "$name"
+    deadline=$((SECONDS + 40))
+    while :; do
+        pid=$(pgrep -n -x "$name") || pid=""
+        if [[ -n $pid && $pid != "$old" ]]; then
+            pc windows --all --detail >/dev/null
+            [[ -z $(status_windows "$pid") ]] || break
+        fi
+        if ((SECONDS >= deadline)); then
+            echo "FAIL: $name (pid ${pid:-none}, before $old) shows no status items 40 s after killall" >&2
+            exit 1
+        fi
+        sleep 0.5
+    done
+    note "items-$name" "pid $pid"
+    sleep 2
+    pc windows --all --detail; printf '%s\n' "$reply" >"$file"
+    status_windows "$pid" | sed "s/^/  $name item: /"
+}
+status_n=0
+# click_status_items PROCESS [NAME...]: opens and closes each item, right to left. A NAME without a window is only noted.
+click_status_items() {
+    local name=$1 pid list line want wid x y w h title
+    local items=()
+    shift
+    pid=$(pgrep -n -x "$name") || { echo "FAIL: $name is not running" >&2; exit 1; }
+    pc windows --all --detail >/dev/null
+    list=$(status_windows "$pid" "$@")
+    for want in "$@"; do
+        grep -q " $want\$" <<<"$list" || echo "  note: $name shows no $want item"
+    done
+    while IFS= read -r line; do [[ -z $line ]] || items+=("$line"); done <<<"$list"
+    for line in ${items[@]+"${items[@]}"}; do
+        read -r wid x y w h title <<<"$line"
+        status_n=$((status_n + 1))
+        x=$((x + w / 2)) y=$((y + h / 2))
+        step "item $status_n: $name '$title' (window $wid), click at $x,$y"
+        note "open-$status_n" "$name '$title' window $wid at $x,$y"
+        click "$x" "$y"; sleep 1
+        pc windows --all --detail; printf '%s\n' "$reply" >"$out/status-items-open-$status_n.json"
+        note "close-$status_n" "$name '$title'"
+        click "$x" "$y"; sleep 1
+        pc windows --all --detail; printf '%s\n' "$reply" >"$out/status-items-closed-$status_n.json"
+    done
+}
+sc_status_items() {
+    status_n=0
+    restart_status_owner SystemUIServer
+    restart_status_owner ControlCenter
+    click_status_items SystemUIServer
+    click_status_items ControlCenter BentoBox WiFi
+    note restore "menuExtras"
+    restore_menu_extras
 }
 prep_sheet() { cap_owner=SugarplumProbe; }
 sc_sheet() {
@@ -1175,6 +1294,7 @@ stop_trace_launched() {
 }
 cleanup_all() {
     restore_input_source || true
+    restore_menu_extras || true
     stop_client_dtrace || true
     stop_ws_dtrace || true
     stop_trace_launched || true

@@ -17,8 +17,8 @@ use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, flush, presenter, recorded, reply, retcode, send,
-    server, shaped_client, window_region, word,
+    NoPixels, ask, client_window, client_with_window, connect, flush, presenter, recorded, reply,
+    retcode, send, server, shaped_client, status, window_region, word,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -1165,4 +1165,65 @@ fn a_new_windows_alpha_follows_the_creation_flags_the_recordings_show() {
         );
         assert_eq!(answer[36], has_alpha, "flags {flags:#x}");
     }
+}
+
+#[test]
+fn an_ordering_group_is_answered_as_recorded() {
+    use sugarplum_mig::window::{
+        AddWindowToWindowOrderingGroup, GetWindowOrderingGroup, RemoveWindowFromWindowOrderingGroup,
+    };
+    use sugarplum_models::GroupOrdering;
+    let mut server = server();
+    // The recorded parent 3f with 47 and 48, and then 49 with 4b on it.
+    let (client, parent) = client_with_window(&mut server, 1200);
+    let mut window = || client_window(&mut server, client, 1200);
+    let [first, second, sheet, menu] = [window(), window(), window(), window()];
+    let attach = |wid, parent| AddWindowToWindowOrderingGroup {
+        wid,
+        ordering: GroupOrdering::Above,
+        parent,
+    };
+    let detach = |wid| RemoveWindowFromWindowOrderingGroup { wid };
+    let group = |server: &mut MachWindowServer<NoPixels>, client, pid, wid| -> Vec<WindowId> {
+        let request = GetWindowOrderingGroup { wid }.encode();
+        let answer = ask(server, client, pid, 5, &request);
+        let message = Message::parse(&answer).unwrap();
+        let words = message.region(0).unwrap().as_chunks().0.iter();
+        words.map(|&id| WindowId(u32::from_le_bytes(id))).collect()
+    };
+    assert_eq!(group(&mut server, client, 1200, parent), []);
+    for wid in [first, second] {
+        assert_eq!(status(&mut server, client, 1200, &attach(wid, parent)), 0);
+    }
+    for wid in [parent, first, second] {
+        assert_eq!(
+            group(&mut server, client, 1200, wid),
+            [second, first, parent]
+        );
+    }
+    for wid in [first, second] {
+        assert_eq!(status(&mut server, client, 1200, &detach(wid)), 0);
+    }
+    assert_eq!(group(&mut server, client, 1200, parent), []);
+    for (wid, parent) in [(sheet, parent), (menu, sheet)] {
+        assert_eq!(status(&mut server, client, 1200, &attach(wid, parent)), 0);
+    }
+    assert_eq!(
+        group(&mut server, client, 1200, menu),
+        [menu, sheet, parent]
+    );
+
+    // Any client may ask, but only the owner changes a group, and only with windows of its own.
+    let (other, foreign) = client_with_window(&mut server, 1300);
+    assert_eq!(group(&mut server, other, 1300, menu), [menu, sheet, parent]);
+    assert_ne!(status(&mut server, other, 1300, &detach(menu)), 0);
+    assert_ne!(status(&mut server, other, 1300, &attach(menu, foreign)), 0);
+    let _ = status(&mut server, client, 1200, &attach(menu, foreign));
+    assert_eq!(
+        group(&mut server, client, 1200, menu),
+        [menu, sheet, parent]
+    );
+    assert_eq!(group(&mut server, client, 1200, foreign), []);
+    let unknown = GetWindowOrderingGroup { wid: WindowId(999) };
+    assert_eq!(status(&mut server, client, 1200, &unknown), 1000);
 }

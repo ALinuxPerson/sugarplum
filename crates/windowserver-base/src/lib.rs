@@ -251,6 +251,15 @@ impl<B: Backings> WindowServer<B> {
         self.stacking.front_to_back(&self.windows)
     }
 
+    /// The windows that are ordered together with this one, itself included, top to bottom. None for a window in no group.
+    pub fn ordering_group(&self, key: WindowKey) -> Vec<WindowId> {
+        let group = self.groups.bottom_to_top(key);
+        if group.len() == 1 {
+            return Vec::new();
+        }
+        group.into_iter().rev().map(|(_, wid)| wid).collect()
+    }
+
     /// The Spaces that match a mask.
     pub fn spaces(&self, mask: SpaceMask) -> Vec<SpaceId> {
         self.spaces.list(mask)
@@ -476,6 +485,7 @@ impl<B: Backings> WindowServer<B> {
         self.dock_place.take_if(|(owner, _)| *owner == client);
         self.spaces.forget_connection(client);
         self.background.remove_client(client);
+        self.key_focus_disconnected(client, &mut fx);
         let bar_changed = self.menu_bars.disconnect(client);
         if bar_changed {
             fx.redraw = true;
@@ -485,7 +495,6 @@ impl<B: Backings> WindowServer<B> {
             cid = client.0,
             pid = pid.0,
             windows = released.len(),
-        self.key_focus_disconnected(client, &mut fx);
             "window released at disconnect"
         );
         for &key in &released {
@@ -509,6 +518,8 @@ impl<B: Backings> WindowServer<B> {
                 self.sessions.active = None;
                 if let Some((next, _)) = self.front_window() {
                     self.activate(next, &mut fx);
+                } else {
+                    self.key_focus_front_changed(&mut fx);
                 }
                 fx.redraw = true;
             }
@@ -518,8 +529,6 @@ impl<B: Backings> WindowServer<B> {
 
     /// Drop the pixels of a window that is gone, and its buffer file if that is the server's to remove.
     fn drop_buffer(&mut self, key: WindowKey, buffers: BufferOwner) {
-                } else {
-                    self.key_focus_front_changed(&mut fx);
         match buffers {
             BufferOwner::Client => self.backings.unmap(key),
             BufferOwner::Server => self.backings.discard(key),
@@ -587,6 +596,7 @@ impl<B: Backings> WindowServer<B> {
         let previous = self.sessions.active.replace(pid);
         self.sessions.key_focus = None;
         tracing::info!(pid = pid.0, ?previous, "app activated");
+        self.key_focus_front_changed(fx);
         // The bar follows the front app unless it is a UI element, which never owns it.
         if !self.sessions.is_ui_element(pid)
             && let Some(client) = self.sessions.client_for(pid)
@@ -596,7 +606,6 @@ impl<B: Backings> WindowServer<B> {
             // The owner's record decides how much of the bar the status items get.
             self.layout_status(None, fx);
         }
-        self.key_focus_front_changed(fx);
         if let Some(previous) = previous {
             self.notify(previous, ServerMessage::AppActivate { active: false }, fx);
         }

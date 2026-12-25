@@ -774,6 +774,50 @@ Gets the windows that move together with a window.
 
 Our server: provisional. Always empty. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
+### GetWindowOrderingGroup
+
+`29388` · connection port · request 36 bytes · reply 56 bytes · 88 samples, and 12 in `goal27-mig-status-items`
+
+Gets the windows that are ordered together with a window.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+| reply | 28 | ool | `u32` window ids, the whole group from top to bottom | [mac] |
+| reply | 52 | u32 | byte count; 0 for a window with no group | [mac] |
+
+- It is the whole group whichever window of it is asked about: with 0x47 and 0x48 attached above 0x3f, asking about 0x48 gave 0x48, 0x47, 0x3f. With 0x49 above 0x3f and 0x4b above 0x49, asking about 0x4b gave 0x4b, 0x49, 0x3f. [mac]
+
+Our server: answered.
+
+### AddWindowToWindowOrderingGroup
+
+`29393` · connection port · request 44 bytes · one-way, no reply · 28 samples
+
+Attaches a window to a parent, with which it is ordered from then on.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | id of the window to attach | [mac] |
+| request | 36 | i32 | 1 above the parent (every sample), -1 below it | [inferred] |
+| request | 40 | u32 | id of the parent | [mac] |
+
+Our server: answered. Both windows must be the sender's.
+
+### RemoveWindowFromWindowOrderingGroup
+
+`29394` · connection port · request 36 bytes · one-way, no reply · 60 samples, and 4 in `goal27-mig-status-items`
+
+Detaches a window from its parent.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | window id | [mac] |
+
+- Clients also send it for a window that has no parent. [mac]
+
+Our server: answered. The window must be the sender's.
+
 ### GetOnScreenWindowCount
 
 `29268` · connection port · request 36 bytes · reply 40 bytes · 96 samples
@@ -806,7 +850,7 @@ Lists windows by owner and tag bits. In the recordings each one follows a [GetOn
 | reply | 40 | u32[] | window ids, front to back | [mac] |
 | reply | after the ids | u32 | the number of windows again | [binary] |
 
-- The windows on screen come front to back: a child window is ahead of its parent, in the order [GetWindowOrderingGroup](../windowserver-mig.md#recorded-but-not-typed) gives. [mac] The order of the others is not known.
+- The windows on screen come front to back: a child window is ahead of its parent, in the order [GetWindowOrderingGroup](#getwindoworderinggroup) gives. [mac] The order of the others is not known.
 - The number never exceeds the maximum, so a client cannot tell that windows were left out. [binary]
 
 Our server: answered.

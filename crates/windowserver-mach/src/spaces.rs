@@ -11,11 +11,11 @@ use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
     ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace, NewSpaceType,
-    SetActiveMenuBarDisplayIdentifier, SetNotificationConnectionForWorkspaces,
-    SetPreferencesForWorkspaces, ShowSpaces, SpaceCall, SpaceCopyManagedShape, SpaceCopyName,
-    SpaceCreate, SpaceCreateOptions, SpaceCreateReply, SpaceDestroy, SpaceGetType,
-    WindowListOptions, current_space_reply, display_identifier, managed_displays, space_name_reply,
-    space_type_reply,
+    ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
+    SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
+    SpaceCopyManagedShape, SpaceCopyName, SpaceCreate, SpaceCreateOptions, SpaceCreateReply,
+    SpaceDestroy, SpaceGetType, WindowListOptions, current_space_reply, display_identifier,
+    managed_displays, space_name_reply, space_type_reply,
 };
 use sugarplum_mig::window::done;
 use sugarplum_models::{
@@ -46,7 +46,9 @@ pub(super) const fn outcome(call: &SpaceCall) -> Outcome {
         | SpaceCall::AddWindows(_)
         | SpaceCall::Preferences(_)
         | SpaceCall::NotificationConnection(_) => Outcome::Stored,
-        SpaceCall::AllowsWindow(_) | SpaceCall::ActiveMenuBarDisplay(_) => Outcome::Provisional,
+        SpaceCall::AllowsWindow(_)
+        | SpaceCall::ActiveMenuBarDisplay(_)
+        | SpaceCall::ReassociateWindows(_) => Outcome::Provisional,
     }
 }
 
@@ -98,6 +100,14 @@ impl<B: Backings> MachWindowServer<B> {
                     "SetActiveMenuBarDisplayIdentifier: not acted on"
                 );
                 done::<SetActiveMenuBarDisplayIdentifier>()
+            }
+            // A window is in the current Space of the only display wherever it is, so there is no other to put it in.
+            SpaceCall::ReassociateWindows(request) => {
+                tracing::debug!(
+                    windows = request.windows.len(),
+                    "ReassociateWindowsSpacesByGeometry: nothing to change"
+                );
+                done::<ReassociateWindowsSpacesByGeometry>()
             }
             SpaceCall::RoleWindow(request) => self.set_role_window(request),
             SpaceCall::Windows(request) => self.windows_of_spaces(request),

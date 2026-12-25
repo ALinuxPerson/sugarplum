@@ -127,8 +127,17 @@ pub(crate) fn client_with_window(
     server: &mut MachWindowServer<NoPixels>,
     pid: u32,
 ) -> (ConnectionId, WindowId) {
-    use sugarplum_mig::window::CreateWindow;
     let client = connect(server, pid, "com.apple.calculator");
+    (client, client_window(server, client, pid))
+}
+
+/// A new window of a Mach client.
+pub(crate) fn client_window(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+) -> WindowId {
+    use sugarplum_mig::window::CreateWindow;
     let create = CreateWindow {
         backing: BackingType::Buffered,
         shape: window_region(0, 0).cast_unit(),
@@ -144,12 +153,7 @@ pub(crate) fn client_with_window(
         PortKind::Connection,
         &RequestMessage::encode(&create),
     ));
-    let wid = WindowId(u32::from_le_bytes(
-        Message::parse(&created).unwrap().body[8..12]
-            .try_into()
-            .unwrap(),
-    ));
-    (client, wid)
+    WindowId(word(&created, 8))
 }
 
 pub(crate) fn word(reply: &[u8], at: usize) -> u32 {

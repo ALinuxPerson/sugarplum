@@ -194,6 +194,63 @@ Gets the graphics accelerator (IOKit service) behind one unit of a display. The 
 
 Our server: provisional. A null port and the request's unit, for any display.
 
+### ServiceForDisplayNumber
+
+`32004` · session port · request 40 bytes · reply 40 bytes · 1 sample (`goal27-mig-status-items`)
+
+Gets the IOKit service of one unit of a display. ControlCenter asks. [mac]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | display id, the main one | [mac] |
+| request | 36 | i32 | unit, 0 | [mac] |
+| reply | 28 | port | the service | [mac] |
+
+Our server: answered. A null port: there is no IOKit service. An unknown display gets 1007 and an unknown unit 1001, as Big Sur does for [AcceleratorForDisplayNumber](#acceleratorfordisplaynumber).
+
+### DisplayGetPresetCount
+
+`29709` · connection port · request 36 bytes · reply 40 bytes · 1 sample (`goal27-mig-status-items`)
+
+Gets how many presets, such as reference modes, a display has. The meaning of "preset" is from the name. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | display id, the main one | [mac] |
+| reply | 36 | u32 | number of presets, 0 | [mac] |
+
+Our server: answered. The constant 0. An unknown display gets 1001; what Big Sur says to it is unknown.
+
+### DisplayIsThermallyLimited
+
+`29719` · connection port · request 36 bytes · reply 40 bytes · 1 sample (`goal27-mig-status-items`)
+
+By the name, asks whether a display is dimmed because it is too hot. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | display id, the main one | [mac] |
+| reply | 36 | u8 | 0 | [mac] |
+
+Our server: answered. The constant 0. An unknown display gets 1001; what Big Sur says to it is unknown.
+
+### CopyDisplayInfoDictionary
+
+`30027` · connection port · request 36 bytes · reply 56 bytes · 1 sample (`goal27-mig-status-items`)
+
+Gets a description of a display.
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 32 | u32 | display id, the main one | [mac] |
+| reply | 28 | ool | binary property list, a dictionary; 3036 bytes | [mac] |
+| reply | 52 | u32 | byte count | [mac] |
+
+- Keys that our server sends too: `kCGDisplayID`, `kCGDisplayUUID`, `kCGDisplayPixelWidth`, `kCGDisplayPixelHeight`, `kCGDisplayIsAirPlay`, `kCGDisplayIsVirtualDevice`, `DisplayVendorID` and `DisplayProductID`. [mac]
+- The others are the product name, IOKit paths of the display, and tables named `tinf` and `tovr`. [mac]
+
+Our server: answered. Only the keys named first, with the values of the [display state](#display-state). An unknown display gets 1001; what Big Sur says to it is unknown.
+
 ### InitialEnableOfDisplayUpdates
 
 `29810` · session port · request 24 bytes · one-way, no reply · 2 samples (`goal27-mig-dock`)
@@ -455,6 +512,19 @@ By the name, switches to a Space that shows the active app. [inferred] No argume
 
 Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
 
+### ReassociateWindowsSpacesByGeometry
+
+`29575` · connection port · request 56 bytes · one-way, no reply · 12 samples, and 3 in `goal27-mig-status-items`, 2 in `goal27-mig-dock` and 1 in `goal27-mig-menu3`
+
+By the name, puts windows in the Spaces of the display they are on now. [inferred]
+
+| | Offset | Type | Meaning | Tag |
+| --- | --- | --- | --- | --- |
+| request | 28 | ool | `u32` window ids, one in every sample | [mac] |
+| request | 52 | u32 | **number of windows** | [mac] |
+
+Our server: provisional. Changes nothing: there is one display, and it shows one Space.
+
 ### SpaceCreate
 
 `29528` · connection port · request 60 bytes · reply 44 bytes · 4 samples, and 7 in `goal27-mig-dock`
@@ -629,6 +699,14 @@ Gets where the menu bar of a Space is when it is shown.
 - For a Space that does not exist the status is 0 as well, with the null rectangle: infinity, infinity, 0, 0. [binary]
 
 Our server: answered.
+
+### InterruptMenuBarReveal
+
+`29628` · connection port · request 24 bytes · one-way, no reply · 6 samples (`goal27-mig-status-items`)
+
+By the name, stops the animation that shows a hidden menu bar. [inferred] No arguments.
+
+Our server: provisional. Does nothing: the menu bar is never hidden.
 
 ### SetActiveMenuBarDisplayIdentifier
 

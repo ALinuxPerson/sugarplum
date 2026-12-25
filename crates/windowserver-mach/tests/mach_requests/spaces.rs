@@ -2,10 +2,10 @@
 
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
-use sugarplum_models::{Pid, PortKind, Seq, SpaceMask, SpaceType};
+use sugarplum_models::{Pid, PortKind, Seq, SpaceMask, SpaceType, WindowId};
 use sugarplum_protocol::{ClientMessage, Header};
 
-use crate::support::{client_with_window, reply, retcode, send, server};
+use crate::support::{client_with_window, reply, retcode, send, server, status};
 
 #[test]
 fn the_spaces_are_answered_from_the_spaces_model() {
@@ -104,4 +104,18 @@ fn the_spaces_are_answered_from_the_spaces_model() {
     ));
     // MIG_TYPE_ERROR, as in the stub.
     assert_eq!(retcode(&refused), -300);
+}
+
+#[test]
+fn reassociating_windows_with_spaces_changes_nothing() {
+    use sugarplum_mig::spaces::ReassociateWindowsSpacesByGeometry;
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 1200);
+    let before = server.server().spaces_for_windows(SpaceMask::all(), &[wid]);
+    let request = ReassociateWindowsSpacesByGeometry {
+        windows: vec![wid, WindowId(999)],
+    };
+    assert_eq!(status(&mut server, client, 1200, &request), 0);
+    let after = server.server().spaces_for_windows(SpaceMask::all(), &[wid]);
+    assert_eq!(after, before);
 }

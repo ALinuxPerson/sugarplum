@@ -83,11 +83,11 @@ An inline string is an offset word, a length that counts the NUL, and the bytes 
 
 Port dispositions are 17 `MOVE_SEND`, 19 `COPY_SEND` and 20 `MAKE_SEND`. Out-of-line memory is sent with copy option 1 (virtual copy). An empty region has address 0 and size 0. [mac]
 
-A request with descriptors is refused by these rules, in this order. All 27 typed routines that take descriptors follow them. [binary]
+A request with descriptors is refused by these rules, in this order. All 28 typed routines that take descriptors follow them. [binary]
 
 1. -304 if the message is not complex, has another number of descriptors than the routine takes, or has the wrong size.
 2. -300 if a descriptor is of another kind: not `ool`, or not a port sent with `MOVE_SEND`.
-3. -300 if the size of an `ool` is not the count in the body. The count is in bytes, except for [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) (windows of 4 bytes), [AddWindowsToSpaces](windowserver-mig/displays-and-spaces.md#addwindowstospaces) (the same, and Spaces of 8 bytes), [ShowSpaces](windowserver-mig/displays-and-spaces.md#showspaces) and [CopyWindowsWithOptionsAndTags](windowserver-mig/windows.md#copywindowswithoptionsandtags) (Spaces of 8 bytes) and [SetMenuBars](windowserver-mig/displays-and-spaces.md#setmenubars) (bars of 116 bytes). Those five divide the size and drop the remainder, so the bytes left over are ignored; our server refuses them for `SetMenuBars`.
+3. -300 if the size of an `ool` is not the count in the body. The count is in bytes, except for [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) and [ReassociateWindowsSpacesByGeometry](windowserver-mig/displays-and-spaces.md#reassociatewindowsspacesbygeometry) (windows of 4 bytes), [AddWindowsToSpaces](windowserver-mig/displays-and-spaces.md#addwindowstospaces) (the same, and Spaces of 8 bytes), [ShowSpaces](windowserver-mig/displays-and-spaces.md#showspaces) and [CopyWindowsWithOptionsAndTags](windowserver-mig/windows.md#copywindowswithoptionsandtags) (Spaces of 8 bytes) and [SetMenuBars](windowserver-mig/displays-and-spaces.md#setmenubars) (bars of 116 bytes). Those six divide the size and drop the remainder, so the bytes left over are ignored; our server refuses them for `SetMenuBars`.
 
 What the region holds is checked after that, and the error for it varies.
 
@@ -125,7 +125,7 @@ What the region holds is checked after that, and the error for it varies.
 
 ## Routines by id
 
-The 170 routines that are typed. All but seven of them are in the recordings, eight only in `goal27-mig-menu3`, 19 only in `goal27-mig-dock` and four only in `goal27-mig-status-items`. RemoveSurface and RemoveAllSurfaces are known from the binary, and the other five from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
+The 181 routines that are typed. All but seven of them are in the recordings, eight only in `goal27-mig-menu3`, 19 only in `goal27-mig-dock` and nine only in `goal27-mig-status-items`. RemoveSurface and RemoveAllSurfaces are known from the binary, and the other five from the binary and from our runs: SetWindowListAlpha and ConnectionSetSpinning with TextEdit, ManagedDisplaySetRoleWindow and TrackingRegionSetForceConfig with Finder, SetSurfaceResolution with Dock.
 
 | Id | Routine |
 | --- | --- |
@@ -207,6 +207,9 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29381 | [SetConnectionProperty](windowserver-mig/connections.md#setconnectionproperty) |
 | 29382 | [GetConnectionProperty](windowserver-mig/connections.md#getconnectionproperty) |
 | 29387 | [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup) |
+| 29388 | [GetWindowOrderingGroup](windowserver-mig/windows.md#getwindoworderinggroup) |
+| 29393 | [AddWindowToWindowOrderingGroup](windowserver-mig/windows.md#addwindowtowindoworderinggroup) |
+| 29394 | [RemoveWindowFromWindowOrderingGroup](windowserver-mig/windows.md#removewindowfromwindoworderinggroup) |
 | 29400 | [SetHotKey](windowserver-mig/events.md#sethotkey) |
 | 29403 | [RemoveHotKey](windowserver-mig/events.md#removehotkey) |
 | 29407 | [EventAppUnresponsiveStatus](windowserver-mig/connections.md#eventappunresponsivestatus) |
@@ -255,6 +258,7 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29568 | [GetRevealedMenuBarBounds](windowserver-mig/displays-and-spaces.md#getrevealedmenubarbounds) |
 | 29571 | [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) |
 | 29573 | [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) |
+| 29575 | [ReassociateWindowsSpacesByGeometry](windowserver-mig/displays-and-spaces.md#reassociatewindowsspacesbygeometry) |
 | 29577 | [ManagedDisplaySetRoleWindow](windowserver-mig/displays-and-spaces.md#manageddisplaysetrolewindow) |
 | 29578 | [SetProcessNotifyInterests](windowserver-mig/connections.md#setprocessnotifyinterests) |
 | 29579 | [SetConnectionNotifyInterests](windowserver-mig/connections.md#setconnectionnotifyinterests) |
@@ -270,6 +274,7 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29602 | [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig) |
 | 29604 | [WindowRoutingRecordsForScreenLocation](windowserver-mig/events.md#windowroutingrecordsforscreenlocation) |
 | 29607 | [PackagesSetWindowConstraints](windowserver-mig/windows.md#packagessetwindowconstraints) |
+| 29628 | [InterruptMenuBarReveal](windowserver-mig/displays-and-spaces.md#interruptmenubarreveal) |
 | 29629 | [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) |
 | 29639 | [GetMenuBarUsesRTLLayoutOnDisplayLegacy](windowserver-mig/displays-and-spaces.md#getmenubarusesrtllayoutondisplaylegacy) |
 | 29641 | [GetSystemUIHasRTLDirection](windowserver-mig/displays-and-spaces.md#getsystemuihasrtldirection) |
@@ -281,6 +286,8 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29679 | [WindowSetTrustedForObscuring](windowserver-mig/windows.md#windowsettrustedforobscuring) |
 | 29700 | [CopySystemStatusBarMetrics](windowserver-mig/displays-and-spaces.md#copysystemstatusbarmetrics) |
 | 29703 | [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport) |
+| 29709 | [DisplayGetPresetCount](windowserver-mig/displays-and-spaces.md#displaygetpresetcount) |
+| 29719 | [DisplayIsThermallyLimited](windowserver-mig/displays-and-spaces.md#displayisthermallylimited) |
 | 29800 | [NewConnectionPort](windowserver-mig/connections.md#newconnectionport) |
 | 29801 | [ConnectionGetPIDAndVersion](windowserver-mig/connections.md#connectiongetpidandversion) |
 | 29803 | [GetDebugOptions](windowserver-mig/connections.md#getdebugoptions) |
@@ -298,13 +305,15 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29854 | [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) |
 | 29863 | [GetWindowServerTimebase](windowserver-mig/connections.md#getwindowservertimebase) |
 | 30023 | [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) |
+| 30027 | [CopyDisplayInfoDictionary](windowserver-mig/displays-and-spaces.md#copydisplayinfodictionary) |
 | 32003 | [GetDisplaySystemState](windowserver-mig/displays-and-spaces.md#getdisplaysystemstate) |
+| 32004 | [ServiceForDisplayNumber](windowserver-mig/displays-and-spaces.md#servicefordisplaynumber) |
 | 32005 | [AcceleratorForDisplayNumber](windowserver-mig/displays-and-spaces.md#acceleratorfordisplaynumber) |
 | 32006 | [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem) |
 
 ## Recorded but not typed
 
-23 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
+17 routines are in the four recordings of `paired`, but our server does not handle them (`unhandled`). `@` marks an offset. Everything here is [mac] unless a cell says otherwise.
 
 | Id | Routine | Port | Samples | Request, reply (bytes) | What is known |
 | --- | --- | --- | --- | --- | --- |
@@ -312,15 +321,11 @@ The 170 routines that are typed. All but seven of them are in the recordings, ei
 | 29320 | PostEventRecordTo | connection | 8 | 404, 36 | psn @32, byte count 360 @40, then an event in the [event stream](windowserver-mig/formats.md#event-stream) format @44 |
 | 29340 | GetTypingFocusProcess | connection | 34 | 24, 40 | Reply: a pid @36 |
 | 29386 | SetWindowOriginRelativeToWindow | connection | 24 | 52, one-way | Window id @32, another window id @36, `f32` x and y @40, 0 @48 |
-| 29388 | GetWindowOrderingGroup | connection | 88 | 36, 56 | Window id @32. Reply: out-of-line `u32` window ids, byte count @52. The parent comes last, as in 0x49, 0x3f |
 | 29390 | AddWindowToWindowMovementGroup | connection | 24 | 40, one-way | Window id @32, id of the window that joins its group @36 |
 | 29391 | RemoveWindowFromWindowMovementGroup | connection | 16 | 40, one-way | Window id @32, id of the window that leaves its group @36 |
-| 29393 | AddWindowToWindowOrderingGroup | connection | 28 | 44, one-way | Window id @32, 1 @36, parent window id @40 |
-| 29394 | RemoveWindowFromWindowOrderingGroup | connection | 60 | 36, one-way | Window id @32 |
 | 29459 | HWCaptureWindowListToIOSurface | connection | 44 | 80, 52 | Request: a count of 1 @64, window id @68, options 0xa00 or 0x30900 @72. Reply: one port (`MOVE_SEND`), a byte 0 @48 |
 | 29464 | SetWindowLayerContext | connection | 36 | 40, one-way | Window id @32, layer context id @36. Under Darling the readback library takes this call over in the client ([why](../internals/windowserver-mig.md#layer-contexts-without-a-render-server)) |
 | 29563 | CopyPackagesPersistenceDictionary | connection | 8 | 24, 56 | Reply: binary plist (`Management Data`, `Space Properties`), byte count @52 |
-| 29575 | ReassociateWindowsSpacesByGeometry | connection | 12 | 56, one-way | Out-of-line `u32` window ids, their number @52 |
 | 29633 | WindowSetResizeRegionShape | connection | 4 | 60, one-way | Out-of-line [region](windowserver-mig/formats.md#regions), empty in every sample; window id @52, byte count @56 |
 | 29673 | WindowQuery | connection | 16 | 48, 156 to 176 | 2 @32, 0 @36, byte count 4 @40, a packed query @44. Reply: a packed answer; neither is decoded |
 | 29825 | PostFilteredEventTapData | session | 514 | 52 to 432, one-way | Sent by the recording probe's event tap. Carries an event in the [event stream](windowserver-mig/formats.md#event-stream) format |
@@ -358,18 +363,18 @@ GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerso
 
 **Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [GetWindowMovementGroup](windowserver-mig/windows.md#getwindowmovementgroup), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
 
-**Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride), [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
+**Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride), [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig), [InterruptMenuBarReveal](windowserver-mig/displays-and-spaces.md#interruptmenubarreveal), [ReassociateWindowsSpacesByGeometry](windowserver-mig/displays-and-spaces.md#reassociatewindowsspacesbygeometry). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
 
 **Where our server differs from Big Sur** in what it answers:
 
 - [CopySpacesForWindows](windowserver-mig/displays-and-spaces.md#copyspacesforwindows) ignores the mask: with mask 0x40007 it sends a Space where Big Sur sent none, in all 4 samples.
 - [GetWindowSnappingRects2](windowserver-mig/windows.md#getwindowsnappingrects2) sends the whole frame of a window that is partly covered, where Big Sur sends the parts that can be seen. It ignores the two ways an app can leave a window out.
+- [ReleaseKeyFocusWithID](windowserver-mig/connections.md#releasekeyfocuswithid) refuses the id of another connection, which Big Sur releases.
 - [SetWindowTransform](windowserver-mig/windows.md#setwindowtransform) keeps a transform that turns, shears or mirrors a window, but the window is then drawn as if it had none.
 
 **Not decoded:**
 
 - The fields of the [shared pages](windowserver-mig/formats.md#shared-pages).
-- [ReleaseKeyFocusWithID](windowserver-mig/connections.md#releasekeyfocuswithid) refuses the id of another connection, which Big Sur releases.
 - What each notification kind reports, and the payloads of notifications in the event stream.
 - The display state and the packed data of WindowQuery.
 - The operations of [TransactionCommitAsync](windowserver-mig/windows.md#transactioncommitasync) other than eight.

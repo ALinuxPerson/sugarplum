@@ -5,8 +5,8 @@ use sugarplum_mig::connection::array_reply;
 use sugarplum_mig::message::status_reply;
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::window::{
-    FindWindow, FindWindowReply, FoundWindow, OrderWindow, WindowRoutingRecordsForScreenLocation,
-    routing_records,
+    AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, FoundWindow, OrderWindow,
+    WindowRoutingRecordsForScreenLocation, done, routing_records,
 };
 use sugarplum_models::{
     ConnectionId, DesktopPoint, OrderMode, OrderPlace, Pid, ReturnCode, WindowId,
@@ -54,6 +54,23 @@ impl<B: Backings> MachWindowServer<B> {
             "OrderWindow"
         );
         reply(status_reply(OrderWindow::ID, status))
+    }
+
+    /// `AddWindowToWindowOrderingGroup`, as the socket path's `AddToOrderingGroup`, which refuses a parent of another connection
+    /// and one that is attached to the window itself. The client hears nothing of it: the message has no reply.
+    pub(super) fn add_to_ordering_group(
+        &mut self,
+        pid: Pid,
+        request: AddWindowToWindowOrderingGroup,
+        fx: &mut Effects,
+    ) -> Answer {
+        let message = ClientMessage::AddToOrderingGroup {
+            parent: request.parent,
+            child: request.wid,
+            ordering: request.ordering,
+        };
+        self.apply_request(pid, message, fx);
+        reply(done::<AddWindowToWindowOrderingGroup>())
     }
 
     /// `FindWindow`: the front window at a point, or the menu bar. The two flags are not understood and not acted on.

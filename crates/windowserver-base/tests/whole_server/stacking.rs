@@ -297,6 +297,22 @@ fn copying_a_group_lists_the_attached_windows_in_group_order_for_the_owner_only(
 }
 
 #[test]
+fn a_whole_group_is_listed_top_to_bottom_from_any_of_its_windows() {
+    let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
+    for window in [document, sheet, extra] {
+        assert_eq!(
+            server.ordering_group(window),
+            [extra.1, sheet.1, document.1]
+        );
+    }
+    assert_eq!(server.ordering_group(other), []);
+    let remove = ClientMessage::RemoveFromOrderingGroup { wid: sheet.1 };
+    let _ = send(&mut server, a, remove);
+    assert_eq!(server.ordering_group(document), []);
+    assert_eq!(server.ordering_group(extra), [extra.1, sheet.1]);
+}
+
+#[test]
 fn a_reset_detaches_the_window_from_its_group() {
     let (mut server, a, _, [document, sheet, extra], other) = sheet_setup();
     let _ = transaction(&mut server, a, &[Operation::Reset { wid: document.1 }]);

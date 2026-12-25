@@ -3,9 +3,10 @@
 
 mod color_spaces;
 mod cursors;
+mod displays;
 mod hot_keys;
-mod state;
 mod key_focus;
+mod state;
 mod structural_regions;
 
 use sugarplum_mig::connection::{
@@ -28,8 +29,7 @@ use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::shmem::Page;
 use sugarplum_mig::window::done;
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ProcessSerialNumber, ReturnCode, SpaceId,
-    WindowId, WindowTags,
+    ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
 };
 use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::{Backings, Delivery, Effects, Window};
@@ -83,6 +83,8 @@ pub(super) const fn outcome(call: &ConnectionCall) -> Outcome {
         C::Spaces(_) | C::SpacesForWindows(_) | C::SessionDictionary(_) => Outcome::Answered,
         C::EventStream(_) => Outcome::Answered,
         C::EnsureSpace(_)
+        | C::InterruptMenuBar(_)
+        | C::DisplayService(_)
         | C::DisplayDataPort(_)
         | C::RefreshTiming(_)
         | C::WaitCursor(_)
@@ -174,8 +176,6 @@ impl<B: Backings> MachWindowServer<B> {
             }
             C::ShowHide(request) => self.show_or_hide(client, &request),
             C::KeyFocus(_) => self.key_focus_process(),
-            // Provisional: nothing is known of what it does beyond the name.
-            C::EnsureSpace(_) => reply(done::<EnsureSpaceSwitchToActiveProcess>()),
             C::StealKeyFocus(request) => reply(self.steal_key_focus(client, request, fx)),
             C::ReleaseKeyFocus(request) => reply(self.release_key_focus(client, request, fx)),
             // The menu bar never hides, so no animation reveals it that could be interrupted.
@@ -183,6 +183,8 @@ impl<B: Backings> MachWindowServer<B> {
                 tracing::debug!("InterruptMenuBarReveal: nothing to interrupt");
                 reply(done::<InterruptMenuBarReveal>())
             }
+            // Provisional: nothing is known of what it does beyond the name.
+            C::EnsureSpace(_) => reply(done::<EnsureSpaceSwitchToActiveProcess>()),
             C::Dequeue(_) => dequeue_service_request(mach),
             C::CursorRegistered(request) => {
                 let registered = self.knows_cursor(client, &request.name);
@@ -198,6 +200,9 @@ impl<B: Backings> MachWindowServer<B> {
             C::DisplayDataPort(_) => self.display_data_port(client, pid, fx),
             // Recorded constant, 56 of 56.
             C::RefreshTiming(_) => words::<DisplayGetRefreshTiming, _>([0, 0, 0x01fc_a055, 0]),
+            C::PresetCount(request) => reply(self.display_preset_count(request)),
+            C::ThermallyLimited(request) => reply(self.display_is_thermally_limited(request)),
+            C::DisplayInfo(request) => reply(self.display_info(request)),
             C::ReserveRegions(request) => self.reserve_structural_ids(client, &request),
             C::AddRegion(request) => self.add_structural_region(client, pid, request),
             C::RegionEventMask(request) => {
@@ -243,6 +248,7 @@ impl<B: Backings> MachWindowServer<B> {
             | C::OnScreenCount(_)
             | C::ShowCursor(_)
             | C::ObscureCursor(_)
+            | C::DisplayService(_)
             | C::Accelerator(_) => Err(MigError::BadArguments),
             C::SetProperty(request) => set_connection_property(mach, client, request),
             C::AuxConnection(request) => reply(self.set_aux_connection(client, request)),
@@ -266,7 +272,8 @@ impl<B: Backings> MachWindowServer<B> {
     ///
     /// The session port (`CopyColorSpace`, `RegisterColorSpace`, `IsSymbolicHotKeyEnabled`,
     /// `SetSymbolicHotKeyEnabled`, `GetSymbolicHotKeyRepresentation`, `GetSymbolicHotKeyValue`, `GetSymbolicHotKeyValuesAndStates`,
-    /// `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`) is also served on sockets that have no connection yet.
+    /// `ShowCursor`, `ObscureCursor`, `AcceleratorForDisplayNumber`, `ServiceForDisplayNumber`) is also served on
+    /// sockets that have no connection yet.
     fn session_call(
         &mut self,
         client: ConnectionId,
@@ -306,6 +313,7 @@ impl<B: Backings> MachWindowServer<B> {
             }
             // No display has an accelerator. Its id is the unit, as in every recorded reply.
             C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit.0))),
+            C::DisplayService(request) => reply(self.display_service(*request)),
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
                 let count = self.windows_by_order(request.cid, true).count();

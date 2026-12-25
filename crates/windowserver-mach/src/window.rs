@@ -21,16 +21,16 @@ use sugarplum_mig::window::{
     GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowOwner, GetWindowRightHolder,
     GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTags, GetWindowTransform,
     MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply, OrderFrontConditionally,
-    PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints, PropertyValue,
-    ReorderWindows, ResolutionReply, SetMouseFocusWindow, SetWindowColorProfile,
-    SetWindowCornerMask, SetWindowEventMask, SetWindowEventShape, SetWindowHasAlpha,
-    SetWindowHasKeyAppearance, SetWindowHasMainAppearance, SetWindowIsOneShot, SetWindowLevel,
-    SetWindowListAlpha, SetWindowListTags, SetWindowOpaqueShape, SetWindowProperty,
-    SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
-    SetWindowTransform, ShapeBoundsReply, ShapeWindow, SnappingEdges, SnappingRect,
-    TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn, WindowRight,
-    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowSetTrustedForObscuring,
-    WindowTransformReply, done,
+    OrderingGroupReply, PackagesEnableWindowOcclusionNotifications, PackagesSetWindowConstraints,
+    PropertyValue, RemoveWindowFromWindowOrderingGroup, ReorderWindows, ResolutionReply,
+    SetMouseFocusWindow, SetWindowColorProfile, SetWindowCornerMask, SetWindowEventMask,
+    SetWindowEventShape, SetWindowHasAlpha, SetWindowHasKeyAppearance, SetWindowHasMainAppearance,
+    SetWindowIsOneShot, SetWindowLevel, SetWindowListAlpha, SetWindowListTags,
+    SetWindowOpaqueShape, SetWindowProperty, SetWindowRegionInline, SetWindowResolution,
+    SetWindowShadowParametersWithStretch, SetWindowTransform, ShapeBoundsReply, ShapeWindow,
+    SnappingEdges, SnappingRect, TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall,
+    WindowIsOrderedIn, WindowRight, WindowSetActiveShadowLegacy, WindowSetShadowProperties,
+    WindowSetTrustedForObscuring, WindowTransformReply, done,
 };
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
@@ -89,7 +89,10 @@ pub(super) const fn outcome(call: &WindowCall) -> Outcome {
         | W::Reorder(_)
         | W::BlockOrdering(_)
         | W::MouseFocus(_) => Outcome::Provisional,
-        W::Owner(_)
+        W::OrderingGroup(_)
+        | W::AddToOrderingGroup(_)
+        | W::RemoveFromOrderingGroup(_)
+        | W::Owner(_)
         | W::RightHolder(_)
         | W::OrderFront(_)
         | W::MoveOnSeed(_)
@@ -392,6 +395,15 @@ impl<B: Backings> MachWindowServer<B> {
             W::MovementGroup(_) => reply(ReplyMessage::encode(&MovementGroupReply {
                 windows: Vec::new(),
             })),
+            W::OrderingGroup(_) => reply(ReplyMessage::encode(&OrderingGroupReply {
+                windows: self.server.ordering_group(key),
+            })),
+            W::AddToOrderingGroup(request) => self.add_to_ordering_group(pid, request, fx),
+            W::RemoveFromOrderingGroup(request) => {
+                let message = ClientMessage::RemoveFromOrderingGroup { wid: request.wid };
+                self.apply_request(pid, message, fx);
+                reply(done::<RemoveWindowFromWindowOrderingGroup>())
+            }
             W::SetProperty(request) => self.set_window_property(key, request, fx),
             W::Owner(request) => self.window_owner(request.wid),
             W::RightHolder(request) => {
@@ -847,6 +859,9 @@ const fn named_window(call: &WindowCall) -> WindowId {
         W::GetColorProfile(r) => r.wid,
         W::EnableOcclusion(r) => r.wid,
         W::MovementGroup(r) => r.wid,
+        W::OrderingGroup(r) => r.wid,
+        W::AddToOrderingGroup(r) => r.wid,
+        W::RemoveFromOrderingGroup(r) => r.wid,
         W::SetProperty(r) => r.wid,
         W::DeleteProperty(r) => r.wid,
         W::Owner(r) => r.wid,
@@ -917,6 +932,7 @@ const fn is_getter(call: &WindowCall) -> bool {
             | W::IsOrderedIn(_)
             | W::GetColorProfile(_)
             | W::MovementGroup(_)
+            | W::OrderingGroup(_)
             | W::Owner(_)
             | W::RightHolder(_)
             | W::ManagedDisplay(_)

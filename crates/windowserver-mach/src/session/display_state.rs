@@ -72,7 +72,7 @@ impl DisplayDescription {
 }
 
 /// The state of a session with the one display `config` describes, in the only mode it has.
-pub(super) fn system_state(config: DisplayConfig, seeds: DisplaySeeds) -> DisplaySystemState {
+pub(crate) fn system_state(config: DisplayConfig, seeds: DisplaySeeds) -> DisplaySystemState {
     fn main_display(config: DisplayConfig) -> DisplayRecord {
         let unit = DisplayUnit(0);
         let bounds = DisplayRect::from_size(config.size.to_f64());

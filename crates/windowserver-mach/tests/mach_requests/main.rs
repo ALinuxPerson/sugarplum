@@ -3,9 +3,10 @@
 //! beside this folder follow whole scenarios.
 
 mod connection;
+mod displays;
 mod dock;
-mod presenter;
 mod key_focus;
+mod presenter;
 mod request;
 mod session;
 mod spaces;

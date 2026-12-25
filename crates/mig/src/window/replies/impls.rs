@@ -1,4 +1,4 @@
-//! How the window replies without a raw body are encoded, and what the routines' replies are made of.
+//! How the window replies that `reply!` does not declare are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::{ConnectionId, DesktopRect, ReturnCode, WindowId, WindowPoint};
 use zerocopy::IntoBytes;
@@ -13,7 +13,7 @@ use super::{
 use crate::body::Field;
 use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
-use crate::raw::{bool_reply, double_rect};
+use crate::raw::double_rect;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::ArrayRoutine;
 use crate::window::requests::{
@@ -180,7 +180,11 @@ impl<R: RequestMessage> ReplyMessage for BoolReply<R> {
     type Request = R;
 
     fn encode(&self) -> Vec<u8> {
-        bool_reply(R::ID, self.value)
+        MessageBuilder::reply_to(R::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(self.value)
+            .build()
     }
 }
 

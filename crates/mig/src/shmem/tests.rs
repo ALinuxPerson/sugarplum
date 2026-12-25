@@ -123,3 +123,42 @@ fn the_page_sizes_are_the_ones_the_stubs_make_entries_with() {
     assert_eq!(Page::DisplayCallbacks.size(), 96_284);
     assert_eq!(Page::RealtimeDisplayInfo.size(), 5128);
 }
+
+#[test]
+fn whole_replies_have_their_pages_in_order() {
+    fn payload<const N: usize>(words: [u32; N]) -> Vec<u8> {
+        words.map(u32::to_le_bytes).concat()
+    }
+    let (complex, move_send) = (0x8000_0000, 0x11_0000);
+    let event = GetEventShmemReply {
+        scoreboard: PortHandle(4),
+        event_source: PortHandle(5),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        complex, 52, 0, 0, 0, 29906, 2,
+        4, 0, move_send,
+        5, 0, move_send,
+    ];
+    assert_eq!(event.encode(), payload(expected));
+    let display = GetDisplayShmemReply {
+        state: PortHandle(4),
+        read_only_info: PortHandle(5),
+        callbacks: PortHandle(6),
+    };
+    #[rustfmt::skip]
+    let expected = [
+        complex, 64, 0, 0, 0, 32106, 3,
+        4, 0, move_send,
+        5, 0, move_send,
+        6, 0, move_send,
+    ];
+    assert_eq!(display.encode(), payload(expected));
+    let realtime = GetRealtimeDisplayInfoShmemReply {
+        info: PortHandle(4),
+    };
+    assert_eq!(
+        realtime.encode(),
+        payload([complex, 40, 0, 0, 0, 29907, 1, 4, 0, move_send])
+    );
+}

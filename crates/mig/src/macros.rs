@@ -1,5 +1,5 @@
-//! The macros that declare what the server decodes: `request!` for one routine's request, `calls!` for the enum of a
-//! module's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
+//! The macros that declare messages: `request!` for one routine's request, `reply!` for a reply of a fixed size, `calls!`
+//! for the enum of a module's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
 //!
 //! # `request!`
 //!
@@ -37,6 +37,54 @@
 //! message must end where they do. A request that needs more than its codecs, such as another error for a region it cannot
 //! read, implements `RequestMessage` by hand.
 //!
+//! # `reply!`
+//!
+//! The type of a reply and its [`ReplyMessage`](crate::routine::ReplyMessage).
+//!
+//! ```text
+//! reply! {
+//!     /// The reply to `CreateWindow`: ...
+//!     CreateWindowReply for CreateWindow, 68 bytes
+//!     ports {
+//!         /// The memory entry.
+//!         state: MoveSend,
+//!     }
+//!     body {
+//!         /// The new window.
+//!         wid: WindowId,
+//!         // ...
+//!     }
+//! }
+//! reply! {
+//!     /// The reply to `NewConnectionPort`: ...
+//!     NewConnectionPortReply for NewConnectionPort, 52 bytes
+//!     fixed ports { CONNECTION: MakeSend }
+//!     body {
+//!         /// The connection id.
+//!         cid: ConnectionId,
+//!     }
+//! }
+//! reply! {
+//!     /// The reply to `GetDebugOptions`: ...
+//!     GetDebugOptionsReply for GetDebugOptions, 40 bytes
+//!     status body {
+//!         /// The option bits.
+//!         options: Word,
+//!     }
+//! }
+//! ```
+//!
+//! Every section is optional, and they are in this order, which is the order of the wire:
+//!
+//! - `fixed ports` are the constants of [`PortHandle`](sugarplum_models::PortHandle) that every such reply sends. They are not
+//!   fields.
+//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`](crate::message::Disposition).
+//! - `body` is the NDR record, then the fields, each a type that is a fixed number of [`Words`](crate::body::Words).
+//!   `status body` has a status of success between the two. A reply without a body has no NDR record either.
+//!
+//! The size is that of the message, and is checked when this compiles. The type is `Copy` and `Eq`. A reply that is not a
+//! fixed sequence of words, or whose status can be another, implements `ReplyMessage` by hand.
+//!
 //! # `calls!`
 //!
 //! An enum with a variant for each request, declared by `request!` or by hand.
@@ -73,6 +121,8 @@
 //! - `newtype u64` is for a tuple struct around a `u64`, which is two words: the low, then the high.
 //!
 //! A type that is converted on the way, or has a layout of its own, implements the trait by hand.
+
+use crate::message::{Disposition, HEADER_LEN, NdrRecord};
 
 /// Declare a request, as the [module](self) describes.
 macro_rules! request {
@@ -132,6 +182,76 @@ macro_rules! request {
             }
         }
     };
+}
+
+/// Declare a reply of a fixed size, as the [module](self) describes.
+macro_rules! reply {
+    ($(#[$meta:meta])* $name:ident for $request:ident, $size:literal bytes
+        $(fixed ports { $($handle:ident: $handle_disposition:ident),+ $(,)? })?
+        $(ports { $($(#[$port_meta:meta])* $port:ident: $port_disposition:ident),+ $(,)? })?
+        $(body { $($(#[$field_meta:meta])* $field:ident: $ty:ty),+ $(,)? })?
+        $(status body { $($(#[$result_meta:meta])* $result:ident: $result_ty:ty),+ $(,)? })?
+    ) => {
+        $(#[$meta])*
+        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+        pub struct $name {
+            $($($(#[$port_meta])* pub $port: sugarplum_models::PortHandle,)+)?
+            $($($(#[$field_meta])* pub $field: $ty,)+)?
+            $($($(#[$result_meta])* pub $result: $result_ty,)+)?
+        }
+
+        const _: () = assert!(
+            $size == $crate::macros::reply_size(
+                &[
+                    $($($crate::message::Disposition::$handle_disposition,)+)?
+                    $($($crate::message::Disposition::$port_disposition,)+)?
+                ],
+                &[
+                    $($(<$ty as $crate::body::Words>::WORDS,)+)?
+                    $(
+                        <i32 as $crate::body::Words>::WORDS,
+                        $(<$result_ty as $crate::body::Words>::WORDS,)+
+                    )?
+                ],
+            )
+        );
+
+        impl $crate::routine::ReplyMessage for $name {
+            type Request = $request;
+
+            fn encode(&self) -> Vec<u8> {
+                $crate::message::MessageBuilder::reply_to(
+                    <$request as $crate::routine::RequestMessage>::ID,
+                )
+                $($(.port(
+                    sugarplum_models::PortHandle::$handle,
+                    $crate::message::Disposition::$handle_disposition,
+                ))+)?
+                $($(.port(self.$port, $crate::message::Disposition::$port_disposition))+)?
+                $(.ndr()$(.value(self.$field))+)?
+                $(.ndr().value(sugarplum_models::ReturnCode::SUCCESS.0)$(.value(self.$result))+)?
+                .build()
+            }
+        }
+    };
+}
+
+/// The size of a message with these ports, and an NDR record and fields of these many words if there are any fields.
+pub(crate) const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
+    let mut size = HEADER_LEN;
+    if !ports.is_empty() {
+        // The number of descriptors, then 12 bytes for each.
+        size += 4 + 12 * ports.len();
+    }
+    if !fields.is_empty() {
+        size += size_of::<NdrRecord>();
+    }
+    let mut index = 0;
+    while index < fields.len() {
+        size += 4 * fields[index];
+        index += 1;
+    }
+    size
 }
 
 /// Declare the enum of a list of requests, as the [module](self) describes.
@@ -270,15 +390,15 @@ macro_rules! wire {
     )+};
 }
 
-pub(crate) use {calls, request, wire};
+pub(crate) use {calls, reply, request, wire};
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::WindowId;
+    use sugarplum_models::{PortHandle, WindowId};
 
     use crate::body::{List, Name, OutOfLine, OutOfLineList};
     use crate::message::{Message, MessageBuilder, MigError};
-    use crate::routine::RequestMessage;
+    use crate::routine::{ReplyMessage, RequestMessage};
 
     request! {
         /// A request with a field of most codecs, and two out-of-line regions.
@@ -343,5 +463,81 @@ mod tests {
         let payload = Bare.encode();
         assert_eq!(payload.len(), 24);
         assert_eq!(Bare::decode(&Message::parse(&payload).unwrap()), Ok(Bare));
+    }
+
+    reply! {
+        /// A reply with both kinds of ports, and fields of one word and of two.
+        PortsReply for Bare, 84 bytes
+        fixed ports { SESSION: MakeSend }
+        ports {
+            /// The first port.
+            first: MoveSend,
+            /// The second.
+            second: CopySend,
+        }
+        body {
+            /// Two words.
+            long: u64,
+            /// One word.
+            wid: WindowId,
+        }
+    }
+
+    reply! {
+        /// A reply with a status.
+        ResultReply for Bare, 44 bytes
+        status body {
+            /// One word.
+            wid: WindowId,
+            /// One byte and its padding.
+            flag: bool,
+        }
+    }
+
+    reply! {
+        /// A reply that is only a port.
+        PortReply for Bare, 40 bytes
+        ports {
+            /// The port.
+            port: MoveSend,
+        }
+    }
+
+    #[test]
+    fn a_reply_has_its_ports_the_ndr_record_and_its_fields_in_order() {
+        let reply = PortsReply {
+            first: PortHandle(7),
+            second: PortHandle(8),
+            long: 0x4_0000_0003,
+            wid: WindowId(5),
+        };
+        #[rustfmt::skip]
+        let expected = [
+            0x8000_0000, 84, 0, 0, 0, 102, 3,
+            0xffff_fffe, 0, 0x14_0000,
+            7, 0, 0x11_0000,
+            8, 0, 0x13_0000,
+            0, 1, 3, 4, 5,
+        ];
+        assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+    }
+
+    #[test]
+    fn a_status_is_between_the_ndr_record_and_the_fields() {
+        let reply = ResultReply {
+            wid: WindowId(5),
+            flag: true,
+        };
+        let expected = [0, 44, 0, 0, 0, 102, 0, 1, 0, 5, 1];
+        assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+    }
+
+    #[test]
+    fn a_reply_without_a_body_has_no_ndr_record() {
+        let reply = PortReply {
+            port: PortHandle(7),
+        };
+        let expected = [0x8000_0000, 40, 0, 0, 0, 102, 1, 7, 0, 0x11_0000];
+        assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
     }
 }

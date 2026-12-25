@@ -53,6 +53,13 @@ fn a_hot_keys_value_is_a_character_a_key_and_modifiers() {
 }
 
 #[test]
+fn the_whole_reply_of_a_hot_keys_value() {
+    let reply = GetSymbolicHotKeyValueReply { key: CONTROL_F4 };
+    let expected = [0, 48, 0, 0, 0, 29911, 0, 1, 0, 0xffff, 0x76, 0x4_0000];
+    assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+}
+
+#[test]
 fn any_hot_keys_words_are_read_as_a_key() {
     assert_eq!(HotKeyTrigger::Key(CONTROL_F4).as_key(), CONTROL_F4);
     // The recorded `0xa4`, whose character is the low half of the modifiers that must be up.

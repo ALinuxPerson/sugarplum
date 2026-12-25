@@ -2,19 +2,18 @@
 
 mod base;
 mod impls;
-mod raw;
 
-use sugarplum_models::{DesktopRect, DockOrientation, DockReason, PortHandle, ReturnCode};
+use sugarplum_models::{DesktopRect, DockOrientation, DockReason, ReturnCode};
 
 use super::Word;
 use super::requests::{
-    PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionWindowModificationNotifications,
+    GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
+    GetWindowServerTimebase, PackagesEnableConnectionOcclusionNotifications,
+    PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
+    SessionDeathWatchPort,
 };
-use crate::raw::bool_reply;
-use crate::routine::{ReplyMessage, RequestMessage};
+use crate::macros::reply;
 
-use base::switch_reply;
 pub use base::*;
 
 /// The reply of a routine that returns only its status.
@@ -30,39 +29,63 @@ pub struct SetNotificationsReply {
     pub word: Word,
 }
 
-switch_reply!(PackagesEnableConnectionWindowModificationNotificationsReply for PackagesEnableConnectionWindowModificationNotifications);
-
-switch_reply!(PackagesEnableConnectionOcclusionNotificationsReply for PackagesEnableConnectionOcclusionNotifications);
-
-/// The reply to [`GetAppearanceTheme`](super::GetAppearanceTheme) (40 bytes): a status and the theme number, 0 in 36 of 36 replies (light).
-/// The Rust overlay's `SLSAppearanceThemeForEnvironment` answers 0 too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetAppearanceThemeReply {
-    /// The theme.
-    pub theme: Word,
+reply! {
+    /// The reply: a status and a boolean (40 bytes), as described on the request.
+    PackagesEnableConnectionWindowModificationNotificationsReply
+        for PackagesEnableConnectionWindowModificationNotifications, 40 bytes
+    status body {
+        /// The boolean.
+        value: bool,
+    }
 }
 
-/// The reply to [`GetSystemUIHasRTLDirection`](super::GetSystemUIHasRTLDirection) (40 bytes): a status and a boolean, false in 8 of 8.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetSystemUIHasRTLDirectionReply {
-    /// Whether it is.
-    pub rtl: bool,
+reply! {
+    /// The reply: a status and a boolean (40 bytes), as described on the request.
+    PackagesEnableConnectionOcclusionNotificationsReply
+        for PackagesEnableConnectionOcclusionNotifications, 40 bytes
+    status body {
+        /// The boolean.
+        value: bool,
+    }
 }
 
-/// The reply to [`ServerMightHaveAcceleration`](super::ServerMightHaveAcceleration) (40 bytes): a status and a boolean, false in 6 of 6 on the
-/// reference VM, which has no GPU. The Rust overlay's `SLSServerMightHaveAcceleration` answers 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ServerMightHaveAccelerationReply {
-    /// Whether it may.
-    pub accelerated: bool,
+reply! {
+    /// The reply to [`GetAppearanceTheme`](super::GetAppearanceTheme) (40 bytes): a status and the theme number, 0 in 36 of 36 replies (light).
+    /// The Rust overlay's `SLSAppearanceThemeForEnvironment` answers 0 too.
+    GetAppearanceThemeReply for GetAppearanceTheme, 40 bytes
+    status body {
+        /// The theme.
+        theme: Word,
+    }
 }
 
-/// The reply to [`GetSpaceManagementMode`](super::GetSpaceManagementMode) (44 bytes): a status and the mode as a `u64`, 1 in 17 of 17. The
-/// Rust overlay's `SLSGetSpaceManagementMode` returns the same `u64`, from `protocol::spaces::MANAGEMENT_MODE`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetSpaceManagementModeReply {
-    /// The mode.
-    pub mode: u64,
+reply! {
+    /// The reply to [`GetSystemUIHasRTLDirection`](super::GetSystemUIHasRTLDirection) (40 bytes): a status and a boolean, false in 8 of 8.
+    GetSystemUIHasRTLDirectionReply for GetSystemUIHasRTLDirection, 40 bytes
+    status body {
+        /// Whether it is.
+        rtl: bool,
+    }
+}
+
+reply! {
+    /// The reply to [`ServerMightHaveAcceleration`](super::ServerMightHaveAcceleration) (40 bytes): a status and a boolean, false in 6 of 6 on the
+    /// reference VM, which has no GPU. The Rust overlay's `SLSServerMightHaveAcceleration` answers 0.
+    ServerMightHaveAccelerationReply for ServerMightHaveAcceleration, 40 bytes
+    status body {
+        /// Whether it may.
+        accelerated: bool,
+    }
+}
+
+reply! {
+    /// The reply to [`GetSpaceManagementMode`](super::GetSpaceManagementMode) (44 bytes): a status and the mode as a `u64`, 1 in 17 of 17. The
+    /// Rust overlay's `SLSGetSpaceManagementMode` returns the same `u64`, from `protocol::spaces::MANAGEMENT_MODE`.
+    GetSpaceManagementModeReply for GetSpaceManagementMode, 44 bytes
+    status body {
+        /// The mode.
+        mode: u64,
+    }
 }
 
 /// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason) (60 bytes): a status, the rectangle as four `f32` (x, y, width,
@@ -78,30 +101,36 @@ pub struct GetDockRectWithReasonReply {
     pub orientation: DockOrientation,
 }
 
-/// The reply to [`GetWindowServerTimebase`](super::GetWindowServerTimebase) (44 bytes): a status, then numerator and denominator, 1 and 1 in 10
-/// of 10 (an Intel Mac's timebase).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetWindowServerTimebaseReply {
-    /// `mach_timebase_info.numer`.
-    pub numerator: u32,
-    /// `mach_timebase_info.denom`.
-    pub denominator: u32,
+reply! {
+    /// The reply to [`GetWindowServerTimebase`](super::GetWindowServerTimebase) (44 bytes): a status, then numerator and denominator, 1 and 1 in 10
+    /// of 10 (an Intel Mac's timebase).
+    GetWindowServerTimebaseReply for GetWindowServerTimebase, 44 bytes
+    status body {
+        /// `mach_timebase_info.numer`.
+        numerator: u32,
+        /// `mach_timebase_info.denom`.
+        denominator: u32,
+    }
 }
 
-/// The reply to [`GetDebugOptions`](super::GetDebugOptions) (40 bytes): a status and the option word, 0 in 8 of 8.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetDebugOptionsReply {
-    /// The option bits.
-    pub options: Word,
+reply! {
+    /// The reply to [`GetDebugOptions`](super::GetDebugOptions) (40 bytes): a status and the option word, 0 in 8 of 8.
+    GetDebugOptionsReply for GetDebugOptions, 40 bytes
+    status body {
+        /// The option bits.
+        options: Word,
+    }
 }
 
-/// The reply to [`SessionDeathWatchPort`](super::SessionDeathWatchPort) (40 bytes, complex): one port descriptor, `MAKE_SEND` in 8 of 8. Big
-/// Sur's is a port of the session; the relay's session port dies with the relay, which ends the session here, so
-/// that is what the server names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SessionDeathWatchPortReply {
-    /// The port the client holds a send right to.
-    pub port: PortHandle,
+reply! {
+    /// The reply to [`SessionDeathWatchPort`](super::SessionDeathWatchPort) (40 bytes, complex): one port descriptor, `MAKE_SEND` in 8 of 8. Big
+    /// Sur's is a port of the session; the relay's session port dies with the relay, which ends the session here, so
+    /// that is what the server names.
+    SessionDeathWatchPortReply for SessionDeathWatchPort, 40 bytes
+    ports {
+        /// The port the client holds a send right to.
+        port: MakeSend,
+    }
 }
 
 /// The reply of the routines that return an out-of-line array (56 bytes): one out-of-line descriptor, the NDR record and

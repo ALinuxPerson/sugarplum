@@ -5,7 +5,9 @@ mod impls;
 
 use sugarplum_models::{SymbolicHotKey, WindowId};
 
+use super::requests::GetSymbolicHotKeyValue;
 use super::{HotKeyRepresentation, KeyEquivalent};
+use crate::macros::reply;
 
 pub use base::*;
 
@@ -18,11 +20,13 @@ pub struct GetSymbolicHotKeyRepresentationReply {
     pub representation: HotKeyRepresentation,
 }
 
-/// The reply to [`GetSymbolicHotKeyValue`](super::GetSymbolicHotKeyValue), 48 bytes: a status of 0 and the key.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct GetSymbolicHotKeyValueReply {
-    /// The key.
-    pub key: KeyEquivalent,
+reply! {
+    /// The reply to [`GetSymbolicHotKeyValue`](super::GetSymbolicHotKeyValue), 48 bytes: a status of 0 and the key.
+    GetSymbolicHotKeyValueReply for GetSymbolicHotKeyValue, 48 bytes
+    status body {
+        /// The key.
+        key: KeyEquivalent,
+    }
 }
 
 /// What [`GetSymbolicHotKeyValuesAndStates`](super::GetSymbolicHotKeyValuesAndStates) answers for one hot key.

@@ -44,14 +44,13 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `window/requests.rs` | The `calls!` enum first, then the `request!` blocks and the structs of requests decoded by hand |
      | `window/requests/base.rs` | The constants of the requests, such as the most items one may list |
      | `window/requests/impls.rs` | Hand-written `impl`s of the requests: `RequestMessage` and methods |
-     | `window/replies.rs` | The reply structs, the types that are part of one, and the uses of macros that declare a reply |
+     | `window/replies.rs` | The `reply!` blocks, the structs of the other replies, and the types that are part of one |
      | `window/replies/base.rs` | The helpers of the replies: free functions, constants, recorded data, macros, and the `ArrayRoutine` and `WordsRoutine` traits |
-     | `window/replies/impls.rs` | Hand-written `impl`s of the replies that use no raw struct, and of `ArrayRoutine` and `WordsRoutine` for the requests |
-     | `window/replies/raw.rs` | The private wire structs of the reply bodies, their conversions from the replies, and the `ReplyMessage` `impl`s of those replies; a struct that two modules share goes in `crates/mig/src/raw.rs` with the function that encodes it |
+     | `window/replies/impls.rs` | Hand-written `impl`s of the replies, and of `ArrayRoutine` and `WordsRoutine` for the requests |
      | `connection/event_stream.rs` | A data format that only this module uses, as a public module, with a `raw` submodule if it needs one (also `session/display_state.rs`) |
      | `window/tests.rs` | The module's unit tests |
 
-     A macro that declares a reply together with its `impl`, such as `shmem_reply!`, is defined in `replies/base.rs` and used in `replies.rs`.
+     Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`.
    - **`formats/` of `sugarplum-mig`** holds the data formats that more than one routine module uses (`plist` and `region`) and depends on no routine module. A format that only one uses is in the module of the message that carries it, and moves to `formats/` when a second one needs it.
    - **Handlers of `sugarplum-windowserver-mach`** follow those groups: a request typed in `crates/mig/src/window.rs` or below it is handled in `crates/windowserver-mach/src/window.rs` or below it. The module that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-mig` lists them. A handler reads its request and builds its answer in one function, so the groups have no `requests`, `replies` or `raw` level; split a long one by subject (`connection/hot_keys.rs`, `window/ordering.rs`), with what is kept for each connection or window in its `state.rs`. What the server puts in a data format of one group is in a module named after the format (`session/display_state.rs`). What belongs to no group, such as `events.rs` and `memory.rs`, stays at the top level.
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.

@@ -2,10 +2,10 @@
 # Checkpoint 86 Part 2A Dock click-to-launch probe and reactivation/focus integration helper.
 # Sourced by sugarplum-vm-dock.sh for --apple-lsd dock-launch.
 # Caller sets work, stage, logs, sock, probe, dsmos_key, DPREFIX, app, app_pids, ws, images.
-# In run_dock_launch Calculator, which RunningBoard starts with the environment sugarplum-vm-dock-setup.sh wrote, and Finder are
-# on Apple's own SkyLight, and Dock is on our pinned one. For them the caller also has the Mach relay running and
-# sugarplum-vm-apple-skylight.sh sourced, and reads finder_host_pid (Finder's host process) and windows_up (1 once Finder, the
-# last to start, has a drawn window).
+# In run_dock_launch Dock, Finder and Calculator, which RunningBoard starts with the environment sugarplum-vm-dock-setup.sh
+# wrote, are on Apple's own SkyLight. For them the caller also has the Mach relay running and sugarplum-vm-apple-skylight.sh
+# sourced, and reads finder_host_pid (Finder's host process), apps (Dock and the ones started) and windows_up (1 once Finder,
+# the last to start, has a drawn window).
 # sugarplum-vm-desktop-test.sh sources this file for the other functions, which need none of that.
 # shellcheck disable=SC2154,SC2034
 
@@ -110,7 +110,7 @@ PY
 
 # Frame rate run: hover across the magnified Dock and summarize only what was logged meanwhile.
 run_dock_sweep() {
-    local seconds=10 wayland_before skylight_before
+    local seconds=10 wayland_before readback_before
     sleep 5
     aqua_snap "$sock" sweep-before 10
     local sampler= host_pid
@@ -126,10 +126,10 @@ run_dock_sweep() {
     local attempt
     for attempt in 1 2 3; do
         wayland_before=$(wc -l < "$logs/wayland.log")
-        skylight_before=$(wc -l < "$logs/skylight.log")
+        readback_before=$(wc -l < "$logs/layer-readback.log")
         aqua_input 40 sweep --seconds "$seconds" "$logs/wayland.log" 520,775 760,775
         tail -n "+$((wayland_before + 1))" "$logs/wayland.log" > "$logs/sweep-wayland.log"
-        tail -n "+$((skylight_before + 1))" "$logs/skylight.log" > "$logs/sweep-skylight.log"
+        tail -n "+$((readback_before + 1))" "$logs/layer-readback.log" > "$logs/sweep-readback.log"
         if grep -q 'window flushed' "$logs/sweep-wayland.log"; then break; fi
         echo "SWEEP_NO_FRAMES attempt=$attempt"
     done
@@ -141,7 +141,7 @@ run_dock_sweep() {
     fi
     aqua_snap "$sock" sweep-after 10
     # The sweep slice also holds the helper's calibration moves, about a second of extra frames.
-    python3 -I "$stage/sugarplum-vm-perf.py" "$seconds" "$logs/sweep-wayland.log" "$logs/sweep-skylight.log" \
+    python3 -I "$stage/sugarplum-vm-perf.py" "$seconds" "$logs/sweep-wayland.log" "$logs/sweep-readback.log" \
         | tee "$logs/perf.log"
 }
 
@@ -262,7 +262,9 @@ run_dock_launch() {
     grep -Eq "window level set pid=$dock_pid wid=$dock_wid level=20" "$logs/wayland.log"
     echo "DOCK_READY pid=$dock_pid wid=$dock_wid"
     sleep 1
+    apple_skylight_window_list "$sock" dock-ready || true
     if [[ -n ${SUGARPLUM_HARNESS_DOCK_SWEEP:-} ]]; then
+        windows_up=1
         run_dock_sweep
         return
     fi
@@ -287,6 +289,7 @@ run_dock_launch() {
     test -s "$logs/baseline.list"
 
     # Phase A: Click Calculator's persistent Dock tile and verify launch via RunningBoard.
+    apps=(calculator "${apps[@]}")
     aqua_input 18 mouse "$logs/wayland.log" "$tile_x,$tile_y"
     deadline=$((SECONDS + 45))
     while ((SECONDS < deadline)); do
@@ -353,6 +356,7 @@ run_dock_launch() {
         </dev/null > "$finder_dir/app.log" 2>&1 &
     finder_host_pid=$!
     app_pids+=("$finder_host_pid")
+    apps+=(finder)
 
     deadline=$((SECONDS + 90))
     while ((SECONDS < deadline)); do

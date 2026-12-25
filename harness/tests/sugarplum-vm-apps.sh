@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared TextEdit and Calculator image lists and launch for the native and Finder menus runners and the SDDM session.
+# Shared TextEdit and Calculator image lists and launch for the native, Finder menus and Dock runners and the SDDM session.
 # The caller supplies probe, work, sock, attempt_dir and the app_pids array, and launch_readback=1 for apps on Apple's SkyLight.
 # SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 inserts the Big Sur probe's tracer (libsugarplum-trace.dylib, built and
 # staged by just vm-test) into the app; its JSONL lands in $attempt_dir/trace. The command line is

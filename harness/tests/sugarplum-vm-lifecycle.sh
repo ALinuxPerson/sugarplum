@@ -81,7 +81,8 @@ start_app() {
     local first started=$SECONDS deadline=0
     first=$(( $(wc -l < "$life_log") + 1 ))
     mkdir "$attempt_dir"
-    launch "$name" "$exe" "$images" -ApplePersistenceIgnoreState YES
+    # launch_readback is the caller's: these apps are on Apple's SkyLight, as Dock is.
+    launch "$name" "$exe" "$images:$apple_skylight" -ApplePersistenceIgnoreState YES
     launched_pid=${app_pids[-1]}
     while :; do
         startup_budget "$name" 1
@@ -89,6 +90,13 @@ start_app() {
         kill -0 "$launched_pid"
         if owner=$(ready_window "${exe##*/}" "$attempt_dir" "$life_log" "$first" "$frame"); then
             echo "READY $name pid/wid=$owner"
+            # The verdict judges the first of each app by the list of when it was ready, since all of them are closed again.
+            case $name in
+                textedit) apps+=("textedit@$name-ready") ;;
+                calc-1) apps+=("calculator@$name-ready") ;;
+                *) return ;;
+            esac
+            apple_skylight_window_list "$sock" "$name-ready" || true
             return
         fi
         if ((SECONDS - started >= deadline)); then echo "$name startup timed out"; return 1; fi
@@ -176,7 +184,8 @@ run_lifecycle() {
         sample_host
         text_pid=-
         if ((n == 1)); then
-            start_app textedit "$textedit" "$selection" 'window flushed.*pos=\(118,54\).*586x476'
+            # TextEdit first draws its document window at 586x476 and then makes it 601x491.
+            start_app textedit "$textedit" "$selection" 'window flushed.*pos=\(118,54\).*601x491'
             text_pid=${owner%% *}
             text_child=$launched_pid
             sleep 1
@@ -194,6 +203,7 @@ run_lifecycle() {
         [[ -n $asn && ! -v seen_asns[$asn] ]] || { echo "Invalid or reused ASN $asn"; return 1; }
         seen_asns[$asn]=1
         if ((n == 1)); then
+            windows_up=1
             aqua_snap "$sock" calculator
             aqua_input 18 mouse "$life_log" 500,185
             check_focus "$text_pid"
@@ -223,6 +233,7 @@ run_lifecycle() {
     sample_host
     check_apps settled - -
     aqua_snap "$sock" settled
+    apple_skylight_window_list "$sock" settled || true
     sample_server settled
     echo 'Lifecycle list checks completed. Inspect Dock frames and server resource samples.'
 }

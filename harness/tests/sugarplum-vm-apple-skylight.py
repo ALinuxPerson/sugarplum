@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The greppable verdict lines of sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, sugarplum-vm-dock.sh (Calculator
-and Finder in dock-launch) and sugarplum-vm-sddm-session.sh, from the compositor's log and the window lists.
+"""The greppable verdict lines of sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, sugarplum-vm-dock.sh and
+sugarplum-vm-sddm-session.sh, from the compositor's log and the window lists.
 
 Usage:
   sugarplum-vm-apple-skylight.py window WSLOG LOGDIR [--app APP]
@@ -15,7 +15,7 @@ Usage:
 WSLOG is the compositor's log of this run (`windowserver.log`, started with `sugarplum_windowserver=debug` so that it has the
 `texture upload` lines); LOGDIR holds the window lists the runner saved (`aw-<label>.json`, OP_WINDOW_LIST). Stdlib only.
 
-APP is `calculator` (the default), `textedit` or `finder`, with `@LABEL` to judge its window by the list saved under that label alone, for
+APP is `calculator` (the default), `textedit`, `finder` or `dock`, with `@LABEL` to judge its window by the list saved under that label alone, for
 an app whose window is closed before the run ends. Without it the list used is the latest one that has a window of the app's
 pid (else the latest), picked by file time. An app is found by the bundle id of its first Mach connection.
 
@@ -27,6 +27,8 @@ window   prints one line:
          For finder it prints two lines, with `role=largest` or `role=browser` after the app, and the level and title of the
          window at the end. The largest window is the desktop (1280x800, far below level 0) once Finder has made it. The
          browser is its largest titled window at level 0 that is not the Go to Folder sheet, from the newest list that has one.
+         For dock the window is one at Dock's own level 20, not the desktop picture. Several of those are as large as the
+         display, and most stay blank, so it is the one with the most frames.
 events   prints one informational line, which no verdict reads:
            APPLE_SKYLIGHT_EVENTS app=APP wakes=N fetches=N records=N
          for the app's pid: the wakeups the server queued for it (`mach event wake pid=P` debug lines of
@@ -72,8 +74,10 @@ import sys
 from pathlib import Path
 
 # The bundle ids as SkyLight sends them, which are lowercase.
-BUNDLES = {"calculator": "com.apple.calculator", "textedit": "com.apple.textedit", "finder": "com.apple.finder"}
+BUNDLES = {"calculator": "com.apple.calculator", "textedit": "com.apple.textedit", "finder": "com.apple.finder",
+           "dock": "com.apple.dock"}
 MENU_LEVEL = 101  # kCGPopUpMenuWindowLevel
+DOCK_LEVEL = 20  # kCGDockWindowLevel
 # The runner's menu steps, in order, and whether a menu is on screen after each.
 MENU_STEPS = {"menu-open": "yes", "menu-chosen": "no", "menu-reopened": "yes", "menu-basic": "no"}
 UNHANDLED = re.compile(r"\bunhandled routine=([A-Za-z0-9_]+)")
@@ -111,17 +115,23 @@ def any_window(_window):
     return True
 
 
+def is_dock(window):
+    """Whether a window of Dock's is at the level of the Dock."""
+    return window.get("level") == DOCK_LEVEL
+
+
 def is_browser(window):
     """Whether a window of Finder's shows a folder. The desktop is below level 0 and the iCloud alert above it."""
     return window.get("level") == 0 and window.get("title") not in (None, "", "Go to Folder")
 
 
-def largest_window(pid, lists, wanted):
-    """The pid's largest wanted window, visible or not, from the newest list that has one."""
+def largest_window(pid, lists, wanted, tie=lambda window: 0):
+    """The pid's largest wanted window, visible or not, from the newest list that has one. Of several, the one with the largest
+    `tie`."""
     for listing in lists:
         mine = [w for w in listing.get("windows", []) if w.get("owner_pid") == pid and wanted(w)]
         if mine:
-            return max(mine, key=lambda w: w["bounds"]["w"] * w["bounds"]["h"])
+            return max(mine, key=lambda w: (w["bounds"]["w"] * w["bounds"]["h"], tie(w)))
     return None
 
 
@@ -133,7 +143,10 @@ def count(lines, message, pid, wid):
 def observe(lines, logdir, app, wanted=any_window):
     name, _, label = app.partition("@")
     pid = app_pid(lines, name)
-    window = largest_window(pid, listings(logdir, label), wanted) if pid is not None else None
+    choose = [wanted]
+    if name == "dock":
+        choose = [is_dock, lambda w: count(lines, "window flushed", pid, w["number"])]
+    window = largest_window(pid, listings(logdir, label), *choose) if pid is not None else None
     if window is None:
         return {"app": name, "pid": pid, "visible": False, "drawn": False, "frames": 0, "wid": 0, "size": "0x0",
                 "ordered_in": False, "onscreen": False, "level": None, "title": ""}

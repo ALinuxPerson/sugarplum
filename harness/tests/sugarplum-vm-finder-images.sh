@@ -34,11 +34,7 @@ for ((n=0; n<16; n++)); do
     [[ -n $path && $path != *$'\n'* ]] || exit "$rc"
     grep -Fxq "$path" sugarplum-cache-paths || exit "$rc"
     if [[ $path == /System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight ]]; then
-        if [[ $list == finder-images.txt ]]; then
-            echo "SkyLight, or a symbol in it, is missing although Finder runs on Apple's from the cache: see the dyld lines of $trace" >&2
-            exit "$rc"
-        fi
-        echo "Missing symbol in our own SkyLight, a pinned build that gets no new exports (scripts/build-legacy-skylight.sh): move the app to Apple's SkyLight (goal 27)" >&2
+        echo "SkyLight, or a symbol in it, is missing although the app runs on Apple's from the cache: see the dyld lines of $trace" >&2
         exit "$rc"
     fi
     if grep -Fxq "$path" config/cache-allowlists/calculator-boundary-selection.txt; then exit "$rc"; fi

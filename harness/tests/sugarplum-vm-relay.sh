@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, sugarplum-vm-desktop.sh and, in dock-launch, sugarplum-vm-dock.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
+# Shared by the Mach relay runners (sugarplum-vm-mach-relay.sh, sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, sugarplum-vm-dock.sh and sugarplum-vm-desktop.sh): install the relay as a LaunchDaemon in a prefix and wait until it serves.
 # relay_install PREFIX SOCKET LOGFILE [IMAGES]  installs stage/sugarplum-mach-relay (and the client probe when staged) and the
 #                                       job plist; SOCKET and LOGFILE are host paths (the job sees them under /Volumes/SystemRoot).
 #                                       With IMAGES (colon-separated) the relay gets those from the Big Sur cache in $work, as
@@ -9,8 +9,8 @@
 # relay_remove PREFIX                   removes the job plist again; every runner that installed it calls it on every exit path
 #                                       (an EXIT trap; the launcher for the desktop session), so no later boot of the prefix loads
 #                                       a job that points at a dead socket
-# relay_uninstall PREFIX                relay_remove, and the binaries and wrapper too: for a prefix that runs without the relay use
-#                                       as well (Dock's), where aqua_check_binaries would refuse a copy left from an older build
+# relay_uninstall PREFIX                relay_remove, and the binaries and wrapper too, so that aqua_check_binaries never finds a
+#                                       copy left from an older build
 # relay_probe_ids PROBE_LOG             prints `CID PID` from the client probe's `PROBE cid=` and `PROBE pid ... expected=` lines
 # relay_server_connected WSLOG CID PID  prints the server's `Mach connection` line that names both this cid and this pid
 # relay_server_disconnected WSLOG CID PID  prints the server's `window released at disconnect` line (logged when any

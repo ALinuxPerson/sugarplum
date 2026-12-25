@@ -136,10 +136,10 @@ for runner in $(grep -lE '^ *relay_install ' "$here"/sugarplum-vm-*.sh); do
     [[ $body == *'relay_remove "$DPREFIX"'* || $body == *'relay_uninstall "$DPREFIX"'* ]] || fail "$runner: cleanup() does not remove the relay plist"
     grep -q '^trap cleanup EXIT' "$here/$runner" || fail "$runner: cleanup is not the EXIT trap"
 done
-for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh sugarplum-vm-finder.sh; do
+for runner in sugarplum-vm-mach-relay.sh sugarplum-vm-native-events.sh sugarplum-vm-finder.sh sugarplum-vm-dock.sh; do
     [[ $(grep -c '^relay_install ' "$here/$runner") == 1 ]] || fail "$runner does not install the relay in exactly one place"
 done
-# Dock's modes share Finder's prefix without the relay, so what prepares a prefix removes what a killed run left.
+# What prepares a prefix removes the relay that a killed run left.
 grep -q '^relay_uninstall "$prefix"' "$here/sugarplum-vm-apple-lsd.sh" || fail 'the wrapper does not remove a leftover relay'
 # Finder's runner has the compositor up before Darling's first boot, when launchd starts the relay, and gives Finder what an
 # app on Apple's SkyLight needs and nothing of ours.
@@ -181,25 +181,30 @@ done
 grep -qxF "$inserts" <<< "$(launched '')" || fail 'launch() inserts something else without launch_readback=1'
 if launched '' | grep -q READBACK; then fail 'launch() sets the readback variables without launch_readback=1'; fi
 # Both runners give the apps and the compositor the same layout, and the apps theirs before Darling's launchd is up.
-for runner in "$finder" "$here/sugarplum-vm-native-events.sh"; do
+for runner in "$finder" "$here/sugarplum-vm-native-events.sh" "$here/sugarplum-vm-dock.sh"; do
     [[ $(grep -oE '^(apple_skylight_keyboard_layout "\$keyboard_layout"|relay_install)' "$runner" | cut -d' ' -f1 | xargs) == 'apple_skylight_keyboard_layout relay_install' ]] \
         || fail "${runner##*/} does not choose the apps' keyboard layout before it installs the relay"
     grep -q '^ *SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT="$keyboard_layout" ' "$runner" || fail "${runner##*/} does not give the compositor the layout"
 done
-# The Dock runner does the same for Calculator and Finder in dock-launch, and only there. Dock keeps our SkyLight.
+# So does the Dock runner in every mode, and it gives Dock what an app on Apple's SkyLight needs and nothing of ours.
 dock=$here/sugarplum-vm-dock.sh
-order=$(sed -n '/^trap cleanup EXIT/,$p' "$dock" | grep -oE '^ *(source "\$stage/sugarplum-vm-dock-setup|apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|timeout -k 3 "\$dock_timeout" darling shell)' | awk '{print $1}' | xargs)
-[[ $order == 'source apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries timeout' ]] || fail "the order of the Dock runner's steps: $order"
-for each in relay_install relay_wait; do
-    sed -n '/^if \[\[ ${dock_mode:-} == dock-launch \]\]; then$/,/^fi$/p' "$dock" | grep -q "^    $each " || fail "the Dock runner calls $each outside dock-launch"
+order=$(sed -n '/^trap cleanup EXIT/,$p' "$dock" | grep -oE '^(apple_skylight_forget_windows|apple_skylight_keyboard_layout|relay_install|aqua_backend_enter|timeout -k 3 25 darling shell uname|relay_wait|aqua_check_binaries|readback_setup "\$logs"|timeout -k 3 "\$dock_timeout" darling shell)|source "\$stage/sugarplum-vm-dock-setup' | awk '{print $1}' | xargs)
+[[ $order == 'source apple_skylight_forget_windows apple_skylight_keyboard_layout relay_install aqua_backend_enter timeout relay_wait aqua_check_binaries readback_setup timeout' ]] || fail "the order of the Dock runner's steps: $order"
+dock_launch=$(sed -n '/^timeout -k 3 "$dock_timeout"/,/^app=/p' "$dock")
+for each in '"${readback_env[@]}"' '$trace_inserts$readback_inserts"' 'DYLD_PRINT_LIBRARIES=1'; do
+    [[ $dock_launch == *"$each"* ]] || fail "Dock's launch line lacks $each"
 done
+grep -q '^launch_readback=1$' "$dock" || fail "Dock and the lifecycle apps do not get the readback library"
+grep -q '^images+=.*:$apple_skylight$' "$dock" || fail "Dock does not get Apple's SkyLight"
+grep -q '^    launch "$name" "$exe" "$images:$apple_skylight" ' "$here/sugarplum-vm-lifecycle.sh" || fail "the lifecycle apps do not get Apple's SkyLight"
+if grep -nE 'SUGARPLUM_SKYLIGHT_|sugarplum_skylight|skylight\.log' "$dock" "$here/sugarplum-vm-dock-launch.sh" "$here/sugarplum-vm-lifecycle.sh"; then fail 'the Dock runner still has something of our SkyLight'; fi
 finder_launch=$(sed -n '/^    timeout -k 3 240 darling shell/,/^    finder_host_pid=/p' "$here/sugarplum-vm-dock-launch.sh")
 for each in '$finder_dir/layer-readback.log' 'SUGARPLUM_LAYER_READBACK_SOCKET=/Volumes/SystemRoot$sock' '$trace_inserts:/usr/lib/libsugarplum-layer-readback.dylib:/usr/lib/libsugarplum-preference-access.dylib' 'DYLD_PRINT_LIBRARIES=1'; do
     [[ $finder_launch == *"$each"* ]] || fail "Finder's launch line in dock-launch lacks $each"
 done
 if [[ $finder_launch == *SUGARPLUM_SKYLIGHT_* || $finder_launch == *sugarplum_skylight_ffi* ]]; then fail "Finder's launch line in dock-launch still has variables of our SkyLight"; fi
 grep -q '^    finder_images=.*:$apple_skylight"$' "$here/sugarplum-vm-dock-launch.sh" || fail "Finder does not get Apple's SkyLight in dock-launch"
-grep -q '^    apple_skylight_forget_windows com.apple.calculator com.apple.finder$' "$dock" || fail "the Dock runner does not forget both apps' windows"
+grep -q '^apple_skylight_forget_windows com.apple.calculator com.apple.finder com.apple.TextEdit$' "$dock" || fail "the Dock runner does not forget the apps' windows"
 # Calculator gets its environment from the file dock-setup.sh writes for RunningBoard, in dock-launch and in the desktop session:
 # Apple's SkyLight and nothing of ours.
 rbs_stage=$tmp/rbs-stage
@@ -232,29 +237,30 @@ grep -qE "^DARLING_DYLD_CACHE_PROBE_IMAGE=.*:/A/One:/B/Two:$apple_images\$" <<< 
 if grep -qE 'SUGARPLUM_SKYLIGHT_|sugarplum_skylight' <<< "$rbs_file"; then fail "Calculator's environment still has variables of our SkyLight"; fi
 [[ -d $tmp/rbs-logs/calculator ]] || fail "dock-setup.sh does not make Calculator's log directory"
 grep -qx 'SUGARPLUM_LOG=info,x=trace' <<< "$(rbs_env x=trace)" || fail 'Calculator does not get SUGARPLUM_HARNESS_APP_LOG'
-# The runner's cleanup reports once Calculator was started, before Finder too, and checks the image of each app that was.
-dock_verdict() { # MODE WRONG_APP APP...: the steps of cleanup() with these apps started, and the status it exits with
-    local dock_mode=$1 wrong=$2 rc=0 prior=x stock=x name apple_apps logs=$tmp/dock-verdict
-    shift 2
+# The runner's cleanup reports once Dock was started, and checks the image of Dock and of each app that was started too.
+dock_verdict() { # WRONG_APP APP...: the steps of cleanup() with Dock and these apps started, and the status it exits with
+    local wrong=$1 rc=0 prior=x stock=x name app_log logs=$tmp/dock-verdict
+    shift
     rm -rf "$logs"
-    for name; do mkdir -p "$logs/$name"; : > "$logs/$name/app.log"; done
+    mkdir -p "$logs"
+    for name; do
+        if [[ $name == dock ]]; then : > "$logs/app.log"; else mkdir "$logs/$name"; : > "$logs/$name/app.log"; fi
+    done
     (
         stat() { echo x; }
         apple_skylight_report() { echo report; }
         apple_skylight_image_line() { echo "$1"; [[ $1 != "$wrong" ]]; }
         apple_skylight_verdict() { echo verdict; }
-        eval "$(grep '^apps=(' "$dock")"
-        eval "$(sed -n '/^    apple_apps=()/,/apple_skylight_verdict/p' "$dock")"
+        eval "$(sed -n '/^    if .*apple_skylight_report; fi$/,/apple_skylight_verdict/p' "$dock")"
         echo "rc=$rc"
     ) | grep -v '^Stock dyld' | xargs
 }
-[[ $(dock_verdict dock-launch none calculator finder) == 'report calculator finder verdict rc=0' ]] || fail "both apps: $(dock_verdict dock-launch none calculator finder)"
-[[ $(dock_verdict dock-launch none calculator) == 'report calculator verdict rc=0' ]] || fail "Calculator alone: $(dock_verdict dock-launch none calculator)"
-for wrong in calculator finder; do
-    [[ $(dock_verdict dock-launch "$wrong" calculator finder) == 'report calculator finder verdict rc=1' ]] || fail "the wrong SkyLight in $wrong passed"
+[[ $(dock_verdict none dock) == 'report dock verdict rc=0' ]] || fail "Dock alone: $(dock_verdict none dock)"
+[[ $(dock_verdict none dock calculator finder) == 'report dock calculator finder verdict rc=0' ]] || fail "all three: $(dock_verdict none dock calculator finder)"
+for wrong in dock calculator finder; do
+    [[ $(dock_verdict "$wrong" dock calculator finder) == 'report dock calculator finder verdict rc=1' ]] || fail "the wrong SkyLight in $wrong passed"
 done
-[[ $(dock_verdict dock-launch none) == rc=0 ]] || fail 'a report with no app started'
-[[ $(dock_verdict lifecycle none calculator) == rc=0 ]] || fail 'a report outside dock-launch'
+[[ $(dock_verdict none) == rc=0 ]] || fail 'a report without Dock'
 
 # --- 2. the thermal line ---------------------------------------------------------------------------------------------
 # shellcheck source=harness/tests/sugarplum-vm-thermal.sh
@@ -561,7 +567,33 @@ rm "$logs/aw-later.json" "$logs/aw-both-ready.json"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:not-visible,textedit:not-drawn' ]] || fail "no list of when both were ready: $(result)"
 base_log > "$logs/windowserver.log"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=textedit:no-connection,textedit:not-visible,textedit:not-drawn' ]] || fail "TextEdit off the relay: $(result)"
-if python3 -I "$here/sugarplum-vm-apple-skylight.py" result "$logs/windowserver.log" "$logs" --app dock > /dev/null 2>&1; then fail 'an unknown app was accepted'; fi
+if python3 -I "$here/sugarplum-vm-apple-skylight.py" result "$logs/windowserver.log" "$logs" --app preview > /dev/null 2>&1; then fail 'an unknown app was accepted'; fi
+
+# Dock: its window is one at level 20, not the desktop picture behind everything, and of several the one it draws.
+(
+    mode=dock apps=(dock) windows_up=1 logs=$tmp/dock-logs
+    mkdir "$logs"
+    python3 -I - "$logs/aw-dock.json" <<'PY'
+import json, sys
+def window(number, level, onscreen=True):
+    return {"number": number, "owner_pid": 91, "level": level, "title": "", "onscreen": onscreen, "ordered_in": onscreen,
+            "bounds": {"x": 0, "y": 0, "w": 1280, "h": 800}}
+windows = [window(103, 20), window(102, 20), window(101, 20, False), window(100, -2147483624, False)]
+json.dump({"count": len(windows), "windows": windows}, open(sys.argv[1], "w"))
+PY
+    dock_log() {
+        echo 'INFO x: Mach connection pid=91 cid=65538 bundle=com.apple.dock flags=0'
+        for wid; do
+            echo "INFO x: window flushed pid=91 wid=$wid pos=(0,0) size=1280x800 seq=1"
+            echo "DEBUG x: texture upload pid=91 wid=$wid width=1280"
+        done
+    }
+    dock_log 100 102 > "$logs/windowserver.log"
+    [[ $(window dock) == 'APPLE_SKYLIGHT_WINDOW app=dock visible=yes drawn=yes frames=1 wid=102 size=1280x800 ordered_in=yes onscreen=yes' ]] || fail "Dock's window: $(window dock)"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT ok reasons=none' ]] || fail "a good Dock run: $(result)"
+    dock_log 100 > "$logs/windowserver.log"
+    [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=not-drawn' ]] || fail "only the desktop picture drawn: $(result)"
+)
 
 # Finder: a line for its largest window, the desktop, and one for its browser window, which only counts where it was due.
 (

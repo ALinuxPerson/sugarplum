@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh, for
-# Calculator and Finder in dock-launch sugarplum-vm-dock.sh, and the scripts of the SDDM session): the images that select it, which one an app got, the
+# Sourced by the runners of apps on Apple's own SkyLight (sugarplum-vm-native-events.sh, sugarplum-vm-finder.sh,
+# sugarplum-vm-dock.sh and the scripts of the SDDM session): the images that select it, which one an app got, the
 # compositor's window lists, the report on a run and the verdict lines of sugarplum-vm-apple-skylight.py.
 # The caller supplies $stage, $logs (with the compositor's windowserver.log and the relay's mach-relay.log), $DPREFIX and
 # $relay_errlog (sugarplum-vm-relay.sh), and for the verdicts $apps (the app names, see sugarplum-vm-apple-skylight.py),
@@ -220,7 +220,7 @@ for w in d["windows"]:
         }
         helper_section launchservicesd '/CoreServices/launchservicesd|apple-launchservicesd' "$DPREFIX/var/log/apple-launchservicesd.stderr"
         helper_section 'RunningBoard (sugarplum-runningboardd; a job in dock-launch and the SDDM session only)' 'sugarplum-runningboardd' "$DPREFIX/var/log/apple-runningboardd.stderr"
-        helper_section 'lsd (a job in dock-launch and the SDDM session only)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
+        helper_section 'lsd (a job in db, icons, dock-launch and the SDDM session only)' '/usr/libexec/lsd' "$DPREFIX/var/log/apple-db.stderr"
         echo "-- launchservicesd lines the run copied: $(wc -l < "$logs/launchservicesd.log" 2>/dev/null || echo 0)"
         tail -n 20 "$logs/launchservicesd.log" 2>/dev/null || true
         echo "== last 30 relay lines"

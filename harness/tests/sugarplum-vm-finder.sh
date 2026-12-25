@@ -90,7 +90,6 @@ cleanup() {
     fi
     timeout -k 2 10 darling shutdown </dev/null >> "$logs/setup.log" 2>&1
     cp -f "$DPREFIX$relay_errlog" "$logs/relay-launchd.log" 2>/dev/null
-    # Dock's modes use the prefix without the relay.
     relay_uninstall "$DPREFIX"
     for child in "${app_pids[@]}"; do
         kill "$child" 2>/dev/null

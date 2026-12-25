@@ -17,7 +17,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`. Both are [protected binaries](dyld-sha
 ## Dock
 
 - Dock aborts from its own code if `CGSCopyManagedDisplaySpaces` returns NULL. It needs a managed display with at least one user Space. See [Spaces](skylight-windows.md#spaces). **[run]** **[binary]**
-- It draws through [surfaces](skylight-windows.md#layer-contexts-and-surfaces) bound to `CAContext`s. **[binary]**
+- It draws through [surfaces](skylight-windows.md#layer-contexts-and-surfaces) bound to `CAContext`s. **[binary]** Our readback library draws those surfaces on their window, when Dock is about to wait for events ([`surfaces.rs`](../../crates/layer-readback/src/surfaces.rs)).
 - It commits Core Animation transactions without flushing its windows, so a client-side renderer must watch the run loop itself. CoreAnimation's commit observer runs at order 2,000,000. **[run]** **[binary]**
 - Something in Dock keeps waking its run loop after each pass, so only publish frames that changed. **[run]**
 - On Big Sur, Dock counts displays with `SLSGetPotentiallyActiveDisplayList` (count, then count + 5), asks `SLDisplayIsOnline`, vendor and model, opens a second connection (`SLSNewConnection`) and creates the desktop picture window there at `INT32_MIN + 24`, ordered in, before `LPSpringboard` and `Dock` (level 20) on its main connection. **[mac]**

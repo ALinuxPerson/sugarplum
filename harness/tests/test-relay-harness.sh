@@ -7,7 +7,8 @@
 #  2. sugarplum-vm-thermal.sh: the `THERMAL ... host_thermal=` line, with and without the stream;
 #  3. sugarplum-vm-apple-skylight.py and .sh, and their use in sugarplum-vm-native-events.sh: `drawn=` and
 #     `APPLE_SKYLIGHT_RESULT` with its startup and menu reasons, removing the saved window state inside the prefix only, and
-#     the compositor-exit step; and paired's result line, its front-window and menu checks and its list labels;
+#     the compositor-exit step; layout-de's check of the typed text; and paired's result line, its front-window and menu
+#     checks and its list labels;
 #  4. sugarplum-vm-memory-entry.sh with a fake `darling` and probe: a Darling that does not boot, or a host file without
 #     pattern B, fails the run.
 # Needs Bash 5.
@@ -483,6 +484,59 @@ use_layout layout-de
 [[ $(layout) == 'APPLE_SKYLIGHT_LAYOUT app=textedit pid=300 letters=none expected=qwertzuiop' ]] || fail "no layout: $(layout)"
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:none' ]] || fail "no layout in layout-de: $(result)"
 [[ $(layout_status 0) == 1 ]] || fail 'no layout does not fail layout-de'
+# The text layout-de typed: the runner's own steps, with a screenshot client that writes $shown for a picture, and ImageMagick
+# stubs that take every picture for a 1x or 2x desktop and crop it to its text and the crop's own arguments.
+mkdir "$tmp/text-bin" "$tmp/text-logs"
+cat > "$tmp/text-bin/shot" <<'SHOT'
+#!/bin/sh
+[ -n "$shown" ] || exit 1
+printf '%s' "$shown" > "$text_logs/$4"
+SHOT
+printf '#!/bin/sh\necho "$text_size"\n' > "$tmp/text-bin/identify"
+printf '#!/bin/sh\ncat "$1"\necho " $3"\n' > "$tmp/text-bin/convert"
+printf '#!/bin/sh\nexit 1\n' > "$tmp/text-bin/spectacle"
+chmod +x "$tmp/text-bin/"*
+typed_text() { # BACKEND SIZE SHOWN: what the mode prints, with its exit status last
+    local status=0
+    set +e # so that `set -e` counts in the subshell, as in the runner
+    (
+        set -Eeuo pipefail
+        export PATH=$tmp/text-bin:$PATH text_logs=$tmp/text-logs text_size=$2 shown=$3
+        SUGARPLUM_HARNESS_BACKEND=$1 aqua_backend_python=$tmp/text-bin/shot stage=$here logs=$text_logs sock=unused
+        mode=layout-de failed_checks=0
+        source "$here/sugarplum-vm-backend.sh"
+        source "$here/sugarplum-vm-pixels.sh"
+        eval "$(sed -n '/^check_layout_text() {/,/^}/p' "$native")"
+        layout_de_text=("$(printf 'qwertz y" 51x16+122+141\n' | sha256sum | cut -d' ' -f1)" "$(printf 'qwertz y" 102x32+244+282\n' | sha256sum | cut -d' ' -f1)")
+        start_textedit() { :; }
+        aqua_backend_maximize() { :; }
+        mouse() { :; }
+        sleep() { :; }
+        keys() { echo "KEYS $*"; }
+        snapshot_windows_and_screen() { echo "SNAPSHOT $1"; }
+        check_apps() { echo 'Apps: checked'; }
+        eval "$(sed -n '/^if \[\[ $mode == layout-de \]\]; then$/,/^fi$/p' "$native")"
+    ) 2>&1
+    status=$?
+    set -e
+    echo "status=$status"
+}
+after_text=$'\nSNAPSHOT deadline\nApps: checked\n'
+for backend in winit drm; do
+    for size in 1280x800 2560x1600; do
+        out=$(typed_text "$backend" "$size" 'qwertz y"')
+        [[ $out == *$'\nPASS text layout-de'"$after_text"*$'\nstatus=0' && $out != *FAIL* ]] || fail "the right text, $backend $size: $out"
+        for report in 0 1; do
+            out=$(SUGARPLUM_HARNESS_PIXEL_REPORT=$report typed_text "$backend" "$size" 'qwerty z@')
+            [[ $out == *$'\nFAIL text layout-de'"$after_text"*$'\nstatus=1' && $out != *PASS* ]] || fail "a wrong text, $backend $size, report $report: $out"
+        done
+    done
+    # The picture of the last run is still there, and must not count for one that cannot be taken.
+    typed_text "$backend" 1280x800 'qwertz y"' > /dev/null
+    out=$(typed_text "$backend" 1280x800 '')
+    [[ $out == *$'\nFAIL text layout-de'"$after_text"*$'\nstatus=1' && $out != *PASS* ]] || fail "no screenshot, $backend: $out"
+done
+[[ $out == 'KEYS '*' 42 3 -3 -42 57 -57'$'\n'* ]] || fail "layout-de leaves the caret in the checked region: $out"
 # The other modes expect the layout they were given, if it is one of the two, and keep their exit status.
 use_layout textedit-windows
 [[ $(result) == 'APPLE_SKYLIGHT_RESULT degraded reasons=layout:none' && $(layout_status 0) == 0 ]] || fail "no layout in textedit-windows: $(result)"

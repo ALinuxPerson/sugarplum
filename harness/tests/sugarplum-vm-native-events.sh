@@ -23,8 +23,10 @@
 #     SUGARPLUM_HARNESS_COMPOSITOR_EXIT=1 (opt-in) then stops the compositor once the window is drawn, waits 3 s and prints
 #     `APPLE_SKYLIGHT_APP_SURVIVES_COMPOSITOR_EXIT=yes|no` from whether the app is still running: what a write to the gone
 #     compositor's socket does under Darling (SO_NOSIGPIPE), seen from outside. (`skipped` if the window never got drawn.)
-#   layout-de  TextEdit alone with the de layout: types q w e r t y space z shift+2. It fails unless TextEdit has the German
-#     layout (the APPLE_SKYLIGHT_LAYOUT line).
+#   layout-de  TextEdit alone with the de layout: types the keys q w e r t y space z shift+2 space. It fails unless TextEdit has
+#     the German layout (the APPLE_SKYLIGHT_LAYOUT line) and shows the text qwertz y" (`PASS|FAIL text layout-de`), by the
+#     pixels of layout-de-typed.png, which is the compositor's own screenshot on either backend. A wrong text does not stop the
+#     run, but it then exits nonzero, also with SUGARPLUM_HARNESS_PIXEL_REPORT=1.
 #   textedit-windows  TextEdit alone: Cmd+T shows the Fonts panel (level 3) and a second Cmd+T hides it, checked through the
 #     compositor's window list (#99). Cmd+M, the save panel and the alert sheet are skipped (see the SKIP lines). It prints PASS
 #     or FAIL per step and fails on the first FAIL. On winit it stops KDE from taking the shortcuts meanwhile.
@@ -104,7 +106,7 @@ source "$stage/sugarplum-vm-backend.sh"
 ws_pid=
 app_pids=()
 windows_up=0 # 1 once start_ready has seen the window of every app of the mode
-failed_checks=0 # paired: the FAIL lines so far; the run exits nonzero if there is one
+failed_checks=0 # paired and layout-de: the FAIL lines so far; the run exits nonzero if there is one
 keyboard_layout=${SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT:-us}
 if [[ $mode == layout-de ]]; then keyboard_layout=de; fi
 apple_skylight_expected_letters=$(apple_skylight_layout_letters "$keyboard_layout")
@@ -223,6 +225,8 @@ export SUGARPLUM_HARNESS_APP_LOG=${SUGARPLUM_HARNESS_APP_LOG:-sugarplum_layer_re
 source "$stage/sugarplum-vm-readiness.sh"
 # shellcheck source=harness/sugarplum-vm-input.sh
 source "$stage/sugarplum-vm-input.sh"
+# shellcheck source=harness/tests/sugarplum-vm-pixels.sh
+source "$stage/sugarplum-vm-pixels.sh"
 # The window list as the compositor holds it (OP_WINDOW_LIST, written next to the screenshots as
 # $logs/aw-<label>.json) and a screenshot ($logs/apple-skylight-<label>.png), so the run shows the windows WindowServer has
 # for the app.
@@ -397,6 +401,19 @@ check_menu() { # LABEL yes|no
 raise_calculator() {
     mouse "$((calc_x+116)),$((calc_y+1))"
 }
+# layout-de: check that TextEdit shows qwertz y" by the pixels of that text. The references are for 1x and 2x.
+layout_de_text=(af1df8acca69785ae83a136b97ecb7a305121f6abbdb49615f33ec05c59a323a
+    08338dbabc4f2474b1b51ebdc10ec47d2aa669efca25033fb2ab1c359952ff2b)
+check_layout_text() {
+    # Report mode would take a wrong text for a right one.
+    if aqua_desktop_snap "$sock" layout-de-typed \
+        && SUGARPLUM_HARNESS_PIXEL_REPORT='' check_region layout-de-typed 51x16+122+141 "${layout_de_text[@]}"; then
+        echo 'PASS text layout-de'
+    else
+        echo 'FAIL text layout-de'
+        failed_checks=$((failed_checks + 1))
+    fi
+}
 if [[ $mode == calculator ]]; then
     start_calculator
     windows_up=1
@@ -444,11 +461,16 @@ if [[ $mode == layout-de ]]; then
     aqua_backend_maximize
     sleep 1
     mouse 500,185
-    keys 16 -16 17 -17 18 -18 19 -19 20 -20 21 -21 57 -57 44 -44 42 3 -3 -42
-    sleep .6
-    aqua_snap "$sock" layout-de-typed
+    # The space at the end moves the blinking caret out of the checked region.
+    keys 16 -16 17 -17 18 -18 19 -19 20 -20 21 -21 57 -57 44 -44 42 3 -3 -42 57 -57
+    sleep 2 # the first key's frame has taken up to 0.9 s
+    check_layout_text
     snapshot_windows_and_screen deadline
     check_apps
+    if ((failed_checks)); then
+        echo 'layout-de: the typed text is wrong or could not be checked (see the FAIL line and layout-de-typed.png)'
+        exit 1
+    fi
     echo 'Completed layout-de typing sequence'
     exit 0
 fi

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by the runners that compare a region of a desktop screenshot with recorded pixels (sugarplum-vm-menus.sh, and through
-# it sugarplum-vm-desktop-test.sh). Requires $logs from the runner, and ImageMagick's `identify` and `convert` on the VM.
+# Sourced by the runners that compare a region of a desktop screenshot with recorded pixels (sugarplum-vm-native-events.sh,
+# sugarplum-vm-menus.sh, and through that sugarplum-vm-desktop-test.sh). Requires $logs from the runner, and ImageMagick's `identify` and `convert` on the VM.
 #   desktop_scale PNG                        1 for a 1280x800 screenshot, 2 for a 2560x1600 one; any other size is an error
 #   desktop_crop SCALE WxH+X+Y               the ImageMagick crop of a region in points
 #   check_region IMAGE WxH+X+Y SHA1X SHA2X   compare the region of $logs/IMAGE.png with the reference of its scale, and print

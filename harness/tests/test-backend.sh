@@ -70,6 +70,18 @@ if STUB_FAIL=1 run drm 'aqua_snap /s.sock x 6'; then fail "failed client reporte
 if STUB_EMPTY=1 run drm 'aqua_snap /s.sock x 6'; then fail "missing file reported success"; fi
 echo "ok snapshots"
 
+# The compositor's own desktop: the screenshot client on either backend, never Spectacle.
+for backend in winit drm; do
+    rm -f "$tmp/args" "$logs/calculator-1/slow.png"
+    run "$backend" 'aqua_desktop_snap /s.sock calculator-1/slow 6'
+    [[ $(cat "$logs/calculator-1/slow.png") == png ]] || fail "$backend desktop snap: $(cat "$logs/calculator-1/slow.png")"
+    [[ $(cat "$tmp/args") == "-I $stage/sugarplum-vm-screenshot.py /s.sock snap-"*".png --timeout 5" ]] || fail "$backend desktop snap arguments: $(cat "$tmp/args")"
+    [[ -z $(ls "$logs"/snap-*.png 2>/dev/null) ]] || fail "$backend desktop snap left a temporary file"
+    if STUB_FAIL=1 run "$backend" 'aqua_desktop_snap /s.sock x 6'; then fail "$backend: a failed desktop snap reported success"; fi
+    if STUB_EMPTY=1 run "$backend" 'aqua_desktop_snap /s.sock x 6'; then fail "$backend: a missing desktop snap reported success"; fi
+done
+echo "ok desktop snapshots"
+
 # Use the same point rectangles for both supported desktop screenshot sizes.
 (
     export probe="$here/../../config/cache-allowlists"

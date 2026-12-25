@@ -1,7 +1,7 @@
 //! Status items: where they are, what their apps are told, and the questions about the bar.
 
 use sugarplum_mig::connection::bool_reply;
-use sugarplum_mig::connection::event_stream::{FieldValue, StreamRecord, field};
+use sugarplum_mig::connection::event_stream::{FieldId, FieldValue, StreamRecord};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
 use sugarplum_mig::session::{ArrayReply, NotifyKind, SetConnectionNotifyInterests};
 use sugarplum_mig::spaces::DisplayIdentifier;
@@ -120,20 +120,20 @@ fn told(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<Told> {
                     other => panic!("field {id} is {other:?}"),
                 };
                 // Everything but the place, the size and the numbers is as in the samples.
-                assert_eq!(event.get_int(field::TYPE), Some(13));
-                assert_eq!(event.get_int(field::SUBTYPE), Some(4));
-                assert_eq!(event.get_int(field::FLAGS), Some(0));
-                assert_eq!(event.get_int(field::BACKGROUND), Some(0));
-                assert_eq!(event.get_int(field::OWNER_CONNECTION), Some(client.0));
-                assert_eq!(floats(field::WINDOW_LOCATION), [0.0, 0.0]);
-                let Some(FieldValue::Int(data)) = event.get(field::KIT_DATA) else {
+                assert_eq!(event.get_int(FieldId::TYPE), Some(13));
+                assert_eq!(event.get_int(FieldId::SUBTYPE), Some(4));
+                assert_eq!(event.get_int(FieldId::FLAGS), Some(0));
+                assert_eq!(event.get_int(FieldId::BACKGROUND), Some(0));
+                assert_eq!(event.get_int(FieldId::OWNER_CONNECTION), Some(client.0));
+                assert_eq!(floats(FieldId::WINDOW_LOCATION), [0.0, 0.0]);
+                let Some(FieldValue::Int(data)) = event.get(FieldId::KIT_DATA) else {
                     panic!("no data words");
                 };
                 assert_eq!((data.len(), &data[2..]), (15, &[0; 13][..]));
                 let size = [data[0], data[1]].map(f32::from_bits);
-                assert_eq!(event.get_int(field::WINDOW_HEIGHT), Some(size[1] as u32));
-                let wid = WindowId(event.get_int(field::WINDOW).unwrap());
-                Told::Moved(wid, floats(field::LOCATION), size)
+                assert_eq!(event.get_int(FieldId::WINDOW_HEIGHT), Some(size[1] as u32));
+                let wid = WindowId(event.get_int(FieldId::WINDOW).unwrap());
+                Told::Moved(wid, floats(FieldId::LOCATION), size)
             }
         })
         .collect()

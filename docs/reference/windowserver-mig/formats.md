@@ -56,7 +56,7 @@ Each record:
 | 14–15 | value type: 0 an 8-byte integer, 1 a 4-byte integer, 3 a 4-byte **big-endian** float. 2 never occurs | [mac] |
 | 16–31 | number of values | [mac] |
 
-Fields that are understood. Fields that are always 0, or whose meaning is unknown, are left out; the [`field`](../../../crates/mig/src/connection/event_stream.rs) module has them.
+Fields that are understood. Fields that are always 0, or whose meaning is unknown, are left out; [`FieldId`](../../../crates/mig/src/connection/event_stream.rs) has them.
 
 | Field | In | Meaning | Tag |
 | --- | --- | --- | --- |

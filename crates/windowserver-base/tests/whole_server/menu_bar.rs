@@ -3,7 +3,7 @@
 use color::Rgba8;
 use sugarplum_models::{
     ConnectionId, DesktopLength, DesktopPoint, FrontOptions, MenuBarRecord, Pid, StatusItemFlags,
-    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
+    StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel, WindowPoint,
 };
 use sugarplum_protocol::{
     AppPolicy, ClientMessage, Geometry, InputAction, InputEvent, ServerMessage,
@@ -294,7 +294,7 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
         (b.id, WindowId::MENU_BAR, b.id)
     );
     assert_eq!(event.position, DesktopPoint::new(500, 10));
-    assert_eq!(event.window_position, DesktopPoint::new(500, 10));
+    assert_eq!(event.window_position, WindowPoint::new(500, 10));
     assert!(matches!(
         event.action,
         InputAction::Button { down: true, .. }
@@ -312,7 +312,7 @@ fn bar_presses_drags_and_releases_go_to_the_owner_for_the_bar() {
         (to, event.wid, event.owner),
         (b.id, WindowId::MENU_BAR, b.id)
     );
-    assert_eq!(event.window_position, DesktopPoint::new(150, 150));
+    assert_eq!(event.window_position, WindowPoint::new(150, 150));
     let release = server.input(left(false), at(4));
     let [(to, event)] = inputs(&release)[..] else {
         panic!("one release");
@@ -336,7 +336,7 @@ fn a_move_over_the_bar_goes_to_the_owner_unless_it_tracks_a_menu() {
         (to, event.wid, event.owner),
         (a.id, WindowId::MENU_BAR, a.id)
     );
-    assert_eq!(event.window_position, DesktopPoint::new(300, 12));
+    assert_eq!(event.window_position, WindowPoint::new(300, 12));
     assert_eq!(event.action, InputAction::Motion);
     // Off the bar the move is for the window there.
     let off = move_pointer(&mut server, 150, 150, at(2));
@@ -392,7 +392,7 @@ fn a_status_item_or_menu_over_the_bar_gets_its_own_press() {
     };
     assert_eq!(
         (to, event.wid, event.window_position),
-        (a.id, menu.1, DesktopPoint::new(20, 5))
+        (a.id, menu.1, WindowPoint::new(20, 5))
     );
     let _ = server.input(left(false), at(6));
     // Windows at or below the Dock's level are under the bar.

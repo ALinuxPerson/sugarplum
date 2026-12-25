@@ -8,7 +8,7 @@ use sugarplum_models::{
     DisplayConfig, DisplayScale, DockOrientation, DockReason, EventMask, FrontOptions,
     GroupOrdering, HostTime, InputSnapshot, MenuBarRecord, MenuBarRect, Modifiers, MouseButton,
     MouseButtons, OrderPlace, Pid, PixelScale, PixelSize, RefreshRate, ScreenshotFlags, Seq,
-    Stride, WindowId, WindowLevel, WindowTags, XkbKeycode,
+    Stride, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 use sugarplum_protocol::{
     AppPolicy, BackgroundMask, ClientMessage, Connected, Decode, DecodeError, DockBounds, Encode,
@@ -223,7 +223,7 @@ fn server_messages_keep_their_frames() {
             wid: WindowId(5),
             owner: ConnectionId(0x10001),
             position: DesktopPoint::new(-1, 2),
-            window_position: DesktopPoint::new(-3, -70_000),
+            window_position: WindowPoint::new(-3, -70_000),
             modifiers: Modifiers::LEFT_CONTROL,
             action,
             snapshot,

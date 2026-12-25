@@ -2,6 +2,7 @@
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopRect, EventMask, MouseButton, Seq, WindowId, WindowLevel,
+    WindowPoint,
 };
 use sugarplum_protocol::{ClientMessage, Header, InputAction};
 use sugarplum_windowserver_base::{Effects, Input};
@@ -258,13 +259,13 @@ fn a_mask_without_a_shape_sends_presses_over_other_apps_windows_with_that_window
     ));
     assert_eq!((event.wid, event.owner), (window.1, other.id));
     assert_eq!(event.position, DesktopPoint::new(250, 150));
-    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+    assert_eq!(event.window_position, WindowPoint::new(50, 50));
     // The window's owner still gets its own press, for the same window.
     let [own] = events_to(&press, other.id)[..] else {
         panic!("one event for the owner");
     };
     assert_eq!((own.wid, own.owner), (window.1, other.id));
-    assert_eq!(own.window_position, DesktopPoint::new(50, 50));
+    assert_eq!(own.window_position, WindowPoint::new(50, 50));
 
     // The release follows, tagged with the same window, after the pointer moved elsewhere.
     let _ = move_pointer(&mut server, 900, 700, at(4));
@@ -299,7 +300,7 @@ fn a_mask_without_a_shape_sends_presses_over_a_desktop_window_with_that_window()
         panic!("one event for the tracking app");
     };
     assert_eq!((event.wid, event.owner), (desktop.1, finder.id));
-    assert_eq!(event.window_position, DesktopPoint::new(600, 500));
+    assert_eq!(event.window_position, WindowPoint::new(600, 500));
     assert_eq!(events_to(&press, finder.id).len(), 1);
 }
 
@@ -317,7 +318,7 @@ fn a_press_no_window_receives_is_for_no_window() {
         (event.wid, event.owner),
         (WindowId::NONE, ConnectionId::default())
     );
-    assert_eq!(event.window_position, event.position);
+    assert_eq!(event.window_position, event.position.cast_unit());
 }
 
 #[test]
@@ -350,7 +351,7 @@ fn a_mask_without_a_shape_sends_moves_for_the_open_menu_window() {
         };
         assert_eq!(event.action, InputAction::Motion);
         assert_eq!((event.wid, event.owner), (menu.1, tracker.id));
-        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 300));
+        assert_eq!(event.window_position, WindowPoint::new(x - 600, y - 300));
     }
     // Over its own window it gets only the move that window receives.
     let own = move_pointer(&mut server, 650, 350, at(4));
@@ -439,5 +440,5 @@ fn a_rectangle_shape_tags_moves_with_the_window_under_the_pointer() {
         panic!("one move for the Dock");
     };
     assert_eq!((event.wid, event.owner), (window.1, other.id));
-    assert_eq!(event.window_position, DesktopPoint::new(50, 50));
+    assert_eq!(event.window_position, WindowPoint::new(50, 50));
 }

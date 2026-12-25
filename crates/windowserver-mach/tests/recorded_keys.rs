@@ -17,7 +17,7 @@ fn main() {
 mod imp {
     use evdev::KeyCode;
     use sugarplum_keyboard::Key;
-    use sugarplum_mig::connection::event_stream::{EventRecord, StreamRecord, field};
+    use sugarplum_mig::connection::event_stream::{EventRecord, FieldId, StreamRecord};
     use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser, SetKeyTranslationTable};
     use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
     use sugarplum_mig::message::Message;
@@ -178,27 +178,27 @@ mod imp {
     }
 
     fn the_us_layout_gives_the_recorded_character_fields(us: Vec<u8>) {
-        const CHARACTER_FIELDS: [u16; 7] = [
-            field::KEY_CHARACTER_SET,
-            field::KEY_CHARACTER,
-            field::KEY_PLAIN_CHARACTER,
-            field::KEY_79,
-            field::KEY_CONTENTS,
-            field::KEY_DEAD_STATE,
-            field::KEY_TEXT,
+        const CHARACTER_FIELDS: [FieldId; 7] = [
+            FieldId::KEY_CHARACTER_SET,
+            FieldId::KEY_CHARACTER,
+            FieldId::KEY_PLAIN_CHARACTER,
+            FieldId::KEY_79,
+            FieldId::KEY_CONTENTS,
+            FieldId::KEY_DEAD_STATE,
+            FieldId::KEY_TEXT,
         ];
         let recorded = recorded_key_events();
         assert_eq!(recorded.len(), 72);
         let mut session = Session::new(us);
         for theirs in &recorded {
-            let virtual_code = theirs.get_int(field::KEY_CODE).unwrap();
+            let virtual_code = theirs.get_int(FieldId::KEY_CODE).unwrap();
             let code = (0..256)
                 .map(EvdevCode)
                 .find(|&code| {
                     Key::from_evdev(code).is_some_and(|key| u32::from(key.code.0) == virtual_code)
                 })
                 .unwrap();
-            let modifier = match theirs.get_int(field::FLAGS).unwrap() {
+            let modifier = match theirs.get_int(FieldId::FLAGS).unwrap() {
                 0 => None,
                 0x2_0000 => Some(EvdevCode::from_key(KeyCode::KEY_LEFTSHIFT)),
                 0x10_0000 => Some(EvdevCode::from_key(KeyCode::KEY_LEFTMETA)),

@@ -1,6 +1,6 @@
 //! What an input event puts in a frame besides its position and snapshot, as it is laid out.
 
-use sugarplum_models::{ConnectionId, DesktopPoint, Modifiers};
+use sugarplum_models::{ConnectionId, Modifiers, WindowPoint};
 use zerocopy::little_endian::U32;
 use zerocopy::{FromBytes, Immutable, IntoBytes, KnownLayout};
 
@@ -31,7 +31,7 @@ pub(super) struct InputWords {
     pub(super) down: bool,
     pub(super) modifiers: Modifiers,
     pub(super) owner: ConnectionId,
-    pub(super) window_position: DesktopPoint,
+    pub(super) window_position: WindowPoint,
 }
 
 const DOWN_BIT: u32 = 1 << 15;
@@ -71,7 +71,7 @@ impl InputWords {
             down: h & DOWN_BIT != 0,
             modifiers: Modifiers::from_bits_retain(h & MODIFIER_MASK),
             owner: ConnectionId(text.owner.get()),
-            window_position: DesktopPoint::new(
+            window_position: WindowPoint::new(
                 frame.arg0.get(),
                 ((w >> 16) | (h >> 16) << 16).cast_signed(),
             ),

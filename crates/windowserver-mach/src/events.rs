@@ -22,11 +22,11 @@ use std::collections::VecDeque;
 
 use sugarplum_keyboard::{Key, KeyCharacters};
 use sugarplum_mig::connection::event_stream::{
-    EventRecord, FieldValue, NotificationRecord, StreamRecord, field,
+    ActivationReason, EventRecord, FieldId, FieldValue, KitEvent, NotificationRecord, StreamRecord,
 };
 use sugarplum_models::{
-    ConnectionId, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid, ProcessSerialNumber,
-    VirtualKeycode, WindowId,
+    ConnectionId, DesktopPoint, EventFlags, EventType, HostTime, KEYBOARD_TYPE, Pid,
+    ProcessSerialNumber, VirtualKeycode, WindowId, WindowPoint,
 };
 use sugarplum_protocol::{Geometry, InputAction, InputEvent, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Delivery, Effects};
@@ -42,15 +42,7 @@ const TRACKING_63: u32 = 5;
 const PRESSURE_HELD: u32 = 255;
 /// Flags (field 59) of the activation shapes: 64 in all 13 samples of kit subtype 1 and types 19 and 20.
 const ACTIVATION_FLAGS: EventFlags = EventFlags::from_bits_retain(64);
-/// AppKit-defined subtype 1, `NSApplicationActivatedEventType`: one sample, TextEdit's first activation.
-const KIT_ACTIVATED: u32 = 1;
-/// `data1` of that sample (the activation reason: 8 when the app activated itself; a click activation was 9 in the
-/// type 20 form).
-const KIT_ACTIVATED_DATA1: u32 = 8;
-/// AppKit-defined subtype 4, `NSWindowMovedEventType`: WindowServer moved the window. Sent for status items in
-/// `goal27-mig-status-items`.
-const KIT_WINDOW_MOVED: u32 = 4;
-/// Fields 64 to 75 of a process event: field 65 is 64 in all 18 samples of types 19 and 20.
+/// Field 65 of a process event, 64 in all 18 samples of types 19 and 20.
 const PROCESS_65: u32 = 64;
 
 /// What lets a record that is a pointer motion be replaced by a newer one for the same window.
@@ -180,8 +172,8 @@ impl Recipient {
     fn base(
         &self,
         kind: EventType,
-        location: [f32; 2],
-        window_location: [f32; 2],
+        location: DesktopPoint,
+        window_location: WindowPoint,
         flags: EventFlags,
         window: WindowId,
         owner: ConnectionId,
@@ -189,36 +181,39 @@ impl Recipient {
     ) -> EventRecord {
         let mut event = EventRecord::new();
         event
-            .int(field::CONSTANT_3, CONSTANT_3)
-            .int(field::ZERO_54, 0)
-            .int(field::TYPE, kind.0)
-            .floats(field::LOCATION, &location)
-            .floats(field::WINDOW_LOCATION, &window_location)
-            .wide(field::TIMESTAMP, self.timestamp.as_nanos())
-            .int(field::FLAGS, flags.bits())
-            .int(field::WINDOW, window.0)
-            .int(field::OWNER_CONNECTION, owner.0)
-            .wide(field::TIMESTAMP_COPY, self.timestamp.as_nanos())
+            .int(FieldId::CONSTANT_3, CONSTANT_3)
+            .int(FieldId::ZERO_54, 0)
+            .int(FieldId::TYPE, kind.0)
+            .floats(FieldId::LOCATION, &location.to_f32().to_array())
+            .floats(
+                FieldId::WINDOW_LOCATION,
+                &window_location.to_f32().to_array(),
+            )
+            .wide(FieldId::TIMESTAMP, self.timestamp.as_nanos())
+            .int(FieldId::FLAGS, flags.bits())
+            .int(FieldId::WINDOW, window.0)
+            .int(FieldId::OWNER_CONNECTION, owner.0)
+            .wide(FieldId::TIMESTAMP_COPY, self.timestamp.as_nanos())
             // The poster's pid, uid and gid, which an event WindowServer makes itself leaves 0.
-            .int(field::SOURCE_PID, 0)
-            .int(field::SOURCE_UID, 0)
-            .int(field::SOURCE_GID, 0)
-            .int(101, 0)
-            .wide(field::ZERO_42, 0)
-            .int(field::FIELD_45, 0)
-            .int(102, 0)
-            .int(103, 0)
-            .int(104, 0)
-            .wide(field::ZERO_87, 0)
-            .int(field::TARGET_PID, self.pid.0)
-            .ints(field::TARGET_PSN, &[self.psn.low, self.psn.high])
-            .int(field::RECEIVER_CONNECTION, self.connection.0)
+            .int(FieldId::SOURCE_PID, 0)
+            .int(FieldId::SOURCE_UID, 0)
+            .int(FieldId::SOURCE_GID, 0)
+            .int(FieldId::FIELD_101, 0)
+            .wide(FieldId::ZERO_42, 0)
+            .int(FieldId::FIELD_45, 0)
+            .int(FieldId::FIELD_102, 0)
+            .int(FieldId::ZERO_103, 0)
+            .int(FieldId::ZERO_104, 0)
+            .wide(FieldId::ZERO_87, 0)
+            .int(FieldId::TARGET_PID, self.pid.0)
+            .ints(FieldId::TARGET_PSN, &[self.psn.low, self.psn.high])
+            .int(FieldId::RECEIVER_CONNECTION, self.connection.0)
             .int(
-                field::BACKGROUND,
+                FieldId::BACKGROUND,
                 u32::from(owner != self.connection && owner.0 != 0),
             )
-            .int(field::WINDOW_HEIGHT, window_height)
-            .int(field::DISPLAY_HEIGHT, self.display_height);
+            .int(FieldId::WINDOW_HEIGHT, window_height)
+            .int(FieldId::DISPLAY_HEIGHT, self.display_height);
         event
     }
 
@@ -244,13 +239,13 @@ impl Recipient {
             }
         };
         let window_location = if input.wid == WindowId::NONE {
-            [0.0, 0.0]
+            WindowPoint::zero()
         } else {
-            point(input.window_position)
+            input.window_position
         };
         let mut event = self.base(
             kind,
-            point(input.position),
+            input.position,
             window_location,
             input.modifiers.event_flags(),
             input.wid,
@@ -260,30 +255,33 @@ impl Recipient {
         let tracking = matches!(input.action, InputAction::Entered | InputAction::Exited);
         if tracking {
             event
-                .int(field::TRACKING_60, 0)
-                .wide(field::TRACKING_REGION, 0)
-                .wide(field::TRACKING_62, 0)
-                .int(field::TRACKING_63, TRACKING_63);
+                .int(FieldId::TRACKING_60, 0)
+                .wide(FieldId::TRACKING_REGION, 0)
+                .wide(FieldId::TRACKING_62, 0)
+                .int(FieldId::TRACKING_63, TRACKING_63);
             return (event, None);
         }
         event
-            .int(7, 0)
-            .int(field::MOUSE_NUMBER, snapshot.event_number)
-            .int(field::MOUSE_CLICK, click)
-            .int(field::MOUSE_PRESSURE, if down { PRESSURE_HELD } else { 0 })
-            .int(field::MOUSE_BUTTON_NUMBER, button_number)
-            .int(4, 0)
-            .int(5, 0)
-            .int(6, 0)
-            .int(field::MOUSE_89, 0)
-            .int(field::MOUSE_90, 0)
-            .int(field::MOUSE_WINDOW, input.wid.0)
-            .int(field::MOUSE_WINDOW_2, input.wid.0)
-            .int(field::MOUSE_BUTTON_DOWN, u32::from(down))
-            .int(field::TRACKING_60, 0)
-            .wide(field::TRACKING_REGION, 0)
-            .wide(field::TRACKING_62, 0)
-            .int(field::TRACKING_63, 0);
+            .int(FieldId::MOUSE_7, 0)
+            .int(FieldId::MOUSE_NUMBER, snapshot.event_number)
+            .int(FieldId::MOUSE_CLICK, click)
+            .int(
+                FieldId::MOUSE_PRESSURE,
+                if down { PRESSURE_HELD } else { 0 },
+            )
+            .int(FieldId::MOUSE_BUTTON_NUMBER, button_number)
+            .int(FieldId::MOUSE_4, 0)
+            .int(FieldId::MOUSE_5, 0)
+            .int(FieldId::MOUSE_6, 0)
+            .int(FieldId::MOUSE_89, 0)
+            .int(FieldId::MOUSE_90, 0)
+            .int(FieldId::MOUSE_WINDOW, input.wid.0)
+            .int(FieldId::MOUSE_WINDOW_2, input.wid.0)
+            .int(FieldId::MOUSE_BUTTON_DOWN, u32::from(down))
+            .int(FieldId::TRACKING_60, 0)
+            .wide(FieldId::TRACKING_REGION, 0)
+            .wide(FieldId::TRACKING_62, 0)
+            .int(FieldId::TRACKING_63, 0);
         let motion = kind.is_pointer_motion().then_some(Motion {
             kind,
             window: input.wid,
@@ -301,31 +299,31 @@ impl Recipient {
     ) -> EventRecord {
         let mut event = self.base(
             kind,
-            point(input.position),
-            [0.0, 0.0],
+            input.position,
+            WindowPoint::zero(),
             characters.flags,
             WindowId::NONE,
             input.owner,
             0,
         );
         event
-            .int(field::KEY_CODE, code.0.into())
+            .int(FieldId::KEY_CODE, code.0.into())
             // Nothing makes repeats yet.
-            .int(field::KEY_AUTOREPEAT, 0)
-            .int(field::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
-            .int(field::KEY_CHARACTER_SET, characters.character_set.into())
-            .int(field::KEY_CHARACTER, characters.character.into())
+            .int(FieldId::KEY_AUTOREPEAT, 0)
+            .int(FieldId::KEY_KEYBOARD_TYPE, KEYBOARD_TYPE.0)
+            .int(FieldId::KEY_CHARACTER_SET, characters.character_set.into())
+            .int(FieldId::KEY_CHARACTER, characters.character.into())
             .int(
-                field::KEY_PLAIN_CHARACTER,
+                FieldId::KEY_PLAIN_CHARACTER,
                 i32::from(characters.plain_character.cast_signed()).cast_unsigned(),
             )
-            .int(field::KEY_79, 0)
-            .int(field::KEY_CONTENTS, characters.contents.bits())
-            .int(field::KEY_DEAD_STATE, characters.dead_state.0)
-            .int(field::KEY_127, 0)
-            .int(field::KEY_128, 0)
+            .int(FieldId::KEY_79, 0)
+            .int(FieldId::KEY_CONTENTS, characters.contents.bits())
+            .int(FieldId::KEY_DEAD_STATE, characters.dead_state.0)
+            .int(FieldId::KEY_127, 0)
+            .int(FieldId::KEY_128, 0)
             .push(
-                field::KEY_TEXT,
+                FieldId::KEY_TEXT,
                 FieldValue::Int(characters.text.iter().copied().map(u32::from).collect()),
             );
         event
@@ -334,73 +332,72 @@ impl Recipient {
     /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
     /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which is also what the Rust
     /// overlay sends as `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
-    /// process event, which is [`Self::process_event`] with type 20 and field 69 = 8.
+    /// process event, which is [`Self::process_event`] with type 20 and the same reason.
     fn activated(&self) -> EventRecord {
         let mut event = self.base(
             EventType::KIT_DEFINED,
-            [0.0, 0.0],
-            [0.0, 0.0],
+            DesktopPoint::zero(),
+            WindowPoint::zero(),
             ACTIVATION_FLAGS,
             WindowId::NONE,
             self.connection,
             0,
         );
-        let mut data = [0; 15];
-        data[0] = KIT_ACTIVATED_DATA1;
+        let kit = KitEvent::Activated {
+            reason: ActivationReason::SELF_ACTIVATED,
+        };
         event
-            .int(field::SUBTYPE, KIT_ACTIVATED)
-            .ints(field::KIT_DATA, &data);
+            .int(FieldId::SUBTYPE, kit.subtype())
+            .ints(FieldId::KIT_DATA, &kit.data());
         event
     }
 
     /// The server put a status item in another place: the AppKit-defined event of subtype 4, with the window's new origin as
-    /// location and its size, as `f32`s, as the first two data words. The layout is that of the samples of windows 66 and 69 in
+    /// location and its size as data. The layout is that of the samples of windows 66 and 69 in
     /// `goal27-mig-status-items`.
     fn window_moved(&self, frame: &Geometry, owner: ConnectionId) -> EventRecord {
         let size = frame.rect.size;
         let mut event = self.base(
             EventType::KIT_DEFINED,
-            point(frame.rect.origin),
-            [0.0, 0.0],
+            frame.rect.origin,
+            WindowPoint::zero(),
             EventFlags::empty(),
             frame.wid,
             owner,
             size.height,
         );
-        let mut data = [0; 15];
-        data[0] = (size.width as f32).to_bits();
-        data[1] = (size.height as f32).to_bits();
+        let kit = KitEvent::WindowMoved { size };
         event
-            .int(field::SUBTYPE, KIT_WINDOW_MOVED)
-            .ints(field::KIT_DATA, &data);
+            .int(FieldId::SUBTYPE, kit.subtype())
+            .ints(FieldId::KIT_DATA, &kit.data());
         event
     }
 
     /// A process event (types 19 and 20, which share their layout): flags 64, the receiver's own connection as owner,
     /// and fields 64 to 75 of which only the process serial number (67) and the reason (69) are not constant.
-    fn process_event(&self, kind: EventType, reason: u32) -> EventRecord {
+    fn process_event(&self, kind: EventType, reason: ActivationReason) -> EventRecord {
         let mut event = self.base(
             kind,
-            [0.0, 0.0],
-            [0.0, 0.0],
+            DesktopPoint::zero(),
+            WindowPoint::zero(),
             ACTIVATION_FLAGS,
             WindowId::NONE,
             self.connection,
             0,
         );
         for (id, value) in [
-            (64, 0),
-            (65, PROCESS_65),
-            (66, 0),
-            (field::PROCESS_PSN, self.psn.low),
-            (68, self.psn.high),
-            (69, reason),
-            (70, 0),
-            (71, 0),
-            (72, 0),
-            (73, 0),
-            (74, 0),
-            (75, 0),
+            (FieldId::PROCESS_FLAGS, 0),
+            (FieldId::PROCESS_65, PROCESS_65),
+            (FieldId::PROCESS_66, 0),
+            (FieldId::PROCESS_PSN_LOW, self.psn.low),
+            (FieldId::PROCESS_PSN_HIGH, self.psn.high),
+            (FieldId::PROCESS_REASON, reason.0),
+            (FieldId::PROCESS_70, 0),
+            (FieldId::PROCESS_71, 0),
+            (FieldId::PROCESS_72, 0),
+            (FieldId::PROCESS_PID, 0),
+            (FieldId::PROCESS_74, 0),
+            (FieldId::PROCESS_75, 0),
         ] {
             event.int(id, value);
         }
@@ -415,10 +412,6 @@ pub(crate) fn warn_dropped(to: ConnectionId, pid: Pid) {
         pid = pid.0,
         "a Mach client does not fetch its events: the oldest are dropped"
     );
-}
-
-const fn point(point: sugarplum_models::DesktopPoint) -> [f32; 2] {
-    [point.x as f32, point.y as f32]
 }
 
 impl<B: Backings> MachWindowServer<B> {
@@ -532,7 +525,7 @@ impl<B: Backings> MachWindowServer<B> {
         let record = if active {
             recipient.activated()
         } else {
-            recipient.process_event(EventType::PROCESS_DEACTIVATED, 0)
+            recipient.process_event(EventType::PROCESS_DEACTIVATED, ActivationReason::NONE)
         };
         self.queue_record(to, pid, &StreamRecord::Event(record), None, out);
     }
@@ -655,8 +648,8 @@ mod tests {
         let input = InputEvent {
             wid: WindowId(100),
             owner: ConnectionId(0x10001),
-            position: sugarplum_models::DesktopPoint::new(5, 6),
-            window_position: sugarplum_models::DesktopPoint::new(5, 6),
+            position: DesktopPoint::new(5, 6),
+            window_position: WindowPoint::new(5, 6),
             modifiers: sugarplum_models::Modifiers::empty(),
             action,
             snapshot: sugarplum_models::InputSnapshot {
@@ -668,7 +661,7 @@ mod tests {
         recipient
             .mouse(&input, 50)
             .0
-            .get_int(field::MOUSE_BUTTON_NUMBER)
+            .get_int(FieldId::MOUSE_BUTTON_NUMBER)
             // The entered and exited layout has no such field.
             .unwrap_or(0)
     }

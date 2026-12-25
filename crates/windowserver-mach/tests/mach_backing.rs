@@ -8,7 +8,7 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
 };
-use sugarplum_mig::connection::event_stream::{StreamRecord, field};
+use sugarplum_mig::connection::event_stream::{FieldId, StreamRecord};
 use sugarplum_mig::connection::{
     CopyColorSpace, GetOnScreenWindowCount, GetPortStreamOutofline,
     GetSymbolicHotKeyRepresentation, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
@@ -1189,8 +1189,8 @@ fn a_press_on_the_menu_bar_is_an_event_of_its_mach_owner_for_the_servers_bar_win
     };
     // A left mouse-down for window 3, `WindowId::MENU_BAR`.
     assert_eq!(event.event_type(), Some(EventType::LEFT_MOUSE_DOWN));
-    assert_eq!(event.get_int(field::WINDOW), Some(3));
-    assert_eq!(event.get_int(field::OWNER_CONNECTION), Some(front.id.0));
+    assert_eq!(event.get_int(FieldId::WINDOW), Some(3));
+    assert_eq!(event.get_int(FieldId::OWNER_CONNECTION), Some(front.id.0));
     assert!(fetch(&mut server, back).is_empty());
 }
 

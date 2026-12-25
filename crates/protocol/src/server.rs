@@ -4,7 +4,8 @@ mod raw;
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
-    MouseButtons, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId, XkbKeycode,
+    MouseButtons, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId, WindowPoint,
+    XkbKeycode,
 };
 
 use crate::frame::opcode;
@@ -20,9 +21,9 @@ pub struct InputEvent {
     pub owner: ConnectionId,
     /// Pointer position on the desktop.
     pub position: DesktopPoint,
-    /// Pointer position relative to the origin of `wid`; equal to `position` for
-    /// [`WindowId::NONE`].
-    pub window_position: DesktopPoint,
+    /// Pointer position relative to the origin of `wid`; the same numbers as `position` for
+    /// [`WindowId::NONE`] and [`WindowId::MENU_BAR`], whose corner is the desktop's.
+    pub window_position: WindowPoint,
     /// The session's modifiers after this event.
     pub modifiers: Modifiers,
     /// What happened.

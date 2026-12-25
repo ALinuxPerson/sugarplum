@@ -17,9 +17,9 @@
 //! `encode(decode(bytes)) == bytes` holds for every stream that decodes (the unit tests check it over the recorded
 //! streams and over arbitrary bytes).
 //!
-//! What the fields mean is in `docs/internals/windowserver-mig.md`; [`field`] names the ones the server fills.
+//! What the fields mean is in `docs/internals/windowserver-mig.md`; [`FieldId`] names the ones the server fills.
 
-use sugarplum_models::{EventType, WindowId};
+use sugarplum_models::{DesktopSize, EventType, WindowId};
 
 use crate::session::NotifyKind;
 
@@ -31,121 +31,219 @@ const KIND_NOTIFICATION: u32 = 1;
 pub const MAX_FIELD_VALUES: usize = 0xffff;
 
 /// The largest field id (the id is 14 bits).
-pub const MAX_FIELD_ID: u16 = 0x3fff;
+pub const MAX_FIELD_ID: FieldId = FieldId(0x3fff);
 
 /// The format word every recorded event starts with.
 pub const EVENT_FORMAT: u32 = 3;
 
-/// The ids of the fields the server fills. Where a field comes from and what a sample holds is stated with each; the
+/// The id of an event's field.
+///
+/// The named ones are the fields the server fills. Where a field comes from and what a sample holds is stated with each; the
 /// ones the samples show as constants are in `sugarplum-windowserver-mach`'s `events` module.
-pub mod field {
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, derive_more::Display)]
+#[repr(transparent)]
+pub struct FieldId(pub u16);
+
+impl FieldId {
     /// Mouse events: the event number (0 in every sample, because the probe posted the events).
-    pub const MOUSE_NUMBER: u16 = 0;
+    pub const MOUSE_NUMBER: Self = Self(0);
     /// Mouse events: the click state; 1 on press, release and drag, 0 on a move.
-    pub const MOUSE_CLICK: u16 = 1;
+    pub const MOUSE_CLICK: Self = Self(1);
     /// Mouse events: the pressure, 255 on a press or drag and 0 on a release or move.
-    pub const MOUSE_PRESSURE: u16 = 2;
+    pub const MOUSE_PRESSURE: Self = Self(2);
     /// Mouse events: the button number (Quartz's: left 0, right 1, middle 2, then `BTN_SIDE` and on) on button events and
     /// drags, 0 on moves. Always 0 in the samples, which only have left-button events.
-    pub const MOUSE_BUTTON_NUMBER: u16 = 3;
+    pub const MOUSE_BUTTON_NUMBER: Self = Self(3);
+    /// Mouse events: not understood; 0 in every sample, which is sent.
+    pub const MOUSE_4: Self = Self(4);
+    /// Mouse events: not understood; 0 in every sample, which is sent.
+    pub const MOUSE_5: Self = Self(5);
+    /// Mouse events: not understood; 0 in every sample, which is sent.
+    pub const MOUSE_6: Self = Self(6);
+    /// Mouse events: not understood; 0 in every sample, which is sent.
+    pub const MOUSE_7: Self = Self(7);
     /// Key and flags-changed events: always 0 in the samples (the autorepeat flag).
-    pub const KEY_AUTOREPEAT: u16 = 8;
+    pub const KEY_AUTOREPEAT: Self = Self(8);
     /// Key and flags-changed events: the virtual keycode.
-    pub const KEY_CODE: u16 = 9;
+    pub const KEY_CODE: Self = Self(9);
     /// Key and flags-changed events: the keyboard type (46 in the samples).
-    pub const KEY_KEYBOARD_TYPE: u16 = 10;
+    pub const KEY_KEYBOARD_TYPE: Self = Self(10);
     /// The receiving process's serial number, low word then high word.
-    pub const TARGET_PSN: u16 = 39;
+    pub const TARGET_PSN: Self = Self(39);
     /// The receiving process's pid.
-    pub const TARGET_PID: u16 = 40;
+    pub const TARGET_PID: Self = Self(40);
     /// The posting process's pid, 0 for an event WindowServer made.
-    pub const SOURCE_PID: u16 = 41;
+    pub const SOURCE_PID: Self = Self(41);
     /// Always 0 (an 8-byte field).
-    pub const ZERO_42: u16 = 42;
+    pub const ZERO_42: Self = Self(42);
     /// The posting process's uid, 0 for an event WindowServer made.
-    pub const SOURCE_UID: u16 = 43;
+    pub const SOURCE_UID: Self = Self(43);
     /// The posting process's gid, 0 for an event WindowServer made.
-    pub const SOURCE_GID: u16 = 44;
+    pub const SOURCE_GID: Self = Self(44);
     /// 0, except in the `null` event (1).
-    pub const FIELD_45: u16 = 45;
+    pub const FIELD_45: Self = Self(45);
     /// The window the event is for, 0 for none.
-    pub const WINDOW: u16 = 51;
+    pub const WINDOW: Self = Self(51);
     /// The connection that owns that window, or the receiving connection on key events; 0 on events the server makes
     /// for no window.
-    pub const OWNER_CONNECTION: u16 = 52;
+    pub const OWNER_CONNECTION: Self = Self(52);
     /// Always 3.
-    pub const CONSTANT_3: u16 = 53;
+    pub const CONSTANT_3: Self = Self(53);
     /// Always 0.
-    pub const ZERO_54: u16 = 54;
+    pub const ZERO_54: Self = Self(54);
     /// The event type.
-    pub const TYPE: u16 = 55;
+    pub const TYPE: Self = Self(55);
     /// The pointer's global location in points from the top left (two floats).
-    pub const LOCATION: u16 = 56;
+    pub const LOCATION: Self = Self(56);
     /// The pointer's location relative to the window's top left (two floats), (0, 0) without a window.
-    pub const WINDOW_LOCATION: u16 = 57;
+    pub const WINDOW_LOCATION: Self = Self(57);
     /// The timestamp, host monotonic nanoseconds (an 8-byte field).
-    pub const TIMESTAMP: u16 = 58;
+    pub const TIMESTAMP: Self = Self(58);
     /// The modifier flags; 64 on the activation shapes.
-    pub const FLAGS: u16 = 59;
+    pub const FLAGS: Self = Self(59);
     /// Entered and exited events: 0 in the samples; also in mouse events.
-    pub const TRACKING_60: u16 = 60;
+    pub const TRACKING_60: Self = Self(60);
     /// Entered and exited events: the tracking region's id (an 8-byte field).
-    pub const TRACKING_REGION: u16 = 61;
+    pub const TRACKING_REGION: Self = Self(61);
     /// Entered and exited events: 0 (an 8-byte field).
-    pub const TRACKING_62: u16 = 62;
+    pub const TRACKING_62: Self = Self(62);
     /// Entered and exited events: 5 in every sample; 0 on mouse events.
-    pub const TRACKING_63: u16 = 63;
-    /// Process events (types 19, 20 and 21): flags, in 64 (65 is 64 on 19 and 20).
-    pub const PROCESS_FLAGS: u16 = 64;
+    pub const TRACKING_63: Self = Self(63);
+    /// Process events (types 19, 20 and 21): flags. 0 is sent.
+    pub const PROCESS_FLAGS: Self = Self(64);
+    /// Process events: not understood; 64 in all 18 samples of types 19 and 20, which is sent.
+    pub const PROCESS_65: Self = Self(65);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_66: Self = Self(66);
     /// Process events: the subject's process serial number, low word.
-    pub const PROCESS_PSN: u16 = 67;
+    pub const PROCESS_PSN_LOW: Self = Self(67);
+    /// Process events: the subject's process serial number, high word.
+    pub const PROCESS_PSN_HIGH: Self = Self(68);
+    /// Process events of types 19 and 20: the [`ActivationReason`].
+    pub const PROCESS_REASON: Self = Self(69);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_70: Self = Self(70);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_71: Self = Self(71);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_72: Self = Self(72);
+    /// Process events: the subject's pid on type 21. 0 on types 19 and 20, which is sent.
+    pub const PROCESS_PID: Self = Self(73);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_74: Self = Self(74);
+    /// Process events: not understood; 0 is sent.
+    pub const PROCESS_75: Self = Self(75);
     /// Key events: 252 when 77 and 78 come from a keyboard layout or are a special key's; 0 on flags-changed events, as
     /// are all the fields up to 82.
-    pub const KEY_CHARACTER_SET: u16 = 76;
+    pub const KEY_CHARACTER_SET: Self = Self(76);
     /// Key events: the UTF-16 unit the key gives with every modifier (Control-A is 1).
-    pub const KEY_CHARACTER: u16 = 77;
+    pub const KEY_CHARACTER: Self = Self(77);
     /// Key events: the UTF-16 unit the key gives with only Shift and Caps Lock, sign-extended to 32 bits.
-    pub const KEY_PLAIN_CHARACTER: u16 = 78;
+    pub const KEY_PLAIN_CHARACTER: Self = Self(78);
     /// Key events: always 0.
-    pub const KEY_79: u16 = 79;
+    pub const KEY_79: Self = Self(79);
     /// Key events: which of the character fields are set (10 in the samples: 2, 77 and 78 are; 8, 82 is).
-    pub const KEY_CONTENTS: u16 = 80;
+    pub const KEY_CONTENTS: Self = Self(80);
     /// Key events: `UCKeyTranslate`'s dead-key state after the key.
-    pub const KEY_DEAD_STATE: u16 = 81;
+    pub const KEY_DEAD_STATE: Self = Self(81);
     /// Key events: what the key types, one UTF-16 unit in each value. The count is the length.
-    pub const KEY_TEXT: u16 = 82;
-    /// AppKit-defined events: the subtype.
-    pub const SUBTYPE: u16 = 83;
-    /// AppKit-defined events: 15 integers, `data1` and `data2` first.
-    pub const KIT_DATA: u16 = 84;
+    pub const KEY_TEXT: Self = Self(82);
+    /// AppKit-defined events: the subtype ([`KitEvent::subtype`]).
+    pub const SUBTYPE: Self = Self(83);
+    /// AppKit-defined events: 15 integers, `data1` and `data2` first ([`KitEvent::data`]).
+    pub const KIT_DATA: Self = Self(84);
     /// The connection the stream belongs to: the receiver, in every one of 289 samples.
-    pub const RECEIVER_CONNECTION: u16 = 85;
+    pub const RECEIVER_CONNECTION: Self = Self(85);
     /// Always 0 (an 8-byte field).
-    pub const ZERO_87: u16 = 87;
+    pub const ZERO_87: Self = Self(87);
     /// Mouse events: 0.
-    pub const MOUSE_89: u16 = 89;
+    pub const MOUSE_89: Self = Self(89);
     /// Mouse events: 0.
-    pub const MOUSE_90: u16 = 90;
+    pub const MOUSE_90: Self = Self(90);
     /// Mouse events: the window id, like 51.
-    pub const MOUSE_WINDOW: u16 = 91;
+    pub const MOUSE_WINDOW: Self = Self(91);
     /// Mouse events: the window id, like 51.
-    pub const MOUSE_WINDOW_2: u16 = 92;
+    pub const MOUSE_WINDOW_2: Self = Self(92);
+    /// Not understood: 60 on the events the probe posted and 0 on those WindowServer made, which is sent.
+    pub const FIELD_101: Self = Self(101);
+    /// Not understood: 63 on the input events the probe posted and 0 on those WindowServer made, which is sent.
+    pub const FIELD_102: Self = Self(102);
+    /// Always 0. Not understood.
+    pub const ZERO_103: Self = Self(103);
+    /// Always 0. Not understood.
+    pub const ZERO_104: Self = Self(104);
     /// 1 when the receiver is not the connection that owns the window (it asked for background events).
-    pub const BACKGROUND: u16 = 105;
+    pub const BACKGROUND: Self = Self(105);
     /// The height of the window the event is for in points, 0 for none.
-    pub const WINDOW_HEIGHT: u16 = 106;
+    pub const WINDOW_HEIGHT: Self = Self(106);
     /// The height of the display in points (800 on the reference VM).
-    pub const DISPLAY_HEIGHT: u16 = 107;
+    pub const DISPLAY_HEIGHT: Self = Self(107);
     /// Mouse events: 1 while a button is held, else 0.
-    pub const MOUSE_BUTTON_DOWN: u16 = 108;
+    pub const MOUSE_BUTTON_DOWN: Self = Self(108);
     /// Key events: always 0.
-    pub const KEY_127: u16 = 127;
+    pub const KEY_127: Self = Self(127);
     /// Key events: always 0.
-    pub const KEY_128: u16 = 128;
+    pub const KEY_128: Self = Self(128);
     /// The timestamp again, on events WindowServer made itself (an 8-byte field).
-    pub const TIMESTAMP_COPY: u16 = 169;
+    pub const TIMESTAMP_COPY: Self = Self(169);
     /// The posting process's audit token (eight integers), on posted events only.
-    pub const SOURCE_AUDIT_TOKEN: u16 = 172;
+    pub const SOURCE_AUDIT_TOKEN: Self = Self(172);
+}
+
+/// Why an app became active or inactive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(transparent)]
+pub struct ActivationReason(pub u32);
+
+impl ActivationReason {
+    /// What a deactivation (type 19) has in the reason's place, when another app took over.
+    pub const NONE: Self = Self(0);
+    /// The app activated itself: `data1` of one of the two samples of [`KitEvent::Activated`], TextEdit's first, and
+    /// the reason in the type 20 process event of an app's own `SetFrontProcess`.
+    pub const SELF_ACTIVATED: Self = Self(8);
+    /// A click activated the app: the reason in the type 20 process event, and `data1` of the other of those samples.
+    pub const CLICK: Self = Self(9);
+}
+
+/// What an AppKit-defined event ([`EventType::KIT_DEFINED`]) says: its subtype and its data.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KitEvent {
+    /// Subtype 1, `NSApplicationActivatedEventType`: the app became active. Two samples, with the reasons 8 and 9.
+    Activated {
+        /// Why, in `data1`.
+        reason: ActivationReason,
+    },
+    /// Subtype 4, `NSWindowMovedEventType`: WindowServer moved the window. Sent for status items in
+    /// `goal27-mig-status-items`.
+    WindowMoved {
+        /// The window's size, whose width and height are in `data1` and `data2` as the bits of an `f32`.
+        size: DesktopSize,
+    },
+}
+
+impl KitEvent {
+    /// The subtype ([`FieldId::SUBTYPE`]).
+    #[must_use]
+    pub const fn subtype(self) -> u32 {
+        match self {
+            Self::Activated { .. } => 1,
+            Self::WindowMoved { .. } => 4,
+        }
+    }
+
+    /// The 15 integers of [`FieldId::KIT_DATA`]. Those the event does not use are 0, as in the samples.
+    #[must_use]
+    pub const fn data(self) -> [u32; 15] {
+        let mut data = [0; 15];
+        match self {
+            Self::Activated { reason } => data[0] = reason.0,
+            Self::WindowMoved { size } => {
+                data[0] = (size.width as f32).to_bits();
+                data[1] = (size.height as f32).to_bits();
+            }
+        }
+        data
+    }
 }
 
 /// The values of one field, by its wire type.
@@ -189,7 +287,7 @@ impl FieldValue {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Field {
     /// The id, below `0x4000`.
-    pub id: u16,
+    pub id: FieldId,
     /// The values.
     pub value: FieldValue,
 }
@@ -220,34 +318,34 @@ impl EventRecord {
     }
 
     /// Append a field.
-    pub fn push(&mut self, id: u16, value: FieldValue) -> &mut Self {
+    pub fn push(&mut self, id: FieldId, value: FieldValue) -> &mut Self {
         self.fields.push(Field { id, value });
         self
     }
 
     /// Append a one-integer field.
-    pub fn int(&mut self, id: u16, value: u32) -> &mut Self {
+    pub fn int(&mut self, id: FieldId, value: u32) -> &mut Self {
         self.push(id, FieldValue::Int(vec![value]))
     }
 
     /// Append a one-value 8-byte field.
-    pub fn wide(&mut self, id: u16, value: u64) -> &mut Self {
+    pub fn wide(&mut self, id: FieldId, value: u64) -> &mut Self {
         self.push(id, FieldValue::Wide(vec![value]))
     }
 
     /// Append a field of 4-byte integers.
-    pub fn ints(&mut self, id: u16, values: &[u32]) -> &mut Self {
+    pub fn ints(&mut self, id: FieldId, values: &[u32]) -> &mut Self {
         self.push(id, FieldValue::Int(values.to_vec()))
     }
 
     /// Append a field of floats.
-    pub fn floats(&mut self, id: u16, values: &[f32]) -> &mut Self {
+    pub fn floats(&mut self, id: FieldId, values: &[f32]) -> &mut Self {
         self.push(id, FieldValue::Float(values.to_vec()))
     }
 
     /// The first field with this id.
     #[must_use]
-    pub fn get(&self, id: u16) -> Option<&FieldValue> {
+    pub fn get(&self, id: FieldId) -> Option<&FieldValue> {
         self.fields
             .iter()
             .find(|field| field.id == id)
@@ -256,7 +354,7 @@ impl EventRecord {
 
     /// The first value of the first 4-byte integer field with this id.
     #[must_use]
-    pub fn get_int(&self, id: u16) -> Option<u32> {
+    pub fn get_int(&self, id: FieldId) -> Option<u32> {
         match self.get(id)? {
             FieldValue::Int(values) => values.first().copied(),
             _ => None,
@@ -265,7 +363,7 @@ impl EventRecord {
 
     /// The first value of the first 8-byte field with this id.
     #[must_use]
-    pub fn get_wide(&self, id: u16) -> Option<u64> {
+    pub fn get_wide(&self, id: FieldId) -> Option<u64> {
         match self.get(id)? {
             FieldValue::Wide(values) => values.first().copied(),
             _ => None,
@@ -275,7 +373,7 @@ impl EventRecord {
     /// The event type (field 55).
     #[must_use]
     pub fn event_type(&self) -> Option<EventType> {
-        self.get_int(field::TYPE).map(EventType)
+        self.get_int(FieldId::TYPE).map(EventType)
     }
 }
 
@@ -388,7 +486,7 @@ pub enum StreamError {
     #[error("field {id} has the unknown type {wire_type}")]
     UnknownFieldType {
         /// The field id.
-        id: u16,
+        id: FieldId,
         /// The type bits.
         wire_type: u32,
     },
@@ -396,7 +494,7 @@ pub enum StreamError {
     #[error("field {id} wants {count} values past the end of its record")]
     FieldPastEnd {
         /// The field id.
-        id: u16,
+        id: FieldId,
         /// The count it states.
         count: u32,
     },
@@ -407,7 +505,7 @@ pub enum StreamError {
 pub enum EncodeError {
     /// A field id that does not fit in 14 bits.
     #[error("field id {0} is over {MAX_FIELD_ID}")]
-    FieldId(u16),
+    FieldId(FieldId),
     /// A field with more values than the 16-bit count holds.
     #[error("a field holds {0} values, at most {MAX_FIELD_VALUES} fit")]
     TooManyValues(usize),
@@ -436,7 +534,7 @@ fn decode_event(body: &[u8], at: usize) -> Result<EventRecord, StreamError> {
             at: at + 8 + cursor,
         })?;
         cursor += 4;
-        let id = (key & 0x3fff) as u16;
+        let id = FieldId((key & 0x3fff) as u16);
         let wire_type = (key >> 14) & 3;
         let count = key >> 16;
         let width = match wire_type {
@@ -529,7 +627,7 @@ impl StreamRecord {
                     if count > MAX_FIELD_VALUES {
                         return Err(EncodeError::TooManyValues(count));
                     }
-                    let key = u32::from(field.id)
+                    let key = u32::from(field.id.0)
                         | (field.value.wire_type() << 14)
                         | ((count as u32) << 16);
                     body.extend(key.to_le_bytes());
@@ -631,21 +729,21 @@ mod tests {
             .find(|event| event.event_type() == Some(EventType::LEFT_MOUSE_DOWN))
             .unwrap();
         assert_eq!(
-            down.get(field::LOCATION),
+            down.get(FieldId::LOCATION),
             Some(&FieldValue::Float(vec![956.0, 68.0]))
         );
-        assert_eq!(down.get_int(field::MOUSE_PRESSURE), Some(255));
-        assert_eq!(down.get_int(field::DISPLAY_HEIGHT), Some(800));
+        assert_eq!(down.get_int(FieldId::MOUSE_PRESSURE), Some(255));
+        assert_eq!(down.get_int(FieldId::DISPLAY_HEIGHT), Some(800));
     }
 
     #[test]
     fn built_records_encode_the_documented_layout() {
         let mut event = EventRecord::new();
         event
-            .int(field::TYPE, 1)
-            .floats(field::LOCATION, &[956.0, 68.0])
-            .wide(field::TIMESTAMP, 0x0102_0304_0506)
-            .ints(field::KIT_DATA, &[7, 8]);
+            .int(FieldId::TYPE, 1)
+            .floats(FieldId::LOCATION, &[956.0, 68.0])
+            .wide(FieldId::TIMESTAMP, 0x0102_0304_0506)
+            .ints(FieldId::KIT_DATA, &[7, 8]);
         let bytes = StreamRecord::Event(event.clone()).encode().unwrap();
         let mut expected = vec![0, 0, 0, 0];
         expected.extend(((4 + 8 + 12 + 12 + 12) as u32).to_le_bytes());
@@ -663,6 +761,43 @@ mod tests {
         assert_eq!(
             StreamRecord::decode_stream(&bytes).unwrap(),
             vec![StreamRecord::Event(event)]
+        );
+    }
+
+    #[test]
+    fn a_kit_event_is_its_subtype_and_fifteen_words() {
+        let activated = KitEvent::Activated {
+            reason: ActivationReason::SELF_ACTIVATED,
+        };
+        assert_eq!(activated.subtype(), 1);
+        assert_eq!(
+            activated.data(),
+            [8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        let moved = KitEvent::WindowMoved {
+            size: DesktopSize::new(38, 24),
+        };
+        assert_eq!(moved.subtype(), 4);
+        // 38.0 and 24.0.
+        assert_eq!(
+            moved.data(),
+            [
+                0x4218_0000,
+                0x41c0_0000,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0
+            ]
         );
     }
 
@@ -750,7 +885,10 @@ mod tests {
         stream.extend(&body);
         assert_eq!(
             decode(&stream),
-            Err(StreamError::FieldPastEnd { id: 55, count: 3 })
+            Err(StreamError::FieldPastEnd {
+                id: FieldId(55),
+                count: 3
+            })
         );
         // The largest count and the widest type cannot overflow the arithmetic.
         let mut body = vec![0, 0, 0, 3];
@@ -761,7 +899,7 @@ mod tests {
         assert_eq!(
             decode(&stream),
             Err(StreamError::FieldPastEnd {
-                id: 0x3fff,
+                id: FieldId(0x3fff),
                 count: 0xffff
             })
         );
@@ -775,7 +913,7 @@ mod tests {
         assert_eq!(
             decode(&stream),
             Err(StreamError::UnknownFieldType {
-                id: 7,
+                id: FieldId(7),
                 wire_type: 2
             })
         );
@@ -785,11 +923,11 @@ mod tests {
     fn unknown_field_ids_and_empty_fields_round_trip() {
         let mut event = EventRecord::new();
         event
-            .int(0x3fff, 1)
-            .ints(200, &[])
-            .push(201, FieldValue::Wide(vec![]))
-            .push(202, FieldValue::Float(vec![]))
-            .wide(203, u64::MAX);
+            .int(FieldId(0x3fff), 1)
+            .ints(FieldId(200), &[])
+            .push(FieldId(201), FieldValue::Wide(vec![]))
+            .push(FieldId(202), FieldValue::Float(vec![]))
+            .wide(FieldId(203), u64::MAX);
         let record = StreamRecord::Event(event);
         let bytes = record.encode().unwrap();
         assert_eq!(StreamRecord::decode_stream(&bytes).unwrap(), vec![record]);
@@ -811,13 +949,13 @@ mod tests {
     #[test]
     fn records_that_cannot_be_encoded_say_why() {
         let mut event = EventRecord::new();
-        event.int(0x4000, 1);
+        event.int(FieldId(0x4000), 1);
         assert_eq!(
             StreamRecord::Event(event).encode(),
-            Err(EncodeError::FieldId(0x4000))
+            Err(EncodeError::FieldId(FieldId(0x4000)))
         );
         let mut event = EventRecord::new();
-        event.push(1, FieldValue::Int(vec![0; MAX_FIELD_VALUES + 1]));
+        event.push(FieldId(1), FieldValue::Int(vec![0; MAX_FIELD_VALUES + 1]));
         assert_eq!(
             StreamRecord::Event(event).encode(),
             Err(EncodeError::TooManyValues(MAX_FIELD_VALUES + 1))

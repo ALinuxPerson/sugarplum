@@ -2,7 +2,8 @@
 
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayScale, EvdevCode, EventMask, FrontOptions,
-    Modifiers, MouseButton, MouseButtons, OrderPlace, Seq, WindowId, WindowLevel, XkbKeycode,
+    Modifiers, MouseButton, MouseButtons, OrderPlace, Seq, WindowId, WindowLevel, WindowPoint,
+    XkbKeycode,
 };
 use sugarplum_protocol::{ClientMessage, Header, InputAction, PointerState, ServerMessage};
 use sugarplum_windowserver_base::{Config, Effects, Hotkey, Input};
@@ -310,7 +311,7 @@ fn moves_of_a_tracking_app_are_for_its_open_menu_wherever_the_pointer_is() {
             panic!("one move at {x},{y}");
         };
         assert_eq!((event.wid, event.owner), (menu.1, finder.id), "at {x},{y}");
-        assert_eq!(event.window_position, DesktopPoint::new(x - 600, y - 30));
+        assert_eq!(event.window_position, WindowPoint::new(x - 600, y - 30));
     }
     // Over the menu itself nothing changes.
     let moved = move_pointer(&mut server, 650, 60, at(4));

@@ -565,7 +565,7 @@ impl<B: Backings> WindowServer<B> {
             wid: WindowId::NONE,
             owner: ConnectionId::default(),
             position: self.pointer.position,
-            window_position: self.pointer.position,
+            window_position: self.pointer.position.cast_unit(),
             modifiers: self.keyboard.reported_modifiers(),
             action,
             snapshot: self.pointer.snapshot(button),
@@ -610,7 +610,7 @@ impl<B: Backings> WindowServer<B> {
             Target::Window(key) => {
                 event.wid = key.1;
                 if let Some(win) = self.windows.get(key) {
-                    event.window_position = DesktopPoint::new(
+                    event.window_position = WindowPoint::new(
                         event.position.x.saturating_sub(win.rect.origin.x),
                         event.position.y.saturating_sub(win.rect.origin.y),
                     );
@@ -618,7 +618,7 @@ impl<B: Backings> WindowServer<B> {
             }
             Target::Bar(_) => {
                 event.wid = WindowId::MENU_BAR;
-                event.window_position = event.position;
+                event.window_position = event.position.cast_unit();
             }
         }
     }

@@ -1,5 +1,5 @@
 //! The text field of the client messages that use it for more than a string, as it is laid out: each
-//! struct converts to and from the field's bytes and what they hold.
+//! struct converts to and from the field's bytes and what they hold. Also the flag bits of a menu bar's frame.
 
 use color::Rgba8;
 use sugarplum_models::{MenuBarRecord, MenuBarRect, PixelScale, WindowTags};
@@ -58,6 +58,33 @@ impl From<&MenuBarRecord> for MenuBarsText {
             tint: record.tint.map_or([0; 4], Rgba8::to_u8_array),
             unused: [0; 4],
         }
+    }
+}
+
+bitflags::bitflags! {
+    /// The bits of `arg0` in a [`ClientMessage::MenuBars`](super::ClientMessage::MenuBars) frame.
+    pub(super) struct MenuBarFlags: i32 {
+        const REVEALED = 1;
+        const HIGHLIGHT = 1 << 1;
+        const TINT = 1 << 2;
+        const REDUCE_TRANSPARENCY = 1 << 3;
+        const INCREASED_CONTRAST = 1 << 4;
+        const RTL = 1 << 5;
+        const AVAILABLE_SPACE = 1 << 6;
+    }
+}
+
+impl From<&MenuBarRecord> for MenuBarFlags {
+    fn from(record: &MenuBarRecord) -> Self {
+        let mut flags = Self::empty();
+        flags.set(Self::REVEALED, record.revealed);
+        flags.set(Self::HIGHLIGHT, record.highlight.is_some());
+        flags.set(Self::TINT, record.tint.is_some());
+        flags.set(Self::REDUCE_TRANSPARENCY, record.reduce_transparency);
+        flags.set(Self::INCREASED_CONTRAST, record.increased_contrast);
+        flags.set(Self::RTL, record.rtl);
+        flags.set(Self::AVAILABLE_SPACE, record.available_space.is_some());
+        flags
     }
 }
 

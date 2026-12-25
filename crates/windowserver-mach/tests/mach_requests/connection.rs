@@ -295,7 +295,15 @@ fn connection_state_is_bounded_and_keyed() {
     }
     let held = server.mach_connection(client).unwrap();
     assert_eq!(held.hot_keys.len(), 1);
-    assert_eq!(held.hot_keys[&SymbolicHotKey(0xa3)], [2, 0, 0xa3, 2]);
+    assert_eq!(
+        held.hot_keys[&SymbolicHotKey(0xa3)],
+        SetSymbolicHotKeyWithOption {
+            kind: 2,
+            zero: 0,
+            hot_key: SymbolicHotKey(0xa3),
+            option: 2,
+        }
+    );
     // The connection's own id only.
     let own = client;
     let property = |cid: ConnectionId, key: &str| SetConnectionProperty {

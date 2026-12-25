@@ -127,7 +127,7 @@ impl<B: Backings> MachWindowServer<B> {
                 reply(done::<DisableUpdateForConnection>())
             }
             C::ReenableUpdate(request) => reenable_update(mach, client, pid, request, fx),
-            C::HotKey(request) => hot_keys::set_hot_key(mach, &request),
+            C::HotKey(request) => hot_keys::set_hot_key(mach, request),
             C::SetHotKey(request) => hot_keys::set_own_hot_key(mach, request),
             C::RemoveHotKey(request) => hot_keys::remove_own_hot_key(mach, request),
             // The compositor draws the cursor, and has no wait cursor.

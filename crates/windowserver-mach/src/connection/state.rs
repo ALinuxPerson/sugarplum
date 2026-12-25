@@ -8,6 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use rustc_hash::FxHashSet;
 use sugarplum_mig::connection::{
     EventCaptureOptions, HotKeyId, HotKeyMode, SetEventCapture, SetHotKey,
+    SetSymbolicHotKeyWithOption,
 };
 use sugarplum_mig::formats::plist::Plist;
 use sugarplum_mig::session::{GestureMask, NotifyKind, SetNotifications, Word};
@@ -52,8 +53,8 @@ pub struct MachConnection {
     /// `DisableUpdateForConnection` minus `ReenableUpdateForConnectionSync`: how many updates the client holds back.
     /// Nothing batches updates yet; the count is kept.
     pub updates_disabled: u32,
-    /// `SetSymbolicHotKeyWithOption`, by hot key id: kind, zero, hot key, option. A repeat for an id replaces it.
-    pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, [u32; 4]>,
+    /// `SetSymbolicHotKeyWithOption`: the latest request for each hot key id.
+    pub hot_keys: std::collections::BTreeMap<SymbolicHotKey, SetSymbolicHotKeyWithOption>,
     /// `SetHotKey`: the hot keys the client asked for itself, by the number it gave each. No event is sent for one yet.
     pub own_hot_keys: std::collections::BTreeMap<HotKeyId, SetHotKey>,
     /// `SetGlobalHotKeyOperatingMode`: which hot keys are to work. Nothing goes by it yet.

@@ -216,22 +216,14 @@ impl<B: Backings> MachWindowServer<B> {
 /// `SetSymbolicHotKeyWithOption`: one entry for each hot key id, so a repeat replaces it.
 pub(super) fn set_hot_key(
     mach: &mut MachConnection,
-    request: &SetSymbolicHotKeyWithOption,
+    request: SetSymbolicHotKeyWithOption,
 ) -> Answer {
     if !mach.hot_keys.contains_key(&request.hot_key)
         && mach.hot_keys.len() >= MAX_HOT_KEYS_PER_CONNECTION
     {
         return refuse::<SetSymbolicHotKeyWithOption>();
     }
-    mach.hot_keys.insert(
-        request.hot_key,
-        [
-            request.kind,
-            request.zero,
-            request.hot_key.0,
-            request.option,
-        ],
-    );
+    mach.hot_keys.insert(request.hot_key, request);
     reply(done::<SetSymbolicHotKeyWithOption>())
 }
 

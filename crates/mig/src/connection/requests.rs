@@ -135,7 +135,7 @@ request! {
     ///
     /// The hot keys are Big Sur's `CGSSymbolicHotKey` numbers. The meanings of the words are from the names and are not
     /// confirmed.
-    #[derive(Copy)]
+    #[derive(Copy, Eq)]
     SetSymbolicHotKeyWithOption = 29409 {
         /// Not understood: 2 to 5.
         kind: u32,

@@ -13,7 +13,7 @@ use sugarplum_models::{
 use crate::frame::opcode;
 use crate::mach::{self, FrontAppOutcome};
 use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode};
-use raw::{MenuBarsText, ResolutionText, TagsText};
+use raw::{MenuBarFlags, MenuBarsText, ResolutionText, TagsText};
 
 /// What kind of app a client is, which decides whether it can own the menu bar. Launching
 /// activates nobody: the front process changes only on a request ([`ClientMessage::ActivatePid`])
@@ -291,17 +291,6 @@ pub enum ClientMessage {
     },
 }
 
-/// The bits of `arg0` in a [`ClientMessage::MenuBars`](crate::ClientMessage::MenuBars) frame.
-mod menu_bars {
-    pub const REVEALED: i32 = 1;
-    pub const HIGHLIGHT: i32 = 2;
-    pub const TINT: i32 = 4;
-    pub const REDUCE_TRANSPARENCY: i32 = 8;
-    pub const INCREASED_CONTRAST: i32 = 16;
-    pub const RTL: i32 = 32;
-    pub const AVAILABLE_SPACE: i32 = 64;
-}
-
 /// A window property that decides how it leaves the screen.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FadeProperty {
@@ -512,21 +501,6 @@ impl Encode for ClientMessage {
                 Opcode::BackgroundMask
             }
             Self::MenuBars(record) => {
-                use menu_bars as bit;
-                let mut bits = 0;
-                for (set, flag) in [
-                    (record.revealed, bit::REVEALED),
-                    (record.highlight.is_some(), bit::HIGHLIGHT),
-                    (record.tint.is_some(), bit::TINT),
-                    (record.reduce_transparency, bit::REDUCE_TRANSPARENCY),
-                    (record.increased_contrast, bit::INCREASED_CONTRAST),
-                    (record.rtl, bit::RTL),
-                    (record.available_space.is_some(), bit::AVAILABLE_SPACE),
-                ] {
-                    if set {
-                        bits |= flag;
-                    }
-                }
                 frame.text = MenuBarsText::from(&record).into();
                 frame.wid.set(record.image_window.0);
                 frame.x.set(record.inactive_image_window.0.cast_signed());
@@ -534,7 +508,7 @@ impl Encode for ClientMessage {
                     .y
                     .set(record.available_space.map_or(0, |space| space.get()));
                 frame.w.set(record.flags);
-                frame.arg0.set(bits);
+                frame.arg0.set(MenuBarFlags::from(&record).bits());
                 Opcode::MenuBars
             }
             Self::MachRequest { port, msgh_id, len } => {
@@ -679,21 +653,23 @@ impl Decode for ClientMessage {
                 cid: frame.x.get().cast_unsigned(),
             },
             Opcode::MenuBars => {
-                use menu_bars as bit;
                 let text = MenuBarsText::from(frame.text);
-                let has = |flag: i32| arg0 & flag != 0;
+                let flags = MenuBarFlags::from_bits_truncate(arg0);
                 Self::MenuBars(MenuBarRecord {
                     image_window: wid,
                     inactive_image_window: WindowId(frame.x.get().cast_unsigned()),
-                    available_space: has(bit::AVAILABLE_SPACE)
+                    available_space: flags
+                        .contains(MenuBarFlags::AVAILABLE_SPACE)
                         .then(|| DesktopLength::new(frame.y.get())),
                     flags: frame.w.get(),
-                    revealed: has(bit::REVEALED),
-                    highlight: has(bit::HIGHLIGHT).then(|| text.highlight()),
-                    tint: has(bit::TINT).then(|| text.tint()),
-                    reduce_transparency: has(bit::REDUCE_TRANSPARENCY),
-                    increased_contrast: has(bit::INCREASED_CONTRAST),
-                    rtl: has(bit::RTL),
+                    revealed: flags.contains(MenuBarFlags::REVEALED),
+                    highlight: flags
+                        .contains(MenuBarFlags::HIGHLIGHT)
+                        .then(|| text.highlight()),
+                    tint: flags.contains(MenuBarFlags::TINT).then(|| text.tint()),
+                    reduce_transparency: flags.contains(MenuBarFlags::REDUCE_TRANSPARENCY),
+                    increased_contrast: flags.contains(MenuBarFlags::INCREASED_CONTRAST),
+                    rtl: flags.contains(MenuBarFlags::RTL),
                 })
             }
             Opcode::MachRequest => Self::MachRequest {

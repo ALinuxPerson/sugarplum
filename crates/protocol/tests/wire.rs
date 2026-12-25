@@ -116,6 +116,13 @@ fn a_menu_bar_message_fits_a_frame_and_keeps_zero_apart_from_missing() {
             ClientMessage::decode(&frame),
             Ok(ClientMessage::MenuBars(record))
         );
+        // Bits no field has are ignored.
+        let mut frame = frame;
+        frame.arg0.set(frame.arg0.get() | !0x7f);
+        assert_eq!(
+            ClientMessage::decode(&frame),
+            Ok(ClientMessage::MenuBars(record))
+        );
     }
 }
 

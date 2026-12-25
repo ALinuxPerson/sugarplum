@@ -4,9 +4,10 @@
 //! notifications) for each connection and sends a bare wakeup message to the event port the client named in
 //! `NewConnectionPort`; the client then fetches the queue with `GetPortStreamOutofline` (see
 //! [`sugarplum_mig::connection::event_stream`] for the record format). This module is that queue and the translation of the
-//! server's own input messages ([`ServerMessage::Input`], [`ServerMessage::AppActivate`]) into records. Socket clients
-//! (the Rust SkyLight overlay) are untouched: they still get the messages. What a key types is worked out here, with the
-//! session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]); a socket client does that itself.
+//! server's own messages ([`ServerMessage::Input`], [`ServerMessage::AppActivate`], [`ServerMessage::StatusFrame`]) into
+//! records. Socket clients (the Rust SkyLight overlay) are untouched: they still get the messages. What a key types is
+//! worked out here, with the session's keyboard layout ([`sugarplum_keyboard::KeyTranslation`]); a socket client does
+//! that itself.
 //!
 //! Where a message for a Mach connection is born does not matter: every entry point that returns [`Effects`] ends with
 //! [`MachWindowServer::route_mach`], which takes each delivery addressed to a Mach connection out of the effects and queues
@@ -27,7 +28,7 @@ use sugarplum_models::{
     ConnectionId, EventFlags, HostTime, KEYBOARD_TYPE, MouseButton, Pid, ProcessSerialNumber,
     VirtualKeycode, WindowId,
 };
-use sugarplum_protocol::{InputAction, InputEvent, ServerMessage};
+use sugarplum_protocol::{Geometry, InputAction, InputEvent, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
 use crate::MachWindowServer;
@@ -68,6 +69,9 @@ const KIT_ACTIVATED: u32 = 1;
 /// `data1` of that sample (the activation reason: 8 when the app activated itself; a click activation was 9 in the
 /// type 20 form).
 const KIT_ACTIVATED_DATA1: u32 = 8;
+/// AppKit-defined subtype 4, `NSWindowMovedEventType`: WindowServer moved the window. Sent for status items in
+/// `goal27-mig-status-items`.
+const KIT_WINDOW_MOVED: u32 = 4;
 /// Fields 64 to 75 of a process event: field 65 is 64 in all 18 samples of types 19 and 20.
 const PROCESS_65: u32 = 64;
 
@@ -401,6 +405,29 @@ impl Recipient {
         event
     }
 
+    /// The server put a status item in another place: the AppKit-defined event of subtype 4, with the window's new origin as
+    /// location and its size, as `f32`s, as the first two data words. The layout is that of the samples of windows 66 and 69 in
+    /// `goal27-mig-status-items`.
+    fn window_moved(&self, frame: &Geometry, owner: ConnectionId) -> EventRecord {
+        let size = frame.rect.size;
+        let mut event = self.base(
+            etype::KIT_DEFINED,
+            point(frame.rect.origin),
+            [0.0, 0.0],
+            EventFlags::empty(),
+            frame.wid,
+            owner,
+            size.height,
+        );
+        let mut data = [0; 15];
+        data[0] = (size.width as f32).to_bits();
+        data[1] = (size.height as f32).to_bits();
+        event
+            .int(field::SUBTYPE, KIT_WINDOW_MOVED)
+            .ints(field::KIT_DATA, &data);
+        event
+    }
+
     /// A process event (types 19 and 20, which share their layout): flags 64, the receiver's own connection as owner,
     /// and fields 64 to 75 of which only the process serial number (67) and the reason (69) are not constant.
     fn process_event(&self, kind: u32, reason: u32) -> EventRecord {
@@ -470,6 +497,12 @@ impl<B: Backings> MachWindowServer<B> {
                 }
                 ServerMessage::AppActivate { active } => {
                     self.queue_activation(delivery.to, delivery.pid, active, &mut out);
+                }
+                ServerMessage::StatusFrame(frame) => {
+                    // The server addresses it to the connection that owns the item.
+                    let (to, pid) = (delivery.to, delivery.pid);
+                    let record = self.recipient(to, pid).window_moved(&frame, to);
+                    self.queue_record(to, pid, &StreamRecord::Event(record), None, &mut out);
                 }
                 _ => out.push(delivery),
             }
@@ -597,16 +630,27 @@ impl<B: Backings> MachWindowServer<B> {
     /// they next fetch their events.
     pub(crate) fn queue_notification(
         &mut self,
+        notification: &NotificationRecord,
+        out: &mut Vec<Delivery>,
+    ) {
+        let clients: Vec<_> = self.clients.mach_clients().collect();
+        for (to, pid) in clients {
+            self.queue_notification_for(to, pid, notification.clone(), out);
+        }
+    }
+
+    /// Queue a notification for one Mach connection, and wake it if it wants the kind.
+    pub(crate) fn queue_notification_for(
+        &mut self,
+        to: ConnectionId,
+        pid: Pid,
         notification: NotificationRecord,
         out: &mut Vec<Delivery>,
     ) {
         let kind = notification.kind;
         let record = StreamRecord::Notification(notification);
-        let clients: Vec<_> = self.clients.mach_clients().collect();
-        for (to, pid) in clients {
-            if self.hold_record(to, pid, &record, None) && self.clients.wakes_for(to, pid, kind) {
-                self.wake_for_events(to, pid, out);
-            }
+        if self.hold_record(to, pid, &record, None) && self.clients.wakes_for(to, pid, kind) {
+            self.wake_for_events(to, pid, out);
         }
     }
 

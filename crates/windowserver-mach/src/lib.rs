@@ -11,6 +11,7 @@
 //! - `connection`: the connection-level routines and what is kept for each connection.
 //! - `window`: the window routines and what is kept for each window.
 //! - `menu_bar`: an app's menu bar.
+//! - `status_bar`: the menu bar as status items see it, and what the app of an item is told of it.
 //! - `transaction`: several window operations applied as one.
 //! - `spaces`: the routines about Spaces.
 //! - `surface`: the surfaces of a window.
@@ -48,6 +49,7 @@ mod server;
 mod session;
 mod shmem;
 mod spaces;
+mod status_bar;
 mod surface;
 mod transaction;
 mod window;

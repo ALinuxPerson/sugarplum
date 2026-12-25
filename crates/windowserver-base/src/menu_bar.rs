@@ -21,6 +21,8 @@ pub struct MenuBarView {
     pub highlight: Option<MenuBarRect>,
     /// The title material's tint. Stored for later; nothing draws with it yet.
     pub tint: Option<Rgba8>,
+    /// Whether the app lays it out from right to left.
+    pub rtl: bool,
 }
 
 /// The bar records and who owns the bar.

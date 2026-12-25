@@ -2,7 +2,6 @@
 
 use euclid::{Rect, point2, size2};
 use rustc_hash::FxHashMap;
-use sugarplum_mig::connection::GetPortStreamOutofline;
 use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_mig::message::Message;
@@ -20,13 +19,13 @@ use sugarplum_models::{
     OrderPlace, Pid, ProcessSerialNumber, SpaceId, SpaceMask, WindowId, WindowLevel,
 };
 use sugarplum_protocol::ServerMessage;
-use sugarplum_windowserver_base::{Effects, Input, SurfaceContent};
+use sugarplum_windowserver_base::{Input, SurfaceContent};
 use sugarplum_windowserver_mach::MachWindowServer;
 use sugarplum_windowserver_mach::limits::MAX_SPACES_PER_CONNECTION;
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, flush, presenter, recorded, reply, retcode, send,
-    server, shaped_client, word,
+    NoPixels, ask, client_with_window, connect, fetch, flush, notifications, presenter, recorded,
+    reply, retcode, send, server, shaped_client, status, woken, word,
 };
 
 type Server = MachWindowServer<NoPixels>;
@@ -34,30 +33,6 @@ type Server = MachWindowServer<NoPixels>;
 /// Dock's process in the recording, which its `CreateApplication` names.
 const DOCK: u32 = 1225;
 const FINDER: u32 = 1226;
-
-/// The connections that a request's effects wake.
-fn woken(fx: &Effects) -> Vec<ConnectionId> {
-    let wakes = |message: &ServerMessage| matches!(message, ServerMessage::MachWake { .. });
-    let wakes = fx.deliveries.iter().filter(|sent| wakes(&sent.message));
-    wakes.map(|sent| sent.to).collect()
-}
-
-/// The records that a connection finds in its event stream.
-fn fetch(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<StreamRecord> {
-    let answer = ask(server, client, pid, 5, &GetPortStreamOutofline.encode());
-    let message = Message::parse(&answer).unwrap();
-    StreamRecord::decode_stream(message.region(0).unwrap_or(&[])).unwrap()
-}
-
-/// The notifications that a connection finds in its event stream.
-fn notifications(server: &mut Server, client: ConnectionId, pid: u32) -> Vec<NotificationRecord> {
-    let records = fetch(server, client, pid).into_iter();
-    let notifications = records.filter_map(|record| match record {
-        StreamRecord::Notification(notification) => Some(notification),
-        StreamRecord::Event(_) => None,
-    });
-    notifications.collect()
-}
 
 fn application(server: &mut Server, client: ConnectionId, pid: u32, low: u32) {
     let create = CreateApplication {
@@ -68,15 +43,6 @@ fn application(server: &mut Server, client: ConnectionId, pid: u32, low: u32) {
         trailer: [Word(0); 3],
     };
     assert_eq!(retcode(&ask(server, client, pid, 5, &create.encode())), 0);
-}
-
-fn status(
-    server: &mut Server,
-    client: ConnectionId,
-    pid: u32,
-    request: &impl RequestMessage,
-) -> i32 {
-    retcode(&ask(server, client, pid, 5, &request.encode()))
 }
 
 /// The recorded start of Dock and its app switcher, on two connections: every request is answered as Big Sur did, and the

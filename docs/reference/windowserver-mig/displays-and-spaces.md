@@ -680,7 +680,7 @@ Gets whether the session has a menu bar. SystemUIServer waits for one before it 
 | --- | --- | --- | --- | --- |
 | reply | 36 | u32 | 1 in both samples. It is a byte of the session's state | [mac] |
 
-Our server: unhandled.
+Our server: provisional. Always 1, because it draws a bar from the start. It has no session state like Big Sur's.
 
 ### GetMenuBarUsesRTLLayoutOnDisplayLegacy
 
@@ -696,7 +696,7 @@ Gets whether the menu bar on a display is laid out from right to left.
 
 - An empty text, or a display that does not exist, gets 1001. [binary]
 
-Our server: unhandled.
+Our server: answered. It is `menuBarRTL` in the record of the [bar](#setmenubars) on screen.
 
 ### CopySystemStatusBarMetrics
 
@@ -711,7 +711,7 @@ Gets the displays that have a status bar and the appearances that items are to b
 
 The plist has `activeDisplayIdentifier`, a display's UUID as text, and `displays`, an array of dictionaries with `identifier`, the same kind of text, `appearances`, an array of integers, and `currentAppearance`, an integer. The samples have one display, all F, with appearances [0] and current appearance 0. [mac]
 
-Our server: unhandled.
+Our server: provisional. Its one display with appearances [0] and current appearance 0, as in the samples.
 
 ### SystemStatusBarGetWindowPreferredPosition
 
@@ -726,4 +726,4 @@ Gets how far from the right end of the bar a status item wants to be. AppKit ask
 
 - A window that does not exist or is no status item gets 1001. [binary]
 
-Our server: unhandled.
+Our server: answered. Any client may ask; Big Sur's also checks a right to the window. [binary]

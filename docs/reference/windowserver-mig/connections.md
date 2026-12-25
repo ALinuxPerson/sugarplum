@@ -171,7 +171,7 @@ Names the notification kinds the connection wants. The client sends the whole li
 
 - 26 kinds were recorded: 101 to 103, 115, 118, 119, 121, 125, 760 to 762, 902, 904 to 907, 912, 913, 1200, 1201, 1205, 1308, 1401, 1500, 1501 and 1504. [mac] Those that also occur as types in the [event stream](formats.md#event-stream) are 904 to 907, 912, 913 and 1201, so the two share one numbering. [inferred]
 
-Our server: stored. They decide who is woken for a [broadcast](events.md#postbroadcastnotification). The server sends no other notification yet.
+Our server: stored. They decide who is woken for a [broadcast](events.md#postbroadcastnotification) or for a notification about a [status item](formats.md#status-item-events). The server sends no other notification yet.
 
 ### PackagesEnableConnectionWindowModificationNotifications
 

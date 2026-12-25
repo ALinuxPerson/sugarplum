@@ -1,5 +1,7 @@
 //! Apple's transactions: several operations on windows applied as one.
 
+use std::mem::take;
+
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_mig::window::done;
 use sugarplum_models::{ConnectionId, OrderMode, Pid};
@@ -50,6 +52,7 @@ impl<B: Backings> MachWindowServer<B> {
                 | Operation::SetSystemLevel { .. }
                 | Operation::RegisterStatusItem { .. }
                 | Operation::UnregisterStatusItem { .. }
+                // Which part of a status item is highlighted while its menu is open. This server draws no highlight there.
                 | Operation::SetSelectedContentFrame { .. } => return None,
                 Operation::SetLevel { wid, level } => {
                     transaction::Operation::SetLevel { wid, level }
@@ -72,15 +75,28 @@ impl<B: Backings> MachWindowServer<B> {
         let mut changed = false;
         let mut batch = Vec::new();
         for operation in list.operations.into_iter().take(MAX_OPERATIONS) {
-            // The socket protocol has no system levels, so one is set between what comes before and after it.
-            let Operation::SetSystemLevel { wid, level } = operation else {
-                batch.extend(shared(operation));
-                continue;
-            };
-            changed |= self.server.transaction(client, pid, &batch, fx);
-            batch.clear();
-            changed |= self.server.may_change_window(client, pid, wid)
-                && self.server.set_system_level((pid, wid), level);
+            // The socket protocol has none of the first three, so what came before one of them is applied first.
+            match operation {
+                Operation::SetSystemLevel { wid, level } => {
+                    changed |= self.server.transaction(client, pid, &take(&mut batch), fx);
+                    changed |= self.server.may_change_window(client, pid, wid)
+                        && self.server.set_system_level((pid, wid), level);
+                }
+                // There is one display, so the one that the item is for does not matter.
+                Operation::RegisterStatusItem {
+                    wid, registration, ..
+                } => {
+                    changed |= self.server.transaction(client, pid, &take(&mut batch), fx);
+                    changed |=
+                        self.server
+                            .register_status_item(client, (pid, wid), registration, fx);
+                }
+                Operation::UnregisterStatusItem { wid } => {
+                    changed |= self.server.transaction(client, pid, &take(&mut batch), fx);
+                    changed |= self.server.unregister_status_item(client, (pid, wid), fx);
+                }
+                other => batch.extend(shared(other)),
+            }
         }
         changed |= self.server.transaction(client, pid, &batch, fx);
         self.settle(fx);

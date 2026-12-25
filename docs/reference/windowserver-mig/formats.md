@@ -86,7 +86,7 @@ Fields that are understood. Fields that are always 0, or whose meaning is unknow
 | 80 | key | flags: 2 for 77 and 78, 8 for 82, 32 for the built-in US map; 10 in every sample | [binary] |
 | 81 | key | dead-key state after the key, 0 in every sample | [binary] |
 | 82 | key | the string the key types, one integer per UTF-16 unit, at most 20 | [binary] |
-| 83 | type 13 | AppKit subtype | [mac] |
+| 83 | type 13 | AppKit subtype: 1 the app became active, 4 the server moved a [status item](#status-item-events) | [mac] |
 | 84 | type 13 | 15 integers; `data1` and `data2` come first | [mac] |
 | 85 | all | connection that receives the event | [mac] |
 | 91, 92 | mouse | window id again | [mac] |
@@ -97,7 +97,18 @@ Fields that are understood. Fields that are always 0, or whose meaning is unknow
 | 169 | events the server made | timestamp again | [mac] |
 | 172 | posted events | audit token of the process that posted the event | [mac] |
 
-**Notification**: a `u32` type and a payload that starts with a `u32` sequence number, counted across the whole session, and a `u32` 0. [mac] Types recorded: 818, 904 to 907, 912, 913, 1200 to 1202, 1411, 1412, 1507 and 1508. 912 and 913 also carry a window id, and 1200 to 1202 the bytes of the [broadcast](events.md#postbroadcastnotification) they come from. What each one reports is not decoded.
+**Notification**: a `u32` type and a payload that starts with a `u32` sequence number, counted across the whole session, and a `u32` 0. [mac] Types recorded: 818, 904 to 907, 912, 913, 1200 to 1202, 1310, 1411, 1412, 1507 and 1508. 912, 913 and 1310 also carry a window id, and 1200 to 1202 the bytes of the [broadcast](events.md#postbroadcastnotification) they come from. What each one reports is not decoded, except 1310 and 1311, which are below.
+
+### Status item events
+
+What the connection that owns a [status item](windows.md#status-items) gets about it. No other connection does.
+
+- **Notification 1310**: the item is in the menu bar now, which includes one that was just registered. The payload ends with the window id. [mac]
+- **Notification 1311**: the bar has no more room for the item. The payload is the same. [binary]
+- Neither is sent for an item with flag 0x2. [binary] SystemUIServer does not name them among the kinds it wants; it was woken for others that came with them. [mac]
+- **Event 13 with subtype 4**: the server gave the item its place. The window is the item, the owner its connection, the location the new origin of the window, and the location in the window (0, 0). The flags are 0. `data1` and `data2` are the width and height as the bits of an `f32`, and the other 13 integers 0. The event comes after 1310. [mac] Menu windows get events of this subtype too. [mac]
+
+Our server: sent. A wakeup for 1310 or 1311 follows the rule for every notification: only if the connection's interests have the kind, or it never named any.
 
 ## Shared pages
 

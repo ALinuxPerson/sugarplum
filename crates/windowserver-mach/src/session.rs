@@ -238,7 +238,7 @@ impl<B: Backings> MachWindowServer<B> {
                 ReturnCode::CG_FAILURE,
             ));
         }
-        self.session.last_notification = self.session.last_notification.wrapping_add(1);
+        let sequence = self.session.next_notification();
         tracing::debug!(
             cid = client.0,
             kind = kind.0,
@@ -247,10 +247,10 @@ impl<B: Backings> MachWindowServer<B> {
         );
         let notification = NotificationRecord {
             kind,
-            sequence: self.session.last_notification,
+            sequence,
             payload,
         };
-        self.queue_notification(notification, &mut fx.deliveries);
+        self.queue_notification(&notification, &mut fx.deliveries);
         done::<PostBroadcastNotification>()
     }
 

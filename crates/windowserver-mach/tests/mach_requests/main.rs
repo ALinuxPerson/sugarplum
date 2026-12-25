@@ -8,6 +8,7 @@ mod presenter;
 mod request;
 mod session;
 mod spaces;
+mod status_bar;
 mod support;
 mod surface;
 mod window;

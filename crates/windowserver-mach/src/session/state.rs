@@ -9,7 +9,7 @@ use sugarplum_models::{ConnectionId, ProcessSerialNumber};
 #[derive(Debug, Default)]
 pub(crate) struct SessionState {
     /// The number of the last notification that was posted: they are counted across the session.
-    pub last_notification: u32,
+    last_notification: u32,
     /// `RegisterForKey`: the process that a special key is for, and the connection that said so. Nothing here presses one
     /// yet.
     pub special_keys: BTreeMap<SpecialKey, (ProcessSerialNumber, ConnectionId)>,
@@ -27,6 +27,12 @@ pub(crate) struct SessionState {
 }
 
 impl SessionState {
+    /// The number of a notification that is about to be posted.
+    pub const fn next_notification(&mut self) -> u32 {
+        self.last_notification = self.last_notification.wrapping_add(1);
+        self.last_notification
+    }
+
     /// Forget what a connection that closed had said. The preferences are the user's and the cursors the
     /// session's, and stay.
     pub fn forget(&mut self, client: ConnectionId) {

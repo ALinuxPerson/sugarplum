@@ -1,6 +1,7 @@
 //! The server, its Mach clients and their requests, for the tests of every module.
 
-use sugarplum_mig::connection::SessionUser;
+use sugarplum_mig::connection::event_stream::{NotificationRecord, StreamRecord};
+use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
@@ -281,4 +282,45 @@ pub(crate) fn recorded(fixture: &str) -> Vec<Recorded> {
             }
         })
         .collect()
+}
+
+/// The connections that a request's effects wake.
+pub(crate) fn woken(fx: &Effects) -> Vec<ConnectionId> {
+    let wakes = |message: &ServerMessage| matches!(message, ServerMessage::MachWake { .. });
+    let wakes = fx.deliveries.iter().filter(|sent| wakes(&sent.message));
+    wakes.map(|sent| sent.to).collect()
+}
+
+/// The records that a connection finds in its event stream.
+pub(crate) fn fetch(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+) -> Vec<StreamRecord> {
+    let answer = ask(server, client, pid, 5, &GetPortStreamOutofline.encode());
+    let message = Message::parse(&answer).unwrap();
+    StreamRecord::decode_stream(message.region(0).unwrap_or(&[])).unwrap()
+}
+
+/// The notifications that a connection finds in its event stream.
+pub(crate) fn notifications(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+) -> Vec<NotificationRecord> {
+    let records = fetch(server, client, pid).into_iter();
+    let notifications = records.filter_map(|record| match record {
+        StreamRecord::Notification(notification) => Some(notification),
+        StreamRecord::Event(_) => None,
+    });
+    notifications.collect()
+}
+
+pub(crate) fn status(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    request: &impl RequestMessage,
+) -> i32 {
+    retcode(&ask(server, client, pid, 5, &request.encode()))
 }

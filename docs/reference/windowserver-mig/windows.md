@@ -748,7 +748,7 @@ The operands of 0x3a (`SLSTransactionSystemStatusBarRegisterSortedWindow`), in o
 
 What the server does with them is in [Status items and menu extras](../../internals/events-and-menus.md#status-items-and-menu-extras).
 
-Our server: not applied yet. The operations are read and skipped.
+Our server: 0x3a and 0x3c are applied, and the app is told of its item's place by [events](formats.md#status-item-events). The display of an item is not looked at, because there is one. 0x3d changes nothing: it says which part of an item is highlighted while its menu is open, and this server draws no highlight there.
 
 ### ReorderWindows
 

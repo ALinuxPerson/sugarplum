@@ -347,6 +347,7 @@ impl<B: Backings> WindowServer<B> {
             image: None,
             highlight: None,
             tint: None,
+            rtl: false,
         };
         let Some((client, record)) = self.menu_bars.shown() else {
             return view;
@@ -366,6 +367,7 @@ impl<B: Backings> WindowServer<B> {
         view.image = image;
         view.highlight = record.highlight;
         view.tint = record.tint;
+        view.rtl = record.rtl;
         view
     }
 

@@ -15,7 +15,9 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_protocol::{Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Delivery, Effects};
 
-use crate::{MachWindowServer, backing, connection, handshake, session, spaces, window};
+use crate::{
+    MachWindowServer, backing, connection, handshake, session, spaces, status_bar, window,
+};
 
 /// A handler's answer: a reply payload, nothing for a routine that has no reply, or the error the error reply
 /// carries.
@@ -74,7 +76,8 @@ impl Outcome {
             Call::Spaces(call) => spaces::outcome(call),
             Call::Backing(call) => backing::outcome(call),
             Call::PostBroadcastNotification(_) => Self::Answered,
-            Call::StatusBar(_) | Call::Unhandled(_) => Self::Unhandled,
+            Call::StatusBar(call) => status_bar::outcome(call),
+            Call::Unhandled(_) => Self::Unhandled,
         }
     }
 }
@@ -240,7 +243,8 @@ impl<B: Backings> MachWindowServer<B> {
             Call::Surface(call) => reply(self.surface_call(client, pid, call)),
             Call::SetDockRectWithReason(set) => self.set_dock_rect(client, set),
             Call::PostBroadcastNotification(post) => self.broadcast(client, post, fx),
-            Call::StatusBar(_) | Call::Unhandled(_) => Err(MigError::BadId),
+            Call::StatusBar(call) => self.status_bar_call(&call),
+            Call::Unhandled(_) => Err(MigError::BadId),
         }
     }
 }

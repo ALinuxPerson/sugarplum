@@ -19,6 +19,8 @@
 //!
 //! What the fields mean is in `docs/internals/windowserver-mig.md`; [`field`] names the ones the server fills.
 
+use sugarplum_models::WindowId;
+
 use crate::session::NotifyKind;
 
 /// The record kinds of a stream.
@@ -289,6 +291,20 @@ pub struct NotificationRecord {
 }
 
 impl NotificationRecord {
+    /// The menu bar has room for the status item `wid` now (`shown`), or no more.
+    #[must_use]
+    pub fn status_item(wid: WindowId, shown: bool, sequence: u32) -> Self {
+        Self {
+            kind: if shown {
+                NotifyKind::STATUS_ITEM_SHOWN
+            } else {
+                NotifyKind::STATUS_ITEM_HIDDEN
+            },
+            sequence,
+            payload: wid.0.to_le_bytes().to_vec(),
+        }
+    }
+
     /// `at` is where the record starts in the stream, which errors name.
     fn decode(body: &[u8], at: usize) -> Result<Self, StreamError> {
         let word = |index: usize| u32_at(body, 4 * index).ok_or(StreamError::ShortRecord { at });

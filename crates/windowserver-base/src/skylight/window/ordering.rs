@@ -9,7 +9,7 @@ use sugarplum_skylight_protocol::window::{
 };
 
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
-use crate::skylight::window::handler::{Access, WindowHandler};
+use crate::skylight::window::handler::{WindowHandler, on_window};
 use crate::{Backings, HitStart, WindowKey};
 
 /// Only the owner of a window may order it: Apple's server asks for a right on the window, which here only its owner has.
@@ -72,12 +72,7 @@ impl Handler for WindowRoutingRecordsForScreenLocation {
 /// A parent of another connection and one that is attached to the window itself are refused. The client hears nothing of it:
 /// the message has no reply.
 impl WindowHandler for AddWindowToWindowOrderingGroup {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server

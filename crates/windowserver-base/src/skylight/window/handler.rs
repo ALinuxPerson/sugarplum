@@ -41,6 +41,22 @@ pub(super) trait WindowHandler: RequestMessage {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self>;
 }
 
+/// The start of an implementation of [`WindowHandler`] for a request whose window is its `wid`: which windows it may name, by
+/// the name of an [`Access`], and how it is answered, by the name of an [`Outcome`].
+macro_rules! on_window {
+    ($access:ident, $outcome:ident) => {
+        const ACCESS: $crate::skylight::window::handler::Access =
+            $crate::skylight::window::handler::Access::$access;
+        const OUTCOME: $crate::skylight::handler::Outcome =
+            $crate::skylight::handler::Outcome::$outcome;
+
+        fn window(&self) -> sugarplum_models::WindowId {
+            self.wid
+        }
+    };
+}
+pub(super) use on_window;
+
 impl<R: WindowHandler> Handler for R {
     const OUTCOME: Outcome = <R as WindowHandler>::OUTCOME;
 

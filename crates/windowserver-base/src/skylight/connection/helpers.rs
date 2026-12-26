@@ -191,6 +191,6 @@ pub(super) fn space_ids(spaces: &[SpaceId]) -> Vec<u8> {
         .collect()
 }
 
-/// The status for a display that does not exist, which is the one that the routines about a display's Spaces have for it. Which one
-/// Apple's server has is not known.
+/// The status for a display that does not exist, which is the one that the routines about a display's Spaces have for it.
+/// Which one Apple's server has is not known.
 pub(super) const UNKNOWN_DISPLAY: ReturnCode = ReturnCode::CG_ILLEGAL_ARGUMENT;

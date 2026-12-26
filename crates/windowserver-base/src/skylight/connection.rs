@@ -64,14 +64,12 @@ pub(super) fn connection_call<B: Backings>(
         C::SpacesForWindows(request) => run(request, cx),
         C::SessionDictionary(request) => run(request, cx),
         // The handlers of all the others begin with [`Cx::app`].
-        C::Coalesce(request) => run(request, cx),
         C::DisableUpdate(request) => run(request, cx),
         C::ReenableUpdate(request) => run(request, cx),
         C::HotKey(request) => run(request, cx),
         C::SetHotKey(request) => run(request, cx),
         C::RemoveHotKey(request) => run(request, cx),
         C::WaitCursor(request) => run(request, cx),
-        C::Spinning(request) => run(request, cx),
         C::PressureConfiguration(request) => run(request, cx),
         C::SeedValid(request) => run(request, cx),
         C::CompleteService(request) => run(request, cx),
@@ -84,7 +82,6 @@ pub(super) fn connection_call<B: Backings>(
         C::Dequeue(request) => run(request, cx),
         C::CursorRegistered(request) => run(request, cx),
         C::RegisterCursor(request) => run(request, cx),
-        C::SetCursor(request) => run(request, cx),
         C::GetProperty(request) => run(request, cx),
         C::EventStream(request) => run(request, cx),
         C::DisplayDataPort(request) => run(request, cx),
@@ -94,21 +91,24 @@ pub(super) fn connection_call<B: Backings>(
         C::DisplayInfo(request) => run(request, cx),
         C::ReserveRegions(request) => run(request, cx),
         C::AddRegion(request) => run(request, cx),
-        C::RegionEventMask(request) => run(request, cx),
-        C::RegionClipped(request) => run(request, cx),
-        C::RegionShape(request) => run(request, cx),
         C::RemoveRegion(request) => run(request, cx),
         C::TrackingForceConfig(request) => run(request, cx),
-        C::TrackingEnabled(request) => run(request, cx),
         C::KeyTable(request) => run(request, cx),
         C::BackgroundMask(request) => run(request, cx),
         C::SetProperty(request) => run(request, cx),
         C::AuxConnection(request) => run(request, cx),
         C::RegisterKey(request) => run(request, cx),
-        C::HotKeyMode(request) => run(request, cx),
         C::ExitKeyMode(request) => run(request, cx),
         C::EventCapture(request) => run(request, cx),
         C::CursorScale(request) => run(request, cx),
+        C::Coalesce(request) => run(request, cx),
+        C::Spinning(request) => run(request, cx),
+        C::SetCursor(request) => run(request, cx),
+        C::HotKeyMode(request) => run(request, cx),
+        C::RegionEventMask(request) => run(request, cx),
+        C::RegionClipped(request) => run(request, cx),
+        C::RegionShape(request) => run(request, cx),
+        C::TrackingEnabled(request) => run(request, cx),
     }
 }
 
@@ -219,15 +219,6 @@ impl Handler for CopySessionClientDictionary {
     }
 }
 
-impl Handler for CoalesceEventsInMask {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.coalesce_mask = self.mask;
-        Ok(())
-    }
-}
-
 impl Handler for DisableUpdateForConnection {
     const OUTCOME: Outcome = Outcome::Stored;
 
@@ -267,15 +258,6 @@ impl Handler for ForceWaitCursorActive {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         tracing::debug!(active = self.active, "ForceWaitCursorActive: not acted on");
-        Ok(())
-    }
-}
-
-impl Handler for ConnectionSetSpinning {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.spinning = self.spinning;
         Ok(())
     }
 }
@@ -401,15 +383,6 @@ impl Handler for IsCursorRegistered {
     }
 }
 
-impl Handler for SetRegisteredCursor {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.current_cursor = Some(self.name);
-        Ok(())
-    }
-}
-
 /// The connection named is the sender's own.
 impl Handler for GetConnectionProperty {
     const OUTCOME: Outcome = Outcome::Answered;
@@ -478,54 +451,6 @@ impl Handler for DisplayGetRefreshTiming {
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.app()?;
         Ok(WordsReply::new([0, 0, 0x01fc_a055, 0]))
-    }
-}
-
-impl Handler for StructuralRegionSetEventMask {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        cx.server.structural_change(cx.client, self.id, |region| {
-            region.event_mask = self.mask;
-        });
-        Ok(())
-    }
-}
-
-impl Handler for StructuralRegionSetClippedByWindow {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        cx.server.structural_change(cx.client, self.id, |region| {
-            region.clipped_by = self.window;
-        });
-        Ok(())
-    }
-}
-
-impl Handler for StructuralRegionSetShape {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        cx.server.structural_change(cx.client, self.id, |region| {
-            region.shape = self.shape;
-        });
-        Ok(())
-    }
-}
-
-impl Handler for TrackingRegionSetIsEnabled {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?;
-        cx.server.structural_change(cx.client, self.id, |region| {
-            region.enabled = self.enabled;
-        });
-        Ok(())
     }
 }
 
@@ -624,15 +549,6 @@ impl Handler for SetAuxConn {
     }
 }
 
-impl Handler for SetGlobalHotKeyOperatingMode {
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.app()?.hot_key_mode = self.mode;
-        Ok(())
-    }
-}
-
 /// No special key is ever pressed, so none has a mode to leave.
 impl Handler for ExitSpecialKeyMode {
     const OUTCOME: Outcome = Outcome::Provisional;
@@ -674,6 +590,52 @@ impl Handler for GetCursorScale {
         cx.app()?;
         Ok(GetCursorScaleReply { scale: 1.0 })
     }
+}
+
+/// Implements [`Handler`] for the routines that only store what was sent, on the sender's connection.
+macro_rules! stored_on_connection {
+    ($($request:ty => |$app:ident, $sent:ident| $store:expr;)*) => {
+        $(impl Handler for $request {
+            const OUTCOME: Outcome = Outcome::Stored;
+
+            fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+                let ($app, $sent) = (cx.app()?, self);
+                $store;
+                Ok(())
+            }
+        })*
+    };
+}
+
+stored_on_connection! {
+    CoalesceEventsInMask => |app, sent| app.coalesce_mask = sent.mask;
+    ConnectionSetSpinning => |app, sent| app.spinning = sent.spinning;
+    SetRegisteredCursor => |app, sent| app.current_cursor = Some(sent.name);
+    SetGlobalHotKeyOperatingMode => |app, sent| app.hot_key_mode = sent.mode;
+}
+
+/// Implements [`Handler`] for the routines that only store what was sent, on a structural region of the sender's.
+macro_rules! stored_on_region {
+    ($($request:ty => |$region:ident, $sent:ident| $store:expr;)*) => {
+        $(impl Handler for $request {
+            const OUTCOME: Outcome = Outcome::Stored;
+
+            fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+                cx.app()?;
+                let $sent = self;
+                cx.server
+                    .structural_change(cx.client, $sent.id, |$region| $store);
+                Ok(())
+            }
+        })*
+    };
+}
+
+stored_on_region! {
+    StructuralRegionSetEventMask => |region, sent| region.event_mask = sent.mask;
+    StructuralRegionSetClippedByWindow => |region, sent| region.clipped_by = sent.window;
+    StructuralRegionSetShape => |region, sent| region.shape = sent.shape;
+    TrackingRegionSetIsEnabled => |region, sent| region.enabled = sent.enabled;
 }
 
 #[cfg(test)]

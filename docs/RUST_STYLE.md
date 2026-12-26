@@ -61,7 +61,8 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
      | `skylight/handler.rs` | What every handler has in common: the `Handler` trait, the context `Cx`, `Answer`, `Outcome` and `run` |
 
      - A handler returns `Ok` with the routine's reply, or `Err` with the status that refuses the request; `?` turns a `MigError` into one. `Ok(())` also answers a request that did nothing, if Apple's status for it is 0. Only `run` logs the request and makes bytes of the answer.
-     - A routine about one window implements `WindowHandler` (`window/handler.rs`) instead, which gives it a window that exists and that the sender may read or change, as its `ACCESS` says. Leave `over_limit` and `for_menu_bar` out where they don't apply.
+     - A routine about one window implements `WindowHandler` (`window/handler.rs`) instead, which gives it a window that exists and that the sender may read or change, as its `ACCESS` says. If that window is the request's `wid`, start with `on_window!(Change, Answered);`, which states the access, the outcome and the window. Leave `over_limit` and `for_menu_bar` out where they don't apply.
+     - A routine that only stores what was sent is an entry in one of the tables at the end of `window.rs` and `connection.rs` (`stored!`, `stored_on_connection!`, `stored_on_region!`). Write out the handler of any other.
      - A `connection` handler starts with `cx.app()?`, before it logs or changes anything. The routines that need no connection of the sender's are the exception, and the dispatcher lists them first.
      - A dispatcher has one arm for each variant and no wildcard, so that a routine without a handler does not compile.
      - What is not a handler, but needs the server's state, is a method of `WindowServer`: `helpers.rs` has its own `impl` block.

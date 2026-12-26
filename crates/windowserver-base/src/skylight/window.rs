@@ -41,7 +41,7 @@ use crate::limits::{
     MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES, MAX_WINDOWS_PER_CONNECTION,
 };
 use crate::skylight::handler::{Answer, Cx, Handler, Outcome, run};
-use crate::skylight::window::handler::{Access, WindowHandler};
+use crate::skylight::window::handler::{WindowHandler, on_window};
 use crate::skylight::window::helpers::{
     CREATE_FLAGS_WITH_ALPHA, fade_duration, over_shape_limit, owner_words, right_holder,
     window_transform,
@@ -63,8 +63,6 @@ pub(super) fn window_call<B: Backings>(call: WindowCall, cx: &mut Cx<'_, B>) -> 
         W::MouseFocus(request) => run(request, cx),
         W::Create(request) => run(request, cx),
         W::Shape(request) => run(request, cx),
-        W::OpaqueShape(request) => run(request, cx),
-        W::EventShape(request) => run(request, cx),
         W::ShapeBounds(request) => run(request, cx),
         W::GetTransform(request) => run(request, cx),
         W::SetTransform(request) => run(request, cx),
@@ -89,8 +87,6 @@ pub(super) fn window_call<B: Backings>(call: WindowCall, cx: &mut Cx<'_, B>) -> 
         W::RightHolder(request) => run(request, cx),
         W::ManagedDisplay(request) => run(request, cx),
         W::MoveOnSeed(request) => run(request, cx),
-        W::ShadowProperties(request) => run(request, cx),
-        W::CornerMask(request) => run(request, cx),
         W::SetRegion(request) => run(request, cx),
         W::DeleteRegion(request) => run(request, cx),
         W::OrderFront(request) => run(request, cx),
@@ -98,6 +94,10 @@ pub(super) fn window_call<B: Backings>(call: WindowCall, cx: &mut Cx<'_, B>) -> 
         W::MenuBars(request) => run(request, cx),
         W::Reorder(request) => run(request, cx),
         W::DeleteProperty(request) => run(request, cx),
+        W::OpaqueShape(request) => run(request, cx),
+        W::EventShape(request) => run(request, cx),
+        W::ShadowProperties(request) => run(request, cx),
+        W::CornerMask(request) => run(request, cx),
         W::SetEventMask(request) => run(request, cx),
         W::SetOneShot(request) => run(request, cx),
         W::SetColorProfile(request) => run(request, cx),
@@ -263,12 +263,7 @@ impl Handler for CreateWindow {
 /// The region is in window coordinates (every recorded Calculator region starts at 0 0): a shape sets the size and keeps the
 /// origin, which `MoveWindowOnMatchingDisplayChangedSeed` sets.
 impl WindowHandler for ShapeWindow {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
         over_shape_limit(&self.shape)
@@ -293,51 +288,8 @@ impl WindowHandler for ShapeWindow {
     }
 }
 
-impl WindowHandler for SetWindowOpaqueShape {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
-
-    fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
-        over_shape_limit(&self.shape)
-    }
-
-    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server
-            .set_on_window(key, |attributes| attributes.opaque_shape = self.shape);
-        Ok(())
-    }
-}
-
-impl WindowHandler for SetWindowEventShape {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
-
-    fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
-        over_shape_limit(&self.shape)
-    }
-
-    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server
-            .set_on_window(key, |attributes| attributes.event_shape = self.shape);
-        Ok(())
-    }
-}
-
 impl WindowHandler for GetWindowShapeBounds {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
@@ -347,12 +299,7 @@ impl WindowHandler for GetWindowShapeBounds {
 }
 
 impl WindowHandler for GetWindowTransform {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
         // The bar starts at the desktop's origin.
@@ -365,12 +312,7 @@ impl WindowHandler for GetWindowTransform {
 }
 
 impl WindowHandler for SetWindowTransform {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let transform = WindowTransform {
@@ -400,12 +342,7 @@ impl WindowHandler for SetWindowTransform {
 }
 
 impl WindowHandler for SetWindowListAlpha {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match self.duration.time() {
@@ -429,12 +366,7 @@ impl WindowHandler for SetWindowListAlpha {
 }
 
 impl WindowHandler for SetWindowLevel {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_window_level(key, self.level, cx.fx);
@@ -444,12 +376,7 @@ impl WindowHandler for SetWindowLevel {
 }
 
 impl WindowHandler for GetWindowLevel {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
         let level = i32::from(WindowLevel::MainMenu);
@@ -464,12 +391,7 @@ impl WindowHandler for GetWindowLevel {
 }
 
 impl WindowHandler for GetWindowTags {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
@@ -479,12 +401,7 @@ impl WindowHandler for GetWindowTags {
 }
 
 impl WindowHandler for SetWindowResolution {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_window_resolution(key, self.resolution, cx.fx);
@@ -494,12 +411,7 @@ impl WindowHandler for SetWindowResolution {
 }
 
 impl WindowHandler for GetWindowResolution {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
@@ -509,12 +421,7 @@ impl WindowHandler for GetWindowResolution {
 }
 
 impl WindowHandler for SetWindowHasAlpha {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_window_opaque(key, !self.has_alpha);
@@ -523,12 +430,7 @@ impl WindowHandler for SetWindowHasAlpha {
 }
 
 impl WindowHandler for GetWindowHasAlpha {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(cx.server.window(key).is_some_and(Window::has_alpha))
@@ -537,12 +439,7 @@ impl WindowHandler for GetWindowHasAlpha {
 
 /// Provisional: 4 in 12 of 12 recorded replies.
 impl WindowHandler for GetWindowDepth {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Provisional;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(WordsReply::new([4]))
@@ -551,12 +448,7 @@ impl WindowHandler for GetWindowDepth {
 
 /// The window's ordered state, not whether it is drawn: a window fading out is still drawn and not ordered in.
 impl WindowHandler for WindowIsOrderedIn {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(cx.server.window(key).is_some_and(Window::is_ordered_in))
@@ -564,12 +456,7 @@ impl WindowHandler for WindowIsOrderedIn {
 }
 
 impl WindowHandler for GetWindowColorProfile {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Stored);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
@@ -579,12 +466,7 @@ impl WindowHandler for GetWindowColorProfile {
 }
 
 impl WindowHandler for PackagesEnableWindowOcclusionNotifications {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Stored);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_on_window(key, |attributes| {
@@ -599,12 +481,7 @@ impl WindowHandler for PackagesEnableWindowOcclusionNotifications {
 /// window, which is not the one asked about in the 6 of them whose region the recording kept (0x49 gives 0x4b, 0x4a gives
 /// 0x4c). Which windows join a group is not known, so the answer is the empty group.
 impl WindowHandler for GetWindowMovementGroup {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Provisional;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(MovementGroupReply {
@@ -614,12 +491,7 @@ impl WindowHandler for GetWindowMovementGroup {
 }
 
 impl WindowHandler for GetWindowOrderingGroup {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(OrderingGroupReply {
@@ -629,12 +501,7 @@ impl WindowHandler for GetWindowOrderingGroup {
 }
 
 impl WindowHandler for RemoveWindowFromWindowOrderingGroup {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.remove_from_ordering_group(key);
@@ -644,12 +511,7 @@ impl WindowHandler for RemoveWindowFromWindowOrderingGroup {
 
 /// Keep the property, and act on the title and the fade ones.
 impl WindowHandler for SetWindowProperty {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Stored);
 
     fn over_limit<B: Backings>(&self, key: WindowKey, cx: &Cx<'_, B>) -> Option<&'static str> {
         let set = cx.server.window(key).map(|win| &win.attributes);
@@ -703,12 +565,7 @@ impl WindowHandler for SetWindowProperty {
 
 /// The connection that owns a window.
 impl WindowHandler for GetWindowOwner {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
         // Unlike `FindWindow`, this names the connection the bar really belongs to, WindowServer's own 0, and not the front
@@ -723,12 +580,7 @@ impl WindowHandler for GetWindowOwner {
 }
 
 impl WindowHandler for GetWindowRightHolder {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, cx: &Cx<'_, B>) -> Option<Answer<Self>> {
         // As in `FindWindow`: the front app's, or none.
@@ -743,12 +595,7 @@ impl WindowHandler for GetWindowRightHolder {
 
 /// Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
 impl WindowHandler for CopyManagedDisplayForWindow {
-    const ACCESS: Access = Access::Read;
-    const OUTCOME: Outcome = Outcome::Provisional;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
         Ok(WordsReply::new([u32::MAX; 4]))
@@ -756,12 +603,7 @@ impl WindowHandler for CopyManagedDisplayForWindow {
 }
 
 impl WindowHandler for MoveWindowOnMatchingDisplayChangedSeed {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         // A seed that is not the current one is of a display configuration that the client has not caught up with.
@@ -775,53 +617,8 @@ impl WindowHandler for MoveWindowOnMatchingDisplayChangedSeed {
     }
 }
 
-impl WindowHandler for WindowSetShadowProperties {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
-
-    fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
-        (self.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes")
-    }
-
-    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server
-            .set_on_window(key, |attributes| attributes.shadow_properties = self.plist);
-        Ok(())
-    }
-}
-
-impl WindowHandler for SetWindowCornerMask {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
-
-    fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
-        let bytes = self.parameters.len().saturating_add(self.mask.len());
-        (bytes > MAX_BLOB_BYTES).then_some("corner mask bytes")
-    }
-
-    fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.set_on_window(key, |attributes| {
-            attributes.corner_mask = Some((self.parameters, self.mask));
-        });
-        Ok(())
-    }
-}
-
 impl WindowHandler for SetWindowRegionInline {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn over_limit<B: Backings>(&self, key: WindowKey, cx: &Cx<'_, B>) -> Option<&'static str> {
         let set = cx.server.window(key).map(|win| &win.attributes);
@@ -845,12 +642,7 @@ impl WindowHandler for SetWindowRegionInline {
 }
 
 impl WindowHandler for DeleteWindowRegion {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server.set_on_window(key, |attributes| {
@@ -863,12 +655,7 @@ impl WindowHandler for DeleteWindowRegion {
 /// The window is ordered in front whatever the event time, which is 0 at launch (docs/internals/events-and-menus.md); whether
 /// WindowServer skips a stale one is not established.
 impl WindowHandler for OrderFrontConditionally {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         cx.server
@@ -882,12 +669,7 @@ impl WindowHandler for OrderFrontConditionally {
 /// then activates the process if `activate` is set (docs/internals/windowserver-mig.md, "Smaller routines"). Ours completes
 /// the pending click only and does not act on the two flags.
 impl WindowHandler for DoDeferredOrdering {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Answered;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(
@@ -918,12 +700,7 @@ impl Handler for ReorderWindows {
 
 /// Deleting a property the server acts on puts that state back to its default through the setter's own function.
 impl WindowHandler for DeleteWindowProperty {
-    const ACCESS: Access = Access::Change;
-    const OUTCOME: Outcome = Outcome::Stored;
-
-    fn window(&self) -> WindowId {
-        self.wid
-    }
+    on_window!(Change, Stored);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         tracing::debug!(wid = self.wid.0, key = %self.key, "DeleteWindowProperty");
@@ -940,16 +717,16 @@ impl WindowHandler for DeleteWindowProperty {
     }
 }
 
-/// Implements [`WindowHandler`] for the routines that only store what was sent, with no limit on it.
+/// Implements [`WindowHandler`] for the routines that only store what was sent, up to a limit if one is named.
 macro_rules! stored {
-    ($($request:ty => |$held:ident, $sent:ident| $store:expr;)*) => {
+    ($($request:ty => |$held:ident, $sent:ident| $store:expr $(, limit $limit:expr)?;)*) => {
         $(impl WindowHandler for $request {
-            const ACCESS: Access = Access::Change;
-            const OUTCOME: Outcome = Outcome::Stored;
+            on_window!(Change, Stored);
 
-            fn window(&self) -> WindowId {
-                self.wid
-            }
+            $(fn over_limit<B: Backings>(&self, _: WindowKey, _: &Cx<'_, B>) -> Option<&'static str> {
+                let $sent = self;
+                $limit
+            })?
 
             fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
                 let $sent = self;
@@ -961,6 +738,14 @@ macro_rules! stored {
 }
 
 stored! {
+    SetWindowOpaqueShape => |held, sent| held.opaque_shape = sent.shape, limit over_shape_limit(&sent.shape);
+    SetWindowEventShape => |held, sent| held.event_shape = sent.shape, limit over_shape_limit(&sent.shape);
+    WindowSetShadowProperties => |held, sent| held.shadow_properties = sent.plist,
+        limit (sent.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes");
+    SetWindowCornerMask => |held, sent| held.corner_mask = Some((sent.parameters, sent.mask)), limit {
+        let bytes = sent.parameters.len().saturating_add(sent.mask.len());
+        (bytes > MAX_BLOB_BYTES).then_some("corner mask bytes")
+    };
     SetWindowEventMask => |held, sent| held.event_mask = sent.mask;
     SetWindowIsOneShot => |held, sent| held.one_shot = sent.one_shot;
     SetWindowColorProfile => |held, sent| held.color_space = sent.color_space;

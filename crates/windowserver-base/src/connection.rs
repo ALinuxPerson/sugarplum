@@ -9,8 +9,6 @@ use sugarplum_models::{ConnectionId, MessageId, Pid, ProcessSerialNumber};
 use sugarplum_skylight_protocol::connection::EventCaptureOptions;
 use sugarplum_skylight_protocol::session::NotifyKind;
 
-use crate::WindowKey;
-
 pub use app::{AppConnection, Application, ServiceRequest};
 
 /// The first connection ID handed out.
@@ -36,16 +34,6 @@ pub(crate) struct Connections {
     /// In connection order, which is ID order.
     by_id: BTreeMap<ConnectionId, Connection>,
     next: ConnectionId,
-    /// The front app: it has the menu bar and, unless [`Connections::key_focus`] or
-    /// [`KeyFocusStack`](crate::key_focus::KeyFocusStack) says otherwise, the keyboard.
-    pub active: Option<Pid>,
-    /// A window whose app gets the keys although the app is not the front one, such as a
-    /// nonactivating panel that was clicked. Cleared when the front app changes. A connection that took the keys goes before
-    /// it.
-    pub key_focus: Option<WindowKey>,
-    /// The window of a left press whose click activation has not happened yet: it waits for the
-    /// owner's deferred-ordering request or for the release.
-    pub pending_click: Option<WindowKey>,
 }
 
 impl Default for Connections {
@@ -53,9 +41,6 @@ impl Default for Connections {
         Self {
             by_id: BTreeMap::new(),
             next: FIRST_CONNECTION,
-            active: None,
-            key_focus: None,
-            pending_click: None,
         }
     }
 }

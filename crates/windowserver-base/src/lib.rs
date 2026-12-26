@@ -28,6 +28,7 @@ mod connection;
 mod display_description;
 mod event;
 mod event_queue;
+mod focus;
 mod front_report;
 mod input;
 mod key_focus;

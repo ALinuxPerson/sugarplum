@@ -18,9 +18,9 @@ use crate::background::Background;
 use crate::color_spaces::ColorSpaces;
 use crate::connection::Connections;
 use crate::display_description::DisplayDescription;
+use crate::focus::Focus;
 use crate::front_report::FrontReports;
 use crate::input::{Keyboard, Target};
-use crate::key_focus::KeyFocusStack;
 use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
@@ -73,7 +73,7 @@ pub struct WindowServer<B> {
     pub(crate) keyboard: Keyboard,
     pub(crate) background: Background,
     pub(crate) connections: Connections,
-    pub(crate) key_focus: KeyFocusStack,
+    pub(crate) focus: Focus,
     pub(crate) menu_bars: MenuBars,
     pub(crate) status_items: StatusItems,
     /// The connection that speaks for the whole session, which is Dock's ([`WindowServer::claim_universal_owner`]).
@@ -122,7 +122,7 @@ impl<B: Backings> WindowServer<B> {
             keyboard,
             background: Background::default(),
             connections: Connections::default(),
-            key_focus: KeyFocusStack::default(),
+            focus: Focus::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
             universal_owner: None,
@@ -315,12 +315,12 @@ impl<B: Backings> WindowServer<B> {
     /// Hide the cursor for the app `pid` until the pointer next moves to another place, as an app asks while the user types.
     /// Only the front app may: nothing happens for another. Returns whether the screen changed.
     pub(crate) fn obscure_cursor(&mut self, pid: Pid) -> bool {
-        self.connections.active == Some(pid) && self.pointer.obscure()
+        self.focus.active() == Some(pid) && self.pointer.obscure()
     }
 
     /// The app that has the menu bar and keyboard.
     pub const fn active_pid(&self) -> Option<Pid> {
-        self.connections.active
+        self.focus.active()
     }
 
     /// The window with this key.

@@ -112,6 +112,12 @@ impl KeyFocusStack {
             })
     }
 
+    /// How often a connection took the keys without releasing them.
+    pub fn count(&self, connection: ConnectionId) -> usize {
+        self.position(connection)
+            .map_or(0, |index| self.entries[index].instances.len())
+    }
+
     fn position(&self, connection: ConnectionId) -> Option<usize> {
         self.entries
             .iter()
@@ -211,6 +217,17 @@ impl KeyFocusStack {
         })
     }
 
+    /// Release everything of a connection that closed.
+    pub fn forget_connection(
+        &mut self,
+        connection: ConnectionId,
+        front: Option<Pid>,
+    ) -> Vec<KeyFocusNotice> {
+        self.position(connection)
+            .map(|index| self.remove(index, false, front))
+            .unwrap_or_default()
+    }
+
     /// Release everything of the connection at `index`. `forced` if it did not do so itself.
     fn remove(&mut self, index: usize, forced: bool, front: Option<Pid>) -> Vec<KeyFocusNotice> {
         let was_head = index == 0;
@@ -253,7 +270,7 @@ impl KeyFocusStack {
 
     /// Give the keys back to the front app, unless the head keeps them: the entries go from below the head down to the first
     /// that keeps them, and the head last.
-    fn release_all(&mut self, front: Option<Pid>) -> Vec<KeyFocusNotice> {
+    pub fn release_all(&mut self, front: Option<Pid>) -> Vec<KeyFocusNotice> {
         let keeps = |entry: &Entry| entry.has(KeyFocusOptions::PERSISTS);
         if self.entries.first().is_none_or(keeps) {
             return Vec::new();
@@ -284,19 +301,17 @@ const fn typing_notice(
 impl<B: Backings> WindowServer<B> {
     /// The connection that took the keys and has them now.
     pub fn key_focus_taker(&self) -> Option<ConnectionId> {
-        self.key_focus.head()
+        self.focus.taker()
     }
 
     /// How often a connection took the keys without releasing them.
     pub fn key_focus_count(&self, client: ConnectionId) -> usize {
-        self.key_focus
-            .position(client)
-            .map_or(0, |index| self.key_focus.entries[index].instances.len())
+        self.focus.taken_by(client)
     }
 
     /// The front app changed.
     pub(crate) fn key_focus_front_changed(&mut self, fx: &mut Outgoing) {
-        report(self.key_focus.release_all(self.connections.active), fx);
+        report(self.focus.release_all(), fx);
     }
 
     /// The left button went down on `target`: whoever took the keys loses them if that is another process's.
@@ -319,7 +334,7 @@ impl<B: Backings> WindowServer<B> {
             Some(Target::Bar(owner)) => owner.and_then(|owner| self.connections.pid_of(owner)),
             Some(Target::KeyTaker(_)) | None => return,
         };
-        let head = self.key_focus.head();
+        let head = self.focus.taker();
         if head.is_some_and(|head| self.connections.pid_of(head) != pressed) {
             self.key_focus_front_changed(fx);
         }
@@ -327,10 +342,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// A connection closed: what it took is released.
     pub(crate) fn key_focus_disconnected(&mut self, client: ConnectionId, fx: &mut Outgoing) {
-        if let Some(index) = self.key_focus.position(client) {
-            let front = self.connections.active;
-            report(self.key_focus.remove(index, false, front), fx);
-        }
+        report(self.focus.forget_connection(client), fx);
     }
 }
 
@@ -357,5 +369,26 @@ mod tests {
             [take(&mut stack), take(&mut stack)].map(|id| id.0),
             [0x7fff_ffff, 101]
         );
+    }
+
+    #[test]
+    fn a_connection_that_closed_is_not_told_that_it_lost_the_keys() {
+        let mut stack = KeyFocusStack::default();
+        let (taker, front) = (ConnectionId(1), Some(Pid(10)));
+        for _ in 0..2 {
+            let _ = stack.take(taker, KeyFocusOptions::NOT_TYPING, front);
+        }
+        assert_eq!(stack.count(taker), 2);
+        assert_eq!(stack.forget_connection(ConnectionId(2), front), []);
+        // Only the front app hears of it. The typing focus was its own all along.
+        let returned = KeyFocusNotice {
+            to: KeyFocusHolder::FrontApp(front),
+            event: KeyFocusEvent::Returned,
+            holder: KeyFocusHolder::FrontApp(front),
+            typing: true,
+            typing_changed: false,
+        };
+        assert_eq!(stack.forget_connection(taker, front), [returned]);
+        assert_eq!((stack.head(), stack.count(taker)), (None, 0));
     }
 }

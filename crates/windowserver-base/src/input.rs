@@ -426,7 +426,7 @@ impl<B: Backings> WindowServer<B> {
                     .keyboard
                     .reported_modifiers()
                     .intersects(Modifiers::LEFT_COMMAND | Modifiers::RIGHT_COMMAND);
-                self.connections.pending_click = match target {
+                let waited = match target {
                     Some(Target::Window(key))
                         if !command
                             && self.scene.get(key).is_some_and(|win| win.is_focusable()) =>
@@ -435,7 +435,8 @@ impl<B: Backings> WindowServer<B> {
                     }
                     _ => None,
                 };
-            } else if let Some(key) = self.connections.pending_click.take() {
+                self.focus.wait_for_click(waited);
+            } else if let Some(key) = self.focus.take_pending_click() {
                 // Before the release is delivered, so the app sees its window key by then.
                 fx.redraw |= self.complete_click(key, fx);
             }
@@ -455,10 +456,8 @@ impl<B: Backings> WindowServer<B> {
         let prevents = win.tags.contains(WindowTags::PREVENTS_ACTIVATION);
         self.scene.raise(key);
         tracing::debug!(pid = key.0.0, wid = key.1.0, prevents, "click activation");
-        if prevents {
-            self.connections.key_focus = (self.connections.active != Some(key.0)).then_some(key);
-        } else {
-            self.connections.key_focus = None;
+        self.focus.click(key, prevents);
+        if !prevents {
             self.activate(key.0, fx);
         }
         true
@@ -466,8 +465,8 @@ impl<B: Backings> WindowServer<B> {
 
     /// The window whose app gets the keys although it is not the front app, while it is on screen.
     pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
-        self.connections
-            .key_focus
+        self.focus
+            .key_window()
             .filter(|&key| self.scene.get(key).is_some_and(Window::is_ordered_in))
     }
 
@@ -511,7 +510,7 @@ impl<B: Backings> WindowServer<B> {
             target
         } else {
             let front = self.front_window().map(|key| key.0);
-            let Some(pid) = self.connections.active.or(front) else {
+            let Some(pid) = self.focus.active().or(front) else {
                 return;
             };
             // Only a key for the front app, and so none for `focus`, changes which that is.
@@ -547,7 +546,7 @@ impl<B: Backings> WindowServer<B> {
     }
 
     fn release_all(&mut self, timestamp: HostTime, fx: &mut Outgoing) {
-        self.connections.pending_click = None;
+        self.focus.wait_for_click(None);
         for (press, target) in std::mem::take(&mut self.keyboard.held) {
             self.pointer.timestamp = timestamp;
             match press {
@@ -725,6 +724,18 @@ mod tests {
         };
         assert_eq!(event.wid, WindowId::NONE);
         assert_eq!(event.window_position, event.position.cast_unit());
+    }
+
+    /// As when the session is paused.
+    #[test]
+    fn releasing_everything_drops_the_pending_click_and_not_the_key_window() {
+        let mut server = server();
+        let panel = key(20, 100);
+        server.focus.click(panel, true);
+        server.focus.wait_for_click(Some(panel));
+        let _ = server.route_input(Input::ReleaseAll, HostTime::from_nanos(1));
+        assert_eq!(server.focus.key_window(), Some(panel));
+        assert_eq!(server.focus.take_pending_click(), None);
     }
 
     #[test]

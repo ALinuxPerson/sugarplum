@@ -15,11 +15,10 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) -> Option<KeyFocusId> {
         let pid = self.connections.pid_of(client)?;
-        let front = self.connections.active;
-        if self.key_focus.head().is_none() && front == Some(pid) {
+        if self.focus.taker().is_none() && self.focus.active() == Some(pid) {
             return None;
         }
-        let (id, notices) = self.key_focus.take(client, options, front);
+        let (id, notices) = self.focus.take(client, options);
         tracing::info!(
             pid = pid.0,
             cid = client.0,
@@ -41,7 +40,7 @@ impl<B: Backings> WindowServer<B> {
         id: KeyFocusId,
         fx: &mut Outgoing,
     ) -> bool {
-        let released = self.key_focus.release(client, id, self.connections.active);
+        let released = self.focus.release(client, id);
         tracing::info!(
             cid = client.0,
             id = id.0,

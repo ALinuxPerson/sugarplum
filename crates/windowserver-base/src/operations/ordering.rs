@@ -48,8 +48,7 @@ impl<B: Backings> WindowServer<B> {
     /// Carry out the click activation that waits for the window's owner, if there is one.
     pub(crate) fn complete_pending_click(&mut self, key: WindowKey, fx: &mut Outgoing) {
         let (pid, wid) = key;
-        if self.connections.pending_click == Some(key) {
-            self.connections.pending_click = None;
+        if self.focus.take_pending_click_on(key) {
             tracing::debug!(
                 pid = pid.0,
                 wid = wid.0,
@@ -80,7 +79,7 @@ impl<B: Backings> WindowServer<B> {
         }
         fx.redraw = true;
         if place == OrderPlace::Out {
-            self.forget_input_focus(key);
+            self.focus.forget_window(key);
         }
         self.pass_focus_on(front, fx);
     }
@@ -184,16 +183,14 @@ impl<B: Backings> WindowServer<B> {
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.
     pub(crate) fn is_active_front(&self, key: WindowKey) -> bool {
-        self.connections.active == Some(key.0) && self.front_window() == Some(key)
+        self.focus.active() == Some(key.0) && self.front_window() == Some(key)
     }
 
     /// Give an app the menu bar and keyboard. `false` if it already had them.
     pub(crate) fn activate(&mut self, pid: Pid, fx: &mut Outgoing) -> bool {
-        if self.connections.active == Some(pid) {
+        let Some(previous) = self.focus.activate(pid) else {
             return false;
-        }
-        let previous = self.connections.active.replace(pid);
-        self.connections.key_focus = None;
+        };
         tracing::info!(pid = pid.0, ?previous, "app activated");
         self.key_focus_front_changed(fx);
         // The bar follows the front app.
@@ -220,17 +217,6 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn pass_focus_on(&mut self, was_front: bool, fx: &mut Outgoing) {
         if was_front && let Some((next, _)) = self.front_window() {
             self.activate(next, fx);
-        }
-    }
-
-    /// Forget a window that left the screen or the server as the key-focus window or the
-    /// window of a pending click.
-    pub(crate) fn forget_input_focus(&mut self, key: WindowKey) {
-        if self.connections.key_focus == Some(key) {
-            self.connections.key_focus = None;
-        }
-        if self.connections.pending_click == Some(key) {
-            self.connections.pending_click = None;
         }
     }
 }

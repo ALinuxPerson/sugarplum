@@ -155,7 +155,7 @@ impl<B: Backings> WindowServer<B> {
         self.spaces.forget_window(key.1);
         self.backings.discard(key);
         self.status_items.remove(key);
-        self.forget_input_focus(key);
+        self.focus.forget_window(key);
         fx.events.push(Event::WindowReleased(Box::new(win)));
     }
 }

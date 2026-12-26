@@ -1,6 +1,6 @@
 # SkyLight windows and surfaces
 
-Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight, which apps ran on until December 2026, is gone. What these notes say about it was seen then. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/` at `1dfc727`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight-ffi/src/lib.rs).
+Build: Big Sur `20G1443`, Intel `x86_64`. Our own SkyLight, which apps ran on until December 2026, is gone. What these notes say about it was seen then. Signatures and cache addresses are next to each export in [`crates/skylight-ffi/` at `1dfc727`](https://github.com/SugarplumProject/sugarplum/blob/1dfc727/crates/skylight-ffi/src/lib.rs).
 
 ## Framework loading
 
@@ -85,7 +85,7 @@ What `renderInContext:` does to a light Big Sur menu, and why the readback libra
 - Dock calls `SLSGetPotentiallyActiveDisplayList` twice, `(0, NULL, &count)` and then `(count + 5, buf, &count)`, before it creates its desktop picture window; a count of 0 makes it skip the display queries that precede `SLSNewConnection`. **[mac]**
 - Big Sur `20G1443` Dock sends orientation codes 2, 3, and 4 to `SLSSetDockRectWithOrientation`. The reconstructed HIServices header assigns those values to Bottom, Left, and Right. It also lists Top as 1, which this Dock call site does not emit. **[binary]** **[inferred]** [CoreDockPrivate.h](https://github.com/rcarmo/qsb-mac/blob/master/QuickSearchBox/externals/UndocumentedGoodness/CoreDock/CoreDockPrivate.h)
 - The same Dock call site passes reason separately from orientation. Its callers supply 1, 4, and 5 on several paths. The older `SLSSetDockRectWithReason` wrapper supplies zero for the extra orientation argument. The binary establishes these values but leaves the reason names unresolved. **[binary]**
-- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets our own SkyLight filled are in [`display.rs`](https://github.com/ALinuxPerson/sugarplum/blob/1dfc727/crates/skylight/src/display.rs). **[binary]** **[run]**
+- AppKit reads a 0xd4-byte mode description and also asks for an older 0x84-byte layout with timing fields at `0x74`. The offsets our own SkyLight filled are in [`display.rs`](https://github.com/SugarplumProject/sugarplum/blob/1dfc727/crates/skylight/src/display.rs). **[binary]** **[run]**
 - HIToolbox sizes stack buffers from the display count (`SLGetActiveDisplayList`, `CGGetDisplaysWithPoint`). A stub that reports success without writing the count crashes the caller. **[run]**
 - `SLSServerMightHaveAcceleration` returns a one-byte bool (`setne al` or `xor eax, eax`). **[binary]** It was false in every call on the `GPU=off` boot. **[mac]**
 - The VM's main display ID is `0x5b81c5c0`, not a small integer. `SLDisplayCopyAllDisplayModes` returns a real array of mode objects; the one AppKit queried was 640×480 with IOFlags `0x0200040b`. **[mac]**

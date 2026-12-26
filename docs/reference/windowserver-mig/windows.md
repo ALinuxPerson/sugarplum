@@ -30,7 +30,7 @@ Makes a window. It is not on screen until it is ordered in.
 - Flags, backing type and shape go together: 0x94 with type 2 and 1280×24, 0x20d with type 2 and 1×1, 0 with type 5 and an empty region. [mac]
 - Errors: 1000 for a region that is missing or malformed, 1001 for another backing type. [binary]
 
-Our server: recorded. The window, its id and its owner are real; 0x30007, 1 and the color space are constants. Flags 0x94 give the window alpha, any other value does not. The state page is zeroed and writable by the client. [#114](https://github.com/ALinuxPerson/sugarplum/issues/114).
+Our server: recorded. The window, its id and its owner are real; 0x30007, 1 and the color space are constants. Flags 0x94 give the window alpha, any other value does not. The state page is zeroed and writable by the client. [#114](https://github.com/SugarplumProject/sugarplum/issues/114).
 
 ### TerminateWindow
 
@@ -62,7 +62,7 @@ Gets the connection that owns a window.
 - The owner is the connection the window really belongs to (`_WSGetSharedWindow`), not the front app as in [FindWindow](events.md#findwindow). [binary] The menu bar, window 3, has owner 0, as have the server's other windows 2, 4 and 6, with the same two words after it. [mac]
 - Window 0xffffffff got status 1000 in all 8 samples. [mac] A caller with no access bits gets 1000 too, unless a flag on its connection is set. [binary]
 
-Our server: recorded. The owner is real, and 0 for the menu bar; the other two words are constants. Left to do: keep a sharing state per window, derive the access bits from it, and refuse a caller without access. [#117](https://github.com/ALinuxPerson/sugarplum/issues/117).
+Our server: recorded. The owner is real, and 0 for the menu bar; the other two words are constants. Left to do: keep a sharing state per window, derive the access bits from it, and refuse a caller without access. [#117](https://github.com/SugarplumProject/sugarplum/issues/117).
 
 ### GetWindowRightHolder
 
@@ -94,7 +94,7 @@ Gets a window's depth.
 | request | 32 | u32 | window id | [mac] |
 | reply | 36 | u32 | depth, 4 in every sample; the unit is unknown | [mac] |
 
-Our server: recorded. The constant 4. [#115](https://github.com/ALinuxPerson/sugarplum/issues/115).
+Our server: recorded. The constant 4. [#115](https://github.com/SugarplumProject/sugarplum/issues/115).
 
 ### SetWindowResolution
 
@@ -756,7 +756,7 @@ Our server: 0x3a and 0x3c are applied, and the app is told of its item's place b
 
 By the name, applies pending reordering. [inferred] No arguments.
 
-Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. Does nothing. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetWindowMovementGroup
 

@@ -110,7 +110,7 @@ Gets a display's refresh timing. Always called right after [GetRealtimeDisplayDa
 | reply | 44 | u32 | 33,333,333 (0x01fca055) in every sample; a refresh interval of 1/30 s in nanoseconds | [inferred] |
 | reply | 48 | u32 | 0 in every sample; unknown | [mac] |
 
-Our server: recorded. The four constants. [#113](https://github.com/ALinuxPerson/sugarplum/issues/113).
+Our server: recorded. The four constants. [#113](https://github.com/SugarplumProject/sugarplum/issues/113).
 
 ### CopyManagedDisplayForWindow
 
@@ -123,7 +123,7 @@ Gets the managed display that a window is on. The name says what it does; the sa
 | request | 32 | u32 | window id | [mac] |
 | reply | 36 | u8[16] | display identifier, all 0xff in every sample | [mac] |
 
-Our server: recorded. All 0xff. [#118](https://github.com/ALinuxPerson/sugarplum/issues/118).
+Our server: recorded. All 0xff. [#118](https://github.com/SugarplumProject/sugarplum/issues/118).
 
 ### ServerMightHaveAcceleration
 
@@ -149,7 +149,7 @@ Gets the shared pages of display state. [Shared pages](formats.md#shared-pages) 
 | reply | 40 | port | read-only display info page (`MOVE_SEND`) | [binary] |
 | reply | 52 | port | callbacks page (`MOVE_SEND`) | [binary] |
 
-Our server: provisional. Three zeroed pages. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. Three zeroed pages. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetRealtimeDisplayInfoShmem
 
@@ -161,7 +161,7 @@ Gets the shared page of realtime display info. [Shared pages](formats.md#shared-
 | --- | --- | --- | --- | --- |
 | reply | 28 | port | memory entry (`MOVE_SEND`) | [mac] |
 
-Our server: provisional. A zeroed page. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. A zeroed page. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetRealtimeDisplayDataShmemPort
 
@@ -174,7 +174,7 @@ Gets the shared page of one display's realtime data. [Shared pages](formats.md#s
 | request | 32 | u32 | display id, 0x5b81c5c0 in every sample | [mac] |
 | reply | 28 | port | memory entry (`COPY_SEND`) | [mac] |
 
-Our server: provisional. A zeroed page. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. A zeroed page. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### AcceleratorForDisplayNumber
 
@@ -276,7 +276,7 @@ Gets the color space that was registered under an id.
 | reply | 28 | ool | binary plist: an ICC profile (3834 bytes) for 0x7ba06ee3, the name `kCGColorSpaceSRGB` (61 bytes) for 0xdf7d28d9 | [mac] |
 | reply | 52 | u32 | byte count | [mac] |
 
-Our server: recorded. The two recorded plists, and what clients gave [RegisterColorSpace](#registercolorspace). Any other id gets -304. [#112](https://github.com/ALinuxPerson/sugarplum/issues/112).
+Our server: recorded. The two recorded plists, and what clients gave [RegisterColorSpace](#registercolorspace). Any other id gets -304. [#112](https://github.com/SugarplumProject/sugarplum/issues/112).
 
 ### RegisterColorSpace
 
@@ -292,7 +292,7 @@ Registers a color space and gets its id. The server keeps one list for all clien
 
 - How the id is derived is [not known](../../internals/windowserver-mig.md#smaller-routines).
 
-Our server: answered. The recorded plists keep their ids; any other gets a small id of our own, which is provisional ([#108](https://github.com/ALinuxPerson/sugarplum/issues/108)). At most 64 color spaces and 1 MiB for the session, never freed. A plist it cannot read, or one past a limit, gets 1000.
+Our server: answered. The recorded plists keep their ids; any other gets a small id of our own, which is provisional ([#108](https://github.com/SugarplumProject/sugarplum/issues/108)). At most 64 color spaces and 1 MiB for the session, never freed. A plist it cannot read, or one past a limit, gets 1000.
 
 ## Appearance and the Dock
 
@@ -510,7 +510,7 @@ Our server: stored, in the session's state that both protocols share. Nothing us
 
 By the name, switches to a Space that shows the active app. [inferred] No arguments.
 
-Our server: provisional. Does nothing. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. Does nothing. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### ReassociateWindowsSpacesByGeometry
 
@@ -683,7 +683,7 @@ The booleans are one byte and three zero bytes. Each bar, with the keys of its d
 
 - With no bars the server forgets what the connection said before. [binary]
 
-Our server: answered. Reads the first bar only, as there is one display. Not used: the light and dark windows, the full-screen windows, the materials, the filter, the space, the display id and the second title ([#69](https://github.com/ALinuxPerson/sugarplum/issues/69)).
+Our server: answered. Reads the first bar only, as there is one display. Not used: the light and dark windows, the full-screen windows, the materials, the filter, the space, the display id and the second title ([#69](https://github.com/SugarplumProject/sugarplum/issues/69)).
 
 ### GetRevealedMenuBarBounds
 

@@ -15,7 +15,7 @@ Fetches the queued events and notifications. The client calls it after a [wakeup
 | reply | 28 | ool | [event stream](formats.md#event-stream); empty in 841 of 1777 samples | [mac] |
 | reply | 52 | u32 | byte count | [mac] |
 
-Our server: answered. From the connection's own queue: mouse, entered, exited, key, flags-changed and activation events, but no notifications. At most 16 KiB per reply, with another wakeup for the rest. The queue holds 256 records or 64 KiB. [#120](https://github.com/ALinuxPerson/sugarplum/issues/120).
+Our server: answered. From the connection's own queue: mouse, entered, exited, key, flags-changed and activation events, but no notifications. At most 16 KiB per reply, with another wakeup for the rest. The queue holds 256 records or 64 KiB. [#120](https://github.com/SugarplumProject/sugarplum/issues/120).
 
 ### GetEventShmem
 
@@ -28,7 +28,7 @@ Gets the shared pages of event state. [Shared pages](formats.md#shared-pages) li
 | reply | 28 | port | scoreboard page (`MOVE_SEND`) | [binary] |
 | reply | 40 | port | event source page (`MOVE_SEND`) | [binary] |
 
-Our server: provisional. The scoreboard has the pointer's position; the rest of it and the event source page are zeroed. All clients get the same scoreboard, and each process an event source page of its own. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. The scoreboard has the pointer's position; the rest of it and the event source page are zeroed. All clients get the same scoreboard, and each process an event source page of its own. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetDevices
 
@@ -43,7 +43,7 @@ Gets the input devices.
 
 - The only recorded reply whose out-of-line descriptor has the deallocate flag 0. [mac]
 
-Our server: recorded. The reference VM's 827 bytes. [#111](https://github.com/ALinuxPerson/sugarplum/issues/111).
+Our server: recorded. The reference VM's 827 bytes. [#111](https://github.com/SugarplumProject/sugarplum/issues/111).
 
 ## Choosing events
 
@@ -259,7 +259,7 @@ Turns a system hot key on or off for the whole session. In the recordings it com
 - The server keeps one bit for each hot key of the session, set for off. [IsSymbolicHotKeyEnabled](#issymbolichotkeyenabled) and [GetSymbolicHotKeyValuesAndStates](#getsymbolichotkeyvaluesandstates) read it. No sample asks about 0x9c afterwards. [binary]
 - If the bit changes, clients get a notification, 0x2f9 for off and 0x2fa for on. [binary]
 
-Our server: stored. The two routines above answer from it. No hot key is sent yet, so turning one off has no other effect, and no notification is sent. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: stored. The two routines above answer from it. No hot key is sent yet, so turning one off has no other effect, and no notification is sent. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetSymbolicHotKeyRepresentation
 
@@ -286,7 +286,7 @@ Asks what a system hot key is.
 - An id above 0xbd is answered 1007, and a kind above 3 is answered 1000. [binary]
 - The server reads the session's copy of a table of defaults, which clients can change. The default of 0xa4 is kind 3 with 0x1e0000 and 0x800000 (Fn alone). [binary] Every sample has 0xfffbffff and 0x40000 (Control) instead, so something on the reference VM had changed it. [mac]
 
-Our server: answered. It has the defaults of the 16 ids that recorded clients ask for, here and in the two routines below; any other id up to 0xbd gets 1000 and a warning in the log. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: answered. It has the defaults of the 16 ids that recorded clients ask for, here and in the two routines below; any other id up to 0xbd gets 1000 and a warning in the log. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### GetSymbolicHotKeyValue
 

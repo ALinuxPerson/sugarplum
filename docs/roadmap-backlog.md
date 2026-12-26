@@ -50,7 +50,7 @@ Rendering each app's Core Animation layers stays in the app. The server is a Lin
 
 **Status:** not started.
 
-Darling's libxpc leaves `xpc_shmem_create` and `xpc_shmem_map` as stubs, so one process cannot hand another a shared page over XPC. Apple's `launchservicesd` shares its session information page that way ([command 110](internals/launch-services.md#shared-information-page-command-110)); without it every client asks again and then makes a separate synchronous request for each fact the page would have held. While Finder tracks menus that is about 175 requests a second, and it is most of what keeps rapid menu clicks about 2 s behind where real macOS is about 1.2 s ([#60](https://github.com/ALinuxPerson/sugarplum/issues/60)). Other clients of shared XPC memory will hit the same stub.
+Darling's libxpc leaves `xpc_shmem_create` and `xpc_shmem_map` as stubs, so one process cannot hand another a shared page over XPC. Apple's `launchservicesd` shares its session information page that way ([command 110](internals/launch-services.md#shared-information-page-command-110)); without it every client asks again and then makes a separate synchronous request for each fact the page would have held. While Finder tracks menus that is about 175 requests a second, and it is most of what keeps rapid menu clicks about 2 s behind where real macOS is about 1.2 s ([#60](https://github.com/SugarplumProject/sugarplum/issues/60)). Other clients of shared XPC memory will hit the same stub.
 
 This is a Darling subsystem, so the [rules for Darling changes](../AGENTS.md#darling-changes) apply: use upstream's work if it exists, otherwise add the smallest patch that upstream could accept and offer it.
 
@@ -80,7 +80,7 @@ Items 2–4 were done together with a wider cleanup: the protocol and models cra
 
 ### 27. Apple's SkyLight as the client
 
-**Status:** done on December 26: the app modes passed on Apple's SkyLight after ours was removed. Steps 1 and 2 were done on December 21, steps 3 and 4 on December 25, step 5 on December 26 (Calculator's window draws and takes clicks: `2 + 3 =` showed `5` on December 21, and since December 22 its menu bar shows and it takes typing: `4 + 5 =` showed `9`; since December 23 its View menu opens, switches it to Scientific and back, and closes; since December 24 TextEdit runs on it too, alone and beside Calculator, and so does Finder in its own modes and `menus`, and since December 25 Dock, SystemUIServer and ControlCenter, with all six on it in every mode and in the desktop session) ([#101](https://github.com/ALinuxPerson/sugarplum/issues/101)). First findings are in [WindowServer's Mach protocol](internals/windowserver-mig.md): 660 routines, of which the paired apps use at least 113, and yes, the client maps shared memory from the server, including window backing. Darling shares memory entries between processes but detaches one made over a host file, so for pages the server owns, such as the menu bar windows' backing, the relay will copy flushed regions into the compositor's buffers (decided December 21, not built yet). App content does not use that path: an inserted library reads the layer tree back in the app and presents it ([layer contexts](internals/windowserver-mig.md#layer-contexts-without-a-render-server)). A darlingserver patch that keeps a file-backed entry on its file would remove the copy and is left for later ([#106](https://github.com/ALinuxPerson/sugarplum/issues/106)). Step 2 passed: Apple's SkyLight connects to `sugarplum-windowserver` through the relay under Darling (`just vm-test mach-relay`). The source of our own SkyLight was removed on December 23, ahead of step 4: a build of the last commit that had it (`build-legacy-skylight.sh`) served the apps that had not moved yet, until step 5 removed that too.
+**Status:** done on December 26: the app modes passed on Apple's SkyLight after ours was removed. Steps 1 and 2 were done on December 21, steps 3 and 4 on December 25, step 5 on December 26 (Calculator's window draws and takes clicks: `2 + 3 =` showed `5` on December 21, and since December 22 its menu bar shows and it takes typing: `4 + 5 =` showed `9`; since December 23 its View menu opens, switches it to Scientific and back, and closes; since December 24 TextEdit runs on it too, alone and beside Calculator, and so does Finder in its own modes and `menus`, and since December 25 Dock, SystemUIServer and ControlCenter, with all six on it in every mode and in the desktop session) ([#101](https://github.com/SugarplumProject/sugarplum/issues/101)). First findings are in [WindowServer's Mach protocol](internals/windowserver-mig.md): 660 routines, of which the paired apps use at least 113, and yes, the client maps shared memory from the server, including window backing. Darling shares memory entries between processes but detaches one made over a host file, so for pages the server owns, such as the menu bar windows' backing, the relay will copy flushed regions into the compositor's buffers (decided December 21, not built yet). App content does not use that path: an inserted library reads the layer tree back in the app and presents it ([layer contexts](internals/windowserver-mig.md#layer-contexts-without-a-render-server)). A darlingserver patch that keeps a file-backed entry on its file would remove the copy and is left for later ([#106](https://github.com/SugarplumProject/sugarplum/issues/106)). Step 2 passed: Apple's SkyLight connects to `sugarplum-windowserver` through the relay under Darling (`just vm-test mach-relay`). The source of our own SkyLight was removed on December 23, ahead of step 4: a build of the last commit that had it (`build-legacy-skylight.sh`) served the apps that had not moved yet, until step 5 removed that too.
 
 Make `sugarplum-windowserver` speak Big Sur WindowServer's Mach (MIG) protocol so that apps run on Apple's own SkyLight, then remove the Rust SkyLight overlay. Our code then sits almost entirely on the WindowServer side, as the [rule to try Apple's binary first](../AGENTS.md#replacing-apple-components) asks. It is the middle path between today and the [spike](#apple-windowserver-spike):
 
@@ -116,7 +116,7 @@ Each release in [goal 20](#20-newer-macos-one-release-at-a-time-up-to-tahoe) the
 
 ### 28. Apple's render server behind WindowServer
 
-**Status:** not started ([#102](https://github.com/ALinuxPerson/sugarplum/issues/102)).
+**Status:** not started ([#102](https://github.com/SugarplumProject/sugarplum/issues/102)).
 
 Let window pixels reach WindowServer as they do on macOS, through the CoreAnimation render server (`com.apple.CARenderServer`, which Apple's WindowServer registered in the spike), and drop the last client override: `SLSSetWindowLayerContext` and its `renderInContext:` readback. On macOS the render server runs inside WindowServer, but its code is in QuartzCore ([Apple's WindowServer](internals/windowserver.md#render-server-in-quartzcore)). Host Apple's server first and write our own only if that is blocked.
 
@@ -137,7 +137,7 @@ Questions: Does `CARenderServerStart` run with no Metal device and no display, a
 
 ### 29. Split into repositories under SugarplumProject
 
-**Status:** in progress ([#128](https://github.com/ALinuxPerson/sugarplum/issues/128)). Layout decided and step 1 done on December 26, 2026.
+**Status:** in progress ([#128](https://github.com/SugarplumProject/sugarplum/issues/128)). Layout decided and steps 1 and 2 done on December 26, 2026.
 
 Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https://github.com/SugarplumProject) organization, which we own, and split this repository into a few that are useful on their own. Our Darling patches become commits in real forks of Darling. A metarepo ties it all together and pins a tested combination as Git submodules. All repositories are public, and so is the project board.
 
@@ -156,8 +156,8 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 - **The builds are split** along the future borders: [`scripts/build-mach-o.sh`](../scripts/build-mach-o.sh) (`rust`), the scripts in [`compat/`](../compat/README.md), which build with nothing else checked out, and [`harness/probes/build.sh`](../harness/probes/build.sh). The metarepo tells each where to write and where Apple's files are. The few lines that reject chained fixups may be repeated in each repository. The readback library's symbol table holds the path it was built in, so its hash changes when `rust` moves.
 - **The message table** lives with the documentation. Its generator stays in the harness and also writes `table.rs`, which `rust` keeps, so that `rust` builds alone.
 - **Reference and code** can no longer change in one commit. The rule in [AGENTS.md](../AGENTS.md#tooling--repo-conventions) becomes two linked commits.
-- **Issues live only in the metarepo.** They are disabled in every other repository, the forks included. Each README and the repository's website link lead to the metarepo's issues. References in the other repositories, in files and in commit messages, name it in full: `SugarplumProject/sugarplum#128`. They are rewritten after the transfer, because that name leads nowhere before it.
-- **Project board.** It belongs to a user account. Recreate it as a public board in the organization, after reading its fields and notes for anything private.
+- **Issues live only in the metarepo.** They are disabled in every other repository, the forks included. Each README and the repository's website link lead to the metarepo's issues. References in the other repositories, in files and in commit messages, name it in full: `SugarplumProject/sugarplum#128`.
+- **Project board.** It belonged to a user account, so it was recreated as the organization's [public board](https://github.com/orgs/SugarplumProject/projects/1).
 - **Markdown links** are checked by [lychee](https://github.com/lycheeverse/lychee) from each repository's `flake.nix` (`just check-links`). Links between future repositories become web links when their target is extracted, and lychee can check those too.
 - **Licenses.** The new repositories use MPL-2.0 like this one. The forks keep Darling's licenses, and the files we add keep their own headers.
 - **Fork branches.** Each fork leaves upstream's default branch untouched and has a `sugarplum` branch: our pinned upstream commit plus one commit per fix, so that each fix can be offered upstream as a pull request. When the pin moves, the branch is rebased. The branch's old tip is tagged before every rebase, so that every submodule commit the metarepo ever pinned stays reachable. The [rules for Darling changes](../AGENTS.md#darling-changes) (small, temporary, upstream first) then apply to commits instead of patch files.
@@ -165,7 +165,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 - **The dyld cache probe** is a separate branch of the `darling-dyld` fork, because the stock dyld must stay stock. The `darling` fork keeps pinning the stock one, so the metarepo pins the probe's commit separately.
 
 1. **Cut the dependencies in place** (done): the overlays and shims are in `compat/`, the session files in `session/`, the test programs in `harness/probes/`, the builds are split and lychee checks the links. The files staged for the VM stayed byte-identical, apart from comments and two removed scripts.
-2. **Transfer** this repository to the organization as it is, so that its history, issues and issue numbers stay together, and recreate the project board there. Then write issue references in full.
+2. **Transfer** this repository to the organization (done), with its history, issues, issue numbers and links between issues, and recreate the project board there. GitHub redirects the old address, except for links to a single issue, so the files now have the new one.
 3. **Extract the documentation**, with its history: `skylight-protocol` and `macos-internals`. They carry the least risk, so they try out the process. Each extracted repository gets its own checks, license and README, the links to and from it become web links, and the metarepo pins it.
 4. **Extract the code**, with its history: `compat`, then `rust`.
 5. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README.
@@ -174,7 +174,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 
 ### 30. Protocol reference and internals notes as books
 
-**Status:** not started, blocked by goal 29 ([#129](https://github.com/ALinuxPerson/sugarplum/issues/129)).
+**Status:** not started, blocked by goal 29 ([#129](https://github.com/SugarplumProject/sugarplum/issues/129)).
 
 Publish the WindowServer protocol reference and the macOS internals notes as two [mdBook](https://rust-lang.github.io/mdBook/) sites, one from each repository of [goal 29](#29-split-into-repositories-under-sugarplumproject), so that people can read them without browsing the source. They stay plain Markdown, and the evidence tags, such as **[mac]** and **[binary]**, are explained at the front of each.
 
@@ -182,7 +182,7 @@ Publish the WindowServer protocol reference and the macOS internals notes as two
 
 ### 31. The test harness as a Python library
 
-**Status:** not started, blocked by goal 27 ([#130](https://github.com/ALinuxPerson/sugarplum/issues/130)).
+**Status:** not started, blocked by goal 27 ([#130](https://github.com/SugarplumProject/sugarplum/issues/130)).
 
 Rewrite the harness that tests `sugarplum-windowserver` on the VM as a Python library, so that a test is a short scenario: steps, and assertions on the server's state. Today `harness/tests` has 51 shell scripts (about 7,400 lines) and `harness/vm` 18 more, and 12 of them embed Python. [`sugarplum-vm-native-events.sh`](../harness/tests/sugarplum-vm-native-events.sh) holds six modes, and its offline test has to cut functions out of it with `sed` and `eval`. Many checks search log lines or are left to a person looking at screenshots: `paired` long had a step that clicked the wrong app's window and still passed, because nothing checked which window was in front.
 
@@ -341,7 +341,7 @@ Mac firmware and `boot.efi` draw the boot screen before macOS runs, so there is 
 
 ### 18. Install from your own macOS media
 
-**Status:** planned on December 24, 2026, not started ([#17](https://github.com/ALinuxPerson/sugarplum/issues/17), first version [#23](https://github.com/ALinuxPerson/sugarplum/issues/23)). Nothing below has been tested yet; step 0 checks the assumptions.
+**Status:** planned on December 24, 2026, not started ([#17](https://github.com/SugarplumProject/sugarplum/issues/17), first version [#23](https://github.com/SugarplumProject/sugarplum/issues/23)). Nothing below has been tested yet; step 0 checks the assumptions.
 
 Turn a Debian machine into a Sugarplum machine from the user's own `InstallAssistant.pkg`, so the project never distributes Apple files, and update it later without touching user data. This replaces the hand staging in [HANDOFF.md](../HANDOFF.md).
 

@@ -995,8 +995,9 @@ mod imp {
     /// run first, for whatever the process keeps for good (threads, the first connection).
     ///
     /// The names do not count under Rosetta. Names that are not the relay's were seen to come there, and to stay for as long
-    /// as they were watched, up to 12 seconds (#126): an ended thread leaves a dead name until later threads are created, and
-    /// one receive right appears that `sugarplum-sys` did not make, whose origin is not known. No native run had either.
+    /// as they were watched, up to 12 seconds (SugarplumProject/sugarplum#126): an ended thread leaves a dead name
+    /// until later threads are created, and one receive right appears that `sugarplum-sys` did not make, whose origin
+    /// is not known. No native run had either.
     fn leak_meter(
         label: &str,
         reps: usize,

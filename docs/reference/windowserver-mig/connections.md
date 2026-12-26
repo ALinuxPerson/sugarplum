@@ -31,7 +31,7 @@ Gets the server's version. Served on both the service port (15 samples) and the 
 | reply | 52 | u32 | 0 in every sample; unknown | [mac] |
 | reply | 56 | u8 | 1 in every sample; unknown | [mac] |
 
-Our server: recorded. The three constants, with the relay's session port. [#116](https://github.com/ALinuxPerson/sugarplum/issues/116).
+Our server: recorded. The three constants, with the relay's session port. [#116](https://github.com/SugarplumProject/sugarplum/issues/116).
 
 ### NewConnectionPort
 
@@ -79,7 +79,7 @@ Gets a port, by the name one whose death tells the client that the session ended
 | --- | --- | --- | --- | --- |
 | reply | 28 | port | the watch port (`MAKE_SEND`) | [mac] |
 
-Our server: provisional. Returns the relay's session port. [#108](https://github.com/ALinuxPerson/sugarplum/issues/108).
+Our server: provisional. Returns the relay's session port. [#108](https://github.com/SugarplumProject/sugarplum/issues/108).
 
 ### CopySessionClientDictionary
 

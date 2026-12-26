@@ -31,9 +31,9 @@ A routine is **typed** when [`sugarplum-skylight-protocol`](../../crates/skyligh
 | Word | Meaning |
 | --- | --- |
 | answered | Acts on the request, or answers from the server's own state or a fixed value we chose. |
-| recorded | Answers, at least in part, with values copied from a recording. Each has an issue under [#109](https://github.com/ALinuxPerson/sugarplum/issues/109). |
+| recorded | Answers, at least in part, with values copied from a recording. Each has an issue under [#109](https://github.com/SugarplumProject/sugarplum/issues/109). |
 | stored | Keeps what was sent. The entry says if anything uses it. |
-| provisional | Answers with a stand-in, such as a zeroed page or an empty list ([#108](https://github.com/ALinuxPerson/sugarplum/issues/108)). |
+| provisional | Answers with a stand-in, such as a zeroed page or an empty list ([#108](https://github.com/SugarplumProject/sugarplum/issues/108)). |
 | unhandled | Not typed, or typed and not acted on yet. The request gets -303, and the server logs the first one of each id. |
 
 The server's log uses its own labels for some of these: a recorded answer is logged as `answered` or `provisional`. To list the gaps, search for the word: `grep -rn "Our server: provisional" docs/reference`.
@@ -346,24 +346,24 @@ One more was seen only when Calculator ran on our server, and is in no recording
 
 ## Known unknowns
 
-**Replies copied from recordings.** [#109](https://github.com/ALinuxPerson/sugarplum/issues/109) is the central issue. Each sub-issue closes when the server generates the reply and we understand its fields.
+**Replies copied from recordings.** [#109](https://github.com/SugarplumProject/sugarplum/issues/109) is the central issue. Each sub-issue closes when the server generates the reply and we understand its fields.
 
 | Routine | Issue |
 | --- | --- |
-| [GetCoreGraphicsServerVersion](windowserver-mig/connections.md#getcoregraphicsserverversion) | [#116](https://github.com/ALinuxPerson/sugarplum/issues/116) |
-| [GetWindowDepth](windowserver-mig/windows.md#getwindowdepth) | [#115](https://github.com/ALinuxPerson/sugarplum/issues/115) |
-| [GetWindowOwner](windowserver-mig/windows.md#getwindowowner) | [#117](https://github.com/ALinuxPerson/sugarplum/issues/117) |
-| [CreateWindow](windowserver-mig/windows.md#createwindow) | [#114](https://github.com/ALinuxPerson/sugarplum/issues/114) |
-| [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) | [#118](https://github.com/ALinuxPerson/sugarplum/issues/118) |
-| [GetDevices](windowserver-mig/events.md#getdevices) | [#111](https://github.com/ALinuxPerson/sugarplum/issues/111) |
-| [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) | [#112](https://github.com/ALinuxPerson/sugarplum/issues/112) |
-| [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) | [#113](https://github.com/ALinuxPerson/sugarplum/issues/113) |
+| [GetCoreGraphicsServerVersion](windowserver-mig/connections.md#getcoregraphicsserverversion) | [#116](https://github.com/SugarplumProject/sugarplum/issues/116) |
+| [GetWindowDepth](windowserver-mig/windows.md#getwindowdepth) | [#115](https://github.com/SugarplumProject/sugarplum/issues/115) |
+| [GetWindowOwner](windowserver-mig/windows.md#getwindowowner) | [#117](https://github.com/SugarplumProject/sugarplum/issues/117) |
+| [CreateWindow](windowserver-mig/windows.md#createwindow) | [#114](https://github.com/SugarplumProject/sugarplum/issues/114) |
+| [CopyManagedDisplayForWindow](windowserver-mig/displays-and-spaces.md#copymanageddisplayforwindow) | [#118](https://github.com/SugarplumProject/sugarplum/issues/118) |
+| [GetDevices](windowserver-mig/events.md#getdevices) | [#111](https://github.com/SugarplumProject/sugarplum/issues/111) |
+| [CopyColorSpace](windowserver-mig/displays-and-spaces.md#copycolorspace) | [#112](https://github.com/SugarplumProject/sugarplum/issues/112) |
+| [DisplayGetRefreshTiming](windowserver-mig/displays-and-spaces.md#displaygetrefreshtiming) | [#113](https://github.com/SugarplumProject/sugarplum/issues/113) |
 
-GetDisplaySystemState still has one as well ([#110](https://github.com/ALinuxPerson/sugarplum/issues/110)): the server builds the [state](windowserver-mig/displays-and-spaces.md#display-state), but some of its values are the reference VM's and nobody can explain them yet.
+GetDisplaySystemState still has one as well ([#110](https://github.com/SugarplumProject/sugarplum/issues/110)): the server builds the [state](windowserver-mig/displays-and-spaces.md#display-state), but some of its values are the reference VM's and nobody can explain them yet.
 
-GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/ALinuxPerson/sugarplum/issues/120)), although its [entry](windowserver-mig/events.md#getportstreamoutofline) says answered: the server builds the stream itself, in layouts copied from recorded events.
+GetPortStreamOutofline is a sub-issue too ([#120](https://github.com/SugarplumProject/sugarplum/issues/120)), although its [entry](windowserver-mig/events.md#getportstreamoutofline) says answered: the server builds the stream itself, in layouts copied from recorded events.
 
-**Other stand-ins**, in [#108](https://github.com/ALinuxPerson/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
+**Other stand-ins**, in [#108](https://github.com/SugarplumProject/sugarplum/issues/108): [SessionDeathWatchPort](windowserver-mig/connections.md#sessiondeathwatchport), [ReorderWindows](windowserver-mig/windows.md#reorderwindows), [EnsureSpaceSwitchToActiveProcess](windowserver-mig/displays-and-spaces.md#ensurespaceswitchtoactiveprocess), [GetRealtimeDisplayDataShmemPort](windowserver-mig/displays-and-spaces.md#getrealtimedisplaydatashmemport), [GetEventShmem](windowserver-mig/events.md#geteventshmem), [GetRealtimeDisplayInfoShmem](windowserver-mig/displays-and-spaces.md#getrealtimedisplayinfoshmem), [GetDisplayShmem](windowserver-mig/displays-and-spaces.md#getdisplayshmem).
 
 **Accepted and not acted on:** [SetMouseFocusWindow](windowserver-mig/events.md#setmousefocuswindow), [ForceWaitCursorActive](windowserver-mig/events.md#forcewaitcursoractive), [ShowCursor](windowserver-mig/events.md#showcursor), [BlockWindowOrdering](windowserver-mig/windows.md#blockwindowordering), [SetActiveMenuBarDisplayIdentifier](windowserver-mig/displays-and-spaces.md#setactivemenubardisplayidentifier), [SetPressureConfigurationOverride](windowserver-mig/events.md#setpressureconfigurationoverride), [TrackingRegionSetForceConfig](windowserver-mig/events.md#trackingregionsetforceconfig), [InterruptMenuBarReveal](windowserver-mig/displays-and-spaces.md#interruptmenubarreveal), [ReassociateWindowsSpacesByGeometry](windowserver-mig/displays-and-spaces.md#reassociatewindowsspacesbygeometry). [ManagedDisplayCurrentSpaceAllowsWindow](windowserver-mig/displays-and-spaces.md#manageddisplaycurrentspaceallowswindow) always allows.
 
@@ -393,7 +393,7 @@ Change the entry in the same commit as the code or the note that made it out of 
 | A finding in the binary | The row's meaning and its tag. Put how you found it in the [internals note](../internals/windowserver-mig.md) |
 | A routine is typed | Add an entry in the file for its subject, add it to [Routines by id](#routines-by-id), and remove it from [Recorded but not typed](#recorded-but-not-typed) |
 | A handler changes | The "Our server" line, and the lists under [Known unknowns](#known-unknowns) if its first word changes |
-| A routine is typed, or its "Our server" status changes | Its row and the counts in the pinned issue [#132](https://github.com/ALinuxPerson/sugarplum/issues/132), which lists every call |
+| A routine is typed, or its "Our server" status changes | Its row and the counts in the pinned issue [#132](https://github.com/SugarplumProject/sugarplum/issues/132), which lists every call |
 | An issue closes | The "Our server" line, its row under [Known unknowns](#known-unknowns), and the constants in the entry that we now understand |
 
 For a new entry, copy one of a similar shape. Its heading is the routine's name exactly as in the TSV, because issues link to it. Take the sizes from the TSV and the offsets from a recording ([`mig-samples.py`](../../harness/macos-probe/mig-samples.py) `--routine NAME`). Write "unknown" when we do not know, and use [inferred] for a guess with a reason. Then run `just check-links`.

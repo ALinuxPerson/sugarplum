@@ -73,7 +73,8 @@ impl Handler for SetFrontProcess {
 
 /// The app that was in front last of those that are still connected and registered: one that was never in front, such as Dock or
 /// SystemUIServer, is not in the list. Big Sur goes through LaunchServices' list instead and leaves out hidden apps, but this
-/// server knows neither which apps are hidden nor which are UI elements (#155, #108).
+/// server knows neither which apps are hidden nor which are UI elements (SugarplumProject/sugarplum#155,
+/// SugarplumProject/sugarplum#108).
 impl Handler for GetNextToFrontProcess {
     const OUTCOME: Outcome = Outcome::Answered;
 

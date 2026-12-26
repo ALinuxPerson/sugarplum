@@ -3,7 +3,8 @@
 //! The modules are named after those of [`sugarplum_skylight_protocol`] that the requests are typed in, so a request of
 //! `sugarplum_skylight_protocol::window` is answered in `window`:
 //!
-//! - `handler`: what every routine's handler has in common: the `Handler` trait, and how an answer becomes a reply.
+//! - `handler`: what every routine's handler has in common: the `Handler` trait, and what it is given and gives back.
+//! - `refusal`: why a request is refused, and with which status.
 //! - `request`: takes a request the relay forwards, has it decoded, and hands it to its handler.
 //! - `handshake`: a session, a connection, and who a connection is.
 //! - `session`: the session port's routines, and what clients are told of the session's display.
@@ -26,6 +27,7 @@ mod connection;
 mod handler;
 mod handshake;
 mod menu_bar;
+mod refusal;
 pub(crate) mod request;
 mod session;
 mod shmem;

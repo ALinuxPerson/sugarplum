@@ -1,5 +1,6 @@
 //! The macros that declare messages: `request!` for one routine's request, `reply!` for a reply of a fixed size, `calls!`
-//! for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a set of flags.
+//! for the enums of a group's requests and of their replies, and `wire!` for the types of fields that only wrap a number or a
+//! set of flags.
 //!
 //! # `request!`
 //!

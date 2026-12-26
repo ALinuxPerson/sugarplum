@@ -6,13 +6,14 @@
 //! name at `info` the first time each routine reaches each connection, after that at `debug`.
 
 use sugarplum_ipc::ServerMessage;
-use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, ReturnCode, Seq};
+use sugarplum_models::{ConnectionId, MessageId, Pid, PortKind, Seq};
 use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
 use sugarplum_skylight_protocol::request::{self, Call, CallReply, Rejection};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 
-use crate::skylight::handler::{Cx, Outcome, dispatch, log_request};
+use crate::skylight::handler::{Cx, Outcome, dispatch, log_request, routine_name};
+use crate::skylight::refusal::{Reason, Refusal};
 use crate::skylight::{backing, connection, spaces, status_bar, surface, window};
 use crate::{Backings, Outgoing, WindowServer};
 
@@ -47,7 +48,10 @@ impl<B: Backings> WindowServer<B> {
         let answer = self.mach_answer(client, pid, port, msgh_id, payload, &mut fx);
         let reply = match answer {
             Ok(reply) => reply.payload(),
-            Err(code) => Some(status_reply(msgh_id, code)),
+            Err(refusal) => {
+                self.log_refusal(client, pid, msgh_id, &refusal);
+                Some(status_reply(msgh_id, refusal.code))
+            }
         };
         if let (Some(token), Some(payload)) = (token, reply) {
             fx.send(client, ServerMessage::MachReply { token, payload });
@@ -55,7 +59,7 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// The reply to a request, or the status that refuses it, whether its handler does or it reaches none.
+    /// The reply to a request, or why it is refused, by its handler or because it reaches none.
     fn mach_answer(
         &mut self,
         client: ConnectionId,
@@ -64,29 +68,17 @@ impl<B: Backings> WindowServer<B> {
         msgh_id: MessageId,
         payload: &[u8],
         fx: &mut Outgoing,
-    ) -> Result<CallReply, ReturnCode> {
+    ) -> Result<CallReply, Refusal> {
         let call = request::decode(port, msgh_id, payload).map_err(|rejection| {
-            match rejection {
-                Rejection::UnknownId(id) => {
-                    peer_warn!(self, client, "unknown Mach message id", id = id.0, port = ?port, pid = pid.0, "unknown Mach message id");
-                }
-                other => {
-                    peer_warn!(self, client, "refused a Mach request", %other, id = msgh_id.0, pid = pid.0, "refused a Mach request")
-                }
-            }
-            rejection.error()
+            let reason = match rejection {
+                Rejection::UnknownId(_) => Reason::NoRoutine(port),
+                other => Reason::Rejected(other),
+            };
+            reason.with(rejection.error())
         })?;
         // The connection port is the client's own: only the process that bound it may use it.
         if port == PortKind::Connection && self.pid_of(client) != Some(pid) {
-            peer_warn!(
-                self,
-                client,
-                "connection port of another pid",
-                id = msgh_id.0,
-                pid = pid.0,
-                "request on a connection port not bound to this pid"
-            );
-            return Err(MigError::BadArguments.into());
+            return Err(Reason::UnboundPort.with(MigError::BadArguments));
         }
         let cx = &mut Cx {
             server: self,
@@ -150,6 +142,36 @@ impl<B: Backings> WindowServer<B> {
                 Err(MigError::BadId.into())
             }
         })
+        .map_err(Refusal::from)
+    }
+
+    /// Say why a request is refused: as a warning if the reason is one ([`Reason::warning`]) and new for this connection, or
+    /// else at `debug`.
+    fn log_refusal(&mut self, client: ConnectionId, pid: Pid, id: MessageId, refusal: &Refusal) {
+        let Refusal { code, reason } = refusal;
+        // Its line is written already.
+        if matches!(reason, Reason::Unexplained) {
+            return;
+        }
+        macro_rules! log {
+            ($level:ident) => {
+                tracing::$level!(
+                    routine = routine_name(id),
+                    id = id.0,
+                    cid = client.0,
+                    pid = pid.0,
+                    code = code.0,
+                    %reason,
+                    "Mach request refused"
+                )
+            };
+        }
+        let warning = reason.warning();
+        if warning.is_some_and(|kind| self.connections.first_warning(client, kind)) {
+            log!(warn);
+        } else {
+            log!(debug);
+        }
     }
 }
 

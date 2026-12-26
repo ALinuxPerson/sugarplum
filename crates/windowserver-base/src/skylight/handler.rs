@@ -85,11 +85,16 @@ macro_rules! dispatch {
 }
 pub(super) use dispatch;
 
+/// A routine's name for the log.
+pub(super) fn routine_name(id: MessageId) -> &'static str {
+    routine_by_id(id).map_or("?", |routine| routine.name)
+}
+
 /// One line per request for the exploratory run's summary: first use, counts, and how each was answered.
 pub(super) fn log_request<B>(id: MessageId, cx: &Cx<'_, B>, outcome: Outcome) {
     tracing::debug!(
         "mach routine={} id={} port={:?} pid={} outcome={}",
-        routine_by_id(id).map_or("?", |routine| routine.name),
+        routine_name(id),
         id,
         cx.port,
         cx.pid.0,

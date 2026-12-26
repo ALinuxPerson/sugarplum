@@ -4,6 +4,7 @@ use sugarplum_models::{BackingType, MessageId, PortKind, WindowTags};
 use sugarplum_skylight_protocol::message::Message;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_windowserver_base::WindowServer;
+use tracing::Level;
 
 use crate::support::{NoPixels, connect, reply, retcode, send, server, window_region};
 
@@ -58,35 +59,56 @@ fn the_stubs_errors_reach_the_client_as_the_replies_the_stub_sends() {
     );
 }
 
-/// What a test subscriber saw: the level and message of each event.
+/// What a test subscriber saw: the level and text of each event, which is its message and then its fields.
 #[derive(Clone, Default)]
-struct Seen(std::sync::Arc<std::sync::Mutex<Vec<(tracing::Level, String)>>>);
+struct Seen(std::sync::Arc<std::sync::Mutex<Vec<(Level, String)>>>);
 
 impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for Seen {
     fn on_event(&self, event: &tracing::Event<'_>, _: tracing_subscriber::layer::Context<'_, S>) {
-        struct Message(String);
-        impl tracing::field::Visit for Message {
+        #[derive(Default)]
+        struct Text {
+            message: String,
+            fields: String,
+        }
+        impl tracing::field::Visit for Text {
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
                 if field.name() == "message" {
-                    self.0 = format!("{value:?}");
+                    self.message = format!("{value:?}");
+                } else {
+                    self.fields += &format!(" {}={value:?}", field.name());
                 }
             }
         }
-        let mut message = Message(String::new());
-        event.record(&mut message);
+        let mut text = Text::default();
+        event.record(&mut text);
         self.0
             .lock()
             .unwrap()
-            .push((*event.metadata().level(), message.0));
+            .push((*event.metadata().level(), text.message + &text.fields));
     }
 }
 
-#[test]
-fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_and_then_at_debug() {
+/// The lines about refusals that a scenario logs. It is run twice, and only the second run counts.
+fn refusals(scenario: impl Fn()) -> Vec<(Level, String)> {
     use tracing_subscriber::layer::SubscriberExt;
     let seen = Seen::default();
     let subscriber = tracing_subscriber::registry().with(seen.clone());
     tracing::subscriber::with_default(subscriber, || {
+        // `tracing` keeps a log line disabled if a test on another thread, which has no subscriber, is the first to reach it.
+        // After one run every line is known, and the rebuild asks this thread's subscriber about each.
+        scenario();
+        tracing::callsite::rebuild_interest_cache();
+        seen.0.lock().unwrap().clear();
+        scenario();
+    });
+    let mut lines = std::mem::take(&mut *seen.0.lock().unwrap());
+    lines.retain(|(_, line)| line.starts_with("Mach request refused"));
+    lines
+}
+
+#[test]
+fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_and_then_at_debug() {
+    let unknown = refusals(|| {
         let mut server = server();
         let first = connect(&mut server, 2500, "com.apple.calculator");
         let second = connect(&mut server, 2501, "com.apple.calculator");
@@ -99,13 +121,13 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
         // The same kind again on the first connection, on another port: a repeat.
         let _ = send(&mut server, first, 2500, 6, PortKind::Session, &unknown);
     });
-    let events = seen.0.lock().unwrap();
-    let unknown: Vec<_> = events
-        .iter()
-        .filter(|(_, message)| message.contains("unknown Mach message id"))
-        .collect();
+    assert!(
+        unknown
+            .iter()
+            .all(|(_, line)| line.contains("there is no routine with this id")),
+        "{unknown:?}"
+    );
     let levels: Vec<_> = unknown.iter().map(|(level, _)| *level).collect();
-    use tracing::Level;
     assert_eq!(
         levels,
         [
@@ -115,6 +137,6 @@ fn a_warning_a_peer_can_trigger_is_logged_once_per_connection_and_kind_at_warn_a
             Level::WARN,
             Level::DEBUG
         ],
-        "first connection: warn, debug, debug; second connection: warn; the same kind again: debug. Seen: {events:?}"
+        "first connection: warn, debug, debug; second connection: warn; the same kind again: debug. Seen: {unknown:?}"
     );
 }

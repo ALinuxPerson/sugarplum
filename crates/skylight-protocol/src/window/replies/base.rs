@@ -1,19 +1,11 @@
-//! The number of words in a routine's reply, and the window replies that have no type of their own.
+//! What states the number of words in a routine's reply, and the window replies that have no type of their own.
 
 use sugarplum_models::WindowId;
 
 use super::FoundWindow;
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::MessageBuilder;
-use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::StatusReply;
-
-/// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and [`WordsReply`](crate::window::WordsReply) of
-/// the wrong length for the routine does not compile.
-pub trait WordsRoutine: RequestMessage {
-    /// How many words follow the status in the reply.
-    const REPLY_WORDS: usize;
-}
+use crate::routine::RequestMessage;
 
 macro_rules! words_routines {
     ($($routine:ty = $words:literal),* $(,)?) => {
@@ -66,9 +58,3 @@ pub const MAX_SNAPPING_RECTS: usize = 0x400;
 
 /// The size of the window state page `CreateWindow`'s reply names.
 pub const WINDOW_STATE_PAGE_SIZE: u32 = 0x28;
-
-/// The success reply of a routine that returns only its status.
-#[must_use]
-pub fn done<R: RequestMessage>() -> Vec<u8> {
-    ReplyMessage::encode(&StatusReply::<R>::success())
-}

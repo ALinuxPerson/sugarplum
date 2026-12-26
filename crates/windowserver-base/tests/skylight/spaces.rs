@@ -3,8 +3,8 @@
 use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
 use sugarplum_skylight_protocol::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol::message::Message;
+use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyManagedDisplaySpaces, ManagedSpace, SpaceCreate, SpaceCreateOptions,
     managed_displays,

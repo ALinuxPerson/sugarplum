@@ -6,8 +6,8 @@ use sugarplum_skylight_protocol::connection::{
     TrackingRegionSetForceConfig,
 };
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::window::done;
 
 use super::helpers::refuse;
 use crate::limits::{

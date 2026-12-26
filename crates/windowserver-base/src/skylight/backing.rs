@@ -15,8 +15,8 @@ use sugarplum_skylight_protocol::backing::{
     SynchronizeWindowBackingStore,
 };
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::{
     MAX_BACKING_BYTES_PER_CONNECTION, MAX_BACKING_BYTES_PER_WINDOW,

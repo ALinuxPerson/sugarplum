@@ -9,12 +9,12 @@ mod helpers;
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
-use sugarplum_skylight_protocol::connection::bool_reply;
 use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::replies::{ArrayReply, bool_reply};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    ArrayReply, CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
+    CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
     GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
     GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
     GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply, NotifyKind,

@@ -2,12 +2,12 @@
 //! and one answer to which window is at a point.
 
 use sugarplum_models::{ConnectionId, OrderMode, OrderPlace, Pid, ReturnCode, WindowId};
-use sugarplum_skylight_protocol::connection::array_reply;
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::{array_reply, done};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::{
     AddWindowToWindowOrderingGroup, FindWindow, FindWindowReply, OrderWindow,
-    WindowRoutingRecordsForScreenLocation, done, routing_records,
+    WindowRoutingRecordsForScreenLocation, routing_records,
 };
 
 use crate::skylight::helpers::{Answer, reply};

@@ -2,14 +2,13 @@
 
 use crate::body::Field;
 use crate::formats::plist::Plist;
+use crate::replies::{ArrayRoutine, WordsReply, WordsRoutine};
 use crate::routine::ReplyMessage;
-use crate::session::ArrayRoutine;
 use crate::status_bar::replies::PreferredPositionReply;
 use crate::status_bar::requests::{
     CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition,
 };
 use crate::transaction::NO_PREFERRED_POSITION;
-use crate::window::{WordsReply, WordsRoutine};
 
 impl WordsRoutine for SystemStatusBarGetWindowPreferredPosition {
     const REPLY_WORDS: usize = 1;

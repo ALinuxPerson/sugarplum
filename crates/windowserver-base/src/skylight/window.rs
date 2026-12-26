@@ -13,9 +13,9 @@ use sugarplum_models::{
     ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, Pid, PixelScale,
     ReturnCode, WindowId, WindowLevel, WindowTags,
 };
-use sugarplum_skylight_protocol::connection::bool_reply;
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::{bool_reply, done};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
@@ -31,7 +31,7 @@ use sugarplum_skylight_protocol::window::{
     SetWindowRegionInline, SetWindowResolution, SetWindowShadowParametersWithStretch,
     SetWindowTransform, ShapeBoundsReply, ShapeWindow, SnappingEdges, SnappingRect,
     TerminateWindow, WINDOW_STATE_PAGE_SIZE, WindowCall, WindowIsOrderedIn,
-    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowSetTrustedForObscuring, done,
+    WindowSetActiveShadowLegacy, WindowSetShadowProperties, WindowSetTrustedForObscuring,
 };
 
 use crate::limits::MAX_WINDOWS_PER_CONNECTION;

@@ -11,15 +11,15 @@ use sugarplum_models::{
 };
 
 use crate::body::BodyReader;
+use crate::fields::DisplayIdentifier;
 use crate::message::{Message, MessageBuilder, MigError};
 use crate::routine::RequestMessage;
-use crate::spaces::DisplayIdentifier;
 
 /// The most bytes of a list that go in the message itself: `cmp edx, 0x4000` in `__XTransactionCommitAsync`.
 pub const MAX_INLINE_LIST: usize = 0x4000;
 
 /// The preferred position of a status item that has none.
-pub(crate) const NO_PREFERRED_POSITION: f32 = f32::MAX;
+pub const NO_PREFERRED_POSITION: f32 = f32::MAX;
 
 /// `TransactionCommitAsync` (29629): apply a transaction.
 ///

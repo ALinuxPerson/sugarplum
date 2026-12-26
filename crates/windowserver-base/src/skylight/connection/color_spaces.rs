@@ -2,11 +2,11 @@
 
 use sugarplum_models::{ColorSpaceId, ConnectionId, ReturnCode};
 use sugarplum_skylight_protocol::connection::{
-    CopyColorSpace, RegisterColorSpace, SerializedColorSpace, array_reply,
+    CopyColorSpace, RegisterColorSpace, SerializedColorSpace,
 };
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::replies::{WordsReply, array_reply};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::window::WordsReply;
 
 use crate::limits::MAX_COLOR_SPACE_BYTES;
 use crate::skylight::helpers::{Answer, reply};

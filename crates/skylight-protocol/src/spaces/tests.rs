@@ -4,11 +4,12 @@ use sugarplum_models::{
 };
 
 use super::*;
+use crate::fields::DisplayIdentifier;
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::formats::region::Region;
 use crate::message::Message;
+use crate::replies::ArrayReply;
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayReply;
 
 /// The body of a reply after the NDR record and the status, which is 0.
 fn values(reply: &[u8]) -> Vec<u8> {

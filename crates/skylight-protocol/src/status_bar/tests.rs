@@ -2,12 +2,12 @@ use euclid::Length;
 use sugarplum_models::{AppearanceTheme, DisplayUuid, MessageId, PortKind, WindowId};
 
 use super::*;
+use crate::fields::DisplayIdentifier;
 use crate::formats::plist::Plist;
 use crate::message::Message;
+use crate::replies::ArrayReply;
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayReply;
-use crate::spaces::DisplayIdentifier;
 
 const MAIN: &str = "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF";
 

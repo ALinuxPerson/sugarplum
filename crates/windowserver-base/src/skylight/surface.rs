@@ -3,13 +3,13 @@
 
 use sugarplum_models::{ConnectionId, OrderMode, Pid, ReturnCode};
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::surface::{
     AddSurface, AddSurfaceReply, BindSurface, OrderSurface, RemoveAllSurfaces, RemoveSurface,
     SetSurfaceOpacity, SetSurfaceResolution, ShapeSurfaceInline, SurfaceCall,
     SurfaceContent as Asked,
 };
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::MAX_SURFACES_PER_WINDOW;
 use crate::{Backings, SurfaceContent, WindowKey, WindowServer};

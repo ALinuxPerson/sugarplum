@@ -1,10 +1,9 @@
 //! What the handlers of several groups use: what an answer is, how it is built, and how it is logged.
 
 use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::replies::{StatusReply, WordsReply, WordsRoutine};
 use sugarplum_skylight_protocol::request::Call;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::StatusReply;
-use sugarplum_skylight_protocol::window::{WordsReply, WordsRoutine};
 
 use crate::skylight::{backing, connection, spaces, status_bar, window};
 

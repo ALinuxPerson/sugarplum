@@ -1,4 +1,4 @@
-//! The replies to the session requests, and the reply types that other modules share.
+//! The replies to the session requests.
 
 mod base;
 mod impls;
@@ -18,12 +18,6 @@ use super::{ProcessNotificationMask, UnresponsiveFlags, Word};
 use crate::macros::reply;
 
 pub use base::*;
-
-/// The reply of the routines that return only their status.
-///
-/// - **Layout:** 36 bytes: the status.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StatusReply<R>(pub ReturnCode, std::marker::PhantomData<R>);
 
 /// The reply to [`SetNotifications`](super::SetNotifications): the connection's new word.
 ///
@@ -183,14 +177,4 @@ reply! {
         /// The port the client holds a send right to.
         port: MakeSend,
     }
-}
-
-/// The reply of the routines that return an out-of-line array.
-///
-/// - **Layout:** 56 bytes, complex: one out-of-line descriptor, the NDR record and the array's length in the routine's
-///   own unit ([`ArrayRoutine::BYTES_PER_COUNT`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ArrayReply<R: ArrayRoutine> {
-    /// The array, possibly empty.
-    pub array: R::Array,
 }

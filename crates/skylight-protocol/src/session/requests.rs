@@ -284,7 +284,7 @@ request! {
 request! {
     /// `GetMenuBarAutohideEnabled` (29374): whether the menu bar hides itself.
     ///
-    /// - **Reply:** [`BoolReply`](crate::window::BoolReply).
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
     /// - **Samples:** 4, and 5 in `goal27-mig-dock`. The reply is false in all.
     GetMenuBarAutohideEnabled = 29374
 }
@@ -321,7 +321,7 @@ request! {
 request! {
     /// `GetDevices` (29655): the input devices, as a serialized list.
     ///
-    /// - **Reply:** [`ArrayReply`](super::ArrayReply).
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply).
     /// - **Samples:** 11.
     GetDevices = 29655
 }
@@ -330,7 +330,7 @@ request! {
     /// `GetDisplaySystemState` (32003): the display system's state.
     ///
     /// - **Request:** session port, simple, 40 bytes: NDR and the 64-bit seed of the state the client has cached.
-    /// - **Reply:** [`ArrayReply`](super::ArrayReply) of a
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a
     ///   [`DisplaySystemState`](super::display_state::DisplaySystemState), or an empty one that means "unchanged".
     /// - **Samples:** 2473. The 43 with seed 0 got 2534 bytes (the serialized state, identical in the 23 whose region
     ///   the dump kept). The other 2430, with seed 8, got address 0, size 0 and count 0.

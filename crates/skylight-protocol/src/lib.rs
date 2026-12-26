@@ -8,6 +8,7 @@
 //!   one, and the 36-byte MIG error reply.
 //! - [`body`]: the fields of a message body: a reader that follows the stubs' rules and the matching methods of the
 //!   message builder, and the codecs that lay out a request's fields.
+//! - [`fields`] and [`replies`]: the types of fields and the replies that several of the modules below use.
 //! - `macros`: `request!` and `reply!`, which declare a request and a reply of a fixed size from the list of their fields,
 //!   `calls!`, which declares the enum that decodes a list of requests, and `wire!`, which lays out the types that only wrap
 //!   a number or a set of flags.
@@ -19,8 +20,7 @@
 //!   system state, devices, and the questions answered from state). [`session::display_state`] is the state of the displays
 //!   `GetDisplaySystemState` returns.
 //! - [`shmem`]: the routines that return the shared pages Apple's client maps.
-//! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering) and the reply types
-//!   they share.
+//! - [`window`]: the typed window routines (creation, shape, level, tags, properties, ordering).
 //! - [`menu_bar`]: `SetMenuBars`, an app's menu bar.
 //! - [`connection`]: the typed connection-level routines (events, hot keys, cursors, structural regions, properties,
 //!   color spaces, window lists). [`connection::event_stream`] is the event stream `GetPortStreamOutofline` returns (events
@@ -50,12 +50,13 @@ pub use sugarplum_models::{MessageId, WindowId};
 pub mod backing;
 pub mod body;
 pub mod connection;
+pub mod fields;
 pub mod formats;
 pub mod handshake;
 mod macros;
 pub mod menu_bar;
 pub mod message;
-mod raw;
+pub mod replies;
 pub mod request;
 pub mod routine;
 pub mod session;

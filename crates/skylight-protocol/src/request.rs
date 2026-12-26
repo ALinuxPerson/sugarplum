@@ -180,9 +180,9 @@ mod tests {
         GetSessionPortReply, NewConnectionPortReply, UnknownWord,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
+    use crate::replies::{StatusReply, WordsReply};
     use crate::routine::{ReplyMessage, RequestMessage};
-    use crate::session::StatusReply;
-    use crate::window::{DoDeferredOrdering, WordsReply};
+    use crate::window::DoDeferredOrdering;
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
     /// kernel-delivered message), and the replies it built.

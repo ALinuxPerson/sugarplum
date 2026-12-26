@@ -3,12 +3,11 @@
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{
     CopyDisplayInfoDictionary, DisplayGetPresetCount, DisplayIsThermallyLimited,
-    ServiceForDisplayNumber, ServiceForDisplayNumberReply, array_reply, bool_reply,
-    display_info_dictionary,
+    ServiceForDisplayNumber, ServiceForDisplayNumberReply, display_info_dictionary,
 };
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::{WordsReply, array_reply, bool_reply};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::window::WordsReply;
 
 use super::helpers::unknown_display;
 use crate::{Backings, WindowServer};

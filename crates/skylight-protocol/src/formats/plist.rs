@@ -85,7 +85,7 @@ impl From<Vec<u8>> for Plist {
     }
 }
 
-/// For [`ArrayRoutine::Array`](crate::session::ArrayRoutine::Array) and [`OutOfLine`](crate::body::OutOfLine), which take a
+/// For [`ArrayRoutine::Array`](crate::replies::ArrayRoutine::Array) and [`OutOfLine`](crate::body::OutOfLine), which take a
 /// property list or plain bytes.
 impl AsRef<[u8]> for Plist {
     fn as_ref(&self) -> &[u8] {

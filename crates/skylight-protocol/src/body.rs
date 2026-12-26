@@ -48,14 +48,14 @@
 
 use euclid::{Rect, Transform2D};
 use sugarplum_models::{
-    AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DisplayChangedSeed, DisplayId,
-    DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, GroupOrdering, HostTime,
-    KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle, ProcessSerialNumber,
-    SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId, SymbolicHotKey, TransformPlacement,
-    UpdateSeed, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
+    DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, GroupOrdering,
+    HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
+    ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId, SymbolicHotKey,
+    TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
-use zerocopy::little_endian::{U32, U64};
+use zerocopy::little_endian::{F64, U32, U64};
 
 use crate::formats::region::Region;
 use crate::macros::wire;
@@ -588,6 +588,18 @@ impl MessageBuilder {
     pub fn counted_region(self, bytes: &[u8], unit: usize) -> Self {
         self.region(bytes).value((bytes.len() / unit) as u32)
     }
+}
+
+/// A rectangle as four doubles: x, y, the width and the height.
+#[must_use]
+pub fn double_rect(rect: DesktopRect) -> [F64; 4] {
+    [
+        rect.origin.x.into(),
+        rect.origin.y.into(),
+        rect.size.width.into(),
+        rect.size.height.into(),
+    ]
+    .map(F64::new)
 }
 
 /// How one field of a request is laid out, for the `request!` macro: what the field is on the wire, where `T` is what it is

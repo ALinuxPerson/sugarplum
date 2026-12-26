@@ -26,12 +26,12 @@ use sugarplum_skylight_protocol::connection::{
     SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
     SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
     StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
-    accelerator_reply, array_reply, bool_reply, display_data_port_reply, session_dictionary,
+    accelerator_reply, display_data_port_reply, session_dictionary,
 };
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
+use sugarplum_skylight_protocol::replies::{array_reply, bool_reply, done};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::shmem::Page;
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::{
     MAX_CONNECTION_PROPERTIES, MAX_CONNECTION_PROPERTY_BYTES, MAX_KEY_TABLE_BYTES,

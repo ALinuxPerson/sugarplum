@@ -3,8 +3,8 @@
 use sugarplum_models::WindowId;
 
 use crate::body::{LossyText, MAX_NAME};
+use crate::fields::DisplayIdentifier;
 use crate::macros::{calls, request};
-use crate::spaces::DisplayIdentifier;
 
 calls! {
     /// A decoded question about the menu bar or its status items.
@@ -43,7 +43,7 @@ request! {
     /// left.
     ///
     /// - **Request:** 80 bytes in every sample.
-    /// - **Reply:** [`BoolReply`](crate::window::BoolReply), or status 1001 for a display that does not exist.
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply), or status 1001 for a display that does not exist.
     /// - **Samples:** 7 in `goal27-mig-status-items`. The reply is false in all.
     #[derive(Eq)]
     GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 {
@@ -55,7 +55,7 @@ request! {
 request! {
     /// `CopySystemStatusBarMetrics` (29700): which displays have a status bar and how it looks on each.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list
     ///   ([`status_bar_metrics`](super::status_bar_metrics)), whose count is its length in bytes.
     /// - **Samples:** 11 in `goal27-mig-status-items`.
     CopySystemStatusBarMetrics = 29700

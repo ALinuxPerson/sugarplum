@@ -6,8 +6,9 @@ use sugarplum_models::{
     ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowRole, WindowTags,
 };
 
-use super::{DisplayIdentifier, SpaceCreateOptions, WindowListOptions};
+use super::{SpaceCreateOptions, WindowListOptions};
 use crate::body::{LossyText, MAX_NAME, OutOfLine, OutOfLineList};
+use crate::fields::DisplayIdentifier;
 use crate::formats::plist::Plist;
 use crate::macros::{calls, request};
 
@@ -75,7 +76,7 @@ request! {
 request! {
     /// `ManagedDisplayCurrentSpaceAllowsWindow` (29573): whether a window can be shown in the Space a display shows.
     ///
-    /// - **Reply:** [`BoolReply`](crate::window::BoolReply), or status 1001 for a window that does not exist and 1000
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply), or status 1001 for a window that does not exist and 1000
     ///   for a display that does not.
     /// - **Samples:** 4, and the reply is true in all.
     #[derive(Copy, Eq)]
@@ -102,7 +103,7 @@ request! {
 request! {
     /// `SpaceCopyManagedShape` (29562): the part of the desktop a Space is shown on.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a serialized
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a serialized
     ///   [`Region`](crate::formats::region::Region), whose count is its length in bytes, or status 1010 for a Space
     ///   that does not exist.
     /// - **Samples:** 4. The region is all of the one display in all.
@@ -152,7 +153,7 @@ request! {
     ///
     /// - **Request:** complex, one out-of-line array of `u64` Space ids whose number is in the body, with what is left
     ///   of a size that is not a multiple of eight ignored.
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of `u32` window ids, whose count is the number of ids,
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of `u32` window ids, whose count is the number of ids,
     ///   or status 1001 if there are Space ids and none of them exists.
     /// - **Samples:** 50.
     #[derive(Eq)]
@@ -240,7 +241,7 @@ request! {
 request! {
     /// `CopyManagedDisplaySpaces` (29556): the displays with the Spaces that can be switched to on each.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list
     ///   ([`managed_displays`](super::managed_displays)), whose count is its length in bytes.
     /// - **Samples:** 3 in `goal27-mig-dock`.
     CopyManagedDisplaySpaces = 29556
@@ -249,7 +250,7 @@ request! {
 request! {
     /// `CopyActiveMenuBarDisplayIdentifier` (29566): the display whose menu bar is the active one.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list that is its UUID as a string
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list that is its UUID as a string
     ///   ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
     /// - **Samples:** 1 in `goal27-mig-dock`.
     CopyActiveMenuBarDisplayIdentifier = 29566

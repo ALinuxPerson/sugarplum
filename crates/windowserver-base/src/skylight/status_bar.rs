@@ -3,10 +3,9 @@
 pub(super) mod helpers;
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid, ReturnCode, WindowId};
-use sugarplum_skylight_protocol::connection::bool_reply;
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::{ArrayReply, bool_reply};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::ArrayReply;
 use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExistsReply,
     PreferredPositionReply, StatusBarCall, SystemStatusBarGetWindowPreferredPosition,

@@ -1,4 +1,4 @@
-//! The replies to the window requests, and the reply types that other modules share.
+//! The replies to the window requests.
 
 mod base;
 mod impls;
@@ -14,17 +14,6 @@ use super::requests::CreateWindow;
 use crate::macros::reply;
 
 pub use base::*;
-
-/// The reply of the routines that return a status and `N` words, for the request `R`, where `N` is the routine's own
-/// ([`WordsRoutine::REPLY_WORDS`]).
-///
-/// - **Layout:** 36 bytes and 4 for each word: a status and the words.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WordsReply<R: WordsRoutine, const N: usize> {
-    /// The words after the status.
-    pub words: [u32; N],
-    request: std::marker::PhantomData<R>,
-}
 
 /// A window under a point.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,18 +69,6 @@ pub enum WindowTransformReply {
         /// From a point of the picture to the point of the window that is shown there, as it was sent.
         transform: Transform2D<f32, WindowLocal, WindowLocal>,
     },
-}
-
-/// The reply of the routines that return a boolean, such as [`WindowIsOrderedIn`](super::WindowIsOrderedIn),
-/// [`GetWindowHasAlpha`](super::GetWindowHasAlpha) and
-/// [`PackagesEnableWindowOcclusionNotifications`](super::PackagesEnableWindowOcclusionNotifications).
-///
-/// - **Layout:** 40 bytes: a status and a one-byte boolean.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BoolReply<R> {
-    /// The value.
-    pub value: bool,
-    request: std::marker::PhantomData<R>,
 }
 
 /// The reply to [`GetWindowMovementGroup`](super::GetWindowMovementGroup): the windows of the group.

@@ -4,10 +4,10 @@ use sugarplum_models::{DisplayUuid, SpaceId, SpaceType};
 
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::MessageBuilder;
+use crate::replies::WordsReply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::spaces::replies::ManagedSpace;
 use crate::spaces::requests::{ManagedDisplayGetCurrentSpace, SpaceCopyName, SpaceGetType};
-use crate::window::WordsReply;
 
 /// The most bytes of a name in the reply to [`SpaceCopyName`], with its NUL.
 const MAX_SPACE_NAME: usize = 0x400;

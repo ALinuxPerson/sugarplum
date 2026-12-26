@@ -11,10 +11,9 @@ use crate::connection::requests::{
 use crate::connection::{AcceleratorId, SerializedColorSpace, SessionUser};
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::message::{Disposition, MessageBuilder};
+use crate::replies::WordsReply;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::display_state::{ModelNumber, VendorNumber};
-use crate::session::{ArrayReply, ArrayRoutine};
-use crate::window::{BoolReply, WordsReply};
 
 /// The most windows the server lists in a [`GetWindowListWithTagsReply`](crate::connection::GetWindowListWithTagsReply), whatever the request's maximum.
 pub const MAX_LISTED_WINDOWS: u32 = 1024;
@@ -137,16 +136,4 @@ pub fn key_focus_reply(psn: ProcessSerialNumber, has_focus: bool) -> Vec<u8> {
         psn.low,
         u32::from(has_focus),
     ]))
-}
-
-/// A boolean reply for the request `R`.
-#[must_use]
-pub fn bool_reply<R: RequestMessage>(value: bool) -> Vec<u8> {
-    ReplyMessage::encode(&BoolReply::<R>::new(value))
-}
-
-/// An array reply for the request `R`.
-#[must_use]
-pub fn array_reply<R: ArrayRoutine>(array: R::Array) -> Vec<u8> {
-    ReplyMessage::encode(&ArrayReply::<R>::new(array))
 }

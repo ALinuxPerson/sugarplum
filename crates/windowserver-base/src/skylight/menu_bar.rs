@@ -2,7 +2,7 @@
 
 use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_skylight_protocol::menu_bar::SetMenuBars;
-use sugarplum_skylight_protocol::window::done;
+use sugarplum_skylight_protocol::replies::done;
 
 use crate::skylight::helpers::{Answer, reply};
 use crate::{Backings, Outgoing, WindowServer};

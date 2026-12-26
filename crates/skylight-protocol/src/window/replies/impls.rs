@@ -2,50 +2,25 @@
 
 use sugarplum_models::{ConnectionId, DesktopRect, ReturnCode, WindowId, WindowPoint};
 use zerocopy::IntoBytes;
-use zerocopy::little_endian::{F64, U32};
+use zerocopy::little_endian::F64;
 
 use super::base::{MAX_SNAPPING_RECTS, window_ids_reply, words_routines};
 use super::{
-    BoolReply, FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, MovementGroupReply,
+    FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, MovementGroupReply,
     OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply,
-    WordsReply, WordsRoutine,
 };
 use crate::body::Field;
+use crate::body::double_rect;
 use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
-use crate::raw::double_rect;
+use crate::replies::{ArrayRoutine, WordsReply, WordsRoutine};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayRoutine;
 use crate::window::requests::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
     GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOrderingGroup, GetWindowOwner,
     GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2,
     GetWindowTags, GetWindowTransform, WindowRoutingRecordsForScreenLocation,
 };
-
-impl<R: WordsRoutine, const N: usize> WordsReply<R, N> {
-    /// A reply with these words; `N` must be the routine's [`WordsRoutine::REPLY_WORDS`], which is checked when this compiles.
-    #[must_use]
-    pub const fn new(words: [u32; N]) -> Self {
-        const { assert!(N == R::REPLY_WORDS) };
-        Self {
-            words,
-            request: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(R::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .fixed(&self.words.map(U32::new))
-            .build()
-    }
-}
 
 impl ReplyMessage for FindWindowReply {
     type Request = FindWindow;
@@ -161,29 +136,6 @@ impl ReplyMessage for GetWindowSnappingRects2Reply {
             .body(screens.as_bytes())
             .value(self.total_screens)
             .fixed(&bounds)
-            .build()
-    }
-}
-
-impl<R> BoolReply<R> {
-    /// A reply with this value.
-    #[must_use]
-    pub const fn new(value: bool) -> Self {
-        Self {
-            value,
-            request: std::marker::PhantomData,
-        }
-    }
-}
-
-impl<R: RequestMessage> ReplyMessage for BoolReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(R::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(self.value)
             .build()
     }
 }

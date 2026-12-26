@@ -3,16 +3,15 @@
 use zerocopy::little_endian::F64;
 
 use super::GetRevealedMenuBarBoundsReply;
+use crate::body::double_rect;
 use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
-use crate::raw::double_rect;
+use crate::replies::{ArrayRoutine, WordsRoutine};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayRoutine;
 use crate::spaces::requests::{
     CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces, CopyWindowsWithOptionsAndTags,
     GetRevealedMenuBarBounds, ManagedDisplayGetCurrentSpace, SpaceCopyManagedShape, SpaceGetType,
 };
-use crate::window::WordsRoutine;
 
 // The count is the number of `u32` ids: 0, 1 or 2 in the recorded replies.
 impl ArrayRoutine for CopyWindowsWithOptionsAndTags {

@@ -20,6 +20,7 @@ use sugarplum_skylight_protocol::connection::{
     HotKeyId, HotKeyOptions, IsSymbolicHotKeyEnabled, KeyEquivalent, ObscureCursor, RemoveHotKey,
     SessionUser, SetHotKey, SetPressureConfigurationOverride, SetSymbolicHotKeyEnabled, ShowCursor,
 };
+use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::plist::{Plist, Value};
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
@@ -28,7 +29,7 @@ use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::display_state::DisplayUnit;
 use sugarplum_skylight_protocol::session::{SetFrontProcess, SetUniversalOwner, Word};
 use sugarplum_skylight_protocol::spaces::{
-    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
+    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBounds,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
     ManagedDisplaySetRoleWindow, SetActiveMenuBarDisplayIdentifier, SpaceCopyManagedShape,
     SpaceCopyName, SpaceGetType, WindowListOptions,

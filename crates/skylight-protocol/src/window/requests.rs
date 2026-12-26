@@ -145,7 +145,7 @@ request! {
     /// `BlockWindowOrdering` (29367): hold back the ordering that a click left pending, if the request is newer than
     /// what the server has done.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word: 1 if it was held back and 0 if not.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word: 1 if it was held back and 0 if not.
     /// - **Samples:** 2 in `goal27-mig-menu3`. The number is 0 in both, and so is the reply's word.
     #[derive(Copy, Eq)]
     BlockWindowOrdering = 29367 {
@@ -193,7 +193,7 @@ request! {
 request! {
     /// `WindowRoutingRecordsForScreenLocation` (29604): who gets an event at a point.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::session::ArrayReply) of a property list, see
+    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list, see
     ///   [`routing_records`](super::routing_records), or status 1000 if there is no window at the point.
     /// - **Samples:** 45.
     #[derive(Copy, Eq)]
@@ -221,7 +221,7 @@ request! {
     /// `GetWindowLevel` (29213): a window's level.
     ///
     /// - **Client:** `SLSGetWindowLevel`.
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the level.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the level.
     /// - **Samples:** 283. The levels are 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626.
     #[derive(Copy)]
     GetWindowLevel = 29213 {
@@ -255,7 +255,7 @@ request! {
 request! {
     /// `GetWindowTags` (29246): a window's tags.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of two words, the 64 low tag bits, low word first.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of two words, the 64 low tag bits, low word first.
     /// - **Samples:** 208. The low word is 0, 0x80000, 0x80001, 0x90000 or 0x90401.
     #[derive(Copy)]
     GetWindowTags = 29246 {
@@ -321,7 +321,7 @@ request! {
 request! {
     /// `GetWindowHasAlpha` (29262): whether a window has an alpha channel, as [`SetWindowHasAlpha`] sets it.
     ///
-    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
     /// - **Samples:** 48. The stub does not write the other bytes of the boolean's word: `aaaaaa00` and `aaaaaa01` were
     ///   recorded.
     #[derive(Copy)]
@@ -333,7 +333,7 @@ request! {
 request! {
     /// `GetWindowDepth` (29222): the depth of a window's backing.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the depth.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the depth.
     /// - **Samples:** 48, and the word is 4 in all.
     ///
     /// The unit is not understood: bytes per pixel is the guess that fits a 32-bit backing.
@@ -346,7 +346,7 @@ request! {
 request! {
     /// `WindowIsOrderedIn` (29511): whether a window is on screen.
     ///
-    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
     /// - **Samples:** 331.
     #[derive(Copy)]
     WindowIsOrderedIn = 29511 {
@@ -474,7 +474,7 @@ request! {
 request! {
     /// `GetWindowColorProfile` (29453): the color space of a window.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the identifier.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the identifier.
     /// - **Samples:** 32, and the identifier is `0xdf7d28d9` in all: the Big Sur VM's default, which `CreateWindow`'s
     ///   reply also carries.
     #[derive(Copy)]
@@ -486,7 +486,7 @@ request! {
 request! {
     /// `PackagesEnableWindowOcclusionNotifications` (29471): ask for occlusion notifications for a window.
     ///
-    /// - **Reply:** [`BoolReply`](super::BoolReply).
+    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
     /// - **Samples:** 32, and the reply is false in all.
     #[derive(Copy)]
     PackagesEnableWindowOcclusionNotifications = 29471 {
@@ -675,7 +675,7 @@ request! {
 request! {
     /// `GetWindowRightHolder` (29216): the connection that has a right to a window.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of one word, the connection, or status 1000 for a window that
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the connection, or status 1000 for a window that
     ///   does not exist or a right that is not known.
     /// - **Samples:** 81: 64 for right 4 and 17 for right 1.
     #[derive(Copy)]
@@ -690,8 +690,8 @@ request! {
 request! {
     /// `GetWindowOwner` (29270): the connection that owns a window.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of three words: the owner's connection id, the caller's access
-    ///   bits and the window's sharing state. An unknown window gets status 1000.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of three words: the owner's connection id, the caller's
+    ///   access bits and the window's sharing state. An unknown window gets status 1000.
     /// - **Samples:** 812. The access bits are `0x10000` and the sharing state is 1 in all. The window is unknown
     ///   (`0xffffffff`) in 2.
     ///
@@ -706,7 +706,7 @@ request! {
 request! {
     /// `CopyManagedDisplayForWindow` (29571): the display a window is on.
     ///
-    /// - **Reply:** [`WordsReply`](super::WordsReply) of four words, a 16-byte identifier.
+    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of four words, a 16-byte identifier.
     /// - **Samples:** 8. The words are `0xffffffff` in all, which means no managed display, as far as the samples go.
     #[derive(Copy)]
     CopyManagedDisplayForWindow = 29571 {

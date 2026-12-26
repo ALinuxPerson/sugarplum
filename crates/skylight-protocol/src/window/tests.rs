@@ -8,6 +8,7 @@ use zerocopy::little_endian::U32;
 use super::*;
 use crate::formats::region::Region;
 use crate::message::{HEADER_LEN, Message};
+use crate::replies::{BoolReply, WordsReply};
 use crate::request::{Call, decode};
 use crate::routine::{ReplyMessage, RequestMessage};
 

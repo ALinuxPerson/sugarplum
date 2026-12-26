@@ -1,8 +1,8 @@
 //! Apple's transactions: several operations on windows applied as one.
 
 use sugarplum_models::{ConnectionId, OrderMode, Pid};
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::transaction::{Operation, OperationList, TransactionCommitAsync};
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::MAX_OPERATIONS;
 use crate::skylight::helpers::{Answer, reply};

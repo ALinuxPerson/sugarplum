@@ -9,9 +9,9 @@ use super::*;
 use crate::formats::plist::{Dictionary, Plist, Value};
 use crate::formats::region::Region;
 use crate::message::{Message, MigError};
+use crate::replies::{WordsReply, array_reply, bool_reply};
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
-use crate::window::WordsReply;
 
 /// Control-F4, which Calculator asks for while a menu is open.
 const CONTROL_F4: KeyEquivalent = KeyEquivalent {

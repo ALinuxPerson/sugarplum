@@ -6,16 +6,16 @@ use sugarplum_models::{
     ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
     WindowId, WindowLevel,
 };
-use sugarplum_skylight_protocol::connection::bool_reply;
 use sugarplum_skylight_protocol::connection::event_stream::{FieldId, FieldValue, StreamRecord};
+use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::menu_bar::{
     MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
 };
+use sugarplum_skylight_protocol::replies::{ArrayReply, bool_reply};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
-    ArrayReply, NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
+    NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
 };
-use sugarplum_skylight_protocol::spaces::DisplayIdentifier;
 use sugarplum_skylight_protocol::status_bar::{
     CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
     MenuBarExistsReply, PreferredPositionReply, SystemStatusBarGetWindowPreferredPosition,

@@ -17,9 +17,8 @@ use crate::connection::requests::{
 use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 use crate::formats::plist::Plist;
 use crate::message::MessageBuilder;
+use crate::replies::{ArrayRoutine, WordsReply};
 use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::ArrayRoutine;
-use crate::window::WordsReply;
 
 impl ReplyMessage for GetCursorScaleReply {
     type Request = GetCursorScale;
@@ -133,30 +132,30 @@ impl ArrayRoutine for GetConnectionProperty {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-impl crate::window::WordsRoutine for GetOnScreenWindowCount {
+impl crate::replies::WordsRoutine for GetOnScreenWindowCount {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::window::WordsRoutine for GetSymbolicHotKeyRepresentation {
+impl crate::replies::WordsRoutine for GetSymbolicHotKeyRepresentation {
     const REPLY_WORDS: usize = 13;
 }
-impl crate::window::WordsRoutine for IsSymbolicHotKeyEnabled {
+impl crate::replies::WordsRoutine for IsSymbolicHotKeyEnabled {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::window::WordsRoutine for RegisterColorSpace {
+impl crate::replies::WordsRoutine for RegisterColorSpace {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::window::WordsRoutine for GetKeyFocusProcess {
+impl crate::replies::WordsRoutine for GetKeyFocusProcess {
     const REPLY_WORDS: usize = 3;
 }
-impl crate::window::WordsRoutine for DequeueHideOrShowServiceReq {
+impl crate::replies::WordsRoutine for DequeueHideOrShowServiceReq {
     const REPLY_WORDS: usize = 4;
 }
-impl crate::window::WordsRoutine for DisplayGetPresetCount {
+impl crate::replies::WordsRoutine for DisplayGetPresetCount {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::window::WordsRoutine for DisplayGetRefreshTiming {
+impl crate::replies::WordsRoutine for DisplayGetRefreshTiming {
     const REPLY_WORDS: usize = 4;
 }
-impl crate::window::WordsRoutine for ReserveStructuralRegionIDRange {
+impl crate::replies::WordsRoutine for ReserveStructuralRegionIDRange {
     const REPLY_WORDS: usize = 2;
 }

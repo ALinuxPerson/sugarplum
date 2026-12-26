@@ -10,8 +10,8 @@ use sugarplum_skylight_protocol::connection::{
     SetSymbolicHotKeyWithOption, SpecialKey,
 };
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::window::done;
 
 use super::helpers::refuse;
 use crate::limits::{MAX_HOT_KEYS_PER_CONNECTION, MAX_OWN_HOT_KEYS_PER_CONNECTION};

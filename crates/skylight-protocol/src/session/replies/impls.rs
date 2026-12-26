@@ -2,39 +2,15 @@
 
 use sugarplum_models::ReturnCode;
 
-use super::{
-    ArrayReply, ArrayRoutine, EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply,
-    SetNotificationsReply, StatusReply,
-};
+use super::{EventAppUnresponsiveStatusReply, GetDockRectWithReasonReply, SetNotificationsReply};
 use crate::formats::plist::Plist;
 use crate::message::{MessageBuilder, status_reply};
+use crate::replies::ArrayRoutine;
 use crate::routine::{ReplyMessage, RequestMessage};
 use crate::session::requests::{
     EventAppUnresponsiveStatus, GetDevices, GetDisplaySystemState, GetDockRectWithReason,
     SetNotifications,
 };
-
-impl<R> StatusReply<R> {
-    /// A reply with this status.
-    #[must_use]
-    pub const fn new(code: ReturnCode) -> Self {
-        Self(code, std::marker::PhantomData)
-    }
-
-    /// The reply for success.
-    #[must_use]
-    pub const fn success() -> Self {
-        Self::new(ReturnCode::SUCCESS)
-    }
-}
-
-impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        status_reply(R::ID, self.0)
-    }
-}
 
 /// Without the word if the status is not success.
 impl ReplyMessage for SetNotificationsReply {
@@ -75,27 +51,6 @@ impl ReplyMessage for GetDockRectWithReasonReply {
             .value(self.rect)
             .value(self.reason)
             .value(self.orientation)
-            .build()
-    }
-}
-
-impl<R: ArrayRoutine> ArrayReply<R> {
-    /// A reply with this array.
-    #[must_use]
-    pub const fn new(array: R::Array) -> Self {
-        Self { array }
-    }
-}
-
-impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        let bytes = self.array.as_ref();
-        MessageBuilder::reply_to(R::ID)
-            .region(bytes)
-            .ndr()
-            .value((bytes.len() / R::BYTES_PER_COUNT) as u32)
             .build()
     }
 }

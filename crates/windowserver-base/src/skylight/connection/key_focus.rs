@@ -5,8 +5,8 @@ use sugarplum_skylight_protocol::connection::{
     ReleaseKeyFocusWithID, StealKeyFocusReturningID, StealKeyFocusReturningIDReply, key_focus_reply,
 };
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::done;
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::MAX_KEY_FOCUS_PER_CONNECTION;
 use crate::skylight::helpers::{Answer, reply};

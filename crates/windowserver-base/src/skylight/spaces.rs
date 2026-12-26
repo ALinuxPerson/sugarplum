@@ -7,14 +7,14 @@ use sugarplum_models::{
     ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
     WindowTags,
 };
-use sugarplum_skylight_protocol::connection::{array_reply, bool_reply};
+use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::status_reply;
+use sugarplum_skylight_protocol::replies::{ArrayReply, array_reply, bool_reply, done};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
-use sugarplum_skylight_protocol::session::ArrayReply;
 use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
-    CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBoundsReply,
+    CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
     ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace, NewSpaceType,
     ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
@@ -23,7 +23,6 @@ use sugarplum_skylight_protocol::spaces::{
     SpaceDestroy, SpaceGetType, WindowListOptions, current_space_reply, display_identifier,
     managed_displays, space_name_reply, space_type_reply,
 };
-use sugarplum_skylight_protocol::window::done;
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
 use crate::skylight::helpers::{Answer, reply};

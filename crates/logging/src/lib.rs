@@ -5,7 +5,7 @@
 use std::io;
 use std::path::Path;
 
-use sugarplum_models::env;
+use sugarplum_env as env;
 use tracing::Dispatch;
 use tracing_appender::non_blocking::{NonBlockingBuilder, WorkerGuard};
 use tracing_appender::rolling::{InitError, RollingFileAppender, Rotation};

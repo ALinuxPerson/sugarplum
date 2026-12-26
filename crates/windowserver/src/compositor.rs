@@ -11,8 +11,8 @@ use calloop::generic::Generic;
 use calloop::{InsertError, Interest, Mode};
 use memmap2::Mmap;
 use rustc_hash::FxHashMap;
-use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
+use sugarplum_paths as paths;
 use sugarplum_windowserver_base::{
     Backings, Input, Outgoing, ScreenshotRequest, WindowKey, WindowListRequest, WindowServer,
 };

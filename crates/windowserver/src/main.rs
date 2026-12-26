@@ -25,7 +25,9 @@ use calloop::signals::{Signal, Signals};
 use clap::{Parser, ValueEnum};
 use directories::ProjectDirs;
 use ipc::IpcServer;
-use sugarplum_models::{DesktopSize, DisplayScale, env, paths};
+use sugarplum_env as env;
+use sugarplum_models::{DesktopSize, DisplayScale};
+use sugarplum_paths as paths;
 use sugarplum_windowserver_base::Config;
 use tools::Tool;
 

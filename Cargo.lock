@@ -1814,6 +1814,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7da8b5736845d9f2fcb837ea5d9e2628564b3b043a70948a3f0b778838c5fb4f"
 
 [[package]]
+name = "sugarplum-env"
+version = "0.1.0"
+
+[[package]]
 name = "sugarplum-ipc"
 version = "0.1.0"
 dependencies = [
@@ -1847,6 +1851,7 @@ dependencies = [
  "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
+ "sugarplum-paths",
  "sugarplum-sys",
  "tracing",
 ]
@@ -1855,7 +1860,7 @@ dependencies = [
 name = "sugarplum-logging"
 version = "0.1.0"
 dependencies = [
- "sugarplum-models",
+ "sugarplum-env",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -1870,6 +1875,7 @@ dependencies = [
  "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
+ "sugarplum-paths",
  "sugarplum-skylight-protocol-base",
  "sugarplum-skylight-protocol-handshake",
  "sugarplum-sys",
@@ -1892,12 +1898,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-paths"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-env",
+ "sugarplum-models",
+]
+
+[[package]]
 name = "sugarplum-skylight-protocol"
 version = "0.1.0"
 dependencies = [
  "color",
  "euclid",
  "rustc-hash",
+ "sugarplum-env",
  "sugarplum-models",
  "sugarplum-skylight-protocol-backing",
  "sugarplum-skylight-protocol-base",
@@ -2085,9 +2100,11 @@ dependencies = [
  "rustc-hash",
  "rustix 1.1.6",
  "smithay",
+ "sugarplum-env",
  "sugarplum-ipc",
  "sugarplum-logging",
  "sugarplum-models",
+ "sugarplum-paths",
  "sugarplum-skylight-protocol",
  "sugarplum-windowserver-base",
  "tracing",
@@ -2106,6 +2123,7 @@ dependencies = [
  "sugarplum-ipc",
  "sugarplum-keyboard",
  "sugarplum-models",
+ "sugarplum-paths",
  "sugarplum-skylight-protocol",
  "sugarplum-sys",
  "thiserror 2.0.21",

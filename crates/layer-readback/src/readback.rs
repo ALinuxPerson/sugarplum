@@ -7,7 +7,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
-use sugarplum_models::{ConnectionId, DisplayConfig, Pid, WindowId, paths};
+use sugarplum_models::{ConnectionId, DisplayConfig, Pid, WindowId};
+use sugarplum_paths as paths;
 use sugarplum_sys::darwin;
 use sugarplum_sys::quartzcore::{CaContext, Layer};
 

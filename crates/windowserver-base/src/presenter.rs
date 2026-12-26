@@ -73,7 +73,7 @@ impl<B: Backings> WindowServer<B> {
                 stride = %stride,
                 generation = generation.0,
                 frame = frame.0,
-                buffer = %sugarplum_models::paths::backing(presenting, wid).into_path_buf().display(),
+                buffer = %sugarplum_paths::backing(presenting, wid).into_path_buf().display(),
                 "presenter frame for a window of its process"
             );
             if self.flush_window(key, size, stride, generation, frame) {

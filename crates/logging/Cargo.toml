@@ -8,7 +8,7 @@ license.workspace = true
 workspace = true
 
 [dependencies]
-sugarplum-models.workspace = true
+sugarplum-env.workspace = true
 
 tracing.workspace = true
 tracing-appender.workspace = true

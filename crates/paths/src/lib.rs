@@ -2,14 +2,17 @@
 //!
 //! Shared files live under `/tmp/sugarplum` on the host, which Darling reaches
 //! through [`DARLING_HOST_ROOT`]. Environment overrides are read through
-//! [`crate::env`].
+//! [`sugarplum_env`].
+
+#![forbid(unsafe_code)]
 
 use std::fs;
 use std::io;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::{Pid, WindowId, env as vars};
+use sugarplum_env as vars;
+use sugarplum_models::{Pid, WindowId};
 
 /// The host's root directory as seen from inside a Darling prefix.
 pub const DARLING_HOST_ROOT: &str = "/Volumes/SystemRoot";

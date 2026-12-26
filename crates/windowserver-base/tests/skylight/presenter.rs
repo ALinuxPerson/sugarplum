@@ -99,7 +99,7 @@ struct FilesState {
 impl Backings for Files {
     fn map(&mut self, key: WindowKey) {
         let mut state = self.0.borrow_mut();
-        let path = sugarplum_models::paths::backing(key.0, key.1).into_path_buf();
+        let path = sugarplum_paths::backing(key.0, key.1).into_path_buf();
         state.opened.push((key, path.display().to_string()));
         if let Some(bytes) = state.files.get(&key).cloned() {
             state.mapped.insert(key, bytes);
@@ -315,7 +315,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
         matches!(sent[..], [&ServerMessage::FrameAccepted { wid: accepted, generation: BufferGeneration(1), frame: FrameNumber(1) }] if accepted == wid),
         "{sent:?}"
     );
-    let expected_path = sugarplum_models::paths::backing(Pid(pid), wid)
+    let expected_path = sugarplum_paths::backing(Pid(pid), wid)
         .into_path_buf()
         .display()
         .to_string();

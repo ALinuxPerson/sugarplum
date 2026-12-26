@@ -26,6 +26,8 @@ sugarplum-skylight-protocol-window.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+sugarplum-env.workspace = true
+
 color.workspace = true
 euclid.workspace = true
 rustc-hash.workspace = true

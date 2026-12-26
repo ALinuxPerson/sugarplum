@@ -8,9 +8,11 @@ license.workspace = true
 workspace = true
 
 [dependencies]
+sugarplum-env.workspace = true
 sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
+sugarplum-paths.workspace = true
 sugarplum-skylight-protocol.workspace = true
 sugarplum-windowserver-base.workspace = true
 

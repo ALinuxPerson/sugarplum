@@ -20,6 +20,7 @@ harness = false
 sugarplum-ipc.workspace = true
 sugarplum-logging.workspace = true
 sugarplum-models.workspace = true
+sugarplum-paths.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
 sugarplum-skylight-protocol-handshake.workspace = true
 

@@ -7,11 +7,11 @@ use rustc_hash::FxHashMap;
 use smithay::backend::allocator::Fourcc;
 use smithay::backend::renderer::{Color32F, Frame, ImportMem, Texture, TextureFilter};
 use smithay::utils::{Buffer, Physical, Point, Rectangle, Size, Transform};
-use sugarplum_models::paths;
 use sugarplum_models::{
     Desktop, DesktopPoint, DesktopRect, DesktopSize, DesktopVector, DisplayScale, MenuBarRect,
     PixelSize,
 };
+use sugarplum_paths as paths;
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowServer};
 
 use crate::cursor;

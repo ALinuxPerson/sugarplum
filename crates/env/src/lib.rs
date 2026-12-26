@@ -3,6 +3,8 @@
 //! The functions read the process environment, which tests replace with
 //! [`with_vars`]. What the variables mean is in `docs/ENVIRONMENT_VARIABLES.md`.
 
+#![forbid(unsafe_code)]
+
 use std::cell::RefCell;
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -20,7 +22,7 @@ macro_rules! variables {
         #[must_use]
         pub fn $function() -> $type {
             let parse: fn(Option<OsString>) -> $type = $parse;
-            parse($crate::env::var($constant))
+            parse($crate::var($constant))
         }
     )*};
 }
@@ -30,7 +32,7 @@ thread_local! {
     static OVERRIDES: RefCell<Option<Vec<(String, OsString)>>> = const { RefCell::new(None) };
 }
 
-/// Run `body` with `vars` as the whole environment this module sees, so that
+/// Run `body` with `vars` as the whole environment this crate sees, so that
 /// nothing set on the machine leaks into a test. It applies to the calling
 /// thread only, and clap still reads the process environment.
 pub fn with_vars<T>(vars: &[(&str, &str)], body: impl FnOnce() -> T) -> T {

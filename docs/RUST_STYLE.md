@@ -19,7 +19,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
 ## Naming
 
-- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
+- **New or restructured crates use `sugarplum-`:** `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-skylight-protocol` with the crates of its parts (`sugarplum-skylight-protocol-<folder>`), and `sugarplum-windowserver-base`. New runtime paths, log file names, and thread names use `sugarplum`.
 - **Existing crates keep `sugarplum-`** until the project-wide rename: `sugarplum-sys`, `sugarplum-logging`, and `sugarplum-windowserver`.
 - **Environment variables keep their names:** existing `SUGARPLUM_*` and `DARLING_*` variables are unchanged (see [ENVIRONMENT_VARIABLES.md](ENVIRONMENT_VARIABLES.md)).
 - **Preserved C ABI names:** the exported `aqua_appkit_*` C symbols stay as they are.
@@ -98,7 +98,9 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
    - **Keep what you don't recognize.** Decode flags with `from_bits_retain` and give enums a catch-all variant when Apple's software chooses the value, so an unknown one is carried as sent.
    - **Raw is right** for counts, lengths and indexes, and for a value nobody understands yet. Say "not understood" or "as sent" in its comment, and give it a type once its meaning is known.
 5. **Crate boundaries:**
-   - `sugarplum-models`: pure shared data, IDs, geometry, and runtime path resolution.
+   - `sugarplum-models`: pure shared data, IDs and geometry. It depends on no other workspace crate.
+   - `sugarplum-env`: every environment variable the Rust crates read, as a typed value. It has no dependencies.
+   - `sugarplum-paths`: every runtime path, as Linux and as Darling name it, and the creation of the runtime directories. It depends on `sugarplum-models` for the IDs in file names and on `sugarplum-env` for the overrides.
    - `sugarplum-keyboard`: which Mac key a Linux key is, which modifier it holds and what it types: the evdev key map, `uchr` keyboard layouts and the characters of key events (no I/O; builds and tests on macOS and Linux). It depends on `sugarplum-models` only.
    - `sugarplum-ipc`: the messages on WindowServer's socket as plain enums, and their encoding: `encode` and the sans-IO `MessageDecoder`. Declare a payload of bytes with `serde_bytes`, and add no field that a message doesn't use.
    - `sugarplum-skylight-protocol`, in `crates/skylight-protocol/meta`: Big Sur WindowServer's Mach (MIG) wire format (no I/O; builds and tests on macOS and Linux). It adds request validation to the crates it brings together, and has each group under the name of a module and the modules of `-base` directly: `sugarplum_skylight_protocol::window` is `sugarplum-skylight-protocol-window`, and `sugarplum_skylight_protocol::message` is the `message` of `sugarplum-skylight-protocol-base`.
@@ -118,7 +120,7 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 9. **Documentation:** document public items as if for outside developers (`missing_docs`, `clippy::missing_errors_doc`, `clippy::missing_panics_doc`, `rustdoc::broken_intra_doc_links`). Requests and replies of the `sugarplum-skylight-protocol` crates have [a shape of their own](#documentation-of-requests-and-replies).
 10. **Single-use helpers:** place a helper used by only one function inside that function (as a nested `fn` or closure), unless it has its own unit test. In `skylight/` of `sugarplum-windowserver-base`, a helper of one handler goes to the group's `helpers.rs` instead, unless it is a few lines nested in the handler (rule 1).
 11. **`const fn` and `#[inline]`:** mark functions `const fn` where possible (`clippy::missing_const_for_fn`). Use `#[inline]` only on small, non-generic `pub` functions called from other crates.
-12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum_models::paths` (`HostPath` and `DarlingPath`, taking the environment as an argument; only the `sugarplum-windowserver` binary calls `directories`).
+12. **Logging and runtime paths:** use `tracing-appender` (`rolling::never`: blocking in the readback library, non-blocking in the compositor and the Mach relay) and resolve runtime paths exclusively through `sugarplum-paths` (`HostPath` and `DarlingPath`; only the `sugarplum-windowserver` binary calls `directories`).
 13. **Test layout:** unit tests go in an inline `#[cfg(test)] mod tests { … }` at the bottom of the file they test. Tests that only need a crate's public API may go in the crate's `tests/` directory instead. A unit test sends a request with `ask` or `send` of `skylight/request.rs`, and only a malformed one or one on another port with `call` or `effects`. Never give a test module its own file under `src/`, except in the crates of the message groups (rule 1). A test of a message that needs `request::decode`, or a group its crate does not depend on, goes in `crates/skylight-protocol/meta/tests/`, in the file of its group.
    - **Test sockets go in `/tmp`,** not `std::env::temp_dir()`: a socket's path is limited to about 100 bytes, and `TMPDIR` can be long, as in `nix develop` on macOS.
 14. **State in parts:** each field of `WindowServer` is a part: a struct in a file named after its subject that owns everything about it, such as `Scene` (the windows and their order) or `Focus` (the front app and who gets the keys). Don't add a loose map, set, `Option`, counter or next id to `WindowServer`. Put new state in the part whose subject it is, or make a new part if there is none. `config`, `backings` and `clock` are the exceptions.
@@ -172,13 +174,13 @@ The labels come in this order, each at most once, and each ends with a period:
 
 ## Environment Variables
 
-Read every variable through [`sugarplum_models::env`](../crates/models/src/env.rs). The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions).
+Read every variable through [`sugarplum-env`](../crates/env/src/lib.rs). The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions).
 
 ## Unsafe Attributes per Crate
 
 The lint levels come from the workspace. Each crate root only states whether it may use `unsafe`, because the workspace default is `deny`:
 
-- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, every `sugarplum-skylight-protocol` crate and `sugarplum-mach-relay`.
+- `#![forbid(unsafe_code)]`: `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-keyboard`, `sugarplum-ipc`, `sugarplum-windowserver-base`, `sugarplum-logging`, every `sugarplum-skylight-protocol` crate and `sugarplum-mach-relay`.
 - `#![allow(unsafe_code)]`: `sugarplum-sys` and `sugarplum-windowserver`.
 - `sugarplum-layer-readback` allows it on the items that need it.
 

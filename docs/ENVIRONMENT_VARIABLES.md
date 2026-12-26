@@ -1,6 +1,6 @@
 # Environment variables
 
-The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum_models::env`](../crates/models/src/env.rs). Update this file when you add, rename or remove a variable.
+The variables Sugarplum reads, plus the outside ones it depends on. The naming rules are in [AGENTS.md](../AGENTS.md#tooling--repo-conventions). The Rust crates read theirs through [`sugarplum-env`](../crates/env/src/lib.rs). Update this file when you add, rename or remove a variable.
 
 Update any saved `A4D_*` settings to the corresponding `SUGARPLUM_*` names.
 
@@ -59,7 +59,7 @@ The `SUGARPLUM_HARNESS_*_VM_*` variables below are read by the Mac-side helpers 
 | `SUGARPLUM_HARNESS_DEBIAN_VM_USER`, `SUGARPLUM_HARNESS_BIGSUR_VM_USER` | SSH login of the guest. Required. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD`, `SUGARPLUM_HARNESS_BIGSUR_VM_PASSWORD` | Guest password for SSH and `sudo`. Required. Never printed or logged; keep it in the gitignored `.env`. `vm-stage.sh` and `vm-bootstrap.sh` write it into a mode 700 askpass script on the Debian VM. |
 | `SUGARPLUM_HARNESS_DEBIAN_VM_PORT`, `SUGARPLUM_HARNESS_BIGSUR_VM_PORT` | Optional host SSH port. Default: `SSH_PORT=` in the VM folder's `vm.conf`, else `2222` (Debian) or `2223` (Big Sur). |
-| `SUGARPLUM_HARNESS_MIG_RECORDINGS` | Read by the Rust test `crates/skylight-protocol/meta/tests/recordings.rs` (through `sugarplum_models::env`): the directory that holds the four `goal27-mig-*` scenario folders of `ws-dtrace.txt` recordings (`logs/vm/bigsur/scenarios-20261221`). Unset or missing, the test prints why and is skipped. Set, it checks that every recorded request of a typed routine encodes back to the bytes it arrived as. |
+| `SUGARPLUM_HARNESS_MIG_RECORDINGS` | Read by the Rust test `crates/skylight-protocol/meta/tests/recordings.rs` (through `sugarplum-env`): the directory that holds the four `goal27-mig-*` scenario folders of `ws-dtrace.txt` recordings (`logs/vm/bigsur/scenarios-20261221`). Unset or missing, the test prints why and is skipped. Set, it checks that every recorded request of a typed routine encodes back to the bytes it arrived as. |
 | `SUGARPLUM_HARNESS_QEMU_IMG` | `qemu-img` binary for `vm-snapshot.sh`. Default: `qemu-img` on `PATH`. |
 | `SUGARPLUM_HARNESS_ASKPASS_PASSWORD` | Internal: `vm-ssh.sh` and `vm-scp.sh` set it for the ssh child only so [`vm-askpass.sh`](../harness/vm/vm-askpass.sh) can print it. Do not set it yourself. |
 

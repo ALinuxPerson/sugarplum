@@ -8,7 +8,8 @@ fn main() -> std::process::ExitCode {
     use std::process::ExitCode;
 
     use sugarplum_mach_relay::relay::{Config, Relay, SERVICE_NAMES};
-    use sugarplum_models::{Pid, paths};
+    use sugarplum_models::Pid;
+    use sugarplum_paths as paths;
     use sugarplum_sys::{launch_services, mach};
 
     let log = paths::relay_log();

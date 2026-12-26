@@ -52,7 +52,7 @@ Guidance for coding agents working on Sugarplum.
 
 ## Build & Verification Workflows
 
-**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-keyboard`, the `sugarplum-skylight-protocol` crates, `sugarplum-models`, `sugarplum-ipc`, `sugarplum-logging`).
+**After modifying Rust code, run Clippy** with warnings as errors before reporting the work done: `just check` for the macOS-buildable crates, and `just build-windowserver --check` for the compositor or a crate it builds with (`sugarplum-windowserver`, `sugarplum-windowserver-base`, `sugarplum-keyboard`, the `sugarplum-skylight-protocol` crates, `sugarplum-models`, `sugarplum-env`, `sugarplum-paths`, `sugarplum-ipc`, `sugarplum-logging`).
 
 1. **Offline Checks (run locally on macOS)**:
    ```bash
@@ -84,7 +84,7 @@ Guidance for coding agents working on Sugarplum.
 ## Wayland & IPC / SHM Contract
 
 - **State ownership**: state that more than one process can see or change (window list and geometry, stacking, Spaces, pointer, modifiers, display configuration, menu bar layout) belongs in WindowServer (`sugarplum-windowserver-base`). SkyLight may cache it but not decide it. If the protocol can't carry it yet, extend the protocol; if that is too big for the task, say so and record the shortcut in an issue instead of adding it silently.
-- **Wire format, paths and pixels**: read [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) before changing frames, sockets, shared memory, runtime paths, pixel formats or layer readback. Resolve every runtime path through [`sugarplum_models::paths`](crates/models/src/paths.rs).
+- **Wire format, paths and pixels**: read [`docs/IPC_CONTRACT.md`](docs/IPC_CONTRACT.md) before changing frames, sockets, shared memory, runtime paths, pixel formats or layer readback. Resolve every runtime path through [`sugarplum-paths`](crates/paths/src/lib.rs).
 
 ## VM Test Constraints
 

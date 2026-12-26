@@ -37,10 +37,10 @@ mod imp {
     use sugarplum_ipc::mach::{FrontAppOutcome, MAX_PAYLOAD_LEN};
     use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
     use sugarplum_mach_relay::relay::{Config, Relay};
-    use sugarplum_models::paths::DarlingPath;
     use sugarplum_models::{
         MemoryAccess, MessageId, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
     };
+    use sugarplum_paths::DarlingPath;
     use sugarplum_skylight_protocol_base::message::{
         self, Descriptor as WireDescriptor, Disposition, Message, MessageBuilder, MigError,
     };

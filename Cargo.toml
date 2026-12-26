@@ -1,11 +1,13 @@
 [workspace]
 members = [
+    "crates/env",
     "crates/ipc",
     "crates/keyboard",
     "crates/layer-readback",
     "crates/logging",
     "crates/mach-relay",
     "crates/models",
+    "crates/paths",
     "crates/skylight-protocol/backing",
     "crates/skylight-protocol/base",
     "crates/skylight-protocol/connection",
@@ -32,12 +34,14 @@ edition = "2024"
 license = "MPL-2.0"
 
 [workspace.dependencies]
+sugarplum-env = { path = "crates/env" }
 sugarplum-ipc = { path = "crates/ipc" }
 sugarplum-keyboard = { path = "crates/keyboard" }
 sugarplum-layer-readback = { path = "crates/layer-readback" }
 sugarplum-logging = { path = "crates/logging" }
 sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-models = { path = "crates/models" }
+sugarplum-paths = { path = "crates/paths" }
 sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
 sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }

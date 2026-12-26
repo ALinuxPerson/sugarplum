@@ -506,7 +506,7 @@ fn differing(left: &[u8], right: &[u8]) -> String {
 
 #[test]
 fn recorded_requests_round_trip() {
-    let Some(root) = sugarplum_models::env::harness::mig_recordings() else {
+    let Some(root) = sugarplum_env::harness::mig_recordings() else {
         eprintln!(
             "skipped: SUGARPLUM_HARNESS_MIG_RECORDINGS is not set (it names logs/vm/bigsur/scenarios-20261221)"
         );

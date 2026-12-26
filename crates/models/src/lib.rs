@@ -1,17 +1,15 @@
 //! Plain data shared by WindowServer and its clients: IDs, desktop geometry, the
-//! integer sets both sides use, times, runtime paths and environment variables.
+//! integer sets both sides use, and times.
 
 #![forbid(unsafe_code)]
 
 pub mod bitmap;
 pub mod display;
-pub mod env;
 pub mod geometry;
 pub mod id;
 pub mod input;
 pub mod mach;
 pub mod menu_bar;
-pub mod paths;
 pub mod process;
 pub mod space;
 pub mod status;

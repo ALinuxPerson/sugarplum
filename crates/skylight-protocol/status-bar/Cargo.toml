@@ -10,6 +10,5 @@ workspace = true
 [dependencies]
 sugarplum-models.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
-sugarplum-skylight-protocol-transaction.workspace = true
 
 euclid.workspace = true

@@ -12,15 +12,12 @@ use sugarplum_models::{
     StatusItemRegistration, WindowId, WindowLevel, WindowLocal,
 };
 use sugarplum_skylight_protocol_base::body::BodyReader;
-use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
+use sugarplum_skylight_protocol_base::fields::{DisplayIdentifier, NO_PREFERRED_POSITION};
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 /// The most bytes of a list that go in the message itself: `cmp edx, 0x4000` in `__XTransactionCommitAsync`.
 pub const MAX_INLINE_LIST: usize = 0x4000;
-
-/// The preferred position of a status item that has none.
-pub const NO_PREFERRED_POSITION: f32 = f32::MAX;
 
 /// `TransactionCommitAsync` (29629): apply a transaction.
 ///

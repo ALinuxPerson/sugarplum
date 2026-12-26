@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MigError};
 use sugarplum_skylight_protocol_base::replies::{WordsReply, array_reply, bool_reply};
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_session::RECORDED_DEVICES;
 use sugarplum_skylight_protocol_session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
 
 use super::*;
@@ -429,5 +430,31 @@ fn a_cursors_images_lie_inside_its_pixels() {
     ] {
         let refused = Err(MigError::CgIllegalArgument);
         assert_eq!(decode(outside), refused, "{outside:?}");
+    }
+}
+
+#[test]
+fn the_recorded_color_spaces_and_devices_read() {
+    for id in RECORDED_COLOR_SPACES {
+        let color_space = recorded_color_space(id).unwrap();
+        assert!(color_space.is_readable(), "color space {:#x}", id.0);
+    }
+    assert!(RECORDED_DEVICES.read().is_some());
+}
+
+#[test]
+fn bytes_that_do_not_read_are_carried_unchanged() {
+    for bytes in [&b""[..], b"nope", b"bplist00 nothing"] {
+        let plist = Plist::from(bytes.to_vec());
+        assert_eq!(plist.read(), None);
+        let request = RegisterColorSpace {
+            color_space: plist.into(),
+        };
+        let payload = request.encode();
+        let message = Message::parse(&payload).unwrap();
+        assert_eq!(message.region(0), Some(bytes));
+        let decoded = RegisterColorSpace::decode(&message).unwrap();
+        assert_eq!(decoded, request);
+        assert_eq!(decoded.color_space.as_ref(), bytes);
     }
 }

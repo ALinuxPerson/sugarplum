@@ -1,4 +1,4 @@
-//! The replies that routines of several modules have in common: a status alone, or with some words, a boolean or an
+//! The replies that routines of several groups have in common: a status alone, or with some words, a boolean or an
 //! out-of-line array.
 
 use std::marker::PhantomData;

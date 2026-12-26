@@ -44,7 +44,7 @@
 //!
 //! A stub refuses a request that is not exactly as long as its fields say, so a decoder ends with
 //! [`BodyReader::finish`]. The rules are from the disassembly of the server stubs in SkyLight 20G1443;
-//! `tests/stub_errors.rs` names the stubs and tests each rule.
+//! `meta/tests/stub_errors.rs` names the stubs and tests each rule.
 
 use euclid::{Rect, Transform2D};
 use sugarplum_models::{

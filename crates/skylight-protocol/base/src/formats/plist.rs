@@ -373,6 +373,32 @@ mod tests {
     }
 
     #[test]
+    fn hostile_plists_are_refused_without_panicking() {
+        assert_eq!(read(b""), None);
+        assert_eq!(read(b"nope"), None);
+        assert_eq!(read(b"bplist00"), None);
+        // The object count, the root's index and the table's offset, near the top of the range.
+        let plist = write(&Value::from("abc"));
+        for back in [24, 16, 8] {
+            for number in [u64::MAX, 1 << 63, 1 << 32] {
+                let mut plist = plist.clone();
+                let at = plist.len() - back;
+                plist[at..at + 8].copy_from_slice(&number.to_be_bytes());
+                assert_eq!(read(&plist), None, "{number:#x} at {back} from the end");
+            }
+        }
+        // Widths of the offsets and of the references that the crate does not read.
+        for back in [26, 25] {
+            for width in [0, 5, 9, 0xff] {
+                let mut plist = plist.clone();
+                let at = plist.len() - back;
+                plist[at] = width;
+                assert_eq!(read(&plist), None, "width {width} at {back} from the end");
+            }
+        }
+    }
+
+    #[test]
     fn the_offset_table_does_not_truncate_a_big_plist() {
         // More than 64 KiB of objects: offsets need three or four bytes. The strings differ, or the writer would store one.
         let big = keyed((0..400).map(|n| Value::from(format!("{n:0300}"))));

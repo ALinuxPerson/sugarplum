@@ -44,37 +44,6 @@ fn a_spaces_name_is_an_inline_string() {
 }
 
 #[test]
-fn a_displays_identifier_is_its_uuid_or_any_other_text() {
-    let main = "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF";
-    for (text, want) in [
-        (main, DisplayIdentifier::Uuid(DisplayUuid::MAIN)),
-        ("Main", DisplayIdentifier::Other("Main".into())),
-        (
-            &main.to_lowercase(),
-            DisplayIdentifier::Other(main.to_lowercase()),
-        ),
-    ] {
-        let identifier = DisplayIdentifier::from(text.to_string());
-        assert_eq!(identifier, want);
-        assert_eq!(identifier.to_string(), text);
-    }
-}
-
-#[test]
-fn a_displays_identifier_names_the_display_apples_server_finds() {
-    let uuid = |text: &str| DisplayIdentifier::from(text.to_string()).uuid();
-    let other: DisplayUuid = "A4DA117B-2067-4430-8001-000000000001".parse().unwrap();
-    assert_eq!(uuid(&other.to_string()), Some(other));
-    assert_eq!(uuid(&other.to_string().to_lowercase()), Some(other));
-    for main in ["Main", "00000000-0000-0000-0000-000000000000"] {
-        assert_eq!(uuid(main), Some(DisplayUuid::MAIN));
-    }
-    for none in ["", "main", "Displays"] {
-        assert_eq!(uuid(none), None);
-    }
-}
-
-#[test]
 fn a_role_window_is_named_after_its_displays_text() {
     // No recording has this request: the bytes are what the client's disassembly writes for Finder's call.
     let request = |display: &str, role, wid| ManagedDisplaySetRoleWindow {

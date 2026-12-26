@@ -1,5 +1,5 @@
 //! The macros that declare messages: `request!` for one routine's request, `reply!` for a reply of a fixed size, `calls!`
-//! for the enum of a module's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
+//! for the enum of a group's requests, and `wire!` for the types of fields that only wrap a number or a set of flags.
 //!
 //! # `request!`
 //!
@@ -362,7 +362,8 @@ macro_rules! calls {
     };
 }
 
-/// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [`macros`](crate::macros) module describes.
+/// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [`macros`](crate::macros) module
+/// describes.
 #[macro_export]
 macro_rules! wire {
     (newtype Field: $($name:ty),+ $(,)?) => {$(

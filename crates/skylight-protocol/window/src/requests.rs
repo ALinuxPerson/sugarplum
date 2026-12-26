@@ -612,7 +612,7 @@ pub struct ShapeWindow {
 ///   that goes to `WSCALayerBackingInitialize`. The region is the window's initial shape.
 /// - **Reply:** [`CreateWindowReply`](super::CreateWindowReply), or status 1000 for a zero-size region (a null address)
 ///   or bytes that are no region, 1001 for a backing type other than 2, 3 and 5, and `MIG_TYPE_ERROR` for a descriptor
-///   that is not an out-of-line region of the body's count; `tests/stub_errors.rs` has each.
+///   that is not an out-of-line region of the body's count; `meta/tests/stub_errors.rs` has each.
 /// - **Samples:** 80. The backing type is 2 in 48 and 5 in 32, the flags are `0x20d` in 8, `0x94` in 40 and 0 in 32,
 ///   and the tags and the last word are 0 in all.
 ///

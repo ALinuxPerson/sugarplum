@@ -40,7 +40,8 @@ fn every_recorded_window_request_decodes_and_encodes_back_to_the_recorded_bytes(
         // The request, byte for byte: what was decoded is what is encoded (the recordings test does this for all of them).
         assert_eq!(again, request, "encode of the decoded {id}");
     }
-    // The fixture has every routine this module types but `SetKeyTranslationTable`, whose recorded table the dump cut short.
+    // The fixture has every routine the `window` crate types but `SetKeyTranslationTable`, whose recorded table the
+    // dump cut short.
     assert_eq!(seen.len(), 57, "{seen:?}");
 }
 

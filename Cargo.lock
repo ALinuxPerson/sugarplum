@@ -2009,7 +2009,6 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
- "sugarplum-skylight-protocol-transaction",
 ]
 
 [[package]]

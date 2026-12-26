@@ -152,6 +152,9 @@ def check_root(text, members):
     for member in listed:
         if GLOB.search(member):
             yield line, f"name every crate in `members` instead of the glob `{member}`"
+    for previous, member in zip(listed, listed[1:]):
+        if member < previous:
+            yield line, f"`{member}` must be sorted before `{previous}` in `members`"
     for directory in members.values():
         if directory not in listed:
             yield line, f"add `{directory}` to `members`"
@@ -264,6 +267,7 @@ def self_test():
         (', "crates/group/d"]', "]", 2, "add `crates/group/d` to `members`"),
         ('"crates/a", ', "", 2, "add `crates/a` to `members`"),
         ('"crates/group/d"]', '"crates/group/*"]', 2, "instead of the glob `crates/group/*`"),
+        ('"crates/a", "crates/a-base"', '"crates/a-base", "crates/a"', 2, "`crates/a` must be sorted before `crates/a-base`"),
         ('sugarplum-group-d = { path = "crates/group/d" }\n', "", 4, "declare the workspace crate `sugarplum-group-d`"),
         ('libc = "0.2"', 'zlib = "0.2"', 10, "sorted before `zlib`"),
         ('\nlibc = "0.2"', 'libc = "0.2"', 8, "exactly one blank line"),

@@ -1,4 +1,5 @@
-//! The session requests of the recordings, decoded by [`decode`], and the replies that Big Sur's WindowServer built for them.
+//! The session requests of the recordings, decoded by [`decode`], and the replies that Big Sur's WindowServer built for
+//! them.
 
 use euclid::{Rect, point2, size2};
 use sugarplum_models::{
@@ -645,10 +646,4 @@ fn whole_replies_the_recordings_do_not_pin() {
         3, 0, 4, 0,
     ];
     assert_eq!(spaces.encode(), payload(expected));
-}
-
-#[test]
-fn the_recorded_devices_are_a_plist() {
-    use sugarplum_skylight_protocol::session::RECORDED_DEVICES;
-    assert!(RECORDED_DEVICES.as_bytes().starts_with(b"bplist00") && RECORDED_DEVICES.len() == 827);
 }

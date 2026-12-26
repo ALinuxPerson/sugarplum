@@ -247,3 +247,25 @@ fn how_long_an_app_is_unresponsive_is_a_float() {
     };
     assert_eq!(words(stuck), [0, 1, 0, 0x4020_0000, 3]);
 }
+
+#[test]
+fn the_recorded_devices_are_a_plist() {
+    assert!(RECORDED_DEVICES.as_bytes().starts_with(b"bplist00") && RECORDED_DEVICES.len() == 827);
+}
+
+#[test]
+fn a_constant_equals_the_same_bytes_from_a_vec() {
+    const DEVICES: Plist = RECORDED_DEVICES;
+    assert_eq!(DEVICES, Plist::from(DEVICES.as_bytes().to_vec()));
+    assert_eq!(Plist::from_static(b""), Plist::default());
+}
+
+#[test]
+fn a_recorded_plist_cut_short_anywhere_is_refused_without_panicking() {
+    let devices = RECORDED_DEVICES;
+    let plist = devices.as_bytes();
+    for length in 0..plist.len() {
+        let cut = Plist::from(plist[..length].to_vec());
+        assert_eq!(cut.read(), None, "{length} bytes");
+    }
+}

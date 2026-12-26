@@ -1,10 +1,10 @@
 //! How a preferred position is encoded, and the unit of the metrics' count.
 
 use sugarplum_skylight_protocol_base::body::Field;
+use sugarplum_skylight_protocol_base::fields::NO_PREFERRED_POSITION;
 use sugarplum_skylight_protocol_base::formats::plist::Plist;
 use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsReply, WordsRoutine};
 use sugarplum_skylight_protocol_base::routine::ReplyMessage;
-use sugarplum_skylight_protocol_transaction::NO_PREFERRED_POSITION;
 
 use crate::replies::PreferredPositionReply;
 use crate::requests::{CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition};

@@ -3,14 +3,15 @@
 use std::time::Duration;
 
 use euclid::Transform2D;
-use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacement, WindowId};
+use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacement, WindowLocal};
+use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    FoundWindow, GetWindowRightHolder, GetWindowTransform, PropertyValue, WindowCall, WindowRight,
-    WindowTransformReply,
+    FoundWindow, GetWindowRightHolder, GetWindowTransform, WindowRight, WindowTransformReply,
 };
 
-use crate::skylight::handler::{Answer, Outcome};
+use crate::limits::MAX_BLOB_BYTES;
+use crate::skylight::handler::Answer;
 use crate::window::WindowAttributes;
 use crate::{Backings, HitStart, Outgoing, Window, WindowKey, WindowServer};
 
@@ -29,77 +30,6 @@ impl<B: Backings> WindowServer<B> {
         })
     }
 
-    /// The limit (see [`crate::limits`]) that a request would pass, if any.
-    pub(super) fn over_window_limit(
-        &self,
-        client: ConnectionId,
-        key: WindowKey,
-        call: &WindowCall,
-    ) -> Option<&'static str> {
-        use crate::limits::{
-            MAX_BLOB_BYTES, MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_CONNECTION,
-            MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
-        };
-        use WindowCall as W;
-        let region_bytes = |region: &sugarplum_skylight_protocol::formats::region::Region<
-            sugarplum_models::WindowLocal,
-        >| { region.encode().len() };
-        let set = self.window(key).map(|win| &win.attributes);
-        match call {
-            W::SetProperty(request) => {
-                let size = match &request.value {
-                    PropertyValue::Other(plist) => plist.len(),
-                    PropertyValue::String(text) => text.len(),
-                    PropertyValue::Bool(_) | PropertyValue::Real(_) => 8,
-                };
-                let held = set.map_or(0, |set| set.properties.len());
-                let new = set.is_none_or(|set| !set.properties.contains_key(&request.key));
-                let on_connection: usize = self
-                    .windows
-                    .iter()
-                    .filter(|win| win.owner() == client)
-                    .map(|win| win.attributes.properties.len())
-                    .sum();
-                if size > MAX_PROPERTY_BYTES {
-                    Some("property value bytes")
-                } else if new && held >= MAX_PROPERTIES_PER_WINDOW {
-                    Some("properties per window")
-                } else if new && on_connection >= MAX_PROPERTIES_PER_CONNECTION {
-                    Some("properties per connection")
-                } else {
-                    None
-                }
-            }
-            W::SetRegion(request) => {
-                let new = set.is_none_or(|set| !set.regions.contains_key(&request.name));
-                let held = set.map_or(0, |set| set.regions.len());
-                if region_bytes(&request.region) > MAX_BLOB_BYTES {
-                    Some("region bytes")
-                } else if new && held >= MAX_NAMED_REGIONS_PER_WINDOW {
-                    Some("named regions per window")
-                } else {
-                    None
-                }
-            }
-            W::Shape(request) => {
-                (region_bytes(&request.shape) > MAX_BLOB_BYTES).then_some("shape bytes")
-            }
-            W::OpaqueShape(request) => {
-                (region_bytes(&request.shape) > MAX_BLOB_BYTES).then_some("shape bytes")
-            }
-            W::EventShape(request) => {
-                (region_bytes(&request.shape) > MAX_BLOB_BYTES).then_some("shape bytes")
-            }
-            W::ShadowProperties(request) => {
-                (request.plist.len() > MAX_BLOB_BYTES).then_some("shadow properties bytes")
-            }
-            W::CornerMask(request) => (request.parameters.len().saturating_add(request.mask.len())
-                > MAX_BLOB_BYTES)
-                .then_some("corner mask bytes"),
-            _ => None,
-        }
-    }
-
     /// Store what a client set on a window.
     pub(super) fn set_on_window(
         &mut self,
@@ -114,67 +44,6 @@ impl<B: Backings> WindowServer<B> {
     pub(super) fn change_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
         self.set_window_title(key, title, fx);
         self.tell_clients(fx);
-    }
-}
-
-/// The outcome of a request that [`run`](crate::skylight::handler::run) does not log.
-pub(super) const fn outcome(call: &WindowCall) -> Outcome {
-    use WindowCall as W;
-    match call {
-        W::Shape(_)
-        | W::SetLevel(_)
-        | W::SetResolution(_)
-        | W::SetHasAlpha(_)
-        | W::DeferredOrdering(_)
-        | W::SetTransform(_)
-        | W::SetAlpha(_)
-        | W::OrderFront(_)
-        | W::MoveOnSeed(_)
-        | W::SetRegion(_)
-        | W::DeleteRegion(_) => Outcome::Answered,
-        _ => Outcome::Stored,
-    }
-}
-
-/// The message id of a decoded request, for the status a refusal answers with.
-pub(super) fn request_id(call: &WindowCall) -> sugarplum_models::MessageId {
-    // The request's header says it; every typed request encodes with its own id.
-    sugarplum_skylight_protocol::message::Message::parse(&call.encode())
-        .map_or(sugarplum_models::MessageId(0), |message| message.header.id)
-}
-
-/// The window a request names, for the requests that change one.
-pub(super) const fn named_window(call: &WindowCall) -> WindowId {
-    use WindowCall as W;
-    match call {
-        W::TrustedForObscuring(r) => r.wid,
-        W::Shape(r) => r.wid,
-        W::OpaqueShape(r) => r.wid,
-        W::EventShape(r) => r.wid,
-        W::SetTransform(r) => r.wid,
-        W::SetAlpha(r) => r.wid,
-        W::SetLevel(r) => r.wid,
-        W::SetEventMask(r) => r.wid,
-        W::SetResolution(r) => r.wid,
-        W::SetHasAlpha(r) => r.wid,
-        W::SetOneShot(r) => r.wid,
-        W::SetColorProfile(r) => r.wid,
-        W::EnableOcclusion(r) => r.wid,
-        W::SetProperty(r) => r.wid,
-        W::DeleteProperty(r) => r.wid,
-        W::MoveOnSeed(r) => r.wid,
-        W::ShadowParameters(r) => r.wid,
-        W::ActiveShadow(r) => r.wid,
-        W::KeyAppearance(r) => r.wid,
-        W::MainAppearance(r) => r.wid,
-        W::ShadowProperties(r) => r.wid,
-        W::CornerMask(r) => r.wid,
-        W::SetRegion(r) => r.wid,
-        W::DeleteRegion(r) => r.wid,
-        W::OrderFront(r) => r.wid,
-        W::Constraints(r) => r.wid,
-        W::DeferredOrdering(r) => r.wid,
-        _ => WindowId::NONE,
     }
 }
 
@@ -211,6 +80,11 @@ pub(super) fn window_transform(
             transform: stored.map_or_else(Transform2D::identity, |held| held.transform),
         }
     }
+}
+
+/// The limit ([`crate::limits`]) that a shape would pass, if any.
+pub(super) fn over_shape_limit(shape: &Region<WindowLocal>) -> Option<&'static str> {
+    (shape.encode().len() > MAX_BLOB_BYTES).then_some("shape bytes")
 }
 
 /// How long a fade of so many seconds lasts, in whole milliseconds. Over a minute is not a fade, and a NaN is no time.

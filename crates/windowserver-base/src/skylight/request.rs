@@ -131,7 +131,7 @@ impl<B: Backings> WindowServer<B> {
             Call::SessionDeathWatchPort(request) => run(request, cx),
             Call::GetDevices(request) => run(request, cx),
             Call::GetDisplaySystemState(request) => run(request, cx),
-            Call::Window(call) => return window::window_call(call, cx),
+            Call::Window(call) => window::window_call(call, cx),
             Call::Connection(call) => return self.connection_call(client, pid, call, fx),
             Call::Spaces(call) => spaces::space_call(call, cx),
             Call::Backing(call) => backing::backing_call(call, cx),

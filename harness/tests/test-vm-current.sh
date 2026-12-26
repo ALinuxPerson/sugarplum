@@ -17,17 +17,17 @@ unset "${!SUGARPLUM_@}"
 
 # --- the fake repository --------------------------------------------------------------------------------------------
 r=$T/repo
-mkdir -p "$r"/{harness/{vm,tools,tests,probes,macos-probe},session/sddm,compat/{src,shims},rust/{crates/ws/src,scripts},scripts,config/cache-allowlists,patches/{darling,dyld},docs}
+mkdir -p "$r"/{harness/{vm,tools,tests,probes,macos-probe},session/sddm,compat/{src,shims},rust/{crates/ws/src,scripts},scripts,config/cache-allowlists,docs}
 cp "$repo"/harness/vm/*.sh "$r/harness/vm/"
 cp "$repo/harness/tools/tree-sig.py" "$r/harness/tools/"
-cp "$repo/scripts/in-submodule.sh" "$r/scripts/"
+cp "$repo"/scripts/{in-submodule,submodule-pin}.sh "$r/scripts/"
 cp "$here/sugarplum-vm-binaries.sh" "$r/harness/tests/"
 printf '%s\n' SUGARPLUM_HARNESS_DEBIAN_VM_USER=tester "SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD=\"a pass'word\"" SUGARPLUM_HARNESS_DEBIAN_VM_PORT=1 > "$r/.env"
 echo 'one' > "$r/rust/crates/ws/src/main.rs"
-for f in rust/{Cargo.toml,Cargo.lock,flake.nix,flake.lock} compat/build-lib.sh compat/src/a.c compat/shims/a.c harness/probes/a.c patches/dyld/a.patch \
+for f in rust/{Cargo.toml,Cargo.lock,flake.nix,flake.lock} compat/build-lib.sh compat/src/a.c compat/shims/a.c harness/probes/a.c \
     harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py session/sugarplum-session.sh \
     session/sddm/sugarplum.desktop session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
-    config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt patches/darling/a.patch docs/a.md; do echo "$f" > "$r/$f"; done
+    config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt docs/a.md; do echo "$f" > "$r/$f"; done
 # Each build logs its name, does what the file $T/hook says, and writes what it was built from.
 cat > "$T/build-lib.sh" <<'SH'
 set -e
@@ -60,7 +60,15 @@ builder compat/shims/build-apple-db.sh apple-db dist/apple-lsd/db/lsd
 builder compat/shims/build-apple-icons.sh apple-icons dist/apple-lsd/icons/iconservicesd
 builder scripts/build-dyld-probe.sh dyld-cache-probe dist/dyld-cache-probe
 builder harness/macos-probe/build.sh trace dist/macos-probe/libsugarplum-trace.dylib
-darling='darling-24865bfc2675-x86_64-debian13'
+mkdir -p "$r/scripts/container"
+echo probe > "$r/scripts/container/build-dyld-probe-inner.sh"
+# darling and darling-dyld are only pinned, not checked out.
+git init -q "$r"
+pin() { git -C "$r" update-index --add --cacheinfo "160000,$2,$1"; } # NAME COMMIT
+pin1=$(printf '1%.0s' {1..40}) pin2=$(printf '2%.0s' {1..40}) dyld1=$(printf 'd%.0s' {1..40}) dyld2=$(printf 'e%.0s' {1..40})
+pin darling "$pin1"
+pin darling-dyld "$dyld1"
+darling="darling-${pin1:0:12}-x86_64-debian13"
 for f in usr/local/bin/darling usr/local/bin/darlingserver usr/local/libexec/darling/usr/libexec/darling/mldr \
     usr/local/libexec/darling/usr/lib/dyld usr/local/libexec/darling/usr/sbin/iokitd; do
     mkdir -p "$T/vmroot/${f%/*}"
@@ -74,7 +82,7 @@ for d in "$r/rust" "$r/compat"; do
     git -C "$d" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm one
 done
 tar --zstd -C "$T/vmroot" -cf "$r/dist/$darling.tar.zst" usr
-echo "patch: $(shasum -a 256 < "$r/patches/darling/a.patch" | cut -d' ' -f1) a.patch" > "$r/dist/$darling.manifest.txt"
+printf 'commit: %s\nupstream: %s\n' "$pin1" "$pin2" > "$r/dist/$darling.manifest.txt"
 
 # --- the fake VM ----------------------------------------------------------------------------------------------------
 vm=$T/vm
@@ -148,6 +156,8 @@ cmp -s "$vm/logs/manifest.sha256" "$vm/sugarplum-work/stage/manifest.sha256" || 
 for d in rust compat; do
     grep -qx "# submodule $d $(git -C "$r/$d" rev-parse HEAD)" "$vm/logs/manifest.sha256" || fail "the manifest does not name the commit of $d"
 done
+grep -qx "# submodule darling $pin1" "$vm/logs/manifest.sha256" && grep -qx "# submodule darling-dyld $dyld1" "$vm/logs/manifest.sha256" ||
+    fail 'the manifest does not name the pins of darling and darling-dyld'
 if grep -rq "pass'word\|vm-askpass" "$vm/logs"; then fail 'the logs mention the askpass script'; fi
 [[ $(sh "$vm/sugarplum-work/stage/vm-askpass.sh") == "a pass'word" ]] || fail 'the askpass script'
 [[ -z $(find "$vm" -name '.incoming*') && ! -e $r/target/vm-stage/manifest.sha256.files ]] || fail 'temporary files are left'
@@ -314,9 +324,28 @@ stopped && said "there is no file $T/none" || fail 'an override without a file'
 unset SUGARPLUM_HARNESS_WINDOWSERVER_BIN
 vm_test
 ran && [[ $(cat "$ws") == *five* ]] && ! said 'NOT THE CURRENT TREE' || fail 'the run after the override'
-echo more >> "$r/patches/darling/a.patch"
+
+# --- the pins of darling and darling-dyld ---------------------------------------------------------------------------
+pin darling-dyld "$dyld2"
 vm_test
-ran && said '*** NOT THE CURRENT TREE: Darling was built with other patches' && said 'BINARIES NOT THE CURRENT TREE' || fail 'a changed Darling patch is not reported'
+ran && [[ $(builds) == dyld-cache-probe ]] && grep -qx "# submodule darling-dyld $dyld2" "$vm/logs/manifest.sha256" || fail "another probe commit: built '$(builds)'"
+echo changed >> "$r/scripts/container/build-dyld-probe-inner.sh"
+vm_test
+ran && [[ $(builds) == dyld-cache-probe ]] || fail "another probe script: built '$(builds)'"
+sed -i.bak "s/^commit: .*/commit: $pin2/" "$r/dist/$darling.manifest.txt"
+vm_test
+ran && said "*** NOT THE CURRENT TREE: Darling was built from $pin2" && said 'BINARIES NOT THE CURRENT TREE' || fail 'an archive of another commit is not reported'
+mv "$r/dist/$darling.manifest.txt.bak" "$r/dist/$darling.manifest.txt"
+pin darling "$pin2"
+vm_test
+stopped && [[ -z $(builds) ]] && said 'Darling has not been built from the pinned fork yet' && said 'run just build-darling' ||
+    fail 'a pinned Darling without its archive did not stop the test'
+git -C "$r" rm -q --cached darling
+vm_test
+stopped && said 'this repository pins no commit of darling' || fail 'a missing pin did not stop the test'
+pin darling "$pin1"
+vm_test
+ran && ! said 'NOT THE CURRENT TREE' || fail 'the run after the pin came back'
 
 # The tracer is built and staged for the runs that use it.
 SUGARPLUM_HARNESS_SKYLIGHT_TRACE=1 vm_test

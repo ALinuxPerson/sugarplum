@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# Offline checks (Mac) for the mldr DSMOS decryption in patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch.
-# Extracts the new dsmos/blowfish sources from the patch, builds them with harness/test-dsmos.c and checks key
+# Checks (Mac) for the DSMOS decryption in the loader of our Darling fork, offline once its sources are here.
+# Gets the dsmos/blowfish sources with darling-mldr-sources.sh, builds them with harness/test-dsmos.c and checks key
 # rejection (missing, 63 bytes, case-flipped) and acceptance of DARLING_DSMOS_KEY from .env, then decrypts two Finder
 # pages from media/. The key is read from .env, passed through the environment and never printed.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/../.." && pwd)
-patch=$root/patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch
 finder=$root/media/20G1443/root/System/Library/CoreServices/Finder.app/Contents/MacOS/Finder
 finder_sha=5d7d0db44dbe733892220377c67e7417ba4b918abde4d347433a0f24badd1e82
 tmp=$(mktemp -d)
@@ -15,9 +14,9 @@ check() { # check NAME EXPECTED ACTUAL
     if [[ $2 == "$3" ]]; then echo "PASS $1"; else echo "FAIL $1 (expected $2, got $3)"; fail=1; fi
 }
 
-mkdir "$tmp/src"
-(cd "$tmp/src" && git apply --whitespace=nowarn --include='*/dsmos.*' --include='*/mldr_blowfish.*' "$patch")
-src=$tmp/src/src/startup/mldr
+src=$tmp/src
+mkdir "$src"
+"$root/harness/tools/darling-mldr-sources.sh" "$src"
 clang -Wall -Wextra -I"$src" "$root/harness/tests/test-dsmos.c" "$src/dsmos.c" "$src/mldr_blowfish.c" -o "$tmp/test-dsmos"
 
 key=

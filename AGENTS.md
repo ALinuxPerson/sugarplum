@@ -5,7 +5,7 @@ Guidance for coding agents working on Sugarplum.
 ## Start Here & Project Goal
 
 - Read [`HANDOFF.md`](HANDOFF.md) first for the latest logs and verified framework state, [`ROADMAP.md`](ROADMAP.md) for priorities and acceptance tests, and [`ANALYSIS.md`](docs/analysis/ANALYSIS.md) for overall architecture context.
-- **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on Darling (`24865bfc2675469af58f894c72dc68db4a6c2bd1` + [`patches/darling/series`](patches/darling/series)) on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
+- **Objective**: Run unmodified Apple macOS Big Sur 11.7.11 (`20G1443`, Intel `x86_64`) desktop apps (`Calculator.app` first, then `Finder`, `Dock`, etc.) through Apple's frameworks on [our fork of Darling](https://github.com/SugarplumProject/darling/tree/sugarplum), at the commit pinned in `darling`, on Linux (`Debian 13` `x86_64`), backed by a native Wayland compositor daemon without X11/Xephyr.
 - **Working control**: Original Big Sur Calculator displays `5` after `2 + 3 =` on the Debian 13 VM with Apple AppKit and native Wayland. Preserve the [standalone control](docs/archive/checkpoints.md#big-sur-calculator-on-the-debian-13-vm) and the [paired workflow](docs/archive/checkpoints.md#paired-startup-lock-cycle-on-the-debian-13-vm).
 
 ## Agent Roles (Orchestrator / Coder)
@@ -48,7 +48,7 @@ Guidance for coding agents working on Sugarplum.
 - [`rust/crates/layer-readback/`](https://github.com/SugarplumProject/rust/blob/main/crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](https://github.com/SugarplumProject/rust/blob/main/crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
 - [`compat/`](https://github.com/SugarplumProject/compat/blob/main/README.md) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
-- **Submodules**: `rust/`, `compat/`, [`skylight-protocol/`](https://github.com/SugarplumProject/skylight-protocol) (WindowServer's Mach messages, documentation only) and [`macos-internals/`](https://github.com/SugarplumProject/macos-internals) are repositories of their own, pinned here. Each builds and checks without the others. Get them with `git submodule update --init`, also in a new worktree.
+- **Submodules** (the [Darling forks](#darling-changes) are apart): `rust/`, `compat/`, [`skylight-protocol/`](https://github.com/SugarplumProject/skylight-protocol) (WindowServer's Mach messages, documentation only) and [`macos-internals/`](https://github.com/SugarplumProject/macos-internals) are repositories of their own, pinned here. Each builds and checks without the others. Get them with `git submodule update --init`, also in a new worktree.
   - To change one, work on its `main` branch in the submodule folder, run `just check` there, and commit and push it **before** the commit here that moves the pin. The rules on consent and the agent lock cover them too: the lock of this working tree covers its submodules, and the hooks take it for changes inside them. Run `just install-git-hooks` once per clone.
   - A change to several repositories is one commit in each, with the same `Refs SugarplumProject/sugarplum#N`. If a push to a submodule fails, don't push the pin.
   - Name issues in full in their files and commit messages (`SugarplumProject/sugarplum#128`). Issues exist only in this repository.
@@ -86,7 +86,7 @@ Guidance for coding agents working on Sugarplum.
    - After changing the compositor, also run it with `--check` (Linux Clippy, rustdoc and test binaries) or `--test` (`just test-linux`: the same, then every test binary in a `linux/amd64` container, nonzero exit on a failure); `just check` does not build that crate.
 
 4. **Experimental `dyld-cache-probe`**:
-   - Rebuilt via `just build-dyld-probe` ([`scripts/build-dyld-probe.sh`](scripts/build-dyld-probe.sh), which runs `patches/dyld/build-probe.sh` against the Darling volumes).
+   - Rebuilt via `just build-dyld-probe` ([`scripts/build-dyld-probe.sh`](scripts/build-dyld-probe.sh), which builds the pinned commit of `darling-dyld` in the Darling volumes).
    - Deploy **only** into the isolated experiment prefix (`$DPREFIX/usr/lib/dyld`), never into `/usr/local/libexec/darling/usr/lib/dyld`.
 
 ## Wayland & IPC / SHM Contract
@@ -121,13 +121,13 @@ Guidance for coding agents working on Sugarplum.
 
 ## Darling Changes
 
-Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep the [patch series](patches/darling/series) small and temporary, because every patch makes each Darling rebase more expensive.
+Sugarplum runs Apple's own frameworks and apps on Darling's runtime. Darling work is in scope only where that path needs it. Keep our changes small and temporary, because every one makes each Darling rebase more expensive. They are commits in our forks, one per fix, pinned here in `darling` and `darling-dyld`. Both folders stay empty: the build fetches the pinned commits. Read [`docs/DARLING_FORKS.md`](docs/DARLING_FORKS.md) before you change a fork or move a pin.
 
-- **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every patch in the series is like this.
+- **In scope**: a Darling bug or gap that stops Apple's binaries in one of our runners, such as the `mldr` loader, darlingserver, kernel emulation or system daemons like `iokitd`. Every fix in the forks is like this.
 - **Out of scope**: Darling's own replacements for Apple frameworks and apps that this project bypasses: its Cocotron-based AppKit, stub SkyLight, Finder, System Preferences and X11/Wayland window path. If Darling's version of a library loads where Apple's should, fix the image list ([`calculator-boundary-selection.txt`](config/cache-allowlists/calculator-boundary-selection.txt) or an app's own list), not Darling.
 - **Deciding where a fix goes**, in order:
-  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why the pixel readback is an inserted library, not a Darling patch.
-  2. If it must change Darling's core, add one minimal patch per issue to the series with a one-line reason. Write it so upstream could accept it, offer it upstream, and drop it when a pin bump brings in the fix.
+  1. If it can be done outside Darling, do it there: an overlay library, one of our Rust services, an inserted library or the harness. This is why the pixel readback is an inserted library, not a change to Darling.
+  2. If it must change Darling's core, add one minimal commit per issue to the fork, and give the reason in its message. Write it so upstream could accept it, offer it upstream, and drop it when a pin bump brings in the fix.
   3. If it is a whole Darling subsystem, such as the ARM64 port, Metal on Vulkan or XPC shared memory, use upstream's work, patch only the blockers our runners hit, and record the dependency in [`ROADMAP.md`](ROADMAP.md). Taking over such a subsystem is a deliberate decision recorded in the roadmap, made only if upstream stalls and the roadmap cannot move without it.
 - **Third-party Mac apps** follow the same rules: a failure in a shared runtime piece our session depends on is in scope, preferably fixed upstream. A failure only in a Darling component we bypass is not.
 

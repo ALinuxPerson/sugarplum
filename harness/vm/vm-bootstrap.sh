@@ -73,7 +73,7 @@ do_vm() { :; }
 # ---------------------------------------------------------------- darling
 check_darling() {
     missing=0
-    [[ -f $archive ]] || die "$archive is missing; run scripts/cross-build-darling.sh"
+    vm_check_darling
     if [[ -n $(vm_build_state darling) ]]; then vm_build darling; fi
     local want f
     want=$(for f in "${vm_darling_files[@]}"; do echo "$(vm_sha < "dist/darling/$f")  /$f"; done)
@@ -91,13 +91,11 @@ ensure_askpass() {
 do_darling() {
     ensure_askpass
     local b=sugarplum-work/bootstrap
-    vmx_loud "mkdir -p $b/scripts/lib $b/patches"
+    vmx_loud "mkdir -p $b/scripts"
     # No TTY over ssh: a sudo wrapper on PATH answers the password prompt through SUDO_ASKPASS.
     printf '#!/bin/sh\nexec /usr/bin/sudo -A "$@"\n' > "$scratch/sudo"
     vmcp "$scratch/sudo" vm:$b/bin/sudo
     vmcp "$root/scripts/bootstrap-debian13.sh" vm:$b/scripts/
-    vmcp "$root/scripts/lib/darling-patches.sh" vm:$b/scripts/lib/
-    vmcp -r "$root/patches/darling" vm:$b/patches/
     vmcp "$root/dist/$archive_name.manifest.txt" "$root/dist/$archive_name.tar.zst.sha256" vm:$b/
     log 'copying the Darling archive (about 135 MB)'
     vmcp "$archive" vm:$b/$archive_name.tar.zst.part

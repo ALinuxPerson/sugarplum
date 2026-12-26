@@ -14,8 +14,8 @@ Set a variable in the environment of the process that reads it:
 
 | Variable | Read by | Values |
 | --- | --- | --- |
-| `DARLING_DSMOS_KEY` | `mldr`, with patch [`0002`](../patches/darling/0002-mldr-decrypt-dsmos-protected-segments.patch) | The 64-byte key for protected segments, needed to launch Finder. Keep it in the gitignored repo-root `.env`. [`test-dsmos.sh`](../harness/tests/test-dsmos.sh) and [`vm-stage-dsmos-key.sh`](../harness/vm/vm-stage-dsmos-key.sh) read it from that file. Never log or commit it. |
-| `DARLING_DYLD_CACHE_PROBE_IMAGE` | The [experimental dyld](../patches/dyld/build-probe.sh) | Colon-separated absolute paths of the images to load from the Big Sur cache. Also needs `DYLD_SHARED_REGION=private` and `DYLD_SHARED_CACHE_DIR`. |
+| `DARLING_DSMOS_KEY` | `mldr`, in [our fork](https://github.com/SugarplumProject/darling/blob/sugarplum/src/startup/mldr/dsmos.c) | The 64-byte key for protected segments, needed to launch Finder. Keep it in the gitignored repo-root `.env`. [`test-dsmos.sh`](../harness/tests/test-dsmos.sh) and [`vm-stage-dsmos-key.sh`](../harness/vm/vm-stage-dsmos-key.sh) read it from that file. Never log or commit it. |
+| `DARLING_DYLD_CACHE_PROBE_IMAGE` | The [experimental dyld](https://github.com/SugarplumProject/darling-dyld/tree/cache-probe) | Colon-separated absolute paths of the images to load from the Big Sur cache. Also needs `DYLD_SHARED_REGION=private` and `DYLD_SHARED_CACHE_DIR`. |
 
 ## All Rust components
 
@@ -161,7 +161,7 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 | `SUGARPLUM_HARNESS_TMPDIR` | Directory (default `media/`) where `ota-source.sh` unpacks `SharedSupport.dmg` from a pkg. Needs about 13 GB free. |
 | `SUGARPLUM_HARNESS_DARLING_ROOT` | Stock Darling root read by [`sugarplum-vm-prefix.sh`](../harness/tests/sugarplum-vm-prefix.sh). Default `/usr/local/libexec/darling`. Only [`test-prefix.sh`](../harness/tests/test-prefix.sh) changes it. |
 
-[`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
+[`cross-build-darling.sh`](../scripts/cross-build-darling.sh) passes `SUGARPLUM_CROSS_BUILD_JOBS`, `SUGARPLUM_CROSS_BUILD_URL`, `SUGARPLUM_CROSS_BUILD_COMMIT`, `SUGARPLUM_CROSS_BUILD_MODE`, `SUGARPLUM_CROSS_BUILD_TARGETS` and `SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST` into its container. Use its command-line options instead of setting these on the Mac.
 
 ## Agent lock
 

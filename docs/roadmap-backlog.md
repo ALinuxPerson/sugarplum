@@ -148,7 +148,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 | `skylight-protocol` | Documentation only: Big Sur WindowServer's Mach protocol | Extracted: the reference, the internals note on the protocol, the message table |
 | `compat` | The small libraries and stand-ins that get Big Sur's binaries running on Darling | Extracted: the overlay libraries, and the shims with our `runningboardd` |
 | `macos-internals` | Notes on how macOS works | Extracted: the other internals notes |
-| `darling` | A GitHub fork of [darlinghq/darling](https://github.com/darlinghq/darling) with our fixes | The two `mldr` patches in `patches/darling/`, as commits |
+| `darling` | A GitHub fork of [darlinghq/darling](https://github.com/darlinghq/darling) with our fixes | The two `mldr` fixes, as commits |
 | `darlingserver`, `darling-iokitd`, `darling-dyld` | Forks of the three Darling submodules we change, under their upstream names | The patches to them, as commits |
 
 - **The Rust code stays together.** The protocol crates and the server change together: of 52 commits that touched the protocol crates from December 24 to 26, 38 also touched the server or the relay. `rust`, `compat` and the documentation repositories do not depend on each other to build.
@@ -168,7 +168,7 @@ Move the project from `ALinuxPerson/sugarplum` to the [SugarplumProject](https:/
 2. **Transfer** this repository to the organization (done), with its history, issues, issue numbers and links between issues, and recreate the project board there. GitHub redirects the old address, except for links to a single issue, so the files now have the new one.
 3. **Extract the documentation** (done), with its history: `skylight-protocol` and `macos-internals`, submodules in top-level folders. In their older commit messages, `sugarplum#N` is an issue here. Each extracted repository gets its own checks, license and README, the links to and from it become web links, and the metarepo pins it.
 4. **Extract the code** (done), with its history: `compat` and `rust`, submodules in top-level folders. Rust and its tools are only in `rust`'s dev shell, which the metarepo's builds and checks call. The agent lock of the metarepo covers its submodules.
-5. **Move the Darling changes into the forks.** Fork the four repositories, turn each patch into a commit, and point the build, the dyld probe and the harness scripts that read patch files at the forks. Once the forks build the same runtime, remove `patches/` and the scripts that apply it, and update AGENTS.md and the license section of the README.
+5. **Move the Darling changes into the forks** (done). Each fix is a commit in our fork, pinned here in `darling` and `darling-dyld`, whose folders stay empty ([how](DARLING_FORKS.md)). The build, the dyld probe and the harness scripts fetch the pinned commits, and `patches/` is gone. The dyld probe, `mldr` and `darlingserver` came out byte-identical, and `paired` and `finder` pass on the new Darling.
 
 **Done:** a fresh clone of the metarepo builds everything and passes `paired` on the Debian VM, each extracted repository passes its own checks without the others checked out beside it, and no code lives in two places except the fixups check. Darling built from the forks passes the same VM checks as the patched build, and `patches/` is gone. Issues are open only in the metarepo, and every other repository links to them.
 
@@ -285,7 +285,7 @@ Go roughly in table order: the compositor already owns displays and keyboard lay
 - Linux integration: which [tray icons](#13-linux-tray-icons-in-the-menu-bar) to hide, notification forwarding, and how [Linux app frames](#11-linux-apps-beside-mac-apps) are drawn, overall and per app.
 - The default session for the [login screen](#16-loginwindow-is-the-login-screen).
 - Display overrides that Displays can't express, such as the desktop scale on a fractional host.
-- Diagnostics: log level, collecting logs into one archive, and an About section with the Darling commit, patch series, macOS build and cache identity.
+- Diagnostics: log level, collecting logs into one archive, and an About section with the Darling commit, macOS build and cache identity.
 - Repairing the install by running the [setup command](#18-install-from-your-own-macos-media) again.
 
 Keep one configuration file on the Linux side, such as `~/.config/sugarplum/config.toml`, as the source of truth. The pane edits it, and the windowserver and bridges reload it without a restart. The same settings then also work from Linux without the Mac UI. Changes that need root, such as the login screen defaults, go through a Linux helper authorized by polkit. Settings that Apple's panes already cover stay in Apple's panes. On Big Sur, System Preferences loads third-party panes into its own process. Ventura's System Settings still lists them, but shows them from a separate process, which needs the same cross-process view hosting as SwiftUI's remote views.
@@ -431,7 +431,7 @@ Move one release at a time: Big Sur 11, Monterey 12, Ventura 13, Sonoma 14, Sequ
 
 | Step | Main expected work |
 | --- | --- |
-| Monterey 12 | Loader: the new dyld and the shared cache split across several subcache files. The pinned Darling dyld and the [cache probe](../patches/dyld/build-probe.sh) only read a single Big Sur cache. |
+| Monterey 12 | Loader: the new dyld and the shared cache split across several subcache files. The pinned Darling dyld and the [cache probe](https://github.com/SugarplumProject/darling-dyld/tree/cache-probe) only read a single Big Sur cache. |
 | Ventura 13 | The cache moves into the OS cryptex. System Settings, rewritten in SwiftUI, replaces System Preferences, which affects [goal 14](#14-settings-and-menu-extras-control-linux). |
 | Sonoma 14 | Desktop widgets, and a redesigned login and lock screen for [goal 16](#16-loginwindow-is-the-login-screen). |
 | Sequoia 15 | Window tiling, and further SkyLight changes. |
@@ -458,7 +458,7 @@ macOS 27 Golden Gate runs only on Apple Silicon, so it is not one more step of g
 
 What the ARM64 port needs:
 
-- **An ARM64 Darling.** Upstream support is experimental, though Darling has shown Xcode running on ARM64 Linux ([analysis](analysis/ANALYSIS.md#where-darling-stands-2026-12-07)). Rebase the [patch series](../patches/darling/series) and the loader work onto it.
+- **An ARM64 Darling.** Upstream support is experimental, though Darling has shown Xcode running on ARM64 Linux ([analysis](analysis/ANALYSIS.md#where-darling-stands-2026-12-07)). Rebase [our fork's commits](https://github.com/SugarplumProject/darling/tree/sugarplum) and the loader work onto it.
 - **arm64e and pointer authentication.** Apple's system binaries are arm64e and use pointer authentication instructions. Some of those fault on CPUs without the feature, so the Linux machine needs an ARMv8.3 or newer CPU with pointer authentication, such as Apple Silicon. Check how Linux's per-process keys work with dyld signing pointers in the private shared region.
 - **16 KB pages.** Apple Silicon macOS uses 16 KB pages. Darling must report 16 KB even on Linux kernels with 4 KB pages, and every mapping must keep 16 KB alignment.
 - **Our own code on ARM64.** Build the SkyLight overlay as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `sugarplum-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](https://github.com/SugarplumProject/compat/blob/main/build-overlays.sh) and the cross-build container.
@@ -523,7 +523,7 @@ After [goal 29](#29-split-into-repositories-under-sugarplumproject) this holds f
 Maintenance covers:
 
 - **Linux updates.** New Debian releases, kernels, Mesa, Smithay, PipeWire and Wayland protocols can break things without any macOS change. The automated tests should catch this on the next merge.
-- **Darling updates.** Rebase our Darling changes (the [patch series](../patches/darling/series), or the fork branches after [goal 29](#29-split-into-repositories-under-sugarplumproject)) onto newer Darling from time to time, and upstream them to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
+- **Darling updates.** Rebase our Darling changes ([the fork branches](DARLING_FORKS.md)) onto newer Darling from time to time, and upstream them to keep that cheap. A new macOS release may also need a newer Darling, which then becomes part of the port.
 - **Point updates.** Follow the current ARM64 release's security updates. Each one means extracting the new media, checking its cache identity and running the paired test and `finder-browse`. Frozen releases stay at their last point release, so network-facing apps such as Safari don't run with known holes.
 - **App compatibility.** Keep the [Apple app tiers](#apples-bundled-apps) current through the smoke test. Fix missing calls and services as third-party Mac apps turn them up, within the [Darling scope rules](../AGENTS.md#darling-changes). This work never ends, but it is fixes, not features.
 

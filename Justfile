@@ -36,6 +36,7 @@ check-here: check-links (_checked-out "rust" "skylight-protocol")
     bash harness/tests/test-vm-forward.sh
     bash harness/tests/test-vm-current.sh
     bash scripts/test-agent-lock.sh
+    bash scripts/test-darling-sources.sh
 
 # Check the local links and heading anchors of every Markdown file that is tracked or could be (no web links)
 check-links:

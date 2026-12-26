@@ -1,21 +1,20 @@
 #!/usr/bin/env bash
 # cross-build-inner.sh - runs inside the arm64 Debian 13 container as root.
 # Cross-compiles Darling for x86_64 Linux. Driven by env:
-#   SUGARPLUM_CROSS_BUILD_{JOBS,COMMIT,MODE (full|configure|targets),TARGETS,BASE_IMAGE_DIGEST}
+#   SUGARPLUM_CROSS_BUILD_{JOBS,URL,COMMIT,MODE (full|sync|configure|targets),TARGETS,BASE_IMAGE_DIGEST}
 set -Eeuo pipefail
 
 JOBS="${SUGARPLUM_CROSS_BUILD_JOBS:-$(nproc)}"
+URL="${SUGARPLUM_CROSS_BUILD_URL:?URL is required}"
 COMMIT="${SUGARPLUM_CROSS_BUILD_COMMIT:?COMMIT is required}"
 MODE="${SUGARPLUM_CROSS_BUILD_MODE:-full}"
 TARGETS="${SUGARPLUM_CROSS_BUILD_TARGETS:-}"
 BASE_IMAGE_DIGEST="${SUGARPLUM_CROSS_BUILD_BASE_IMAGE_DIGEST:-unknown}"
 
 SRC=/work/darling
-PATCHDIR=/patches/darling
 BUILD=/work/build
 STAGE=/work/stage
 OUT=/out
-URL="https://github.com/darlinghq/darling.git"
 TS="$(date +%Y%m%d-%H%M%S)"
 
 mkdir -p "$OUT/logs"
@@ -35,8 +34,8 @@ export GIT_CLONE_PROTECTION_ACTIVE=false
 export CCACHE_DIR=/root/.ccache
 
 # shellcheck source-path=SCRIPTDIR
-# shellcheck source=../lib/darling-patches.sh
-source /scripts/lib/darling-patches.sh
+# shellcheck source=../lib/darling-sources.sh
+source /scripts/lib/darling-sources.sh
 
 step_time() { # step_time NAME START_EPOCH
   log "TIME $1: $(( $(date +%s) - $2 ))s"
@@ -45,25 +44,7 @@ step_time() { # step_time NAME START_EPOCH
 sync_sources() {
   local t0
   t0="$(date +%s)"
-  # LFS transfers from GitHub occasionally stall at 0 bytes; make them time out and retry.
-  git config --global lfs.activitytimeout 60
-  git config --global lfs.dialtimeout 30
-  git config --global lfs.transfer.maxretries 8
-  if [[ ! -d "$SRC/.git" ]]; then
-    log "cloning Darling"
-    git lfs install --skip-repo
-    git clone --recursive "$URL" "$SRC"
-  else
-    log "fetching"
-    git -C "$SRC" fetch origin
-  fi
-  git -C "$SRC" checkout -f "$COMMIT"
-  darling_reset_tree "$SRC"
-  git -C "$SRC" lfs install --local
-  git -C "$SRC" lfs pull
-  darling_apply_patches "$SRC" "$PATCHDIR"
-  [[ "$(git -C "$SRC" rev-parse HEAD)" == "$COMMIT"* || "$COMMIT" == "$(git -C "$SRC" rev-parse HEAD)"* ]] \
-    || die "HEAD does not match requested commit"
+  darling_sync "$SRC" "$URL" "$COMMIT" || die "could not bring the sources to $COMMIT"
   step_time "sources" "$t0"
 }
 
@@ -152,6 +133,7 @@ package() {
   end_human="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   {
     echo "commit: $(git -C "$SRC" rev-parse HEAD)"
+    darling_origin_lines "$SRC"
     echo "built: $START_HUMAN -> $end_human ($((end_epoch - START_EPOCH))s)"
     echo "base image: $BASE_IMAGE_DIGEST"
     echo "jobs: $JOBS"
@@ -161,9 +143,6 @@ package() {
     echo
     echo "## CMakeCache"
     grep -E '^(CMAKE_SYSTEM_PROCESSOR|DARLING_ARCHS|DARLING_CROSS_BUILD|CMAKE_INSTALL_PREFIX|CMAKE_BUILD_TYPE|CMAKE_C_COMPILER_TARGET|CMAKE_CXX_COMPILER_TARGET|DARLING_BUILD_MACHO)[:=]' "$BUILD/CMakeCache.txt" || true
-    echo
-    echo "## patches applied to the source tree"
-    darling_patches_manifest "$PATCHDIR"
     echo
     echo "## git submodule status --recursive"
     git -C "$SRC" submodule status --recursive
@@ -181,12 +160,14 @@ package() {
 
 main() {
   log "mode=$MODE jobs=$JOBS commit=$COMMIT"
-  sync_sources
-  configure
   case "$MODE" in
-    configure) ;;
-    targets)   build ;;
-    full)      build; package ;;
+    sync)      sync_sources ;;
+    configure) sync_sources; configure ;;
+    targets)   sync_sources; configure; build ;;
+    full)
+      sync_sources
+      darling_fetch_upstream "$SRC" || log "WARNING: could not fetch upstream's master; the manifest uses the last one"
+      configure; build; package ;;
     *) die "unknown MODE: $MODE" ;;
   esac
   log "TIME total: $(( $(date +%s) - START_EPOCH ))s"

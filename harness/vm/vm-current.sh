@@ -17,7 +17,7 @@
 #
 # To test another compositor on purpose: SUGARPLUM_HARNESS_WINDOWSERVER_BIN=PATH-ON-THE-MAC just vm-test MODE. The compositor
 # is then not built, PATH is copied to stage/override/ (bin/ stays as it is), and vm-test, the runner and the manifest say
-# `NOT THE CURRENT TREE`. They also say it when Darling was built with other patches than patches/darling.
+# `NOT THE CURRENT TREE`. They also say it when the archive in dist/ is not of the Darling commit that the submodule pins.
 #
 # Needs $here (harness/vm), and vm-env.sh sourced with the VM selected. Changes to the repository root.
 # shellcheck disable=SC2154,SC2034
@@ -43,14 +43,22 @@ vm_check_submodules() {
 vm_check_submodules
 
 # ---------------------------------------------------------------- builds
-vm_darling=darling-24865bfc2675-x86_64-debian13
+# Darling and its dyld are built from the commits that these submodules pin, which need not be checked out.
+vm_darling_pin=$(scripts/submodule-pin.sh darling) || exit 1
+vm_dyld_pin=$(scripts/submodule-pin.sh darling-dyld) || exit 1
+vm_darling=darling-${vm_darling_pin:0:12}-x86_64-debian13
+vm_check_darling() {
+    [[ -s dist/$vm_darling.tar.zst && -s dist/$vm_darling.manifest.txt ]] ||
+        die "Darling has not been built from the pinned fork yet (dist/$vm_darling.tar.zst or its manifest is missing); run just build-darling"
+}
 # The files of the Darling archive that are compared with the Darling installed on the VM.
 vm_darling_files=(usr/local/bin/darling usr/local/bin/darlingserver usr/local/libexec/darling/usr/libexec/darling/mldr
     usr/local/libexec/darling/usr/lib/dyld usr/local/libexec/darling/usr/sbin/iokitd)
 
 # "name|toolchain|outputs|sources|command", from the repository root. The toolchain is `mac` (Apple's clang and
 # SDK; rustc is the one rust/flake.lock pins, a source of the build that uses it), `none`, or container images. A source that does not exist counts too: once it appears, the build is out of date. No
-# two builds may have an output in common, because each signs its own.
+# two builds may have an output in common, because each signs its own. The command is signed with the toolchain, so the commits
+# in the comment of dyld-cache-probe count as its sources: the pinned probe, and the Darling it is built in.
 vm_build_table() {
     local rust='rust/crates rust/Cargo.toml rust/Cargo.lock rust/.cargo rust/rust-toolchain rust/rust-toolchain.toml'
     local cross=sugarplum/cross-build:debian13
@@ -66,7 +74,7 @@ apple-lsd-list|mac|dist/apple-lsd/list|compat/shims compat/build-lib.sh|compat/s
 apple-db|mac|dist/apple-lsd/db|compat/shims compat/build-lib.sh|compat/shims/build-apple-db.sh media/lsd-probe/out/20G1443__MacOS dist/apple-lsd
 apple-icons|mac|dist/apple-lsd/icons|compat/shims compat/build-lib.sh|compat/shims/build-apple-icons.sh media/icons/out/20G1443__MacOS dist/apple-lsd
 probes|mac|dist/probes/memory-entry-probe dist/probes/skylight-client-probe dist/probes/freadlink-probe dist/probes/finder-services-probe|harness/probes|harness/probes/build.sh dist/probes
-dyld-cache-probe|$cross|dist/dyld-cache-probe|patches/dyld scripts/build-dyld-probe.sh|scripts/build-dyld-probe.sh --force
+dyld-cache-probe|$cross|dist/dyld-cache-probe|scripts/build-dyld-probe.sh scripts/container/build-dyld-probe-inner.sh|scripts/build-dyld-probe.sh --force # $vm_dyld_pin in $vm_darling_pin
 darling|none|dist/darling|dist/$vm_darling.tar.zst|rm -rf dist/darling && mkdir dist/darling && tar --zstd --no-same-permissions -xf dist/$vm_darling.tar.zst -C dist/darling ${vm_darling_files[*]}
 EOF
     if [[ ${SUGARPLUM_HARNESS_SKYLIGHT_TRACE:-} == 1 ]]; then
@@ -147,6 +155,7 @@ vm_build() { # NAME
 # Build what is not current, until a pass over all builds finds nothing to do.
 vm_build_all() {
     local pass name reason built
+    vm_check_darling
     for pass in 1 2 3 4; do
         built=0
         for name in $(vm_build_names); do
@@ -202,14 +211,13 @@ vm_file_mode() { if [[ -x $1 ]]; then echo 755; else echo 644; fi; }
 
 # One `NOT THE CURRENT TREE: ...` line for each thing the VM would test that is known not to come from the working tree.
 vm_not_current() {
-    local built tree patch
+    local built
     if [[ -n $vm_override ]]; then
         echo "NOT THE CURRENT TREE: the compositor is $vm_override (SUGARPLUM_HARNESS_WINDOWSERVER_BIN), sha256 $(vm_sha < "$vm_override")"
     fi
-    built=$(sed -n 's/^patch: //p' "dist/$vm_darling.manifest.txt" | sort)
-    tree=$(find patches/darling -name '*.patch' -type f | while read -r patch; do echo "$(vm_sha < "$patch") ${patch#patches/darling/}"; done | sort)
-    if [[ $built != "$tree" ]]; then
-        echo "NOT THE CURRENT TREE: Darling was built with other patches than patches/darling (just build-darling, then just vm-bootstrap)"
+    built=$(sed -n 's/^commit: *//p' "dist/$vm_darling.manifest.txt" | head -1)
+    if [[ $built != "$vm_darling_pin" ]]; then
+        echo "NOT THE CURRENT TREE: Darling was built from ${built:-an unknown commit}, not from the pinned $vm_darling_pin (just build-darling, then just vm-bootstrap)"
     fi
 }
 # The same on stderr, where it stands out.
@@ -235,6 +243,8 @@ vm_manifest() { # OUT
         for name in "${vm_submodules[@]}"; do
             echo "# submodule $name $(git -C "$name" rev-parse HEAD)$([[ -z $(git -C "$name" status --porcelain) ]] || echo -dirty)"
         done
+        echo "# submodule darling $vm_darling_pin"
+        echo "# submodule darling-dyld $vm_dyld_pin"
         for name in $(vm_build_names); do
             echo "# build $name $(head -1 "target/vm-builds/$name" 2>/dev/null)"
         done

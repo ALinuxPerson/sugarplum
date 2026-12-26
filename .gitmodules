@@ -14,3 +14,13 @@
 	path = rust
 	url = https://github.com/SugarplumProject/rust.git
 	branch = main
+[submodule "darling"]
+	path = darling
+	url = https://github.com/SugarplumProject/darling.git
+	branch = sugarplum
+	update = none
+[submodule "darling-dyld"]
+	path = darling-dyld
+	url = https://github.com/SugarplumProject/darling-dyld.git
+	branch = cache-probe
+	update = none

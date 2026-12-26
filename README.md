@@ -62,6 +62,7 @@ This repository has the plans, the test harness and the scripts that build Darli
 | [`compat`](https://github.com/SugarplumProject/compat) | The small libraries that get Big Sur's programs running on Darling |
 | [`skylight-protocol`](https://github.com/SugarplumProject/skylight-protocol) | What Mac apps and WindowServer say to each other |
 | [`macos-internals`](https://github.com/SugarplumProject/macos-internals) | Notes on how macOS works |
+| [`darling`](https://github.com/SugarplumProject/darling/tree/sugarplum), [`darling-dyld`](https://github.com/SugarplumProject/darling-dyld/tree/cache-probe) | Our forks of Darling and its dyld. Their folders stay empty; the build fetches them. |
 
 All issues are in [this repository](https://github.com/SugarplumProject/sugarplum/issues).
 
@@ -73,8 +74,8 @@ Sugarplum is licensed under the [Mozilla Public License 2.0](LICENSE). Unless a 
 
 Third-party material keeps its own license:
 
-- [Darling patches](patches/darling/) are under the licenses of the Darling components they modify. New files they add carry their own headers: GPL-3.0-or-later, and LGPL-2.1-or-later for Paul Kocher's Blowfish code (`mldr_blowfish.c`).
-- [dyld patches](patches/dyld/) modify Apple's dyld and stay under the Apple Public Source License 2.0.
+- Our [fork of Darling](https://github.com/SugarplumProject/darling/tree/sugarplum) and the forks of its parts stay under their own licenses. New files in them carry their own headers: GPL-3.0-or-later, and LGPL-2.1-or-later for Paul Kocher's Blowfish code (`mldr_blowfish.c`).
+- The [fork of dyld](https://github.com/SugarplumProject/darling-dyld/tree/cache-probe) is Apple's code, under the Apple Public Source License 2.0.
 - Apple's software and artwork in the [screenshots](docs/screenshots/) belong to Apple and are not covered.
 
 ---

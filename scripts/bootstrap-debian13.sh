@@ -1,18 +1,12 @@
 #!/usr/bin/env bash
 # bootstrap-debian13.sh - prepare a fresh Debian 13 (x86_64) machine for sugarplum.
-# Builds and installs Darling at a pinned commit, records the environment,
-# and runs a CLI smoke test.
+# Builds and installs our fork of Darling at the commit that the submodule `darling` pins, records the environment,
+# and runs a CLI smoke test. With --from-tarball or --smoke-only it needs no other file of this repository.
 set -Eeuo pipefail
 
-DEFAULT_COMMIT="24865bfc2675469af58f894c72dc68db4a6c2bd1"
-DARLING_URL="https://github.com/darlinghq/darling.git"
-
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PATCHDIR="$SCRIPT_DIR/../patches/darling"
-# shellcheck source=lib/darling-patches.sh
-source "$SCRIPT_DIR/lib/darling-patches.sh"
 WORKDIR="${HOME}/sugarplum-work"
-DARLING_COMMIT="$DEFAULT_COMMIT"
+DARLING_COMMIT=""
 JOBS="$(nproc)"
 SKIP_DEPS=0
 SKIP_BUILD=0
@@ -73,13 +67,13 @@ usage() {
 Usage: ${0##*/} [options]
 
 Prepare a fresh Debian 13 (trixie) x86_64 machine: install dependencies, build
-and install Darling at a pinned commit, record the environment, run a smoke test.
+and install Darling at the pinned commit, record the environment, run a smoke test.
 Must not be run as root; sudo is used for privileged steps.
 
 Options:
   --workdir DIR          Work directory holding darling/ and logs/
                          (default: \$HOME/sugarplum-work)
-  --darling-commit SHA   Darling commit to build (default: ${DEFAULT_COMMIT})
+  --darling-commit SHA   Commit of our Darling fork to build (default: the pin of the submodule darling)
   --jobs N               Parallel make jobs (default: nproc = $(nproc))
   --skip-deps            Do not install apt dependencies
   --skip-build           Do not build/install Darling (sources are still synced)
@@ -114,7 +108,7 @@ parse_args() {
     esac
   done
   is_uint "$JOBS" || die "--jobs must be a positive integer"
-  [[ "$DARLING_COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]] || die "--darling-commit must be a hex SHA"
+  [[ -z "$DARLING_COMMIT" || "$DARLING_COMMIT" =~ ^[0-9a-fA-F]{7,40}$ ]] || die "--darling-commit must be a hex SHA"
   if [[ -n "$FROM_TARBALL" ]]; then
     [[ "$SMOKE_ONLY" -eq 0 ]] || die "--from-tarball and --smoke-only are mutually exclusive"
     [[ -f "$FROM_TARBALL" ]] || die "not a file: $FROM_TARBALL"
@@ -124,6 +118,9 @@ parse_args() {
   if [[ "$SMOKE_ONLY" -eq 1 ]]; then
     SKIP_DEPS=1
     SKIP_BUILD=1
+  fi
+  if [[ "$SMOKE_ONLY" -eq 0 && -z "$FROM_TARBALL" && -z "$DARLING_COMMIT" ]]; then
+    DARLING_COMMIT="$("$SCRIPT_DIR/submodule-pin.sh" darling)" || die "run this from a clone of the repository, or use --from-tarball"
   fi
 }
 
@@ -207,7 +204,7 @@ preflight() {
   echo
   echo "=== Preflight summary ==="
   echo "workdir:        $WORKDIR"
-  echo "darling commit: $DARLING_COMMIT"
+  echo "darling commit: ${DARLING_COMMIT:-not built here}"
   echo "jobs:           $JOBS"
   echo "skip-deps=$SKIP_DEPS skip-build=$SKIP_BUILD smoke-only=$SMOKE_ONLY force=$FORCE"
   echo "========================="
@@ -245,21 +242,12 @@ sync_sources() {
   # Newer git refuses some clone/submodule operations unless this is set.
   export GIT_CLONE_PROTECTION_ACTIVE=false
 
-  if [[ ! -d "$SRCDIR/.git" ]]; then
-    log "cloning Darling into $SRCDIR"
-    git lfs install --skip-repo
-    git clone --recursive "$DARLING_URL" "$SRCDIR"
-  else
-    log "fetching updates in $SRCDIR"
-    git -C "$SRCDIR" fetch origin
-  fi
-
-  log "checking out $DARLING_COMMIT"
-  git -C "$SRCDIR" checkout -f "$DARLING_COMMIT"
-  darling_reset_tree "$SRCDIR"
-  git -C "$SRCDIR" lfs install --local
-  git -C "$SRCDIR" lfs pull
-  darling_apply_patches "$SRCDIR" "$PATCHDIR"
+  local url
+  url="$("$SCRIPT_DIR/submodule-pin.sh" darling url)"
+  # shellcheck source=lib/darling-sources.sh
+  source "$SCRIPT_DIR/lib/darling-sources.sh"
+  log "bringing $SRCDIR to $DARLING_COMMIT"
+  darling_sync "$SRCDIR" "$url" "$DARLING_COMMIT" || die "could not bring the sources to $DARLING_COMMIT"
 }
 
 # ---------------------------------------------------------------- build
@@ -363,7 +351,7 @@ record_env() {
   {
     echo "# sugarplum environment record"
     echo "timestamp: $TS"
-    echo "script args: workdir=$WORKDIR commit=$DARLING_COMMIT jobs=$JOBS skip-deps=$SKIP_DEPS skip-build=$SKIP_BUILD smoke-only=$SMOKE_ONLY"
+    echo "script args: workdir=$WORKDIR commit=${DARLING_COMMIT:-none} jobs=$JOBS skip-deps=$SKIP_DEPS skip-build=$SKIP_BUILD smoke-only=$SMOKE_ONLY"
     echo
   } >"$ENV_FILE"
 
@@ -393,10 +381,8 @@ record_env() {
   fi
 
   if [[ -n "$FROM_TARBALL" && -f "${FROM_TARBALL%.tar.zst}.manifest.txt" ]]; then
-    run_recorded "Darling patches (from tarball manifest)" \
-      grep '^patch:' "${FROM_TARBALL%.tar.zst}.manifest.txt"
-  elif [[ "$SMOKE_ONLY" -eq 0 ]]; then
-    run_recorded "Darling patches (repo series)" darling_patches_manifest "$PATCHDIR"
+    run_recorded "Darling commits (from tarball manifest)" \
+      grep -E '^(commit|upstream|ours):' "${FROM_TARBALL%.tar.zst}.manifest.txt"
   fi
 
   run_recorded "clang --version" clang --version

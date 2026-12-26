@@ -36,7 +36,7 @@ use crate::{Backings, Window, WindowKey};
 const PAGE_SIZE: u32 = 0x1000;
 
 /// Which pixel size of a window's backing something is about: the first word of the info page, which the client compares with
-/// the one it cached. Not the `generation` of a [`Window`], which its readback library counts.
+/// the one it cached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct BackingGeneration(u32);
 

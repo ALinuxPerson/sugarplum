@@ -5,9 +5,10 @@ use std::cell::RefCell;
 use color::Rgba8;
 use rustc_hash::FxHashMap;
 use sugarplum_models::{
-    ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize, DisplayScale, EvdevCode,
-    EventMask, FrontOptions, HostTime, MenuBarRecord, MenuBarRect, MouseButton, OrderPlace, Pid,
-    PixelSize, StatusItemRegistration, Stride, WindowId, WindowLevel, XkbKeycode,
+    BufferGeneration, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    DisplayScale, EvdevCode, EventMask, FrameNumber, FrontOptions, HostTime, MenuBarRecord,
+    MenuBarRect, MouseButton, OrderPlace, Pid, PixelSize, StatusItemRegistration, Stride, WindowId,
+    WindowLevel, XkbKeycode,
 };
 use sugarplum_windowserver_base::{
     BackgroundRegion, Backings, Config, Effects, Event, Input, InputEvent, WindowKey, WindowServer,
@@ -106,7 +107,13 @@ pub(crate) fn create_at(server: &mut Server, client: Client, bounds: DesktopRect
 
 /// Tell the server of a new frame. Returns whether the screen changed.
 pub(crate) fn flush(server: &mut Server, window: WindowKey, width: u32, height: u32) -> bool {
-    server.flush_window(window, PixelSize::new(width, height), Stride(0), 1, 1)
+    server.flush_window(
+        window,
+        PixelSize::new(width, height),
+        Stride(0),
+        BufferGeneration(1),
+        FrameNumber(1),
+    )
 }
 
 /// Register a status item that asks for nothing special.

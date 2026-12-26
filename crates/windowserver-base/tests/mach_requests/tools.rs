@@ -1,7 +1,10 @@
 //! The harness's tools: screenshots and the window list.
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
-use sugarplum_models::{ConnectionId, Pid, PixelSize, ScreenshotError, ScreenshotFlags, Stride};
+use sugarplum_models::{
+    BufferGeneration, ConnectionId, FrameNumber, Pid, PixelSize, ScreenshotError, ScreenshotFlags,
+    Stride,
+};
 use sugarplum_windowserver_base::mach::{Delivery, Outgoing};
 
 use crate::support::{client_with_window, presenter, server};
@@ -51,7 +54,7 @@ fn a_tool_gets_its_answer_and_is_not_taken_for_an_app() {
     let fx = server.handle(tool, screenshot("a.png"));
     assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
     let request = &fx.screenshots[0];
-    assert_eq!(request.name, "a.png");
+    assert_eq!(request.name.as_str(), "a.png");
     assert!(request.wants_cursor() && !request.wants_output());
     let size = PixelSize::new(1280, 800);
     let answer = request.answer(Ok(size));
@@ -61,7 +64,7 @@ fn a_tool_gets_its_answer_and_is_not_taken_for_an_app() {
     let fx = server.handle(tool, window_list("w.json"));
     assert!(fx.deliveries.is_empty(), "{:?}", fx.deliveries);
     let request = &fx.window_lists[0];
-    assert_eq!(request.name, "w.json");
+    assert_eq!(request.name.as_str(), "w.json");
     let list: serde_json::Value = serde_json::from_str(&request.json).unwrap();
     assert_eq!((&list["count"], request.count), (&1.into(), 1));
     assert_eq!(list["windows"][0]["number"], wid.0);
@@ -91,8 +94,8 @@ fn a_presenter_may_not_ask_and_a_frame_of_no_presenter_is_dropped() {
             wid,
             size: PixelSize::new(1, 1),
             stride: Stride(4),
-            generation: 1,
-            frame: 1,
+            generation: BufferGeneration(1),
+            frame: FrameNumber(1),
         };
         let fx = server.handle(sender, frame);
         assert!(fx.deliveries.is_empty() && !fx.redraw);

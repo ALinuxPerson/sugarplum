@@ -7,8 +7,8 @@ use std::time::{Duration, Instant};
 
 use euclid::Rect;
 use sugarplum_models::{
-    ConnectionId, ContextId, OrderPlace, PixelSize, Stride, SurfaceId, Surfaces, WindowId,
-    WindowLocal,
+    BufferGeneration, ConnectionId, ContextId, FrameNumber, OrderPlace, PixelSize, Stride,
+    SurfaceId, Surfaces, WindowId, WindowLocal,
 };
 
 use crate::present::Sent;
@@ -39,9 +39,9 @@ pub struct Window<C, B> {
     /// The window's current buffer, until a new context or a new size replaces it.
     pub buffer: Option<B>,
     /// The generation of the current buffer: only ever increases for this window, see [`Table::record`].
-    generation: u32,
+    generation: BufferGeneration,
     /// The frames counted so far; only ever increases for this window.
-    frames: u32,
+    frames: FrameNumber,
     /// The last frame sent, which the tick sends again until the compositor takes it.
     sent: Option<Sent>,
     /// When the window's pixels last changed (or its context was set), which keeps the tick fast for a while.
@@ -321,13 +321,13 @@ impl<C: Clone, B: Clone> Table<C, B> {
     ) -> Option<Sent> {
         let window = self.windows.get_mut(&wid)?;
         if let Some(buffer) = drawn.new_buffer {
-            window.generation = window.generation.wrapping_add(1);
+            window.generation = window.generation.next();
             window.buffer = Some(buffer);
             window.sent = None;
             window.changed_at = now;
         }
         if drawn.changed {
-            window.frames = window.frames.wrapping_add(1);
+            window.frames = window.frames.next();
             window.changed_at = now;
             let sent = Sent {
                 wid,
@@ -408,8 +408,8 @@ impl<C, B> Window<C, B> {
             fast: None,
             complete: false,
             buffer: None,
-            generation: 0,
-            frames: 0,
+            generation: BufferGeneration(0),
+            frames: FrameNumber(0),
             sent: None,
             changed_at: now,
         }
@@ -437,7 +437,7 @@ impl<C, B> Window<C, B> {
 
     /// The generation of the current buffer.
     #[must_use]
-    pub const fn generation(&self) -> u32 {
+    pub const fn generation(&self) -> BufferGeneration {
         self.generation
     }
 
@@ -477,20 +477,32 @@ mod tests {
         let mut table = TestTable::default();
         table.set(CID, WID, "first", t0);
         let one = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        assert_eq!((one.generation, one.frame), (1, 1));
+        assert_eq!(
+            (one.generation, one.frame),
+            (BufferGeneration(1), FrameNumber(1))
+        );
         // A frame of the same buffer counts up.
         let two = table.record(WID, drawn(None, true), t0, never).unwrap();
-        assert_eq!((two.generation, two.frame), (1, 2));
+        assert_eq!(
+            (two.generation, two.frame),
+            (BufferGeneration(1), FrameNumber(2))
+        );
         // The app sets another context for the same window: the entry keeps its counters, so the new buffer is
         // generation 2 (before, it restarted at 1 and the compositor kept the old file mapped) and the frame is 3.
         assert_eq!(table.set(CID, WID, "second", t0), Some("first"));
         assert!(table.get(WID).unwrap().sent().is_none());
         let three = table.record(WID, drawn(Some(2), true), t0, never).unwrap();
-        assert_eq!((three.generation, three.frame), (2, 3));
+        assert_eq!(
+            (three.generation, three.frame),
+            (BufferGeneration(2), FrameNumber(3))
+        );
         // A rebuilt bitmap (a new size) raises it again.
         let four = table.record(WID, drawn(Some(3), true), t0, never).unwrap();
-        assert_eq!((four.generation, four.frame), (3, 4));
-        assert_eq!(table.get(WID).unwrap().generation(), 3);
+        assert_eq!(
+            (four.generation, four.frame),
+            (BufferGeneration(3), FrameNumber(4))
+        );
+        assert_eq!(table.get(WID).unwrap().generation(), BufferGeneration(3));
     }
 
     #[test]
@@ -595,7 +607,10 @@ mod tests {
         table.begin_tick(&[WID]);
         table.set(CID, WID, "new", t0);
         let sent = table.record(WID, drawn(Some(1), true), t0, never).unwrap();
-        assert_eq!((sent.generation, sent.frame), (1, 1));
+        assert_eq!(
+            (sent.generation, sent.frame),
+            (BufferGeneration(1), FrameNumber(1))
+        );
     }
 
     #[test]

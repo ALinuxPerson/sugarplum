@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use sugarplum_models::{
-    DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize, Stride,
-    TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags,
+    BufferGeneration, DesktopPoint, DesktopSize, FrameNumber, HostTime, OrderPlace, PixelScale,
+    PixelSize, Stride, TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags,
 };
 use sugarplum_windowserver_base::{
     Effects, Event, HitStart, WindowHit, WindowKey, WindowTransform,
@@ -99,11 +99,17 @@ fn a_window_is_shown_while_it_is_ordered_in_and_never_because_of_a_frame() {
     let mut server = server();
     let app = connect(&mut server, 10);
     let window = create(&mut server, app, 50, 40);
-    let mut generation = 0;
+    let mut generation = BufferGeneration::default();
     let mut draw = |server: &mut Server| {
-        generation += 1;
+        generation = generation.next();
         let size = PixelSize::new(50, 40);
-        assert!(server.flush_window(window, size, Stride(0), generation, generation));
+        assert!(server.flush_window(
+            window,
+            size,
+            Stride(0),
+            generation,
+            FrameNumber(generation.0)
+        ));
         assert!(server.dirty_windows().any(|win| win.key() == window));
         server.mark_presented(window);
     };

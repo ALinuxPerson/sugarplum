@@ -3,8 +3,8 @@
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, HostTime, Pid, PixelScale, PortHandle,
-    PortKind, Seq, Stride, WindowId, WindowTags,
+    BackingType, BufferGeneration, ConnectionId, DesktopPoint, DesktopSize, FrameNumber, HostTime,
+    Pid, PixelScale, PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::SessionUser;
 use sugarplum_skylight_protocol::handshake::{ClientFlags, NewConnectionPort};
@@ -307,8 +307,8 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
             wid,
             size: sugarplum_models::PixelSize::new(width, height),
             stride: Stride(width * 4),
-            generation: 1,
-            frame: 1,
+            generation: BufferGeneration(1),
+            frame: FrameNumber(1),
         };
         server.handle(presenting, message)
     };
@@ -328,7 +328,7 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let fx = flush(&mut server, 464, 642);
     let sent = presenter_deliveries(&fx, presenting);
     assert!(
-        matches!(sent[..], [&ServerMessage::FrameAccepted { wid: accepted, generation: 1, frame: 1 }] if accepted == wid),
+        matches!(sent[..], [&ServerMessage::FrameAccepted { wid: accepted, generation: BufferGeneration(1), frame: FrameNumber(1) }] if accepted == wid),
         "{sent:?}"
     );
     let expected_path = sugarplum_models::paths::backing(Pid(pid), wid)
@@ -368,8 +368,8 @@ fn flush_with_stride(
         wid,
         size: sugarplum_models::PixelSize::new(width, height),
         stride,
-        generation: 1,
-        frame: 1,
+        generation: BufferGeneration(1),
+        frame: FrameNumber(1),
     };
     let _ = server.handle(from, message);
 }
@@ -578,8 +578,8 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
         wid,
         size: sugarplum_models::PixelSize::new(100, 100),
         stride: Stride(400),
-        generation: 1,
-        frame: 1,
+        generation: BufferGeneration(1),
+        frame: FrameNumber(1),
     };
     let send_flush = |server: &mut MachWindowServer<NoPixels>, wid| {
         server.handle(presenting, flush_message(wid))
@@ -608,8 +608,8 @@ fn a_refused_frame_is_not_answered() {
             wid,
             size: sugarplum_models::PixelSize::new(7, 7),
             stride: Stride(28),
-            generation: 1,
-            frame: 1,
+            generation: BufferGeneration(1),
+            frame: FrameNumber(1),
         },
     );
     assert!(presenter_deliveries(&fx, presenting).is_empty());

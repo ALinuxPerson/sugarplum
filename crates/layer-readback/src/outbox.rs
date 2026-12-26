@@ -83,7 +83,7 @@ impl Outbox {
 mod tests {
     use std::time::Instant;
 
-    use sugarplum_models::{PixelSize, Stride};
+    use sugarplum_models::{BufferGeneration, FrameNumber, PixelSize, Stride};
 
     use super::*;
 
@@ -92,8 +92,8 @@ mod tests {
             wid: WindowId(wid),
             size: PixelSize::new(10, 10),
             stride: Stride(40),
-            generation: 1,
-            frame,
+            generation: BufferGeneration(1),
+            frame: FrameNumber(frame),
             at: Instant::now(),
         }
     }
@@ -102,7 +102,7 @@ mod tests {
         outbox
             .drain()
             .into_iter()
-            .map(|sent| (sent.wid.0, sent.frame))
+            .map(|sent| (sent.wid.0, sent.frame.0))
             .collect()
     }
 
@@ -114,7 +114,7 @@ mod tests {
         let replaced = outbox
             .push(frame(1, 2))
             .expect("the older frame of window 1");
-        assert_eq!(replaced.frame, 1);
+        assert_eq!(replaced.frame, FrameNumber(1));
         assert_eq!(outbox.len(), 2);
         assert_eq!(drained(&mut outbox), [(1, 2), (2, 1)]);
         assert!(outbox.is_empty());

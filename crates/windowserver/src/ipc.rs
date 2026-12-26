@@ -352,9 +352,9 @@ mod tests {
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_ipc::ClientMessage;
     use sugarplum_models::{
-        BackingType, DesktopPoint, DesktopSize, DisplayScale, HostTime, OrderMode, OrderPlace, Pid,
-        PixelSize, PortKind, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId,
-        WindowTags,
+        BackingType, BufferGeneration, DesktopPoint, DesktopSize, DisplayScale, FrameNumber,
+        HostTime, OrderMode, OrderPlace, Pid, PixelSize, PortKind, ScreenshotError,
+        ScreenshotFlags, Seq, Stride, WindowBox, WindowId, WindowTags,
     };
     use sugarplum_skylight_protocol::connection::SessionUser;
     use sugarplum_skylight_protocol::formats::region::Region;
@@ -625,8 +625,8 @@ mod tests {
             wid,
             size: PixelSize::new(100, 100),
             stride: Stride(0),
-            generation: 1,
-            frame: 1,
+            generation: BufferGeneration(1),
+            frame: FrameNumber(1),
         }
     }
 

@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    DisplayConfig, MemoryAccess, PixelSize, PortHandle, ProcessSerialNumber, ScreenshotError, Seq,
-    WindowId,
+    BufferGeneration, DisplayConfig, FrameNumber, MemoryAccess, PixelSize, PortHandle,
+    ProcessSerialNumber, ScreenshotError, Seq, WindowId,
 };
 
 /// A message from WindowServer to a client.
@@ -97,9 +97,9 @@ pub enum ServerMessage {
         /// The window.
         wid: WindowId,
         /// The buffer generation of the frame.
-        generation: u32,
+        generation: BufferGeneration,
         /// The presenter's frame counter.
-        frame: u32,
+        frame: FrameNumber,
     },
     /// A window of a presenter's process does not exist in the server: it was released, or the Mach connection that owned
     /// it went away, or the presenter flushed a window the server never had. The presenter, which cannot see the window

@@ -7,11 +7,11 @@ use color::{AlphaColor, Rgba8};
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
-    DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
-    MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
-    PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
-    WindowLevel, WindowLocal, WindowTags,
+    BackingType, BufferGeneration, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint,
+    DesktopSize, DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, FrameNumber,
+    HostTime, MemoryAccess, MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
+    WindowBox, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_skylight_protocol::backing::{
     FlushRegion, GetWindowBackingInfo, GetWindowBackingPort, SynchronizeWindowBackingStore,
@@ -786,8 +786,8 @@ fn a_frame_of_the_readback_library_wins_over_what_the_client_flushes() {
         wid,
         size: PixelSize::new(10, 4),
         stride: Stride(40),
-        generation: 1,
-        frame: 1,
+        generation: BufferGeneration(1),
+        frame: FrameNumber(1),
     };
     let _ = server.handle(presenter.id, frame);
     // The test's `map` drops what was stored, as opening the library's file does.

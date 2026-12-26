@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 use sugarplum_ipc::{ClientMessage, MessageDecoder, ServerMessage, encode};
 use sugarplum_models::{ScreenshotError, ScreenshotFlags};
-use sugarplum_windowserver_base::mach::is_valid_name;
+use sugarplum_windowserver_base::mach::FileName;
 
 /// What to ask a running server for.
 #[derive(Debug, clap::Subcommand)]
@@ -54,23 +54,36 @@ fn seconds(text: &str) -> Result<Duration, String> {
     Duration::try_from_secs_f64(seconds).map_err(|error| error.to_string())
 }
 
-/// How a request ended: the exit code and the line to print.
+/// The exit codes, which the harness reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+enum Exit {
+    /// The file was saved.
+    Saved = 0,
+    /// The server refused, or could not save the file.
+    Refused = 1,
+    /// The arguments are wrong.
+    Usage = 2,
+    /// The server cannot be reached, or did not answer in time.
+    NoAnswer = 3,
+}
+
+/// How a request ended, and the line to print.
 #[derive(Debug, PartialEq, Eq)]
 struct Outcome {
-    code: u8,
+    exit: Exit,
     line: String,
 }
 
 impl Tool {
     /// Ask, print how it ended, and return the exit code.
     pub fn run(self) -> ExitCode {
-        let Outcome { code, line } = self.ask();
-        if code <= 1 {
-            println!("{line}");
-        } else {
-            eprintln!("{line}");
+        let Outcome { exit, line } = self.ask();
+        match exit {
+            Exit::Saved | Exit::Refused => println!("{line}"),
+            Exit::Usage | Exit::NoAnswer => eprintln!("{line}"),
         }
-        ExitCode::from(code)
+        ExitCode::from(exit as u8)
     }
 
     fn ask(self) -> Outcome {
@@ -93,27 +106,26 @@ impl Tool {
                 ("window list", ".json", target, message)
             }
         };
-        let name = &target.name;
-        if !is_valid_name(name, extension) {
+        let Some(name) = FileName::new(target.name.clone(), extension) else {
             return Outcome {
-                code: 2,
+                exit: Exit::Usage,
                 line: format!("{what}: invalid name"),
             };
-        }
+        };
         match target.exchange(&message) {
             Ok(Ok(saved)) => Outcome {
-                code: 0,
+                exit: Exit::Saved,
                 line: format!("{what} ok {saved} name={name}"),
             },
             Ok(Err(error)) => Outcome {
-                code: 1,
+                exit: Exit::Refused,
                 line: format!(
                     "{what} failed code={} ({error}) name={name}",
                     i32::from(error)
                 ),
             },
             Err(error) => Outcome {
-                code: 3,
+                exit: Exit::NoAnswer,
                 line: format!("{what} failed: {error}"),
             },
         }
@@ -192,9 +204,9 @@ mod tests {
         }
     }
 
-    fn outcome(code: u8, line: &str) -> Outcome {
+    fn outcome(exit: Exit, line: &str) -> Outcome {
         Outcome {
-            code,
+            exit,
             line: line.into(),
         }
     }
@@ -246,7 +258,10 @@ mod tests {
         };
         let answer = ServerMessage::Screenshot(Ok(PixelSize::new(1280, 800)));
         let (got, request) = asked(tool, &encoded(&answer));
-        assert_eq!(got, outcome(0, "screenshot ok 1280x800 name=a.png"));
+        assert_eq!(
+            got,
+            outcome(Exit::Saved, "screenshot ok 1280x800 name=a.png")
+        );
         let want = ClientMessage::Screenshot {
             name: "a.png".into(),
             flags: ScreenshotFlags::CURSOR,
@@ -256,14 +271,17 @@ mod tests {
         let answer = ServerMessage::Screenshot(Err(ScreenshotError::Inactive));
         let (got, _) = asked(tool, &encoded(&answer));
         let line = "screenshot failed code=3 (session inactive) name=a.png";
-        assert_eq!(got, outcome(1, line));
+        assert_eq!(got, outcome(Exit::Refused, line));
     }
 
     #[test]
     fn a_window_list_is_asked_for_and_its_length_printed() {
         let tool = |socket: &str| window_list(socket, "w.json");
         let (got, request) = asked(tool, &encoded(&ServerMessage::WindowList(Ok(3))));
-        assert_eq!(got, outcome(0, "window list ok 3 windows name=w.json"));
+        assert_eq!(
+            got,
+            outcome(Exit::Saved, "window list ok 3 windows name=w.json")
+        );
         let name = "w.json".into();
         assert_eq!(request, ClientMessage::WindowList { name });
     }
@@ -271,18 +289,24 @@ mod tests {
     #[test]
     fn a_wrong_name_is_refused_before_connecting() {
         let got = window_list("/nonexistent", "w.png").ask();
-        assert_eq!(got, outcome(2, "window list: invalid name"));
+        assert_eq!(got, outcome(Exit::Usage, "window list: invalid name"));
     }
 
     #[test]
     fn a_server_that_is_not_there_does_not_answer_or_makes_no_sense_is_a_failure() {
-        assert_eq!(window_list("/nonexistent", "w.json").ask().code, 3);
+        assert_eq!(
+            window_list("/nonexistent", "w.json").ask().exit,
+            Exit::NoAnswer
+        );
 
         let tool = |socket: &str| window_list(socket, "w.json");
         let (closed, _) = asked(tool, &[]);
-        assert_eq!(closed, outcome(3, "window list failed: connection closed"));
+        assert_eq!(
+            closed,
+            outcome(Exit::NoAnswer, "window list failed: connection closed")
+        );
         let (unreadable, _) = asked(tool, &u32::MAX.to_le_bytes());
-        assert_eq!(unreadable.code, 3);
+        assert_eq!(unreadable.exit, Exit::NoAnswer);
 
         // The listener takes the connection and nobody serves it.
         let path = std::env::temp_dir().join(format!(
@@ -291,7 +315,10 @@ mod tests {
         ));
         let _listener = UnixListener::bind(&path).unwrap();
         let silent = window_list(path.to_str().unwrap(), "w.json").ask();
-        assert_eq!(silent, outcome(3, "window list failed: timeout"));
+        assert_eq!(
+            silent,
+            outcome(Exit::NoAnswer, "window list failed: timeout")
+        );
         fs::remove_file(&path).unwrap();
     }
 }

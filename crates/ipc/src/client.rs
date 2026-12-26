@@ -2,7 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use sugarplum_models::{
-    MessageId, Pid, PixelSize, PortKind, ScreenshotFlags, Seq, Stride, WindowId,
+    BufferGeneration, FrameNumber, MessageId, Pid, PixelSize, PortKind, ScreenshotFlags, Seq,
+    Stride, WindowId,
 };
 
 use crate::mach::FrontAppOutcome;
@@ -33,9 +34,9 @@ pub enum ClientMessage {
         /// Bytes per row; zero means tightly packed.
         stride: Stride,
         /// Changes whenever the producer replaces the shared file, even at the same size.
-        generation: u32,
+        generation: BufferGeneration,
         /// The producer's frame counter.
-        frame: u32,
+        frame: FrameNumber,
     },
     /// A Mach message the relay received on one of its ports.
     MachRequest {

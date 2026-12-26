@@ -74,8 +74,8 @@ impl<B: Backings> MachWindowServer<B> {
                 width = size.width,
                 height = size.height,
                 stride = %stride,
-                generation,
-                frame,
+                generation = generation.0,
+                frame = frame.0,
                 buffer = %sugarplum_models::paths::backing(presenting, wid).into_path_buf().display(),
                 "presenter frame for a window of its process"
             );

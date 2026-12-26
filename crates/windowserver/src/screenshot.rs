@@ -101,8 +101,8 @@ pub fn complete(
     mode: &str,
     result: Result<Shot, Failure>,
 ) {
-    let written =
-        result.and_then(|shot| write_png(dir, &request.name, &shot).map(|p| (p, shot.size)));
+    let written = result
+        .and_then(|shot| write_png(dir, request.name.as_str(), &shot).map(|p| (p, shot.size)));
     match written {
         Ok((path, size)) => {
             tracing::info!(

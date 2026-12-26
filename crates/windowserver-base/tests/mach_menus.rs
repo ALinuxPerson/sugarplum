@@ -8,10 +8,11 @@
 use rustc_hash::FxHashMap;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
-    DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
-    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
+    BackingType, BufferGeneration, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed,
+    DisplayId, DisplayScale, DisplayUuid, EventFlags, FrameNumber, HostTime, MessageId, OrderMode,
+    OrderPlace, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride,
+    SymbolicHotKey, TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel,
+    WindowRole, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::{
     AcceleratorForDisplayNumber, ConnectionSetSpinning, ForceWaitCursorActive,
@@ -251,8 +252,8 @@ fn draw(server: &mut Server, presenter: Client, wid: WindowId, width: u32, heigh
         wid,
         size: PixelSize::new(width, height),
         stride: Stride(width * 4),
-        generation: 1,
-        frame: 1,
+        generation: BufferGeneration(1),
+        frame: FrameNumber(1),
     };
     let _ = server.handle(presenter.id, frame);
     server.mark_presented((presenter.pid, wid));

@@ -177,7 +177,7 @@ impl Compositor {
 
     /// Write a window list (atomically, like a screenshot) and answer the requester.
     fn write_window_list(&mut self, request: &WindowListRequest) {
-        let path = self.debug_dir.join(&request.name);
+        let path = self.debug_dir.join(request.name.as_str());
         let temp = self
             .debug_dir
             .join(format!(".window-list-{}.tmp", std::process::id()));

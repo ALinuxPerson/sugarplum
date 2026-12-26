@@ -5,9 +5,9 @@ use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
-    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, TransformPlacement, WindowId,
-    WindowLevel, WindowLocal, WindowTags,
+    Bitmap, BufferGeneration, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
+    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride,
+    TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
 };
 
 use crate::surfaces::{Surface, Surfaces};
@@ -27,7 +27,7 @@ pub struct Window {
     pub(crate) owner: ConnectionId,
     pub(crate) rect: DesktopRect,
     pub(crate) backing_size: PixelSize,
-    pub(crate) generation: u32,
+    pub(crate) generation: BufferGeneration,
     pub(crate) stride: Stride,
     /// Written only by `WindowServer::change_level`, which keeps the stack sorted by it.
     pub(crate) level: WindowLevel,
@@ -102,7 +102,7 @@ impl Window {
             owner: ConnectionId::default(),
             rect: DesktopRect::default(),
             backing_size: PixelSize::default(),
-            generation: 0,
+            generation: BufferGeneration::default(),
             stride: Stride(0),
             level: WindowLevel::default(),
             ordered: false,

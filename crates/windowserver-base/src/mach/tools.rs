@@ -12,8 +12,8 @@ use crate::mach::{Delivery, MachWindowServer, Outgoing};
 pub struct ScreenshotRequest {
     /// The connection that asked.
     client: ConnectionId,
-    /// The file name to write, already checked.
-    pub name: String,
+    /// The file to write.
+    pub name: FileName,
     /// What to capture.
     pub flags: ScreenshotFlags,
 }
@@ -43,8 +43,8 @@ impl ScreenshotRequest {
 pub struct WindowListRequest {
     /// The connection that asked.
     client: ConnectionId,
-    /// The file name to write, already checked.
-    pub name: String,
+    /// The file to write.
+    pub name: FileName,
     /// The list, as JSON text.
     pub json: String,
     /// How many windows it lists.
@@ -64,15 +64,26 @@ impl WindowListRequest {
 /// The longest file name, in bytes: a Linux file system's limit.
 const MAX_NAME_BYTES: usize = 255;
 
-/// Whether a tool may have a file written under this name: up to 255 bytes of `[A-Za-z0-9._-]`, no leading `.`, ending in
-/// `extension`.
-pub fn is_valid_name(name: &str, extension: &str) -> bool {
-    name.len() <= MAX_NAME_BYTES
-        && !name.starts_with('.')
-        && name.ends_with(extension)
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+/// The name of a file that a tool may have written: up to 255 bytes of `[A-Za-z0-9._-]`, with no leading `.`.
+#[derive(Clone, Debug, PartialEq, Eq, derive_more::Display)]
+pub struct FileName(String);
+
+impl FileName {
+    /// The name, or `None` if it is not one a tool may ask for or does not end in `extension`.
+    pub fn new(name: String, extension: &str) -> Option<Self> {
+        let valid = name.len() <= MAX_NAME_BYTES
+            && !name.starts_with('.')
+            && name.ends_with(extension)
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
+        valid.then_some(Self(name))
+    }
+
+    /// The name as text.
+    pub const fn as_str(&self) -> &str {
+        self.0.as_str()
+    }
 }
 
 /// Ask the caller for a screenshot.
@@ -82,20 +93,19 @@ pub(crate) fn request_screenshot(
     flags: ScreenshotFlags,
 ) -> Outgoing {
     let mut fx = Outgoing::default();
-    let request = ScreenshotRequest {
-        client,
-        name,
-        flags,
-    };
-    if is_valid_name(&request.name, ".png") {
-        fx.screenshots.push(request);
+    let bytes = name.len();
+    if let Some(name) = FileName::new(name, ".png") {
+        fx.screenshots.push(ScreenshotRequest {
+            client,
+            name,
+            flags,
+        });
     } else {
-        tracing::warn!(
-            bytes = request.name.len(),
-            "screenshot refused: invalid name"
+        tracing::warn!(bytes, "screenshot refused: invalid name");
+        fx.send(
+            client,
+            ServerMessage::Screenshot(Err(ScreenshotError::Name)),
         );
-        fx.deliveries
-            .push(request.answer(Err(ScreenshotError::Name)));
     }
     fx
 }
@@ -104,24 +114,21 @@ impl<B: Backings> MachWindowServer<B> {
     /// Ask the caller to write the window list.
     pub(crate) fn request_window_list(&self, client: ConnectionId, name: String) -> Outgoing {
         let mut fx = Outgoing::default();
-        let mut request = WindowListRequest {
-            client,
-            name,
-            json: String::new(),
-            count: 0,
-        };
-        if is_valid_name(&request.name, ".json") {
+        let bytes = name.len();
+        if let Some(name) = FileName::new(name, ".json") {
             let (list, count) = self.server.window_list();
-            request.json = list.to_string();
-            request.count = count;
-            fx.window_lists.push(request);
+            fx.window_lists.push(WindowListRequest {
+                client,
+                name,
+                json: list.to_string(),
+                count,
+            });
         } else {
-            tracing::warn!(
-                bytes = request.name.len(),
-                "window list refused: invalid name"
+            tracing::warn!(bytes, "window list refused: invalid name");
+            fx.send(
+                client,
+                ServerMessage::WindowList(Err(ScreenshotError::Name)),
             );
-            fx.deliveries
-                .push(request.answer(Err(ScreenshotError::Name)));
         }
         fx
     }
@@ -129,7 +136,11 @@ impl<B: Backings> MachWindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_NAME_BYTES, is_valid_name};
+    use super::{FileName, MAX_NAME_BYTES};
+
+    fn is_valid_name(name: &str, extension: &str) -> bool {
+        FileName::new(name.into(), extension).is_some()
+    }
 
     #[test]
     fn plain_names_with_the_extension_are_accepted() {

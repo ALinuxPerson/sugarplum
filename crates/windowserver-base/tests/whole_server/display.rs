@@ -1,8 +1,9 @@
 //! The display and what is read off it: its scale and the pixels of the Dock.
 
 use sugarplum_models::{
-    DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale, DockOrientation,
-    DockReason, OrderPlace, PixelScale, PixelSize, RefreshRate, Stride, WindowLevel,
+    BufferGeneration, DesktopPoint, DesktopRect, DesktopSize, DisplayConfig, DisplayScale,
+    DockOrientation, DockReason, FrameNumber, OrderPlace, PixelScale, PixelSize, RefreshRate,
+    Stride, WindowLevel,
 };
 use sugarplum_windowserver_base::{Backings, WindowKey};
 
@@ -88,7 +89,13 @@ fn the_dock_is_where_its_visible_pixels_on_the_display_are() {
     pixels[4 * 48 + 9 * 4 + 3] = 255; // Below the desktop.
     server.backings().staged.borrow_mut().insert(window, pixels);
     let size = PixelSize::new(bounds.size.width, bounds.size.height);
-    server.flush_window(window, size, Stride(48), 1, 2);
+    server.flush_window(
+        window,
+        size,
+        Stride(48),
+        BufferGeneration(1),
+        FrameNumber(2),
+    );
     assert_eq!(query(&server), rect(30, 896, 6, 4));
 
     let _ = order(&mut server, window, OrderPlace::Out);
@@ -131,7 +138,13 @@ fn retina_session_announces_scale_and_tracks_backing_pixels() {
     set_resolution(&mut server, window, PixelScale::new(1.0));
     assert!(server.backings().pixels(window).is_some());
     // Same-sized replacement must unmap even when the next file is missing.
-    server.flush_window(window, PixelSize::new(200, 100), Stride(800), 2, 2);
+    server.flush_window(
+        window,
+        PixelSize::new(200, 100),
+        Stride(800),
+        BufferGeneration(2),
+        FrameNumber(2),
+    );
     assert!(server.backings().pixels(window).is_none());
     // A different destination size invalidates the backing.
     set_resolution(&mut server, window, PixelScale::new(3.0));
@@ -191,6 +204,12 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .staged
         .borrow_mut()
         .insert(bounded, padded);
-    server.flush_window(bounded, PixelSize::new(20, 12), Stride(stride as u32), 1, 2);
+    server.flush_window(
+        bounded,
+        PixelSize::new(20, 12),
+        Stride(stride as u32),
+        BufferGeneration(1),
+        FrameNumber(2),
+    );
     assert_eq!(server.dock_bounds(), rect(30, 896, 6, 4));
 }

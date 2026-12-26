@@ -2,8 +2,8 @@
 
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid, PortHandle,
-    PortKind, Seq, Stride, WindowId, WindowTags,
+    BackingType, BufferGeneration, ConnectionId, DesktopSize, FrameNumber, MessageId, OrderMode,
+    OrderPlace, Pid, PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::event_stream::{NotificationRecord, StreamRecord};
 use sugarplum_skylight_protocol::connection::{GetPortStreamOutofline, SessionUser};
@@ -175,8 +175,8 @@ pub(crate) fn flush<B: Backings>(
         wid,
         size: sugarplum_models::PixelSize::new(width, height),
         stride: Stride(width * 4),
-        generation: 1,
-        frame: 1,
+        generation: BufferGeneration(1),
+        frame: FrameNumber(1),
     };
     let _ = server.handle(from, message);
 }

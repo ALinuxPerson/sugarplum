@@ -19,7 +19,7 @@ use rustc_hash::FxHashMap;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::io::Errno;
 use sugarplum_ipc::{ClientMessage, DecodeError, MessageDecoder, ServerMessage, encode};
-use sugarplum_models::{DisplayConfig, Pid, WindowId};
+use sugarplum_models::{BufferGeneration, DisplayConfig, FrameNumber, Pid, WindowId};
 use sugarplum_sys::darwin;
 
 use crate::outbox::Outbox;
@@ -37,7 +37,7 @@ struct Inner {
     outbox: Outbox,
     display: Option<DisplayConfig>,
     /// The latest accepted frame of each window: its buffer generation and frame counter.
-    accepted: FxHashMap<WindowId, (u32, u32)>,
+    accepted: FxHashMap<WindowId, (BufferGeneration, FrameNumber)>,
     /// Windows the compositor has said are gone, until the tick takes them.
     gone: Vec<WindowId>,
     /// The reader saw the connection end, or the compositor refused the hello.
@@ -147,7 +147,12 @@ impl Presenter {
 
     /// Whether the compositor has taken the frame `frame` of buffer generation `generation` of `wid`, or a later one of
     /// that same generation. An acknowledgement of any other generation never counts.
-    pub fn is_accepted(&self, wid: WindowId, generation: u32, frame: u32) -> bool {
+    pub fn is_accepted(
+        &self,
+        wid: WindowId,
+        generation: BufferGeneration,
+        frame: FrameNumber,
+    ) -> bool {
         self.lock()
             .accepted
             .get(&wid)
@@ -315,8 +320,8 @@ impl Presenter {
                     wid = sent.wid.0,
                     width = sent.size.width,
                     height = sent.size.height,
-                    generation = sent.generation,
-                    frame = sent.frame,
+                    generation = sent.generation.0,
+                    frame = sent.frame.0,
                     "frame presented"
                 );
             }
@@ -564,8 +569,8 @@ mod tests {
             wid: WindowId(wid),
             size: PixelSize::new(464, 642),
             stride: Stride(464 * 4),
-            generation,
-            frame,
+            generation: BufferGeneration(generation),
+            frame: FrameNumber(frame),
             at: Instant::now(),
         }
     }
@@ -650,27 +655,34 @@ mod tests {
         let presenter = Presenter::new(PathBuf::from("/nonexistent"));
         let ack = |generation, frame| ServerMessage::FrameAccepted {
             wid: WindowId(100),
-            generation,
-            frame,
+            generation: BufferGeneration(generation),
+            frame: FrameNumber(frame),
         };
-        assert!(!presenter.is_accepted(WindowId(100), 1, 1));
+        let is_accepted = |wid, generation, frame| {
+            presenter.is_accepted(
+                WindowId(wid),
+                BufferGeneration(generation),
+                FrameNumber(frame),
+            )
+        };
+        assert!(!is_accepted(100, 1, 1));
         presenter.take(ack(1, 3));
         // The frame itself and earlier ones of the buffer count; later ones do not.
-        assert!(presenter.is_accepted(WindowId(100), 1, 3));
-        assert!(presenter.is_accepted(WindowId(100), 1, 1));
-        assert!(!presenter.is_accepted(WindowId(100), 1, 4));
+        assert!(is_accepted(100, 1, 3));
+        assert!(is_accepted(100, 1, 1));
+        assert!(!is_accepted(100, 1, 4));
         // A new buffer's frames are not satisfied by the old buffer's acknowledgement, whatever its frame number.
-        assert!(!presenter.is_accepted(WindowId(100), 2, 0));
-        assert!(!presenter.is_accepted(WindowId(100), 2, 3));
+        assert!(!is_accepted(100, 2, 0));
+        assert!(!is_accepted(100, 2, 3));
         presenter.take(ack(2, 4));
-        assert!(presenter.is_accepted(WindowId(100), 2, 4));
-        assert!(!presenter.is_accepted(WindowId(100), 1, 3));
+        assert!(is_accepted(100, 2, 4));
+        assert!(!is_accepted(100, 1, 3));
         // A late acknowledgement of the old buffer changes nothing.
         presenter.take(ack(1, 99));
-        assert!(presenter.is_accepted(WindowId(100), 2, 4));
-        assert!(!presenter.is_accepted(WindowId(100), 1, 99));
+        assert!(is_accepted(100, 2, 4));
+        assert!(!is_accepted(100, 1, 99));
         // Another window has its own.
-        assert!(!presenter.is_accepted(WindowId(101), 2, 4));
+        assert!(!is_accepted(101, 2, 4));
     }
 
     #[test]
@@ -701,8 +713,8 @@ mod tests {
             &mut compositor,
             &ServerMessage::FrameAccepted {
                 wid: WindowId(5),
-                generation: 1,
-                frame: 1,
+                generation: BufferGeneration(1),
+                frame: FrameNumber(1),
             },
         );
         say(
@@ -717,7 +729,11 @@ mod tests {
             .set_read_timeout(Some(Duration::from_millis(300)))
             .unwrap();
         assert!(read_message(&mut compositor).is_err(), "window 5 was sent");
-        assert!(!running.presenter.is_accepted(WindowId(5), 1, 1));
+        assert!(
+            !running
+                .presenter
+                .is_accepted(WindowId(5), BufferGeneration(1), FrameNumber(1))
+        );
         // What the tick does with it: take the gone windows, and the table drops the window and its context.
         let gone = running.presenter.take_gone();
         assert_eq!(gone, [WindowId(5)]);
@@ -850,7 +866,9 @@ mod tests {
         for frame in 0..5_000 {
             running.presenter.submit(sent(frame % 100, 1, frame));
             let _ = running.presenter.display();
-            let _ = running.presenter.is_accepted(WindowId(1), 1, 1);
+            let _ = running
+                .presenter
+                .is_accepted(WindowId(1), BufferGeneration(1), FrameNumber(1));
             let _ = running.presenter.take_gone();
         }
         assert!(

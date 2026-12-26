@@ -182,7 +182,7 @@ impl Inner {
             ServerMessage::MachFrontApp { psn, token } => {
                 self.report_front_app(origin, socket, psn, token);
             }
-            other => tracing::debug!(?origin, "ignoring {other:?}"),
+            other => tracing::debug!(?origin, ?other, "ignoring a message"),
         }
     }
 

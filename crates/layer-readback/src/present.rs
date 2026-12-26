@@ -6,7 +6,8 @@ use euclid::Size2D;
 use sugarplum_ipc::ClientMessage;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    Desktop, DesktopSize, DisplayConfig, PixelScale, PixelSize, Stride, WindowId,
+    BufferGeneration, Desktop, DesktopSize, DisplayConfig, FrameNumber, PixelScale, PixelSize,
+    Stride, WindowId,
 };
 
 /// How long a frame the compositor has not acknowledged waits before it is sent again.
@@ -72,9 +73,9 @@ pub struct Sent {
     /// Bytes per row.
     pub stride: Stride,
     /// The buffer generation.
-    pub generation: u32,
+    pub generation: BufferGeneration,
     /// The frame counter.
-    pub frame: u32,
+    pub frame: FrameNumber,
     /// When it was sent.
     pub at: Instant,
 }

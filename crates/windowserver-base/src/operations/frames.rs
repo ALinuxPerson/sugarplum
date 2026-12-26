@@ -1,7 +1,7 @@
 //! The pixels of a window: the frames an app draws, and the resolution it draws them at.
 
 use sugarplum_models::display::backing_size;
-use sugarplum_models::{PixelScale, PixelSize, Stride};
+use sugarplum_models::{BufferGeneration, FrameNumber, PixelScale, PixelSize, Stride};
 
 use crate::{Backings, Effects, WindowKey, WindowServer};
 
@@ -14,8 +14,8 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         size: PixelSize,
         stride: Stride,
-        generation: u32,
-        frame: u32,
+        generation: BufferGeneration,
+        frame: FrameNumber,
     ) -> bool {
         let (pid, wid) = key;
         let display = self.display();
@@ -55,7 +55,7 @@ impl<B: Backings> WindowServer<B> {
             size = %format_args!("{}x{}", win.rect.size.width, win.rect.size.height),
             backing = %format_args!("{}x{}", size.width, size.height),
             stride = %win.stride,
-            seq = frame,
+            seq = frame.0,
             "window flushed"
         );
         true

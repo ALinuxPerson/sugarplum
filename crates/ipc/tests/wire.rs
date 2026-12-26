@@ -9,9 +9,9 @@ use sugarplum_ipc::{
     ClientMessage, DecodeError, MAX_MESSAGE_LEN, MessageDecoder, ServerMessage, encode,
 };
 use sugarplum_models::{
-    DesktopSize, DisplayConfig, DisplayScale, MemoryAccess, MessageId, Pid, PixelSize, PortHandle,
-    PortKind, ProcessSerialNumber, RefreshRate, ReturnCode, ScreenshotError, ScreenshotFlags, Seq,
-    Stride, WindowId,
+    BufferGeneration, DesktopSize, DisplayConfig, DisplayScale, FrameNumber, MemoryAccess,
+    MessageId, Pid, PixelSize, PortHandle, PortKind, ProcessSerialNumber, RefreshRate, ReturnCode,
+    ScreenshotError, ScreenshotFlags, Seq, Stride, WindowId,
 };
 
 const LARGEST: u32 = u32::MAX;
@@ -66,8 +66,8 @@ fn client_messages_round_trip() {
             wid: WindowId(100),
             size: PixelSize::new(16, 32),
             stride: Stride(0),
-            generation: LARGEST,
-            frame: 3,
+            generation: BufferGeneration(LARGEST),
+            frame: FrameNumber(3),
         },
         request(None, Vec::new()),
         request(Some(Seq(LARGEST)), bytes.clone()),
@@ -150,8 +150,8 @@ fn server_messages_round_trip() {
         },
         ServerMessage::FrameAccepted {
             wid: WindowId(100),
-            generation: 2,
-            frame: LARGEST,
+            generation: BufferGeneration(2),
+            frame: FrameNumber(LARGEST),
         },
         ServerMessage::WindowGone { wid: WindowId(100) },
         ServerMessage::Screenshot(Ok(PixelSize::new(2560, 1600))),
@@ -166,6 +166,27 @@ fn a_message_is_its_length_and_its_bytes_after_what_was_there() {
     let mut out = vec![7];
     encode(&ClientMessage::Present { pid: Pid(300) }, &mut out);
     assert_eq!(out, [7, 3, 0, 0, 0, 0, 0xac, 2]);
+}
+
+#[test]
+fn a_frame_and_its_acknowledgement_have_these_bytes() {
+    let frame = ClientMessage::Flush {
+        wid: WindowId(300),
+        size: PixelSize::new(16, 32),
+        stride: Stride(64),
+        generation: BufferGeneration(LARGEST),
+        frame: FrameNumber(3),
+    };
+    let body = [1, 0xac, 2, 16, 32, 64, 0xff, 0xff, 0xff, 0xff, 0x0f, 3];
+    assert_eq!(encoded(&frame), framed(&body));
+
+    let accepted = ServerMessage::FrameAccepted {
+        wid: WindowId(300),
+        generation: BufferGeneration(2),
+        frame: FrameNumber(LARGEST),
+    };
+    let body = [10, 0xac, 2, 2, 0xff, 0xff, 0xff, 0xff, 0x0f];
+    assert_eq!(encoded(&accepted), framed(&body));
 }
 
 #[test]

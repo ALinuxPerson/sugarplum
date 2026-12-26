@@ -290,7 +290,7 @@ impl<B: Backings> WindowServer<B> {
             .and_then(|button| self.keyboard.held.get(&Press::Button(button)))
             .copied()
             .filter(|&target| match target {
-                Target::Window(key) => self.windows.contains(key),
+                Target::Window(key) => self.scene.contains(key),
                 Target::Bar(_) | Target::KeyTaker(_) => true,
             })
             .or_else(|| self.target_at(position));
@@ -398,7 +398,7 @@ impl<B: Backings> WindowServer<B> {
     /// The connection that gets events for a target, if it is connected.
     pub(crate) fn target_owner(&self, target: Target) -> Option<ConnectionId> {
         let owner = match target {
-            Target::Window(key) => self.windows.get(key)?.owner,
+            Target::Window(key) => self.scene.get(key)?.owner,
             Target::Bar(owner) => owner?,
             Target::KeyTaker(taker) => taker,
         };
@@ -429,7 +429,7 @@ impl<B: Backings> WindowServer<B> {
                 self.connections.pending_click = match target {
                     Some(Target::Window(key))
                         if !command
-                            && self.windows.get(key).is_some_and(|win| win.is_focusable()) =>
+                            && self.scene.get(key).is_some_and(|win| win.is_focusable()) =>
                     {
                         Some(key)
                     }
@@ -449,11 +449,11 @@ impl<B: Backings> WindowServer<B> {
     /// panel's does, while the front app keeps the front and the menu bar. Returns whether the
     /// screen may have changed.
     pub(crate) fn complete_click(&mut self, key: WindowKey, fx: &mut Outgoing) -> bool {
-        let Some(win) = self.windows.get(key).filter(|win| win.ordered) else {
+        let Some(win) = self.scene.get(key).filter(|win| win.ordered) else {
             return false;
         };
         let prevents = win.tags.contains(WindowTags::PREVENTS_ACTIVATION);
-        self.stacking.raise_in_level(key, &self.windows);
+        self.scene.raise(key);
         tracing::debug!(pid = key.0.0, wid = key.1.0, prevents, "click activation");
         if prevents {
             self.connections.key_focus = (self.connections.active != Some(key.0)).then_some(key);
@@ -468,7 +468,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn key_focus_window(&self) -> Option<WindowKey> {
         self.connections
             .key_focus
-            .filter(|&key| self.windows.get(key).is_some_and(|win| win.ordered))
+            .filter(|&key| self.scene.get(key).is_some_and(|win| win.ordered))
     }
 
     fn key(&mut self, code: XkbKeycode, pressed: bool, timestamp: HostTime, fx: &mut Outgoing) {
@@ -628,7 +628,7 @@ impl<B: Backings> WindowServer<B> {
         match target {
             Target::Window(key) => {
                 event.wid = key.1;
-                if let Some(win) = self.windows.get(key) {
+                if let Some(win) = self.scene.get(key) {
                     event.window_position = WindowPoint::new(
                         event.position.x.saturating_sub(win.rect.origin.x),
                         event.position.y.saturating_sub(win.rect.origin.y),

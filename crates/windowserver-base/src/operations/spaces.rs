@@ -55,7 +55,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Put every window in every Space, passing over the windows and Spaces that do not exist.
     pub(crate) fn add_windows_to_spaces(&mut self, windows: &[WindowId], spaces: &[SpaceId]) {
-        let known = |&wid: &WindowId| self.windows.find(wid).is_some();
+        let known = |&wid: &WindowId| self.scene.find(wid).is_some();
         let windows: Vec<WindowId> = windows.iter().copied().filter(known).collect();
         for &space in spaces {
             let added = self.spaces.add_windows(&windows, space);

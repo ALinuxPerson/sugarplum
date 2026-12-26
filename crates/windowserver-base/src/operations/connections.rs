@@ -19,7 +19,7 @@ impl<B: Backings> WindowServer<B> {
         if bar_changed {
             fx.redraw = true;
         }
-        let released = self.windows.remove_owned_by(client);
+        let released = self.scene.remove_owned_by(client);
         tracing::info!(
             cid = client.0,
             pid = pid.0,
@@ -30,13 +30,11 @@ impl<B: Backings> WindowServer<B> {
         for win in released {
             let key = win.key();
             self.spaces.forget_window(key.1);
-            self.groups.detach_all(key);
             self.backings.discard(key);
             fx.events.push(Event::WindowReleased(Box::new(win)));
         }
         if any_released {
-            self.stacking.retain(&self.windows);
-            self.status_items.retain(|key| self.windows.contains(key));
+            self.status_items.retain(|key| self.scene.contains(key));
             fx.redraw = true;
         }
         if any_released || bar_changed {

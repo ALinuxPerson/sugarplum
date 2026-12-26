@@ -82,7 +82,7 @@ impl Handler for GetWindowBackingInfo {
                 info
             }
         };
-        if let Some(win) = cx.server.windows.get_mut(key) {
+        if let Some(win) = cx.server.scene.get_mut(key) {
             win.client_backing.info = Some(info);
             win.client_backing.size = size;
         }
@@ -109,7 +109,7 @@ impl Handler for GetWindowBackingPort {
         let (row_bytes, bytes) = object_size(size);
         let held: u64 = cx
             .server
-            .windows
+            .scene
             .iter()
             .filter(|win| win.owner() == cx.client && win.wid() != self.wid)
             .map(|win| win.client_backing)
@@ -131,7 +131,7 @@ impl Handler for GetWindowBackingPort {
                     .ok_or(MEMORY_LIMIT.with(ReturnCode::CG_FAILURE))?
             }
         };
-        if let Some(win) = cx.server.windows.get_mut(key) {
+        if let Some(win) = cx.server.scene.get_mut(key) {
             win.client_backing.pixels = Some(pixels);
             win.client_backing.size = size;
         }

@@ -169,7 +169,7 @@ impl<B: Backings> WindowServer<B> {
         size: PixelSize,
         fx: &mut Outgoing,
     ) {
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get_mut(key) else {
             return;
         };
         let owner = win.owner();
@@ -191,7 +191,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The readback library published a frame of a window: what its client flushes no longer counts.
     pub(crate) fn client_backing_presented(&mut self, key: WindowKey) {
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get_mut(key) else {
             return;
         };
         win.client_backing.presented = true;
@@ -201,7 +201,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The process's readback library is gone: its windows' flushes count again.
     pub(crate) fn client_backing_presenter_left(&mut self, pid: Pid) {
-        for win in self.windows.iter_mut().filter(|win| win.pid() == pid) {
+        for win in self.scene.iter_mut().filter(|win| win.pid() == pid) {
             win.client_backing.presented = false;
         }
     }

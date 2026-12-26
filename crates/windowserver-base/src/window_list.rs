@@ -36,8 +36,8 @@ impl<B: Backings> WindowServer<B> {
         }
 
         let windows: Vec<Value> = self
-            .stacking
-            .listing(&self.windows)
+            .scene
+            .listing()
             .into_iter()
             .enumerate()
             .map(|(index, (win, tier))| {

@@ -54,7 +54,7 @@ impl Handler for TransactionCommitAsync {
                     cx.server.set_system_level(key, level, cx.fx);
                 }
                 // Big Sur's effect is unknown: this takes the window out of its group.
-                Operation::Reset { .. } => cx.server.leave_ordering_group(key),
+                Operation::Reset { .. } => cx.server.scene.leave_group(key),
                 // There is one display, so the one that the item is for does not matter.
                 Operation::RegisterStatusItem { registration, .. } => {
                     cx.server

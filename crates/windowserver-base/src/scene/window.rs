@@ -35,7 +35,7 @@ pub struct Window {
     pub(crate) backing_size: PixelSize,
     pub(crate) generation: BufferGeneration,
     pub(crate) stride: Stride,
-    /// Written only by `WindowServer::change_level`, which keeps the stack sorted by it.
+    /// Written only by `Scene::change_level`, which keeps the stack sorted by it.
     pub(crate) level: WindowLevel,
     /// Whether the window is ordered in, and so on screen once it has a frame.
     pub(crate) ordered: bool,
@@ -166,6 +166,11 @@ impl Window {
     /// The pixels its app draws: its size in points times its resolution.
     pub fn pixel_size(&self) -> PixelSize {
         backing_size(self.rect.size, self.resolution)
+    }
+
+    /// [`Self::pixel_size`], if it is another one than `before`.
+    pub(super) fn pixel_size_if_not(&self, before: PixelSize) -> Option<PixelSize> {
+        Some(self.pixel_size()).filter(|&size| size != before)
     }
 
     /// Pixels per point its app draws it at.

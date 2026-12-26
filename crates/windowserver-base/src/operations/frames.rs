@@ -3,7 +3,7 @@
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{BufferGeneration, FrameNumber, PixelScale, PixelSize, Stride};
 
-use crate::{Backings, Outgoing, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Take a frame an app drew into its buffer file: `size` pixels, with `stride` bytes per row or packed for 0. The file is
@@ -19,7 +19,7 @@ impl<B: Backings> WindowServer<B> {
     ) -> bool {
         let (pid, wid) = key;
         let display = self.display();
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get_mut(key) else {
             return false;
         };
         // Geometry comes from create, move and shape requests. A
@@ -70,7 +70,7 @@ impl<B: Backings> WindowServer<B> {
         first_row: u32,
         rows: &[u8],
     ) -> bool {
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get_mut(key) else {
             return false;
         };
         win.take_frame(size, Stride::packed(size.width));
@@ -86,20 +86,14 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) {
         let display = self.display();
-        if resolution.get().is_finite()
-            && resolution.get() > 0.0
-            && let Some(win) = self.windows.get_mut(key)
-            && (win.resolution.get() - resolution.get()).abs() > f64::EPSILON
-        {
-            let pixels_before = win.pixel_size();
-            win.resolution = resolution;
-            // A late resolution notification can describe the already
-            // presented Dock. Its observer skips identical frames.
-            if win.backing_size != backing_size(win.rect.size, display.window_scale(resolution)) {
-                win.backing_size = PixelSize::default();
-                self.backings.unmap(key);
-            }
-            self.report_new_size(key, pixels_before, fx);
+        let Some(change) = self.scene.set_resolution(key, resolution, display) else {
+            return;
+        };
+        if change.frame_dropped {
+            self.backings.unmap(key);
+        }
+        if let Some(size) = change.pixels {
+            fx.events.push(Event::WindowResized { key, size });
         }
     }
 }

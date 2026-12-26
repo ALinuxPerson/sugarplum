@@ -8,7 +8,7 @@ use sugarplum_models::{
 };
 
 use crate::input::Target;
-use crate::scene::{Stacking, Windows};
+use crate::scene::Scene;
 use crate::{Backings, Event, InputAction, Outgoing, Window, WindowKey, WindowServer};
 
 /// Where the pointer must be for an app to get its background events.
@@ -67,13 +67,9 @@ impl Background {
 }
 
 /// The topmost window of `client` at the pop-up menu level that is on screen: its open menu.
-fn open_menu_window(
-    stacking: &Stacking,
-    windows: &Windows,
-    client: ConnectionId,
-) -> Option<WindowKey> {
-    stacking
-        .visible(windows)
+fn open_menu_window(scene: &Scene, client: ConnectionId) -> Option<WindowKey> {
+    scene
+        .visible()
         .rev()
         .find(|win| win.owner == client && win.level == WindowLevel::PopUpMenu)
         .map(Window::key)
@@ -126,9 +122,7 @@ impl<B: Backings> WindowServer<B> {
                 && event_type(InputAction::Motion, pressed).is_some_and(|event| shape.wants(event))
             {
                 let menu = match shape.region {
-                    BackgroundRegion::Screen => {
-                        open_menu_window(&self.stacking, &self.windows, client)
-                    }
+                    BackgroundRegion::Screen => open_menu_window(&self.scene, client),
                     BackgroundRegion::Rects(_) => None,
                 };
                 events.push((
@@ -152,7 +146,7 @@ impl<B: Backings> WindowServer<B> {
         let wants = self.background.shapes.get(&client).is_some_and(|shape| {
             matches!(shape.region, BackgroundRegion::Screen) && shape.wants(EventType::MOUSE_MOVED)
         });
-        let menu = open_menu_window(&self.stacking, &self.windows, client)?;
+        let menu = open_menu_window(&self.scene, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)
     }
 

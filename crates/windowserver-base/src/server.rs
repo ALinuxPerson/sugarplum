@@ -8,8 +8,8 @@ use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_keyboard::KeyTranslation;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, SurfaceId, SymbolicHotKey,
-    WindowId, WindowRole,
+    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, SymbolicHotKey, WindowId,
+    WindowRole,
 };
 use sugarplum_skylight_protocol::connection::{ServiceRequestId, SessionUser};
 use sugarplum_skylight_protocol::transaction::Opcode;
@@ -24,7 +24,7 @@ use crate::key_focus::KeyFocusStack;
 use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
 use crate::pointer::Pointer;
-use crate::scene::{OrderingGroups, Stacking, Windows};
+use crate::scene::Scene;
 use crate::session::SessionState;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
@@ -66,9 +66,8 @@ impl Config {
 pub struct WindowServer<B> {
     pub(crate) config: Config,
     pub(crate) backings: B,
-    pub(crate) windows: Windows,
-    pub(crate) stacking: Stacking,
-    pub(crate) groups: OrderingGroups,
+    /// The windows and their order.
+    pub(crate) scene: Scene,
     pub(crate) spaces: Spaces,
     pub(crate) pointer: Pointer,
     pub(crate) keyboard: Keyboard,
@@ -77,9 +76,6 @@ pub struct WindowServer<B> {
     pub(crate) key_focus: KeyFocusStack,
     pub(crate) menu_bars: MenuBars,
     pub(crate) status_items: StatusItems,
-    /// The number of the next surface, whichever window it is for. None is used twice, so a late request cannot reach
-    /// another surface than it meant.
-    pub(crate) next_surface: SurfaceId,
     /// The connection that speaks for the whole session, which is Dock's ([`WindowServer::claim_universal_owner`]).
     pub(crate) universal_owner: Option<ConnectionId>,
     /// Where the Dock is, as the connection says that `set_dock_place` was last called for.
@@ -120,9 +116,7 @@ impl<B: Backings> WindowServer<B> {
         Self {
             config,
             backings,
-            windows: Windows::default(),
-            stacking: Stacking::default(),
-            groups: OrderingGroups::default(),
+            scene: Scene::default(),
             spaces: Spaces::default(),
             pointer: Pointer::default(),
             keyboard,
@@ -131,7 +125,6 @@ impl<B: Backings> WindowServer<B> {
             key_focus: KeyFocusStack::default(),
             menu_bars: MenuBars::default(),
             status_items: StatusItems::default(),
-            next_surface: SurfaceId(1),
             universal_owner: None,
             dock_place: None,
             clock: HostTime::default(),
@@ -332,17 +325,17 @@ impl<B: Backings> WindowServer<B> {
 
     /// The window with this key.
     pub fn window(&self, key: WindowKey) -> Option<&Window> {
-        self.windows.get(key)
+        self.scene.get(key)
     }
 
     /// The window with this number, whichever process owns it.
     pub fn find_window(&self, wid: WindowId) -> Option<&Window> {
-        self.windows.find(wid)
+        self.scene.find(wid)
     }
 
     /// Whether `client` owns the window `wid` of process `pid`.
     pub(crate) fn owns_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
-        self.windows
+        self.scene
             .get((pid, wid))
             .is_some_and(|win| win.owner == client)
     }
@@ -353,7 +346,7 @@ impl<B: Backings> WindowServer<B> {
     /// On Big Sur the universal owner may change every window. The one that we know, Dock, only does so to its own.
     pub(crate) fn may_change_window(&self, client: ConnectionId, pid: Pid, wid: WindowId) -> bool {
         self.owns_window(client, pid, wid)
-            || (self.is_universal_owner(client) && self.windows.contains((pid, wid)))
+            || (self.is_universal_owner(client) && self.scene.contains((pid, wid)))
     }
 
     /// Make `client` the session's universal owner, until it disconnects. Returns whether it is: there is only one.
@@ -368,12 +361,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// Every window, on screen or not, front to back.
     pub(crate) fn windows_front_to_back(&self) -> Vec<&Window> {
-        self.stacking.front_to_back(&self.windows)
+        self.scene.front_to_back()
     }
 
     /// The windows that are ordered together with this one, itself included, top to bottom. None for a window in no group.
     pub fn ordering_group(&self, key: WindowKey) -> Vec<WindowId> {
-        let group = self.groups.bottom_to_top(key);
+        let group = self.scene.group(key);
         if group.len() == 1 {
             return Vec::new();
         }
@@ -414,7 +407,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// Windows whose latest frame has not been presented.
     pub fn dirty_windows(&self) -> impl Iterator<Item = &Window> {
-        self.windows.iter().filter(|win| {
+        self.scene.iter().filter(|win| {
             win.dirty && !win.rect().size.is_empty() && !win.backing_size().is_empty()
         })
     }
@@ -422,7 +415,7 @@ impl<B: Backings> WindowServer<B> {
     /// Record that a window's latest frame reached the renderer. A window is
     /// not visible before its first one.
     pub fn mark_presented(&mut self, key: WindowKey) {
-        if let Some(win) = self.windows.get_mut(key) {
+        if let Some(win) = self.scene.get_mut(key) {
             win.presented = true;
             win.dirty = false;
         }
@@ -430,9 +423,7 @@ impl<B: Backings> WindowServer<B> {
 
     /// The windows on screen, bottom first, not counting the menu bar the server draws itself.
     pub fn visible_windows(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .visible(&self.windows)
-            .filter(|win| !self.is_bar_image(win))
+        self.scene.visible().filter(|win| !self.is_bar_image(win))
     }
 
     /// The windows to draw, bottom first: the visible ones and those fading out after an order-out.
@@ -446,16 +437,16 @@ impl<B: Backings> WindowServer<B> {
 
     /// The windows to draw under the menu bar, bottom first: everything up to and including the Dock.
     pub fn drawn_below_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .drawn_below_menu_bar(&self.windows)
+        self.scene
+            .drawn_below_menu_bar()
             .filter(|win| !self.is_bar_image(win))
     }
 
     /// The windows to draw over the menu bar, bottom first: those above the Dock's level, such as
     /// status items and menus.
     pub fn drawn_above_menu_bar(&self) -> impl DoubleEndedIterator<Item = &Window> {
-        self.stacking
-            .drawn_above_menu_bar(&self.windows)
+        self.scene
+            .drawn_above_menu_bar()
             .filter(|win| !self.is_bar_image(win))
     }
 
@@ -490,7 +481,7 @@ impl<B: Backings> WindowServer<B> {
             .map(|pid| (pid, record.image_window));
         let image = image.filter(|&key| {
             record.image_window != WindowId::NONE
-                && self.windows.get(key).is_some_and(|win| win.owner == client)
+                && self.scene.get(key).is_some_and(|win| win.owner == client)
         });
         // A record that is only kept until the owner sends its own is dropped with its window.
         if image.is_none() && self.menu_bars.owner() != Some(client) {
@@ -506,23 +497,14 @@ impl<B: Backings> WindowServer<B> {
     /// Whether a window's opacity is changing, so the screen changes with time and wants a frame every
     /// [`FADE_STEP`] until it is over.
     pub fn fading(&self) -> bool {
-        self.windows.iter().any(Window::has_fade)
+        self.scene.fading()
     }
 
     /// Move the fades to `now`. The first call after a fade began is when it
     /// starts, so a frame is drawn at the opacity it starts from first. Returns whether anything changed.
     pub fn tick(&mut self, now: HostTime) -> bool {
         self.clock = self.clock.max(now);
-        let mut changed = false;
-        for win in self.windows.iter_mut() {
-            if win.has_fade() {
-                changed = true;
-                if win.advance_fade(now) {
-                    tracing::debug!(pid = win.pid().0, wid = win.wid().0, "fade ended");
-                }
-            }
-        }
-        changed
+        self.scene.tick(now)
     }
 
     /// The topmost window that can take the keyboard.

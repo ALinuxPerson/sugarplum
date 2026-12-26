@@ -60,7 +60,7 @@ impl<B: Backings> WindowServer<B> {
             }
         };
         fx.redraw = true;
-        self.change_level(key, WindowLevel::Status);
+        self.scene.change_level(key, WindowLevel::Status);
         self.layout_status(new.then_some(key), fx);
         if new {
             self.order_window(key, OrderPlace::Above, WindowId::NONE, fx);
@@ -79,7 +79,7 @@ impl<B: Backings> WindowServer<B> {
             return;
         }
         self.status_items.remove(key);
-        if let Some(win) = self.windows.get_mut(key) {
+        if let Some(win) = self.scene.get_mut(key) {
             win.status_hidden = false;
         }
         self.layout_status(None, fx);
@@ -112,11 +112,11 @@ impl<B: Backings> WindowServer<B> {
         let mut fits = true;
         for item in self.status_items.iter_mut() {
             let key @ (pid, wid) = item.key;
-            let Some(win) = self.windows.get_mut(key) else {
+            let Some(win) = self.scene.get_mut(key) else {
                 continue;
             };
-            let owner = win.owner;
-            fits = fits && used.saturating_add(win.rect.size.width) <= room;
+            let (owner, frame) = (win.owner(), win.rect());
+            fits = fits && used.saturating_add(frame.size.width) <= room;
             win.status_hidden = !fits;
             let was_shown = std::mem::replace(&mut item.shown, fits);
             if was_shown != fits
@@ -134,13 +134,14 @@ impl<B: Backings> WindowServer<B> {
             if !fits {
                 continue;
             }
-            used += win.rect.size.width;
+            used += frame.size.width;
             let slot = DesktopPoint::new(width.saturating_sub(used) as i32, 0);
-            if win.rect.origin == slot && notify != Some(key) && was_shown {
+            if frame.origin == slot && notify != Some(key) && was_shown {
                 continue;
             }
-            win.rect.origin = slot;
-            let rect = win.rect;
+            let Some(rect) = self.scene.move_to(key, slot) else {
+                continue;
+            };
             tracing::info!(
                 pid = pid.0,
                 wid = wid.0,

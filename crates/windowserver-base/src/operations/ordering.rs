@@ -1,8 +1,6 @@
 //! Which window is in front, by its level, its place in the stack and its ordering group, and which app has the keyboard as a
 //! result.
 
-use std::cmp::Ordering;
-
 use sugarplum_models::{FrontOptions, GroupOrdering, OrderPlace, Pid, WindowId, WindowLevel};
 
 use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
@@ -31,13 +29,7 @@ impl<B: Backings> WindowServer<B> {
         // Big Sur leaves raising to the app's own `SLSOrderFrontConditionally`, except
         // perhaps with the all-windows option.
         let raised = if options.contains(FrontOptions::ALL_WINDOWS) {
-            let windows = &self.windows;
-            self.stacking.raise_each_in_level(windows, |k| {
-                k.0 == target
-                    && windows
-                        .get(k)
-                        .is_some_and(|win| win.ordered && win.is_focusable())
-            })
+            self.scene.raise_all_of(target)
         } else {
             0
         };
@@ -83,37 +75,10 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) {
         let front = place == OrderPlace::Out && self.is_active_front(key);
-        let Some(win) = self.windows.get_mut(key) else {
+        if !self.scene.order(key, place, relative_to) {
             return;
-        };
+        }
         fx.redraw = true;
-        // An order-out with the fade property set keeps the window drawn, fading, though it is
-        // ordered out in every other way; a second order-out or an order-in ends the fade at once.
-        // A fade to another opacity goes on while the window stays on screen.
-        let was_fading = win.is_fading();
-        let fades = place == OrderPlace::Out && !was_fading && win.start_fade();
-        if !fades && (was_fading || place == OrderPlace::Out) {
-            win.end_fade();
-        }
-        win.ordered = place != OrderPlace::Out;
-        if fades {
-            tracing::debug!(
-                pid = key.0.0,
-                wid = key.1.0,
-                duration_ms = win.fade_duration.as_millis() as u64,
-                "fade started"
-            );
-        } else if was_fading {
-            tracing::debug!(pid = key.0.0, wid = key.1.0, "fade cut short");
-        }
-        self.stacking.place(key, place, relative_to, &self.windows);
-        let (pid, wid) = key;
-        tracing::info!(
-            pid = pid.0,
-            wid = wid.0,
-            place = i32::from(place),
-            "window ordered"
-        );
         if place == OrderPlace::Out {
             self.forget_input_focus(key);
         }
@@ -133,49 +98,12 @@ impl<B: Backings> WindowServer<B> {
     ) {
         self.order_window(key, place, relative_to, fx);
         if place == OrderPlace::Out {
-            for member in self.groups.descendants(key) {
+            // Each on its own: any of them may be the front window, whose order-out passes the focus on.
+            for member in self.scene.descendants(key) {
                 self.order_window(member, OrderPlace::Out, WindowId::NONE, fx);
             }
         } else {
-            self.place_attached(key, fx);
-        }
-    }
-
-    /// Put the windows attached under `parent` against it, and theirs against them.
-    fn place_attached(&mut self, parent: WindowKey, fx: &mut Outgoing) {
-        // The parent and what was placed on each side of it so far.
-        let (mut above, mut below) = (vec![parent], vec![parent]);
-        for (child, ordering) in self.groups.children(parent).to_vec() {
-            let Some(child_win) = self.windows.get(child).filter(|win| win.ordered) else {
-                continue;
-            };
-            let level = child_win.level;
-            // The child goes beyond what was placed on its side, but not beyond a window whose level is
-            // further out than its own: that would send it to the end of its level, away from the parent.
-            let reachable = |placed: &[WindowKey], further: Ordering| -> Vec<WindowKey> {
-                let within = |key: &WindowKey| {
-                    self.windows
-                        .get(*key)
-                        .is_some_and(|win| win.ordered && win.level.cmp(&level) != further)
-                };
-                placed.iter().copied().filter(within).collect()
-            };
-            let (place, anchor, side) = match ordering {
-                GroupOrdering::Above => (
-                    OrderPlace::Above,
-                    self.stacking.highest(&reachable(&above, Ordering::Greater)),
-                    &mut above,
-                ),
-                GroupOrdering::Below => (
-                    OrderPlace::Below,
-                    self.stacking.lowest(&reachable(&below, Ordering::Less)),
-                    &mut below,
-                ),
-            };
-            side.push(child);
-            side.extend(self.groups.descendants(child));
-            self.order_window(child, place, anchor.unwrap_or(parent).1, fx);
-            self.place_attached(child, fx);
+            self.scene.place_attached(key);
         }
     }
 
@@ -188,7 +116,7 @@ impl<B: Backings> WindowServer<B> {
         fx: &mut Outgoing,
     ) {
         let (pid, wid) = key;
-        if !self.windows.contains(key) {
+        if !self.scene.contains(key) {
             return;
         }
         fx.redraw = true;
@@ -197,11 +125,7 @@ impl<B: Backings> WindowServer<B> {
         } else {
             level
         };
-        // A system level stays in place of the new one.
-        match self.windows.get_mut(key).map(|win| &mut win.own_level) {
-            Some(Some(own)) => *own = level,
-            _ => self.change_level(key, level),
-        }
+        self.scene.set_own_level(key, level);
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
@@ -218,46 +142,17 @@ impl<B: Backings> WindowServer<B> {
         level: WindowLevel,
         fx: &mut Outgoing,
     ) {
-        let Some(win) = self.windows.get_mut(key) else {
+        if !self.scene.contains(key) {
             return;
-        };
+        }
         fx.redraw = true;
-        win.own_level.get_or_insert(win.level);
-        self.change_level(key, level);
+        self.scene.set_system_level(key, level);
         tracing::info!(
             pid = key.0.0,
             wid = key.1.0,
             level = i32::from(level),
             "window system level set"
         );
-    }
-
-    /// Give a window a level. Every change of a level ends here, because the stack is sorted by level.
-    /// As on Big Sur, the level it already has moves nothing, and a new one takes the window to its top.
-    /// If windows of its ordering group that are ordered in and at the new level belong above it, all of
-    /// the group's windows there go to the top together, in group order. Those at other levels stay where
-    /// they are, and so do activation and the keyboard.
-    pub(crate) fn change_level(&mut self, key: WindowKey, level: WindowLevel) {
-        let Some(win) = self.windows.get_mut(key).filter(|win| win.level != level) else {
-            return;
-        };
-        win.level = level;
-        let ordered = win.ordered;
-        self.stacking.level_changed(key, &self.windows);
-        if !ordered {
-            return;
-        }
-        let mut group = self.groups.bottom_to_top(key);
-        group.retain(|&member| {
-            self.windows
-                .get(member)
-                .is_some_and(|win| win.ordered && win.level == level)
-        });
-        if group.last() != Some(&key) {
-            for member in group {
-                self.stacking.raise_in_level(member, &self.windows);
-            }
-        }
     }
 
     /// Attach a window to another of the same process and connection, instead of the one it is attached to. Nothing changes if
@@ -269,10 +164,7 @@ impl<B: Backings> WindowServer<B> {
         ordering: GroupOrdering,
     ) {
         let (pid, wid) = key;
-        let parent_key = (pid, parent);
-        let same_owner = self.windows.get(parent_key).map(|win| win.owner)
-            == self.windows.get(key).map(|win| win.owner);
-        let attached = same_owner && self.groups.attach(parent_key, key, ordering);
+        let attached = self.scene.attach((pid, parent), key, ordering);
         tracing::debug!(
             pid = pid.0,
             parent = parent.0,
@@ -286,13 +178,8 @@ impl<B: Backings> WindowServer<B> {
     /// Detach a window from the one it is attached to. Those attached to it stay with it.
     pub(crate) fn remove_from_ordering_group(&mut self, key: WindowKey) {
         let (pid, wid) = key;
-        self.groups.detach_from_parent(key);
+        self.scene.detach(key);
         tracing::debug!(pid = pid.0, wid = wid.0, "ordering group remove");
-    }
-
-    /// Detach a window from the one it is attached to, and those attached to it from it.
-    pub(crate) fn leave_ordering_group(&mut self, key: WindowKey) {
-        self.groups.detach_all(key);
     }
 
     /// Whether `key` is the front window of the active app, the one that receives the next key.

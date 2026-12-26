@@ -306,7 +306,7 @@ impl<B: Backings> WindowServer<B> {
     pub(crate) fn key_focus_pressed(&mut self, target: Option<Target>, fx: &mut Outgoing) {
         let pressed = match target {
             Some(Target::Window(key)) => {
-                let Some(win) = self.windows.get(key) else {
+                let Some(win) = self.scene.get(key) else {
                     return;
                 };
                 if win.tags.intersects(WindowTags::AVOIDS_ACTIVATION)

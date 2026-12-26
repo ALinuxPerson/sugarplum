@@ -36,7 +36,7 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         change: impl FnOnce(&mut WindowAttributes),
     ) {
-        if let Some(win) = self.windows.get_mut(key) {
+        if let Some(win) = self.scene.get_mut(key) {
             change(&mut win.attributes);
         }
     }

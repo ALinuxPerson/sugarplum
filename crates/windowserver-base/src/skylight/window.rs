@@ -232,7 +232,7 @@ impl Handler for CreateWindow {
         // `SetWindowHasAlpha(1)`), and 32 with 0, whose has-alpha nobody asked. No rule over the bits follows from
         // two values, so exactly these two are modelled and any other word keeps the default (no alpha).
         if self.flags == CREATE_FLAGS_WITH_ALPHA {
-            cx.server.set_window_opaque((cx.pid, wid), false);
+            cx.server.scene.set_window_opaque((cx.pid, wid), false);
         }
         if self.tags != WindowTags::default() {
             cx.server.set_window_tags((cx.pid, wid), self.tags, false);
@@ -248,7 +248,7 @@ impl Handler for CreateWindow {
                 cx.fx,
             )
             .ok_or(MEMORY_LIMIT.with(MigError::BadArguments))?;
-        if let Some(win) = cx.server.windows.get_mut((cx.pid, wid)) {
+        if let Some(win) = cx.server.scene.get_mut((cx.pid, wid)) {
             win.state_page = Some(state);
         }
         Ok(CreateWindowReply {
@@ -322,6 +322,7 @@ impl WindowHandler for SetWindowTransform {
         };
         let set = cx
             .server
+            .scene
             .set_window_transform(key, self.placement, transform);
         match set {
             Ok(changed) => cx.fx.redraw |= changed,
@@ -348,7 +349,7 @@ impl WindowHandler for SetWindowListAlpha {
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         match self.duration.time() {
             Some(duration) if !self.alpha.is_nan() => {
-                cx.fx.redraw |= cx.server.set_window_alpha(key, self.alpha, duration);
+                cx.fx.redraw |= cx.server.scene.set_window_alpha(key, self.alpha, duration);
             }
             _ => peer_warn!(
                 cx.server,
@@ -425,7 +426,7 @@ impl WindowHandler for SetWindowHasAlpha {
     on_window!(Change, Answered);
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        cx.server.set_window_opaque(key, !self.has_alpha);
+        cx.server.scene.set_window_opaque(key, !self.has_alpha);
         Ok(())
     }
 }
@@ -525,7 +526,7 @@ impl WindowHandler for SetWindowProperty {
         let new = set.is_none_or(|set| !set.properties.contains_key(&self.key));
         let on_connection: usize = cx
             .server
-            .windows
+            .scene
             .iter()
             .filter(|win| win.owner() == cx.client)
             .map(|win| win.attributes.properties.len())
@@ -550,10 +551,12 @@ impl WindowHandler for SetWindowProperty {
             // HIToolbox sets the two to 0.236 and true before it orders a menu out, and the second back to false after.
             ("FadeOnOrderOut", value) => {
                 let fades = matches!(value, PropertyValue::Bool(true));
-                cx.server.set_fade_on_order_out(key, fades);
+                cx.server.scene.set_fade_on_order_out(key, fades);
             }
             ("FadeDuration", PropertyValue::Real(seconds)) => {
-                cx.server.set_fade_duration(key, fade_duration(*seconds));
+                cx.server
+                    .scene
+                    .set_fade_duration(key, fade_duration(*seconds));
             }
             _ => {}
         }
@@ -711,8 +714,8 @@ impl WindowHandler for DeleteWindowProperty {
         tracing::debug!(wid = self.wid.0, key = %self.key, "DeleteWindowProperty");
         match self.key.as_str() {
             "kCGSWindowTitle" => cx.server.change_title(key, String::new(), cx.fx),
-            "FadeOnOrderOut" => cx.server.set_fade_on_order_out(key, false),
-            "FadeDuration" => cx.server.set_fade_duration(key, Duration::ZERO),
+            "FadeOnOrderOut" => cx.server.scene.set_fade_on_order_out(key, false),
+            "FadeDuration" => cx.server.scene.set_fade_duration(key, Duration::ZERO),
             _ => {}
         }
         cx.server.set_on_window(key, |attributes| {

@@ -65,5 +65,4 @@ pub(crate) use background::BackgroundRegion;
 pub(crate) use event::Event;
 pub(crate) use input::{HitStart, InputAction, InputEvent};
 pub(crate) use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
-pub(crate) use scene::TransformError;
 pub(crate) use spaces::{ManagedDisplay, SpaceRecord};

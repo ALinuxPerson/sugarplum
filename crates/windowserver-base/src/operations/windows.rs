@@ -1,11 +1,11 @@
 //! A window's life: how it is created, placed, titled, tagged and released.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, PixelSize, WindowId,
-    WindowRole, WindowTags,
+    ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, WindowId, WindowRole,
+    WindowTags,
 };
 
-use crate::{Backings, Event, Outgoing, Window, WindowKey, WindowServer};
+use crate::{Backings, Event, Outgoing, WindowKey, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, on screen or not, on top of the windows of the default level. It is
@@ -17,13 +17,7 @@ impl<B: Backings> WindowServer<B> {
         rect: DesktopRect,
         fx: &mut Outgoing,
     ) -> Option<WindowId> {
-        let wid = self.windows.allocate()?;
-        let key = (pid, wid);
-        // The stack takes a window that is not recorded yet for one of the default level, which it will have.
-        self.stacking.push(key, &self.windows);
-        let win = self.windows.entry(key);
-        win.owner = client;
-        win.rect = rect;
+        let wid = self.scene.create(client, pid, rect)?;
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
@@ -39,55 +33,41 @@ impl<B: Backings> WindowServer<B> {
     /// a status item.
     pub(crate) fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Outgoing) {
         let (pid, wid) = key;
-        let Some(win) = self.windows.get_mut(key) else {
+        let origin = self.scene.get(key).map(|win| win.rect().origin);
+        let (Some(origin), Some(change)) = (origin, self.scene.resize(key, size)) else {
             return;
         };
-        let pixels_before = win.pixel_size();
-        let resized = win.rect.size != size;
-        if resized {
-            win.backing_size = PixelSize::default();
+        if change.frame_dropped {
             self.backings.unmap(key);
         }
-        win.rect.size = size;
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
-            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+            pos = %format_args!("({},{})", origin.x, origin.y),
             size = %format_args!("{}x{}", size.width, size.height),
             "window shaped"
         );
         fx.redraw = true;
-        if resized && self.status_items.contains(key) {
+        if change.frame_dropped && self.status_items.contains(key) {
             self.layout_status(Some(key), fx);
         }
-        self.report_new_size(key, pixels_before, fx);
-    }
-
-    /// Report a window whose size in pixels is no longer the one it had `before`.
-    pub(crate) fn report_new_size(&self, key: WindowKey, before: PixelSize, fx: &mut Outgoing) {
-        if let Some(size) = self.windows.get(key).map(Window::pixel_size)
-            && size != before
-        {
+        if let Some(size) = change.pixels {
             fx.events.push(Event::WindowResized { key, size });
         }
     }
 
     /// Move a window. A status item stays in its place in the menu bar.
-    pub(crate) fn move_window(
-        &mut self,
-        key: WindowKey,
-        mut origin: DesktopPoint,
-        fx: &mut Outgoing,
-    ) {
+    pub(crate) fn move_window(&mut self, key: WindowKey, origin: DesktopPoint, fx: &mut Outgoing) {
         let (pid, wid) = key;
-        let status = self.status_items.contains(key);
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get(key) else {
             return;
         };
-        if status {
-            origin = win.rect.origin;
-        }
-        win.rect.origin = origin;
+        let origin = if self.status_items.contains(key) {
+            win.rect().origin
+        } else {
+            origin
+        };
+        self.scene.move_to(key, origin);
         fx.redraw = true;
         tracing::info!(
             pid = pid.0,
@@ -100,7 +80,7 @@ impl<B: Backings> WindowServer<B> {
     /// Title a window. The title is kept whole: whoever takes it from a client bounds its length.
     pub(crate) fn set_window_title(&mut self, key: WindowKey, title: String, fx: &mut Outgoing) {
         let (pid, wid) = key;
-        let Some(win) = self.windows.get_mut(key) else {
+        let Some(win) = self.scene.get_mut(key) else {
             return;
         };
         fx.redraw = true;
@@ -110,16 +90,13 @@ impl<B: Backings> WindowServer<B> {
 
     /// How many windows a connection has.
     pub fn connection_windows(&self, client: ConnectionId) -> usize {
-        self.windows
-            .iter()
-            .filter(|win| win.owner == client)
-            .count()
+        self.scene.iter().filter(|win| win.owner == client).count()
     }
 
     /// Set the bits of `mask` in a window's tags, or clear them.
     pub(crate) fn set_window_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) {
         let (pid, wid) = key;
-        if let Some(win) = self.windows.get_mut(key) {
+        if let Some(win) = self.scene.get_mut(key) {
             if clear {
                 win.tags.remove(mask);
             } else {
@@ -156,7 +133,7 @@ impl<B: Backings> WindowServer<B> {
         let (pid, wid) = key;
         let status = self.status_items.contains(key);
         let front = self.is_active_front(key);
-        if let Some(win) = self.windows.remove(key) {
+        if let Some(win) = self.scene.remove(key) {
             fx.events.push(Event::WindowReleased(Box::new(win)));
             self.spaces.forget_window(wid);
             self.backings.discard(key);
@@ -165,8 +142,6 @@ impl<B: Backings> WindowServer<B> {
             self.status_items.remove(key);
             self.layout_status(None, fx);
         }
-        self.stacking.remove(key);
-        self.groups.detach_all(key);
         self.forget_input_focus(key);
         tracing::info!(pid = pid.0, wid = wid.0, "window released");
         self.pass_focus_on(front, fx);
@@ -176,7 +151,7 @@ impl<B: Backings> WindowServer<B> {
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::PixelScale;
+    use sugarplum_models::{PixelScale, PixelSize};
 
     use super::*;
     use crate::skylight::request::tests::{NoPixels, server};

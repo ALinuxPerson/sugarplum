@@ -296,5 +296,7 @@ pub struct SessionUser {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct AcceleratorId(pub u32);
 
+wire!(newtype Field: AcceleratorId);
+
 #[cfg(test)]
 mod tests;

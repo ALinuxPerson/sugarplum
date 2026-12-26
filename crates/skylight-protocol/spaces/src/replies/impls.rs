@@ -1,16 +1,17 @@
-//! How the revealed menu bar's bounds are encoded, and what the routines' replies are made of.
+//! How a Space's name and the revealed menu bar's bounds are encoded, and what the routines' replies are made of.
 
 use sugarplum_skylight_protocol_base::body::double_rect;
 use sugarplum_skylight_protocol_base::formats::plist::Plist;
 use sugarplum_skylight_protocol_base::message::MessageBuilder;
-use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsRoutine};
+use sugarplum_skylight_protocol_base::replies::ArrayRoutine;
 use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::little_endian::F64;
 
-use super::GetRevealedMenuBarBoundsReply;
+use super::base::MAX_SPACE_NAME;
+use super::{GetRevealedMenuBarBoundsReply, SpaceCopyNameReply};
 use crate::requests::{
     CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces, CopyWindowsWithOptionsAndTags,
-    GetRevealedMenuBarBounds, ManagedDisplayGetCurrentSpace, SpaceCopyManagedShape, SpaceGetType,
+    GetRevealedMenuBarBounds, SpaceCopyManagedShape, SpaceCopyName,
 };
 
 // The count is the number of `u32` ids: 0, 1 or 2 in the recorded replies.
@@ -37,11 +38,17 @@ impl ArrayRoutine for CopyActiveMenuBarDisplayIdentifier {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-impl WordsRoutine for SpaceGetType {
-    const REPLY_WORDS: usize = 1;
-}
-impl WordsRoutine for ManagedDisplayGetCurrentSpace {
-    const REPLY_WORDS: usize = 2;
+impl ReplyMessage for SpaceCopyNameReply {
+    type Request = SpaceCopyName;
+
+    fn encode(&self) -> Vec<u8> {
+        let end = self.name.floor_char_boundary(MAX_SPACE_NAME - 1);
+        MessageBuilder::reply_to(SpaceCopyName::ID)
+            .ndr()
+            .value(sugarplum_models::ReturnCode::SUCCESS.0)
+            .string(&self.name[..end])
+            .build()
+    }
 }
 
 impl ReplyMessage for GetRevealedMenuBarBoundsReply {

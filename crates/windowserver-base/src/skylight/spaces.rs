@@ -16,12 +16,12 @@ use sugarplum_skylight_protocol::spaces::{
     AddWindowsToSpaces, CopyActiveMenuBarDisplayIdentifier, CopyManagedDisplaySpaces,
     CopyWindowsWithOptionsAndTags, GetRevealedMenuBarBoundsReply,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
-    ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace, NewSpaceType,
-    ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
+    ManagedDisplayGetCurrentSpaceReply, ManagedDisplaySetRoleWindow, ManagedSpace, NewSpace,
+    NewSpaceType, ReassociateWindowsSpacesByGeometry, SetActiveMenuBarDisplayIdentifier,
     SetNotificationConnectionForWorkspaces, SetPreferencesForWorkspaces, ShowSpaces, SpaceCall,
-    SpaceCopyManagedShape, SpaceCopyName, SpaceCreate, SpaceCreateOptions, SpaceCreateReply,
-    SpaceDestroy, SpaceGetType, WindowListOptions, current_space_reply, display_identifier,
-    managed_displays, space_name_reply, space_type_reply,
+    SpaceCopyManagedShape, SpaceCopyName, SpaceCopyNameReply, SpaceCreate, SpaceCreateOptions,
+    SpaceCreateReply, SpaceDestroy, SpaceGetType, SpaceGetTypeReply, WindowListOptions,
+    display_identifier, managed_displays,
 };
 
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
@@ -38,11 +38,15 @@ impl<B: Backings> WindowServer<B> {
         reply(match call {
             SpaceCall::Name(request) => self.space_name(request.space).map_or_else(
                 || status_reply(SpaceCopyName::ID, ReturnCode::CG_INVALID_OPERATION),
-                space_name_reply,
+                |name| {
+                    ReplyMessage::encode(&SpaceCopyNameReply {
+                        name: name.to_owned(),
+                    })
+                },
             ),
             SpaceCall::Type(request) => self.space_type(request.space).map_or_else(
                 || status_reply(SpaceGetType::ID, ReturnCode::CG_INVALID_OPERATION),
-                space_type_reply,
+                |kind| ReplyMessage::encode(&SpaceGetTypeReply { kind }),
             ),
             // There is one display, and it shows every Space.
             SpaceCall::ManagedShape(request) => {
@@ -59,7 +63,7 @@ impl<B: Backings> WindowServer<B> {
                     let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
                     status_reply(ManagedDisplayGetCurrentSpace::ID, code)
                 },
-                current_space_reply,
+                |space| ReplyMessage::encode(&ManagedDisplayGetCurrentSpaceReply { space }),
             ),
             SpaceCall::AllowsWindow(request) => self.space_allows_window(*request),
             SpaceCall::MenuBarBounds(request) => {

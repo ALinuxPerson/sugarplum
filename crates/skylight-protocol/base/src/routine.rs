@@ -92,11 +92,13 @@ pub const fn routine_count() -> usize {
     table::ROUTINES.len()
 }
 
-/// A routine's request: what the server decodes and a client encodes. The id, the table entry, the decoder and
-/// the encoder of a routine are all reached from the one type, so they cannot disagree.
+/// A routine's request: what the server decodes and a client encodes. The id, the table entry, the decoder, the
+/// encoder and the reply of a routine are all reached from the one type, so they cannot disagree.
 pub trait RequestMessage: Sized {
     /// The request's message id.
     const ID: MessageId;
+    /// What the routine sends back when it was carried out: `()` for a status alone.
+    type Reply: Reply<Self>;
 
     /// The routine's entry in the server's table.
     #[must_use]
@@ -122,6 +124,21 @@ pub trait ReplyMessage {
 
     /// The reply payload.
     fn encode(&self) -> Vec<u8>;
+}
+
+/// What a routine sends back when it was carried out: a reply to the request `R`, or none.
+///
+/// Every [`ReplyMessage`] is one, for its own request. So are `()`, a status of success, `bool`, a status and a boolean,
+/// and [`NoReply`](crate::replies::NoReply), for any request.
+pub trait Reply<R> {
+    /// The reply payload, or `None` if there is no reply.
+    fn payload(&self) -> Option<Vec<u8>>;
+}
+
+impl<T: ReplyMessage> Reply<T::Request> for T {
+    fn payload(&self) -> Option<Vec<u8>> {
+        Some(self.encode())
+    }
 }
 
 /// Whether the server takes routines of `subsystem` on a port of this kind.

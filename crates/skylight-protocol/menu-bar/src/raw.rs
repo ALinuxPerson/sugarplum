@@ -183,6 +183,7 @@ impl From<&MenuBar> for RawBar {
 
 impl RequestMessage for SetMenuBars {
     const ID: MessageId = MessageId(29490);
+    type Reply = ();
 
     /// A region that ends in part of a bar is `MIG_TYPE_ERROR` too. (The stub lets it, but the client never sends one.)
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {

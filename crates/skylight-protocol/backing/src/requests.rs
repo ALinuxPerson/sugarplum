@@ -6,6 +6,8 @@ use sugarplum_models::{WindowId, WindowLocal};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::{calls, request};
 
+use crate::replies::{GetWindowBackingInfoReply, GetWindowBackingPortReply};
+
 calls! {
     /// A decoded request of a window's backing.
     BackingCall {
@@ -24,7 +26,7 @@ request! {
     /// - **Reply:** a status that is always 0, for a window that does not exist too.
     /// - **Samples:** 960.
     #[derive(Copy)]
-    SynchronizeWindowBackingStore = 29286 {
+    SynchronizeWindowBackingStore = 29286 -> () {
         /// The window.
         wid: WindowId,
     }
@@ -36,7 +38,7 @@ request! {
     /// - **Reply:** [`GetWindowBackingInfoReply`](super::GetWindowBackingInfoReply).
     /// - **Samples:** 48.
     #[derive(Copy)]
-    GetWindowBackingInfo = 29283 {
+    GetWindowBackingInfo = 29283 -> GetWindowBackingInfoReply {
         /// The window.
         wid: WindowId,
     }
@@ -48,7 +50,7 @@ request! {
     /// - **Reply:** [`GetWindowBackingPortReply`](super::GetWindowBackingPortReply).
     /// - **Samples:** 96.
     #[derive(Copy)]
-    GetWindowBackingPort = 29284 {
+    GetWindowBackingPort = 29284 -> GetWindowBackingPortReply {
         /// The window.
         wid: WindowId,
     }

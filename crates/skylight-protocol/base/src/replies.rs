@@ -7,7 +7,40 @@ use sugarplum_models::ReturnCode;
 use zerocopy::little_endian::U32;
 
 use crate::message::{MessageBuilder, status_reply};
-use crate::routine::{ReplyMessage, RequestMessage};
+use crate::routine::{Reply, ReplyMessage, RequestMessage};
+
+/// The reply of the routines that return only their status: success.
+///
+/// - **Layout:** 36 bytes: the status.
+impl<R: RequestMessage> Reply<R> for () {
+    fn payload(&self) -> Option<Vec<u8>> {
+        Some(status_reply(R::ID, ReturnCode::SUCCESS))
+    }
+}
+
+/// The reply of the routines that return a boolean, such as `WindowIsOrderedIn` and `GetWindowHasAlpha`.
+///
+/// - **Layout:** 40 bytes: a status of 0 and a one-byte boolean. The three bytes after it are 0.
+impl<R: RequestMessage> Reply<R> for bool {
+    fn payload(&self) -> Option<Vec<u8>> {
+        let reply = MessageBuilder::reply_to(R::ID)
+            .ndr()
+            .value(ReturnCode::SUCCESS.0)
+            .value(*self)
+            .build();
+        Some(reply)
+    }
+}
+
+/// For a routine that sends nothing back, not even a status.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NoReply;
+
+impl<R> Reply<R> for NoReply {
+    fn payload(&self) -> Option<Vec<u8>> {
+        None
+    }
+}
 
 /// The reply of the routines that return only their status.
 ///

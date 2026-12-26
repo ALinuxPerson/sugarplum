@@ -8,9 +8,11 @@ use sugarplum_skylight_protocol_base::routine::RequestMessage;
 use zerocopy::little_endian::U32;
 
 use super::{CreateWindow, SetWindowCornerMask, ShapeWindow};
+use crate::replies::CreateWindowReply;
 
 impl RequestMessage for ShapeWindow {
     const ID: MessageId = MessageId(29442);
+    type Reply = ();
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 2)?;
@@ -42,6 +44,7 @@ impl RequestMessage for ShapeWindow {
 
 impl RequestMessage for CreateWindow {
     const ID: MessageId = MessageId(29463);
+    type Reply = CreateWindowReply;
 
     /// The checks of the stub after those of [`sugarplum_skylight_protocol_base::body`], in its order: a backing type of 2,
     /// 3 or 5 (else status 1001), and a region that is present, not empty and readable (else status 1000).
@@ -87,6 +90,7 @@ impl SetWindowCornerMask {
 
 impl RequestMessage for SetWindowCornerMask {
     const ID: MessageId = MessageId(29227);
+    type Reply = ();
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;

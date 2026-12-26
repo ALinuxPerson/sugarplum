@@ -8,6 +8,7 @@ use zerocopy::little_endian::U32;
 
 use super::NewConnectionPort;
 use crate::ClientFlags;
+use crate::replies::NewConnectionPortReply;
 
 impl NewConnectionPort {
     /// The longest bundle identifier, with its NUL, that the stub takes: `cmp r14d, 0x400; ja` in `__XNewConnectionPort`.
@@ -20,6 +21,7 @@ impl RequestMessage for NewConnectionPort {
     /// whether the socket stays: if it names [`PortHandle::CONNECTION`](sugarplum_models::PortHandle::CONNECTION) the relay creates the connection
     /// port for that socket, otherwise it closes the socket.
     const ID: MessageId = MessageId(29800);
+    type Reply = NewConnectionPortReply;
 
     /// The stub replies [`MigError::BadArguments`] for the wrong descriptor count, an array that is too
     /// long, a size that does not fit it, or no NUL in it, and [`MigError::TypeError`] for a port that

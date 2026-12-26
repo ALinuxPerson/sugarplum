@@ -14,19 +14,19 @@ use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, Pid, PortHandle, ReturnCode, SpaceId, WindowId, WindowTags,
 };
 use sugarplum_skylight_protocol::connection::{
-    AcceleratorId, AppShowHideOp, CoalesceEventsInMask, CompleteServiceReq, ConnectionCall,
-    ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
-    DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
-    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ExitSpecialKeyMode,
-    ForceWaitCursorActive, GetConnectionProperty, GetCursorScaleReply, GetOnScreenWindowCount,
-    GetPortStreamOutofline, GetWindowListWithTags, GetWindowListWithTagsReply,
-    InterruptMenuBarReveal, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
-    ObscureCursor, ReenableUpdateForConnectionSync, ServiceRequestId, SetAuxConn,
-    SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
-    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
-    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
-    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
-    accelerator_reply, display_data_port_reply, session_dictionary,
+    AcceleratorForDisplayNumberReply, AcceleratorId, AppShowHideOp, CoalesceEventsInMask,
+    CompleteServiceReq, ConnectionCall, ConnectionSetSpinning, CopySessionClientDictionary,
+    CopySpaces, CopySpacesForWindows, DequeueHideOrShowServiceReq, DisableUpdateForConnection,
+    DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess,
+    ExitSpecialKeyMode, ForceWaitCursorActive, GetConnectionProperty, GetCursorScaleReply,
+    GetOnScreenWindowCount, GetPortStreamOutofline, GetRealtimeDisplayDataShmemPortReply,
+    GetWindowListWithTags, GetWindowListWithTagsReply, InterruptMenuBarReveal, IsCursorRegistered,
+    IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
+    ServiceRequestId, SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty,
+    SetEventCapture, SetGlobalHotKeyOperatingMode, SetKeyTranslationTable,
+    SetPressureConfigurationOverride, SetRegisteredCursor, ShowCursor,
+    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
+    TrackingRegionSetIsEnabled, session_dictionary,
 };
 use sugarplum_skylight_protocol::message::{MigError, status_reply};
 use sugarplum_skylight_protocol::replies::{array_reply, bool_reply, done};
@@ -247,7 +247,12 @@ impl<B: Backings> WindowServer<B> {
                 reply(done::<ObscureCursor>())
             }
             // No display has an accelerator. Its id is the unit, as in every recorded reply.
-            C::Accelerator(request) => reply(accelerator_reply(AcceleratorId(request.unit.0))),
+            C::Accelerator(request) => {
+                let id = AcceleratorId(request.unit.0);
+                reply(ReplyMessage::encode(&AcceleratorForDisplayNumberReply {
+                    id,
+                }))
+            }
             C::DisplayService(request) => reply(self.display_service(*request)),
             // Any client may ask about any connection; 0 is all of them.
             C::OnScreenCount(request) => {
@@ -329,7 +334,9 @@ impl<B: Backings> WindowServer<B> {
     fn display_data_port(&mut self, client: ConnectionId, pid: Pid, fx: &mut Outgoing) -> Answer {
         let page = self.page(client, pid, Page::RealtimeDisplayData, fx);
         page.map_or(Err(MigError::BadArguments), |page| {
-            reply(display_data_port_reply(page))
+            reply(ReplyMessage::encode(
+                &GetRealtimeDisplayDataShmemPortReply { page },
+            ))
         })
     }
 

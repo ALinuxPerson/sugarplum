@@ -51,8 +51,9 @@ use sugarplum_models::{
     AppearanceTheme, ColorSpaceId, ConnectionId, DesktopPoint, DesktopRect, DisplayChangedSeed,
     DisplayId, DisplayUuid, DockOrientation, DockReason, EventFlags, EventMask, GroupOrdering,
     HostTime, KeyFocusId, KeyFocusOptions, OrderMode, Pid, PixelScale, PortHandle,
-    ProcessSerialNumber, SpaceId, SpaceMask, Stride, StructuralRegionId, SurfaceId, SymbolicHotKey,
-    TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel, WindowRole, WindowTags,
+    ProcessSerialNumber, SpaceId, SpaceMask, SpaceType, Stride, StructuralRegionId, SurfaceId,
+    SymbolicHotKey, TransformPlacement, UpdateSeed, VirtualKeycode, WindowId, WindowLevel,
+    WindowRole, WindowTags,
 };
 use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
@@ -194,6 +195,17 @@ impl Words for WindowRole {
     }
     fn write(self, message: MessageBuilder) -> MessageBuilder {
         message.value(u64::from(self))
+    }
+}
+
+/// A Space's type, as an `i32`. Any other number than those of the types is refused.
+impl Words for SpaceType {
+    const WORDS: usize = 1;
+    fn read(body: &mut BodyReader<'_>) -> Result<Self, MigError> {
+        Self::try_from(body.value::<i32>()?).map_err(|_| MigError::BadArguments)
+    }
+    fn write(self, message: MessageBuilder) -> MessageBuilder {
+        message.value(i32::from(self))
     }
 }
 

@@ -4,12 +4,14 @@ use sugarplum_models::MessageId;
 use sugarplum_skylight_protocol_base::body::BodyReader;
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
+use sugarplum_skylight_protocol_base::replies::NoReply;
 use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 use super::FlushRegion;
 
 impl RequestMessage for FlushRegion {
     const ID: MessageId = MessageId(29281);
+    type Reply = NoReply;
 
     /// Bytes that are not a region flush nothing, so they are refused (status 1000, which a request without a reply port is
     /// never sent).

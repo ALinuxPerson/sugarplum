@@ -9,6 +9,7 @@ use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::SurfaceContent;
+use crate::replies::AddSurfaceReply;
 
 calls! {
     /// A decoded surface routine.
@@ -31,7 +32,7 @@ request! {
     ///   change.
     /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
-    AddSurface = 29290 {
+    AddSurface = 29290 -> AddSurfaceReply {
         /// The window.
         wid: WindowId,
     }
@@ -44,7 +45,7 @@ request! {
     ///   not have.
     /// - **Samples:** none.
     #[derive(Copy, Eq)]
-    RemoveSurface = 29291 {
+    RemoveSurface = 29291 -> () {
         /// The window.
         wid: WindowId,
         /// The surface.
@@ -58,7 +59,7 @@ request! {
     /// - **Reply:** a status: 1000 for a window the connection may not change.
     /// - **Samples:** none.
     #[derive(Copy, Eq)]
-    RemoveAllSurfaces = 29292 {
+    RemoveAllSurfaces = 29292 -> () {
         /// The window.
         wid: WindowId,
     }
@@ -88,7 +89,7 @@ request! {
     /// - **Reply:** none. The status is 0 whatever the server makes of it.
     /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
-    OrderSurface = 29295 {
+    OrderSurface = 29295 -> () {
         /// The window.
         wid: WindowId,
         /// The surface.
@@ -126,7 +127,7 @@ request! {
     /// - **Reply:** none. The status is 0 whatever the server makes of it.
     /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
-    SetSurfaceOpacity = 29304 {
+    SetSurfaceOpacity = 29304 -> () {
         /// The window.
         wid: WindowId,
         /// The surface.
@@ -144,7 +145,7 @@ request! {
     ///
     /// Dock sends it on a display with a scale of 2.
     #[derive(Copy)]
-    SetSurfaceResolution = 29481 {
+    SetSurfaceResolution = 29481 -> () {
         /// The window.
         wid: WindowId,
         /// The surface.

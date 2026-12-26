@@ -8,9 +8,14 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME, OutOfLine, OutOfLineList};
 use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::{SpaceCreateOptions, WindowListOptions};
+use crate::replies::{
+    GetRevealedMenuBarBoundsReply, ManagedDisplayGetCurrentSpaceReply, SpaceCopyNameReply,
+    SpaceCreateReply, SpaceGetTypeReply,
+};
 
 calls! {
     /// A decoded routine about Spaces.
@@ -39,10 +44,10 @@ calls! {
 request! {
     /// `SpaceCopyName` (29533): a Space's name.
     ///
-    /// - **Reply:** [`space_name_reply`](super::space_name_reply), or status 1010 for a Space that does not exist.
+    /// - **Reply:** [`SpaceCopyNameReply`](super::SpaceCopyNameReply), or status 1010 for a Space that does not exist.
     /// - **Samples:** 22.
     #[derive(Copy, Eq)]
-    SpaceCopyName = 29533 {
+    SpaceCopyName = 29533 -> SpaceCopyNameReply {
         /// The Space: 1 in every sample.
         space: SpaceId,
     }
@@ -51,10 +56,10 @@ request! {
 request! {
     /// `SpaceGetType` (29535): a Space's type.
     ///
-    /// - **Reply:** [`space_type_reply`](super::space_type_reply), or status 1010 for a Space that does not exist.
+    /// - **Reply:** [`SpaceGetTypeReply`](super::SpaceGetTypeReply), or status 1010 for a Space that does not exist.
     /// - **Samples:** 33.
     #[derive(Copy, Eq)]
-    SpaceGetType = 29535 {
+    SpaceGetType = 29535 -> SpaceGetTypeReply {
         /// The Space.
         space: SpaceId,
     }
@@ -63,11 +68,11 @@ request! {
 request! {
     /// `ManagedDisplayGetCurrentSpace` (29558): the Space a display shows.
     ///
-    /// - **Reply:** [`current_space_reply`](super::current_space_reply), or status 1001 for a display that does not
+    /// - **Reply:** [`ManagedDisplayGetCurrentSpaceReply`](super::ManagedDisplayGetCurrentSpaceReply), or status 1001 for a display that does not
     ///   exist.
     /// - **Samples:** 15.
     #[derive(Copy, Eq)]
-    ManagedDisplayGetCurrentSpace = 29558 {
+    ManagedDisplayGetCurrentSpace = 29558 -> ManagedDisplayGetCurrentSpaceReply {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
         display: DisplayUuid,
     }
@@ -76,11 +81,11 @@ request! {
 request! {
     /// `ManagedDisplayCurrentSpaceAllowsWindow` (29573): whether a window can be shown in the Space a display shows.
     ///
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply), or status 1001 for a window that
+    /// - **Reply:** a boolean, or status 1001 for a window that
     ///   does not exist and 1000 for a display that does not.
     /// - **Samples:** 4, and the reply is true in all.
     #[derive(Copy, Eq)]
-    ManagedDisplayCurrentSpaceAllowsWindow = 29573 {
+    ManagedDisplayCurrentSpaceAllowsWindow = 29573 -> bool {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
         display: DisplayUuid,
         /// The window.
@@ -94,7 +99,7 @@ request! {
     /// - **Reply:** [`GetRevealedMenuBarBoundsReply`](super::GetRevealedMenuBarBoundsReply).
     /// - **Samples:** 3 in `goal27-mig-menu3`.
     #[derive(Copy, Eq)]
-    GetRevealedMenuBarBounds = 29568 {
+    GetRevealedMenuBarBounds = 29568 -> GetRevealedMenuBarBoundsReply {
         /// The Space.
         space: SpaceId,
     }
@@ -108,7 +113,7 @@ request! {
     ///   status 1010 for a Space that does not exist.
     /// - **Samples:** 4. The region is all of the one display in all.
     #[derive(Copy, Eq)]
-    SpaceCopyManagedShape = 29562 {
+    SpaceCopyManagedShape = 29562 -> ArrayReply<Self> {
         /// The Space: 1 in every sample.
         space: SpaceId,
     }
@@ -122,7 +127,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 3 in `goal27-mig-menu3`.
     #[derive(Eq)]
-    SetActiveMenuBarDisplayIdentifier = 29567 {
+    SetActiveMenuBarDisplayIdentifier = 29567 -> () {
         /// The display: [`DisplayUuid::MAIN`] in every sample.
         display: DisplayIdentifier as LossyText<MAX_NAME>,
         /// When it became active. The server ignores a request older than the last one it took.
@@ -138,7 +143,7 @@ request! {
     ///
     /// Finder names its desktop window.
     #[derive(Eq)]
-    ManagedDisplaySetRoleWindow = 29577 {
+    ManagedDisplaySetRoleWindow = 29577 -> () {
         /// The display, or an empty text for the one the window is on.
         display: DisplayIdentifier as LossyText<MAX_NAME>,
         /// The role.
@@ -157,7 +162,7 @@ request! {
     ///   is the number of ids, or status 1001 if there are Space ids and none of them exists.
     /// - **Samples:** 50.
     #[derive(Eq)]
-    CopyWindowsWithOptionsAndTags = 29526 {
+    CopyWindowsWithOptionsAndTags = 29526 -> ArrayReply<Self> {
         /// The connection whose windows to list, or 0 for everyone's.
         cid: ConnectionId,
         /// The Spaces, or none for every Space.
@@ -177,7 +182,7 @@ request! {
     /// - **Reply:** [`SpaceCreateReply`](super::SpaceCreateReply), or status 1000.
     /// - **Samples:** 4, and 7 in `goal27-mig-dock`.
     #[derive(Eq)]
-    SpaceCreate = 29528 {
+    SpaceCreate = 29528 -> SpaceCreateReply {
         /// Whose it is: [the connection's](SpaceCreateOptions::CONNECTION) in every sample.
         options: SpaceCreateOptions,
         /// What it is, a dictionary: see [`Self::new_space`].
@@ -192,7 +197,7 @@ request! {
     ///   stays.
     /// - **Samples:** 1 in `goal27-mig-dock`.
     #[derive(Copy, Eq)]
-    SpaceDestroy = 29529 {
+    SpaceDestroy = 29529 -> () {
         /// The Space.
         space: SpaceId,
     }
@@ -204,7 +209,7 @@ request! {
     /// - **Reply:** none. The status is 0, also for a Space that does not exist, which is passed over.
     /// - **Samples:** 8, and 7 in `goal27-mig-dock`.
     #[derive(Eq)]
-    ShowSpaces = 29522 {
+    ShowSpaces = 29522 -> () {
         /// The Spaces, one in every sample.
         spaces: Vec<SpaceId> as OutOfLineList,
     }
@@ -216,7 +221,7 @@ request! {
     /// - **Reply:** none. The status is 0, also for a Space that does not exist.
     /// - **Samples:** 4, and 9 in `goal27-mig-dock`.
     #[derive(Eq)]
-    AddWindowsToSpaces = 29519 {
+    AddWindowsToSpaces = 29519 -> () {
         /// The windows, one in every sample.
         windows: Vec<WindowId> as OutOfLineList,
         /// The Spaces, one in every sample.
@@ -232,7 +237,7 @@ request! {
     ///
     /// The meaning is from the name.
     #[derive(Eq)]
-    ReassociateWindowsSpacesByGeometry = 29575 {
+    ReassociateWindowsSpacesByGeometry = 29575 -> () {
         /// The windows, one in every sample.
         windows: Vec<WindowId> as OutOfLineList,
     }
@@ -244,7 +249,7 @@ request! {
     /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list
     ///   ([`managed_displays`](super::managed_displays)), whose count is its length in bytes.
     /// - **Samples:** 3 in `goal27-mig-dock`.
-    CopyManagedDisplaySpaces = 29556
+    CopyManagedDisplaySpaces = 29556 -> ArrayReply<Self>
 }
 
 request! {
@@ -253,7 +258,7 @@ request! {
     /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list that is its
     ///   UUID as a string ([`display_identifier`](super::display_identifier)), whose count is its length in bytes.
     /// - **Samples:** 1 in `goal27-mig-dock`.
-    CopyActiveMenuBarDisplayIdentifier = 29566
+    CopyActiveMenuBarDisplayIdentifier = 29566 -> ArrayReply<Self>
 }
 
 request! {
@@ -262,7 +267,7 @@ request! {
     /// - **Reply:** a status, 0.
     /// - **Samples:** 2 in `goal27-mig-dock`.
     #[derive(Eq)]
-    SetPreferencesForWorkspaces = 29456 {
+    SetPreferencesForWorkspaces = 29456 -> () {
         /// The settings, a dictionary: see [`Self::switches_on_activation`].
         preferences: Plist as OutOfLine,
     }
@@ -276,7 +281,7 @@ request! {
     ///
     /// What the connection is sent is not known.
     #[derive(Copy, Eq)]
-    SetNotificationConnectionForWorkspaces = 29440 {
+    SetNotificationConnectionForWorkspaces = 29440 -> () {
         /// The connection: the sender's own in both samples.
         cid: ConnectionId,
     }

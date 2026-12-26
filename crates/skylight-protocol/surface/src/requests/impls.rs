@@ -12,6 +12,7 @@ use crate::SurfaceContent;
 
 impl RequestMessage for BindSurface {
     const ID: MessageId = MessageId(29293);
+    type Reply = ();
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::new(message)?;
@@ -44,6 +45,7 @@ impl RequestMessage for BindSurface {
 
 impl RequestMessage for ShapeSurfaceInline {
     const ID: MessageId = MessageId(29300);
+    type Reply = ();
 
     /// The stub answers status 1000 for bytes that are not a region.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {

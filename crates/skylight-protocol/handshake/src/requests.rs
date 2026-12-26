@@ -6,6 +6,9 @@ use sugarplum_models::{ConnectionId, PortHandle};
 use sugarplum_skylight_protocol_base::request;
 
 use super::ClientFlags;
+use crate::replies::{
+    ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply, GetSessionPortReply,
+};
 
 request! {
     /// `GetSessionPort` (29010): the client asks for a send right to the session port.
@@ -13,7 +16,7 @@ request! {
     /// - **Request:** service port, a bare 24-byte header: its only argument is the reply port.
     /// - **Reply:** [`GetSessionPortReply`](super::GetSessionPortReply), or status 1000 (`kCGErrorFailure`).
     /// - **Samples:** 145. 139 got the port, and the other 6 the 36-byte status reply 1000.
-    GetSessionPort = 29010
+    GetSessionPort = 29010 -> GetSessionPortReply
 }
 
 request! {
@@ -22,7 +25,7 @@ request! {
     /// - **Request:** service and session ports, a bare 24-byte header.
     /// - **Reply:** [`GetCoreGraphicsServerVersionReply`](super::GetCoreGraphicsServerVersionReply).
     /// - **Samples:** 51.
-    GetCoreGraphicsServerVersion = 29000
+    GetCoreGraphicsServerVersion = 29000 -> GetCoreGraphicsServerVersionReply
 }
 
 /// `NewConnectionPort` (29800): the client asks for a connection.
@@ -50,7 +53,7 @@ request! {
     /// - **Reply:** [`ConnectionGetPidAndVersionReply`](super::ConnectionGetPidAndVersionReply).
     /// - **Samples:** 8.
     #[derive(Copy, Eq)]
-    ConnectionGetPidAndVersion = 29801 {
+    ConnectionGetPidAndVersion = 29801 -> ConnectionGetPidAndVersionReply {
         /// The connection id, as `NewConnectionPort` replied it.
         cid: ConnectionId,
     }

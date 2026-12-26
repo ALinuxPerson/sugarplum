@@ -13,10 +13,10 @@ use super::{
 use crate::requests::{
     CopyColorSpace, CopyDisplayInfoDictionary, CopySessionClientDictionary, CopySpaces,
     CopySpacesForWindows, DequeueHideOrShowServiceReq, DisplayGetPresetCount,
-    DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale, GetKeyFocusProcess,
-    GetOnScreenWindowCount, GetPortStreamOutofline, GetSymbolicHotKeyRepresentation,
-    GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
-    RegisterColorSpace, ReserveStructuralRegionIDRange,
+    DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale, GetOnScreenWindowCount,
+    GetPortStreamOutofline, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates,
+    GetWindowListWithTags, IsSymbolicHotKeyEnabled, RegisterColorSpace,
+    ReserveStructuralRegionIDRange,
 };
 use crate::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 
@@ -143,9 +143,6 @@ impl WordsRoutine for IsSymbolicHotKeyEnabled {
 }
 impl WordsRoutine for RegisterColorSpace {
     const REPLY_WORDS: usize = 1;
-}
-impl WordsRoutine for GetKeyFocusProcess {
-    const REPLY_WORDS: usize = 3;
 }
 impl WordsRoutine for DequeueHideOrShowServiceReq {
     const REPLY_WORDS: usize = 4;

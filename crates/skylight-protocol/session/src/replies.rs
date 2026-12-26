@@ -10,9 +10,7 @@ use sugarplum_models::{AppearanceTheme, Desktop, DockOrientation, DockReason, Re
 use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
-    GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
-    GetWindowServerTimebase, PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionWindowModificationNotifications, ServerMightHaveAcceleration,
+    GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetWindowServerTimebase,
     SessionDeathWatchPort,
 };
 use super::{ProcessNotificationMask, UnresponsiveFlags, Word};
@@ -31,36 +29,6 @@ pub struct SetNotificationsReply {
 }
 
 reply! {
-    /// The reply to
-    /// [`PackagesEnableConnectionWindowModificationNotifications`](super::PackagesEnableConnectionWindowModificationNotifications):
-    /// whether the connection's modification time (a `double`) is still zero, which it is until a window is modified.
-    ///
-    /// - **Layout:** 40 bytes: a status and a boolean.
-    /// - **Samples:** 34, and the boolean is true in all.
-    PackagesEnableConnectionWindowModificationNotificationsReply
-        for PackagesEnableConnectionWindowModificationNotifications, 40 bytes
-    status body {
-        /// The boolean.
-        value: bool,
-    }
-}
-
-reply! {
-    /// The reply to
-    /// [`PackagesEnableConnectionOcclusionNotifications`](super::PackagesEnableConnectionOcclusionNotifications):
-    /// whether the connection's occlusion state word is nonzero, which it is not until a window is occluded.
-    ///
-    /// - **Layout:** 40 bytes: a status and a boolean.
-    /// - **Samples:** 68, and the boolean is false in all.
-    PackagesEnableConnectionOcclusionNotificationsReply
-        for PackagesEnableConnectionOcclusionNotifications, 40 bytes
-    status body {
-        /// The boolean.
-        value: bool,
-    }
-}
-
-reply! {
     /// The reply to [`GetAppearanceTheme`](super::GetAppearanceTheme): the theme.
     ///
     /// - **Layout:** 40 bytes: a status and the theme number.
@@ -69,32 +37,6 @@ reply! {
     status body {
         /// The theme.
         theme: AppearanceTheme,
-    }
-}
-
-reply! {
-    /// The reply to [`GetSystemUIHasRTLDirection`](super::GetSystemUIHasRTLDirection): whether the system UI is right
-    /// to left.
-    ///
-    /// - **Layout:** 40 bytes: a status and a boolean.
-    /// - **Samples:** 16, and the boolean is false in all.
-    GetSystemUIHasRTLDirectionReply for GetSystemUIHasRTLDirection, 40 bytes
-    status body {
-        /// Whether it is.
-        rtl: bool,
-    }
-}
-
-reply! {
-    /// The reply to [`ServerMightHaveAcceleration`](super::ServerMightHaveAcceleration): whether the server may draw
-    /// with a GPU.
-    ///
-    /// - **Layout:** 40 bytes: a status and a boolean.
-    /// - **Samples:** 11, and the boolean is false in all: the reference VM has no GPU.
-    ServerMightHaveAccelerationReply for ServerMightHaveAcceleration, 40 bytes
-    status body {
-        /// Whether it may.
-        accelerated: bool,
     }
 }
 

@@ -3,7 +3,10 @@
 use sugarplum_models::WindowId;
 use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME};
 use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
+use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::{calls, request};
+
+use crate::replies::{MenuBarExistsReply, PreferredPositionReply};
 
 calls! {
     /// A decoded question about the menu bar or its status items.
@@ -23,7 +26,7 @@ request! {
     ///   not exist or is no status item.
     /// - **Samples:** 13 in `goal27-mig-status-items`.
     #[derive(Copy, Eq)]
-    SystemStatusBarGetWindowPreferredPosition = 29274 {
+    SystemStatusBarGetWindowPreferredPosition = 29274 -> PreferredPositionReply {
         /// The item's window.
         wid: WindowId,
     }
@@ -34,7 +37,7 @@ request! {
     ///
     /// - **Reply:** [`MenuBarExistsReply`](super::MenuBarExistsReply).
     /// - **Samples:** 2 in `goal27-mig-status-items`.
-    MenuBarExists = 29370
+    MenuBarExists = 29370 -> MenuBarExistsReply
 }
 
 request! {
@@ -42,11 +45,11 @@ request! {
     /// left.
     ///
     /// - **Request:** 80 bytes in every sample.
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply), or status 1001 for a display that
+    /// - **Reply:** a boolean, or status 1001 for a display that
     ///   does not exist.
     /// - **Samples:** 7 in `goal27-mig-status-items`. The reply is false in all.
     #[derive(Eq)]
-    GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 {
+    GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 -> bool {
         /// The display: [`DisplayUuid::MAIN`](sugarplum_models::DisplayUuid::MAIN) in every sample.
         display: DisplayIdentifier as LossyText<MAX_NAME>,
     }
@@ -58,5 +61,5 @@ request! {
     /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list
     ///   ([`status_bar_metrics`](super::status_bar_metrics)), whose count is its length in bytes.
     /// - **Samples:** 11 in `goal27-mig-status-items`.
-    CopySystemStatusBarMetrics = 29700
+    CopySystemStatusBarMetrics = 29700 -> ArrayReply<Self>
 }

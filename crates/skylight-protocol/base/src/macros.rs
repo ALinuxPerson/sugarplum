@@ -9,13 +9,13 @@
 //! request! {
 //!     /// `GetKeyFocusProcess` (29339): which process has the keyboard.
 //!     ///
-//!     /// - **Reply:** [`key_focus_reply`](super::key_focus_reply).
+//!     /// - **Reply:** [`GetKeyFocusProcessReply`](super::GetKeyFocusProcessReply).
 //!     /// - **Samples:** 45.
-//!     GetKeyFocusProcess = 29339
+//!     GetKeyFocusProcess = 29339 -> GetKeyFocusProcessReply
 //! }
 //! request! {
 //!     /// `SetWindowProperty` (29248): ...
-//!     SetWindowProperty = 29248 {
+//!     SetWindowProperty = 29248 -> () {
 //!         /// The window.
 //!         wid: WindowId,
 //!         /// The key.
@@ -27,6 +27,9 @@
 //! ```
 //!
 //! - The name and the number are the type's and the request's message id.
+//! - The type after the arrow is what the routine sends back when it was carried out, its
+//!   [`Reply`](crate::routine::RequestMessage::Reply): `()` for a status alone, `bool` for a status and a boolean, a type
+//!   that several routines share, such as `ArrayReply<Self>`, or the routine's own.
 //! - Without braces the request is a bare header, and the type a unit struct.
 //! - The fields are in the order of the wire, which is what the message is read and written by. Out-of-line regions are in the
 //!   order of their descriptors, and each is a field where its count is in the body.
@@ -137,13 +140,14 @@ macro_rules! request {
     (@codec) => { $crate::body::Plain };
     (@codec $codec:ty) => { $codec };
 
-    ($(#[$meta:meta])* $name:ident = $id:literal) => {
+    ($(#[$meta:meta])* $name:ident = $id:literal -> $reply:ty) => {
         $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $name;
 
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
+            type Reply = $reply;
 
             fn decode(_: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 Ok(Self)
@@ -155,7 +159,7 @@ macro_rules! request {
         }
     };
 
-    ($(#[$meta:meta])* $name:ident = $id:literal {
+    ($(#[$meta:meta])* $name:ident = $id:literal -> $reply:ty {
         $($(#[$field_meta:meta])* $field:ident: $ty:ty $(as $codec:ty)?),+ $(,)?
     }) => {
         $(#[$meta])*
@@ -166,6 +170,7 @@ macro_rules! request {
 
         impl $crate::routine::RequestMessage for $name {
             const ID: $crate::MessageId = $crate::MessageId($id);
+            type Reply = $reply;
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 let regions = [$(
@@ -408,12 +413,13 @@ mod tests {
 
     use crate::body::{List, Name, OutOfLine, OutOfLineList};
     use crate::message::{Message, MessageBuilder, MigError};
-    use crate::routine::{ReplyMessage, RequestMessage};
+    use crate::replies::NoReply;
+    use crate::routine::{Reply, ReplyMessage, RequestMessage};
 
     request! {
         /// A request with a field of most codecs, and two out-of-line regions.
         #[derive(Eq)]
-        Everything = 1 {
+        Everything = 1 -> () {
             /// Words.
             wid: WindowId,
             /// The first region.
@@ -429,7 +435,7 @@ mod tests {
 
     request! {
         /// A bare header.
-        Bare = 2
+        Bare = 2 -> ()
     }
 
     fn everything() -> Everything {
@@ -530,6 +536,25 @@ mod tests {
             0, 1, 3, 4, 5,
         ];
         assert_eq!(reply.encode(), expected.map(u32::to_le_bytes).concat());
+    }
+
+    #[test]
+    fn plain_types_are_replies() {
+        let payload = |words: &[u32]| -> Option<Vec<u8>> {
+            Some(words.iter().flat_map(|word| word.to_le_bytes()).collect())
+        };
+        let status = [0, 36, 0, 0, 0, 102, 0, 1, 0];
+        assert_eq!(Reply::<Bare>::payload(&()), payload(&status));
+        // The three bytes after the boolean are 0.
+        let yes = [0, 40, 0, 0, 0, 102, 0, 1, 0, 1];
+        assert_eq!(Reply::<Bare>::payload(&true), payload(&yes));
+        let no = [0, 40, 0, 0, 0, 102, 0, 1, 0, 0];
+        assert_eq!(Reply::<Bare>::payload(&false), payload(&no));
+        assert_eq!(Reply::<Bare>::payload(&NoReply), None);
+        let port = PortReply {
+            port: PortHandle(7),
+        };
+        assert_eq!(port.payload(), Some(port.encode()));
     }
 
     #[test]

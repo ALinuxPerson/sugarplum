@@ -7,6 +7,7 @@ use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 use super::base::MAX_CURSOR_IMAGE_WORDS;
 use super::{ReenableUpdateForConnectionSync, RegisterCursorImages, SetHotKey};
+use crate::replies::RegisterCursorImagesReply;
 use crate::{CursorImage, KeyEquivalent};
 
 /// The bytes of a cursor's pixel.
@@ -14,6 +15,7 @@ const PIXEL_BYTES: usize = 4;
 
 impl RequestMessage for ReenableUpdateForConnectionSync {
     const ID: MessageId = MessageId(29238);
+    type Reply = ();
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let ([coalescing_port, semaphore], mut body) = BodyReader::with_ports(message)?;
@@ -38,6 +40,7 @@ impl RequestMessage for ReenableUpdateForConnectionSync {
 
 impl RequestMessage for RegisterCursorImages {
     const ID: MessageId = MessageId(29493);
+    type Reply = RegisterCursorImagesReply;
 
     /// The stub ignores the words after the last whole image.
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {

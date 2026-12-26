@@ -6,10 +6,16 @@ mod impls;
 use euclid::Rect;
 use sugarplum_models::{Desktop, DockOrientation, DockReason, Pid, ProcessSerialNumber};
 use sugarplum_skylight_protocol_base::body::{InlineBytes, List, LossyText, MAX_NAME};
+use sugarplum_skylight_protocol_base::replies::ArrayReply;
 use sugarplum_skylight_protocol_base::request;
 
 use super::display_state::DisplayStateSeed;
 use super::{GestureMask, NotifyKind, ProcessNotificationMask, Word};
+use crate::replies::{
+    EventAppUnresponsiveStatusReply, GetAppearanceThemeReply, GetDebugOptionsReply,
+    GetDockRectWithReasonReply, GetSpaceManagementModeReply, GetWindowServerTimebaseReply,
+    SessionDeathWatchPortReply, SetNotificationsReply,
+};
 
 use base::{MAX_BROADCAST, MAX_KINDS};
 
@@ -29,7 +35,7 @@ request! {
     /// stores a return code and the NDR record in the reply on every path out and never returns `MIG_NO_REPLY`
     /// (0xfffffecf appears in no `_X` stub, only in `_CGXHandleMessage`).
     #[derive(Eq)]
-    SetProcessNotifyInterests = 29578 {
+    SetProcessNotifyInterests = 29578 -> () {
         /// Not understood: 0 or 2 in the recordings.
         option: Word,
         /// The kinds, in the order sent.
@@ -45,7 +51,7 @@ request! {
     /// - **Samples:** 688, each of 1 to 24 kinds, the same lists growing one kind at a time. The status is 0 in all
     ///   that were decoded.
     #[derive(Eq)]
-    SetConnectionNotifyInterests = 29579 {
+    SetConnectionNotifyInterests = 29579 -> () {
         /// The kinds, in the order sent.
         kinds: Vec<NotifyKind> as List<MAX_KINDS>,
     }
@@ -61,7 +67,7 @@ request! {
     ///
     /// The mask is carried, not decoded.
     #[derive(Copy, Eq)]
-    SetGestureEventSubmask = 29451 {
+    SetGestureEventSubmask = 29451 -> () {
         /// The submask.
         mask: GestureMask,
     }
@@ -81,7 +87,7 @@ request! {
     /// (`connection::event_stream::ProcessNotification::interest`), of which only the ones about the key focus
     /// are known.
     #[derive(Copy, Eq)]
-    SetNotifications = 29319 {
+    SetNotifications = 29319 -> SetNotificationsReply {
         /// The process.
         psn: ProcessSerialNumber,
         /// Bits to set, masked to the ones the stub allows.
@@ -95,12 +101,13 @@ request! {
     /// `PackagesEnableConnectionWindowModificationNotifications` (29472): switch on notifications that a window of this
     /// connection was modified.
     ///
-    /// - **Reply:** [`PackagesEnableConnectionWindowModificationNotificationsReply`](super::PackagesEnableConnectionWindowModificationNotificationsReply).
-    /// - **Samples:** 34, all with flag 1.
+    /// - **Reply:** a boolean: whether the connection's modification time (a `double`) is still zero, which it is until a
+    ///   window is modified.
+    /// - **Samples:** 34, all with flag 1. The reply is true in all.
     ///
     /// The stub sets bit 1 of the connection's flag byte (at offset 32) to the request's flag.
     #[derive(Copy, Eq)]
-    PackagesEnableConnectionWindowModificationNotifications = 29472 {
+    PackagesEnableConnectionWindowModificationNotifications = 29472 -> bool {
         /// The flag word: 1 in every recorded request.
         enable: Word,
     }
@@ -109,12 +116,13 @@ request! {
 request! {
     /// `PackagesEnableConnectionOcclusionNotifications` (29470): switch on occlusion notifications for this connection.
     ///
-    /// - **Reply:** [`PackagesEnableConnectionOcclusionNotificationsReply`](super::PackagesEnableConnectionOcclusionNotificationsReply).
-    /// - **Samples:** 68, all with flag 1.
+    /// - **Reply:** a boolean: whether the connection's occlusion state word is nonzero, which it is not until a window is
+    ///   occluded.
+    /// - **Samples:** 68, all with flag 1. The reply is false in all.
     ///
     /// The stub sets bit 0 of the connection's flag byte to the request's flag.
     #[derive(Copy, Eq)]
-    PackagesEnableConnectionOcclusionNotifications = 29470 {
+    PackagesEnableConnectionOcclusionNotifications = 29470 -> bool {
         /// The flag word: 1 in every recorded request.
         enable: Word,
     }
@@ -133,7 +141,7 @@ request! {
     ///   high word of the serial number and the string's offset word are 0, the trailing words are 0, 0 and `0x10`, and
     ///   the status is 0.
     #[derive(Eq)]
-    CreateApplication = 29483 {
+    CreateApplication = 29483 -> () {
         /// The number the client chose.
         psn: ProcessSerialNumber,
         /// The three recorded constants before the pid.
@@ -156,7 +164,7 @@ request! {
     ///   recording shows.
     /// - **Samples:** 10. The flags, the window number and the status are 0 in all.
     #[derive(Copy, Eq)]
-    SetFrontProcess = 29318 {
+    SetFrontProcess = 29318 -> () {
         /// The process.
         psn: ProcessSerialNumber,
         /// Options: the `_SLPSSetFrontProcessWithOptions` option bits, 0 in the recordings.
@@ -174,7 +182,7 @@ request! {
     /// - **Samples:** 34, and 24 in `goal27-mig-dock`. loginwindow gets status 1001 in the 34 and in 20 of the others:
     ///   it asks about each process just before that one's [`CreateApplication`].
     #[derive(Copy, Eq)]
-    EventAppUnresponsiveStatus = 29407 {
+    EventAppUnresponsiveStatus = 29407 -> EventAppUnresponsiveStatusReply {
         /// The process.
         psn: ProcessSerialNumber,
     }
@@ -189,7 +197,7 @@ request! {
     /// - **Reply:** a status: 1002 for a process without the entitlement and 1000 while another connection is the
     ///   universal owner.
     /// - **Samples:** 2 in `goal27-mig-dock`. Dock is the universal owner.
-    SetUniversalOwner = 29201
+    SetUniversalOwner = 29201 -> ()
 }
 
 request! {
@@ -198,7 +206,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 4 in `goal27-mig-dock`.
     #[derive(Copy)]
-    SetDockRectWithReason = 29446 {
+    SetDockRectWithReason = 29446 -> () {
         /// The Dock's bounds in points: (46, 727, 1188, 73) in a sample.
         rect: Rect<f32, Desktop>,
         /// Why it has them: 5 in every sample.
@@ -215,7 +223,7 @@ request! {
     ///   a kind that is none of [`NotifyKind::BROADCASTS`].
     /// - **Samples:** 7 in `goal27-mig-dock`.
     #[derive(Eq)]
-    PostBroadcastNotification = 29322 {
+    PostBroadcastNotification = 29322 -> () {
         /// What it is about.
         kind: NotifyKind,
         /// What it carries, as sent: 4 bytes for 1200 and 1202, and 24 for 1201.
@@ -232,7 +240,7 @@ request! {
     /// - **Samples:** 2 in `goal27-mig-dock`.
     ///
     /// Only the first one in WindowServer's lifetime does anything.
-    InitialEnableOfDisplayUpdates = 29810
+    InitialEnableOfDisplayUpdates = 29810 -> ()
 }
 
 // ---------------------------------------------------------------- questions answered from state
@@ -243,24 +251,24 @@ request! {
     /// - **Client:** `SLSAppearanceThemeForEnvironment`.
     /// - **Reply:** [`GetAppearanceThemeReply`](super::GetAppearanceThemeReply).
     /// - **Samples:** 74.
-    GetAppearanceTheme = 29376
+    GetAppearanceTheme = 29376 -> GetAppearanceThemeReply
 }
 
 request! {
     /// `GetSystemUIHasRTLDirection` (29641): whether the system UI is right to left.
     ///
-    /// - **Reply:** [`GetSystemUIHasRTLDirectionReply`](super::GetSystemUIHasRTLDirectionReply).
-    /// - **Samples:** 16.
-    GetSystemUIHasRTLDirection = 29641
+    /// - **Reply:** a boolean.
+    /// - **Samples:** 16. The reply is false in all.
+    GetSystemUIHasRTLDirection = 29641 -> bool
 }
 
 request! {
     /// `ServerMightHaveAcceleration` (29588): whether the server may draw with a GPU.
     ///
     /// - **Client:** `SLSServerMightHaveAcceleration`.
-    /// - **Reply:** [`ServerMightHaveAccelerationReply`](super::ServerMightHaveAccelerationReply).
-    /// - **Samples:** 11.
-    ServerMightHaveAcceleration = 29588
+    /// - **Reply:** a boolean.
+    /// - **Samples:** 11. The reply is false in all: the reference VM has no GPU.
+    ServerMightHaveAcceleration = 29588 -> bool
 }
 
 request! {
@@ -269,7 +277,7 @@ request! {
     /// - **Client:** `SLSGetSpaceManagementMode`.
     /// - **Reply:** [`GetSpaceManagementModeReply`](super::GetSpaceManagementModeReply).
     /// - **Samples:** 35.
-    GetSpaceManagementMode = 29555
+    GetSpaceManagementMode = 29555 -> GetSpaceManagementModeReply
 }
 
 request! {
@@ -278,15 +286,15 @@ request! {
     /// - **Client:** `SLSGetDockRectWithOrientation`.
     /// - **Reply:** [`GetDockRectWithReasonReply`](super::GetDockRectWithReasonReply).
     /// - **Samples:** 34.
-    GetDockRectWithReason = 29447
+    GetDockRectWithReason = 29447 -> GetDockRectWithReasonReply
 }
 
 request! {
     /// `GetMenuBarAutohideEnabled` (29374): whether the menu bar hides itself.
     ///
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
+    /// - **Reply:** a boolean.
     /// - **Samples:** 4, and 5 in `goal27-mig-dock`. The reply is false in all.
-    GetMenuBarAutohideEnabled = 29374
+    GetMenuBarAutohideEnabled = 29374 -> bool
 }
 
 // ---------------------------------------------------------------- session-wide queries
@@ -297,7 +305,7 @@ request! {
     /// - **Request:** session port.
     /// - **Reply:** [`GetWindowServerTimebaseReply`](super::GetWindowServerTimebaseReply).
     /// - **Samples:** 20.
-    GetWindowServerTimebase = 29863
+    GetWindowServerTimebase = 29863 -> GetWindowServerTimebaseReply
 }
 
 request! {
@@ -306,7 +314,7 @@ request! {
     /// - **Request:** session port.
     /// - **Reply:** [`GetDebugOptionsReply`](super::GetDebugOptionsReply).
     /// - **Samples:** 16.
-    GetDebugOptions = 29803
+    GetDebugOptions = 29803 -> GetDebugOptionsReply
 }
 
 request! {
@@ -315,7 +323,7 @@ request! {
     /// - **Request:** session port.
     /// - **Reply:** [`SessionDeathWatchPortReply`](super::SessionDeathWatchPortReply).
     /// - **Samples:** 16.
-    SessionDeathWatchPort = 29004
+    SessionDeathWatchPort = 29004 -> SessionDeathWatchPortReply
 }
 
 request! {
@@ -323,7 +331,7 @@ request! {
     ///
     /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply).
     /// - **Samples:** 11.
-    GetDevices = 29655
+    GetDevices = 29655 -> ArrayReply<Self>
 }
 
 request! {
@@ -341,7 +349,7 @@ request! {
     /// The client's decode: a reply whose region is empty returns its cached state, which is NULL when it has none, so
     /// with an empty answer it asks again on every use.
     #[derive(Copy, Eq)]
-    GetDisplaySystemState = 32003 {
+    GetDisplaySystemState = 32003 -> ArrayReply<Self> {
         /// The client's cached seed: 0 in 43 requests and 8 in 2430.
         seed: DisplayStateSeed,
     }

@@ -3,13 +3,15 @@
 mod base;
 mod impls;
 
-use sugarplum_models::{KeyFocusId, SymbolicHotKey, WindowId};
+use sugarplum_models::{KeyFocusId, ProcessSerialNumber, SymbolicHotKey, WindowId};
 use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
-    GetSymbolicHotKeyValue, RegisterCursorImages, ServiceForDisplayNumber, StealKeyFocusReturningID,
+    AcceleratorForDisplayNumber, GetKeyFocusProcess, GetRealtimeDisplayDataShmemPort,
+    GetSymbolicHotKeyValue, RegisterCursorImages, ServiceForDisplayNumber,
+    StealKeyFocusReturningID,
 };
-use super::{CursorSeed, HotKeyRepresentation, KeyEquivalent};
+use super::{AcceleratorId, CursorSeed, HotKeyRepresentation, KeyEquivalent};
 
 pub use base::*;
 
@@ -104,4 +106,42 @@ reply! {
     /// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`), null here, and no body.
     ServiceForDisplayNumberReply for ServiceForDisplayNumber, 40 bytes
     fixed ports { NULL: CopySend }
+}
+
+reply! {
+    /// The reply to [`GetKeyFocusProcess`](super::GetKeyFocusProcess): the process that has the keyboard.
+    ///
+    /// - **Layout:** 48 bytes: a status of 0, the process serial number (high, low) and a one-byte boolean flag.
+    /// - **Samples:** 45. The flag is 1 in 41 and 0 in 4.
+    GetKeyFocusProcessReply for GetKeyFocusProcess, 48 bytes
+    status body {
+        /// The process, or 0 for none.
+        psn: ProcessSerialNumber,
+        /// The flag: whether there is such a process.
+        has_focus: bool,
+    }
+}
+
+reply! {
+    /// The reply to [`GetRealtimeDisplayDataShmemPort`](super::GetRealtimeDisplayDataShmemPort): a port to the page.
+    ///
+    /// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`) and no body.
+    GetRealtimeDisplayDataShmemPortReply for GetRealtimeDisplayDataShmemPort, 40 bytes
+    ports {
+        /// The memory object of the page.
+        page: CopySend,
+    }
+}
+
+reply! {
+    /// The reply to [`AcceleratorForDisplayNumber`](super::AcceleratorForDisplayNumber): that there is no accelerator.
+    ///
+    /// - **Layout:** 52 bytes, complex: one null port (`COPY_SEND`), then the accelerator's id. There is no status.
+    AcceleratorForDisplayNumberReply for AcceleratorForDisplayNumber, 52 bytes
+    fixed ports { NULL: CopySend }
+    body {
+        /// The accelerator's own number, not the request's unit: for a framebuffer without a GPU both come from one counter,
+        /// so they are equal in every sample.
+        id: AcceleratorId,
+    }
 }

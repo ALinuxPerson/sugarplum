@@ -2,7 +2,8 @@
 
 use sugarplum_models::{ConnectionId, KeyFocusId, ReturnCode};
 use sugarplum_skylight_protocol::connection::{
-    ReleaseKeyFocusWithID, StealKeyFocusReturningID, StealKeyFocusReturningIDReply, key_focus_reply,
+    GetKeyFocusProcessReply, ReleaseKeyFocusWithID, StealKeyFocusReturningID,
+    StealKeyFocusReturningIDReply,
 };
 use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::replies::done;
@@ -21,7 +22,10 @@ impl<B: Backings> WindowServer<B> {
                 .active_pid()
                 .and_then(|pid| self.connections.psn_of(pid)),
         };
-        reply(key_focus_reply(psn.unwrap_or_default(), psn.is_some()))
+        reply(ReplyMessage::encode(&GetKeyFocusProcessReply {
+            psn: psn.unwrap_or_default(),
+            has_focus: psn.is_some(),
+        }))
     }
 
     /// `StealKeyFocusReturningID`.

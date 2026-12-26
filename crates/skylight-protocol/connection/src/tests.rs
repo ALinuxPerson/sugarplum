@@ -83,10 +83,50 @@ fn any_hot_keys_words_are_read_as_a_key() {
 }
 
 #[test]
+fn the_whole_reply_of_the_key_focus_process() {
+    let psn = ProcessSerialNumber {
+        high: 1,
+        low: 0x34034,
+    };
+    let bytes = |low, flag| {
+        [0, 48, 0, 0, 0, 29439, 0, 1, 0, 1, low, flag]
+            .map(u32::to_le_bytes)
+            .concat()
+    };
+    assert_eq!(
+        GetKeyFocusProcessReply {
+            psn,
+            has_focus: true
+        }
+        .encode(),
+        bytes(0x34034, 1)
+    );
+    assert_eq!(
+        GetKeyFocusProcessReply {
+            psn,
+            has_focus: false
+        }
+        .encode(),
+        bytes(0x34034, 0)
+    );
+}
+
+#[test]
+fn the_whole_reply_of_the_display_data_port() {
+    let words = [0x8000_0000, 40, 0, 0, 0, 29803, 1, 7, 0, 0x13_0000_u32];
+    let page = PortHandle(7);
+    let reply = GetRealtimeDisplayDataShmemPortReply { page }.encode();
+    assert_eq!(reply, words.map(u32::to_le_bytes).concat());
+}
+
+#[test]
 fn no_accelerator_is_a_null_port_and_an_id() {
     // The recorded reply for unit 2, but for its reply port's name.
     let want = [52, 0, 0, 0, 32105, 1, 0, 0, 0x13_0000, 0, 1, 2];
-    let reply = accelerator_reply(AcceleratorId(2));
+    let reply = AcceleratorForDisplayNumberReply {
+        id: AcceleratorId(2),
+    }
+    .encode();
     let words: Vec<_> = reply
         .as_chunks()
         .0

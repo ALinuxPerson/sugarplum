@@ -21,15 +21,43 @@ fn values(reply: &[u8]) -> Vec<u8> {
 #[test]
 fn the_space_replies_are_the_recorded_ones() {
     // Space 1 is a user Space, and the main display shows it.
-    let user = space_type_reply(SpaceType::User);
+    let user = SpaceGetTypeReply {
+        kind: SpaceType::User,
+    }
+    .encode();
     assert_eq!((user.len(), values(&user)), (40, vec![0; 4]));
-    let current = current_space_reply(SpaceId(1));
+    let current = ManagedDisplayGetCurrentSpaceReply { space: SpaceId(1) }.encode();
     assert_eq!(current.len(), 44);
     assert_eq!(values(&current), [1, 0, 0, 0, 0, 0, 0, 0]);
 }
 
 #[test]
+fn the_whole_replies_about_one_space() {
+    let bytes = |words: &[u32]| -> Vec<u8> { words.iter().flat_map(|w| w.to_le_bytes()).collect() };
+    let kind = SpaceGetTypeReply {
+        kind: SpaceType::Fullscreen,
+    }
+    .encode();
+    assert_eq!(kind, bytes(&[0, 40, 0, 0, 0, 29635, 0, 1, 0, 4]));
+    let current = ManagedDisplayGetCurrentSpaceReply {
+        space: SpaceId(0x2_0000_0003),
+    }
+    .encode();
+    assert_eq!(current, bytes(&[0, 44, 0, 0, 0, 29658, 0, 1, 0, 3, 2]));
+    let name = SpaceCopyNameReply {
+        name: "Work".into(),
+    }
+    .encode();
+    let text = u32::from_le_bytes(*b"Work");
+    assert_eq!(
+        name,
+        bytes(&[0, 52, 0, 0, 0, 29633, 0, 1, 0, 0, 5, text, 0])
+    );
+}
+
+#[test]
 fn a_spaces_name_is_an_inline_string() {
+    let space_name_reply = |name: &str| SpaceCopyNameReply { name: name.into() }.encode();
     // The recorded reply, whose uninitialized bytes (the string's offset word and padding) are 0 here.
     let unnamed = space_name_reply("");
     assert_eq!(unnamed.len(), 48);

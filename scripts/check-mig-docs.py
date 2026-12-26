@@ -4,7 +4,7 @@ docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
 Covers `request!`, `reply!`, the types that implement RequestMessage or ReplyMessage by hand, and the
-`*_reply` functions of the `replies` modules.
+`*_reply` functions of the `replies` modules. The **Reply:** of a request must agree with the reply type it declares.
 With --staged it reads the files as they are in Git's index, which is what a commit would have. Prints each violation as
 FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
@@ -20,21 +20,25 @@ SKIPPED = ("macros.rs", "tests.rs")  # The macros' own examples and patterns, an
 REQUEST_LABELS = {"Client": False, "Request": False, "Reply": True, "Samples": True}
 REPLY_LABELS = {"Layout": True, "Samples": False}
 STARTS = {
-    "Reply": (re.compile(r"none\b|a status\b|\[`"), "`none`, `a status` or a link to the reply"),
+    "Reply": (re.compile(r"none\b|a status\b|a boolean\b|\[`"), "`none`, `a status`, `a boolean` or a link to the reply"),
     "Samples": (re.compile(r"none\b|\d+\b"), "a number or `none`"),
     "Layout": (re.compile(r"\d+ bytes\b"), "the size, as `40 bytes`"),
 }
+# The reply types a request may declare for each start of its **Reply:**; a link names the type itself. `none` is what
+# the client waits for, and the server may send a status all the same.
+DECLARED = {"none": ("()", "NoReply"), "a status": ("()",), "a boolean": ("bool",)}
 LABEL = re.compile(r"- \*\*(\w+):\*\*(?: (.*))?$")
 REQUEST_SUMMARY = re.compile(r"`(\w+)` \((\d+)\): \S")
 REPLY_SUMMARY = re.compile(r"The reply to \[`(\w+)`\](?:\([^)]*\))?: \S")
 SHARED_SUMMARY = re.compile(r"The reply of the routines that \S")
 
 ROUTINE = re.compile(r'id: MessageId\((\d+)\), name: "(\w+)"')
-REQUEST_MACRO = re.compile(r"\s*(\w+) = (\d+)\b")
+REQUEST_MACRO = re.compile(r"\s*(\w+) = (\d+) -> ([^{\n]*[^{\s])")
 REPLY_MACRO = re.compile(r"\s*(\w+)\s+for (\w+), (\d+) bytes")
 TYPE = re.compile(r"pub (?:struct|enum) (\w+)")
 IMPL = re.compile(r"impl(?:<.*?>)? (?:[\w:]+::)?(RequestMessage|ReplyMessage) for (\w+)")
 ID = re.compile(r"const ID: \w+ = MessageId\((\d+)\)")
+REPLY_TYPE = re.compile(r"^    type Reply = ([^;]+);", re.MULTILINE)
 REPLY_FUNCTION = re.compile(r"pub (?:const )?fn (\w+_reply)\(")
 
 
@@ -70,7 +74,7 @@ def items(files):
                     at += 1
                 rest = "\n".join(lines[at : at + 3])
                 if line.startswith("request") and (match := REQUEST_MACRO.match(rest)):
-                    found.append(item("request", match[1], at, id=int(match[2])))
+                    found.append(item("request", match[1], at, id=int(match[2]), reply=match[3]))
                 elif line.startswith("reply") and (match := REPLY_MACRO.match(rest)):
                     found.append(item("reply", match[1], at, request=match[2], size=int(match[3])))
                 else:
@@ -81,13 +85,13 @@ def items(files):
                 found.append(item("reply", match[1], index))
             elif match := IMPL.match(line):
                 end = lines.index("}", index) if "}" in lines[index:] else len(lines)
-                number = ID.search("\n".join(lines[index:end]))
-                by_hand.append((path, index + 1, match[1], match[2], number and int(number[1])))
-    for path, line, trait, name, number in by_hand:
-        if name not in types or (trait == "RequestMessage" and number is None):
-            missing.append((path, line, f"can't find `pub struct {name}`, or its id in the `impl`"))
+                body = "\n".join(lines[index:end])
+                by_hand.append((path, index + 1, match[1], match[2], ID.search(body), REPLY_TYPE.search(body)))
+    for path, line, trait, name, number, reply in by_hand:
+        if name not in types or (trait == "RequestMessage" and not (number and reply)):
+            missing.append((path, line, f"can't find `pub struct {name}`, or its id or reply type in the `impl`"))
         elif trait == "RequestMessage":
-            found.append({**types[name], "kind": "request", "id": number})
+            found.append({**types[name], "kind": "request", "id": int(number[1]), "reply": reply[1]})
         else:
             found.append({**types[name], "kind": "reply"})
     return found, missing
@@ -126,6 +130,13 @@ def check_summary(item, summary, routines, requests):
         yield f"start with ``The reply to [`{item.get('request', 'Request')}`]: `` and what it holds{shared}"
 
 
+def agrees(text, declared):
+    """Whether the text of a **Reply:** is about the reply type the request declares."""
+    if match := re.match(r"\[`(\w+)`\]", text):
+        return match[1] == declared.partition("<")[0]
+    return any(text.startswith(start) and declared in types for start, types in DECLARED.items())
+
+
 def check_item(item, routines, requests):
     """(line, message) for each violation of one item."""
     line, doc = item["line"], item["doc"]
@@ -145,6 +156,8 @@ def check_item(item, routines, requests):
         seen.append(label)
         if label in STARTS and not STARTS[label][0].match(text):
             yield line + offset, f"**{label}:** must start with {STARTS[label][1]}"
+        elif label == "Reply" and not agrees(text, item["reply"]):
+            yield line + offset, f"**Reply:** does not agree with the declared reply, `{item['reply']}`"
         elif label == "Layout" and "size" in item and int(text.split()[0]) != item["size"]:
             yield line + offset, f"**Layout:** says {text.split()[0]} bytes, and `reply!` {item['size']}"
         if not text.endswith("."):
@@ -197,7 +210,7 @@ SAMPLE = """request! {
     ///
     /// More about it.
     #[derive(Copy)]
-    GetPidOf = 1 {
+    GetPidOf = 1 -> GetPidOfReply {
         /// The window.
         wid: WindowId,
     }
@@ -235,6 +248,7 @@ pub fn word_reply(word: u32) -> Vec<u8> {
 impl RequestMessage for Flush {
     /// Its number.
     const ID: MessageId = MessageId(2);
+    type Reply = ();
 }
 
 impl<R: RequestMessage> ReplyMessage for FlagReply<R> {
@@ -269,7 +283,10 @@ def self_test():
         ("The reply of the routines", "A reply of the routines", 33, "or with `The reply of"),
         ("pub struct Flush {", "struct Flush {", 46, "can't find `pub struct Flush`"),
         ("40 bytes: a status and the word", "a status and the word", 41, "must start with the size"),
-        ("GetPidOf = 1 {", "GetPidOf: 1 {", 11, "can't read this declaration"),
+        ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 11, "can't read this declaration"),
+        ("-> GetPidOfReply {", "-> bool {", 5, "the declared reply, `bool`"),
+        ("**Reply:** none.", "**Reply:** a boolean.", 19, "the declared reply, `()`"),
+        ("    type Reply = ();\n", "", 46, "or its id or reply type"),
         ("///\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 17, "is missing"),
     ]
     for old, new, line, message in cases:

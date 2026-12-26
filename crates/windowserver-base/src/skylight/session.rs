@@ -17,12 +17,10 @@ use sugarplum_skylight_protocol::session::{
     CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
     GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
     GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
-    GetSystemUIHasRTLDirectionReply, GetWindowServerTimebaseReply, NotifyKind,
+    GetSystemUIHasRTLDirection, GetWindowServerTimebaseReply, NotifyKind,
     PackagesEnableConnectionOcclusionNotifications,
-    PackagesEnableConnectionOcclusionNotificationsReply,
-    PackagesEnableConnectionWindowModificationNotifications,
-    PackagesEnableConnectionWindowModificationNotificationsReply, PostBroadcastNotification,
-    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAccelerationReply,
+    PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
+    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAcceleration,
     SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
     SetProcessNotifyInterests, SetUniversalOwner, Word,
@@ -96,9 +94,9 @@ impl<B: Backings> WindowServer<B> {
         };
         app.window_modification = switch.enable != Word(0);
         // True until a window of the connection has been modified, which nothing records yet.
-        reply(ReplyMessage::encode(
-            &PackagesEnableConnectionWindowModificationNotificationsReply { value: true },
-        ))
+        reply(bool_reply::<
+            PackagesEnableConnectionWindowModificationNotifications,
+        >(true))
     }
 
     /// `PackagesEnableConnectionOcclusionNotifications`: kept on the connection.
@@ -112,9 +110,7 @@ impl<B: Backings> WindowServer<B> {
         };
         app.occlusion = switch.enable != Word(0);
         // False until a window of the connection has been occluded, which nothing records yet.
-        reply(ReplyMessage::encode(
-            &PackagesEnableConnectionOcclusionNotificationsReply { value: false },
-        ))
+        reply(bool_reply::<PackagesEnableConnectionOcclusionNotifications>(false))
     }
 
     /// `SetNotifications`: change the notification word of the sender's own application.
@@ -339,9 +335,7 @@ pub(crate) fn space_management_mode() -> Answer {
 
 /// `ServerMightHaveAcceleration`: it has none.
 pub(crate) fn acceleration() -> Answer {
-    reply(ReplyMessage::encode(&ServerMightHaveAccelerationReply {
-        accelerated: false,
-    }))
+    reply(bool_reply::<ServerMightHaveAcceleration>(false))
 }
 
 /// `GetAppearanceTheme`.
@@ -353,9 +347,7 @@ pub(crate) fn appearance_theme() -> Answer {
 
 /// `GetSystemUIHasRTLDirection`.
 pub(crate) fn rtl_direction() -> Answer {
-    reply(ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply {
-        rtl: false,
-    }))
+    reply(bool_reply::<GetSystemUIHasRTLDirection>(false))
 }
 
 /// `GetWindowServerTimebase`.

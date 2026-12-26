@@ -34,6 +34,7 @@ pub struct TransactionCommitAsync {
 
 impl RequestMessage for TransactionCommitAsync {
     const ID: MessageId = MessageId(29629);
+    type Reply = ();
 
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;

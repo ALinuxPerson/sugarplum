@@ -10,7 +10,7 @@ use sugarplum_skylight_protocol::connection::{CopySpaces, CopySpacesForWindows};
 use sugarplum_skylight_protocol::message::{Message, encode_request};
 use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine, StatusReply};
 use sugarplum_skylight_protocol::request::{Call, decode};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::display_state::DisplayStateSeed;
 use sugarplum_skylight_protocol::session::*;
 use zerocopy::IntoBytes;
@@ -337,6 +337,11 @@ fn the_status_only_replies_are_the_36_byte_status() {
     assert_eq!(ours, recorded);
 }
 
+/// The reply of a routine that answers with a boolean.
+fn switch<R: RequestMessage<Reply = bool>>(value: bool) -> Vec<u8> {
+    Reply::<R>::payload(&value).unwrap()
+}
+
 #[test]
 fn the_switches_answer_their_recorded_booleans() {
     let Call::EnableWindowModificationNotifications(request) =
@@ -346,16 +351,14 @@ fn the_switches_answer_their_recorded_booleans() {
     };
     assert_eq!(request.enable, Word(1));
     let pad = [37, 38, 39];
-    let reply = PackagesEnableConnectionWindowModificationNotificationsReply { value: true };
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&reply),
+        &switch::<PackagesEnableConnectionWindowModificationNotifications>(true),
         &recorded::ENABLE_WINDOW_MODIFICATION_REPLY,
         &pad,
     );
     assert_eq!(ours, recorded);
-    let reply = PackagesEnableConnectionOcclusionNotificationsReply { value: false };
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&reply),
+        &switch::<PackagesEnableConnectionOcclusionNotifications>(false),
         &recorded::ENABLE_OCCLUSION_REPLY,
         &pad,
     );
@@ -410,12 +413,12 @@ fn the_questions_answered_from_state_have_their_recorded_replies() {
             &[][..],
         ),
         (
-            ReplyMessage::encode(&GetSystemUIHasRTLDirectionReply { rtl: false }),
+            switch::<GetSystemUIHasRTLDirection>(false),
             &recorded::RTL_DIRECTION_REPLY[..],
             &pad[..],
         ),
         (
-            ReplyMessage::encode(&ServerMightHaveAccelerationReply { accelerated: false }),
+            switch::<ServerMightHaveAcceleration>(false),
             &recorded::ACCELERATION_REPLY[..],
             &pad[..],
         ),
@@ -601,12 +604,12 @@ fn whole_replies_the_recordings_do_not_pin() {
         words.map(u32::to_le_bytes).concat()
     }
     // The three bytes after a switch's boolean, which Big Sur leaves uninitialized, are zero.
-    let modification = PackagesEnableConnectionWindowModificationNotificationsReply { value: true };
+    let modification = switch::<PackagesEnableConnectionWindowModificationNotifications>(true);
     let expected = [0, 40, 0, 0, 0, 29572, 0, 1, 0, 1];
-    assert_eq!(modification.encode(), payload(expected));
-    let occlusion = PackagesEnableConnectionOcclusionNotificationsReply { value: true };
+    assert_eq!(modification, payload(expected));
+    let occlusion = switch::<PackagesEnableConnectionOcclusionNotifications>(true);
     let expected = [0, 40, 0, 0, 0, 29570, 0, 1, 0, 1];
-    assert_eq!(occlusion.encode(), payload(expected));
+    assert_eq!(occlusion, payload(expected));
 
     // A status that is not success is all there is: `procNotFound`, -600.
     let refused = SetNotificationsReply {

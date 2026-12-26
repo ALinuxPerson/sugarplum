@@ -12,11 +12,16 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol_base::body::{InlineRegion, List, Name, OutOfLine};
 use sugarplum_skylight_protocol_base::formats::plist::Plist;
 use sugarplum_skylight_protocol_base::formats::region::{Region, Unestablished};
+use sugarplum_skylight_protocol_base::replies::{ArrayReply, WordsReply};
 use sugarplum_skylight_protocol_base::{calls, request};
 use sugarplum_skylight_protocol_menu_bar::SetMenuBars;
 use sugarplum_skylight_protocol_transaction::TransactionCommitAsync;
 
 use super::{FadeTime, PropertyValue, WindowRight};
+use crate::replies::{
+    FindWindowReply, GetWindowSnappingRects2Reply, MovementGroupReply, OrderingGroupReply,
+    ResolutionReply, ShapeBoundsReply, WindowTransformReply,
+};
 
 use base::MAX_INLINE_REGION;
 pub use base::*;
@@ -92,7 +97,7 @@ request! {
     /// - **Samples:** 29. `force` and the event number are 0 in all (the probe posts events without numbers), and the
     ///   activation number is 0 where `activate` is 0 and otherwise counts up (`0xa` to `0x16`).
     #[derive(Copy)]
-    DoDeferredOrdering = 29368 {
+    DoDeferredOrdering = 29368 -> () {
         /// The process serial number.
         psn: ProcessSerialNumber,
         /// `force`: the stub only tests it against 0. 0 in every sample.
@@ -118,7 +123,7 @@ request! {
     ///   nothing happens then.
     /// - **Samples:** 24.
     #[derive(Copy, Eq)]
-    TerminateWindow = 29205 {
+    TerminateWindow = 29205 -> () {
         /// The window.
         wid: WindowId,
     }
@@ -131,7 +136,7 @@ request! {
     /// - **Reply:** a status: 1000 for a window that does not exist or that the sender may not order.
     /// - **Samples:** 5 in `goal27-mig-menu3`, the recording of Calculator's menu, all of a menu being taken off.
     #[derive(Copy, Eq)]
-    OrderWindow = 29210 {
+    OrderWindow = 29210 -> () {
         /// The window.
         wid: WindowId,
         /// Where to put it.
@@ -149,7 +154,7 @@ request! {
     ///   and 0 if not.
     /// - **Samples:** 2 in `goal27-mig-menu3`. The number is 0 in both, and so is the reply's word.
     #[derive(Copy, Eq)]
-    BlockWindowOrdering = 29367 {
+    BlockWindowOrdering = 29367 -> WordsReply<Self, 1> {
         /// The number the server compares with a counter of the session's.
         number: i32,
     }
@@ -163,7 +168,7 @@ request! {
     ///
     /// Calculator does this with its menu window when a menu opens. What the server uses it for is not understood.
     #[derive(Copy, Eq)]
-    SetMouseFocusWindow = 29288 {
+    SetMouseFocusWindow = 29288 -> () {
         /// The window.
         wid: WindowId,
     }
@@ -176,7 +181,7 @@ request! {
     /// - **Reply:** [`FindWindowReply`](super::FindWindowReply).
     /// - **Samples:** 7.
     #[derive(Copy, Eq)]
-    FindWindow = 29214 {
+    FindWindow = 29214 -> FindWindowReply {
         /// Where to start, with [`relation`](Self::relation), or [`WindowId::NONE`] for the front, as in every sample.
         start: WindowId,
         /// [`OrderPlace::Below`](sugarplum_models::OrderPlace::Below) to leave out [`start`](Self::start) and the windows in
@@ -198,7 +203,7 @@ request! {
     ///   [`routing_records`](super::routing_records), or status 1000 if there is no window at the point.
     /// - **Samples:** 45.
     #[derive(Copy, Eq)]
-    WindowRoutingRecordsForScreenLocation = 29604 {
+    WindowRoutingRecordsForScreenLocation = 29604 -> ArrayReply<Self> {
         /// The point.
         point: DesktopPoint,
     }
@@ -211,7 +216,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 8, all of level 24.
     #[derive(Copy)]
-    SetWindowLevel = 29212 {
+    SetWindowLevel = 29212 -> () {
         /// The window.
         wid: WindowId,
         /// The level.
@@ -225,7 +230,7 @@ request! {
     /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word, the level.
     /// - **Samples:** 283. The levels are 0, 20, 23, 24, 25, 2147483630, -2147483603, -2147483624 and -2147483626.
     #[derive(Copy)]
-    GetWindowLevel = 29213 {
+    GetWindowLevel = 29213 -> WordsReply<Self, 1> {
         /// The window.
         wid: WindowId,
     }
@@ -243,7 +248,7 @@ request! {
     /// The flag is understood from the recorded values: `0x40 0x2000` and similar with 0, and the same bits again with
     /// 1.
     #[derive(Eq)]
-    SetWindowListTags = 29247 {
+    SetWindowListTags = 29247 -> () {
         /// The windows.
         windows: Vec<WindowId> as List<MAX_LIST_WINDOWS>,
         /// The bits to change. Only the low 64 are sent.
@@ -260,7 +265,7 @@ request! {
     ///   low word first.
     /// - **Samples:** 208. The low word is 0, 0x80000, 0x80001, 0x90000 or 0x90401.
     #[derive(Copy)]
-    GetWindowTags = 29246 {
+    GetWindowTags = 29246 -> WordsReply<Self, 2> {
         /// The window.
         wid: WindowId,
     }
@@ -271,7 +276,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 159, with masks such as `0x5c08`, `0xee5cffde`, `0xee5cfffe` and `0xee5effde`.
     #[derive(Copy)]
-    SetWindowEventMask = 29251 {
+    SetWindowEventMask = 29251 -> () {
         /// The window.
         wid: WindowId,
         /// The events the window receives.
@@ -286,7 +291,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 80, all of scale 1.0.
     #[derive(Copy)]
-    SetWindowResolution = 29479 {
+    SetWindowResolution = 29479 -> () {
         /// The window.
         wid: WindowId,
         /// Backing pixels per point.
@@ -300,7 +305,7 @@ request! {
     /// - **Reply:** [`ResolutionReply`](super::ResolutionReply).
     /// - **Samples:** 40.
     #[derive(Copy)]
-    GetWindowResolution = 29480 {
+    GetWindowResolution = 29480 -> ResolutionReply {
         /// The window.
         wid: WindowId,
     }
@@ -313,7 +318,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 8, all with the flag 1.
     #[derive(Copy)]
-    SetWindowHasAlpha = 29261 {
+    SetWindowHasAlpha = 29261 -> () {
         /// The window.
         wid: WindowId,
         /// Whether it has an alpha channel.
@@ -323,11 +328,11 @@ request! {
 request! {
     /// `GetWindowHasAlpha` (29262): whether a window has an alpha channel, as [`SetWindowHasAlpha`] sets it.
     ///
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
+    /// - **Reply:** a boolean.
     /// - **Samples:** 48. The stub does not write the other bytes of the boolean's word: `aaaaaa00` and `aaaaaa01` were
     ///   recorded.
     #[derive(Copy)]
-    GetWindowHasAlpha = 29262 {
+    GetWindowHasAlpha = 29262 -> bool {
         /// The window.
         wid: WindowId,
     }
@@ -340,7 +345,7 @@ request! {
     ///
     /// The unit is not understood: bytes per pixel is the guess that fits a 32-bit backing.
     #[derive(Copy)]
-    GetWindowDepth = 29222 {
+    GetWindowDepth = 29222 -> WordsReply<Self, 1> {
         /// The window.
         wid: WindowId,
     }
@@ -348,10 +353,10 @@ request! {
 request! {
     /// `WindowIsOrderedIn` (29511): whether a window is on screen.
     ///
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
+    /// - **Reply:** a boolean.
     /// - **Samples:** 331.
     #[derive(Copy)]
-    WindowIsOrderedIn = 29511 {
+    WindowIsOrderedIn = 29511 -> bool {
         /// The window.
         wid: WindowId,
     }
@@ -362,7 +367,7 @@ request! {
     /// - **Reply:** [`ShapeBoundsReply`](super::ShapeBoundsReply).
     /// - **Samples:** 207: `0 0 0 0` before the first shape, and `840 60 232 321` after a move and a shape.
     #[derive(Copy)]
-    GetWindowShapeBounds = 29259 {
+    GetWindowShapeBounds = 29259 -> ShapeBoundsReply {
         /// The window.
         wid: WindowId,
     }
@@ -375,7 +380,7 @@ request! {
     /// - **Reply:** [`WindowTransformReply`](super::WindowTransformReply).
     /// - **Samples:** 4.
     #[derive(Copy)]
-    GetWindowTransform = 29234 {
+    GetWindowTransform = 29234 -> WindowTransformReply {
         /// The window.
         wid: WindowId,
         /// Which transform: [`TransformPlacement::MAIN`] in every sample. Any other value is one that
@@ -394,7 +399,7 @@ request! {
     /// The window keeps one transform for each placement. An identity removes it, and one that cannot be inverted is
     /// logged and changes nothing.
     #[derive(Copy)]
-    SetWindowTransform = 29233 {
+    SetWindowTransform = 29233 -> () {
         /// Which of the window's transforms to set: `0x8000000` for the animation of the opening window and `0x8000001` for the
         /// slide.
         placement: TransformPlacement,
@@ -415,7 +420,7 @@ request! {
     /// - **Reply:** none, in our runs.
     /// - **Samples:** none; the layout is from the stub.
     #[derive(Copy)]
-    SetWindowListAlpha = 29241 {
+    SetWindowListAlpha = 29241 -> () {
         /// The window.
         wid: WindowId,
         /// The opacity from 0 to 1. The server clamps it.
@@ -433,7 +438,7 @@ request! {
     ///
     /// AppKit asks when a live resize starts.
     #[derive(Copy, Eq)]
-    GetWindowSnappingRects2 = 29264 {
+    GetWindowSnappingRects2 = 29264 -> GetWindowSnappingRects2Reply {
         /// The window that is resized.
         wid: WindowId,
         /// The most rectangles to return: 32 in every sample. The server returns no more than [`MAX_SNAPPING_RECTS`](super::MAX_SNAPPING_RECTS).
@@ -451,7 +456,7 @@ request! {
     ///
     /// The meaning is from the name; nothing records its effect.
     #[derive(Copy)]
-    SetWindowIsOneShot = 29256 {
+    SetWindowIsOneShot = 29256 -> () {
         /// The window.
         wid: WindowId,
         /// Whether it is a one-shot window.
@@ -466,7 +471,7 @@ request! {
     ///
     /// The identifier is the number `CGColorSpaceGetIdentifier` gives.
     #[derive(Copy)]
-    SetWindowColorProfile = 29452 {
+    SetWindowColorProfile = 29452 -> () {
         /// The window.
         wid: WindowId,
         /// The color space's identifier.
@@ -480,7 +485,7 @@ request! {
     /// - **Samples:** 32, and the identifier is `0xdf7d28d9` in all: the Big Sur VM's default, which `CreateWindow`'s
     ///   reply also carries.
     #[derive(Copy)]
-    GetWindowColorProfile = 29453 {
+    GetWindowColorProfile = 29453 -> WordsReply<Self, 1> {
         /// The window.
         wid: WindowId,
     }
@@ -488,10 +493,10 @@ request! {
 request! {
     /// `PackagesEnableWindowOcclusionNotifications` (29471): ask for occlusion notifications for a window.
     ///
-    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
+    /// - **Reply:** a boolean.
     /// - **Samples:** 32, and the reply is false in all.
     #[derive(Copy)]
-    PackagesEnableWindowOcclusionNotifications = 29471 {
+    PackagesEnableWindowOcclusionNotifications = 29471 -> bool {
         /// The window.
         wid: WindowId,
         /// Whether to enable them: 1 in every sample.
@@ -504,7 +509,7 @@ request! {
     /// - **Reply:** [`MovementGroupReply`](super::MovementGroupReply).
     /// - **Samples:** 218.
     #[derive(Copy)]
-    GetWindowMovementGroup = 29387 {
+    GetWindowMovementGroup = 29387 -> MovementGroupReply {
         /// The window.
         wid: WindowId,
     }
@@ -515,7 +520,7 @@ request! {
     /// - **Reply:** [`OrderingGroupReply`](super::OrderingGroupReply).
     /// - **Samples:** 88, and 12 in `goal27-mig-status-items`.
     #[derive(Copy, Eq)]
-    GetWindowOrderingGroup = 29388 {
+    GetWindowOrderingGroup = 29388 -> OrderingGroupReply {
         /// The window.
         wid: WindowId,
     }
@@ -526,7 +531,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 28.
     #[derive(Copy, Eq)]
-    AddWindowToWindowOrderingGroup = 29393 {
+    AddWindowToWindowOrderingGroup = 29393 -> () {
         /// The window to attach.
         wid: WindowId,
         /// How it sits against the parent: above it in every sample.
@@ -541,7 +546,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 60, and 4 in `goal27-mig-status-items`, also for windows with no parent.
     #[derive(Copy, Eq)]
-    RemoveWindowFromWindowOrderingGroup = 29394 {
+    RemoveWindowFromWindowOrderingGroup = 29394 -> () {
         /// The window to detach.
         wid: WindowId,
     }
@@ -559,7 +564,7 @@ request! {
     ///
     /// Stored on the window; what the renderer does with it is not decided.
     #[derive(Eq)]
-    SetWindowOpaqueShape = 29225 {
+    SetWindowOpaqueShape = 29225 -> () {
         /// The window.
         wid: WindowId,
         /// The opaque part, in window coordinates.
@@ -577,7 +582,7 @@ request! {
     ///
     /// Stored on the window.
     #[derive(Eq)]
-    SetWindowEventShape = 29425 {
+    SetWindowEventShape = 29425 -> () {
         /// The window.
         wid: WindowId,
         /// The event shape, in window coordinates.
@@ -647,7 +652,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 96, of `kCGSWindowTitle`, `SpacesUnmovable`, `CaptureOnlyEventRegion` and
     ///   `SetsCursorInBackground`.
-    SetWindowProperty = 29248 {
+    SetWindowProperty = 29248 -> () {
         /// The window.
         wid: WindowId,
         /// The key.
@@ -664,7 +669,7 @@ request! {
     /// - **Reply:** none.
     /// - **Samples:** 16, all of `kCGSActiveWindowLevel`.
     #[derive(Eq)]
-    DeleteWindowProperty = 29249 {
+    DeleteWindowProperty = 29249 -> () {
         /// The window.
         wid: WindowId,
         /// The key.
@@ -681,7 +686,7 @@ request! {
     ///   status 1000 for a window that does not exist or a right that is not known.
     /// - **Samples:** 81: 64 for right 4 and 17 for right 1.
     #[derive(Copy)]
-    GetWindowRightHolder = 29216 {
+    GetWindowRightHolder = 29216 -> WordsReply<Self, 1> {
         /// The window.
         wid: WindowId,
         /// Which right.
@@ -700,7 +705,7 @@ request! {
     /// The connection id is understood: it is the id `NewConnectionPort` gave, `0x3333` for Calculator, and 0 for
     /// WindowServer's own windows, the menu bar among them.
     #[derive(Copy)]
-    GetWindowOwner = 29270 {
+    GetWindowOwner = 29270 -> WordsReply<Self, 3> {
         /// The window.
         wid: WindowId,
     }
@@ -712,7 +717,7 @@ request! {
     ///   identifier.
     /// - **Samples:** 8. The words are `0xffffffff` in all, which means no managed display, as far as the samples go.
     #[derive(Copy)]
-    CopyManagedDisplayForWindow = 29571 {
+    CopyManagedDisplayForWindow = 29571 -> WordsReply<Self, 4> {
         /// The window.
         wid: WindowId,
     }
@@ -729,7 +734,7 @@ request! {
     ///
     /// The window moves to the point when the seed matches.
     #[derive(Copy, Eq)]
-    MoveWindowOnMatchingDisplayChangedSeed = 29207 {
+    MoveWindowOnMatchingDisplayChangedSeed = 29207 -> () {
         /// The window.
         wid: WindowId,
         /// Where its top-left corner goes.
@@ -747,7 +752,7 @@ request! {
     ///
     /// Stored as sent.
     #[derive(Copy)]
-    SetWindowShadowParametersWithStretch = 29450 {
+    SetWindowShadowParametersWithStretch = 29450 -> () {
         /// The window.
         wid: WindowId,
         /// Not understood, 0 in the samples.
@@ -774,7 +779,7 @@ request! {
     ///
     /// Stored.
     #[derive(Copy)]
-    WindowSetActiveShadowLegacy = 29644 {
+    WindowSetActiveShadowLegacy = 29644 -> () {
         /// The window.
         wid: WindowId,
         /// The flag. Not understood beyond the routine's name.
@@ -789,7 +794,7 @@ request! {
     ///
     /// Stored.
     #[derive(Copy)]
-    SetWindowHasKeyAppearance = 29378 {
+    SetWindowHasKeyAppearance = 29378 -> () {
         /// The window.
         wid: WindowId,
         /// Whether it draws as the key window.
@@ -804,7 +809,7 @@ request! {
     ///
     /// Stored.
     #[derive(Copy)]
-    SetWindowHasMainAppearance = 29379 {
+    SetWindowHasMainAppearance = 29379 -> () {
         /// The window.
         wid: WindowId,
         /// Whether it draws as the main window.
@@ -821,7 +826,7 @@ request! {
     ///
     /// Stored as sent.
     #[derive(Eq)]
-    WindowSetShadowProperties = 29224 {
+    WindowSetShadowProperties = 29224 -> () {
         /// The window.
         wid: WindowId,
         /// The properties.
@@ -858,7 +863,7 @@ request! {
     ///
     /// Stored on the window.
     #[derive(Eq)]
-    SetWindowRegionInline = 29462 {
+    SetWindowRegionInline = 29462 -> () {
         /// The window.
         wid: WindowId,
         /// The region's name.
@@ -875,7 +880,7 @@ request! {
     /// - **Samples:** 447, of the names of [`SetWindowRegionInline`] and of `kCGSSpecialCommandRegion`, which no
     ///   request sets.
     #[derive(Eq)]
-    DeleteWindowRegion = 29355 {
+    DeleteWindowRegion = 29355 -> () {
         /// The window.
         wid: WindowId,
         /// The region's name.
@@ -895,7 +900,7 @@ request! {
     ///
     /// The server orders the window in front whatever the time.
     #[derive(Copy, Eq)]
-    OrderFrontConditionally = 29369 {
+    OrderFrontConditionally = 29369 -> () {
         /// The sender's process serial number.
         psn: ProcessSerialNumber,
         /// The window.
@@ -915,7 +920,7 @@ request! {
     /// The values are probably the minimum and maximum width and height and two more. They are carried as words and
     /// stored.
     #[derive(Copy)]
-    PackagesSetWindowConstraints = 29607 {
+    PackagesSetWindowConstraints = 29607 -> () {
         /// The window.
         wid: WindowId,
         /// The low word of the first `f64`.
@@ -955,7 +960,7 @@ request! {
     ///
     /// What it changes is not understood.
     #[derive(Copy, Eq)]
-    WindowSetTrustedForObscuring = 29679 {
+    WindowSetTrustedForObscuring = 29679 -> () {
         /// The window.
         wid: WindowId,
         /// Whether it is trusted, true in every sample.
@@ -969,5 +974,5 @@ request! {
     /// - **Request:** 24 bytes, no arguments.
     /// - **Reply:** none.
     /// - **Samples:** 6.
-    ReorderWindows = 29380
+    ReorderWindows = 29380 -> ()
 }

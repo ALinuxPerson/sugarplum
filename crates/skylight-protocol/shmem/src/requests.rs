@@ -2,6 +2,8 @@
 
 use sugarplum_skylight_protocol_base::request;
 
+use crate::replies::{GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply};
+
 request! {
     /// `GetEventShmem` (29806): the event pages, session-wide.
     ///
@@ -11,7 +13,7 @@ request! {
     ///
     /// The client maps the first page read-only for 0x400 bytes as its scoreboard (`_CGSScoreboard`) and builds the
     /// event source from the second.
-    GetEventShmem = 29806
+    GetEventShmem = 29806 -> GetEventShmemReply
 }
 
 request! {
@@ -22,7 +24,7 @@ request! {
     /// - **Samples:** 43.
     ///
     /// See [`Page`](super::Page) for what each page is.
-    GetDisplayShmem = 32006
+    GetDisplayShmem = 32006 -> GetDisplayShmemReply
 }
 
 request! {
@@ -31,5 +33,5 @@ request! {
     /// - **Request:** session port, a bare 24-byte header.
     /// - **Reply:** [`GetRealtimeDisplayInfoShmemReply`](super::GetRealtimeDisplayInfoShmemReply).
     /// - **Samples:** 34.
-    GetRealtimeDisplayInfoShmem = 29807
+    GetRealtimeDisplayInfoShmem = 29807 -> GetRealtimeDisplayInfoShmemReply
 }

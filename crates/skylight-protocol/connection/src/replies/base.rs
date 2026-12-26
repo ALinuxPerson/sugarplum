@@ -1,19 +1,11 @@
-//! The connection-level replies that have no type of their own, and the recorded color spaces.
+//! The property lists of the connection-level replies, the recorded color spaces, and the limit of a window list.
 
-use sugarplum_models::{
-    ColorSpaceId, DisplayId, DisplayUuid, PixelSize, PortHandle, ProcessSerialNumber, SessionId,
-};
+use sugarplum_models::{ColorSpaceId, DisplayId, DisplayUuid, PixelSize, SessionId};
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
-use sugarplum_skylight_protocol_base::message::{Disposition, MessageBuilder};
-use sugarplum_skylight_protocol_base::replies::WordsReply;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol_session::display_state::{ModelNumber, VendorNumber};
 
-use crate::requests::{
-    AcceleratorForDisplayNumber, CopySessionClientDictionary, GetKeyFocusProcess,
-    GetRealtimeDisplayDataShmemPort,
-};
-use crate::{AcceleratorId, SerializedColorSpace, SessionUser};
+use crate::requests::CopySessionClientDictionary;
+use crate::{SerializedColorSpace, SessionUser};
 
 /// The most windows the server lists in a [`GetWindowListWithTagsReply`](crate::GetWindowListWithTagsReply), whatever the
 /// request's maximum.
@@ -69,31 +61,6 @@ pub const fn recorded_color_space(id: ColorSpaceId) -> Option<SerializedColorSpa
 pub const RECORDED_COLOR_SPACES: [ColorSpaceId; 2] =
     [ColorSpaceId(0x7ba0_6ee3), ColorSpaceId(0xdf7d_28d9)];
 
-/// The reply to [`GetRealtimeDisplayDataShmemPort`]: a port to the page.
-///
-/// - **Layout:** 40 bytes, complex: one port (`COPY_SEND`) and no body.
-#[must_use]
-pub fn display_data_port_reply(port: PortHandle) -> Vec<u8> {
-    MessageBuilder::reply_to(GetRealtimeDisplayDataShmemPort::ID)
-        .port(port, Disposition::CopySend)
-        .build()
-}
-
-/// The reply to [`AcceleratorForDisplayNumber`]: that there is no accelerator.
-///
-/// - **Layout:** 52 bytes, complex: one null port (`COPY_SEND`), then the accelerator's id.
-///
-/// The id is the accelerator's own number, not the request's unit: for a framebuffer without a GPU both come from one
-/// counter, so they are equal in every sample.
-#[must_use]
-pub fn accelerator_reply(id: AcceleratorId) -> Vec<u8> {
-    MessageBuilder::reply_to(AcceleratorForDisplayNumber::ID)
-        .port(PortHandle::NULL, Disposition::CopySend)
-        .ndr()
-        .value(id.0)
-        .build()
-}
-
 /// The reply plist of [`CopyDisplayInfoDictionary`](crate::CopyDisplayInfoDictionary): a dictionary with keys
 /// and value types of the recorded one, for a display that is neither an AirPlay nor a virtual one.
 ///
@@ -120,17 +87,4 @@ pub fn display_info_dictionary(
     .into_iter()
     .collect();
     Plist::write(&Value::from(entries))
-}
-
-/// The reply to [`GetKeyFocusProcess`]: the process that has the keyboard.
-///
-/// - **Layout:** 48 bytes: a status, the process serial number (high, low) and a one-byte boolean flag.
-/// - **Samples:** 45. The flag is 1 in 41 and 0 in 4.
-#[must_use]
-pub fn key_focus_reply(psn: ProcessSerialNumber, has_focus: bool) -> Vec<u8> {
-    ReplyMessage::encode(&WordsReply::<GetKeyFocusProcess, 3>::new([
-        psn.high,
-        psn.low,
-        u32::from(has_focus),
-    ]))
 }

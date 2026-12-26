@@ -180,8 +180,8 @@ mod tests {
         GetSessionPortReply, NewConnectionPortReply, UnknownWord,
     };
     use crate::message::{Disposition, MessageBuilder, encode_request};
-    use crate::replies::{StatusReply, WordsReply};
-    use crate::routine::{ReplyMessage, RequestMessage};
+    use crate::replies::WordsReply;
+    use crate::routine::{Reply, ReplyMessage, RequestMessage};
     use crate::window::DoDeferredOrdering;
 
     /// Requests as Big Sur's WindowServer received them (recording `goal27-mig-paired`, the hex of each
@@ -573,7 +573,7 @@ mod tests {
                 wid
             }))
         );
-        let status = ReplyMessage::encode(&StatusReply::<SynchronizeWindowBackingStore>::success());
+        let status = Reply::<SynchronizeWindowBackingStore>::payload(&()).unwrap();
         assert_eq!(
             as_recorded(&status, &recorded::SYNCHRONIZE_BACKING_REPLY),
             recorded::SYNCHRONIZE_BACKING_REPLY

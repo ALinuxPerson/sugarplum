@@ -3,8 +3,7 @@ use sugarplum_models::{
     TransformPlacement, WindowId, WindowLocal, WindowPoint, WindowTags,
 };
 use sugarplum_skylight_protocol_base::message::{HEADER_LEN, Message};
-use sugarplum_skylight_protocol_base::replies::BoolReply;
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_base::routine::{Reply, ReplyMessage, RequestMessage};
 use zerocopy::little_endian::U32;
 
 use super::*;
@@ -156,10 +155,9 @@ fn every_field_of_a_reply_has_its_own_place() {
         (1..=20).collect::<Vec<u8>>()
     );
     for (value, byte) in [(true, 1), (false, 0)] {
-        assert_eq!(
-            body(&BoolReply::<WindowIsOrderedIn>::new(value)),
-            [0, 0, 0, 0, byte, 0, 0, 0]
-        );
+        let reply = Reply::<WindowIsOrderedIn>::payload(&value).unwrap();
+        let body = Message::parse(&reply).unwrap().body;
+        assert_eq!(body[8..], [0, 0, 0, 0, byte, 0, 0, 0]);
     }
 }
 
@@ -180,9 +178,9 @@ fn whole_replies_that_create_a_window_and_that_answer_a_boolean() {
         0, 1, 3, 4, 5, 6, 7,
     ];
     assert_eq!(create.encode(), expected.map(u32::to_le_bytes).concat());
-    let ordered = BoolReply::<WindowIsOrderedIn>::new(true);
+    let ordered = Reply::<WindowIsOrderedIn>::payload(&true).unwrap();
     let expected = [0, 40, 0, 0, 0, 29611, 0, 1, 0, 1];
-    assert_eq!(ordered.encode(), expected.map(u32::to_le_bytes).concat());
+    assert_eq!(ordered, expected.map(u32::to_le_bytes).concat());
 }
 
 /// A request in the relay's form, from its words after the header.

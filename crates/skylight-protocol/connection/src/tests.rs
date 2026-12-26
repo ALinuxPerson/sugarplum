@@ -7,8 +7,8 @@ use sugarplum_models::{
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
 use sugarplum_skylight_protocol_base::message::{Message, MigError};
-use sugarplum_skylight_protocol_base::replies::{WordsReply, array_reply, bool_reply};
-use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_base::replies::{ArrayReply, WordsReply};
+use sugarplum_skylight_protocol_base::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol_session::RECORDED_DEVICES;
 use sugarplum_skylight_protocol_session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
 
@@ -360,7 +360,7 @@ fn control_centers_display_requests_are_as_recorded() {
 
     let presets = ReplyMessage::encode(&WordsReply::<DisplayGetPresetCount, 1>::new([0]));
     assert_eq!((presets.len(), words(&presets)), (40, vec![0, 0]));
-    let limited = bool_reply::<DisplayIsThermallyLimited>(false);
+    let limited = Reply::<DisplayIsThermallyLimited>::payload(&false).unwrap();
     assert_eq!((limited.len(), words(&limited)), (40, vec![0, 0]));
     // The recorded reply but for the names of its ports, here null and its reply port's.
     let service = ReplyMessage::encode(&ServiceForDisplayNumberReply {});
@@ -401,7 +401,7 @@ fn a_displays_info_has_the_recorded_keys_and_types() {
     .into_iter()
     .collect();
     assert_eq!(value, Value::from(recorded));
-    let reply = array_reply::<CopyDisplayInfoDictionary>(info.clone());
+    let reply = ArrayReply::<CopyDisplayInfoDictionary>::new(info.clone()).encode();
     assert_eq!(words(&reply)[..1], [info.len() as u32]);
 }
 

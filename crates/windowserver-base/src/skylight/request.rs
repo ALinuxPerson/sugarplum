@@ -13,7 +13,6 @@ use sugarplum_skylight_protocol::request::{self, Call, Rejection};
 use sugarplum_skylight_protocol::routine::RequestMessage;
 
 use crate::skylight::handler::{Cx, Outcome, log_request, run};
-use crate::skylight::helpers::Answer;
 use crate::skylight::{backing, connection, spaces, status_bar, surface, window};
 use crate::{Backings, Outgoing, WindowServer};
 
@@ -63,6 +62,8 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
+    /// The payload of the reply to a request, or `None` if its routine has none. The error is for a request that reaches no
+    /// handler.
     fn mach_answer(
         &mut self,
         client: ConnectionId,
@@ -71,7 +72,7 @@ impl<B: Backings> WindowServer<B> {
         msgh_id: MessageId,
         payload: &[u8],
         fx: &mut Outgoing,
-    ) -> Answer {
+    ) -> Result<Option<Vec<u8>>, MigError> {
         let call = request::decode(port, msgh_id, payload).map_err(|rejection| {
             match rejection {
                 Rejection::UnknownId(id) => {
@@ -102,9 +103,6 @@ impl<B: Backings> WindowServer<B> {
             port,
             fx,
         };
-        if let Some(outcome) = Outcome::of(&call) {
-            log_request(msgh_id, cx, outcome);
-        }
         Ok(match call {
             Call::GetSessionPort(request) => run(request, cx),
             Call::GetCoreGraphicsServerVersion(request) => run(request, cx),
@@ -132,7 +130,7 @@ impl<B: Backings> WindowServer<B> {
             Call::GetDevices(request) => run(request, cx),
             Call::GetDisplaySystemState(request) => run(request, cx),
             Call::Window(call) => window::window_call(call, cx),
-            Call::Connection(call) => return connection::connection_call(call, cx),
+            Call::Connection(call) => connection::connection_call(call, cx),
             Call::Spaces(call) => spaces::space_call(call, cx),
             Call::Backing(call) => backing::backing_call(call, cx),
             Call::SetUniversalOwner(request) => run(request, cx),

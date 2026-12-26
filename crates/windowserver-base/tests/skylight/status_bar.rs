@@ -11,8 +11,8 @@ use sugarplum_skylight_protocol::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol::menu_bar::{
     MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars,
 };
-use sugarplum_skylight_protocol::replies::{ArrayReply, bool_reply};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::replies::ArrayReply;
+use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::{
     NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
 };
@@ -358,7 +358,7 @@ fn the_questions_about_the_bar_are_answered_for_its_one_display() {
         GetMenuBarUsesRTLLayoutOnDisplayLegacy { display }.encode()
     };
     let main = rtl(&DisplayUuid::MAIN.to_string());
-    let is = |rtl| bool_reply::<GetMenuBarUsesRTLLayoutOnDisplayLegacy>(rtl);
+    let is = |rtl| Reply::<GetMenuBarUsesRTLLayoutOnDisplayLegacy>::payload(&rtl).unwrap();
     assert_eq!(asked(&mut server, &main), is(false));
     let _ = bar(&mut server, front, 1280, true);
     assert_eq!(asked(&mut server, &main), is(true));

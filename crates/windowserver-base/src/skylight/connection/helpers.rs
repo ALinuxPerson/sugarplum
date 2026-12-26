@@ -1,19 +1,16 @@
 //! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
 
 use sugarplum_models::{
-    ConnectionId, DisplayId, EventFlags, ProcessSerialNumber, ReturnCode, StructuralRegionId,
-    SymbolicHotKey, VirtualKeycode,
+    ConnectionId, DisplayId, EventFlags, ProcessSerialNumber, ReturnCode, SpaceId,
+    StructuralRegionId, SymbolicHotKey, VirtualKeycode,
 };
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
 use sugarplum_skylight_protocol::connection::{
-    ConnectionCall, HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY,
+    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY,
 };
-use sugarplum_skylight_protocol::message::status_reply;
 use sugarplum_skylight_protocol::routine::RequestMessage;
 use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 
-use crate::skylight::handler::Outcome;
-use crate::skylight::helpers::{Answer, reply};
 use crate::skylight::session::system_state;
 use crate::structural_regions::StructuralRegion;
 use crate::{
@@ -186,56 +183,12 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
-/// The outcome of a call that is not logged by [`run`](crate::skylight::handler::run), which its handler states.
-pub(in crate::skylight) const fn outcome(call: &ConnectionCall) -> Option<Outcome> {
-    use ConnectionCall as C;
-    Some(match call {
-        C::HotKeyEnabled(_)
-        | C::ObscureCursor(_)
-        | C::OnScreenCount(_)
-        | C::WindowList(_)
-        | C::Spaces(_)
-        | C::SpacesForWindows(_)
-        | C::SessionDictionary(_)
-        | C::SeedValid(_)
-        | C::CursorRegistered(_)
-        | C::GetProperty(_)
-        | C::EventStream(_)
-        | C::BackgroundMask(_)
-        | C::CursorScale(_) => Outcome::Answered,
-        C::ShowCursor(_)
-        | C::Accelerator(_)
-        | C::WaitCursor(_)
-        | C::PressureConfiguration(_)
-        | C::InterruptMenuBar(_)
-        | C::EnsureSpace(_)
-        | C::DisplayDataPort(_)
-        | C::RefreshTiming(_)
-        | C::ExitKeyMode(_) => Outcome::Provisional,
-        C::Coalesce(_)
-        | C::DisableUpdate(_)
-        | C::ReenableUpdate(_)
-        | C::Spinning(_)
-        | C::CompleteService(_)
-        | C::ShowHide(_)
-        | C::Dequeue(_)
-        | C::SetCursor(_)
-        | C::RegionEventMask(_)
-        | C::RegionClipped(_)
-        | C::RegionShape(_)
-        | C::TrackingEnabled(_)
-        | C::KeyTable(_)
-        | C::SetProperty(_)
-        | C::AuxConnection(_)
-        | C::HotKeyMode(_)
-        | C::EventCapture(_) => Outcome::Stored,
-        _ => return None,
-    })
-}
-
-/// The answer to a request that is refused for a limit or an argument: the status reply `kCGErrorFailure`, nothing changed.
-pub(super) fn refuse<R: RequestMessage>() -> Answer {
-    reply(status_reply(R::ID, ReturnCode::CG_FAILURE))
+/// The ids of Spaces as a reply has them.
+pub(super) fn space_ids(spaces: &[SpaceId]) -> Vec<u8> {
+    spaces
+        .iter()
+        .flat_map(|space| space.0.to_le_bytes())
+        .collect()
 }
 
 /// The status for a display that does not exist, which is the one that the routines about a display's Spaces have for it. Which one

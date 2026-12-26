@@ -8,7 +8,7 @@ use sugarplum_models::{
 };
 use sugarplum_skylight_protocol::connection::{CopySpaces, CopySpacesForWindows};
 use sugarplum_skylight_protocol::message::{Message, encode_request};
-use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine, StatusReply};
+use sugarplum_skylight_protocol::replies::{ArrayReply, ArrayRoutine};
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{Reply, ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::session::display_state::DisplayStateSeed;
@@ -241,9 +241,8 @@ fn the_interest_lists_decode_from_the_recording() {
     assert_eq!((list.option, list.kinds.len()), (Word(0), 18));
     assert_eq!(list.kinds[..3], [0xc8, 0x67, 0x66].map(NotifyKind));
     // The recorded reply of the connection list is a bare status.
-    let reply = StatusReply::<SetConnectionNotifyInterests>::success();
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&reply),
+        &success::<SetConnectionNotifyInterests>(),
         &recorded::SET_CONNECTION_INTERESTS_REPLY,
         &[],
     );
@@ -310,9 +309,8 @@ fn the_notification_word_follows_the_stubs_formula_on_a_recorded_connection() {
 #[test]
 fn the_status_only_replies_are_the_36_byte_status() {
     // The recorded gesture reply left its NDR record uninitialized (0xaa).
-    let reply = StatusReply::<SetGestureEventSubmask>::success();
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&reply),
+        &success::<SetGestureEventSubmask>(),
         &recorded::SET_GESTURE_SUBMASK_REPLY,
         &(24..32).collect::<Vec<_>>(),
     );
@@ -324,17 +322,22 @@ fn the_status_only_replies_are_the_36_byte_status() {
     };
     assert_eq!(request.mask, GestureMask(0x2000_0000_0000_0000));
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&StatusReply::<CreateApplication>::success()),
+        &success::<CreateApplication>(),
         &recorded::CREATE_APPLICATION_REPLY,
         &[],
     );
     assert_eq!(ours, recorded);
     let (ours, recorded) = same_as(
-        &ReplyMessage::encode(&StatusReply::<SetFrontProcess>::success()),
+        &success::<SetFrontProcess>(),
         &recorded::SET_FRONT_PROCESS_REPLY,
         &[],
     );
     assert_eq!(ours, recorded);
+}
+
+/// The reply of a routine that answers with a status alone.
+fn success<R: RequestMessage<Reply = ()>>() -> Vec<u8> {
+    Reply::<R>::payload(&()).unwrap()
 }
 
 /// The reply of a routine that answers with a boolean.

@@ -18,7 +18,8 @@ impl<R: RequestMessage> Reply<R> for () {
     }
 }
 
-/// The reply of the routines that return a boolean, such as `WindowIsOrderedIn` and `GetWindowHasAlpha`.
+/// The reply of the routines that return a boolean, such as `WindowIsOrderedIn`, `GetWindowHasAlpha` and
+/// `PackagesEnableWindowOcclusionNotifications`.
 ///
 /// - **Layout:** 40 bytes: a status of 0 and a one-byte boolean. The three bytes after it are 0.
 impl<R: RequestMessage> Reply<R> for bool {
@@ -40,40 +41,6 @@ impl<R> Reply<R> for NoReply {
     fn payload(&self) -> Option<Vec<u8>> {
         None
     }
-}
-
-/// The reply of the routines that return only their status.
-///
-/// - **Layout:** 36 bytes: the status.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StatusReply<R>(pub ReturnCode, PhantomData<R>);
-
-impl<R> StatusReply<R> {
-    /// A reply with this status.
-    #[must_use]
-    pub const fn new(code: ReturnCode) -> Self {
-        Self(code, PhantomData)
-    }
-
-    /// The reply for success.
-    #[must_use]
-    pub const fn success() -> Self {
-        Self::new(ReturnCode::SUCCESS)
-    }
-}
-
-impl<R: RequestMessage> ReplyMessage for StatusReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        status_reply(R::ID, self.0)
-    }
-}
-
-/// The success reply of a routine that returns only its status.
-#[must_use]
-pub fn done<R: RequestMessage>() -> Vec<u8> {
-    ReplyMessage::encode(&StatusReply::<R>::success())
 }
 
 /// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and a [`WordsReply`]
@@ -118,46 +85,6 @@ impl<R: WordsRoutine, const N: usize> ReplyMessage for WordsReply<R, N> {
     }
 }
 
-/// The reply of the routines that return a boolean, such as `WindowIsOrderedIn`, `GetWindowHasAlpha` and
-/// `PackagesEnableWindowOcclusionNotifications`.
-///
-/// - **Layout:** 40 bytes: a status and a one-byte boolean.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BoolReply<R> {
-    /// The value.
-    pub value: bool,
-    request: PhantomData<R>,
-}
-
-impl<R> BoolReply<R> {
-    /// A reply with this value.
-    #[must_use]
-    pub const fn new(value: bool) -> Self {
-        Self {
-            value,
-            request: PhantomData,
-        }
-    }
-}
-
-impl<R: RequestMessage> ReplyMessage for BoolReply<R> {
-    type Request = R;
-
-    fn encode(&self) -> Vec<u8> {
-        MessageBuilder::reply_to(R::ID)
-            .ndr()
-            .value(ReturnCode::SUCCESS.0)
-            .value(self.value)
-            .build()
-    }
-}
-
-/// A boolean reply for the request `R`.
-#[must_use]
-pub fn bool_reply<R: RequestMessage>(value: bool) -> Vec<u8> {
-    ReplyMessage::encode(&BoolReply::<R>::new(value))
-}
-
 /// A routine whose reply is an out-of-line array and a count ([`ArrayReply`]). Big Sur counts bytes in some of
 /// these replies and elements in others, so each routine states its own unit.
 pub trait ArrayRoutine: RequestMessage {
@@ -198,10 +125,4 @@ impl<R: ArrayRoutine> ReplyMessage for ArrayReply<R> {
             .value((bytes.len() / R::BYTES_PER_COUNT) as u32)
             .build()
     }
-}
-
-/// An array reply for the request `R`.
-#[must_use]
-pub fn array_reply<R: ArrayRoutine>(array: R::Array) -> Vec<u8> {
-    ReplyMessage::encode(&ArrayReply::<R>::new(array))
 }

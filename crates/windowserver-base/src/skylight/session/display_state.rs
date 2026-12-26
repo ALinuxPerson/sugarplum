@@ -109,8 +109,9 @@ mod tests {
     use super::*;
 
     /// What the reference VM answered: identical in all 23 recorded replies whose region the dump kept.
-    const RECORDED: &[u8] =
-        include_bytes!("../../../../skylight-protocol/meta/src/recorded/display-system-state.bin");
+    const RECORDED: &[u8] = include_bytes!(
+        "../../../../skylight-protocol/session/src/recorded/display-system-state.bin"
+    );
 
     fn config(scale: u32) -> DisplayConfig {
         DisplayConfig {

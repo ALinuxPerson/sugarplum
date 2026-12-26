@@ -1898,12 +1898,27 @@ dependencies = [
  "color",
  "derive_more",
  "euclid",
- "num_enum",
  "rustc-hash",
  "sugarplum-models",
+ "sugarplum-skylight-protocol-backing",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-handshake",
+ "sugarplum-skylight-protocol-menu-bar",
+ "sugarplum-skylight-protocol-session",
+ "sugarplum-skylight-protocol-shmem",
+ "sugarplum-skylight-protocol-spaces",
+ "sugarplum-skylight-protocol-surface",
+ "sugarplum-skylight-protocol-transaction",
  "thiserror 2.0.21",
  "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-backing"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
 ]
 
 [[package]]
@@ -1917,6 +1932,77 @@ dependencies = [
  "sugarplum-models",
  "thiserror 2.0.21",
  "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-handshake"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-menu-bar"
+version = "0.1.0"
+dependencies = [
+ "color",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-session"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "derive_more",
+ "euclid",
+ "num_enum",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-shmem"
+version = "0.1.0"
+dependencies = [
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-spaces"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-surface"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-transaction"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
 ]
 
 [[package]]

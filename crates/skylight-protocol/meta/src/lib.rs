@@ -43,17 +43,17 @@
 #![forbid(unsafe_code)]
 
 pub use sugarplum_models::{MessageId, WindowId};
+pub use sugarplum_skylight_protocol_backing as backing;
 pub use sugarplum_skylight_protocol_base::{body, fields, formats, message, replies, routine};
+pub use sugarplum_skylight_protocol_handshake as handshake;
+pub use sugarplum_skylight_protocol_menu_bar as menu_bar;
+pub use sugarplum_skylight_protocol_session as session;
+pub use sugarplum_skylight_protocol_shmem as shmem;
+pub use sugarplum_skylight_protocol_spaces as spaces;
+pub use sugarplum_skylight_protocol_surface as surface;
+pub use sugarplum_skylight_protocol_transaction as transaction;
 
-pub mod backing;
 pub mod connection;
-pub mod handshake;
-pub mod menu_bar;
 pub mod request;
-pub mod session;
-pub mod shmem;
-pub mod spaces;
 pub mod status_bar;
-pub mod surface;
-pub mod transaction;
 pub mod window;

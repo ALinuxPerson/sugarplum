@@ -173,7 +173,7 @@ def connections(calls):
     """Every NewConnectionPort the recording completed: connection id, bundle and the event port's name.
 
     The request has the event port's descriptor at offset 28 and the NDR record, the array offset and its count at 40,
-    48 and 52; the reply repeats the connection id at 48 (see crates/skylight-protocol/meta/src/handshake/)."""
+    48 and 52; the reply repeats the connection id at 48 (see crates/skylight-protocol/handshake/src/)."""
     clients = {}
     for call in calls:
         if call.name != "NewConnectionPort" or call.reply is None:

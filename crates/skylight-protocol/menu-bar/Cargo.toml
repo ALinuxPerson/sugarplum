@@ -1,0 +1,16 @@
+[package]
+name = "sugarplum-skylight-protocol-menu-bar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-models.workspace = true
+sugarplum-skylight-protocol-base.workspace = true
+
+color.workspace = true
+euclid.workspace = true
+zerocopy.workspace = true

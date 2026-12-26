@@ -1,0 +1,18 @@
+[package]
+name = "sugarplum-skylight-protocol-spaces"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+sugarplum-models.workspace = true
+sugarplum-skylight-protocol-base.workspace = true
+
+bitflags.workspace = true
+zerocopy.workspace = true
+
+[dev-dependencies]
+euclid.workspace = true

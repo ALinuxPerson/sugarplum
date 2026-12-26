@@ -40,7 +40,7 @@ Each helper process connects too: the open and save panel service and the Quick 
 
 ### Field layouts of the handshake
 
-Decoded from the recording and checked against the stubs; `sugarplum-skylight-protocol` has the [requests](../../crates/skylight-protocol/meta/src/handshake/requests.rs) and [replies](../../crates/skylight-protocol/meta/src/handshake/replies.rs) as types.
+Decoded from the recording and checked against the stubs; `sugarplum-skylight-protocol` has the [requests](../../crates/skylight-protocol/handshake/src/requests.rs) and [replies](../../crates/skylight-protocol/handshake/src/replies.rs) as types.
 
 - `GetSessionPort`: a bare 24-byte request. The reply is 40 bytes with one port descriptor and no return code. **[mac]**
 - `GetCoreGraphicsServerVersion`: the reply is 60 bytes with a session port descriptor, then 600, 0 and a one-byte flag set to 1, the same in all 24 samples. It is served on the service port and on the session port. **[mac]** What the second word and the flag mean is unknown.

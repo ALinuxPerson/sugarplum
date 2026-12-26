@@ -7,311 +7,397 @@ mod display_state;
 mod helpers;
 
 use sugarplum_models::{
-    AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
+    AppearanceTheme, FrontOptions, PortHandle, ProcessSerialNumber, ReturnCode,
 };
 use sugarplum_skylight_protocol::connection::event_stream::NotificationRecord;
-use sugarplum_skylight_protocol::message::{MigError, status_reply};
-use sugarplum_skylight_protocol::replies::{ArrayReply, bool_reply};
-use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol::message::MigError;
+use sugarplum_skylight_protocol::replies::ArrayReply;
 use sugarplum_skylight_protocol::session::{
     CreateApplication, EventAppUnresponsiveStatus, EventAppUnresponsiveStatusReply,
-    GetAppearanceThemeReply, GetDebugOptionsReply, GetDevices, GetDisplaySystemState,
-    GetDockRectWithReasonReply, GetMenuBarAutohideEnabled, GetSpaceManagementModeReply,
-    GetSystemUIHasRTLDirection, GetWindowServerTimebaseReply, NotifyKind,
-    PackagesEnableConnectionOcclusionNotifications,
+    GetAppearanceTheme, GetAppearanceThemeReply, GetDebugOptions, GetDebugOptionsReply, GetDevices,
+    GetDisplaySystemState, GetDockRectWithReason, GetDockRectWithReasonReply,
+    GetMenuBarAutohideEnabled, GetSpaceManagementMode, GetSpaceManagementModeReply,
+    GetSystemUIHasRTLDirection, GetWindowServerTimebase, GetWindowServerTimebaseReply,
+    InitialEnableOfDisplayUpdates, NotifyKind, PackagesEnableConnectionOcclusionNotifications,
     PackagesEnableConnectionWindowModificationNotifications, PostBroadcastNotification,
-    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAcceleration,
+    ProcessNotificationMask, RECORDED_DEVICES, ServerMightHaveAcceleration, SessionDeathWatchPort,
     SessionDeathWatchPortReply, SetConnectionNotifyInterests, SetDockRectWithReason,
     SetFrontProcess, SetGestureEventSubmask, SetNotifications, SetNotificationsReply,
     SetProcessNotifyInterests, SetUniversalOwner, Word,
 };
 
-use crate::skylight::helpers::{Answer, done, reply};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 use crate::skylight::session::helpers::{PARAM_ERR, PROC_NOT_FOUND};
-use crate::{Application, Backings, DockPlace, Outgoing, WindowServer};
+use crate::{Application, Backings, DockPlace};
 
 pub(crate) use display_state::system_state;
 
-impl<B: Backings> WindowServer<B> {
-    /// `SetProcessNotifyInterests`: kept on the connection. They count for every connection of the process.
-    pub(crate) fn set_process_interests(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: SetProcessNotifyInterests,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let SetProcessNotifyInterests { option, kinds } = request;
-        if let Some(app) = self.connections.app_mut(client) {
-            app.process_interests = (option, kinds);
+/// Kept on the connection. They count for every connection of the process.
+impl Handler for SetProcessNotifyInterests {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Some(app) = cx.server.connections.app_mut(cx.client) {
+            app.process_interests = (self.option, self.kinds);
         }
-        let clients: Vec<_> = self
+        let clients: Vec<_> = cx
+            .server
             .connections
             .apps()
             .map(|(id, pid, _)| (id, pid))
             .collect();
-        for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == pid) {
-            self.wake_for_waiting(sibling, pid, fx);
+        for (sibling, _) in clients.into_iter().filter(|&(_, of)| of == cx.pid) {
+            cx.server.wake_for_waiting(sibling, cx.pid, cx.fx);
         }
-        done::<SetProcessNotifyInterests>()
+        Ok(())
     }
+}
 
-    /// `SetConnectionNotifyInterests`: kept on the connection.
-    pub(crate) fn set_connection_interests(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        request: SetConnectionNotifyInterests,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        if let Some(app) = self.connections.app_mut(client) {
-            app.connection_interests = request.kinds;
+/// Kept on the connection.
+impl Handler for SetConnectionNotifyInterests {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Some(app) = cx.server.connections.app_mut(cx.client) {
+            app.connection_interests = self.kinds;
         }
-        self.wake_for_waiting(client, pid, fx);
-        done::<SetConnectionNotifyInterests>()
+        cx.server.wake_for_waiting(cx.client, cx.pid, cx.fx);
+        Ok(())
     }
+}
 
-    /// `SetGestureEventSubmask`: kept on the connection.
-    pub(crate) fn set_gesture_mask(
-        &mut self,
-        client: ConnectionId,
-        request: SetGestureEventSubmask,
-    ) -> Answer {
-        if let Some(app) = self.connections.app_mut(client) {
-            app.gesture_mask = request.mask;
+/// Kept on the connection.
+impl Handler for SetGestureEventSubmask {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if let Some(app) = cx.server.connections.app_mut(cx.client) {
+            app.gesture_mask = self.mask;
         }
-        done::<SetGestureEventSubmask>()
+        Ok(())
     }
+}
 
-    /// `PackagesEnableConnectionWindowModificationNotifications`: kept on the connection.
-    pub(crate) fn enable_window_modification(
-        &mut self,
-        client: ConnectionId,
-        switch: PackagesEnableConnectionWindowModificationNotifications,
-    ) -> Answer {
-        let Some(app) = self.connections.app_mut(client) else {
-            return Err(MigError::BadArguments);
-        };
-        app.window_modification = switch.enable != Word(0);
+/// Kept on the connection.
+impl Handler for PackagesEnableConnectionWindowModificationNotifications {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.server.connections.app_mut(cx.client);
+        app.ok_or(MigError::BadArguments)?.window_modification = self.enable != Word(0);
         // True until a window of the connection has been modified, which nothing records yet.
-        reply(bool_reply::<
-            PackagesEnableConnectionWindowModificationNotifications,
-        >(true))
+        Ok(true)
     }
+}
 
-    /// `PackagesEnableConnectionOcclusionNotifications`: kept on the connection.
-    pub(crate) fn enable_occlusion(
-        &mut self,
-        client: ConnectionId,
-        switch: PackagesEnableConnectionOcclusionNotifications,
-    ) -> Answer {
-        let Some(app) = self.connections.app_mut(client) else {
-            return Err(MigError::BadArguments);
-        };
-        app.occlusion = switch.enable != Word(0);
+/// Kept on the connection.
+impl Handler for PackagesEnableConnectionOcclusionNotifications {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let app = cx.server.connections.app_mut(cx.client);
+        app.ok_or(MigError::BadArguments)?.occlusion = self.enable != Word(0);
         // False until a window of the connection has been occluded, which nothing records yet.
-        reply(bool_reply::<PackagesEnableConnectionOcclusionNotifications>(false))
+        Ok(false)
     }
+}
 
-    /// `SetNotifications`: change the notification word of the sender's own application.
-    pub(crate) fn set_notifications(
-        &mut self,
-        client: ConnectionId,
-        set: &SetNotifications,
-    ) -> Answer {
-        let Some((owner, _)) = self.connections.application(set.psn) else {
-            return reply(ReplyMessage::encode(&SetNotificationsReply {
-                status: PROC_NOT_FOUND,
-                word: ProcessNotificationMask::empty(),
-            }));
+/// Change the notification word of the sender's own application.
+impl Handler for SetNotifications {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let refused = |status| SetNotificationsReply {
+            status,
+            word: ProcessNotificationMask::empty(),
         };
-        if owner != client {
-            return reply(ReplyMessage::encode(&SetNotificationsReply {
-                status: PARAM_ERR,
-                word: ProcessNotificationMask::empty(),
-            }));
+        let Some((owner, _)) = cx.server.connections.application(self.psn) else {
+            return Ok(refused(PROC_NOT_FOUND));
+        };
+        if owner != cx.client {
+            return Ok(refused(PARAM_ERR));
         }
-        let Some(app) = self.connections.app_mut(client) else {
-            return Err(MigError::BadArguments);
-        };
-        app.notifications = set.apply(app.notifications);
-        reply(ReplyMessage::encode(&SetNotificationsReply {
+        let app = cx.server.connections.app_mut(cx.client);
+        let app = app.ok_or(MigError::BadArguments)?;
+        app.notifications = self.apply(app.notifications);
+        Ok(SetNotificationsReply {
             status: ReturnCode::SUCCESS,
             word: app.notifications,
-        }))
+        })
     }
+}
 
-    /// Record the application a client registers. The stub refuses a pid that is not the connection's.
-    pub(crate) fn create_application(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        new: CreateApplication,
-    ) -> Answer {
+/// Record the application a client registers. The stub refuses a pid that is not the connection's.
+impl Handler for CreateApplication {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         // The psn is chosen by the client (LaunchServices hands them out): in the four recordings it is `0:N*0x1001` with N
         // counting up by one for each application that registers, unrelated to pid or connection, so the server cannot derive
         // it. It checks only that the psn is none of the reserved values and not another connection's.
-        let reserved = new.psn.high == 0 && new.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
-        if new.pid != pid
+        let reserved =
+            self.psn.high == 0 && self.psn.low <= ProcessSerialNumber::CURRENT_PROCESS.low;
+        if self.pid != cx.pid
             || reserved
-            || self
+            || cx
+                .server
                 .connections
-                .application(new.psn)
-                .is_some_and(|(owner, _)| owner != client)
+                .application(self.psn)
+                .is_some_and(|(owner, _)| owner != cx.client)
         {
-            peer_warn!(self, client, "CreateApplication refused", pid = pid.0, app_pid = new.pid.0, psn = %new.psn, "CreateApplication refused");
-            return Err(MigError::BadArguments);
+            peer_warn!(cx.server, cx.client, "CreateApplication refused", pid = cx.pid.0, app_pid = self.pid.0, psn = %self.psn, "CreateApplication refused");
+            return Err(MigError::BadArguments.into());
         }
-        let Some(app) = self.connections.app_mut(client) else {
-            return Err(MigError::BadArguments);
-        };
-        tracing::info!(pid = pid.0, psn = %new.psn, name = %new.name, "Mach application");
+        let app = cx.server.connections.app_mut(cx.client);
+        let app = app.ok_or(MigError::BadArguments)?;
+        tracing::info!(pid = cx.pid.0, psn = %self.psn, name = %self.name, "Mach application");
         app.application = Some(Application {
-            psn: new.psn,
-            name: new.name,
+            psn: self.psn,
+            name: self.name,
         });
-        done::<CreateApplication>()
+        Ok(())
     }
+}
 
-    /// Make a registered process the front process. `kCurrentProcess` names the sender.
-    pub(crate) fn set_front_process(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        front: &SetFrontProcess,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let target = if front.psn == ProcessSerialNumber::CURRENT_PROCESS {
-            pid
+/// Make a registered process the front process. `kCurrentProcess` names the sender.
+impl Handler for SetFrontProcess {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let target = if self.psn == ProcessSerialNumber::CURRENT_PROCESS {
+            cx.pid
         } else {
-            let Some((_, target)) = self.connections.application(front.psn) else {
-                peer_warn!(self, client, "SetFrontProcess for an unknown process", cid = client.0, psn = %front.psn, "SetFrontProcess for an unknown process");
+            let Some((_, target)) = cx.server.connections.application(self.psn) else {
+                peer_warn!(cx.server, cx.client, "SetFrontProcess for an unknown process", cid = cx.client.0, psn = %self.psn, "SetFrontProcess for an unknown process");
                 // `procNotFound` is the Carbon status for a psn nobody registered (as `SetNotifications` answers it), not a
                 // MIG error.
-                return Ok(Some(sugarplum_skylight_protocol::message::status_reply(
-                    SetFrontProcess::ID,
-                    PROC_NOT_FOUND,
-                )));
+                return Err(PROC_NOT_FOUND);
             };
             target
         };
-        let options = FrontOptions::from_bits_retain(front.options.0);
-        self.request_activation(pid, target, options, fx);
-        self.tell_clients(fx);
-        done::<SetFrontProcess>()
+        let options = FrontOptions::from_bits_retain(self.options.0);
+        cx.server.request_activation(cx.pid, target, options, cx.fx);
+        cx.server.tell_clients(cx.fx);
+        Ok(())
     }
+}
 
-    /// `GetDockRectWithReason`.
-    pub(crate) fn dock_rect(&self) -> Answer {
+impl Handler for GetDockRectWithReason {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let DockPlace {
             rect,
             reason,
             orientation,
-        } = self.dock_place();
-        reply(ReplyMessage::encode(&GetDockRectWithReasonReply {
+        } = cx.server.dock_place();
+        Ok(GetDockRectWithReasonReply {
             rect,
             reason,
             orientation,
-        }))
+        })
     }
+}
 
-    /// `GetDisplaySystemState`. The client sends the seed of the state it has cached. Equal to ours: nothing changed, an
-    /// empty array. Otherwise the state of the session's display.
-    pub(crate) fn display_state(&mut self, pid: Pid, ask: GetDisplaySystemState) -> Answer {
-        let config = self.display();
-        let seeds = self.display_description.seeds(config);
-        let full = ask.seed != seeds.state;
+/// The mode is 1 in every recording.
+impl Handler for GetSpaceManagementMode {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetSpaceManagementModeReply { mode: 1 })
+    }
+}
+
+/// It has none.
+impl Handler for ServerMightHaveAcceleration {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(false)
+    }
+}
+
+impl Handler for GetAppearanceTheme {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetAppearanceThemeReply {
+            theme: AppearanceTheme::LIGHT,
+        })
+    }
+}
+
+impl Handler for GetSystemUIHasRTLDirection {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(false)
+    }
+}
+
+impl Handler for GetWindowServerTimebase {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetWindowServerTimebaseReply {
+            numerator: 1,
+            denominator: 1,
+        })
+    }
+}
+
+/// None is set.
+impl Handler for GetDebugOptions {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetDebugOptionsReply { options: Word(0) })
+    }
+}
+
+/// Provisional: the relay's session port dies with the relay, which ends the session here.
+impl Handler for SessionDeathWatchPort {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(SessionDeathWatchPortReply {
+            port: PortHandle::SESSION,
+        })
+    }
+}
+
+/// Provisional: the Big Sur reference VM's device list, replayed as recorded.
+impl Handler for GetDevices {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(ArrayReply::new(RECORDED_DEVICES))
+    }
+}
+
+/// The client sends the seed of the state it has cached. Equal to ours: nothing changed, an empty array. Otherwise the
+/// state of the session's display.
+impl Handler for GetDisplaySystemState {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let config = cx.server.display();
+        let seeds = cx.server.display_description.seeds(config);
+        let full = self.seed != seeds.state;
         tracing::debug!(
             "display system state pid={} cached_seed={} seed={} answer={}",
-            pid.0,
-            ask.seed,
+            cx.pid.0,
+            self.seed,
             seeds.state,
             if full { "full" } else { "unchanged" }
         );
-        let state = if full {
-            display_state::system_state(config, seeds).encode()
+        Ok(ArrayReply::new(if full {
+            system_state(config, seeds).encode()
         } else {
             Vec::new()
-        };
-        reply(ReplyMessage::encode(
-            &ArrayReply::<GetDisplaySystemState>::new(state),
-        ))
+        }))
     }
+}
 
-    /// `SetUniversalOwner`. Apple's server also wants an entitlement, which this one cannot see. Being the universal owner
-    /// lets a connection broadcast; on Big Sur it lets it change every window too.
-    pub(crate) fn set_universal_owner(&mut self, client: ConnectionId) -> Answer {
-        if !self.claim_universal_owner(client) {
+/// Apple's server also wants an entitlement, which this one cannot see. Being the universal owner lets a connection
+/// broadcast; on Big Sur it lets it change every window too.
+impl Handler for SetUniversalOwner {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if !cx.server.claim_universal_owner(cx.client) {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "second universal owner",
-                cid = client.0,
+                cid = cx.client.0,
                 "SetUniversalOwner refused: another connection is the universal owner"
             );
-            return reply(status_reply(SetUniversalOwner::ID, ReturnCode::CG_FAILURE));
+            return Err(ReturnCode::CG_FAILURE);
         }
-        done::<SetUniversalOwner>()
+        Ok(())
     }
+}
 
-    /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
-    /// for a process that has registered no application.
-    pub(crate) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
-        reply(if self.connections.application(ask.psn).is_some() {
-            ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
-        } else {
-            let code = ReturnCode::CG_ILLEGAL_ARGUMENT;
-            status_reply(EventAppUnresponsiveStatus::ID, code)
-        })
+/// The bar never hides.
+impl Handler for GetMenuBarAutohideEnabled {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(false)
     }
+}
 
-    /// `SetDockRectWithReason`: kept until the connection closes. As on Big Sur, any client may say where the Dock is.
-    pub(crate) fn set_dock_rect(
-        &mut self,
-        client: ConnectionId,
-        set: SetDockRectWithReason,
-    ) -> Answer {
-        let SetDockRectWithReason {
+/// Every app that is connected takes its events, as far as this server knows. Status 1001 for a process that has
+/// registered no application.
+impl Handler for EventAppUnresponsiveStatus {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        if cx.server.connections.application(self.psn).is_none() {
+            return Err(ReturnCode::CG_ILLEGAL_ARGUMENT);
+        }
+        Ok(EventAppUnresponsiveStatusReply::default())
+    }
+}
+
+/// This server shows windows from the start.
+impl Handler for InitialEnableOfDisplayUpdates {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(())
+    }
+}
+
+/// Kept until the connection closes. As on Big Sur, any client may say where the Dock is.
+impl Handler for SetDockRectWithReason {
+    const OUTCOME: Outcome = Outcome::Stored;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Self {
             rect,
             reason,
             orientation,
-        } = set;
-        tracing::info!(cid = client.0, ?rect, ?reason, ?orientation, "Dock place");
+        } = self;
+        tracing::info!(
+            cid = cx.client.0,
+            ?rect,
+            ?reason,
+            ?orientation,
+            "Dock place"
+        );
         let place = DockPlace {
             rect,
             reason,
             orientation,
         };
-        self.set_dock_place(client, place);
-        done::<SetDockRectWithReason>()
+        cx.server.set_dock_place(cx.client, place);
+        Ok(())
     }
+}
 
-    /// `PostBroadcastNotification`: a notification for every connection, the sender's too. Only the universal owner may post
-    /// one, of the kinds that are for clients.
-    pub(crate) fn broadcast(
-        &mut self,
-        client: ConnectionId,
-        post: PostBroadcastNotification,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let PostBroadcastNotification { kind, payload } = post;
-        if !(self.is_universal_owner(client) && NotifyKind::BROADCASTS.contains(&kind)) {
+/// A notification for every connection, the sender's too. Only the universal owner may post one, of the kinds that are for
+/// clients.
+impl Handler for PostBroadcastNotification {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Self { kind, payload } = self;
+        if !(cx.server.is_universal_owner(cx.client) && NotifyKind::BROADCASTS.contains(&kind)) {
             peer_warn!(
-                self,
-                client,
+                cx.server,
+                cx.client,
                 "broadcast refused",
-                cid = client.0,
+                cid = cx.client.0,
                 kind = kind.0,
                 "PostBroadcastNotification refused: not the universal owner, or a kind that is not for clients"
             );
-            return reply(status_reply(
-                PostBroadcastNotification::ID,
-                ReturnCode::CG_FAILURE,
-            ));
+            return Err(ReturnCode::CG_FAILURE);
         }
-        let sequence = self.session.next_notification();
+        let sequence = cx.server.session.next_notification();
         tracing::debug!(
-            cid = client.0,
+            cid = cx.client.0,
             kind = kind.0,
             bytes = payload.len(),
             "broadcast"
@@ -321,75 +407,19 @@ impl<B: Backings> WindowServer<B> {
             sequence,
             payload,
         };
-        self.queue_notification(&notification, &mut fx.deliveries);
-        done::<PostBroadcastNotification>()
+        cx.server
+            .queue_notification(&notification, &mut cx.fx.deliveries);
+        Ok(())
     }
-}
-
-/// `GetSpaceManagementMode`: the mode is 1 in every recording.
-pub(crate) fn space_management_mode() -> Answer {
-    reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
-        mode: 1,
-    }))
-}
-
-/// `ServerMightHaveAcceleration`: it has none.
-pub(crate) fn acceleration() -> Answer {
-    reply(bool_reply::<ServerMightHaveAcceleration>(false))
-}
-
-/// `GetAppearanceTheme`.
-pub(crate) fn appearance_theme() -> Answer {
-    reply(ReplyMessage::encode(&GetAppearanceThemeReply {
-        theme: AppearanceTheme::LIGHT,
-    }))
-}
-
-/// `GetSystemUIHasRTLDirection`.
-pub(crate) fn rtl_direction() -> Answer {
-    reply(bool_reply::<GetSystemUIHasRTLDirection>(false))
-}
-
-/// `GetWindowServerTimebase`.
-pub(crate) fn timebase() -> Answer {
-    reply(ReplyMessage::encode(&GetWindowServerTimebaseReply {
-        numerator: 1,
-        denominator: 1,
-    }))
-}
-
-/// `GetDebugOptions`: none is set.
-pub(crate) fn debug_options() -> Answer {
-    reply(ReplyMessage::encode(&GetDebugOptionsReply {
-        options: Word(0),
-    }))
-}
-
-/// `SessionDeathWatchPort`. Provisional: the relay's session port dies with the relay, which ends the session here.
-pub(crate) fn death_watch_port() -> Answer {
-    reply(ReplyMessage::encode(&SessionDeathWatchPortReply {
-        port: PortHandle::SESSION,
-    }))
-}
-
-/// `GetDevices`. Provisional: the Big Sur reference VM's device list, replayed as recorded.
-pub(crate) fn devices() -> Answer {
-    reply(ReplyMessage::encode(&ArrayReply::<GetDevices>::new(
-        RECORDED_DEVICES,
-    )))
-}
-
-/// `GetMenuBarAutohideEnabled`: the bar never hides.
-pub(crate) fn menu_bar_autohide() -> Answer {
-    reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
 }
 
 #[cfg(test)]
 mod tests {
     use sugarplum_ipc::ServerMessage;
-    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, PortKind};
+    use sugarplum_models::{DesktopSize, DisplayChangedSeed, DisplayScale, Pid, PortKind};
     use sugarplum_skylight_protocol::connection::DisplayChangedSeedCheckValidity;
     use sugarplum_skylight_protocol::message::Message;
+    use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
     use sugarplum_skylight_protocol::session::display_state::{
         DisplayStateSeed, DisplaySystemState,
     };
@@ -707,7 +737,6 @@ mod tests {
 
     #[test]
     fn the_dock_and_session_answers_come_from_the_servers_state() {
-        use sugarplum_skylight_protocol::session::{GetDockRectWithReason, GetSpaceManagementMode};
         let mut server = server();
         let client = new_client(&mut server, 30);
         let dock = server.dock_place();

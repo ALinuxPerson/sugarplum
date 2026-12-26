@@ -1,81 +1,83 @@
 //! Apple's routines that connect a client: the session's port, a connection of its own, and who a connection is.
 
-use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_models::Pid;
 use sugarplum_skylight_protocol::handshake::{
-    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
-    GetSessionPortReply, NewConnectionPort, NewConnectionPortReply, UnknownWord,
+    ConnectionGetPidAndVersion, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersion,
+    GetCoreGraphicsServerVersionReply, GetSessionPort, GetSessionPortReply, NewConnectionPort,
+    NewConnectionPortReply, UnknownWord,
 };
 use sugarplum_skylight_protocol::message::MigError;
-use sugarplum_skylight_protocol::routine::ReplyMessage;
 
-use crate::skylight::helpers::{Answer, reply};
-use crate::{AppConnection, Backings, WindowServer};
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
+use crate::{AppConnection, Backings};
 
-impl<B: Backings> WindowServer<B> {
-    /// Register the sender as a client ([`WindowServer::register`]), keeping what it named besides its process. The
-    /// connection id is the socket's [`ConnectionId`], which is never 0 and never used twice.
-    pub(crate) fn new_connection_port(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        new: NewConnectionPort,
-    ) -> Result<Vec<u8>, MigError> {
-        let NewConnectionPort {
+/// The relay's session port, which every process shares.
+impl Handler for GetSessionPort {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetSessionPortReply)
+    }
+}
+
+impl Handler for GetCoreGraphicsServerVersion {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, _: &mut Cx<'_, B>) -> Answer<Self> {
+        Ok(GetCoreGraphicsServerVersionReply::default())
+    }
+}
+
+/// Register the sender as a client ([`WindowServer::register`](crate::WindowServer::register)), keeping what it named
+/// besides its process. The connection id is the socket's [`ConnectionId`](sugarplum_models::ConnectionId), which is never 0
+/// and never used twice.
+impl Handler for NewConnectionPort {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let Self {
             event_port,
             bundle,
             flags,
-        } = new;
+        } = self;
+        let (client, pid) = (cx.client, cx.pid);
         if pid == Pid::default() {
-            peer_warn!(self, client, "NewConnectionPort without a pid", %bundle, "NewConnectionPort without a sender pid");
-            return Err(MigError::BadArguments);
+            peer_warn!(cx.server, client, "NewConnectionPort without a pid", %bundle, "NewConnectionPort without a sender pid");
+            return Err(MigError::BadArguments.into());
         }
         // A socket is one connection: a second `NewConnectionPort` on it is refused.
-        if !self.register(client, pid) {
-            peer_warn!(self, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
-            return Err(MigError::BadArguments);
+        if !cx.server.register(client, pid) {
+            peer_warn!(cx.server, client, "NewConnectionPort on a bound socket", %bundle, pid = pid.0, "NewConnectionPort on a bound socket");
+            return Err(MigError::BadArguments.into());
         }
-        if let Some(connection) = self.connections.get_mut(client) {
+        if let Some(connection) = cx.server.connections.get_mut(client) {
             connection.app = Some(AppConnection::new(bundle.clone(), event_port));
         }
-        self.front_reports.note_connection(client);
+        cx.server.front_reports.note_connection(client);
         tracing::info!(pid = pid.0, cid = client.0, %bundle, ?flags, "Mach connection");
-        Ok(ReplyMessage::encode(&NewConnectionPortReply {
-            cid: client,
-        }))
+        Ok(NewConnectionPortReply { cid: client })
     }
+}
 
-    /// The process of a connection, for any connection that is bound. An unknown one gets
-    /// [`MigError::BadArguments`], as the stub gives.
-    pub(crate) fn connection_get_pid_and_version(
-        &self,
-        ask: ConnectionGetPidAndVersion,
-    ) -> Result<Vec<u8>, MigError> {
-        let pid = self.pid_of(ask.cid).ok_or(MigError::BadArguments)?;
-        Ok(ReplyMessage::encode(&ConnectionGetPidAndVersionReply {
+/// The process of a connection, for any connection that is bound. An unknown one gets [`MigError::BadArguments`], as the
+/// stub gives.
+impl Handler for ConnectionGetPidAndVersion {
+    const OUTCOME: Outcome = Outcome::Answered;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let pid = cx.server.pid_of(self.cid).ok_or(MigError::BadArguments)?;
+        Ok(ConnectionGetPidAndVersionReply {
             pid,
             version: UnknownWord(0),
-        }))
+        })
     }
-}
-
-/// `GetSessionPort`: the relay's session port, which every process shares.
-pub(crate) fn session_port() -> Answer {
-    reply(ReplyMessage::encode(&GetSessionPortReply))
-}
-
-/// `GetCoreGraphicsServerVersion`.
-pub(crate) fn server_version() -> Answer {
-    reply(ReplyMessage::encode(
-        &GetCoreGraphicsServerVersionReply::default(),
-    ))
 }
 
 #[cfg(test)]
 mod tests {
-    use sugarplum_models::{PortHandle, PortKind};
-    use sugarplum_skylight_protocol::handshake::{GetCoreGraphicsServerVersion, GetSessionPort};
+    use sugarplum_models::{ConnectionId, PortHandle, PortKind};
     use sugarplum_skylight_protocol::message::{Descriptor, Disposition, Message};
-    use sugarplum_skylight_protocol::routine::RequestMessage;
+    use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 
     use super::*;
     use crate::skylight::request::tests::{call, code, new_connection, retcode, sender, server};

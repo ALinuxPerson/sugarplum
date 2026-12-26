@@ -3,70 +3,56 @@
 
 mod helpers;
 
-use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_skylight_protocol::message::MigError;
-use sugarplum_skylight_protocol::routine::ReplyMessage;
 use sugarplum_skylight_protocol::shmem::{
-    GetDisplayShmemReply, GetEventShmemReply, GetRealtimeDisplayInfoShmemReply, Page,
+    GetDisplayShmem, GetDisplayShmemReply, GetEventShmem, GetEventShmemReply,
+    GetRealtimeDisplayInfoShmem, GetRealtimeDisplayInfoShmemReply, Page,
 };
 
-use crate::skylight::helpers::{Answer, reply};
-use crate::{Backings, Outgoing, WindowServer};
+use crate::Backings;
+use crate::skylight::handler::{Answer, Cx, Handler, Outcome};
 
-impl<B: Backings> WindowServer<B> {
-    /// `GetEventShmem`: the scoreboard, and the process's own event source page.
-    pub(crate) fn event_pages(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let scoreboard = self.scoreboard(client, fx);
-        let event_source = self.page(client, pid, Page::EventSource, fx);
-        let (Some(scoreboard), Some(event_source)) = (scoreboard, event_source) else {
-            return Err(MigError::BadArguments);
-        };
-        reply(ReplyMessage::encode(&GetEventShmemReply {
-            scoreboard,
-            event_source,
-        }))
+/// The scoreboard, and the process's own event source page.
+impl Handler for GetEventShmem {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let scoreboard = cx.server.scoreboard(cx.client, cx.fx);
+        let event_source = cx.server.page(cx.client, cx.pid, Page::EventSource, cx.fx);
+        Ok(GetEventShmemReply {
+            scoreboard: scoreboard.ok_or(MigError::BadArguments)?,
+            event_source: event_source.ok_or(MigError::BadArguments)?,
+        })
     }
+}
 
-    /// `GetDisplayShmem`: the process's three display pages.
-    pub(crate) fn display_pages(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let state = self.page(client, pid, Page::DisplayState, fx);
-        let read_only_info = self.page(client, pid, Page::DisplayReadOnlyInfo, fx);
-        let callbacks = self.page(client, pid, Page::DisplayCallbacks, fx);
-        let (Some(state), Some(read_only_info), Some(callbacks)) =
-            (state, read_only_info, callbacks)
-        else {
-            return Err(MigError::BadArguments);
-        };
-        reply(ReplyMessage::encode(&GetDisplayShmemReply {
-            state,
-            read_only_info,
-            callbacks,
-        }))
+/// The process's three display pages.
+impl Handler for GetDisplayShmem {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let mut page = |kind| cx.server.page(cx.client, cx.pid, kind, cx.fx);
+        let state = page(Page::DisplayState);
+        let read_only_info = page(Page::DisplayReadOnlyInfo);
+        let callbacks = page(Page::DisplayCallbacks);
+        Ok(GetDisplayShmemReply {
+            state: state.ok_or(MigError::BadArguments)?,
+            read_only_info: read_only_info.ok_or(MigError::BadArguments)?,
+            callbacks: callbacks.ok_or(MigError::BadArguments)?,
+        })
     }
+}
 
-    /// `GetRealtimeDisplayInfoShmem`: the process's page of realtime display information.
-    pub(crate) fn realtime_display_info(
-        &mut self,
-        client: ConnectionId,
-        pid: Pid,
-        fx: &mut Outgoing,
-    ) -> Answer {
-        let info = self
-            .page(client, pid, Page::RealtimeDisplayInfo, fx)
+/// The process's page of realtime display information.
+impl Handler for GetRealtimeDisplayInfoShmem {
+    const OUTCOME: Outcome = Outcome::Provisional;
+
+    fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
+        let info = cx
+            .server
+            .page(cx.client, cx.pid, Page::RealtimeDisplayInfo, cx.fx)
             .ok_or(MigError::BadArguments)?;
-        reply(ReplyMessage::encode(&GetRealtimeDisplayInfoShmemReply {
-            info,
-        }))
+        Ok(GetRealtimeDisplayInfoShmemReply { info })
     }
 }
 
@@ -76,7 +62,6 @@ mod tests {
     use sugarplum_models::{MemoryAccess, PortHandle, PortKind};
     use sugarplum_skylight_protocol::message::Message;
     use sugarplum_skylight_protocol::routine::RequestMessage;
-    use sugarplum_skylight_protocol::shmem::GetEventShmem;
 
     use super::*;
     use crate::skylight::request::tests::{

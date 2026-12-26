@@ -11,11 +11,10 @@ use sugarplum_skylight_protocol::handshake::NewConnectionPort;
 use sugarplum_skylight_protocol::message::{MigError, error_reply};
 use sugarplum_skylight_protocol::request::{self, Call, Rejection};
 use sugarplum_skylight_protocol::routine::RequestMessage;
-use sugarplum_skylight_protocol::session::InitialEnableOfDisplayUpdates;
 
-use crate::skylight::handler::{Cx, Outcome, log_request};
-use crate::skylight::helpers::{Answer, done};
-use crate::skylight::{backing, handshake, session, spaces, status_bar, surface};
+use crate::skylight::handler::{Cx, Outcome, log_request, run};
+use crate::skylight::helpers::Answer;
+use crate::skylight::{backing, spaces, status_bar, surface};
 use crate::{Backings, Outgoing, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
@@ -106,53 +105,44 @@ impl<B: Backings> WindowServer<B> {
         if let Some(outcome) = Outcome::of(&call) {
             log_request(msgh_id, cx, outcome);
         }
-        match call {
-            Call::GetSessionPort(_) => handshake::session_port(),
-            Call::GetCoreGraphicsServerVersion(_) => handshake::server_version(),
-            Call::NewConnectionPort(new) => self.new_connection_port(client, pid, new).map(Some),
-            Call::ConnectionGetPidAndVersion(ask) => {
-                self.connection_get_pid_and_version(ask).map(Some)
-            }
-            Call::GetEventShmem(_) => self.event_pages(client, pid, fx),
-            Call::GetDisplayShmem(_) => self.display_pages(client, pid, fx),
-            Call::GetRealtimeDisplayInfoShmem(_) => self.realtime_display_info(client, pid, fx),
-            Call::SetProcessNotifyInterests(set) => {
-                self.set_process_interests(client, pid, set, fx)
-            }
-            Call::SetConnectionNotifyInterests(set) => {
-                self.set_connection_interests(client, pid, set, fx)
-            }
-            Call::SetGestureEventSubmask(set) => self.set_gesture_mask(client, set),
-            Call::EnableWindowModificationNotifications(switch) => {
-                self.enable_window_modification(client, switch)
-            }
-            Call::EnableOcclusionNotifications(switch) => self.enable_occlusion(client, switch),
-            Call::SetNotifications(set) => self.set_notifications(client, &set),
-            Call::CreateApplication(app) => self.create_application(client, pid, app),
-            Call::SetFrontProcess(front) => self.set_front_process(client, pid, &front, fx),
-            Call::GetDockRectWithReason(_) => self.dock_rect(),
-            Call::GetSpaceManagementMode(_) => session::space_management_mode(),
-            Call::ServerMightHaveAcceleration(_) => session::acceleration(),
-            Call::GetAppearanceTheme(_) => session::appearance_theme(),
-            Call::GetSystemUIHasRTLDirection(_) => session::rtl_direction(),
-            Call::GetWindowServerTimebase(_) => session::timebase(),
-            Call::GetDebugOptions(_) => session::debug_options(),
-            Call::SessionDeathWatchPort(_) => session::death_watch_port(),
-            Call::GetDevices(_) => session::devices(),
-            Call::GetDisplaySystemState(ask) => self.display_state(pid, ask),
-            Call::Window(call) => self.window_call(client, pid, call, fx),
-            Call::Connection(call) => self.connection_call(client, pid, call, fx),
-            Call::Spaces(call) => Ok(spaces::space_call(call, cx)),
-            Call::Backing(call) => Ok(backing::backing_call(call, cx)),
-            Call::SetUniversalOwner(_) => self.set_universal_owner(client),
-            Call::GetMenuBarAutohideEnabled(_) => session::menu_bar_autohide(),
-            Call::EventAppUnresponsiveStatus(ask) => self.unresponsive_status(ask),
-            // This server shows windows from the start.
-            Call::InitialEnableOfDisplayUpdates(_) => done::<InitialEnableOfDisplayUpdates>(),
-            Call::Surface(call) => Ok(surface::surface_call(call, cx)),
-            Call::SetDockRectWithReason(set) => self.set_dock_rect(client, set),
-            Call::PostBroadcastNotification(post) => self.broadcast(client, post, fx),
-            Call::StatusBar(call) => Ok(status_bar::status_bar_call(call, cx)),
+        Ok(match call {
+            Call::GetSessionPort(request) => run(request, cx),
+            Call::GetCoreGraphicsServerVersion(request) => run(request, cx),
+            Call::NewConnectionPort(request) => run(request, cx),
+            Call::ConnectionGetPidAndVersion(request) => run(request, cx),
+            Call::GetEventShmem(request) => run(request, cx),
+            Call::GetDisplayShmem(request) => run(request, cx),
+            Call::GetRealtimeDisplayInfoShmem(request) => run(request, cx),
+            Call::SetProcessNotifyInterests(request) => run(request, cx),
+            Call::SetConnectionNotifyInterests(request) => run(request, cx),
+            Call::SetGestureEventSubmask(request) => run(request, cx),
+            Call::EnableWindowModificationNotifications(request) => run(request, cx),
+            Call::EnableOcclusionNotifications(request) => run(request, cx),
+            Call::SetNotifications(request) => run(request, cx),
+            Call::CreateApplication(request) => run(request, cx),
+            Call::SetFrontProcess(request) => run(request, cx),
+            Call::GetDockRectWithReason(request) => run(request, cx),
+            Call::GetSpaceManagementMode(request) => run(request, cx),
+            Call::ServerMightHaveAcceleration(request) => run(request, cx),
+            Call::GetAppearanceTheme(request) => run(request, cx),
+            Call::GetSystemUIHasRTLDirection(request) => run(request, cx),
+            Call::GetWindowServerTimebase(request) => run(request, cx),
+            Call::GetDebugOptions(request) => run(request, cx),
+            Call::SessionDeathWatchPort(request) => run(request, cx),
+            Call::GetDevices(request) => run(request, cx),
+            Call::GetDisplaySystemState(request) => run(request, cx),
+            Call::Window(call) => return self.window_call(client, pid, call, fx),
+            Call::Connection(call) => return self.connection_call(client, pid, call, fx),
+            Call::Spaces(call) => spaces::space_call(call, cx),
+            Call::Backing(call) => backing::backing_call(call, cx),
+            Call::SetUniversalOwner(request) => run(request, cx),
+            Call::GetMenuBarAutohideEnabled(request) => run(request, cx),
+            Call::EventAppUnresponsiveStatus(request) => run(request, cx),
+            Call::InitialEnableOfDisplayUpdates(request) => run(request, cx),
+            Call::Surface(call) => surface::surface_call(call, cx),
+            Call::SetDockRectWithReason(request) => run(request, cx),
+            Call::PostBroadcastNotification(request) => run(request, cx),
+            Call::StatusBar(call) => status_bar::status_bar_call(call, cx),
             Call::Unhandled(routine) => {
                 log_request(msgh_id, cx, Outcome::Unhandled);
                 let name = routine.name;
@@ -163,9 +153,9 @@ impl<B: Backings> WindowServer<B> {
                         "unhandled routine={name} id={msgh_id} port={port:?} pid={pid}"
                     );
                 }
-                Err(MigError::BadId)
+                return Err(MigError::BadId);
             }
-        }
+        })
     }
 }
 

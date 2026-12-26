@@ -5,7 +5,6 @@ use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
     TrackingRegionSetForceConfig,
 };
-use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::replies::WordsReply;
 
 use crate::Backings;
@@ -21,8 +20,7 @@ impl Handler for ReserveStructuralRegionIDRange {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
+        let app = cx.app()?;
         let count = u64::from(self.count.max(1));
         let reserved: u64 = app
             .structural_ranges
@@ -36,7 +34,7 @@ impl Handler for ReserveStructuralRegionIDRange {
             let reason = Reason::Limit("structural region ids per connection");
             return Err(reason.with(ReturnCode::CG_FAILURE));
         }
-        app.structural_ranges.push(first..end);
+        cx.app()?.structural_ranges.push(first..end);
         cx.server.next_structural_id = end;
         Ok(WordsReply::new([first.0 as u32, (first.0 >> 32) as u32]))
     }

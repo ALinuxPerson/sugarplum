@@ -84,9 +84,7 @@ impl Handler for PackagesEnableConnectionWindowModificationNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let app = cx.server.connections.app_mut(cx.client);
-        app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?
-            .window_modification = self.enable != Word(0);
+        cx.app()?.window_modification = self.enable != Word(0);
         // True until a window of the connection has been modified, which nothing records yet.
         Ok(true)
     }
@@ -97,9 +95,7 @@ impl Handler for PackagesEnableConnectionOcclusionNotifications {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let app = cx.server.connections.app_mut(cx.client);
-        app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?
-            .occlusion = self.enable != Word(0);
+        cx.app()?.occlusion = self.enable != Word(0);
         // False until a window of the connection has been occluded, which nothing records yet.
         Ok(false)
     }
@@ -116,8 +112,7 @@ impl Handler for SetNotifications {
         if owner != cx.client {
             return Err(Reason::OtherProcess(self.psn).with(PARAM_ERR));
         }
-        let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
+        let app = cx.app()?;
         app.notifications = self.apply(app.notifications);
         Ok(SetNotificationsReply {
             status: ReturnCode::SUCCESS,
@@ -150,9 +145,9 @@ impl Handler for CreateApplication {
         if let Some(reason) = refused {
             return Err(reason.with(MigError::BadArguments));
         }
-        let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
-        tracing::info!(pid = cx.pid.0, psn = %self.psn, name = %self.name, "Mach application");
+        let pid = cx.pid;
+        let app = cx.app()?;
+        tracing::info!(pid = pid.0, psn = %self.psn, name = %self.name, "Mach application");
         app.application = Some(Application {
             psn: self.psn,
             name: self.name,

@@ -1,5 +1,5 @@
 //! The replies that routines of several groups have in common: a status alone, or with some words, a boolean or an
-//! out-of-line array.
+//! out-of-line array, and no reply at all ([`NoReply`]).
 
 use std::marker::PhantomData;
 
@@ -43,8 +43,8 @@ impl<R> Reply<R> for NoReply {
     }
 }
 
-/// A routine whose reply is a status and a fixed number of words: the number is stated once, here, and a [`WordsReply`]
-/// of the wrong length for the routine does not compile.
+/// A routine whose reply is a status and a fixed number of words. The number is stated here and in the request's declaration,
+/// as the `N` of its [`WordsReply`]. If the two differ, making the reply does not compile.
 pub trait WordsRoutine: RequestMessage {
     /// How many words follow the status in the reply.
     const REPLY_WORDS: usize;

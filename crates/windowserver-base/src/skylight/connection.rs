@@ -406,10 +406,11 @@ impl Handler for GetPortStreamOutofline {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
+        let app = cx.app()?;
         let (stream, records) = app.events.take(MAX_STREAM_REPLY_BYTES);
-        app.events.wake_pending = !app.events.is_empty();
+        let left = !app.events.is_empty();
+        app.events.wake_pending = left;
+        let port = app.event_port;
         // One line per fetch, which the apple-skylight runner counts.
         tracing::debug!(
             "mach event stream pid={} cid={} records={} bytes={} left={}",
@@ -417,16 +418,11 @@ impl Handler for GetPortStreamOutofline {
             cx.client.0,
             records,
             stream.len(),
-            app.events.wake_pending
+            left
         );
-        if app.events.wake_pending {
+        if left {
             tracing::debug!("mach event wake pid={} cid={}", cx.pid.0, cx.client.0);
-            cx.fx.send(
-                cx.client,
-                ServerMessage::MachWake {
-                    port: app.event_port,
-                },
-            );
+            cx.fx.send(cx.client, ServerMessage::MachWake { port });
         }
         Ok(ArrayReply::new(stream))
     }

@@ -3,7 +3,6 @@
 
 use sugarplum_models::ReturnCode;
 use sugarplum_skylight_protocol::connection::{RegisterCursorImages, RegisterCursorImagesReply};
-use sugarplum_skylight_protocol::message::MigError;
 
 use crate::Backings;
 use crate::limits::{MAX_CURSORS_PER_CONNECTION, MAX_SESSION_CURSORS};
@@ -17,8 +16,8 @@ impl Handler for RegisterCursorImages {
     const OUTCOME: Outcome = Outcome::Stored;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let app = cx.server.connections.app_mut(cx.client);
-        let app = app.ok_or(Reason::NotConnected.with(MigError::BadArguments))?;
+        let client = cx.client;
+        cx.app()?;
         let Self {
             name,
             for_session,
@@ -28,13 +27,13 @@ impl Handler for RegisterCursorImages {
         let (names, max) = if for_session {
             (&mut cx.server.session.cursors, MAX_SESSION_CURSORS)
         } else {
-            (&mut app.cursors, MAX_CURSORS_PER_CONNECTION)
+            (&mut cx.app()?.cursors, MAX_CURSORS_PER_CONNECTION)
         };
         if names.len() >= max && !name.is_empty() && !names.contains(&name) {
             return Err(Reason::CursorLimit.with(ReturnCode::CG_FAILURE));
         }
         tracing::debug!(
-            cid = cx.client.0,
+            cid = client.0,
             name,
             for_session,
             make_current,
@@ -43,11 +42,13 @@ impl Handler for RegisterCursorImages {
         if !name.is_empty() {
             names.insert(name.clone());
         }
-        let seed = &mut cx.server.session.cursor_seed;
         if make_current {
-            app.current_cursor = Some(name).filter(|name| !name.is_empty());
+            cx.app()?.current_cursor = Some(name).filter(|name| !name.is_empty());
+            let seed = &mut cx.server.session.cursor_seed;
             seed.0 = seed.0.wrapping_add(1);
         }
-        Ok(RegisterCursorImagesReply { seed: *seed })
+        Ok(RegisterCursorImagesReply {
+            seed: cx.server.session.cursor_seed,
+        })
     }
 }

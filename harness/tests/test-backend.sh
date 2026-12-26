@@ -122,6 +122,66 @@ echo "ok desktop crops"
 )
 echo "ok menus front"
 
+# A menu command's result counts from the first picture that shows it. One that never does fails with the last picture's
+# hash, or is counted once with SUGARPLUM_HARNESS_PIXEL_REPORT=1.
+# shellcheck disable=SC2154 # $pixel_mismatches comes from sugarplum-vm-pixels.sh
+(
+    export probe="$here/../../config/cache-allowlists"
+    # shellcheck source=harness/tests/sugarplum-vm-menus.sh
+    source "$stage/sugarplum-vm-menus.sh"
+    logs=$tmp/result; mkdir "$logs"
+    log=$logs/wayland.log
+    : > "$log"
+    # A command under way must not pass for one that is done because the last of its regions is right.
+    if (check_region() { [[ $2 != 360x24+0+0 ]]; }; check_menu_frame list); then fail "a wrong menu bar passed"; fi
+    # Every picture is the next word of $pictures, whose last one stays.
+    snapshot() {
+        echo "$1" >> "$logs/taken"
+        echo "${pictures[0]}" > "$logs/$1.png"
+        if ((${#pictures[@]} > 1)); then pictures=("${pictures[@]:1}"); fi
+    }
+    check_menu_frame() { check_region "$2" 360x24+0+0 "$(echo right | sha256sum | cut -d' ' -f1)"; }
+    desktop_scale() { echo 1; }
+    timeout() { cat "$3"; }
+    sleep() { SECONDS=$((SECONDS + 1)); }
+    mouse() { :; }
+    wait_for_event() { :; }
+    wait_for_popup() { echo 104; }
+    menu_apps_alive() { :; }
+    act() { # STEP PICTURE...: sets $out to the step's status, how many pictures it took of its result, and the mismatches it counted
+        local step=$1 status=0
+        shift
+        pictures=("$@")
+        : > "$logs/taken"
+        set +e
+        (set -e; "$step" list 7 218,12 249,58; echo "counted=$pixel_mismatches") > "$logs/out" 2>&1
+        status=$?
+        set -e
+        out="status=$status taken=$(grep -cv -- '-open$' "$logs/taken") $(grep -o 'counted=.*' "$logs/out" || true)"
+    }
+    # menu_action first takes a picture of the open menu.
+    act menu_action open right
+    [[ $out == 'status=0 taken=1 counted=0' ]] || fail "a result that is there at once: $out $(cat "$logs/out")"
+    act menu_action open old partial right later
+    [[ $out == 'status=0 taken=3 counted=0' ]] || fail "a result after an unchanged and a partial frame: $out $(cat "$logs/out")"
+    act menu_action open old late
+    [[ $out == 'status=1 taken='* && $(tail -1 "$logs/out") == *"got $(echo late | sha256sum | cut -d' ' -f1)" ]] \
+        || fail "a result that never comes: $out $(cat "$logs/out")"
+    # The drag is judged by its own picture, not by the one the click left.
+    echo right > "$logs/list.png"
+    act menu_drag old right
+    [[ $out == 'status=0 taken=2 counted=0' && $(sort -u "$logs/taken") == list-drag ]] || fail "a drag's result: $out $(cat "$logs/out")"
+    act menu_drag old
+    [[ $out == 'status=1 '* ]] || fail "a drag that chose nothing passed: $(cat "$logs/out")"
+    # shellcheck disable=SC2034 # read by check_region
+    SUGARPLUM_HARNESS_PIXEL_REPORT=1
+    act menu_action open old
+    [[ $out == 'status=0 taken='*' counted=1' ]] || fail "a result that never comes, only reported: $out $(cat "$logs/out")"
+    act menu_action open old right
+    [[ $out == 'status=0 taken=2 counted=0' ]] || fail "a late result was reported: $out $(cat "$logs/out")"
+)
+echo "ok menus results"
+
 # aqua_backend_exec: $! is the compositor PID, env assignments reach it, drm adds its flags.
 run winit 'MARK=hello aqua_backend_exec '"$tmp"'/bin/compositor --socket /s > /dev/null & pid=$!; wait $pid'
 grep -q 'env=hello args=--socket /s$' "$tmp/out" || fail "winit exec: $(cat "$tmp/out")"

@@ -42,8 +42,8 @@ menu_launch() {
 }
 
 # The caller sets folder_y, the top of Finder's folder window, if that is not where it is without a Dock.
-check_menu_frame() {
-    local label=$1 folder_y=${folder_y:-110}
+check_menu_frame() { # LABEL [IMAGE]: what $logs/IMAGE.png, or $logs/LABEL.png, must show
+    local label=$1 image=${2:-$1} folder_y=${folder_y:-110}
     local -a bar
     case $label in
         calculator*|scientific|basic|closed|restored) bar=(a24cca8cc0f24dd8f310eeb22ea098424188994c3d3d2f664f273f21efa032b3
@@ -53,36 +53,36 @@ check_menu_frame() {
         textedit|undone) bar=(fea34afe7a72473796ac5f381b129b17d5a450156b3ca57f6ff64c524488431c
             f7c926587d1466edecaa82f90bdc24ec06a37eafa62e832c42247268a026c615) ;;
     esac
-    check_region "$label" 360x24+0+0 "${bar[@]}"
+    check_region "$image" 360x24+0+0 "${bar[@]}" || return 1
     case $label in
-        calculator|calculator-relaunch|basic) check_region "$label" "$display_region" \
+        calculator|calculator-relaunch|basic) check_region "$image" "$display_region" \
             39de72cb907931806afabd46e3c2063c41f030ce6ec9f1889cd3b256a57a8acb \
             1daa6906045eedd961cfc59687f4189661127c3e05049647a3f2859ff4a6794f ;;
-        calculator-return|closed) check_region "$label" "$display_region" \
+        calculator-return|closed) check_region "$image" "$display_region" \
             909ee78833cc5d9ecc831af893e2e5526d587a7b44797257aa0355cbe5864544 \
             224325581a621d4a349b6941a58c96b3d683ff832c154dc7ce62b2e9e6a9e268 ;;
         # On Apple's SkyLight Finder's sidebar is about 15 points wider than it was on ours, so the content of its window is
         # that much further right.
-        finder|icons) check_region "$label" "190x25+351+$((folder_y + 130))" \
+        finder|icons) check_region "$image" "190x25+351+$((folder_y + 130))" \
             7c9521aea83639e7064ae5cce48a3ba9578feb3d04849e987a3b965337d6c463 \
             9fbf1690e6cea0d4a98bf69cd84c1289b3c55722385a21c23458a6159835bbac ;;
-        finder-return) check_region "$label" "190x25+351+$((folder_y + 130))" \
+        finder-return) check_region "$image" "190x25+351+$((folder_y + 130))" \
             931277774deb9911b584562bcdcbe8a7a35b5d007e34e46a4049db2be5730e15 \
             713d0f70c13b5f467a6dfbaa71c0f354f13027b91196d3407872bbb892b66db5 ;;
-        scientific) check_region "$label" 320x180+180+170 \
+        scientific) check_region "$image" 320x180+180+170 \
             479c34104567762bc20858f96629902bbacabc143b95bf9d746259387c2c7179 \
             dbb6e2c58f27d5fc95c3ca72ed8fff06f68d29115e71336adb9739aeac0b088b ;;
         # Compare all three names and the selection, excluding IconServices thumbnails.
-        list) check_region "$label" "150x65+375+$((folder_y + 84))" \
+        list) check_region "$image" "150x65+375+$((folder_y + 84))" \
             15a23650b935a9c60f1aa74fa96308801742dc8a19a5c90f56241d00d75e2e51 \
             71bf333bd11cd560cc9f736e2d2737d32ffb22867a425e604b5341550680697d ;;
-        undone) check_region "$label" 22x20+126+140 \
+        undone) check_region "$image" 22x20+126+140 \
             3b7b6b175c20904b13e753a8bd76ca1e4e404b9dca127250be5085cc0c15fcea \
             620cb83b4f6e9c091d08b6965c8cbb5ebc479877ae68831297036a400728f1ad ;;
-        restored) check_region "$label" "$display_region" \
+        restored) check_region "$image" "$display_region" \
             48b8878162f5d86a972d25b9992c49199930f215056f3d087c50e11417e1ecd0 \
             d6adaf83b8e5764c15c0d8f9cd2b7c5c2cf16e36fc57f0b58a2fab755e25df76 ;;
-        textedit) check_region "$label" 26x20+122+140 \
+        textedit) check_region "$image" 26x20+122+140 \
             b35b1779958fc8a84c75f88b241611b3b8f713126655fdaca1a26c32216aae11 \
             7ae3fecc3b0def2d14a568a68237d94e28e34d4a3fa0611272c6e850226baf86 ;;
     esac
@@ -134,6 +134,19 @@ wait_for_popup() { # FIRST_LINE PID: print the popup's window number
     tail -n "+$first" "$log" | sed -nE "s/.*window level set pid=$pid wid=([0-9]+) level=101$/\1/p" | head -1
 }
 
+# A picture of what a menu command did. The app draws that some time after the popup has closed, Finder up to 2 s, and its
+# first frame can be unchanged or partial, so take pictures until one is right. The one taken after 6 s counts as it is.
+menu_result() { # LABEL [IMAGE]
+    local label=$1 image=${2:-$1} deadline=$((SECONDS + 6))
+    while ((SECONDS < deadline)); do
+        sleep .5
+        snapshot "$image"
+        if SUGARPLUM_HARNESS_PIXEL_REPORT='' check_menu_frame "$label" "$image" 2>/dev/null; then return; fi
+    done
+    snapshot "$image"
+    check_menu_frame "$label" "$image"
+}
+
 # The title and item must be separate clicks. Require a newly opened
 # popup for this process, then its dismissal and the command's visible result.
 menu_action() {
@@ -147,10 +160,8 @@ menu_action() {
     first=$(( $(wc -l < "$log") + 1 ))
     mouse "$item"
     wait_for_event "window ordered pid=$pid wid=$popup place=0$" "$first"
-    sleep 1
-    snapshot "$label"
+    menu_result "$label"
     menu_apps_alive
-    check_menu_frame "$label"
 }
 
 # Press on the title, drag to the item and release there (#62): one gesture opens the menu and chooses the item.
@@ -161,10 +172,8 @@ menu_drag() {
     mouse "$title,$item"
     popup=$(wait_for_popup "$first" "$pid")
     wait_for_event "window ordered pid=$pid wid=$popup place=0$" "$first"
-    sleep 1
-    snapshot "$label-drag"
+    menu_result "$label" "$label-drag"
     menu_apps_alive
-    check_menu_frame "$label"
 }
 
 run_menus() {

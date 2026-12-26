@@ -59,8 +59,6 @@ pub struct AppConnection {
     pub hot_key_mode: HotKeyMode,
     /// `SetEventCapture`: the events the connection wants, whatever window they are for. No event is routed by it yet.
     pub event_capture: Option<SetEventCapture>,
-    /// The structural region id ranges the connection reserved (`ReserveStructuralRegionIDRange`); its regions' ids lie in them.
-    pub structural_ranges: Vec<std::ops::Range<sugarplum_models::StructuralRegionId>>,
     /// The cursor the client made current, by `SetRegisteredCursor` or as it registered it, if that has a name.
     pub current_cursor: Option<String>,
     /// `RegisterCursorImages`: the names of the cursors that are for this connection alone.
@@ -118,7 +116,6 @@ impl AppConnection {
             own_hot_keys: BTreeMap::new(),
             hot_key_mode: HotKeyMode(0),
             event_capture: None,
-            structural_ranges: Vec::new(),
             current_cursor: None,
             cursors: BTreeSet::new(),
             spinning: false,

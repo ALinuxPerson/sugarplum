@@ -1,7 +1,7 @@
 //! The server: its state, what the compositor calls when a client connects, sends something or leaves and when there is
 //! input, and how what happened becomes messages.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rustc_hash::FxHashSet;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
@@ -28,7 +28,7 @@ use crate::scene::Scene;
 use crate::session::SessionState;
 use crate::spaces::Spaces;
 use crate::status_items::StatusItems;
-use crate::structural_regions::StructuralRegion;
+use crate::structural_regions::{StructuralRegion, StructuralRegions};
 use crate::{
     AppConnection, Backings, DockPlace, Event, Input, MenuBarView, Outgoing, Window, WindowKey,
     tools,
@@ -93,9 +93,8 @@ pub struct WindowServer<B> {
     pub(crate) display_description: DisplayDescription,
     /// The color spaces clients registered, for the whole session.
     pub(crate) color_spaces: ColorSpaces,
-    /// The structural regions clients added, by id, and the next id to hand out.
-    pub(crate) structural: BTreeMap<StructuralRegionId, StructuralRegion>,
-    pub(crate) next_structural_id: StructuralRegionId,
+    /// The structural regions clients added, and the ids they reserved for them.
+    pub(crate) structural_regions: StructuralRegions,
     /// What keys type in the clients' events.
     pub(crate) key_translation: KeyTranslation,
     /// The symbolic hot keys that a client turned off, for the whole session. Nothing here presses one yet.
@@ -133,8 +132,7 @@ impl<B: Backings> WindowServer<B> {
             session: SessionState::default(),
             display_description,
             color_spaces: ColorSpaces::default(),
-            structural: BTreeMap::new(),
-            next_structural_id: StructuralRegionId(1),
+            structural_regions: StructuralRegions::default(),
             key_translation: KeyTranslation::default(),
             disabled_hot_keys: BTreeSet::new(),
             front_reports: FrontReports::default(),
@@ -205,7 +203,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some(presenting) = self.connections.presents_for(client) {
             self.client_backing_presenter_left(presenting);
         }
-        self.structural.retain(|_, region| region.owner != client);
+        self.structural_regions.forget_connection(client);
         self.session.forget(client);
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);
@@ -229,7 +227,7 @@ impl<B: Backings> WindowServer<B> {
     pub fn structural_regions(
         &self,
     ) -> impl Iterator<Item = (StructuralRegionId, &StructuralRegion)> {
-        self.structural.iter().map(|(&id, region)| (id, region))
+        self.structural_regions.iter()
     }
 
     /// Whether a connection is a presenter, which no app pid is bound to.
@@ -284,7 +282,7 @@ impl<B: Backings> WindowServer<B> {
         if let Some(presenter) = self.connections.presenter_of(pid) {
             fx.send(presenter, ServerMessage::WindowGone { wid });
         }
-        self.structural.retain(|_, region| region.wid != wid);
+        self.structural_regions.forget_window(wid);
     }
 
     /// The logical desktop size.

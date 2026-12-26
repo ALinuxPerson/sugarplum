@@ -121,9 +121,9 @@ impl<B: Backings> WindowServer<B> {
         id: StructuralRegionId,
         change: impl FnOnce(&mut StructuralRegion),
     ) {
-        match self.structural.get_mut(&id) {
-            Some(region) if region.owner == client => change(region),
-            _ => tracing::debug!(
+        match self.structural_regions.owned_mut(client, id) {
+            Some(region) => change(region),
+            None => tracing::debug!(
                 id = id.0,
                 cid = client.0,
                 "structural region change for no region of this connection"

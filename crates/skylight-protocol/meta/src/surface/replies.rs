@@ -1,9 +1,9 @@
 //! The replies to the surface requests.
 
 use sugarplum_models::SurfaceId;
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::AddSurface;
-use crate::macros::reply;
 
 reply! {
     /// The reply to [`AddSurface`](super::AddSurface): the new surface.

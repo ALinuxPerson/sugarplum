@@ -1899,8 +1899,21 @@ dependencies = [
  "derive_more",
  "euclid",
  "num_enum",
- "plist",
  "rustc-hash",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "thiserror 2.0.21",
+ "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-base"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "num_enum",
+ "plist",
  "sugarplum-models",
  "thiserror 2.0.21",
  "zerocopy",

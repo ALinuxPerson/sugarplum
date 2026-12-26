@@ -5,10 +5,10 @@ mod impls;
 
 use euclid::Rect;
 use sugarplum_models::{OrderMode, PixelScale, SurfaceId, WindowId, WindowLocal};
+use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::SurfaceContent;
 use crate::formats::region::Region;
-use crate::macros::{calls, request};
 
 calls! {
     /// A decoded surface routine.

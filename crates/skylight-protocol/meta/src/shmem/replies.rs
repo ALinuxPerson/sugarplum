@@ -1,8 +1,9 @@
 //! The replies that hand out shared pages: one port descriptor per page, each `MOVE_SEND` as in every recorded reply, and
 //! nothing else (no NDR record and no status).
 
+use sugarplum_skylight_protocol_base::reply;
+
 use super::requests::{GetDisplayShmem, GetEventShmem, GetRealtimeDisplayInfoShmem};
-use crate::macros::reply;
 
 reply! {
     /// The reply to [`GetEventShmem`]: the handles of the event pages.

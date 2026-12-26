@@ -5,12 +5,12 @@ mod impls;
 use sugarplum_models::{
     ConnectionId, DisplayUuid, HostTime, SpaceId, WindowId, WindowRole, WindowTags,
 };
+use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::{SpaceCreateOptions, WindowListOptions};
 use crate::body::{LossyText, MAX_NAME, OutOfLine, OutOfLineList};
 use crate::fields::DisplayIdentifier;
 use crate::formats::plist::Plist;
-use crate::macros::{calls, request};
 
 calls! {
     /// A decoded routine about Spaces.

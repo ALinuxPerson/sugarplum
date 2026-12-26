@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use euclid::Rect;
 use sugarplum_models::{AppearanceTheme, Desktop, DockOrientation, DockReason, ReturnCode};
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
     GetAppearanceTheme, GetDebugOptions, GetSpaceManagementMode, GetSystemUIHasRTLDirection,
@@ -15,7 +16,6 @@ use super::requests::{
     SessionDeathWatchPort,
 };
 use super::{ProcessNotificationMask, UnresponsiveFlags, Word};
-use crate::macros::reply;
 
 pub use base::*;
 

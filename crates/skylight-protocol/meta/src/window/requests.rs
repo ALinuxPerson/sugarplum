@@ -9,12 +9,12 @@ use sugarplum_models::{
     HostTime, OrderMode, PixelScale, ProcessSerialNumber, TransformPlacement, WindowId,
     WindowLevel, WindowLocal, WindowTags,
 };
+use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::{FadeTime, PropertyValue, WindowRight};
 use crate::body::{InlineRegion, List, Name, OutOfLine};
 use crate::formats::plist::Plist;
 use crate::formats::region::{Region, Unestablished};
-use crate::macros::{calls, request};
 use crate::menu_bar::SetMenuBars;
 use crate::transaction::TransactionCommitAsync;
 

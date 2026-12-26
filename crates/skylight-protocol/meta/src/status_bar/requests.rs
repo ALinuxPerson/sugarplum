@@ -1,10 +1,10 @@
 //! The requests about the menu bar and its status items, and the enum that decodes them.
 
 use sugarplum_models::WindowId;
+use sugarplum_skylight_protocol_base::{calls, request};
 
 use crate::body::{LossyText, MAX_NAME};
 use crate::fields::DisplayIdentifier;
-use crate::macros::{calls, request};
 
 calls! {
     /// A decoded question about the menu bar or its status items.

@@ -4,12 +4,12 @@ mod base;
 mod impls;
 
 use sugarplum_models::{KeyFocusId, SymbolicHotKey, WindowId};
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
     GetSymbolicHotKeyValue, RegisterCursorImages, ServiceForDisplayNumber, StealKeyFocusReturningID,
 };
 use super::{CursorSeed, HotKeyRepresentation, KeyEquivalent};
-use crate::macros::reply;
 
 pub use base::*;
 

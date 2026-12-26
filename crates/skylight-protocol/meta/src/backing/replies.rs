@@ -1,9 +1,9 @@
 //! The replies to the requests of a window's backing.
 
 use sugarplum_models::Stride;
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{GetWindowBackingInfo, GetWindowBackingPort};
-use crate::macros::reply;
 
 reply! {
     /// The reply to [`GetWindowBackingInfo`](super::GetWindowBackingInfo): the info page.

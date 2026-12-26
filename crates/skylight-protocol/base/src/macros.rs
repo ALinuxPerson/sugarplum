@@ -84,7 +84,7 @@
 //!
 //! - `fixed ports` are the constants of [`PortHandle`](sugarplum_models::PortHandle) that every such reply sends. They are not
 //!   fields.
-//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`](crate::message::Disposition).
+//! - `ports` are fields that hold a `PortHandle`. Both kinds name their [`Disposition`].
 //! - `body` is the NDR record, then the fields, each a type that is a fixed number of [`Words`](crate::body::Words).
 //!   `status body` has a status of success between the two. A reply without a body has no NDR record either.
 //!
@@ -130,7 +130,8 @@
 
 use crate::message::{Disposition, HEADER_LEN, NdrRecord};
 
-/// Declare a request, as the [module](self) describes.
+/// Declare a request, as the [`macros`](crate::macros) module describes.
+#[macro_export]
 macro_rules! request {
     // The codec of a field, which is `Plain` if none is named.
     (@codec) => { $crate::body::Plain };
@@ -168,11 +169,11 @@ macro_rules! request {
 
             fn decode(message: &$crate::message::Message<'_>) -> Result<Self, $crate::message::MigError> {
                 let regions = [$(
-                    <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS
+                    <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::REGIONS
                 ),+];
                 let mut body = $crate::body::BodyReader::with_regions(message, regions.iter().sum())?;
                 let request = Self {$(
-                    $field: <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
+                    $field: <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::read(&mut body)?,
                 )+};
                 body.finish()?;
                 Ok(request)
@@ -180,7 +181,7 @@ macro_rules! request {
 
             fn encode(&self) -> Vec<u8> {
                 let message = $crate::message::MessageBuilder::request(Self::ID).ndr();
-                $(let message = <$crate::macros::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
+                $(let message = <$crate::request!(@codec $($codec)?) as $crate::body::Codec<$ty>>::write(
                     &self.$field,
                     message,
                 );)+
@@ -190,7 +191,8 @@ macro_rules! request {
     };
 }
 
-/// Declare a reply of a fixed size, as the [module](self) describes.
+/// Declare a reply of a fixed size, as the [`macros`](crate::macros) module describes.
+#[macro_export]
 macro_rules! reply {
     ($(#[$meta:meta])* $name:ident for $request:ident, $size:literal bytes
         $(fixed ports { $($handle:ident: $handle_disposition:ident),+ $(,)? })?
@@ -201,7 +203,7 @@ macro_rules! reply {
         $(#[$meta])*
         #[derive(Clone, Copy, Debug, PartialEq, Eq)]
         pub struct $name {
-            $($($(#[$port_meta])* pub $port: sugarplum_models::PortHandle,)+)?
+            $($($(#[$port_meta])* pub $port: $crate::PortHandle,)+)?
             $($($(#[$field_meta])* pub $field: $ty,)+)?
             $($($(#[$result_meta])* pub $result: $result_ty,)+)?
         }
@@ -230,12 +232,12 @@ macro_rules! reply {
                     <$request as $crate::routine::RequestMessage>::ID,
                 )
                 $($(.port(
-                    sugarplum_models::PortHandle::$handle,
+                    $crate::PortHandle::$handle,
                     $crate::message::Disposition::$handle_disposition,
                 ))+)?
                 $($(.port(self.$port, $crate::message::Disposition::$port_disposition))+)?
                 $(.ndr()$(.value(self.$field))+)?
-                $(.ndr().value(sugarplum_models::ReturnCode::SUCCESS.0)$(.value(self.$result))+)?
+                $(.ndr().value($crate::ReturnCode::SUCCESS.0)$(.value(self.$result))+)?
                 .build()
             }
         }
@@ -243,7 +245,8 @@ macro_rules! reply {
 }
 
 /// The size of a message with these ports, and an NDR record and fields of these many words if there are any fields.
-pub(crate) const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
+#[must_use]
+pub const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize {
     let mut size = HEADER_LEN;
     if !ports.is_empty() {
         // The number of descriptors, then 12 bytes for each.
@@ -260,7 +263,8 @@ pub(crate) const fn reply_size(ports: &[Disposition], fields: &[usize]) -> usize
     size
 }
 
-/// Declare the enum of a list of requests, as the [module](self) describes.
+/// Declare the enum of a list of requests, as the [`macros`](crate::macros) module describes.
+#[macro_export]
 macro_rules! calls {
     ($(#[$meta:meta])* $name:ident {
         $($variant:ident($request:ident)),+ $(,)?
@@ -358,7 +362,8 @@ macro_rules! calls {
     };
 }
 
-/// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [module](self) describes.
+/// Implement `Field` or `Words` for types that wrap a number or a set of flags, as the [`macros`](crate::macros) module describes.
+#[macro_export]
 macro_rules! wire {
     (newtype Field: $($name:ty),+ $(,)?) => {$(
         impl $crate::body::Field for $name {
@@ -395,8 +400,6 @@ macro_rules! wire {
         }
     )+};
 }
-
-pub(crate) use {calls, reply, request, wire};
 
 #[cfg(test)]
 mod tests {

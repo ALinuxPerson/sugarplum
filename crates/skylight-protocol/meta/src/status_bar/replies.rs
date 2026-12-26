@@ -5,9 +5,9 @@ mod impls;
 
 use euclid::Length;
 use sugarplum_models::Desktop;
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::MenuBarExists;
-use crate::macros::reply;
 
 pub use base::*;
 

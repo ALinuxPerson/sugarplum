@@ -6,6 +6,7 @@ members = [
     "crates/logging",
     "crates/mach-relay",
     "crates/models",
+    "crates/skylight-protocol/base",
     "crates/skylight-protocol/meta",
     "crates/sys",
     "crates/windowserver",
@@ -26,6 +27,7 @@ sugarplum-logging = { path = "crates/logging" }
 sugarplum-mach-relay = { path = "crates/mach-relay" }
 sugarplum-models = { path = "crates/models" }
 sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
+sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
 sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }

@@ -12,10 +12,10 @@ mod requests;
 use std::time::Duration;
 
 use bitflags::bitflags;
+use sugarplum_skylight_protocol_base::wire;
 
 use crate::body::{BodyReader, Codec, Field, OutOfLine};
 use crate::formats::plist::{Plist, Value};
-use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
 
 pub use replies::*;

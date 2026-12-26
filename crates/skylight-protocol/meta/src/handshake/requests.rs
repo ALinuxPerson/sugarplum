@@ -3,9 +3,9 @@
 mod impls;
 
 use sugarplum_models::{ConnectionId, PortHandle};
+use sugarplum_skylight_protocol_base::request;
 
 use super::ClientFlags;
-use crate::macros::request;
 
 request! {
     /// `GetSessionPort` (29010): the client asks for a send right to the session port.

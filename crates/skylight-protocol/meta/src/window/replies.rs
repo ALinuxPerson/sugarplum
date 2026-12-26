@@ -8,10 +8,10 @@ use sugarplum_models::{
     ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, WindowId, WindowLocal,
     WindowPoint,
 };
+use sugarplum_skylight_protocol_base::reply;
 
 use super::SnappingEdges;
 use super::requests::CreateWindow;
-use crate::macros::reply;
 
 pub use base::*;
 

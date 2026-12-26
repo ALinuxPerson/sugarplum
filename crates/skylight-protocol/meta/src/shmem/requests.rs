@@ -1,6 +1,6 @@
 //! The requests for shared pages.
 
-use crate::macros::request;
+use sugarplum_skylight_protocol_base::request;
 
 request! {
     /// `GetEventShmem` (29806): the event pages, session-wide.

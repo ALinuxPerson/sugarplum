@@ -58,8 +58,8 @@ use zerocopy::FromBytes;
 use zerocopy::little_endian::{F64, U32, U64};
 
 use crate::formats::region::Region;
-use crate::macros::wire;
 use crate::message::{Descriptor, Disposition, Message, MessageBuilder, MigError, NdrRecord};
+use crate::wire;
 
 /// The longest name, with its NUL, that a stub takes in a property, region, cursor or application request: each compares
 /// the string's count with `0x80` (`cmp edx, 0x80; ja` in `__XSetWindowProperty`).

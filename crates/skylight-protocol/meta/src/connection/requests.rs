@@ -9,6 +9,7 @@ use sugarplum_models::{
     KeyFocusOptions, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
     SymbolicHotKey, UpdateSeed, WindowId, WindowLocal, WindowTags,
 };
+use sugarplum_skylight_protocol_base::{calls, request};
 
 use super::{
     CursorImage, EventCaptureOptions, HotKeyId, HotKeyMode, HotKeyOptions, KeyEquivalent,
@@ -17,7 +18,6 @@ use super::{
 use crate::body::{List, Name, OutOfLine, OutOfLineList};
 use crate::formats::plist::Plist;
 use crate::formats::region::{Region, Unestablished};
-use crate::macros::{calls, request};
 use crate::session::display_state::DisplayUnit;
 
 pub use base::*;

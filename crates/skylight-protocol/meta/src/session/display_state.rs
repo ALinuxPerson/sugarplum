@@ -25,8 +25,7 @@ use sugarplum_models::{
     ColorSpaceId, Desktop, DesktopSize, DisplayChangedSeed, DisplayId, DisplayUuid, Pixel,
     PixelSize, Stride,
 };
-
-use crate::macros::wire;
+use sugarplum_skylight_protocol_base::wire;
 
 /// Why bytes are not a display system state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]

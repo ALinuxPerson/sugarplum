@@ -5,11 +5,11 @@ mod impls;
 
 use euclid::Rect;
 use sugarplum_models::{Desktop, DockOrientation, DockReason, Pid, ProcessSerialNumber};
+use sugarplum_skylight_protocol_base::request;
 
 use super::display_state::DisplayStateSeed;
 use super::{GestureMask, NotifyKind, ProcessNotificationMask, Word};
 use crate::body::{InlineBytes, List, LossyText, MAX_NAME};
-use crate::macros::request;
 
 use base::{MAX_BROADCAST, MAX_KINDS};
 

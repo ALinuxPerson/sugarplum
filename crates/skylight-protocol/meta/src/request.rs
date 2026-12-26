@@ -1,13 +1,13 @@
 //! Validating a request the way the server's stubs do, and returning it typed.
 
 use sugarplum_models::{MessageId, PortKind};
+use sugarplum_skylight_protocol_base::calls;
 
 use crate::backing::BackingCall;
 use crate::connection::ConnectionCall;
 use crate::handshake::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, GetSessionPort, NewConnectionPort,
 };
-use crate::macros::calls;
 use crate::message::{Message, MessageError, MigError};
 use crate::routine::{Routine, routine_by_id, served_on};
 use crate::session::{
@@ -909,7 +909,7 @@ mod tests {
         // Every such routine of the table, so one that is typed later is checked too: a request of zeros of the table's size
         // decodes, which it does not if the routine's fields are longer or shorter, and encodes to that size again.
         let mut typed = 0;
-        for routine in &crate::table::ROUTINES {
+        for routine in &sugarplum_skylight_protocol_base::table::ROUTINES {
             let (RequestSize::Fixed(size), Some(false)) = (routine.size, routine.complex) else {
                 continue;
             };

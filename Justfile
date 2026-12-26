@@ -19,7 +19,7 @@ check:
     python3 scripts/check-md-links.py
     python3 harness/tools/skylight-mig-table.py --self-test
     python3 harness/tools/skylight-mig-table.py --check config/skylight-mig/20G1443.tsv
-    python3 harness/tools/skylight-mig-table.py --check-rust crates/skylight-protocol/meta/src/table.rs
+    python3 harness/tools/skylight-mig-table.py --check-rust crates/skylight-protocol/base/src/table.rs
     python3 harness/macos-probe/mig-samples.py --self-test
     python3 harness/macos-probe/event-stream.py --self-test
     python3 harness/macos-probe/mig-fixture.py --self-test

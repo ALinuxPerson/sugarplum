@@ -9,9 +9,6 @@
 //! - [`body`]: the fields of a message body: a reader that follows the stubs' rules and the matching methods of the
 //!   message builder, and the codecs that lay out a request's fields.
 //! - [`fields`] and [`replies`]: the types of fields and the replies that several of the modules below use.
-//! - `macros`: `request!` and `reply!`, which declare a request and a reply of a fixed size from the list of their fields,
-//!   `calls!`, which declares the enum that decodes a list of requests, and `wire!`, which lays out the types that only wrap
-//!   a number or a set of flags.
 //! - [`routine`]: the 656 routines of the Big Sur `20G1443` server (generated from
 //!   `config/skylight-mig/20G1443.tsv`), which port kind serves which subsystem, and the generic size and
 //!   shape check every stub makes.
@@ -46,24 +43,17 @@
 #![forbid(unsafe_code)]
 
 pub use sugarplum_models::{MessageId, WindowId};
+pub use sugarplum_skylight_protocol_base::{body, fields, formats, message, replies, routine};
 
 pub mod backing;
-pub mod body;
 pub mod connection;
-pub mod fields;
-pub mod formats;
 pub mod handshake;
-mod macros;
 pub mod menu_bar;
-pub mod message;
-pub mod replies;
 pub mod request;
-pub mod routine;
 pub mod session;
 pub mod shmem;
 pub mod spaces;
 pub mod status_bar;
 pub mod surface;
-mod table;
 pub mod transaction;
 pub mod window;

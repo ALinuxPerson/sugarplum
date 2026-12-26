@@ -40,7 +40,7 @@ The server's log uses its own labels for some of these: a recorded answer is log
 
 ## Wire rules
 
-These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/skylight-protocol/meta/src/message.rs) and [`body.rs`](../../crates/skylight-protocol/meta/src/body.rs).
+These hold for every routine, and the entries do not repeat them. The code is [`message.rs`](../../crates/skylight-protocol/base/src/message.rs) and [`body.rs`](../../crates/skylight-protocol/base/src/body.rs).
 
 ### Ports and ids
 

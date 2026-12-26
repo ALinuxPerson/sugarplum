@@ -10,7 +10,8 @@ use crate::routine::Subsystem::{Rendezvous, ServerRelocated, Services, ServicesR
 use crate::routine::Routine;
 use sugarplum_models::MessageId;
 
-pub(crate) static ROUTINES: [Routine; 656] = [
+/// Every routine, sorted by message id.
+pub static ROUTINES: [Routine; 656] = [
     Routine { subsystem: Rendezvous, id: MessageId(29000), name: "GetCoreGraphicsServerVersion", size: Fixed(24), complex: Some(false) },
     Routine { subsystem: Rendezvous, id: MessageId(29001), name: "CreateSession", size: Fixed(80), complex: Some(true) },
     Routine { subsystem: Rendezvous, id: MessageId(29002), name: "CreateSessionWithAuditSessionID", size: Fixed(60), complex: Some(true) },

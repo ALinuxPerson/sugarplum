@@ -4,9 +4,9 @@ mod base;
 mod impls;
 
 use sugarplum_models::{DesktopRect, SpaceId, SpaceType, SpaceUuid};
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::SpaceCreate;
-use crate::macros::reply;
 
 pub use base::*;
 

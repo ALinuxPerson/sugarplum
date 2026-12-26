@@ -15,10 +15,10 @@ mod requests;
 use bitflags::bitflags;
 use derive_more::{AsRef, From};
 use sugarplum_models::{EventFlags, VirtualKeycode};
+use sugarplum_skylight_protocol_base::wire;
 
 use crate::body::{BodyReader, Words};
 use crate::formats::plist::{Plist, Value};
-use crate::macros::wire;
 use crate::message::{MessageBuilder, MigError};
 
 pub use replies::*;

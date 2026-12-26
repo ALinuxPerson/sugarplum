@@ -3,12 +3,12 @@
 mod impls;
 
 use sugarplum_models::{ConnectionId, Pid};
+use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
     ConnectionGetPidAndVersion, GetCoreGraphicsServerVersion, NewConnectionPort,
 };
 use super::{ServerVersion, UnknownWord};
-use crate::macros::reply;
 
 /// The reply to [`GetSessionPort`](super::GetSessionPort): a send right to the session port.
 ///

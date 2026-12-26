@@ -244,7 +244,7 @@ aqua_prefix_overlays() {
     local o=$aqua_prefix_boot/overlays
     local eligibility=$o/usr/lib/system/libsystem_eligibility.dylib
     if [[ $1 == finder ]]; then eligibility=$aqua_prefix_boot/finder-overlay/libsystem_eligibility.dylib; fi
-    # Readback (crates/layer-readback) is for the apps' pixels, preference access (overlays/src/preference_access.c) for their
+    # Readback (crates/layer-readback) is for the apps' pixels, preference access (compat/src/preference_access.c) for their
     # keyboard layout.
     printf '%s|%s|%s\n' \
         "$o/usr/lib/libsugarplum-layer-readback.dylib" usr/lib/libsugarplum-layer-readback.dylib 0755 \

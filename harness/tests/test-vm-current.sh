@@ -17,21 +17,21 @@ unset "${!SUGARPLUM_@}"
 
 # --- the fake repository --------------------------------------------------------------------------------------------
 r=$T/repo
-mkdir -p "$r"/{harness/{vm,tools,tests,shims,session/sddm,macos-probe},crates/ws/src,scripts,overlays/src,config/cache-allowlists,patches/{darling,dyld},docs}
+mkdir -p "$r"/{harness/{vm,tools,tests,probes,macos-probe},session/sddm,compat/{src,shims},crates/ws/src,scripts,config/cache-allowlists,patches/{darling,dyld},docs}
 cp "$repo"/harness/vm/*.sh "$r/harness/vm/"
 cp "$repo/harness/tools/tree-sig.py" "$r/harness/tools/"
 cp "$here/sugarplum-vm-binaries.sh" "$r/harness/tests/"
 printf '%s\n' SUGARPLUM_HARNESS_DEBIAN_VM_USER=tester "SUGARPLUM_HARNESS_DEBIAN_VM_PASSWORD=\"a pass'word\"" SUGARPLUM_HARNESS_DEBIAN_VM_PORT=1 > "$r/.env"
 echo 'one' > "$r/crates/ws/src/main.rs"
-for f in Cargo.toml Cargo.lock overlays/src/a.c harness/tools/skylight-client-probe.c harness/shims/a.c patches/dyld/a.patch \
-    harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py harness/session/sugarplum-session.sh \
-    harness/session/sddm/sugarplum.desktop harness/session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
+for f in Cargo.toml Cargo.lock compat/src/a.c harness/probes/skylight-client-probe.c compat/shims/a.c patches/dyld/a.patch \
+    harness/tests/sugarplum-vm-a.gdb harness/tests/sugarplum-vm-a.py session/sugarplum-session.sh \
+    session/sddm/sugarplum.desktop session/sddm/sugarplum-sddm.conf harness/macos-probe/a.c \
     config/cache-allowlists/{dock-images,calculator-boundary-selection}.txt patches/darling/a.patch docs/a.md; do echo "$f" > "$r/$f"; done
 # Each build logs its name, does what the file $T/hook says, and writes what it was built from.
 cat > "$T/build-lib.sh" <<'SH'
 set -e
 echo "$1" >> "$T/builds"
-put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs harness/shims/*.c; } > "$1"; chmod 755 "$1"; }
+put() { mkdir -p "$(dirname "$1")"; { echo "$1"; cat crates/ws/src/*.rs compat/shims/*.c; } > "$1"; chmod 755 "$1"; }
 if [[ $1 == "$(cat "$T/hook-build" 2>/dev/null)" ]]; then eval "$(cat "$T/hook")"; fi
 SH
 builder() { # SCRIPT NAME OUTPUT...
@@ -41,18 +41,18 @@ builder() { # SCRIPT NAME OUTPUT...
     chmod 755 "$script"
 }
 builder scripts/build-windowserver.sh windowserver dist/windowserver/sugarplum-windowserver
-builder overlays/build-compat-overlays.sh overlays dist/overlays/System/Library/CoreServices/SystemVersion.plist \
+builder compat/build-overlays.sh overlays dist/overlays/System/Library/CoreServices/SystemVersion.plist \
     dist/overlays/usr/lib/lib{aqua-app-metadata-test,sugarplum-layer-readback,sugarplum-preference-access}.dylib \
     dist/overlays/probes/{memory-entry-probe,skylight-client-probe} dist/overlays/relay/sugarplum-mach-relay
 # The overlay build first removes what an earlier one left, by the real script's own line.
-clean=$(grep '^rm -rf "${overlay_dir:?}"/' "$repo/overlays/build-compat-overlays.sh")
+clean=$(grep '^rm -rf "${overlay_dir:?}"/' "$repo/compat/build-overlays.sh")
 sed -i.bak "2a\\
-overlay_dir=dist/overlays; $clean" "$r/overlays/build-compat-overlays.sh"
-builder harness/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}
-builder harness/shims/build-apple-lsd.sh apple-lsd dist/apple-lsd/lsd/{launchservicesd,RunningBoard}
-builder harness/shims/build-apple-lsd-list.sh apple-lsd-list dist/apple-lsd/list/apple-lsd-list
-builder harness/shims/build-apple-db.sh apple-db dist/apple-lsd/db/lsd
-builder harness/shims/build-apple-icons.sh apple-icons dist/apple-lsd/icons/iconservicesd
+overlay_dir=dist/overlays; $clean" "$r/compat/build-overlays.sh"
+builder compat/shims/build-finder-compat.sh finder dist/overlays/finder/{libsystem_eligibility.dylib,freadlink-probe,finder-services-probe,libfinder-page-trace.dylib}
+builder compat/shims/build-apple-lsd.sh apple-lsd dist/apple-lsd/lsd/{launchservicesd,RunningBoard}
+builder compat/shims/build-apple-lsd-list.sh apple-lsd-list dist/apple-lsd/list/apple-lsd-list
+builder compat/shims/build-apple-db.sh apple-db dist/apple-lsd/db/lsd
+builder compat/shims/build-apple-icons.sh apple-icons dist/apple-lsd/icons/iconservicesd
 builder scripts/build-dyld-probe.sh dyld-cache-probe dist/dyld-cache-probe
 builder harness/macos-probe/build.sh trace dist/macos-probe/libsugarplum-trace.dylib
 darling='darling-24865bfc2675-x86_64-debian13'
@@ -207,12 +207,12 @@ ran && [[ $(staged) == sugarplum-mach-relay ]] && sh "$vm/sugarplum-work/stage/v
 echo old > "$vm/sugarplum-work/stage/bootstrap/overlays/usr/lib/libgone.dylib"
 vm_test
 ran && [[ ! -e $vm/sugarplum-work/stage/bootstrap/overlays/usr/lib/libgone.dylib ]] || fail 'an overlay that is not built any more is still on the VM'
-mv "$r/harness/session/sddm/sugarplum.desktop" "$T/"
+mv "$r/session/sddm/sugarplum.desktop" "$T/"
 vm_test
 stopped && said 'sugarplum.desktop is missing' || fail 'a missing file did not stop the test'
 run "$r/harness/vm/vm-stage.sh"
 ((status != 0)) || fail 'vm-stage passed without a file'
-mv "$T/sugarplum.desktop" "$r/harness/session/sddm/"
+mv "$T/sugarplum.desktop" "$r/session/sddm/"
 echo other > "$T/vmroot/usr/local/bin/darlingserver"
 vm_test
 stopped && said 'just vm-bootstrap installs it): /usr/local/bin/darlingserver' || fail "another Darling on the VM did not stop the test"

@@ -191,7 +191,7 @@ Rewrite the harness that tests `sugarplum-windowserver` on the VM as a Python li
 - **Keep what works:** prefixes assembled from declared layers, cleanup on every exit path, thermal handling, the stock dyld check, calibrated uinput input, window lists from the compositor, one evidence directory per run, and offline tests that include input a check must refuse.
 - **Same commands.** `just vm-test <mode>` keeps its mode names and its behavior from outside.
 - **Standard library first.** A dependency comes from the flake, and reaches the VM with the staged harness, never by a global install there.
-- **Not included:** `harness/macos-probe`, the tools that record Big Sur. Scripts that run inside Darling or the SDDM session (`harness/session`, `harness/shims`) may stay shell.
+- **Not included:** `harness/macos-probe`, the tools that record Big Sur. Scripts that run inside Darling or the SDDM session (`session`, `compat/shims`) may stay shell.
 
 It starts after goal 27, because moving every runner to Apple's SkyLight and dropping the pinned one removes much of what would otherwise be ported. It and goal 29 do not block each other, since the harness stays in the metarepo, but doing this one first leaves fewer scripts to untangle there.
 
@@ -329,7 +329,7 @@ Replace the SDDM greeter with `sugarplum-windowserver` running loginwindow. Linu
    - Each user gets their own Darling prefix. Share the extracted Apple files read-only between prefixes instead of copying several gigabytes per user.
    - The windowserver socket and window buffers use fixed paths in host `/tmp/sugarplum` ([`sugarplum-paths`](../crates/paths/src/lib.rs)), so two sessions would collide and one user could read another's windows. Move them to each user's `XDG_RUNTIME_DIR`, readable only by that user.
 3. **Fast user switching.** Choose another user from the user menu in the menu bar, or from loginwindow's "Switch User". LightDM starts a greeter on a new VT and the first session keeps running. Each user's session runs its own `sugarplum-windowserver` on its own VT, and logind hands over the display on each switch, which the [DRM backend](../ROADMAP.md#owned-display-stack) already handles by pausing while inactive.
-4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (Sugarplum, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](../overlays/src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
+4. **Choosing the desktop.** loginwindow has no session chooser, so add one as a menu extra in its menu bar, next to the input source menu. It lists LightDM's sessions (Sugarplum, KDE Plasma and any other installed Wayland or X11 session) and remembers each user's last choice. If the menu extra can't be added, inject a pop-up button below the password field with an inserted library, the way the [startup probe](../compat/src/app_startup_metadata_probe.c) is inserted. When a user picks another desktop, the greeter's windowserver releases the display and LightDM starts that session. Logging out of it returns to loginwindow.
 
 **Done:** The VM boots to loginwindow's user list. A wrong password shakes the field, and the right one opens the desktop. Two users log in at the same time, switch back and forth without either session closing, and neither can open the other's windowserver socket or window buffers. One user picks KDE Plasma from the session menu and the other picks Sugarplum. Log Out returns to loginwindow. A text console login still works if the greeter crashes.
 
@@ -385,7 +385,7 @@ A development build is an image too, and `just deploy` activates it the same way
 | Step | Work | Done when |
 | --- | --- | --- |
 | 0. Spike | Build Darling for `/opt/sugarplum/current` and assemble one image by hand | `paired` and `finder-browse` pass on a nearly empty prefix, and a file and a preference survive an image switch |
-| 1. Separate the session | Move `harness/session`, `harness/shims` and the launch code to `runtime/` | Login works with no harness files on the VM |
+| 1. Separate the session | Move `session`, `compat/shims` and the launch code to `runtime/` | Login works with no harness files on the VM |
 | 2. Image builder | One manifest replaces the prefix layers and overlay lists; `just deploy` and `just vm-test` use images | A deploy never changes a live image or deletes user data |
 | 3. Setup and package | Finish extraction on Linux (`ota-source.sh` and `extract-bootstrap-media.sh` need macOS tools), then the setup service, the command and the package | The clean-VM test below passes |
 | 4. Updates | Activation, migrations, rollback | Updating, failing halfway and rolling back each leave a working login |
@@ -461,7 +461,7 @@ What the ARM64 port needs:
 - **An ARM64 Darling.** Upstream support is experimental, though Darling has shown Xcode running on ARM64 Linux ([analysis](analysis/ANALYSIS.md#where-darling-stands-2026-12-07)). Rebase the [patch series](../patches/darling/series) and the loader work onto it.
 - **arm64e and pointer authentication.** Apple's system binaries are arm64e and use pointer authentication instructions. Some of those fault on CPUs without the feature, so the Linux machine needs an ARMv8.3 or newer CPU with pointer authentication, such as Apple Silicon. Check how Linux's per-process keys work with dyld signing pointers in the private shared region.
 - **16 KB pages.** Apple Silicon macOS uses 16 KB pages. Darling must report 16 KB even on Linux kernels with 4 KB pages, and every mapping must keep 16 KB alignment.
-- **Our own code on ARM64.** Build the SkyLight overlay as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `sugarplum-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](../overlays/build-compat-overlays.sh) and the cross-build container.
+- **Our own code on ARM64.** Build the SkyLight overlay as arm64e. Rust has only tier 3 support for `arm64e-apple-darwin`. Build the C overlays, the cache probe and `sugarplum-windowserver` for `aarch64-unknown-linux-gnu`, and port [build-compat-overlays.sh](../compat/build-overlays.sh) and the cross-build container.
 - **Test machines.** An ARM64 Debian VM on the Apple Silicon host runs natively rather than emulated, so it should be much faster than the current x86_64 VM. Real hardware could be an Apple Silicon Mac running Asahi Linux, where Asahi's GPU drivers could also serve [GPU acceleration](#19-gpu-acceleration).
 - **Older Intel apps.** Golden Gate has no x86_64 slices. Running Intel Mac apps on the ARM64 build would go through upstream Darling's FEX path. Keep the x86_64 build on Tahoe as its own supported line, rather than dropping it.
 

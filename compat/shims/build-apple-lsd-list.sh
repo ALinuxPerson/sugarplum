@@ -7,6 +7,6 @@ out=dist/apple-lsd/list
 rm -rf "$out"
 mkdir -p "$out"
 clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -Wall -Wextra -Werror \
-    -fblocks harness/shims/apple-lsd-list.c -o "$out/apple-lsd-list"
+    -fblocks compat/shims/apple-lsd-list.c -o "$out/apple-lsd-list"
 commands=$(otool -l "$out/apple-lsd-list")
 [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]

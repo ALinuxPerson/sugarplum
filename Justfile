@@ -48,7 +48,7 @@ build-darling *args:
 
 # Build and check the Big Sur compatibility overlays on macOS
 build-overlays:
-    bash overlays/build-compat-overlays.sh
+    bash compat/build-overlays.sh
 
 # Extract Big Sur media with --media PKG or --ota-zip ZIP
 extract-media +args:

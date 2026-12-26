@@ -1,7 +1,7 @@
 # Development shell and Linux compositor package for Sugarplum.
 #
 # On macOS the shell deliberately avoids Nix's compiler wrapper and SDK so that
-# `just check` and `overlays/build-compat-overlays.sh` use Apple's Command Line
+# `just check` and `compat/build-overlays.sh` use Apple's Command Line
 # Tools (clang, ar, otool, MacOSX.sdk) as they hard-code.
 {
   description = "Sugarplum: Apple macOS Big Sur apps on Darling with a native Wayland compositor";

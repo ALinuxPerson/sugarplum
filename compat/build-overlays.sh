@@ -97,7 +97,7 @@ rust_build -p sugarplum-layer-readback --crate-type staticlib
     -lobjc \
     -install_name /usr/lib/libsugarplum-layer-readback.dylib \
     -o "$readback_out" \
-    "$src_dir/layer_readback.c"
+    "$project_root/crates/layer-readback/layer_readback.c"
 /Library/Developer/CommandLineTools/usr/bin/nm -gU "$readback_out" | awk '{print $2, $3}' | LC_ALL=C sort |
     diff -u "$readback_exports" -
 # The interpose table has exactly the listed replacees, and the dylib needs no other SkyLight symbol.
@@ -159,7 +159,7 @@ mkdir -p "$(dirname "$probe_out")"
     -Wall \
     -Wl,-no_fixup_chains \
     -o "$probe_out" \
-    "$src_dir/memory_entry_probe.c"
+    "$project_root/harness/probes/memory_entry_probe.c"
 
 # The test client for Apple's SkyLight (docs/roadmap-backlog.md, goal 27): dlopens SkyLight, links no framework.
 client_out="$overlay_dir/probes/skylight-client-probe"
@@ -171,7 +171,7 @@ client_out="$overlay_dir/probes/skylight-client-probe"
     -Wall \
     -Wl,-no_fixup_chains \
     -o "$client_out" \
-    "$project_root/harness/tools/skylight-client-probe.c"
+    "$project_root/harness/probes/skylight-client-probe.c"
 
 # The Mach relay, a launchd job inside Darling (crates/mach-relay). It links libSystem only.
 relay_out="$overlay_dir/relay/sugarplum-mach-relay"

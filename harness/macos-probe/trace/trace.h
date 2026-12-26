@@ -75,7 +75,7 @@ void sp_generic_init(void);
 void trace_guard_enter(void);
 void trace_guard_leave(void);
 
-// Interpose macro, same layout as overlays/src/crash_trace.c.
+// Interpose macro, same layout as compat/src/crash_trace.c.
 #define SP_INTERPOSE(_replacement, _replacee) \
     __attribute__((used)) static struct { \
         const void *replacement; \

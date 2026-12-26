@@ -73,7 +73,7 @@ The SDDM session and the `dock-launch` runner write `SUGARPLUM_RBS_CHILD_LOG` in
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_HARNESS_KEYBOARD_LAYOUT` | The apps' keyboard layout, as an XKB name with an optional variant (`layout:variant`). The runners and the [SDDM session launcher](../harness/session/sugarplum-session.sh) write it to the prefix's HIToolbox preferences, where the apps on Apple's SkyLight get theirs from ([known layouts](../harness/tests/sugarplum-vm-keyboard-layout.py); US for any other). Default `us`; the launcher tries `XKB_DEFAULT_LAYOUT` with `XKB_DEFAULT_VARIANT` first. `layout-de` and `suite` choose their own. Forwarded by `just vm-test`; the SDDM session gets it through the file `~/sugarplum-work/session/keyboard-layout`, which the runner writes for one run and removes at its end. |
+| `SUGARPLUM_HARNESS_KEYBOARD_LAYOUT` | The apps' keyboard layout, as an XKB name with an optional variant (`layout:variant`). The runners and the [SDDM session launcher](../session/sugarplum-session.sh) write it to the prefix's HIToolbox preferences, where the apps on Apple's SkyLight get theirs from ([known layouts](../harness/tests/sugarplum-vm-keyboard-layout.py); US for any other). Default `us`; the launcher tries `XKB_DEFAULT_LAYOUT` with `XKB_DEFAULT_VARIANT` first. `layout-de` and `suite` choose their own. Forwarded by `just vm-test`; the SDDM session gets it through the file `~/sugarplum-work/session/keyboard-layout`, which the runner writes for one run and removes at its end. |
 | `SUGARPLUM_HARNESS_LSD_EXTRA_IMAGES` | Optional colon-separated cache images appended to the Apple daemon’s image list on the VM. |
 | `SUGARPLUM_HARNESS_MODE` | `paired` (default), `calculator`, `layout-de` or `textedit-windows` in the native runner. `menus` runs the three-app check in the Finder runner and selects DRM, and so does `menu-perf` for the menu timings. `just vm-test` sets it from its argument. |
 | `SUGARPLUM_HARNESS_ATTEMPTS` | Launch attempts per app. Default `1`: a failed start fails the run. |
@@ -87,7 +87,7 @@ The SDDM session and the `dock-launch` runner write `SUGARPLUM_RBS_CHILD_LOG` in
 
 | Variable | Values and default |
 | --- | --- |
-| `SUGARPLUM_HARNESS_WORK` | Work directory of [`sugarplum-session.sh`](../harness/session/sugarplum-session.sh) and [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh). Default `$HOME/sugarplum-work`. For the offline tests only. |
+| `SUGARPLUM_HARNESS_WORK` | Work directory of [`sugarplum-session.sh`](../session/sugarplum-session.sh) and [`sugarplum-vm-gc.sh`](../harness/tests/sugarplum-vm-gc.sh). Default `$HOME/sugarplum-work`. For the offline tests only. |
 | `SUGARPLUM_HARNESS_WINDOWSERVER_BIN` | Also read by the session launcher (default `$SUGARPLUM_HARNESS_WORK/bin/sugarplum-windowserver`). |
 | `SUGARPLUM_HARNESS_SDDM_DEADLINE` | Seconds the [`sugarplum-vm-sddm-session.sh check`](../harness/tests/sugarplum-vm-sddm-session.sh) run may take before its steps time out. Default `300`. The watchdog waits 30 s longer. |
 | `SUGARPLUM_HARNESS_MENU_EXTRA` | `both` (default), `eject` or `timemachine`. Selects the Big Sur menu extras to load and test together or individually during `just vm-test systemuiserver`. |
@@ -179,4 +179,4 @@ Used by [`harness/macos-probe/`](../harness/macos-probe/README.md) inside the Bi
 | `LS_DATABASE_DIR` | Big Sur LaunchServices user container override. The isolated `apple-db` job sets it to `/var/db/aqua-lsd` for `lsd` to bypass a failed `_dirhelper` lookup. |
 | `DYLD_SHARED_REGION`, `DYLD_SHARED_CACHE_DIR`, `DYLD_INSERT_LIBRARIES`, `OBJC_DISABLE_PREOPTIMIZATION` | [Required for Big Sur AppKit](VM_TESTING.md). |
 | `AR` | Set to Apple's `ar` for Mac tests if GNU binutils comes first in `PATH`. |
-| `OS_ACTIVITY_MODE` | The variable macOS uses for os_log's debug level. [`crash_trace.c`](../overlays/src/crash_trace.c), inserted into the apps, `launchservicesd` and the icon services, reads it once: debug-level os_log messages are dropped unless it is `debug`. The VM runners set it for a run with `SUGARPLUM_HARNESS_OS_LOG_DEBUG=1`, and always for the few processes whose debug messages a check reads. See [Darling gaps](internals/darling-gaps.md#debug-level-os_log). |
+| `OS_ACTIVITY_MODE` | The variable macOS uses for os_log's debug level. [`crash_trace.c`](../compat/src/crash_trace.c), inserted into the apps, `launchservicesd` and the icon services, reads it once: debug-level os_log messages are dropped unless it is `debug`. The VM runners set it for a run with `SUGARPLUM_HARNESS_OS_LOG_DEBUG=1`, and always for the few processes whose debug messages a check reads. See [Darling gaps](internals/darling-gaps.md#debug-level-os_log). |

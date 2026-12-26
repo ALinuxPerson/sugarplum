@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runs stage/memory-entry-probe (overlays/src/memory_entry_probe.c) under Darling in its own isolated prefix and checks
+# Runs stage/memory-entry-probe (harness/probes/memory_entry_probe.c) under Darling in its own isolated prefix and checks
 # from Linux that a file-backed Mach memory entry really shares pages with the host file:
 #  - the probe runs with --file /Volumes/SystemRoot/tmp/sugarplum/<unique>.bin --hold-ms 5000;
 #  - while the child holds, this script writes pattern C into the host file /tmp/sugarplum/<unique>.bin

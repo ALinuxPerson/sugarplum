@@ -47,7 +47,8 @@ Guidance for coding agents working on Sugarplum.
 - [`flake.nix`](flake.nix) — Nix dev shell (`nix develop`, macOS keeps Apple's clang/`ar`/`otool`) and the Linux `sugarplum-windowserver` package; `.envrc` runs `use flake`.
 - [`crates/layer-readback/`](crates/layer-readback/src/lib.rs), inserted into every app (they run on Apple's SkyLight), interposes only the symbols in [`interposed.txt`](crates/layer-readback/interposed.txt).
 - [`scripts/extract-media.sh`](scripts/extract-media.sh) — Extracts Big Sur `20G1443` `dyld_shared_cache_x86_64` and system apps/resources from `InstallAssistant.pkg`. `just vm-bootstrap` ([`harness/vm/vm-bootstrap.sh`](harness/vm/vm-bootstrap.sh)) sets up a clean VM from the installer and the Darling archive; VM prefixes are assembled from scratch by [`sugarplum-vm-prefix.sh`](harness/tests/sugarplum-vm-prefix.sh), never copied from another prefix.
-- [`iosurface_limits_probe.c`](overlays/src/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
+- [`compat/`](compat/build-overlays.sh) holds the small libraries (`src/`) and the stand-ins and shims (`shims/`) that get Big Sur's binaries running on Darling. The SDDM session's files are in [`session/`](session/sugarplum-session.sh), and the test programs in `harness/probes/`.
+- [`iosurface_limits_probe.c`](harness/probes/iosurface_limits_probe.c) is a superseded limit override, kept for the archive.
 - **Gitignored (never commit)**: `media/`, `logs/`, `*.pkg`, `*.dmg`, `*.ota.zip`, `*.xwd`, `*.shm`, `*.sock`, `**/target/`, `dist/windowserver/`, `dist/overlays/`, `dist/apple-lsd/`, `dist/darling/`, `dist/dyld-cache-probe`, `dist/mldr/`, `dist/logs/`, `dist/*.tar.zst`, `__pycache__/`.
 
 ## Build & Verification Workflows
@@ -62,11 +63,11 @@ Guidance for coding agents working on Sugarplum.
 
 2. **Mach-O Overlays (run locally on macOS)**:
    ```bash
-   bash overlays/build-compat-overlays.sh
+   bash compat/build-overlays.sh
    cargo test --target x86_64-apple-darwin -p sugarplum-layer-readback -p sugarplum-sys
    ```
    - The tests run under Rosetta. If GNU binutils precedes Apple's tools in `PATH`, set `AR=/Library/Developer/CommandLineTools/usr/bin/ar`.
-   - `build-compat-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
+   - `build-overlays.sh` compiles with `-arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains`.
    - **Verify every rebuild**:
      - `LC_DYLD_INFO_ONLY` is present and `LC_DYLD_CHAINED_FIXUPS` is **absent** (`otool -l`) in every library and program it builds; the script fails otherwise. Darling's pinned `dyld` fails on chained fixups.
      - Check the ABI of a symbol to interpose against Big Sur `dyld_shared_cache_x86_64` before implementing (return and out-pointer widths like 1-byte `uint8_t *` vs 4-byte `int32_t *` matter).

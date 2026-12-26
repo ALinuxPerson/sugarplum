@@ -64,7 +64,7 @@ static int sugarplum_sandbox_check_by_audit_token(audit_token_t token, const cha
     return sandbox_check_by_audit_token(token, operation, type, first, second, third, fourth);
 }
 
-// overlays/build-compat-overlays.sh checks that there are two.
+// compat/build-overlays.sh checks that there are two.
 __attribute__((used)) static const struct {
     const void *replacement;
     const void *replacee;

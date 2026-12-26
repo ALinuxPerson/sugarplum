@@ -162,9 +162,9 @@ do_builds() {
 
 # ---------------------------------------------------------------- autologin
 # SDDM autologin into KDE Plasma for the VM user, so a rebooted VM is ready for the DRM runners. The file is rendered from
-# harness/session/sddm/sugarplum-autologin.conf; comment lines are not compared, so an equivalent hand-written file passes.
+# session/sddm/sugarplum-autologin.conf; comment lines are not compared, so an equivalent hand-written file passes.
 autologin_dst=/etc/sddm.conf.d/autologin.conf
-autologin_conf() { sed "s/@VM_USER@/$VM_USER/" "$root/harness/session/sddm/sugarplum-autologin.conf"; }
+autologin_conf() { sed "s/@VM_USER@/$VM_USER/" "$root/session/sddm/sugarplum-autologin.conf"; }
 check_autologin() {
     missing=0
     local have

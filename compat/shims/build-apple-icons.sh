@@ -4,7 +4,7 @@
 # it when it is out of date and stage the result in stage/apple-lsd (harness/vm/vm-current.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-here=harness/shims
+here=compat/shims
 root=${1:-media/icons/out/20G1443__MacOS}
 out=dist/apple-lsd/icons
 rm -rf "$out"

@@ -105,7 +105,7 @@ pub const ACTIVE_FOR: Duration = Duration::from_secs(1);
 /// so that QuartzCore keeps its context local.
 pub const FAILURE: i32 = 1000;
 
-/// The C ABI of the library, for the C shim in `overlays/src/layer_readback.c`: the replacements for
+/// The C ABI of the library, for the C shim in `crates/layer-readback/layer_readback.c`: the replacements for
 /// `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, which the shim lists in its `__DATA,__interpose` section, and what
 /// the shim's own replacements call once Apple's function has succeeded.
 #[allow(

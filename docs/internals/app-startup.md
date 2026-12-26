@@ -22,7 +22,7 @@ Build: Big Sur `20G1443`, Intel `x86_64`.
 - `NSBundle` plug-in loading returns Cocoa error 3584 with Darling's `libquarantine`. Big Sur's works. **[run]**
 - AppKit asks `IOSurface` for maximum width, height and row bytes during startup (QuartzCore `init_max_renderable_iosurface`), and can block there. See [IOSurface](iosurface-and-iokit.md). **[run]**
 - A lock cycle can hang startup: the main thread holds a URL's resource-cache lock and wants the LaunchServices database lock (Finder magnification, via `NSScreen`), while the Safari recommendation worker holds the database lock and wants the URL lock. **[run]**
-- Answering two private URL keys without LaunchServices avoids it: `_NSURLApplicationNapIsDisabledKey` and `_NSURLApplicationHighResolutionModeIsMagnifiedKey`. See the [probe](../../overlays/src/app_startup_metadata_probe.c). **[run]**
+- Answering two private URL keys without LaunchServices avoids it: `_NSURLApplicationNapIsDisabledKey` and `_NSURLApplicationHighResolutionModeIsMagnifiedKey`. See the [probe](../../compat/src/app_startup_metadata_probe.c). **[run]**
 
 ## Launch arguments
 

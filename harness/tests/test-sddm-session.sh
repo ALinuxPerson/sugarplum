@@ -13,7 +13,7 @@ cleanup() { [[ -z ${pid:-} ]] || kill "$pid" 2>/dev/null || true; rm -rf "$tmp";
 trap cleanup EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
-scripts=("$here/../session/sugarplum-session.sh" "$here/sugarplum-vm-session-app.sh" "$here/sugarplum-vm-sddm-session.sh"
+scripts=("$here/../../session/sugarplum-session.sh" "$here/sugarplum-vm-session-app.sh" "$here/sugarplum-vm-sddm-session.sh"
          "$here/sugarplum-vm-desktop.sh" "$here/sugarplum-vm-desktop-test.sh" "$here/sugarplum-vm-apps.sh" "$here/sugarplum-vm-dock-setup.sh" "$here/test-sddm-session.sh")
 for f in "${scripts[@]}"; do
     bash -n "$f"
@@ -26,17 +26,17 @@ else
     echo 'shellcheck not installed; skipped'
 fi
 
-desktop=$here/../session/sddm/sugarplum.desktop
+desktop=$here/../../session/sddm/sugarplum.desktop
 for want in 'Name=Sugarplum' 'Exec=/usr/local/bin/sugarplum-session' 'TryExec=/usr/local/bin/sugarplum-session' \
     'DesktopNames=sugarplum' 'Type=Application' '[Desktop Entry]'; do
     grep -qxF -- "$want" "$desktop" || fail "desktop file lacks '$want'"
 done
 grep -q '^Comment=.' "$desktop" || fail 'desktop file lacks Comment'
-conf=$here/../session/sddm/sugarplum-sddm.conf
+conf=$here/../../session/sddm/sugarplum-sddm.conf
 grep -qxF '[Users]' "$conf" || fail 'conf lacks [Users]'
 grep -qxF 'ReuseSession=false' "$conf" || fail 'conf lacks ReuseSession=false'
 grep -q '^#' "$conf" || fail 'conf lacks an explanatory comment'
-auto=$here/../session/sddm/sugarplum-autologin.conf
+auto=$here/../../session/sddm/sugarplum-autologin.conf
 for want in '[Autologin]' 'User=@VM_USER@' 'Session=plasma' 'Relogin=false'; do
     grep -qxF -- "$want" "$auto" || fail "autologin conf lacks '$want'"
 done
@@ -98,7 +98,7 @@ export PATH=$tmp/bin:$PATH FAKE_OUT=$tmp/out
 export SUGARPLUM_HARNESS_WORK=$tmp/work SUGARPLUM_HARNESS_WINDOWSERVER_BIN=$tmp/ws DPREFIX=$tmp/prefix
 export DISPLAY=:9 WAYLAND_DISPLAY=wayland-9 XDG_SESSION_ID=42 XDG_VTNR=3 XDG_SESSION_TYPE=wayland XDG_SEAT=seat0
 unset SUGARPLUM_HARNESS_KEYBOARD_LAYOUT XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT
-launcher=$here/../session/sugarplum-session.sh
+launcher=$here/../../session/sugarplum-session.sh
 work=$tmp/work
 
 # 1. The fake exits with status 3 right away.

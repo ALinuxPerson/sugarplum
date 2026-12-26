@@ -47,12 +47,12 @@ vm_build_table() {
         echo "windowserver|sugarplum/windowserver-build:debian13 $cross|dist/windowserver/sugarplum-windowserver|$rust scripts/build-windowserver.sh|bash scripts/build-windowserver.sh"
     fi
     cat <<EOF
-overlays|mac|dist/overlays/System dist/overlays/usr dist/overlays/probes dist/overlays/relay|$rust overlays harness/tools/skylight-client-probe.c|bash overlays/build-compat-overlays.sh
-finder|mac|dist/overlays/finder|overlays/src harness/shims|harness/shims/build-finder-compat.sh
-apple-lsd|mac|dist/apple-lsd/lsd|harness/shims|harness/shims/build-apple-lsd.sh
-apple-lsd-list|mac|dist/apple-lsd/list|harness/shims|harness/shims/build-apple-lsd-list.sh
-apple-db|mac|dist/apple-lsd/db|harness/shims|harness/shims/build-apple-db.sh
-apple-icons|mac|dist/apple-lsd/icons|harness/shims|harness/shims/build-apple-icons.sh
+overlays|mac|dist/overlays/System dist/overlays/usr dist/overlays/probes dist/overlays/relay|$rust compat harness/probes|bash compat/build-overlays.sh
+finder|mac|dist/overlays/finder|compat harness/probes|compat/shims/build-finder-compat.sh
+apple-lsd|mac|dist/apple-lsd/lsd|compat/shims|compat/shims/build-apple-lsd.sh
+apple-lsd-list|mac|dist/apple-lsd/list|compat/shims|compat/shims/build-apple-lsd-list.sh
+apple-db|mac|dist/apple-lsd/db|compat/shims|compat/shims/build-apple-db.sh
+apple-icons|mac|dist/apple-lsd/icons|compat/shims|compat/shims/build-apple-icons.sh
 dyld-cache-probe|$cross|dist/dyld-cache-probe|patches/dyld scripts/build-dyld-probe.sh|scripts/build-dyld-probe.sh --force
 darling|none|dist/darling|dist/$vm_darling.tar.zst|rm -rf dist/darling && mkdir dist/darling && tar --zstd --no-same-permissions -xf dist/$vm_darling.tar.zst -C dist/darling ${vm_darling_files[*]}
 EOF
@@ -153,11 +153,11 @@ vm_build_all() {
 # the VM must already have, because vm-bootstrap.sh installs it (Darling).
 vm_file_table() {
     local stage=sugarplum-work/stage probe=sugarplum-work/stage/dist/experiments/big-sur-cache o=dist/overlays f
-    for f in harness/tests/sugarplum-vm-*.sh harness/tests/sugarplum-vm-*.py harness/session/sugarplum-session.sh; do
+    for f in harness/tests/sugarplum-vm-*.sh harness/tests/sugarplum-vm-*.py session/sugarplum-session.sh; do
         echo "$f|$stage/${f##*/}|700"
     done
     for f in harness/tests/sugarplum-vm-*.gdb config/cache-allowlists/*-images.txt; do echo "$f|$stage/${f##*/}|644"; done
-    for f in sugarplum.desktop sugarplum-sddm.conf; do echo "harness/session/sddm/$f|$stage/sddm/$f|644"; done
+    for f in sugarplum.desktop sugarplum-sddm.conf; do echo "session/sddm/$f|$stage/sddm/$f|644"; done
     echo "config/cache-allowlists/calculator-boundary-selection.txt|$probe/calculator-boundary-selection.txt|644"
     echo "$o/System/Library/CoreServices/SystemVersion.plist|$probe/overlays/System/Library/CoreServices/SystemVersion.plist|644"
     echo "dist/dyld-cache-probe|$probe/dyld-cache-probe|755"

@@ -22,12 +22,12 @@ flags=(-arch x86_64 -mmacosx-version-min=11.0 "-Wl,-no_fixup_chains" -dynamiclib
 clang "${flags[@]}" -install_name /System/Library/PrivateFrameworks/RunningBoard.framework/Versions/A/RunningBoard \
     -compatibility_version 1.0.0 -current_version 505.100.9 -x c /dev/null -o "$out/RunningBoard"
 clang "${flags[@]}" -fblocks -install_name /usr/local/libexec/libapple-lsd-shim.dylib \
-    harness/shims/apple-lsd-shim.c -lbsm -o "$out/libapple-lsd-shim.dylib"
+    compat/shims/apple-lsd-shim.c -lbsm -o "$out/libapple-lsd-shim.dylib"
 clang "${flags[@]}" -install_name /usr/local/libexec/libapple-dock-prefs-shim.dylib \
-    harness/shims/apple-dock-prefs-shim.c -lbsm -o "$out/libapple-dock-prefs-shim.dylib"
+    compat/shims/apple-dock-prefs-shim.c -lbsm -o "$out/libapple-dock-prefs-shim.dylib"
 clang -arch x86_64 -mmacosx-version-min=11.0 -Wl,-no_fixup_chains -fblocks \
     -Wall -Wextra -Werror -framework Foundation -framework CoreFoundation \
-    harness/shims/sugarplum-runningboardd.m -o "$out/sugarplum-runningboardd"
+    compat/shims/sugarplum-runningboardd.m -o "$out/sugarplum-runningboardd"
 for file in "$out/RunningBoard" "$out/libapple-lsd-shim.dylib" "$out/libapple-dock-prefs-shim.dylib" "$out/sugarplum-runningboardd"; do
     commands=$(otool -l "$file")
     [[ $commands == *LC_DYLD_INFO_ONLY* && $commands != *LC_DYLD_CHAINED_FIXUPS* ]]

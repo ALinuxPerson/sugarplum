@@ -121,7 +121,7 @@ wire!(newtype u64: HotKeyId);
 
 /// The number the server gives a show or hide request, by which the client that carried it out completes it
 /// ([`CompleteServiceReq`]).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServiceRequestId(pub u32);
 
 wire!(newtype Field: ServiceRequestId);

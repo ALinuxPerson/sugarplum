@@ -12,11 +12,10 @@ use super::{
 };
 use crate::requests::{
     CopyColorSpace, CopyDisplayInfoDictionary, CopySessionClientDictionary, CopySpaces,
-    CopySpacesForWindows, DequeueHideOrShowServiceReq, DisplayGetPresetCount,
-    DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale, GetOnScreenWindowCount,
-    GetPortStreamOutofline, GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates,
-    GetWindowListWithTags, IsSymbolicHotKeyEnabled, RegisterColorSpace,
-    ReserveStructuralRegionIDRange,
+    CopySpacesForWindows, DisplayGetPresetCount, DisplayGetRefreshTiming, GetConnectionProperty,
+    GetCursorScale, GetOnScreenWindowCount, GetPortStreamOutofline,
+    GetSymbolicHotKeyRepresentation, GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags,
+    IsSymbolicHotKeyEnabled,
 };
 use crate::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 
@@ -141,18 +140,9 @@ impl WordsRoutine for GetSymbolicHotKeyRepresentation {
 impl WordsRoutine for IsSymbolicHotKeyEnabled {
     const REPLY_WORDS: usize = 1;
 }
-impl WordsRoutine for RegisterColorSpace {
-    const REPLY_WORDS: usize = 1;
-}
-impl WordsRoutine for DequeueHideOrShowServiceReq {
-    const REPLY_WORDS: usize = 4;
-}
 impl WordsRoutine for DisplayGetPresetCount {
     const REPLY_WORDS: usize = 1;
 }
 impl WordsRoutine for DisplayGetRefreshTiming {
     const REPLY_WORDS: usize = 4;
-}
-impl WordsRoutine for ReserveStructuralRegionIDRange {
-    const REPLY_WORDS: usize = 2;
 }

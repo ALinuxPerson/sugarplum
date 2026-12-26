@@ -16,10 +16,9 @@ use super::{
     OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply,
 };
 use crate::requests::{
-    BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
-    GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOrderingGroup, GetWindowOwner,
-    GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2,
-    GetWindowTags, GetWindowTransform, WindowRoutingRecordsForScreenLocation,
+    BlockWindowOrdering, FindWindow, GetWindowDepth, GetWindowMovementGroup,
+    GetWindowOrderingGroup, GetWindowResolution, GetWindowShapeBounds, GetWindowSnappingRects2,
+    GetWindowTransform, WindowRoutingRecordsForScreenLocation,
 };
 
 impl ReplyMessage for FindWindowReply {
@@ -158,14 +157,8 @@ impl ReplyMessage for OrderingGroupReply {
 
 words_routines! {
     BlockWindowOrdering = 1,
-    GetWindowLevel = 1,
     GetWindowResolution = 1,
     GetWindowDepth = 1,
-    GetWindowColorProfile = 1,
-    GetWindowTags = 2,
-    GetWindowOwner = 3,
-    GetWindowRightHolder = 1,
     GetWindowShapeBounds = 4,
-    CopyManagedDisplayForWindow = 4,
     GetWindowTransform = 7,
 }

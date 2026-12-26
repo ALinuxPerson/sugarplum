@@ -2,11 +2,10 @@
 
 use sugarplum_models::{
     ColorSpaceId, ConnectionId, HostTime, MessageId, PortHandle, PortKind, SpaceMask,
-    TransformPlacement, WindowId,
+    TransformPlacement, WindowId, WindowLevel,
 };
 use sugarplum_skylight_protocol::formats::region::Region;
 use sugarplum_skylight_protocol::message::Message;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::request::{Call, decode};
 use sugarplum_skylight_protocol::routine::{ReplyMessage, RequestMessage};
 use sugarplum_skylight_protocol::window::*;
@@ -144,7 +143,9 @@ fn a_window_right_is_asked_for_and_answered_as_recorded() {
     };
     assert_eq!(decoded, Call::Window(WindowCall::RightHolder(request)));
     assert_eq!(decoded.encode(), Some(recorded));
-    let reply = ReplyMessage::encode(&WordsReply::<GetWindowRightHolder, 1>::new([0x3793]));
+    let reply = ReplyMessage::encode(&GetWindowRightHolderReply {
+        holder: ConnectionId(0x3793),
+    });
     assert_eq!(reply.len(), 40);
     assert_eq!(
         Message::parse(&reply).unwrap().body[8..],
@@ -200,7 +201,9 @@ fn recorded_requests_have_the_fields_the_stubs_read() {
     assert_eq!(Message::parse(&ours).unwrap().header.size, 68);
     assert_eq!(Message::parse(&ours).unwrap().body[..8], message.body[..8]);
     // GetWindowLevel's reply is a status and one word, 40 bytes.
-    let reply = ReplyMessage::encode(&WordsReply::<GetWindowLevel, 1>::new([0]));
+    let reply = ReplyMessage::encode(&GetWindowLevelReply {
+        level: WindowLevel::Normal,
+    });
     assert_eq!(reply.len(), 40);
     // The kCGSWindowTitle property: key and a one-object plist.
     let title = find(29248)[0].0.clone();

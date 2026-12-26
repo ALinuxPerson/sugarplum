@@ -5,9 +5,9 @@ use std::time::Duration;
 use euclid::Transform2D;
 use sugarplum_models::{ConnectionId, DesktopPoint, ReturnCode, TransformPlacement, WindowLocal};
 use sugarplum_skylight_protocol::formats::region::Region;
-use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    FoundWindow, GetWindowRightHolder, GetWindowTransform, WindowRight, WindowTransformReply,
+    FoundWindow, GetWindowOwnerReply, GetWindowRightHolder, GetWindowRightHolderReply,
+    GetWindowTransform, WindowRight, WindowTransformReply,
 };
 
 use crate::limits::MAX_BLOB_BYTES;
@@ -48,22 +48,26 @@ impl<B: Backings> WindowServer<B> {
     }
 }
 
-/// The words of a `GetWindowOwner` reply: the owner, the caller's access bits and the window's sharing state. The last two
-/// are the recorded constants (docs/reference/windowserver-mig/windows.md, "GetWindowOwner"): no sharing state is kept.
-pub(super) const fn owner_words(owner: ConnectionId) -> [u32; 3] {
-    [owner.0, 0x1_0000, 1]
+/// The answer to `GetWindowOwner`. The access bits and the sharing state are the recorded constants
+/// (docs/reference/windowserver-mig/windows.md, "GetWindowOwner"): no sharing state is kept.
+pub(super) const fn window_owner(owner: ConnectionId) -> GetWindowOwnerReply {
+    GetWindowOwnerReply {
+        owner,
+        access: 0x1_0000,
+        sharing: 1,
+    }
 }
 
 /// The answer to `GetWindowRightHolder` for a window of `owner`: no right is ever given to another connection here, so the
 /// owner has them all.
 pub(super) fn right_holder(
     right: WindowRight,
-    owner: ConnectionId,
+    holder: ConnectionId,
 ) -> Answer<GetWindowRightHolder> {
     if !right.is_known() {
         return Err(Reason::NoWindowRight(right).with(ReturnCode::CG_FAILURE));
     }
-    Ok(WordsReply::new([owner.0]))
+    Ok(GetWindowRightHolderReply { holder })
 }
 
 /// The reply to `GetWindowTransform` for `win`, or for a window at the desktop's origin that has no transforms. A placement

@@ -1,6 +1,6 @@
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, DesktopRect, EventMask, GroupOrdering, MessageId, PortHandle,
-    TransformPlacement, WindowId, WindowLocal, WindowPoint, WindowTags,
+    ColorSpaceId, ConnectionId, DesktopRect, DisplayUuid, EventMask, GroupOrdering, MessageId,
+    PortHandle, TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowPoint, WindowTags,
 };
 use sugarplum_skylight_protocol_base::message::{HEADER_LEN, Message};
 use sugarplum_skylight_protocol_base::routine::{Reply, ReplyMessage, RequestMessage};
@@ -425,4 +425,45 @@ fn a_snapping_reply_counts_what_it_has_no_room_for() {
     // A window that does not exist: no frame, which is not the frame of an empty window.
     let bytes = reply(0, 0).encode();
     assert_eq!(bytes[bytes.len() - 32..], [0xff; 32]);
+}
+
+#[test]
+fn the_whole_replies_of_the_getters_that_have_a_value_or_two() {
+    fn whole(reply: &impl ReplyMessage, id: u32, words: &[u32]) {
+        let size = 36 + 4 * words.len() as u32;
+        let expected = [&[0, size, 0, 0, 0, id, 0, 1, 0], words].concat();
+        let expected: Vec<u8> = expected.into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(reply.encode(), expected, "{id}");
+    }
+    for level in [-2_147_483_603, 23, 24, i32::MIN, i32::MAX] {
+        let reply = GetWindowLevelReply {
+            level: WindowLevel::from(level),
+        };
+        whole(&reply, 29313, &[level.cast_unsigned()]);
+    }
+    // The tags past 63 are not sent.
+    let mut tags = WindowTags::from_low_u64(0x0807_0605_0403_0201);
+    tags.insert(WindowTags::bit(64));
+    whole(
+        &GetWindowTagsReply { tags },
+        29346,
+        &[0x0403_0201, 0x0807_0605],
+    );
+    let color_space = ColorSpaceId(0xdf7d_28d9);
+    whole(
+        &GetWindowColorProfileReply { color_space },
+        29553,
+        &[0xdf7d_28d9],
+    );
+    let holder = ConnectionId(0x3793);
+    whole(&GetWindowRightHolderReply { holder }, 29316, &[0x3793]);
+    let owner = GetWindowOwnerReply {
+        owner: ConnectionId(0x3333),
+        access: 0x1_0000,
+        sharing: 1,
+    };
+    whole(&owner, 29370, &[0x3333, 0x1_0000, 1]);
+    let display = DisplayUuid::from_bytes(std::array::from_fn(|at| at as u8 + 1));
+    let words = [0x0403_0201, 0x0807_0605, 0x0c0b_0a09, 0x100f_0e0d];
+    whole(&CopyManagedDisplayForWindowReply { display }, 29671, &words);
 }

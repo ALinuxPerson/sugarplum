@@ -173,7 +173,8 @@ mod tests {
         GetOnScreenWindowCount, GetSymbolicHotKeyRepresentation,
         GetSymbolicHotKeyRepresentationReply, GetWindowListWithTags, GetWindowListWithTagsReply,
         HotKeyRepresentation, HotKeyTrigger, IsSymbolicHotKeyEnabled, KeyEquivalent,
-        RegisterColorSpace, SetSymbolicHotKeyEnabled, recorded_color_space,
+        RegisterColorSpace, RegisterColorSpaceReply, SetSymbolicHotKeyEnabled,
+        recorded_color_space,
     };
     use crate::handshake::{
         ClientFlags, ConnectionGetPidAndVersionReply, GetCoreGraphicsServerVersionReply,
@@ -443,7 +444,9 @@ mod tests {
         );
         assert_eq!(
             as_recorded(
-                &ReplyMessage::encode(&WordsReply::<RegisterColorSpace, 1>::new([0x7ba0_6ee3])),
+                &ReplyMessage::encode(&RegisterColorSpaceReply {
+                    id: ColorSpaceId(0x7ba0_6ee3)
+                }),
                 &recorded::REGISTER_COLOR_SPACE_REPLY
             ),
             recorded::REGISTER_COLOR_SPACE_REPLY

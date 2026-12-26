@@ -16,7 +16,7 @@ use sugarplum_windowserver_base::{Config, Outgoing, WindowServer, limits};
 
 use crate::support::{
     NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status,
-    window_region, word,
+    window_region, word, words_reply,
 };
 
 #[test]
@@ -658,4 +658,56 @@ fn a_connection_registers_a_limited_number_of_cursors() {
         assert_eq!(register("one more", for_session), 1000);
         assert_eq!(register("0", for_session), 0, "a name it has");
     }
+}
+
+#[test]
+fn ids_and_show_or_hide_requests_are_answered_with_these_whole_messages() {
+    use sugarplum_models::{ColorSpaceId, ProcessSerialNumber};
+    use sugarplum_skylight_protocol::connection::{
+        AppShowHideOp, DequeueHideOrShowServiceReq, RegisterColorSpace,
+        ReserveStructuralRegionIDRange, recorded_color_space,
+    };
+    let mut server = server();
+    let (client, _) = client_with_window(&mut server, 2170);
+    let color_space = recorded_color_space(ColorSpaceId(0x7ba0_6ee3)).unwrap();
+    let register = RegisterColorSpace { color_space }.encode();
+    let fx = send(&mut server, client, 2170, 5, PortKind::Session, &register);
+    let expected = words_reply::<RegisterColorSpace>(&[0x7ba0_6ee3]);
+    assert_eq!(reply(&fx), expected);
+    for first in [1, 1001] {
+        let expected = words_reply::<ReserveStructuralRegionIDRange>(&[first, 0]);
+        assert_eq!(reserve(&mut server, client, 2170, 1000), expected);
+    }
+    let psn = ProcessSerialNumber {
+        high: 0,
+        low: 0x2f02f,
+    };
+    register_application(&mut server, client, 2170, psn);
+    let mut ask = |request: Vec<u8>| ask(&mut server, client, 2170, 5, &request);
+    let nothing = words_reply::<DequeueHideOrShowServiceReq>(&[0; 4]);
+    assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
+    for (op, words) in [(7, [3, 1, 0, 0x2f02f]), (2, [2, 2, 0, 0x2f02f])] {
+        ask(AppShowHideOp { op, psn }.encode());
+        let expected = words_reply::<DequeueHideOrShowServiceReq>(&words);
+        assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), expected);
+    }
+    assert_eq!(ask(DequeueHideOrShowServiceReq.encode()), nothing);
+}
+
+/// Register an application of the process with this number.
+fn register_application(
+    server: &mut WindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    psn: sugarplum_models::ProcessSerialNumber,
+) {
+    use sugarplum_skylight_protocol::session::{CreateApplication, Word};
+    let create = CreateApplication {
+        psn,
+        pid: Pid(pid),
+        name: "TextEdit".into(),
+        constants: [Word(0); 3],
+        trailer: [Word(0); 3],
+    };
+    assert_eq!(status(server, client, pid, &create), 0);
 }

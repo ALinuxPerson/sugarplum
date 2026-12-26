@@ -1,9 +1,11 @@
 //! The color spaces clients register, which any client may ask for by identifier.
 
 use sugarplum_models::ReturnCode;
-use sugarplum_skylight_protocol::connection::{CopyColorSpace, RegisterColorSpace};
+use sugarplum_skylight_protocol::connection::{
+    CopyColorSpace, RegisterColorSpace, RegisterColorSpaceReply,
+};
 use sugarplum_skylight_protocol::message::MigError;
-use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
+use sugarplum_skylight_protocol::replies::ArrayReply;
 
 use crate::Backings;
 use crate::limits::MAX_COLOR_SPACE_BYTES;
@@ -39,6 +41,6 @@ impl Handler for RegisterColorSpace {
         let Some(id) = cx.server.color_spaces.register(color_space) else {
             return Err(Reason::ColorSpaceLimit { bytes }.with(ReturnCode::CG_FAILURE));
         };
-        Ok(WordsReply::new([id.0]))
+        Ok(RegisterColorSpaceReply { id })
     }
 }

@@ -15,18 +15,18 @@ use sugarplum_skylight_protocol::connection::{
     AcceleratorForDisplayNumber, AcceleratorForDisplayNumberReply, AcceleratorId, AppShowHideOp,
     CoalesceEventsInMask, CompleteServiceReq, ConnectionCall, ConnectionReply,
     ConnectionSetSpinning, CopySessionClientDictionary, CopySpaces, CopySpacesForWindows,
-    DequeueHideOrShowServiceReq, DisableUpdateForConnection, DisplayChangedSeedCheckValidity,
-    DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess, ExitSpecialKeyMode,
-    ForceWaitCursorActive, GetConnectionProperty, GetCursorScale, GetCursorScaleReply,
-    GetOnScreenWindowCount, GetPortStreamOutofline, GetRealtimeDisplayDataShmemPort,
-    GetRealtimeDisplayDataShmemPortReply, GetWindowListWithTags, GetWindowListWithTagsReply,
-    InterruptMenuBarReveal, IsCursorRegistered, IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS,
-    ObscureCursor, ReenableUpdateForConnectionSync, ServiceRequestId, SetAuxConn,
-    SetBackgroundEventMaskAndShape, SetConnectionProperty, SetEventCapture,
-    SetGlobalHotKeyOperatingMode, SetKeyTranslationTable, SetPressureConfigurationOverride,
-    SetRegisteredCursor, ShowCursor, StructuralRegionSetClippedByWindow,
-    StructuralRegionSetEventMask, StructuralRegionSetShape, TrackingRegionSetIsEnabled,
-    session_dictionary,
+    DequeueHideOrShowServiceReq, DequeueHideOrShowServiceReqReply, DisableUpdateForConnection,
+    DisplayChangedSeedCheckValidity, DisplayGetRefreshTiming, EnsureSpaceSwitchToActiveProcess,
+    ExitSpecialKeyMode, ForceWaitCursorActive, GetConnectionProperty, GetCursorScale,
+    GetCursorScaleReply, GetOnScreenWindowCount, GetPortStreamOutofline,
+    GetRealtimeDisplayDataShmemPort, GetRealtimeDisplayDataShmemPortReply, GetWindowListWithTags,
+    GetWindowListWithTagsReply, InterruptMenuBarReveal, IsCursorRegistered,
+    IsSymbolicHotKeyEnabled, MAX_LISTED_WINDOWS, ObscureCursor, ReenableUpdateForConnectionSync,
+    ServiceRequestId, SetAuxConn, SetBackgroundEventMaskAndShape, SetConnectionProperty,
+    SetEventCapture, SetGlobalHotKeyOperatingMode, SetKeyTranslationTable,
+    SetPressureConfigurationOverride, SetRegisteredCursor, ShowCursor,
+    StructuralRegionSetClippedByWindow, StructuralRegionSetEventMask, StructuralRegionSetShape,
+    TrackingRegionSetIsEnabled, session_dictionary,
 };
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::replies::{ArrayReply, WordsReply};
@@ -370,9 +370,8 @@ impl Handler for DequeueHideOrShowServiceReq {
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let next = cx.app()?.service_requests.pop_front();
-        Ok(WordsReply::new(next.map_or([0; 4], |next| {
-            [next.op, next.id.0, next.psn.high, next.psn.low]
-        })))
+        let ServiceRequest { id, op, psn } = next.unwrap_or_default();
+        Ok(DequeueHideOrShowServiceReqReply { op, id, psn })
     }
 }
 

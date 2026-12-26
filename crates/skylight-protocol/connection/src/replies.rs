@@ -3,15 +3,18 @@
 mod base;
 mod impls;
 
-use sugarplum_models::{KeyFocusId, ProcessSerialNumber, SymbolicHotKey, WindowId};
+use sugarplum_models::{
+    ColorSpaceId, KeyFocusId, ProcessSerialNumber, StructuralRegionId, SymbolicHotKey, WindowId,
+};
 use sugarplum_skylight_protocol_base::reply;
 
 use super::requests::{
-    AcceleratorForDisplayNumber, GetKeyFocusProcess, GetRealtimeDisplayDataShmemPort,
-    GetSymbolicHotKeyValue, RegisterCursorImages, ServiceForDisplayNumber,
+    AcceleratorForDisplayNumber, DequeueHideOrShowServiceReq, GetKeyFocusProcess,
+    GetRealtimeDisplayDataShmemPort, GetSymbolicHotKeyValue, RegisterColorSpace,
+    RegisterCursorImages, ReserveStructuralRegionIDRange, ServiceForDisplayNumber,
     StealKeyFocusReturningID,
 };
-use super::{AcceleratorId, CursorSeed, HotKeyRepresentation, KeyEquivalent};
+use super::{AcceleratorId, CursorSeed, HotKeyRepresentation, KeyEquivalent, ServiceRequestId};
 
 pub use base::*;
 
@@ -143,5 +146,45 @@ reply! {
         /// The accelerator's own number, not the request's unit: for a framebuffer without a GPU both come from one counter,
         /// so they are equal in every sample.
         id: AcceleratorId,
+    }
+}
+
+reply! {
+    /// The reply to [`RegisterColorSpace`](super::RegisterColorSpace): the color space's name.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and the identifier.
+    RegisterColorSpaceReply for RegisterColorSpace, 40 bytes
+    status body {
+        /// The identifier, which `CopyColorSpace` then takes from any client.
+        id: ColorSpaceId,
+    }
+}
+
+reply! {
+    /// The reply to [`DequeueHideOrShowServiceReq`](super::DequeueHideOrShowServiceReq): the request.
+    ///
+    /// - **Layout:** 52 bytes: a status of 0, the operation, the request's id and the process serial number (high, low).
+    ///
+    /// Our server answers zeros when no request waits.
+    DequeueHideOrShowServiceReqReply for DequeueHideOrShowServiceReq, 52 bytes
+    status body {
+        /// The operation.
+        op: u32,
+        /// The id to complete the request by.
+        id: ServiceRequestId,
+        /// The process that is to show or hide.
+        psn: ProcessSerialNumber,
+    }
+}
+
+reply! {
+    /// The reply to [`ReserveStructuralRegionIDRange`](super::ReserveStructuralRegionIDRange): the range.
+    ///
+    /// - **Layout:** 44 bytes: a status of 0 and the first id as a `u64`, low word first.
+    /// - **Samples:** 1 decoded, where the id is `0xfb3`.
+    ReserveStructuralRegionIDRangeReply for ReserveStructuralRegionIDRange, 44 bytes
+    status body {
+        /// The first id of the range. The others follow it.
+        first: StructuralRegionId,
     }
 }

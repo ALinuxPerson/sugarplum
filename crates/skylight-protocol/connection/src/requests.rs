@@ -21,10 +21,12 @@ use super::{
     PressureConfiguration, SerializedColorSpace, ServiceRequestId, SpecialKey, UndecodedWords,
 };
 use crate::replies::{
-    AcceleratorForDisplayNumberReply, GetCursorScaleReply, GetKeyFocusProcessReply,
-    GetRealtimeDisplayDataShmemPortReply, GetSymbolicHotKeyRepresentationReply,
-    GetSymbolicHotKeyValueReply, GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply,
-    ServiceForDisplayNumberReply, StealKeyFocusReturningIDReply,
+    AcceleratorForDisplayNumberReply, DequeueHideOrShowServiceReqReply, GetCursorScaleReply,
+    GetKeyFocusProcessReply, GetRealtimeDisplayDataShmemPortReply,
+    GetSymbolicHotKeyRepresentationReply, GetSymbolicHotKeyValueReply,
+    GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply, RegisterColorSpaceReply,
+    ReserveStructuralRegionIDRangeReply, ServiceForDisplayNumberReply,
+    StealKeyFocusReturningIDReply,
 };
 
 pub use base::*;
@@ -401,12 +403,11 @@ request! {
     ///
     /// - **Request:** session port, 56 bytes, complex: one out-of-line descriptor, the NDR record and the byte count,
     ///   which must be the descriptor's size.
-    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word, the identifier, which
-    ///   `CopyColorSpace` then takes from any client.
+    /// - **Reply:** [`RegisterColorSpaceReply`](super::RegisterColorSpaceReply).
     /// - **Samples:** 8, of one payload: the 3834-byte binary plist of an ICC profile, the same bytes
     ///   [`recorded_color_space`](super::recorded_color_space) has for `0x7ba06ee3`.
     #[derive(Eq)]
-    RegisterColorSpace = 29853 -> WordsReply<Self, 1> {
+    RegisterColorSpace = 29853 -> RegisterColorSpaceReply {
         /// The color space.
         color_space: SerializedColorSpace as OutOfLine,
     }
@@ -463,11 +464,10 @@ request! {
 request! {
     /// `DequeueHideOrShowServiceReq` (29448): take the next show or hide request for this process.
     ///
-    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of four words: the operation, the
-    ///   request id, and the process serial number.
+    /// - **Reply:** [`DequeueHideOrShowServiceReqReply`](super::DequeueHideOrShowServiceReqReply).
     /// - **Samples:** 10. The operation is 3 in 6 and 2 in 4; it is not the request's own operation word, which is 7
     ///   where this one is 3.
-    DequeueHideOrShowServiceReq = 29448 -> WordsReply<Self, 4>
+    DequeueHideOrShowServiceReq = 29448 -> DequeueHideOrShowServiceReqReply
 }
 request! {
     /// `IsCursorRegistered` (29329): whether a cursor name is registered.
@@ -698,11 +698,10 @@ request! {
 request! {
     /// `ReserveStructuralRegionIDRange` (29645): reserve a range of structural region ids.
     ///
-    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of two words, the first id as a
-    ///   `u64`.
-    /// - **Samples:** 12, each of 1000 ids (`0x3e8`). The first id is `0xfb3` in the one decoded.
+    /// - **Reply:** [`ReserveStructuralRegionIDRangeReply`](super::ReserveStructuralRegionIDRangeReply).
+    /// - **Samples:** 12, each of 1000 ids (`0x3e8`).
     #[derive(Copy)]
-    ReserveStructuralRegionIDRange = 29645 -> WordsReply<Self, 2> {
+    ReserveStructuralRegionIDRange = 29645 -> ReserveStructuralRegionIDRangeReply {
         /// How many ids to reserve.
         count: u32,
         /// Not understood: 0.

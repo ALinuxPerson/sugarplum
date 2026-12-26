@@ -257,3 +257,12 @@ pub(crate) fn status(
 ) -> i32 {
     retcode(&ask(server, client, pid, 5, &request.encode()))
 }
+
+/// The bytes of a whole reply without descriptors: a status of 0 and these words.
+pub(crate) fn words_reply<R: RequestMessage>(words: &[u32]) -> Vec<u8> {
+    let size = 36 + 4 * words.len() as u32;
+    let id = R::ID.0.cast_unsigned() + 100;
+    let mut whole = vec![0, size, 0, 0, 0, id, 0, 1, 0];
+    whole.extend(words);
+    whole.into_iter().flat_map(u32::to_le_bytes).collect()
+}

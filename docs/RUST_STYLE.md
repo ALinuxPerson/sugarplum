@@ -150,7 +150,7 @@ The labels come in this order, each at most once, and each ends with a period:
 - A request names its reply in code too, as `RequestMessage::Reply`: `request! { OrderWindow = 29210 -> () { … } }`.
   - `()` is a status alone. Use it also for a routine whose clients send no reply port, if the server answers a request that has one.
   - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share.
-  - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type. Some older routines still answer typed values through it, such as `GetWindowLevel` and `GetWindowOwner`.
+  - Give any other new reply a type of its own, also for a single value that has a type, such as a `SpaceId`. Use `WordsReply` in a new request only for words that have no type.
 - The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
 - This also covers the messages written by hand. Fields are documented as usual.
 

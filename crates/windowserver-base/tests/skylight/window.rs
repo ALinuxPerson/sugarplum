@@ -17,7 +17,7 @@ use sugarplum_windowserver_base::WindowServer;
 
 use crate::support::{
     NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
-    release, reply, retcode, send, server, shaped_client, status, window_region, word,
+    release, reply, retcode, send, server, shaped_client, status, window_region, word, words_reply,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -1192,4 +1192,73 @@ fn nothing_is_left_of_a_window_that_was_released_or_whose_connection_closed() {
     // The process is still there, on its other connection.
     let third = client_window(&mut server, other, PID);
     assert_eq!(server.window(key(third)).unwrap().attributes(), &fresh);
+}
+
+#[test]
+fn what_a_window_is_asked_is_answered_with_these_whole_messages() {
+    use sugarplum_models::{ConnectionId, WindowLevel};
+    use sugarplum_skylight_protocol::window::{
+        CopyManagedDisplayForWindow, GetWindowColorProfile, GetWindowLevel, GetWindowOwner,
+        GetWindowRightHolder, GetWindowTags, SetWindowColorProfile, SetWindowLevel,
+        SetWindowListTags, WindowRight,
+    };
+    fn whole<R: RequestMessage>(
+        server: &mut WindowServer<NoPixels>,
+        client: ConnectionId,
+        request: &R,
+        words: &[u32],
+    ) {
+        let reply = ask(server, client, 1900, 5, &request.encode());
+        assert_eq!(reply, words_reply::<R>(words), "{:?}", R::ID);
+    }
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 1900);
+    whole(&mut server, client, &GetWindowLevel { wid }, &[0]);
+    // A level with a name, two without, and the least and the greatest number.
+    for level in [i32::MIN + 25, 23, -7, i32::MIN, i32::MAX] {
+        let set = SetWindowLevel {
+            wid,
+            level: WindowLevel::from(level),
+        };
+        assert_eq!(status(&mut server, client, 1900, &set), 0);
+        let words = [level.cast_unsigned()];
+        whole(&mut server, client, &GetWindowLevel { wid }, &words);
+    }
+    whole(&mut server, client, &GetWindowTags { wid }, &[0, 0]);
+    let set = SetWindowListTags {
+        windows: vec![wid],
+        tags: WindowTags::from_low_u64(0x8000_0001_0009_0401),
+        clear: false,
+    };
+    assert_eq!(status(&mut server, client, 1900, &set), 0);
+    let words = [0x0009_0401, 0x8000_0001];
+    whole(&mut server, client, &GetWindowTags { wid }, &words);
+    let default = [0xdf7d_28d9];
+    whole(
+        &mut server,
+        client,
+        &GetWindowColorProfile { wid },
+        &default,
+    );
+    let set = SetWindowColorProfile {
+        wid,
+        color_space: ColorSpaceId(0x7ba0_6ee3),
+    };
+    assert_eq!(status(&mut server, client, 1900, &set), 0);
+    let words = [0x7ba0_6ee3];
+    whole(&mut server, client, &GetWindowColorProfile { wid }, &words);
+    let right = WindowRight(4);
+    let holder = GetWindowRightHolder { wid, right };
+    whole(&mut server, client, &holder, &[client.0]);
+    let owner = [client.0, 0x1_0000, 1];
+    whole(&mut server, client, &GetWindowOwner { wid }, &owner);
+    let display = CopyManagedDisplayForWindow { wid };
+    whole(&mut server, client, &display, &[u32::MAX; 4]);
+    // The menu bar: nobody has it until an app is in front, and WindowServer owns it.
+    let wid = WindowId::MENU_BAR;
+    whole(&mut server, client, &GetWindowLevel { wid }, &[24]);
+    let holder = GetWindowRightHolder { wid, right };
+    whole(&mut server, client, &holder, &[0]);
+    let owner = [0, 0x1_0000, 1];
+    whole(&mut server, client, &GetWindowOwner { wid }, &owner);
 }

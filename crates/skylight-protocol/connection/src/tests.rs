@@ -1,8 +1,8 @@
 use euclid::{point2, size2};
 use sugarplum_models::{
-    ConnectionId, DisplayId, DisplayUuid, EventFlags, EventMask, KeyFocusId, KeyFocusOptions,
-    PixelSize, PortHandle, ProcessSerialNumber, StructuralRegionId, UpdateSeed, VirtualKeycode,
-    WindowId,
+    ColorSpaceId, ConnectionId, DisplayId, DisplayUuid, EventFlags, EventMask, KeyFocusId,
+    KeyFocusOptions, PixelSize, PortHandle, ProcessSerialNumber, StructuralRegionId, UpdateSeed,
+    VirtualKeycode, WindowId,
 };
 use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_skylight_protocol_base::formats::region::Region;
@@ -497,4 +497,31 @@ fn bytes_that_do_not_read_are_carried_unchanged() {
         assert_eq!(decoded, request);
         assert_eq!(decoded.color_space.as_ref(), bytes);
     }
+}
+
+#[test]
+fn the_whole_replies_that_are_ids_or_a_show_or_hide_request() {
+    fn whole(reply: &impl ReplyMessage, id: u32, words: &[u32]) {
+        let size = 36 + 4 * words.len() as u32;
+        let expected = [&[0, size, 0, 0, 0, id, 0, 1, 0], words].concat();
+        let expected: Vec<u8> = expected.into_iter().flat_map(u32::to_le_bytes).collect();
+        assert_eq!(reply.encode(), expected, "{id}");
+    }
+    let id = ColorSpaceId(0x7ba0_6ee3);
+    whole(&RegisterColorSpaceReply { id }, 29953, &[0x7ba0_6ee3]);
+    let request = DequeueHideOrShowServiceReqReply {
+        op: 3,
+        id: ServiceRequestId(0xc),
+        psn: ProcessSerialNumber {
+            high: 1,
+            low: 0x2f02f,
+        },
+    };
+    whole(&request, 29548, &[3, 0xc, 1, 0x2f02f]);
+    let first = StructuralRegionId(0x1_0000_0fb3);
+    whole(
+        &ReserveStructuralRegionIDRangeReply { first },
+        29745,
+        &[0xfb3, 1],
+    );
 }

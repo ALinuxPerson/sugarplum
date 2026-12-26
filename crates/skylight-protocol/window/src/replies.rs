@@ -5,13 +5,16 @@ mod impls;
 
 use euclid::Transform2D;
 use sugarplum_models::{
-    ColorSpaceId, ConnectionId, Desktop, DesktopRect, PixelScale, WindowId, WindowLocal,
-    WindowPoint,
+    ColorSpaceId, ConnectionId, Desktop, DesktopRect, DisplayUuid, PixelScale, WindowId,
+    WindowLevel, WindowLocal, WindowPoint, WindowTags,
 };
 use sugarplum_skylight_protocol_base::reply;
 
 use super::SnappingEdges;
-use super::requests::CreateWindow;
+use super::requests::{
+    CopyManagedDisplayForWindow, CreateWindow, GetWindowColorProfile, GetWindowLevel,
+    GetWindowOwner, GetWindowRightHolder, GetWindowTags,
+};
 
 pub use base::*;
 
@@ -123,6 +126,78 @@ reply! {
         one: u32,
         /// The color space identifier.
         color_space: ColorSpaceId,
+    }
+}
+
+reply! {
+    /// The reply to [`GetWindowLevel`](super::GetWindowLevel): the window's level.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and the level as an `i32`.
+    GetWindowLevelReply for GetWindowLevel, 40 bytes
+    status body {
+        /// The level.
+        level: WindowLevel,
+    }
+}
+
+reply! {
+    /// The reply to [`GetWindowTags`](super::GetWindowTags): the window's tags.
+    ///
+    /// - **Layout:** 44 bytes: a status of 0 and the low 64 tag bits, low word first.
+    GetWindowTagsReply for GetWindowTags, 44 bytes
+    status body {
+        /// The tags. Only the low 64 are sent, as in every message.
+        tags: WindowTags,
+    }
+}
+
+reply! {
+    /// The reply to [`GetWindowColorProfile`](super::GetWindowColorProfile): the window's color space.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and the identifier.
+    GetWindowColorProfileReply for GetWindowColorProfile, 40 bytes
+    status body {
+        /// The color space's identifier.
+        color_space: ColorSpaceId,
+    }
+}
+
+reply! {
+    /// The reply to [`GetWindowRightHolder`](super::GetWindowRightHolder): who has the right.
+    ///
+    /// - **Layout:** 40 bytes: a status of 0 and the connection.
+    GetWindowRightHolderReply for GetWindowRightHolder, 40 bytes
+    status body {
+        /// The connection that has it.
+        holder: ConnectionId,
+    }
+}
+
+reply! {
+    /// The reply to [`GetWindowOwner`](super::GetWindowOwner): the window's owner.
+    ///
+    /// - **Layout:** 48 bytes: a status of 0, the owner, the access bits and the sharing state.
+    /// - **Samples:** 810. The access bits are `0x10000` and the sharing state is 1 in all.
+    GetWindowOwnerReply for GetWindowOwner, 48 bytes
+    status body {
+        /// The connection that owns it, 0 for WindowServer's own.
+        owner: ConnectionId,
+        /// What the caller may do with the window.
+        access: u32,
+        /// The window's sharing state.
+        sharing: u32,
+    }
+}
+
+reply! {
+    /// The reply to [`CopyManagedDisplayForWindow`](super::CopyManagedDisplayForWindow): the window's display.
+    ///
+    /// - **Layout:** 52 bytes: a status of 0 and the display's UUID.
+    /// - **Samples:** 8. Every byte of the UUID is `0xff` in all, which means no managed display, as far as the samples go.
+    CopyManagedDisplayForWindowReply for CopyManagedDisplayForWindow, 52 bytes
+    status body {
+        /// The display.
+        display: DisplayUuid,
     }
 }
 

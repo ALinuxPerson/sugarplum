@@ -3,9 +3,8 @@
 use sugarplum_models::{EventMask, ReturnCode, StructuralRegionId, WindowId};
 use sugarplum_skylight_protocol::connection::{
     AddStructuralRegionOfType, RemoveStructuralRegion, ReserveStructuralRegionIDRange,
-    TrackingRegionSetForceConfig,
+    ReserveStructuralRegionIDRangeReply, TrackingRegionSetForceConfig,
 };
-use sugarplum_skylight_protocol::replies::WordsReply;
 
 use crate::Backings;
 use crate::limits::{
@@ -36,7 +35,7 @@ impl Handler for ReserveStructuralRegionIDRange {
         }
         cx.app()?.structural_ranges.push(first..end);
         cx.server.next_structural_id = end;
-        Ok(WordsReply::new([first.0 as u32, (first.0 >> 32) as u32]))
+        Ok(ReserveStructuralRegionIDRangeReply { first })
     }
 }
 

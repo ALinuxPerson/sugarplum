@@ -78,7 +78,7 @@ pub struct AppConnection {
 }
 
 /// A show or hide request queued for an application.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct ServiceRequest {
     /// The request number the client completes it by.
     pub id: ServiceRequestId,

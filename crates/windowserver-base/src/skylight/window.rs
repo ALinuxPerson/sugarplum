@@ -12,17 +12,18 @@ mod ordering;
 use std::time::Duration;
 
 use sugarplum_models::{
-    ConnectionId, Desktop, DesktopPoint, DesktopRect, MemoryAccess, OrderPlace, PixelScale,
-    ReturnCode, WindowId, WindowLevel, WindowTags,
+    ConnectionId, Desktop, DesktopPoint, DesktopRect, DisplayUuid, MemoryAccess, OrderPlace,
+    PixelScale, ReturnCode, WindowId, WindowLevel, WindowTags,
 };
 use sugarplum_skylight_protocol::message::MigError;
 use sugarplum_skylight_protocol::replies::WordsReply;
 use sugarplum_skylight_protocol::window::{
-    BlockWindowOrdering, CopyManagedDisplayForWindow, CreateWindow, CreateWindowReply,
-    DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering, GetWindowColorProfile,
-    GetWindowDepth, GetWindowHasAlpha, GetWindowLevel, GetWindowMovementGroup,
-    GetWindowOrderingGroup, GetWindowOwner, GetWindowResolution, GetWindowRightHolder,
-    GetWindowShapeBounds, GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTags,
+    BlockWindowOrdering, CopyManagedDisplayForWindow, CopyManagedDisplayForWindowReply,
+    CreateWindow, CreateWindowReply, DeleteWindowProperty, DeleteWindowRegion, DoDeferredOrdering,
+    GetWindowColorProfile, GetWindowColorProfileReply, GetWindowDepth, GetWindowHasAlpha,
+    GetWindowLevel, GetWindowLevelReply, GetWindowMovementGroup, GetWindowOrderingGroup,
+    GetWindowOwner, GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds,
+    GetWindowSnappingRects2, GetWindowSnappingRects2Reply, GetWindowTags, GetWindowTagsReply,
     GetWindowTransform, MoveWindowOnMatchingDisplayChangedSeed, MovementGroupReply,
     OrderFrontConditionally, OrderingGroupReply, PackagesEnableWindowOcclusionNotifications,
     PackagesSetWindowConstraints, PropertyValue, RemoveWindowFromWindowOrderingGroup,
@@ -44,7 +45,7 @@ use crate::skylight::handler::{Answer, Cx, Handler, Outcome, dispatch};
 use crate::skylight::refusal::{MEMORY_LIMIT, Reason, Refusal};
 use crate::skylight::window::handler::{WindowHandler, on_window};
 use crate::skylight::window::helpers::{
-    CREATE_FLAGS_WITH_ALPHA, fade_duration, over_shape_limit, owner_words, right_holder,
+    CREATE_FLAGS_WITH_ALPHA, fade_duration, over_shape_limit, right_holder, window_owner,
     window_transform,
 };
 use crate::window::DEFAULT_COLOR_SPACE;
@@ -379,14 +380,14 @@ impl WindowHandler for GetWindowLevel {
     on_window!(Read, Answered);
 
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
-        let level = i32::from(WindowLevel::MainMenu);
-        Some(Ok(WordsReply::new([level.cast_unsigned()])))
+        let level = WindowLevel::MainMenu;
+        Some(Ok(GetWindowLevelReply { level }))
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let level = win.map_or(0, |win| i32::from(win.own_level()));
-        Ok(WordsReply::new([level.cast_unsigned()]))
+        let level = win.map_or(WindowLevel::Normal, Window::own_level);
+        Ok(GetWindowLevelReply { level })
     }
 }
 
@@ -395,8 +396,8 @@ impl WindowHandler for GetWindowTags {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let tags = win.map_or(0, |win| win.tags().low_u64());
-        Ok(WordsReply::new([tags as u32, (tags >> 32) as u32]))
+        let tags = win.map(Window::tags).unwrap_or_default();
+        Ok(GetWindowTagsReply { tags })
     }
 }
 
@@ -460,8 +461,8 @@ impl WindowHandler for GetWindowColorProfile {
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
-        let space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
-        Ok(WordsReply::new([space.0]))
+        let color_space = win.map_or(DEFAULT_COLOR_SPACE, |win| win.attributes.color_space);
+        Ok(GetWindowColorProfileReply { color_space })
     }
 }
 
@@ -570,13 +571,13 @@ impl WindowHandler for GetWindowOwner {
     fn for_menu_bar<B: Backings>(&self, _: &Cx<'_, B>) -> Option<Answer<Self>> {
         // Unlike `FindWindow`, this names the connection the bar really belongs to, WindowServer's own 0, and not the front
         // app's.
-        Some(Ok(WordsReply::new(owner_words(ConnectionId::default()))))
+        Some(Ok(window_owner(ConnectionId::default())))
     }
 
     fn handle<B: Backings>(self, key: WindowKey, cx: &mut Cx<'_, B>) -> Answer<Self> {
         let win = cx.server.window(key);
         let win = win.ok_or(Reason::NoWindow(self.wid).with(ReturnCode::CG_FAILURE))?;
-        Ok(WordsReply::new(owner_words(win.owner())))
+        Ok(window_owner(win.owner()))
     }
 }
 
@@ -601,7 +602,8 @@ impl WindowHandler for CopyManagedDisplayForWindow {
     on_window!(Read, Provisional);
 
     fn handle<B: Backings>(self, _: WindowKey, _: &mut Cx<'_, B>) -> Answer<Self> {
-        Ok(WordsReply::new([u32::MAX; 4]))
+        let display = DisplayUuid::from_bytes([0xff; 16]);
+        Ok(CopyManagedDisplayForWindowReply { display })
     }
 }
 

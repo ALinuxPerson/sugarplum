@@ -8,14 +8,17 @@ members = [
     "crates/models",
     "crates/skylight-protocol/backing",
     "crates/skylight-protocol/base",
+    "crates/skylight-protocol/connection",
     "crates/skylight-protocol/handshake",
     "crates/skylight-protocol/menu-bar",
     "crates/skylight-protocol/meta",
     "crates/skylight-protocol/session",
     "crates/skylight-protocol/shmem",
     "crates/skylight-protocol/spaces",
+    "crates/skylight-protocol/status-bar",
     "crates/skylight-protocol/surface",
     "crates/skylight-protocol/transaction",
+    "crates/skylight-protocol/window",
     "crates/sys",
     "crates/windowserver",
     "crates/windowserver-base",
@@ -37,13 +40,16 @@ sugarplum-models = { path = "crates/models" }
 sugarplum-skylight-protocol = { path = "crates/skylight-protocol/meta" }
 sugarplum-skylight-protocol-backing = { path = "crates/skylight-protocol/backing" }
 sugarplum-skylight-protocol-base = { path = "crates/skylight-protocol/base" }
+sugarplum-skylight-protocol-connection = { path = "crates/skylight-protocol/connection" }
 sugarplum-skylight-protocol-handshake = { path = "crates/skylight-protocol/handshake" }
 sugarplum-skylight-protocol-menu-bar = { path = "crates/skylight-protocol/menu-bar" }
 sugarplum-skylight-protocol-session = { path = "crates/skylight-protocol/session" }
 sugarplum-skylight-protocol-shmem = { path = "crates/skylight-protocol/shmem" }
 sugarplum-skylight-protocol-spaces = { path = "crates/skylight-protocol/spaces" }
+sugarplum-skylight-protocol-status-bar = { path = "crates/skylight-protocol/status-bar" }
 sugarplum-skylight-protocol-surface = { path = "crates/skylight-protocol/surface" }
 sugarplum-skylight-protocol-transaction = { path = "crates/skylight-protocol/transaction" }
+sugarplum-skylight-protocol-window = { path = "crates/skylight-protocol/window" }
 sugarplum-sys = { path = "crates/sys", default-features = false }
 sugarplum-windowserver = { path = "crates/windowserver" }
 sugarplum-windowserver-base = { path = "crates/windowserver-base" }

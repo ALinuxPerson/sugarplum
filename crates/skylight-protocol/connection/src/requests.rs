@@ -9,16 +9,16 @@ use sugarplum_models::{
     KeyFocusOptions, PortHandle, ProcessSerialNumber, SpaceMask, StructuralRegionId,
     SymbolicHotKey, UpdateSeed, WindowId, WindowLocal, WindowTags,
 };
+use sugarplum_skylight_protocol_base::body::{List, Name, OutOfLine, OutOfLineList};
+use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::formats::region::{Region, Unestablished};
 use sugarplum_skylight_protocol_base::{calls, request};
+use sugarplum_skylight_protocol_session::display_state::DisplayUnit;
 
 use super::{
     CursorImage, EventCaptureOptions, HotKeyId, HotKeyMode, HotKeyOptions, KeyEquivalent,
     PressureConfiguration, SerializedColorSpace, ServiceRequestId, SpecialKey, UndecodedWords,
 };
-use crate::body::{List, Name, OutOfLine, OutOfLineList};
-use crate::formats::plist::Plist;
-use crate::formats::region::{Region, Unestablished};
-use crate::session::display_state::DisplayUnit;
 
 pub use base::*;
 
@@ -158,7 +158,7 @@ request! {
 request! {
     /// `DisplayChangedSeedCheckValidity` (29672): whether a display-changed seed is still current.
     ///
-    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
+    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
     /// - **Samples:** 52, all with seed 4. The reply is true in all.
     #[derive(Copy)]
     DisplayChangedSeedCheckValidity = 29672 {
@@ -199,7 +199,7 @@ request! {
     /// `CopyColorSpace` (29854): the serialized color space the client registered under an identifier.
     ///
     /// - **Request:** session port.
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a binary plist.
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a binary plist.
     /// - **Samples:** 50, of two identifiers: `0x7ba06ee3` (3834 bytes) and `0xdf7d28d9` (61 bytes).
     #[derive(Copy)]
     CopyColorSpace = 29854 {
@@ -211,7 +211,7 @@ request! {
     /// `GetOnScreenWindowCount` (29268): how many of a connection's windows are on screen.
     ///
     /// - **Request:** 36 bytes.
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the count.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word, the count.
     /// - **Samples:** 96.
     ///
     /// Connection id 0 asks for all windows, and any client may ask about any connection.
@@ -225,8 +225,8 @@ request! {
     /// `IsSymbolicHotKeyEnabled` (29813): whether a symbolic hot key is enabled.
     ///
     /// - **Request:** session port.
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word: 1, or 0 for a disabled key and for an id
-    ///   above [`LAST_SYMBOLIC_HOT_KEY`].
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word: 1, or 0 for a
+    ///   disabled key and for an id above [`LAST_SYMBOLIC_HOT_KEY`].
     /// - **Samples:** 29, of ids `0xa4` and `0x3c`.
     #[derive(Copy)]
     IsSymbolicHotKeyEnabled = 29813 {
@@ -394,8 +394,8 @@ request! {
     ///
     /// - **Request:** session port, 56 bytes, complex: one out-of-line descriptor, the NDR record and the byte count,
     ///   which must be the descriptor's size.
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the identifier, which `CopyColorSpace` then
-    ///   takes from any client.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word, the identifier, which
+    ///   `CopyColorSpace` then takes from any client.
     /// - **Samples:** 8, of one payload: the 3834-byte binary plist of an ICC profile, the same bytes
     ///   [`recorded_color_space`](super::recorded_color_space) has for `0x7ba06ee3`.
     #[derive(Eq)]
@@ -456,8 +456,8 @@ request! {
 request! {
     /// `DequeueHideOrShowServiceReq` (29448): take the next show or hide request for this process.
     ///
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of four words: the operation, the request id, and the
-    ///   process serial number.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of four words: the operation, the
+    ///   request id, and the process serial number.
     /// - **Samples:** 10. The operation is 3 in 6 and 2 in 4; it is not the request's own operation word, which is 7
     ///   where this one is 3.
     DequeueHideOrShowServiceReq = 29448
@@ -465,7 +465,7 @@ request! {
 request! {
     /// `IsCursorRegistered` (29329): whether a cursor name is registered.
     ///
-    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
+    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
     /// - **Samples:** 24: `com.apple.coregraphics.Arrow` is true in 16 and `com.apple.coregraphics.IBeam` in 4, and
     ///   `com.apple.cursor.34` is false in 3 and true in 1.
     #[derive(Eq)]
@@ -548,7 +548,8 @@ request! {
 request! {
     /// `GetConnectionProperty` (29382): a connection property by name.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of the value as a binary plist, empty if it is not set.
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of the value as a binary plist,
+    ///   empty if it is not set.
     /// - **Samples:** 11, all of `ConnectionDefaultSpace`, and the reply is empty in all. The connection id is the
     ///   sender's own in 3 of 3.
     #[derive(Eq)]
@@ -584,9 +585,9 @@ request! {
     /// `GetPortStreamOutofline` (29317): fetch the connection's queued events, which WindowServer announced with a bare
     /// wakeup message on the connection's event port.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) whose out-of-line bytes are a stream of records, events
-    ///   and connection notifications, in [`event_stream`](super::event_stream)'s format. An empty stream is the answer
-    ///   for "nothing queued".
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) whose out-of-line bytes are a
+    ///   stream of records, events and connection notifications, in [`event_stream`](super::event_stream)'s format. An empty
+    ///   stream is the answer for "nothing queued".
     /// - **Samples:** 1777, of which 841 had nothing to deliver. The others in `goal27-mig-paired-3` have 1 to 10
     ///   records and at most 1720 bytes.
     GetPortStreamOutofline = 29317
@@ -608,7 +609,7 @@ request! {
 request! {
     /// `DisplayGetRefreshTiming` (30023): the display's refresh timing.
     ///
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of four words.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of four words.
     /// - **Samples:** 1235, always right after [`GetRealtimeDisplayDataShmemPort`] and with the same word. The reply is
     ///   `0 0 0x01fca055 0` in all.
     ///
@@ -623,7 +624,7 @@ request! {
 request! {
     /// `DisplayGetPresetCount` (29709): how many presets, such as reference modes, a display has.
     ///
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of one word, the number.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of one word, the number.
     /// - **Samples:** 1 in `goal27-mig-status-items`, answered 0.
     #[derive(Copy, Eq)]
     DisplayGetPresetCount = 29709 {
@@ -634,7 +635,7 @@ request! {
 request! {
     /// `DisplayIsThermallyLimited` (29719): whether a display is dimmed because it is too hot.
     ///
-    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply).
+    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply).
     /// - **Samples:** 1 in `goal27-mig-status-items`, answered false.
     ///
     /// The meaning is from the name.
@@ -647,7 +648,7 @@ request! {
 request! {
     /// `CopyDisplayInfoDictionary` (30027): what a display is.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list
     ///   ([`display_info_dictionary`](super::display_info_dictionary)), whose count is its length in bytes.
     /// - **Samples:** 1 in `goal27-mig-status-items`.
     #[derive(Copy, Eq)]
@@ -690,7 +691,8 @@ request! {
 request! {
     /// `ReserveStructuralRegionIDRange` (29645): reserve a range of structural region ids.
     ///
-    /// - **Reply:** [`WordsReply`](crate::replies::WordsReply) of two words, the first id as a `u64`.
+    /// - **Reply:** [`WordsReply`](sugarplum_skylight_protocol_base::replies::WordsReply) of two words, the first id as a
+    ///   `u64`.
     /// - **Samples:** 12, each of 1000 ids (`0x3e8`). The first id is `0xfb3` in the one decoded.
     #[derive(Copy)]
     ReserveStructuralRegionIDRange = 29645 {
@@ -849,7 +851,8 @@ request! {
 request! {
     /// `CopySpaces` (29524): the Space ids a mask selects.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of `u64` ids, whose count is the number of ids.
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of `u64` ids, whose count is the
+    ///   number of ids.
     /// - **Samples:** 50, all with the mask `0x80007`. The reply is the one Space `1` on the reference VM.
     #[derive(Copy)]
     CopySpaces = 29524 {
@@ -863,7 +866,8 @@ request! {
     ///
     /// - **Request:** complex, one out-of-line array of `u32` window ids: a mask and the number of windows, which must
     ///   equal the array's size over four, rounded down, else `MIG_TYPE_ERROR`.
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of `u64` Space ids, whose count is the number of ids.
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of `u64` Space ids, whose count is
+    ///   the number of ids.
     /// - **Samples:** 42, each of one window, with the masks `0x10007` and `0x40007`.
     #[derive(Eq)]
     CopySpacesForWindows = 29525 {
@@ -879,7 +883,7 @@ request! {
     ///
     /// - **Request:** service port. Three words: the client's audit session id, its user id and a 0 that is not
     ///   understood.
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a binary plist, see
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a binary plist, see
     ///   [`session_dictionary`](super::session_dictionary).
     /// - **Samples:** 20. The words are (100006, 501, 0) in all.
     #[derive(Copy)]

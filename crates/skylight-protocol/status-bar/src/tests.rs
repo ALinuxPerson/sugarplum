@@ -1,11 +1,11 @@
 use euclid::Length;
 use sugarplum_models::{AppearanceTheme, DisplayUuid};
+use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::message::Message;
+use sugarplum_skylight_protocol_base::replies::ArrayReply;
+use sugarplum_skylight_protocol_base::routine::ReplyMessage;
 
 use super::*;
-use crate::formats::plist::Plist;
-use crate::message::Message;
-use crate::replies::ArrayReply;
-use crate::routine::ReplyMessage;
 
 const MAIN: &str = "FFFFFFFF-FFFF-FFFF-FFFF-FFFFFFFFFFFF";
 

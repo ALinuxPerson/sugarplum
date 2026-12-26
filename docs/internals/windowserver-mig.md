@@ -136,7 +136,7 @@ Read from the client and server sides of SkyLight, with the field values of four
 
 ## Events: the wakeup and the stream
 
-Decoded with [`event-stream.py`](../../harness/macos-probe/event-stream.py) from `goal27-mig-paired-3` and `-nohost` (`-3`: 238 non-empty replies of 444 calls, 467 records, 292 events and 175 notifications, at most 12 records and 1,720 bytes in a reply). [`sugarplum-skylight-protocol`](../../crates/skylight-protocol/meta/src/connection/event_stream.rs) has the codec, and its test round-trips all of `-3` byte for byte. Nothing in a stream decoded wrongly or left bytes over. **[mac]**
+Decoded with [`event-stream.py`](../../harness/macos-probe/event-stream.py) from `goal27-mig-paired-3` and `-nohost` (`-3`: 238 non-empty replies of 444 calls, 467 records, 292 events and 175 notifications, at most 12 records and 1,720 bytes in a reply). [`sugarplum-skylight-protocol`](../../crates/skylight-protocol/connection/src/event_stream.rs) has the codec, and its test round-trips all of `-3` byte for byte. Nothing in a stream decoded wrongly or left bytes over. **[mac]**
 
 - **Wakeup.** A 24-byte message, header only: remote bits `0x13` (`COPY_SEND`), id 0, send option `0x11` (send with a timeout), and a voucher port of the same value in every sample (`0xa03`, bits `0x130013`). **[mac]** Our relay sends the same without a voucher; whether a client minds is not run yet. **[inferred]**
 - **Stream.** Little-endian records: `u32 kind`, `u32 len`, `len` bytes. Kind 0 is an event, kind 1 a connection notification. **[mac]**

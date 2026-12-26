@@ -1894,21 +1894,22 @@ dependencies = [
 name = "sugarplum-skylight-protocol"
 version = "0.1.0"
 dependencies = [
- "bitflags",
  "color",
- "derive_more",
  "euclid",
  "rustc-hash",
  "sugarplum-models",
  "sugarplum-skylight-protocol-backing",
  "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-connection",
  "sugarplum-skylight-protocol-handshake",
  "sugarplum-skylight-protocol-menu-bar",
  "sugarplum-skylight-protocol-session",
  "sugarplum-skylight-protocol-shmem",
  "sugarplum-skylight-protocol-spaces",
+ "sugarplum-skylight-protocol-status-bar",
  "sugarplum-skylight-protocol-surface",
  "sugarplum-skylight-protocol-transaction",
+ "sugarplum-skylight-protocol-window",
  "thiserror 2.0.21",
  "zerocopy",
 ]
@@ -1932,6 +1933,19 @@ dependencies = [
  "sugarplum-models",
  "thiserror 2.0.21",
  "zerocopy",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-connection"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "derive_more",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-session",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -1988,6 +2002,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "sugarplum-skylight-protocol-status-bar"
+version = "0.1.0"
+dependencies = [
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-transaction",
+]
+
+[[package]]
 name = "sugarplum-skylight-protocol-surface"
 version = "0.1.0"
 dependencies = [
@@ -2003,6 +2027,19 @@ dependencies = [
  "euclid",
  "sugarplum-models",
  "sugarplum-skylight-protocol-base",
+]
+
+[[package]]
+name = "sugarplum-skylight-protocol-window"
+version = "0.1.0"
+dependencies = [
+ "bitflags",
+ "euclid",
+ "sugarplum-models",
+ "sugarplum-skylight-protocol-base",
+ "sugarplum-skylight-protocol-menu-bar",
+ "sugarplum-skylight-protocol-transaction",
+ "zerocopy",
 ]
 
 [[package]]

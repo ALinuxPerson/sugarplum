@@ -4,14 +4,14 @@ use sugarplum_models::{
     PixelSize, PortHandle, ProcessSerialNumber, StructuralRegionId, UpdateSeed, VirtualKeycode,
     WindowId,
 };
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::formats::region::Region;
+use sugarplum_skylight_protocol_base::message::{Message, MigError};
+use sugarplum_skylight_protocol_base::replies::{WordsReply, array_reply, bool_reply};
+use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
 
 use super::*;
-use crate::formats::plist::{Dictionary, Plist, Value};
-use crate::formats::region::Region;
-use crate::message::{Message, MigError};
-use crate::replies::{WordsReply, array_reply, bool_reply};
-use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::display_state::{DisplayUnit, ModelNumber, VendorNumber};
 
 /// Control-F4, which Calculator asks for while a menu is open.
 const CONTROL_F4: KeyEquivalent = KeyEquivalent {

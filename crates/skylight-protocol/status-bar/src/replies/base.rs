@@ -1,10 +1,9 @@
 //! What the replies about the status bar are built with.
 
 use sugarplum_models::{AppearanceTheme, DisplayUuid};
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
 
-use crate::formats::plist::{Dictionary, Plist, Value};
-
-/// The reply plist of [`CopySystemStatusBarMetrics`](crate::status_bar::CopySystemStatusBarMetrics) for one display, which is
+/// The reply plist of [`CopySystemStatusBarMetrics`](crate::CopySystemStatusBarMetrics) for one display, which is
 /// the active one: the appearances its status items are to be drawn for, and the one that is shown now.
 #[must_use]
 pub fn status_bar_metrics(

@@ -11,20 +11,21 @@ workspace = true
 sugarplum-models.workspace = true
 sugarplum-skylight-protocol-backing.workspace = true
 sugarplum-skylight-protocol-base.workspace = true
+sugarplum-skylight-protocol-connection.workspace = true
 sugarplum-skylight-protocol-handshake.workspace = true
 sugarplum-skylight-protocol-menu-bar.workspace = true
 sugarplum-skylight-protocol-session.workspace = true
 sugarplum-skylight-protocol-shmem.workspace = true
 sugarplum-skylight-protocol-spaces.workspace = true
+sugarplum-skylight-protocol-status-bar.workspace = true
 sugarplum-skylight-protocol-surface.workspace = true
 sugarplum-skylight-protocol-transaction.workspace = true
+sugarplum-skylight-protocol-window.workspace = true
 
-bitflags.workspace = true
-derive_more.workspace = true
-euclid.workspace = true
 thiserror.workspace = true
-zerocopy.workspace = true
 
 [dev-dependencies]
 color.workspace = true
+euclid.workspace = true
 rustc-hash.workspace = true
+zerocopy.workspace = true

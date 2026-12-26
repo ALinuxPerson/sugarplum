@@ -3,19 +3,20 @@
 use sugarplum_models::{
     ColorSpaceId, DisplayId, DisplayUuid, PixelSize, PortHandle, ProcessSerialNumber, SessionId,
 };
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::message::{Disposition, MessageBuilder};
+use sugarplum_skylight_protocol_base::replies::WordsReply;
+use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
+use sugarplum_skylight_protocol_session::display_state::{ModelNumber, VendorNumber};
 
-use crate::connection::requests::{
+use crate::requests::{
     AcceleratorForDisplayNumber, CopySessionClientDictionary, GetKeyFocusProcess,
     GetRealtimeDisplayDataShmemPort,
 };
-use crate::connection::{AcceleratorId, SerializedColorSpace, SessionUser};
-use crate::formats::plist::{Dictionary, Plist, Value};
-use crate::message::{Disposition, MessageBuilder};
-use crate::replies::WordsReply;
-use crate::routine::{ReplyMessage, RequestMessage};
-use crate::session::display_state::{ModelNumber, VendorNumber};
+use crate::{AcceleratorId, SerializedColorSpace, SessionUser};
 
-/// The most windows the server lists in a [`GetWindowListWithTagsReply`](crate::connection::GetWindowListWithTagsReply), whatever the request's maximum.
+/// The most windows the server lists in a [`GetWindowListWithTagsReply`](crate::GetWindowListWithTagsReply), whatever the
+/// request's maximum.
 pub const MAX_LISTED_WINDOWS: u32 = 1024;
 
 /// The reply plist of [`CopySessionClientDictionary`]: a dictionary with the keys and types of the recording, in the order the recorded file stores them (a dictionary has
@@ -57,12 +58,8 @@ pub fn session_dictionary(request: &CopySessionClientDictionary, user: &SessionU
 #[must_use]
 pub const fn recorded_color_space(id: ColorSpaceId) -> Option<SerializedColorSpace> {
     let plist = match id.0 {
-        0x7ba0_6ee3 => {
-            Plist::from_static(include_bytes!("../../recorded/color-space-7ba06ee3.plist"))
-        }
-        0xdf7d_28d9 => {
-            Plist::from_static(include_bytes!("../../recorded/color-space-df7d28d9.plist"))
-        }
+        0x7ba0_6ee3 => Plist::from_static(include_bytes!("../recorded/color-space-7ba06ee3.plist")),
+        0xdf7d_28d9 => Plist::from_static(include_bytes!("../recorded/color-space-df7d28d9.plist")),
         _ => return None,
     };
     Some(SerializedColorSpace(plist))
@@ -97,7 +94,7 @@ pub fn accelerator_reply(id: AcceleratorId) -> Vec<u8> {
         .build()
 }
 
-/// The reply plist of [`CopyDisplayInfoDictionary`](crate::connection::CopyDisplayInfoDictionary): a dictionary with keys
+/// The reply plist of [`CopyDisplayInfoDictionary`](crate::CopyDisplayInfoDictionary): a dictionary with keys
 /// and value types of the recorded one, for a display that is neither an AirPlay nor a virtual one.
 ///
 /// Left out are the recorded keys that describe an IOKit display (its paths, flags and product names), `tinf` and `tovr`, which

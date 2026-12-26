@@ -20,8 +20,7 @@
 //! What the fields mean is in `docs/internals/windowserver-mig.md`; [`FieldId`] names the ones the server fills.
 
 use sugarplum_models::{DesktopSize, EventType, WindowId};
-
-use crate::session::{NotifyKind, ProcessNotificationMask};
+use sugarplum_skylight_protocol_session::{NotifyKind, ProcessNotificationMask};
 
 /// The record kinds of a stream.
 const KIND_EVENT: u32 = 0;
@@ -221,8 +220,9 @@ impl ProcessNotification {
     /// The receiver gained (1) or lost (0) the typing focus.
     pub const TYPING_FOCUS_CHANGED: Self = Self(0xf105);
 
-    /// The bit of the connection's notification word ([`SetNotifications`](crate::session::SetNotifications)) without which it is
-    /// not sent, read from the server's binary: the same number, and for the kinds from `0xf100` up the bits from `0x10000` on.
+    /// The bit of the connection's notification word
+    /// ([`SetNotifications`](sugarplum_skylight_protocol_session::SetNotifications)) without which it is not sent, read from
+    /// the server's binary: the same number, and for the kinds from `0xf100` up the bits from `0x10000` on.
     #[must_use]
     pub const fn interest(self) -> ProcessNotificationMask {
         let bit = match self.0.checked_sub(0xf100) {
@@ -709,7 +709,7 @@ mod tests {
 
     /// The streams of the recording `goal27-mig-paired-3` (WindowServer's replies to `GetPortStreamOutofline`, the
     /// out-of-line region): one reply per line as hex, written by `harness/macos-probe/event-stream.py --fixture`.
-    const RECORDED: &str = include_str!("../recorded/event-streams-paired-3.txt");
+    const RECORDED: &str = include_str!("recorded/event-streams-paired-3.txt");
 
     fn recorded() -> Vec<Vec<u8>> {
         RECORDED

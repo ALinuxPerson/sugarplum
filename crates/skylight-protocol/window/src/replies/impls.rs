@@ -1,6 +1,12 @@
 //! How the window replies that `reply!` does not declare are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::{ConnectionId, DesktopRect, ReturnCode, WindowId, WindowPoint};
+use sugarplum_skylight_protocol_base::body::Field;
+use sugarplum_skylight_protocol_base::body::double_rect;
+use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::message::MessageBuilder;
+use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsReply, WordsRoutine};
+use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::IntoBytes;
 use zerocopy::little_endian::F64;
 
@@ -9,13 +15,7 @@ use super::{
     FindWindowReply, FoundWindow, GetWindowSnappingRects2Reply, MovementGroupReply,
     OrderingGroupReply, ResolutionReply, ShapeBoundsReply, SnappingRect, WindowTransformReply,
 };
-use crate::body::Field;
-use crate::body::double_rect;
-use crate::formats::plist::Plist;
-use crate::message::MessageBuilder;
-use crate::replies::{ArrayRoutine, WordsReply, WordsRoutine};
-use crate::routine::{ReplyMessage, RequestMessage};
-use crate::window::requests::{
+use crate::requests::{
     BlockWindowOrdering, CopyManagedDisplayForWindow, FindWindow, GetWindowColorProfile,
     GetWindowDepth, GetWindowLevel, GetWindowMovementGroup, GetWindowOrderingGroup, GetWindowOwner,
     GetWindowResolution, GetWindowRightHolder, GetWindowShapeBounds, GetWindowSnappingRects2,

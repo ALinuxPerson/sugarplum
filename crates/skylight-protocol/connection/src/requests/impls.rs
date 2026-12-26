@@ -1,13 +1,13 @@
 //! The connection-level requests that are decoded by hand, and the check of a hot key's modifiers.
 
 use sugarplum_models::{EventFlags, MessageId};
+use sugarplum_skylight_protocol_base::body::{BodyReader, MAX_NAME, Words};
+use sugarplum_skylight_protocol_base::message::{Disposition, Message, MessageBuilder, MigError};
+use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 use super::base::MAX_CURSOR_IMAGE_WORDS;
 use super::{ReenableUpdateForConnectionSync, RegisterCursorImages, SetHotKey};
-use crate::body::{BodyReader, MAX_NAME, Words};
-use crate::connection::{CursorImage, KeyEquivalent};
-use crate::message::{Disposition, Message, MessageBuilder, MigError};
-use crate::routine::RequestMessage;
+use crate::{CursorImage, KeyEquivalent};
 
 /// The bytes of a cursor's pixel.
 const PIXEL_BYTES: usize = 4;

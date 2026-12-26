@@ -36,7 +36,7 @@ mod imp {
     use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey, WindowServer};
 
     const RECORDED: &str =
-        include_str!("../../skylight-protocol/meta/src/recorded/event-streams-paired-3.txt");
+        include_str!("../../skylight-protocol/connection/src/recorded/event-streams-paired-3.txt");
     const US: &str = "com.apple.keylayout.US";
 
     /// The bytes of the Mac's US layout.

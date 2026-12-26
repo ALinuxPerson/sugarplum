@@ -1,12 +1,16 @@
 //! How the connection-level replies are encoded, and what the routines' replies are made of.
 
 use sugarplum_models::ReturnCode;
+use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::message::MessageBuilder;
+use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsReply, WordsRoutine};
+use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 
 use super::{
     GetCursorScaleReply, GetSymbolicHotKeyRepresentationReply,
     GetSymbolicHotKeyValuesAndStatesReply, GetWindowListWithTagsReply, HotKeyState,
 };
-use crate::connection::requests::{
+use crate::requests::{
     CopyColorSpace, CopyDisplayInfoDictionary, CopySessionClientDictionary, CopySpaces,
     CopySpacesForWindows, DequeueHideOrShowServiceReq, DisplayGetPresetCount,
     DisplayGetRefreshTiming, GetConnectionProperty, GetCursorScale, GetKeyFocusProcess,
@@ -14,11 +18,7 @@ use crate::connection::requests::{
     GetSymbolicHotKeyValuesAndStates, GetWindowListWithTags, IsSymbolicHotKeyEnabled,
     RegisterColorSpace, ReserveStructuralRegionIDRange,
 };
-use crate::connection::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
-use crate::formats::plist::Plist;
-use crate::message::MessageBuilder;
-use crate::replies::{ArrayRoutine, WordsReply};
-use crate::routine::{ReplyMessage, RequestMessage};
+use crate::{HotKeyRepresentation, HotKeyTrigger, SerializedColorSpace};
 
 impl ReplyMessage for GetCursorScaleReply {
     type Request = GetCursorScale;
@@ -132,30 +132,30 @@ impl ArrayRoutine for GetConnectionProperty {
     const BYTES_PER_COUNT: usize = 1;
 }
 
-impl crate::replies::WordsRoutine for GetOnScreenWindowCount {
+impl WordsRoutine for GetOnScreenWindowCount {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::replies::WordsRoutine for GetSymbolicHotKeyRepresentation {
+impl WordsRoutine for GetSymbolicHotKeyRepresentation {
     const REPLY_WORDS: usize = 13;
 }
-impl crate::replies::WordsRoutine for IsSymbolicHotKeyEnabled {
+impl WordsRoutine for IsSymbolicHotKeyEnabled {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::replies::WordsRoutine for RegisterColorSpace {
+impl WordsRoutine for RegisterColorSpace {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::replies::WordsRoutine for GetKeyFocusProcess {
+impl WordsRoutine for GetKeyFocusProcess {
     const REPLY_WORDS: usize = 3;
 }
-impl crate::replies::WordsRoutine for DequeueHideOrShowServiceReq {
+impl WordsRoutine for DequeueHideOrShowServiceReq {
     const REPLY_WORDS: usize = 4;
 }
-impl crate::replies::WordsRoutine for DisplayGetPresetCount {
+impl WordsRoutine for DisplayGetPresetCount {
     const REPLY_WORDS: usize = 1;
 }
-impl crate::replies::WordsRoutine for DisplayGetRefreshTiming {
+impl WordsRoutine for DisplayGetRefreshTiming {
     const REPLY_WORDS: usize = 4;
 }
-impl crate::replies::WordsRoutine for ReserveStructuralRegionIDRange {
+impl WordsRoutine for ReserveStructuralRegionIDRange {
     const REPLY_WORDS: usize = 2;
 }

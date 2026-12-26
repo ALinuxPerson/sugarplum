@@ -4,9 +4,11 @@
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-3` and `-nohost`, decoded with
 //! `harness/macos-probe/mig-samples.py`). Each type says what is understood and what is a recorded constant, with
 //! the number of samples. A request that the recordings show without a reply port (header bits `0x1100`) gets no
-//! reply from the server whatever this module could build: the relay passes a zero token.
+//! reply from the server whatever this crate could build: the relay passes a zero token.
 //!
 //! [`event_stream`] is the format of what `GetPortStreamOutofline` returns.
+
+#![forbid(unsafe_code)]
 
 pub mod event_stream;
 mod replies;
@@ -15,11 +17,10 @@ mod requests;
 use bitflags::bitflags;
 use derive_more::{AsRef, From};
 use sugarplum_models::{EventFlags, VirtualKeycode};
+use sugarplum_skylight_protocol_base::body::{BodyReader, Words};
+use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
-
-use crate::body::{BodyReader, Words};
-use crate::formats::plist::{Plist, Value};
-use crate::message::{MessageBuilder, MigError};
 
 pub use replies::*;
 pub use requests::*;

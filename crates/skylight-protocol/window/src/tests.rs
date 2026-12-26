@@ -2,12 +2,12 @@ use sugarplum_models::{
     ColorSpaceId, ConnectionId, DesktopRect, EventMask, GroupOrdering, MessageId, PortHandle,
     TransformPlacement, WindowId, WindowLocal, WindowPoint, WindowTags,
 };
+use sugarplum_skylight_protocol_base::message::{HEADER_LEN, Message};
+use sugarplum_skylight_protocol_base::replies::BoolReply;
+use sugarplum_skylight_protocol_base::routine::{ReplyMessage, RequestMessage};
 use zerocopy::little_endian::U32;
 
 use super::*;
-use crate::message::{HEADER_LEN, Message};
-use crate::replies::BoolReply;
-use crate::routine::{ReplyMessage, RequestMessage};
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len() / 2)

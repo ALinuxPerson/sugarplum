@@ -1,11 +1,11 @@
 //! What states the number of words in a routine's reply, and the window replies that have no type of their own.
 
 use sugarplum_models::WindowId;
+use sugarplum_skylight_protocol_base::formats::plist::{Dictionary, Plist, Value};
+use sugarplum_skylight_protocol_base::message::MessageBuilder;
+use sugarplum_skylight_protocol_base::routine::RequestMessage;
 
 use super::FoundWindow;
-use crate::formats::plist::{Dictionary, Plist, Value};
-use crate::message::MessageBuilder;
-use crate::routine::RequestMessage;
 
 macro_rules! words_routines {
     ($($routine:ty = $words:literal),* $(,)?) => {
@@ -30,9 +30,10 @@ pub(super) fn window_ids_reply<R: RequestMessage>(windows: &[WindowId]) -> Vec<u
         .build()
 }
 
-/// The reply plist of [`WindowRoutingRecordsForScreenLocation`](crate::window::WindowRoutingRecordsForScreenLocation): the window and one record of who gets the event, its owner
-/// with the point in the window's coordinates. The server puts more records before that one for the parts of a window that
-/// another process draws, which no recording has; `Context ID` is 0 for the owner's.
+/// The reply plist of [`WindowRoutingRecordsForScreenLocation`](crate::WindowRoutingRecordsForScreenLocation): the window
+/// and one record of who gets the event, its owner with the point in the window's coordinates. The server puts more records
+/// before that one for the parts of a window that another process draws, which no recording has; `Context ID` is 0 for the
+/// owner's.
 #[must_use]
 pub fn routing_records(found: &FoundWindow) -> Plist {
     let dictionary = |entries: Vec<(&str, Value)>| -> Value {
@@ -53,7 +54,8 @@ pub fn routing_records(found: &FoundWindow) -> Plist {
     ]))
 }
 
-/// The most rectangles, and the most displays, one reply to [`GetWindowSnappingRects2`](crate::window::GetWindowSnappingRects2) has: the stub's arrays end there.
+/// The most rectangles, and the most displays, one reply to [`GetWindowSnappingRects2`](crate::GetWindowSnappingRects2) has:
+/// the stub's arrays end there.
 pub const MAX_SNAPPING_RECTS: usize = 0x400;
 
 /// The size of the window state page `CreateWindow`'s reply names.

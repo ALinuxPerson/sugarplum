@@ -1,14 +1,13 @@
 //! How a preferred position is encoded, and the unit of the metrics' count.
 
-use crate::body::Field;
-use crate::formats::plist::Plist;
-use crate::replies::{ArrayRoutine, WordsReply, WordsRoutine};
-use crate::routine::ReplyMessage;
-use crate::status_bar::replies::PreferredPositionReply;
-use crate::status_bar::requests::{
-    CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition,
-};
-use crate::transaction::NO_PREFERRED_POSITION;
+use sugarplum_skylight_protocol_base::body::Field;
+use sugarplum_skylight_protocol_base::formats::plist::Plist;
+use sugarplum_skylight_protocol_base::replies::{ArrayRoutine, WordsReply, WordsRoutine};
+use sugarplum_skylight_protocol_base::routine::ReplyMessage;
+use sugarplum_skylight_protocol_transaction::NO_PREFERRED_POSITION;
+
+use crate::replies::PreferredPositionReply;
+use crate::requests::{CopySystemStatusBarMetrics, SystemStatusBarGetWindowPreferredPosition};
 
 impl WordsRoutine for SystemStatusBarGetWindowPreferredPosition {
     const REPLY_WORDS: usize = 1;

@@ -1,10 +1,12 @@
 //! The window routines of Big Sur's WindowServer: creating, shaping and describing windows.
 //!
 //! Layouts are from the Big Sur recordings (`goal27-mig-paired-2` and `-3`, decoded with
-//! `harness/macos-probe/mig-samples.py`) and the disassembly of the server stubs in SkyLight 20G1443. A plain
-//! window request is NDR, the window id and some words; its reply is a status and some words. Regions travel out
-//! of line in the format of [`crate::formats::region`]. Every type says which fields are understood and how that is known,
+//! `harness/macos-probe/mig-samples.py`) and the disassembly of the server stubs in SkyLight 20G1443. A plain window request
+//! is NDR, the window id and some words; its reply is a status and some words. Regions travel out of line in the format of
+//! [`sugarplum_skylight_protocol_base::formats::region`]. Every type says which fields are understood and how that is known,
 //! and which are recorded constants with their sample counts.
+
+#![forbid(unsafe_code)]
 
 mod replies;
 mod requests;
@@ -12,11 +14,10 @@ mod requests;
 use std::time::Duration;
 
 use bitflags::bitflags;
+use sugarplum_skylight_protocol_base::body::{BodyReader, Codec, Field, OutOfLine};
+use sugarplum_skylight_protocol_base::formats::plist::{Plist, Value};
+use sugarplum_skylight_protocol_base::message::{MessageBuilder, MigError};
 use sugarplum_skylight_protocol_base::wire;
-
-use crate::body::{BodyReader, Codec, Field, OutOfLine};
-use crate::formats::plist::{Plist, Value};
-use crate::message::{MessageBuilder, MigError};
 
 pub use replies::*;
 pub use requests::*;

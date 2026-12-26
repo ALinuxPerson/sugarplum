@@ -1,10 +1,9 @@
 //! The requests about the menu bar and its status items, and the enum that decodes them.
 
 use sugarplum_models::WindowId;
+use sugarplum_skylight_protocol_base::body::{LossyText, MAX_NAME};
+use sugarplum_skylight_protocol_base::fields::DisplayIdentifier;
 use sugarplum_skylight_protocol_base::{calls, request};
-
-use crate::body::{LossyText, MAX_NAME};
-use crate::fields::DisplayIdentifier;
 
 calls! {
     /// A decoded question about the menu bar or its status items.
@@ -43,7 +42,8 @@ request! {
     /// left.
     ///
     /// - **Request:** 80 bytes in every sample.
-    /// - **Reply:** [`BoolReply`](crate::replies::BoolReply), or status 1001 for a display that does not exist.
+    /// - **Reply:** [`BoolReply`](sugarplum_skylight_protocol_base::replies::BoolReply), or status 1001 for a display that
+    ///   does not exist.
     /// - **Samples:** 7 in `goal27-mig-status-items`. The reply is false in all.
     #[derive(Eq)]
     GetMenuBarUsesRTLLayoutOnDisplayLegacy = 29639 {
@@ -55,7 +55,7 @@ request! {
 request! {
     /// `CopySystemStatusBarMetrics` (29700): which displays have a status bar and how it looks on each.
     ///
-    /// - **Reply:** [`ArrayReply`](crate::replies::ArrayReply) of a property list
+    /// - **Reply:** [`ArrayReply`](sugarplum_skylight_protocol_base::replies::ArrayReply) of a property list
     ///   ([`status_bar_metrics`](super::status_bar_metrics)), whose count is its length in bytes.
     /// - **Samples:** 11 in `goal27-mig-status-items`.
     CopySystemStatusBarMetrics = 29700

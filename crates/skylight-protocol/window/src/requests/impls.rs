@@ -1,13 +1,13 @@
 //! The window requests that are decoded by hand.
 
 use sugarplum_models::{BackingType, MessageId};
+use sugarplum_skylight_protocol_base::body::BodyReader;
+use sugarplum_skylight_protocol_base::formats::region::Region;
+use sugarplum_skylight_protocol_base::message::{Message, MessageBuilder, MigError};
+use sugarplum_skylight_protocol_base::routine::RequestMessage;
 use zerocopy::little_endian::U32;
 
 use super::{CreateWindow, SetWindowCornerMask, ShapeWindow};
-use crate::body::BodyReader;
-use crate::formats::region::Region;
-use crate::message::{Message, MessageBuilder, MigError};
-use crate::routine::RequestMessage;
 
 impl RequestMessage for ShapeWindow {
     const ID: MessageId = MessageId(29442);
@@ -43,8 +43,8 @@ impl RequestMessage for ShapeWindow {
 impl RequestMessage for CreateWindow {
     const ID: MessageId = MessageId(29463);
 
-    /// The checks of the stub after those of [`crate::body`], in its order: a backing type of 2, 3 or 5 (else status 1001), and
-    /// a region that is present, not empty and readable (else status 1000).
+    /// The checks of the stub after those of [`sugarplum_skylight_protocol_base::body`], in its order: a backing type of 2,
+    /// 3 or 5 (else status 1001), and a region that is present, not empty and readable (else status 1000).
     fn decode(message: &Message<'_>) -> Result<Self, MigError> {
         let mut body = BodyReader::with_regions(message, 1)?;
         let backing: i32 = body.value()?;

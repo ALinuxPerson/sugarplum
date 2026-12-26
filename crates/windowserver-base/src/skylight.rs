@@ -3,6 +3,7 @@
 //! The modules are named after those of [`sugarplum_skylight_protocol`] that the requests are typed in, so a request of
 //! `sugarplum_skylight_protocol::window` is answered in `window`:
 //!
+//! - `handler`: what every routine's handler has in common: the `Handler` trait, and how an answer becomes a reply.
 //! - `request`: takes a request the relay forwards, has it decoded, and hands it to its handler.
 //! - `handshake`: a session, a connection, and who a connection is.
 //! - `session`: the session port's routines, and what clients are told of the session's display.
@@ -16,9 +17,9 @@
 //! - `surface`: the surfaces of a window.
 //! - `backing`: the memory a client draws a window into.
 //!
-//! The file of a group holds the functions that match on a request and hand it to its handler, and the handlers. What these
-//! use is in the group's `helpers` module, with what is called when no request is being answered. What several groups use,
-//! such as the type of an answer, is in the `helpers` module next to them.
+//! A handler is an implementation of `Handler` on the type of the request. The file of a group holds the functions that match
+//! on a request and run its handler, and the handlers. What these use is in the group's `helpers` module, with what is called
+//! when no request is being answered.
 
 mod backing;
 mod connection;

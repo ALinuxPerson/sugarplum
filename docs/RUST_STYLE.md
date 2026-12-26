@@ -52,15 +52,21 @@ Lints are set in `[workspace.lints]` in [`Cargo.toml`](../Cargo.toml) and inheri
 
      Declare a reply of a fixed size with `reply!`. Build any other with `MessageBuilder`; a raw struct is for a layout that is not a sequence of `Words`.
    - **`sugarplum-skylight-protocol-base`** holds what more than one group uses, and knows no group: `formats/` the data formats (`plist` and `region`), `fields.rs` the types of fields, and `replies.rs` the replies, with the `ArrayRoutine` and `WordsRoutine` traits. What only one group uses is in the crate of that group, and moves here when a second one needs it.
-   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/lib.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is a method of `WindowServer` that reads its request, checks that the app may, calls an operation and builds the answer, in one function. So the groups have no `requests`, `replies` or `raw` level.
+   - **`skylight/` of `sugarplum-windowserver-base`** answers the messages and follows those groups: a request typed in `crates/skylight-protocol/window/src/lib.rs` or below it is answered in `crates/windowserver-base/src/skylight/window.rs` or below it. The crate that types the routine decides, not the port it comes on or what the handler touches. `request.rs` decodes a request and hands it to its group, as `request.rs` in `sugarplum-skylight-protocol` lists them. A handler is an implementation of `Handler` (`skylight/handler.rs`) on the request's type: one function that reads the request, checks that the app may, calls an operation and returns the answer. So the groups have no `requests`, `replies` or `raw` level.
 
      | File | Holds |
      | --- | --- |
-     | `window.rs`, and children such as `window/ordering.rs` | Only what mirrors the protocol: first the dispatchers, which match on the call and hand it to its handler (`window_call`), then the handlers, in the order in which the dispatcher names them |
-     | `window/helpers.rs` | Everything else: lookups, limits, conversions, constants, reply builders that several handlers use, and what is called when no routine is being answered. The children of a group share it, and a group that needs no helpers has none |
-     | `skylight/helpers.rs` | What several groups use, such as `Answer` and `Outcome` |
+     | `window.rs`, and children such as `window/ordering.rs` | Only what mirrors the protocol: first the dispatchers, free functions which match on the call and `run` its handler (`window_call`), then the handlers, in the order in which the dispatcher names them |
+     | `window/helpers.rs` | Everything else: lookups, limits, conversions, constants, what several handlers use, and what is called when no routine is being answered. The children of a group share it, and a group that needs no helpers has none |
+     | `skylight/handler.rs` | What every handler has in common: the `Handler` trait, the context `Cx`, `Answer`, `Outcome` and `run` |
 
-     A method stays a method of `WindowServer`: `helpers.rs` has its own `impl` block. Split a long group by subject (`connection/hot_keys.rs`, `window/ordering.rs`). What the server puts in a data format of one group is in a module named after the format (`session/display_state.rs`).
+     - A handler returns `Ok` with the routine's reply, or `Err` with the status that refuses the request; `?` turns a `MigError` into one. `Ok(())` also answers a request that did nothing, if Apple's status for it is 0. Only `run` logs the request and makes bytes of the answer.
+     - A routine about one window implements `WindowHandler` (`window/handler.rs`) instead, which gives it a window that exists and that the sender may read or change, as its `ACCESS` says. Leave `over_limit` and `for_menu_bar` out where they don't apply.
+     - A `connection` handler starts with `cx.app()?`, before it logs or changes anything. The routines that need no connection of the sender's are the exception, and the dispatcher lists them first.
+     - A dispatcher has one arm for each variant and no wildcard, so that a routine without a handler does not compile.
+     - What is not a handler, but needs the server's state, is a method of `WindowServer`: `helpers.rs` has its own `impl` block.
+
+     Split a long group by subject (`connection/hot_keys.rs`, `window/ordering.rs`). What the server puts in a data format of one group is in a module named after the format (`session/display_state.rs`).
    - **The rest of `sugarplum-windowserver-base`:** `operations/` holds the methods of `WindowServer` that change something and note what happened in `Outgoing`. The top level holds the state, each record in a file named after it (`window.rs`, `connection.rs`, `spaces.rs`), and what mirrors no group of routines, such as `event_queue.rs` and `memory.rs`.
 2. **Avoid `core`:** never name a crate, module, or directory `core`; use `base`.
 3. **Prefer established crates:** use `zerocopy`, `num_enum`, `derive_more`, `bitflags`, `euclid`, `color`, `uuid`, `clap`, `tracing-appender`, and `directories` instead of hand-rolled equivalents. Use `thiserror` in libraries and `anyhow` in binaries. Use `getset` only on types with invariants; plain data structs keep public fields.
@@ -131,15 +137,19 @@ The labels come in this order, each at most once, and each ends with a period:
 | --- | --- | --- | --- |
 | request | `Client` | no | The SkyLight function that sends it. |
 | request | `Request` | no | What the fields don't show: the size, a port other than the connection port, descriptors, padding. |
-| request | `Reply` | yes | Starts with `none` (no reply port), `a status`, or a link to the reply's type or function. Then the statuses it can have. |
+| request | `Reply` | yes | Starts with `none` (no reply port), `a status`, `a boolean`, or a link to the reply's type. Then the statuses it can have. |
 | request | `Samples` | yes | Starts with how many were recorded, as in the [reference](reference/windowserver-mig.md), or `none`. Then the recorded values. |
 | reply | `Layout` | yes | Starts with the size, as `40 bytes`. |
 | reply | `Samples` | no | As for a request. |
 
 - **Samples** are the times the message was seen in the recordings of Apple's WindowServer on the Big Sur reference VM. A bare number counts the four `paired` recordings; an extra recording is named (``5 in `goal27-mig-menu3` ``). The number says how much evidence the documented values have.
 - A request's summary starts with Apple's name for the routine and its id. A reply's starts with ``The reply to [`Request`]: ``, or with `The reply of the routines that` for a type that several share.
-- The request links its reply's type, and the checker compares names, ids and sizes with the code.
-- This also covers the messages written by hand and the `*_reply` functions of the `replies` modules. Fields are documented as usual.
+- A request names its reply in code too, as `RequestMessage::Reply`: `request! { OrderWindow = 29210 -> () { … } }`.
+  - `()` is a status alone. Use it also for a routine whose clients send no reply port, if the server answers a request that has one.
+  - `bool` is a status and a boolean, `NoReply` is no reply at all, and `ArrayReply<Self>` and `WordsReply<Self, N>` are the shapes that many routines share.
+  - Any other reply has a type of its own, also a single value that has a type, such as a `SpaceId`.
+- The request links its reply's type. The checker compares the label with the type in the code, and names, ids and sizes too.
+- This also covers the messages written by hand. Fields are documented as usual.
 
 ## Logging
 

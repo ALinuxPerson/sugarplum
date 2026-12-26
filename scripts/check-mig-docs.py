@@ -3,8 +3,8 @@
 docs/RUST_STYLE.md sets ("Documentation of Requests and Replies").
 
 Run from anywhere in the repository: python3 scripts/check-mig-docs.py [--staged | --self-test]
-Covers `request!`, `reply!`, the types that implement RequestMessage or ReplyMessage by hand, and the
-`*_reply` functions of the `replies` modules. The **Reply:** of a request must agree with the reply type it declares.
+Covers `request!`, `reply!` and the types that implement RequestMessage or ReplyMessage by hand. The **Reply:** of a
+request must agree with the reply type it declares.
 With --staged it reads the files as they are in Git's index, which is what a commit would have. Prints each violation as
 FILE:LINE and exits nonzero if there is one. It only reports; it does not rewrite the docs.
 """
@@ -39,7 +39,6 @@ TYPE = re.compile(r"pub (?:struct|enum) (\w+)")
 IMPL = re.compile(r"impl(?:<.*?>)? (?:[\w:]+::)?(RequestMessage|ReplyMessage) for (\w+)")
 ID = re.compile(r"const ID: \w+ = MessageId\((\d+)\)")
 REPLY_TYPE = re.compile(r"^    type Reply = ([^;]+);", re.MULTILINE)
-REPLY_FUNCTION = re.compile(r"pub (?:const )?fn (\w+_reply)\(")
 
 
 def doc_above(lines, index):
@@ -81,8 +80,6 @@ def items(files):
                     missing.append((path, at + 1, "can't read this declaration: teach scripts/check-mig-docs.py its form"))
             elif match := TYPE.match(line):
                 types[match[1]] = item("type", match[1], index)
-            elif "/replies" in path and (match := REPLY_FUNCTION.match(line)):
-                found.append(item("reply", match[1], index))
             elif match := IMPL.match(line):
                 end = lines.index("}", index) if "}" in lines[index:] else len(lines)
                 body = "\n".join(lines[index:end])
@@ -238,13 +235,6 @@ reply! {
 pub struct FlagReply<R> {
 }
 
-/// The reply of the routines that return a word.
-///
-/// - **Layout:** 40 bytes: a status and the word.
-#[must_use]
-pub fn word_reply(word: u32) -> Vec<u8> {
-}
-
 impl RequestMessage for Flush {
     /// Its number.
     const ID: MessageId = MessageId(2);
@@ -261,7 +251,7 @@ def self_test():
         assert old in SAMPLE, old
         return check({"table.rs": SAMPLE_TABLE, "a/replies.rs": SAMPLE.replace(old, new, 1)})
 
-    assert run() == ([], 5), run()
+    assert run() == ([], 4), run()
     cases = [
         ("`GetPIDOf` (1)", "`GetPidOf` (1)", 2, "start with `` `GetPIDOf` (1): ``"),
         ("`GetPIDOf` (1)", "`GetPIDOf` (1, 3 samples)", 2, "start with"),
@@ -281,12 +271,12 @@ def self_test():
         ("[`GetPidOfReply`](super::GetPidOfReply)", "a status", 26, "link `GetPidOfReply`"),
         ("40 bytes: a status and the process", "44 bytes: a status and the process", 28, "says 44 bytes, and `reply!` 40"),
         ("The reply of the routines", "A reply of the routines", 33, "or with `The reply of"),
-        ("pub struct Flush {", "struct Flush {", 46, "can't find `pub struct Flush`"),
-        ("40 bytes: a status and the word", "a status and the word", 41, "must start with the size"),
+        ("pub struct Flush {", "struct Flush {", 39, "can't find `pub struct Flush`"),
+        ("40 bytes: a status and the flag", "a status and the flag", 35, "must start with the size"),
         ("GetPidOf = 1 -> GetPidOfReply {", "GetPidOf = 1 {", 11, "can't read this declaration"),
         ("-> GetPidOfReply {", "-> bool {", 5, "the declared reply, `bool`"),
         ("**Reply:** none.", "**Reply:** a boolean.", 19, "the declared reply, `()`"),
-        ("    type Reply = ();\n", "", 46, "or its id or reply type"),
+        ("    type Reply = ();\n", "", 39, "or its id or reply type"),
         ("///\n/// - **Reply:** none.\n/// - **Samples:** none; the layout is from the stub.\n", "", 17, "is missing"),
     ]
     for old, new, line, message in cases:

@@ -7,12 +7,11 @@ use sugarplum_keyboard::KeyTranslation;
 use sugarplum_mig::connection::{ServiceRequestId, SessionUser};
 use sugarplum_mig::transaction::Opcode;
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, ScreenshotError, Seq,
-    StructuralRegionId, SymbolicHotKey,
+    ConnectionId, DesktopPoint, HostTime, Pid, PortHandle, StructuralRegionId, SymbolicHotKey,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{
-    Backings, Config, Effects, Event, Input, WindowKey, WindowListRequest, WindowServer,
+    Backings, Config, Effects, Event, Input, WindowKey, WindowServer,
 };
 
 use crate::connection::{Clients, ColorSpaces, MachConnection, StructuralRegion};
@@ -20,10 +19,10 @@ use crate::front_report::FrontReports;
 use crate::memory::Memory;
 use crate::session::{DisplayDescription, SessionState};
 use crate::window::{MachWindow, WindowState};
-use crate::{Delivery, Outgoing, socket};
+use crate::{Outgoing, tools};
 
-/// The session's state machine for clients of both protocols: a [`WindowServer`], which knows the windows and speaks the
-/// socket protocol, and the state only Apple's SkyLight clients have, who speak Mach through the relay.
+/// The session's state machine for Apple's SkyLight clients, who speak Mach through the relay: a [`WindowServer`], which
+/// knows the windows, and what is kept for the clients' own requests.
 ///
 /// Every call that changes the session goes through this type, because what it leads to is turned into messages and records
 /// for the clients here. [`MachWindowServer::server`] is for reading.
@@ -89,7 +88,7 @@ impl<B: Backings> MachWindowServer<B> {
         }
     }
 
-    /// The session's windows and everything else both protocols share, to read.
+    /// The session's windows, Spaces, pointer and menu bar, to read.
     pub const fn server(&self) -> &WindowServer<B> {
         &self.server
     }
@@ -101,11 +100,6 @@ impl<B: Backings> MachWindowServer<B> {
         Some(client)
     }
 
-    /// Bind a client to the process named in its first frame, as [`WindowServer::identify`] does.
-    pub fn identify(&mut self, client: ConnectionId, pid: Pid) -> bool {
-        self.server.identify(client, pid)
-    }
-
     /// Handle one message from a client. `payload` holds the bytes that followed
     /// its frame.
     pub fn handle(
@@ -115,32 +109,43 @@ impl<B: Backings> MachWindowServer<B> {
         message: ClientMessage,
         payload: &[u8],
     ) -> Outgoing {
-        if let ClientMessage::Present = message {
-            return self.attach_presenter(client, header);
-        }
-        if let Some(&presenting) = self.presenters.get(&client) {
+        if let Some(&presenting) = self.presenters.get(&client)
+            && !matches!(message, ClientMessage::Present)
+        {
             return self.presenter_message(client, presenting, header, message);
         }
-        if let ClientMessage::MachMemoryData { ok, .. } = message {
-            // The relay answers a memory read; it names no process.
-            return self.memory_data(client, header.seq, ok, payload);
-        }
-        if let ClientMessage::MachFrontAppReported { outcome } = message {
-            // As the relay's: it names no process.
-            return self.front_app_reported(client, header.seq, outcome);
-        }
-        if let ClientMessage::MachRequest { port, msgh_id, .. } = message {
+        match message {
+            ClientMessage::Present => self.attach_presenter(client, header),
             // A Mach request carries its sender's pid in its header. The relay's control socket carries requests of many
             // processes and has no pid of its own; a connection socket has the pid its `NewConnectionPort` named. So a
             // Mach request is checked against the socket's pid (if it has one) in `mach_request`, and binds none.
-            return self.mach_request(client, header, port, msgh_id, payload);
+            ClientMessage::MachRequest { port, msgh_id, .. } => {
+                self.mach_request(client, header, port, msgh_id, payload)
+            }
+            // The relay's own answers, which name no process.
+            ClientMessage::MachMemoryData { ok, .. } => {
+                self.memory_data(client, header.seq, ok, payload)
+            }
+            ClientMessage::MachFrontAppReported { outcome } => {
+                self.front_app_reported(client, header.seq, outcome)
+            }
+            ClientMessage::Screenshot { name, flags } => {
+                tools::request_screenshot(client, header, name, flags)
+            }
+            ClientMessage::WindowList { name } => self.request_window_list(client, header, name),
+            ClientMessage::Flush { wid, .. } => {
+                peer_warn!(
+                    self,
+                    client,
+                    "frame of no presenter",
+                    cid = client.0,
+                    pid = header.pid.0,
+                    wid = wid.0,
+                    "frame of a connection that is no presenter dropped"
+                );
+                Outgoing::default()
+            }
         }
-        // Every other message is the socket protocol's.
-        let mut fx = Outgoing::default();
-        self.change(&mut fx, |server, effects| {
-            *effects = server.handle(client, header, message, payload);
-        });
-        fx
     }
 
     /// Remove a client and its windows.
@@ -153,14 +158,12 @@ impl<B: Backings> MachWindowServer<B> {
         }
         self.structural.retain(|_, region| region.owner != client);
         self.session.forget(client);
-        let mach = self.clients.is_mach(client);
         self.clients.remove(client);
         let mut presenter = None;
         if let Some(pid) = self.server.pid_of(client) {
-            // The windows of a Mach connection are told to the process's presenter, which is still there at this point: it
-            // goes with the process's last Mach connection, just below.
-            presenter = self.presenter_of(pid).filter(|_| mach);
-            // The presenter of a process goes with its last Mach connection.
+            // The process's presenter is told of the windows that go. It is still there at this point: it goes with the
+            // process's last connection, just below.
+            presenter = self.presenter_of(pid);
             if !self.clients.has_mach_connection(pid) {
                 self.presenters.retain(|_, presenting| *presenting != pid);
             }
@@ -185,34 +188,6 @@ impl<B: Backings> MachWindowServer<B> {
             *effects = server.input(input, timestamp);
         });
         self.write_cursor_location(&mut fx);
-        fx
-    }
-
-    /// Answer a screenshot request.
-    pub fn complete_screenshot(
-        &mut self,
-        pid: Pid,
-        seq: Seq,
-        result: Result<(), ScreenshotError>,
-        size: (u32, u32),
-    ) -> Outgoing {
-        let mut fx = Outgoing::default();
-        self.change(&mut fx, |server, effects| {
-            *effects = server.complete_screenshot(pid, seq, result, size);
-        });
-        fx
-    }
-
-    /// Answer a window list request.
-    pub fn complete_window_list(
-        &mut self,
-        request: &WindowListRequest,
-        result: Result<(), ScreenshotError>,
-    ) -> Outgoing {
-        let mut fx = Outgoing::default();
-        self.change(&mut fx, |server, effects| {
-            *effects = server.complete_window_list(request, result);
-        });
         fx
     }
 
@@ -243,7 +218,7 @@ impl<B: Backings> MachWindowServer<B> {
         self.clients.event_port_of(client)
     }
 
-    /// What a Mach client has told the server and made it hold, or `None` for a connection that did not connect over Mach.
+    /// What a Mach client has told the server and made it hold, or `None` for a connection that is no app's.
     pub fn mach_connection(&self, client: ConnectionId) -> Option<&MachConnection> {
         self.clients.mach(client)
     }
@@ -299,24 +274,17 @@ impl<B: Backings> MachWindowServer<B> {
         events.sort_by_key(|event| !matches!(event, Event::StatusItemShown { .. }));
         for event in events {
             match event {
-                Event::Input { to, pid, event } if self.clients.is_mach(to) => {
+                Event::Input { to, pid, event } => {
                     self.queue_input(to, pid, &event, &mut fx.deliveries);
                 }
-                Event::Input { to, pid, event } => socket::send_input(fx, to, pid, &event),
-                Event::AppActivation { to, pid, active } if self.clients.is_mach(to) => {
-                    self.queue_activation(to, pid, active, &mut fx.deliveries);
-                }
                 Event::AppActivation { to, pid, active } => {
-                    socket::send_activation(fx, to, pid, active);
+                    self.queue_activation(to, pid, active, &mut fx.deliveries);
                 }
                 Event::StatusItemShown { key, owner, shown } => {
                     self.status_item_shown(key, owner, shown, fx);
                 }
-                Event::StatusItemPlaced { key, owner, rect } if self.clients.is_mach(owner) => {
-                    self.queue_window_moved(key, owner, rect, &mut fx.deliveries);
-                }
                 Event::StatusItemPlaced { key, owner, rect } => {
-                    socket::send_status_frame(fx, owner, key, rect);
+                    self.queue_window_moved(key, owner, rect, &mut fx.deliveries);
                 }
                 Event::KeyFocus(notice) => self.key_focus_changed(notice, fx),
                 Event::WindowResized { key, size } => self.client_backing_resized(key, size, fx),
@@ -325,19 +293,6 @@ impl<B: Backings> MachWindowServer<B> {
                     released(self, state, key, owner, fx);
                 }
                 Event::ProcessLeft(pid) => self.drop_pages(pid, fx),
-                Event::Message {
-                    to,
-                    pid,
-                    message,
-                    payload,
-                } => fx.deliveries.push(Delivery {
-                    to,
-                    pid,
-                    message,
-                    payload,
-                }),
-                Event::Screenshot(request) => fx.screenshots.push(request),
-                Event::WindowList(request) => fx.window_lists.push(request),
             }
         }
         result
@@ -358,10 +313,7 @@ impl<B: Backings> MachWindowServer<B> {
             }
             self.release_client_backing(key, owner, &state.backing, fx);
         }
-        // Only a window of a Mach connection has a presenter: a socket-path app's pixels never go through one.
-        if self.clients.is_mach(owner)
-            && let Some(presenter) = self.presenter_of(pid)
-        {
+        if let Some(presenter) = self.presenter_of(pid) {
             fx.send(presenter, pid, ServerMessage::WindowGone { wid });
         }
         // The window's structural regions go with it.

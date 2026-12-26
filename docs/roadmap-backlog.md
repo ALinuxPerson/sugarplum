@@ -38,7 +38,7 @@ WindowServer now allocates connection and window IDs, answers cross-process boun
 1. **Replies.** The [IPC protocol](../crates/protocol/src/lib.rs) carries synchronous query replies and geometry updates from the server.
 2. **Window registry.** Global window and connection IDs. Geometry, order, level, opacity, tags, backing type and resolution live in the server, so window queries and hit testing cover every app.
 3. **Layout and placement.** The server chooses the initial origin, preserves it for shapes in window coordinates, and applies level and stacking policy, including [shared status slots](archive/checkpoints.md#shared-status-items-on-drm).
-4. **Spaces.** The [WindowServer model](../crates/windowserver-base/src/spaces.rs) serves all processes through [Spaces IPC](../crates/protocol/src/spaces.rs).
+4. **Spaces.** The [WindowServer model](../crates/windowserver-base/src/spaces.rs) serves all processes through [Mach messages](reference/windowserver-mig/displays-and-spaces.md).
 5. **Input.** The server tracks modifiers, Caps Lock, buttons, click counts and event times, and reports the pointer position to any app. Character translation can stay in SkyLight.
 6. **Display.** The server reports its display configuration and the Dock rect instead of SkyLight's constants.
 

@@ -1,9 +1,13 @@
 //! Status items: where they are, what their apps are told, and the questions about the bar.
 
+use color::AlphaColor;
 use sugarplum_mig::connection::bool_reply;
 use sugarplum_mig::connection::event_stream::{FieldId, FieldValue, StreamRecord};
+use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
 use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
-use sugarplum_mig::session::{ArrayReply, NotifyKind, SetConnectionNotifyInterests};
+use sugarplum_mig::session::{
+    ArrayReply, NotifyKind, SetConnectionNotifyInterests, SetFrontProcess, Word,
+};
 use sugarplum_mig::spaces::DisplayIdentifier;
 use sugarplum_mig::status_bar::{
     CopySystemStatusBarMetrics, GetMenuBarUsesRTLLayoutOnDisplayLegacy, MenuBarExists,
@@ -12,10 +16,10 @@ use sugarplum_mig::status_bar::{
 };
 use sugarplum_mig::transaction::{Operation, OperationList, TransactionCommitAsync};
 use sugarplum_models::{
-    AppearanceTheme, ConnectionId, DesktopLength, DisplayUuid, FrontOptions, MenuBarRecord, Pid,
-    Seq, StatusItemFlags, StatusItemPriority, StatusItemRegistration, WindowId, WindowLevel,
+    AppearanceTheme, ConnectionId, DesktopLength, DisplayId, DisplayUuid, MenuBarTitle, PortKind,
+    ProcessSerialNumber, SpaceId, StatusItemFlags, StatusItemPriority, StatusItemRegistration,
+    WindowId, WindowLevel,
 };
-use sugarplum_protocol::{ClientMessage, Header};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::support::{
@@ -25,7 +29,7 @@ use crate::support::{
 
 type Server = MachWindowServer<NoPixels>;
 
-/// The two apps of the recording, and one of the socket protocol.
+/// The two apps of the recording, and the one that has the menu bar.
 const SYSTEM_UI: u32 = 100;
 const CONTROL_CENTER: u32 = 200;
 const FRONT_APP: u32 = 300;
@@ -53,8 +57,7 @@ fn commit(
 ) -> Outgoing {
     let list = OperationList::write(operations);
     let request = TransactionCommitAsync { list }.encode();
-    let port = sugarplum_models::PortKind::Connection;
-    let fx = send(server, client, pid, 5, port, &request);
+    let fx = send(server, client, pid, 5, PortKind::Connection, &request);
     assert_eq!(retcode(&reply(&fx)), 0);
     fx
 }
@@ -65,30 +68,49 @@ fn x_of(server: &Server, wid: WindowId) -> i32 {
 
 /// The front app says how much of the bar is free, and whether its titles go from right to left.
 fn bar(server: &mut Server, front: ConnectionId, space: i32, rtl: bool) -> Outgoing {
-    let record = MenuBarRecord {
-        available_space: Some(DesktopLength::new(space)),
-        rtl,
-        ..MenuBarRecord::default()
+    let title = MenuBarTitle::new(
+        euclid::point2(f64::INFINITY, f64::INFINITY),
+        euclid::Size2D::zero(),
+    );
+    let bars = SetMenuBars {
+        bars: vec![MenuBar {
+            image: MenuBarImage::default(),
+            inactive_image: MenuBarImage::default(),
+            flags: 2,
+            display: DisplayId::MAIN,
+            space: SpaceId(0),
+            reveal: 1.0,
+            reveal_duration: 0.0,
+            available_space: Some(DesktopLength::new(space)),
+            titles: [title; 2],
+        }],
+        attributes: MenuBarAttributes {
+            full_screen_fill_window: WindowId::NONE,
+            full_screen_apple_window: WindowId::NONE,
+            filter: 0,
+            active_material: -1,
+            inactive_material: -1,
+            title_material: -1,
+            title_tint: AlphaColor::TRANSPARENT,
+            hidden_userspace_bar: false,
+            rtl,
+            increased_contrast: false,
+            reduce_transparency: false,
+        },
     };
-    from_front_app(server, front, ClientMessage::MenuBars(record))
+    let port = PortKind::Connection;
+    send(server, front, FRONT_APP, 0, port, &bars.encode())
 }
 
-fn from_front_app(server: &mut Server, front: ConnectionId, message: ClientMessage) -> Outgoing {
-    let header = Header {
-        pid: Pid(FRONT_APP),
-        seq: Seq::default(),
-    };
-    server.handle(front, header, message, &[])
-}
-
-/// A client of the socket protocol that has the menu bar.
+/// A client that has the menu bar.
 fn front_app(server: &mut Server) -> ConnectionId {
-    let front = server.connect().unwrap();
-    let activate = ClientMessage::ActivatePid {
-        target: Pid(FRONT_APP),
-        options: FrontOptions::empty(),
+    let front = connect(server, FRONT_APP, "com.apple.calculator");
+    let request = SetFrontProcess {
+        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        options: Word(0),
+        window: Word(0),
     };
-    let _ = from_front_app(server, front, activate);
+    assert_eq!(status(server, front, FRONT_APP, &request), 0);
     let _ = bar(server, front, 1280, false);
     front
 }

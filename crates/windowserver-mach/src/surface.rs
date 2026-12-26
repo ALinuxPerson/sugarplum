@@ -1,4 +1,4 @@
-//! Apple's routines for the surfaces of a window, which are kept in the state both protocols share. An app's readback
+//! Apple's routines for the surfaces of a window, which are kept in the session's state. An app's readback
 //! library draws what they show into the window's frame.
 
 use sugarplum_mig::message::status_reply;

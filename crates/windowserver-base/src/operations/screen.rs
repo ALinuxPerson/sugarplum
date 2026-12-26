@@ -4,7 +4,6 @@ use euclid::{Rect, point2, size2};
 use sugarplum_models::{
     ConnectionId, Desktop, DesktopRect, DockOrientation, DockReason, WindowId, WindowLevel,
 };
-use sugarplum_protocol::DockBounds;
 
 use crate::{Backings, Window, WindowServer};
 
@@ -31,20 +30,11 @@ impl<B: Backings> WindowServer<B> {
             .map_or_else(|| self.visible_dock(), |(_, place)| place)
     }
 
-    /// [`Self::dock_place`] in whole points.
-    pub fn dock_bounds(&self) -> DockBounds {
-        let DockPlace {
-            rect,
-            reason,
-            orientation,
-        } = self.dock_place();
+    /// The rectangle of [`Self::dock_place`] in whole points.
+    pub fn dock_bounds(&self) -> DesktopRect {
         // A rectangle no display could have, such as one that is not a number, is none.
-        let rect = rect.to_box2d().round().try_cast().unwrap_or_default();
-        DockBounds {
-            rect: DesktopRect::from_box(rect),
-            orientation,
-            reason,
-        }
+        let rect = self.dock_place().rect.to_box2d().round().try_cast();
+        DesktopRect::from_box(rect.unwrap_or_default())
     }
 
     /// Where the Dock's window has pixels.
@@ -100,7 +90,7 @@ impl<B: Backings> WindowServer<B> {
                 rects.push(rect);
             }
         }
-        let dock = self.dock_bounds().rect;
+        let dock = self.dock_bounds();
         if dock.size.width.min(dock.size.height) > MIN_DOCK_SIDE {
             rects.push(dock);
         }

@@ -2,38 +2,14 @@
 
 mod raw;
 
-use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DisplayConfig, DockOrientation,
-    DockReason, EventMask, InputSnapshot, Modifiers, PixelScale, Seq, WindowId, WindowLevel,
-    WindowTags,
-};
+use sugarplum_models::{ConnectionId, DisplayConfig, Seq};
 
-use crate::{Decode, DecodeError, Encode, Frame, Header};
+use crate::{Decode, Encode, Frame, Header};
 
 /// The body of a successful reply. The request decides which one to read.
 pub trait ReplyBody: Encode + Decode {}
 
-impl Encode for DesktopRect {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.x.set(self.origin.x);
-        frame.y.set(self.origin.y);
-        frame.w.set(self.size.width);
-        frame.h.set(self.size.height);
-    }
-}
-
-impl Decode for DesktopRect {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        Ok(Self::new(
-            frame.x.get(),
-            frame.y.get(),
-            frame.w.get(),
-            frame.h.get(),
-        ))
-    }
-}
-
-/// Reply to [`ClientMessage::Connect`](crate::ClientMessage::Connect).
+/// The body of the reply to [`ClientMessage::Present`](crate::ClientMessage::Present).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Connected {
     /// The socket's ID.
@@ -43,157 +19,6 @@ pub struct Connected {
 }
 
 impl ReplyBody for Connected {}
-
-/// A window's accepted bounds.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Geometry {
-    /// The window.
-    pub wid: WindowId,
-    /// Where it is.
-    pub rect: DesktopRect,
-}
-
-impl ReplyBody for Geometry {}
-
-impl Encode for Geometry {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.wid.set(self.wid.0);
-        self.rect.encode_into(frame);
-    }
-}
-
-impl Decode for Geometry {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        Ok(Self {
-            wid: WindowId(frame.wid.get()),
-            rect: DesktopRect::decode(frame)?,
-        })
-    }
-}
-
-/// The window under a point. All zero for an empty hit.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Hit {
-    /// The window, or [`WindowId::NONE`].
-    pub wid: WindowId,
-    /// The owner's connection.
-    pub owner: ConnectionId,
-    /// The window's top left corner.
-    pub origin: DesktopPoint,
-}
-
-impl ReplyBody for Hit {}
-
-impl Encode for Hit {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.wid.set(self.wid.0);
-        frame.w.set(self.owner.0);
-        frame.x.set(self.origin.x);
-        frame.y.set(self.origin.y);
-    }
-}
-
-impl Decode for Hit {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        Ok(Self {
-            wid: WindowId(frame.wid.get()),
-            owner: ConnectionId(frame.w.get()),
-            origin: DesktopPoint::new(frame.x.get(), frame.y.get()),
-        })
-    }
-}
-
-/// A window's attributes.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Metadata {
-    /// The window.
-    pub wid: WindowId,
-    /// Its level.
-    pub level: WindowLevel,
-    /// A `CGSBackingType`.
-    pub backing_type: BackingType,
-    /// Whether it is ordered in.
-    pub ordered: bool,
-    /// Whether it is opaque.
-    pub opaque: bool,
-    /// The owner's connection.
-    pub owner: ConnectionId,
-    /// Its tag bits.
-    pub tags: WindowTags,
-    /// Pixels per point.
-    pub resolution: PixelScale,
-}
-
-impl ReplyBody for Metadata {}
-
-/// The pointer's position and buttons, and the session's modifiers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PointerState {
-    /// Where it is.
-    pub position: DesktopPoint,
-    /// Its buttons.
-    pub input: InputSnapshot,
-    /// The session's modifiers, as input events carry them: held keys, with Caps Lock as a toggle.
-    /// They travel in the frame's `w`.
-    pub modifiers: Modifiers,
-}
-
-impl ReplyBody for PointerState {}
-
-impl Encode for PointerState {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.x.set(self.position.x);
-        frame.y.set(self.position.y);
-        frame.w.set(self.modifiers.bits());
-        self.input.encode_into(frame);
-    }
-}
-
-impl Decode for PointerState {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        Ok(Self {
-            position: DesktopPoint::new(frame.x.get(), frame.y.get()),
-            input: InputSnapshot::decode(frame)?,
-            modifiers: Modifiers::from_bits_retain(frame.w.get()),
-        })
-    }
-}
-
-/// The background event mask an app last set.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BackgroundMask {
-    /// The events it wants, empty if it set none.
-    pub mask: EventMask,
-}
-
-impl ReplyBody for BackgroundMask {}
-
-impl Encode for BackgroundMask {
-    fn encode_into(&self, frame: &mut Frame) {
-        frame.w.set(self.mask.bits());
-    }
-}
-
-impl Decode for BackgroundMask {
-    fn decode(frame: &Frame) -> Result<Self, DecodeError> {
-        Ok(Self {
-            mask: EventMask::from_bits_retain(frame.w.get()),
-        })
-    }
-}
-
-/// The visible Dock, with Big Sur's orientation and reason values.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DockBounds {
-    /// The screen area it occupies.
-    pub rect: DesktopRect,
-    /// The screen edge it is on.
-    pub orientation: DockOrientation,
-    /// Why it has these bounds.
-    pub reason: DockReason,
-}
-
-impl ReplyBody for DockBounds {}
 
 /// The answer to a request, read as the [`ReplyBody`] that request calls for.
 #[derive(Clone, Copy, Debug)]

@@ -6,7 +6,7 @@ mod display;
 mod input;
 mod key_focus;
 mod menu_bar;
-mod socket;
+mod sessions;
 mod spaces;
 mod stacking;
 mod support;

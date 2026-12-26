@@ -64,7 +64,7 @@ fn status_item_overlays_menu_without_taking_keyboard_focus() {
 }
 
 /// A regular app with a window and the bar image window it names.
-pub(crate) fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
+fn app_with_bar(server: &mut Server, pid: u32) -> (Client, WindowKey) {
     let app = connect(server, pid);
     let bounds = rect(100, 100, 200, 200);
     add_window(server, app, "Window", WindowLevel::Normal, bounds);
@@ -602,9 +602,9 @@ fn not_status_item(server: &mut Server, client: Client, item: WindowKey) -> Effe
 #[test]
 fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
     let mut server = server();
-    let socket = item_window(&mut server, 10);
-    let _ = status_item(&mut server, socket.0, socket.1);
-    let mach = item_window(&mut server, 20);
+    let plain = item_window(&mut server, 10);
+    let _ = status_item(&mut server, plain.0, plain.1);
+    let placed = item_window(&mut server, 20);
     let high = item_window(&mut server, 30);
     let indexed = StatusItemRegistration {
         index: Some(5),
@@ -614,31 +614,34 @@ fn items_with_and_without_a_registration_of_their_own_share_the_bar() {
         priority: StatusItemPriority(2000),
         ..StatusItemRegistration::default()
     };
-    let x = |server: &Server| [socket, mach, high].map(|(_, item)| x_of(server, item));
+    let x = |server: &Server| [plain, placed, high].map(|(_, item)| x_of(server, item));
     // An item with an index goes in before those without one.
-    let fx = register(&mut server, mach, indexed);
+    let fx = register(&mut server, placed, indexed);
     assert!(fx.redraw);
     assert_eq!(x(&server)[..2], [1160, 1220]);
     let told: Vec<_> = status_frames(&fx).iter().map(|&(to, _)| to).collect();
-    assert_eq!(told, [mach.0.id, socket.0.id]);
+    assert_eq!(told, [placed.0.id, plain.0.id]);
     // A higher priority is further right than both.
     let _ = register(&mut server, high, first);
     assert_eq!(x(&server), [1100, 1160, 1220]);
-    assert_eq!(server.status_item(mach.1), Some(indexed));
-    assert_eq!(server.window(mach.1).unwrap().level(), WindowLevel::Status);
+    assert_eq!(server.status_item(placed.1), Some(indexed));
+    assert_eq!(
+        server.window(placed.1).unwrap().level(),
+        WindowLevel::Status
+    );
 
     // The same registration again says nothing to anybody.
-    assert!(status_frames(&register(&mut server, mach, indexed)).is_empty());
+    assert!(status_frames(&register(&mut server, placed, indexed)).is_empty());
 
     // Another priority is refused, and so is a window of another connection.
-    let fx = register(&mut server, mach, first);
+    let fx = register(&mut server, placed, first);
     assert!(!fx.redraw && fx.events.is_empty());
-    let fx = register(&mut server, (socket.0, mach.1), first);
+    let fx = register(&mut server, (plain.0, placed.1), first);
     assert!(!fx.redraw && fx.events.is_empty());
-    assert_eq!(server.status_item(mach.1), Some(indexed));
+    assert_eq!(server.status_item(placed.1), Some(indexed));
 
     // Only its connection takes an item out, once.
-    assert!(!not_status_item(&mut server, socket.0, high.1).redraw);
+    assert!(!not_status_item(&mut server, plain.0, high.1).redraw);
     assert!(not_status_item(&mut server, high.0, high.1).redraw);
     assert!(!not_status_item(&mut server, high.0, high.1).redraw);
     assert_eq!(x(&server)[..2], [1160, 1220]);
@@ -652,7 +655,7 @@ fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_
     let (owner, image) = bar_owner(&mut server, 10);
     let loud = item_window(&mut server, 20);
     let quiet = item_window(&mut server, 30);
-    let socket = item_window(&mut server, 40);
+    let plain = item_window(&mut server, 40);
     let report =
         |(client, item): (Client, WindowKey), position, shown| (position, item, client.id, shown);
 
@@ -666,14 +669,14 @@ fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_
     let fx = register(&mut server, quiet, unreported);
     assert_eq!(shown_reports(&fx), []);
     assert_eq!(status_frames(&fx).len(), 1);
-    let fx = status_item(&mut server, socket.0, socket.1);
-    assert_eq!(shown_reports(&fx), [report(socket, 0, true)]);
+    let fx = status_item(&mut server, plain.0, plain.1);
+    assert_eq!(shown_reports(&fx), [report(plain, 0, true)]);
 
     // Room for none: no message says so, only the reports.
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
     assert_eq!(
         shown_reports(&fx),
-        [report(loud, 0, false), report(socket, 0, false)]
+        [report(loud, 0, false), report(plain, 0, false)]
     );
     assert!(status_frames(&fx).is_empty());
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 0));
@@ -683,7 +686,7 @@ fn an_item_that_is_shown_or_hidden_is_reported_before_its_frame_unless_it_asked_
     let fx = set_menu_bar(&mut server, owner, bar_space(image, 1000));
     assert_eq!(
         shown_reports(&fx),
-        [report(loud, 0, true), report(socket, 2, true)]
+        [report(loud, 0, true), report(plain, 2, true)]
     );
     assert_eq!(status_frames(&fx).len(), 3);
 

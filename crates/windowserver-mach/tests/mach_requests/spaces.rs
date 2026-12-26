@@ -1,17 +1,22 @@
 //! The routines about Spaces.
 
+use sugarplum_mig::formats::plist::{Dictionary, Plist, Value};
 use sugarplum_mig::message::Message;
-use sugarplum_mig::routine::RequestMessage;
-use sugarplum_models::{Pid, PortKind, Seq, SpaceMask, SpaceType, WindowId};
-use sugarplum_protocol::{ClientMessage, Header};
+use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+use sugarplum_mig::session::ArrayReply;
+use sugarplum_mig::spaces::{
+    AddWindowsToSpaces, CopyManagedDisplaySpaces, ManagedSpace, SpaceCreate, SpaceCreateOptions,
+    managed_displays,
+};
+use sugarplum_models::{DisplayUuid, PortKind, SpaceId, SpaceMask, SpaceType, WindowId};
 
-use crate::support::{client_with_window, reply, retcode, send, server, status};
+use crate::support::{
+    ask, client_with_window, connect, reply, retcode, send, server, status, word,
+};
 
 #[test]
 fn the_spaces_are_answered_from_the_spaces_model() {
     use sugarplum_mig::connection::{CopySpaces, CopySpacesForWindows};
-    use sugarplum_models::SpaceId;
-    use sugarplum_protocol::spaces;
     let mut server = server();
     let (client, wid) = client_with_window(&mut server, 1200);
     let ids = |answer: &[u8]| -> Vec<u64> {
@@ -54,38 +59,30 @@ fn the_spaces_are_answered_from_the_spaces_model() {
         &RequestMessage::encode(&request),
     ));
     assert_eq!(ids(&for_windows), [1]);
-    // A second Space that holds the window too: two ids.
-    let mut change = |request: spaces::Request| -> Vec<u8> {
-        let payload = spaces::encode(&request).unwrap();
-        let header = Header {
-            pid: Pid(1200),
-            seq: Seq(33),
-        };
-        let len = payload.len() as u32;
-        let mut fx = server.handle(client, header, ClientMessage::Spaces { len }, &payload);
-        fx.deliveries.pop().expect("a reply").payload
+    // A Space of the connection's own that holds the window too: only a mask that names such Spaces has both ids.
+    let create = SpaceCreate {
+        options: SpaceCreateOptions::CONNECTION,
+        attributes: Plist::write(&Value::Dictionary(Dictionary::default())),
     };
-    let second: SpaceId =
-        spaces::decode(&change(spaces::Request::Create(SpaceType::User))).unwrap();
-    change(spaces::Request::AddWindows {
+    let made = ask(&mut server, client, 1200, 33, &create.encode());
+    let second = SpaceId(word(&made, 12).into());
+    let add = AddWindowsToSpaces {
         windows: vec![wid],
         spaces: vec![SpaceId::USER, second],
-    });
-    for payload in [
-        RequestMessage::encode(&CopySpaces {
-            mask: SpaceMask::from_bits_retain(0x0008_0007),
-        }),
-        RequestMessage::encode(&request),
+    };
+    assert_eq!(status(&mut server, client, 1200, &add), 0);
+    for (mask, expected) in [
+        (request.mask, vec![SpaceId::USER.0]),
+        (SpaceMask::ALL, vec![SpaceId::USER.0, second.0]),
     ] {
-        let two = reply(&send(
-            &mut server,
-            client,
-            1200,
-            34,
-            PortKind::Connection,
-            &payload,
-        ));
-        assert_eq!(ids(&two), [SpaceId::USER.0, second.0]);
+        let windows = vec![wid];
+        for payload in [
+            CopySpaces { mask }.encode(),
+            CopySpacesForWindows { mask, windows }.encode(),
+        ] {
+            let listed = ask(&mut server, client, 1200, 34, &payload);
+            assert_eq!(ids(&listed), expected);
+        }
     }
     // A count that disagrees with the array is refused.
     let mut bad = RequestMessage::encode(&request);
@@ -104,6 +101,33 @@ fn the_spaces_are_answered_from_the_spaces_model() {
     ));
     // MIG_TYPE_ERROR, as in the stub.
     assert_eq!(retcode(&refused), -300);
+}
+
+#[test]
+fn the_managed_display_shows_the_user_space_and_can_switch_to_no_other() {
+    let mut server = server();
+    let client = connect(&mut server, 1200, "com.apple.dock");
+    let create = SpaceCreate {
+        options: SpaceCreateOptions::CONNECTION,
+        attributes: Plist::write(&Value::Dictionary(Dictionary::default())),
+    };
+    assert_eq!(status(&mut server, client, 1200, &create), 0);
+    let user = ManagedSpace {
+        id: SpaceId::USER,
+        kind: SpaceType::User,
+        uuid: None,
+    };
+    let displays = managed_displays(DisplayUuid::MAIN, user, &[user]);
+    assert_eq!(
+        ask(
+            &mut server,
+            client,
+            1200,
+            5,
+            &CopyManagedDisplaySpaces.encode()
+        ),
+        ArrayReply::<CopyManagedDisplaySpaces>::new(displays).encode()
+    );
 }
 
 #[test]

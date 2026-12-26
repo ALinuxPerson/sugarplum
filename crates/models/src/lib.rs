@@ -29,8 +29,8 @@ pub use geometry::{
 };
 pub use id::{
     ColorSpaceId, ConnectionId, ContextId, DisplayChangedSeed, DisplayId, DisplayUuid, MessageId,
-    Pid, PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceOwner, SpaceUuid,
-    StructuralRegionId, SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed, WindowId,
+    Pid, PortHandle, PortName, ReturnCode, Seq, SessionId, SpaceId, SpaceUuid, StructuralRegionId,
+    SurfaceId, SymbolicHotKey, TransformPlacement, UpdateSeed, WindowId,
 };
 pub use input::{
     EvdevCode, EventFlags, EventMask, EventType, InputSnapshot, KEYBOARD_TYPE, KeyAction,
@@ -40,7 +40,7 @@ pub use input::{
 pub use mach::{MemoryAccess, PortKind};
 pub use menu_bar::{MENU_BAR_HEIGHT, MenuBarLocal, MenuBarRecord, MenuBarRect, MenuBarTitle};
 pub use process::ProcessSerialNumber;
-pub use space::{SpaceLevel, SpaceMask, SpaceType};
+pub use space::{SpaceMask, SpaceType};
 pub use status::{CgError, ScreenshotError, ScreenshotFlags};
 pub use status_item::{
     AppearanceTheme, StatusItemFlags, StatusItemPriority, StatusItemRegistration,

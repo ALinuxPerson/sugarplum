@@ -12,7 +12,7 @@ use crate::backing::ClientBacking;
 pub(crate) struct WindowState {
     /// The connection that owns the window.
     pub owner: ConnectionId,
-    /// What Apple's SkyLight set over Mach and the server has no other state for, stored so a getter returns it.
+    /// What the client set and the server has no other state for, stored so a getter returns it.
     pub attributes: MachWindow,
     /// The page `CreateWindow` answered with, which goes with the window.
     pub state_page: Option<PortHandle>,

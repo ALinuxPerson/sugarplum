@@ -98,7 +98,6 @@ fn hotkeys_are_reported_and_never_forwarded() {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(1),
-        keyboard_layout: "us".to_string(),
         hotkeys: true,
     };
     let mut server = Server::new(config, Memory::default());

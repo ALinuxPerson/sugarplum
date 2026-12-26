@@ -1,9 +1,8 @@
 //! The Spaces that connections make for themselves, such as Dock's.
 
-use sugarplum_models::{ConnectionId, Pid, SpaceId, SpaceOwner, SpaceType, WindowId};
-use sugarplum_protocol::spaces::ManagedDisplay;
+use sugarplum_models::{ConnectionId, Pid, SpaceId, SpaceType, WindowId};
 
-use crate::{Backings, WindowServer};
+use crate::{Backings, ManagedDisplay, WindowServer};
 
 impl<B: Backings> WindowServer<B> {
     /// The display, the Space it shows and those it can switch to, which a connection's own Spaces are not among.
@@ -11,18 +10,15 @@ impl<B: Backings> WindowServer<B> {
         self.spaces.managed_display()
     }
 
-    /// Make a Space that goes when `client` disconnects, is called `name` and is for the processes `owners`. `None` if the
-    /// client has named no process.
+    /// Make a Space that goes when `client` disconnects and is called `name`. `None` if the client has no process.
     pub fn create_connection_space(
         &mut self,
         client: ConnectionId,
         kind: SpaceType,
         name: String,
-        owners: &[Pid],
     ) -> Option<SpaceId> {
         let pid = self.sessions.pid_of(client)?;
-        let owners = owners.iter().map(|pid| SpaceOwner(pid.0)).collect();
-        let space = self.spaces.create_for((client, pid), kind, name, owners);
+        let space = self.spaces.create((client, pid), kind, name);
         tracing::info!(cid = client.0, pid = pid.0, space = space.0, "Space made");
         Some(space)
     }
@@ -36,8 +32,8 @@ impl<B: Backings> WindowServer<B> {
     pub fn destroy_connection_space(&mut self, pid: Pid, space: SpaceId) -> bool {
         let known = self.spaces.contains(space);
         if self.spaces.maker(space) == Some(pid) {
-            let destroyed = self.spaces.destroy(space).is_ok();
-            tracing::info!(pid = pid.0, space = space.0, destroyed, "Space destroyed");
+            self.spaces.destroy(space);
+            tracing::info!(pid = pid.0, space = space.0, "Space destroyed");
         } else if known {
             tracing::debug!(
                 pid = pid.0,
@@ -52,7 +48,7 @@ impl<B: Backings> WindowServer<B> {
     /// or not.
     pub fn show_spaces(&mut self, spaces: &[SpaceId]) {
         for &space in spaces {
-            let shown = self.spaces.set_shown(&[space], true).is_ok();
+            let shown = self.spaces.show(space);
             tracing::debug!(space = space.0, shown, "Space shown");
         }
     }
@@ -62,7 +58,7 @@ impl<B: Backings> WindowServer<B> {
         let known = |&wid: &WindowId| self.windows.find(wid).is_some();
         let windows: Vec<WindowId> = windows.iter().copied().filter(known).collect();
         for &space in spaces {
-            let added = self.spaces.add_windows(&windows, &[space]).is_ok();
+            let added = self.spaces.add_windows(&windows, space);
             tracing::debug!(space = space.0, ?windows, added, "windows added to a Space");
         }
     }

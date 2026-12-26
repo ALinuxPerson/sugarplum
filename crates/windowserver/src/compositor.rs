@@ -13,10 +13,10 @@ use memmap2::Mmap;
 use rustc_hash::FxHashMap;
 use sugarplum_models::paths;
 use sugarplum_models::{HostTime, PixelSize, ScreenshotError, Stride};
-use sugarplum_windowserver_base::{
-    Backings, Input, ScreenshotRequest, WindowKey, WindowListRequest,
+use sugarplum_windowserver_base::{Backings, Input, WindowKey};
+use sugarplum_windowserver_mach::{
+    MachWindowServer, Outgoing, ScreenshotRequest, WindowListRequest,
 };
-use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::ipc::IpcServer;
 
@@ -69,10 +69,9 @@ impl Backings for Mappings {
         self.0.remove(&key);
     }
 
-    /// The window's buffer file belongs to a Mach connection's readback library, which learns the window is gone only
-    /// from `WindowGone`, so the file is removed here at once. A tick that ran before the news can make it again; the
-    /// library removes it once more when it drops the window. Only windows of that path come here: `unmap` leaves the
-    /// files of the socket path alone, as it always did.
+    /// The window's buffer file belongs to the app's readback library, which learns the window is gone only from
+    /// `WindowGone`, so the file is removed here at once. A tick that ran before the news can make it again; the library
+    /// removes it once more when it drops the window.
     fn discard(&mut self, key: WindowKey) {
         self.0.remove(&key);
         let path = paths::backing(key.0, key.1).into_path_buf();
@@ -129,7 +128,7 @@ pub struct Compositor {
     pub server: MachWindowServer<Mappings>,
     ipc: IpcServer,
     screenshots: Vec<ScreenshotRequest>,
-    /// Where `OP_WINDOW_LIST` files go: the screenshot directory.
+    /// Where window lists go: the screenshot directory.
     debug_dir: PathBuf,
 }
 
@@ -196,8 +195,7 @@ impl Compositor {
                 Err(ScreenshotError::Write)
             }
         };
-        let mut effects = self.server.complete_window_list(request, result);
-        self.deliver(&mut effects);
+        self.ipc.clients.deliver(request.answer(result));
     }
 
     /// Route input. The returned effects have no deliveries left in them.
@@ -237,10 +235,7 @@ impl Compositor {
         result: Result<(), ScreenshotError>,
         size: (u32, u32),
     ) {
-        let mut effects = self
-            .server
-            .complete_screenshot(request.pid, request.seq, result, size);
-        self.deliver(&mut effects);
+        self.ipc.clients.deliver(request.answer(result, size));
     }
 
     fn deliver(&mut self, effects: &mut Outgoing) {
@@ -266,7 +261,7 @@ mod tests {
         let mut mappings = Mappings::default();
         mappings.map(key);
         assert_eq!(mappings.pixels(key).map(<[u8]>::len), Some(64));
-        // `unmap` is what a resize does and what the socket path's windows get: the file stays, and maps again.
+        // `unmap` is what a resize does: the file stays, and maps again.
         mappings.unmap(key);
         assert!(mappings.pixels(key).is_none());
         assert!(path.exists());

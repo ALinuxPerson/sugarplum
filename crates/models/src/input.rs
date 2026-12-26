@@ -307,8 +307,8 @@ const NX_DEVICERCTLKEYMASK: u32 = 0x2000;
 
 impl Modifiers {
     /// The modifier part of an event's flags word as Big Sur carries it: the device-independent masks (Shift,
-    /// Control, Option, Command, Caps Lock) and the device-dependent bit of each side held. Both the Rust SkyLight
-    /// overlay (as `CGEventFlags`) and WindowServer's event stream (field 59) use it, so they cannot disagree.
+    /// Control, Option, Command, Caps Lock) and the device-dependent bit of each side held.
+    /// It is field 59 of WindowServer's event stream.
     #[must_use]
     pub const fn event_flags(self) -> EventFlags {
         const SIDES: [(Modifiers, EventFlags, u32); 8] = [
@@ -435,12 +435,6 @@ pub struct InputSnapshot {
 }
 
 impl InputSnapshot {
-    /// Whether `button` is held.
-    #[inline]
-    pub const fn is_pressed(self, button: MouseButton) -> bool {
-        self.buttons.contains(button.mask())
-    }
-
     /// The lowest numbered held button.
     #[inline]
     pub fn first_pressed(self) -> Option<MouseButton> {
@@ -498,13 +492,11 @@ mod tests {
     }
 
     #[test]
-    fn snapshots_report_held_buttons() {
+    fn a_snapshot_has_its_lowest_held_button() {
         let snapshot = InputSnapshot {
             buttons: MouseButton::Right.mask() | MouseButton::Center.mask(),
             ..InputSnapshot::default()
         };
-        assert!(snapshot.is_pressed(MouseButton::Right));
-        assert!(!snapshot.is_pressed(MouseButton::Left));
         assert_eq!(snapshot.first_pressed(), Some(MouseButton::Right));
         assert_eq!(InputSnapshot::default().first_pressed(), None);
         // A bit past the last button is no button, and does not hide one below it.

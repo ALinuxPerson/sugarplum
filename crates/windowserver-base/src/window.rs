@@ -5,17 +5,13 @@ use euclid::{Point2D, Rect, Transform2D};
 use sugarplum_models::display::BYTES_PER_PIXEL;
 use sugarplum_models::display::backing_size;
 use sugarplum_models::{
-    BackingType, Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect,
-    DesktopSize, HostTime, Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride,
-    TransformPlacement, WindowId, WindowLevel, WindowLocal, WindowTags,
+    Bitmap, ConnectionId, Desktop, DesktopBox, DesktopOffset, DesktopRect, DesktopSize, HostTime,
+    Pid, PixelMap, PixelOffset, PixelScale, PixelSize, Stride, TransformPlacement, WindowId,
+    WindowLevel, WindowLocal, WindowTags,
 };
-use sugarplum_protocol::{Geometry, Metadata};
 
 use crate::surfaces::{Surface, Surfaces};
 use crate::transform::{Transforms, WindowTransform};
-
-/// The most windows one client may hold.
-const WINDOW_LIMIT: usize = 64;
 
 /// The first window number handed out.
 const FIRST_WINDOW: WindowId = WindowId(100);
@@ -37,7 +33,6 @@ pub struct Window {
     pub(crate) level: WindowLevel,
     pub(crate) mapped: bool,
     pub(crate) ordered: Option<bool>,
-    pub(crate) backing_type: BackingType,
     pub(crate) opaque: bool,
     pub(crate) resolution: PixelScale,
     pub(crate) tags: WindowTags,
@@ -112,7 +107,6 @@ impl Window {
             level: WindowLevel::default(),
             mapped: false,
             ordered: None,
-            backing_type: BackingType::Buffered,
             opaque: true,
             resolution: PixelScale::new(1.0),
             tags: WindowTags::default(),
@@ -345,26 +339,6 @@ impl Window {
         i32::from(self.level) < i32::from(WindowLevel::Dock)
     }
 
-    pub(crate) const fn geometry(&self) -> Geometry {
-        Geometry {
-            wid: self.wid,
-            rect: self.rect,
-        }
-    }
-
-    pub(crate) fn metadata(&self) -> Metadata {
-        Metadata {
-            wid: self.wid,
-            level: self.level,
-            backing_type: self.backing_type,
-            ordered: self.ordered == Some(true),
-            opaque: self.opaque,
-            owner: self.owner,
-            tags: self.tags,
-            resolution: self.resolution,
-        }
-    }
-
     /// Whether the window takes a click at this point offset from its top left.
     /// Only the Dock lets clicks through its transparent pixels, and everywhere if `pixels` does not hold its frame.
     pub(crate) fn pixel_opaque(&self, pixels: Option<&[u8]>, offset: DesktopOffset) -> bool {
@@ -502,13 +476,9 @@ impl Windows {
             .or_insert_with(|| Window::new(key.0, key.1))
     }
 
-    /// The number for a client's next window. `None` if it holds too many.
-    pub fn allocate(&mut self, owner: ConnectionId) -> Option<WindowId> {
-        let held = self.map.values().filter(|win| win.owner == owner).count();
+    /// The number for the next window. `None` once they run out.
+    pub fn allocate(&mut self) -> Option<WindowId> {
         let next = self.next.0.checked_add(1)?;
-        if held >= WINDOW_LIMIT {
-            return None;
-        }
         Some(std::mem::replace(&mut self.next, WindowId(next)))
     }
 

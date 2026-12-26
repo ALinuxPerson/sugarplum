@@ -7,8 +7,7 @@ use rustc_hash::FxHashSet;
 use sugarplum_keyboard::Key;
 use sugarplum_models::{
     ConnectionId, DesktopOffset, DesktopPoint, DesktopVector, EvdevCode, HostTime, InputSnapshot,
-    Modifiers, MouseButton, MouseButtons, Pid, WindowId, WindowLevel, WindowPoint, WindowTags,
-    XkbKeycode,
+    Modifiers, MouseButton, Pid, WindowId, WindowLevel, WindowPoint, WindowTags, XkbKeycode,
 };
 
 use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
@@ -240,7 +239,7 @@ impl Keyboard {
     }
 
     /// The modifiers apps see: the held keys, with Caps Lock as a toggle.
-    pub(crate) fn reported_modifiers(&self) -> Modifiers {
+    fn reported_modifiers(&self) -> Modifiers {
         let mut modifiers = self.modifiers;
         modifiers.set(Modifiers::CAPS_LOCK, self.caps_lock);
         modifiers
@@ -262,7 +261,6 @@ impl<B: Backings> WindowServer<B> {
     /// Route input that happened at `timestamp`.
     pub fn input(&mut self, input: Input, timestamp: HostTime) -> Effects {
         let mut fx = Effects::default();
-        let before = self.input_state();
         match input {
             Input::Motion(position) => {
                 self.pointer.place(position);
@@ -276,19 +274,7 @@ impl<B: Backings> WindowServer<B> {
             Input::Key { code, down } => self.key(code, down, timestamp, &mut fx),
             Input::ReleaseAll => self.release_all(timestamp, &mut fx),
         }
-        if self.input_state() != before {
-            self.broadcast_input_state(&mut fx);
-        }
         fx
-    }
-
-    /// The pressed buttons and the modifiers input events carry, which WindowServer sends every
-    /// client whenever either changes.
-    pub(crate) fn input_state(&self) -> (MouseButtons, Modifiers) {
-        (
-            self.pointer.snapshot(None).buttons,
-            self.keyboard.reported_modifiers(),
-        )
     }
 
     fn motion_to(&mut self, position: DesktopPoint, timestamp: HostTime, fx: &mut Effects) {
@@ -415,7 +401,7 @@ impl<B: Backings> WindowServer<B> {
             Target::Bar(owner) => owner?,
             Target::KeyTaker(taker) => taker,
         };
-        self.sessions.contains(owner).then_some(owner)
+        self.sessions.pid_of(owner).map(|_| owner)
     }
 
     fn button(&mut self, code: EvdevCode, pressed: bool, timestamp: HostTime, fx: &mut Effects) {

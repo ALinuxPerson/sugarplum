@@ -25,7 +25,7 @@ use ipc::IpcServer;
 use sugarplum_models::{DesktopSize, DisplayScale, env, paths};
 use sugarplum_windowserver_base::Config;
 
-/// The longest layout name the wire format carries.
+/// The longest layout name that is accepted.
 const MAX_LAYOUT_LEN: usize = 23;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
@@ -71,8 +71,8 @@ fn default_screenshot_dir(log_file: &Path) -> PathBuf {
         .map_or_else(|| PathBuf::from("."), Path::to_path_buf)
 }
 
-/// The layout announced to apps: the first entry of `requested`, else of
-/// `xkb_default`, else `us`.
+/// The session's layout: the first entry of `requested`, else of `xkb_default`, else `us`. It is only checked and
+/// logged here: apps read theirs from HIToolbox's preferences.
 fn keyboard_layout(requested: Option<&str>, xkb_default: Option<String>) -> anyhow::Result<String> {
     let first_entry = |value: &str| value.split(',').next().unwrap_or("").trim().to_string();
 
@@ -123,7 +123,6 @@ fn main() -> anyhow::Result<()> {
     let config = Config {
         desktop: DesktopSize::new(args.width, args.height),
         scale: DisplayScale::default(),
-        keyboard_layout: layout,
         // Only the DRM backend owns the keyboard, so only it has shortcuts.
         hotkeys: args.backend == Backend::Drm,
     };

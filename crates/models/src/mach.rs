@@ -1,4 +1,4 @@
-//! Values the Mach relay's socket protocol and WindowServer's MIG handlers share.
+//! Values the Mach relay's messages and WindowServer's MIG handlers share.
 
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 

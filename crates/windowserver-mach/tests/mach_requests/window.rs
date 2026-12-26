@@ -1,5 +1,4 @@
-//! Calculator's recorded window setup, replayed against the server over the Mach path, and a Mach client next to a
-//! socket client.
+//! Calculator's recorded window setup, replayed against the server, and what single requests do to a window.
 //!
 //! The fixture is `fixtures/calculator-windows.txt`: Calculator's window requests from the Big Sur recording
 //! `goal27-mig-paired-3` in the relay's forwarded form (`harness/macos-probe/mig-fixture.py`), each with the reply
@@ -10,15 +9,15 @@ use rustc_hash::FxHashMap;
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
-    BackingType, ColorSpaceId, DesktopPoint, DesktopRect, EventMask, HostTime, MessageId, Pid,
-    PixelScale, PortKind, Seq, WindowId, WindowTags,
+    BackingType, ColorSpaceId, DesktopPoint, EventMask, HostTime, MessageId, OrderPlace, Pid,
+    PixelScale, PortKind, WindowId, WindowTags,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_mach::MachWindowServer;
 
 use crate::support::{
-    NoPixels, ask, client_window, client_with_window, connect, flush, presenter, recorded, reply,
-    retcode, send, server, shaped_client, status, window_region, word,
+    NoPixels, ask, client_window, client_with_window, connect, flush, order, presenter, recorded,
+    reply, retcode, send, server, shaped_client, status, window_region, word,
 };
 
 /// Where a routine's body keeps the window id: after the NDR record, except for `SetWindowListTags` (the number of
@@ -181,7 +180,7 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         7,
         "Calculator makes seven windows in the recording"
     );
-    // The windows exist as windows made through the overlay would: owned, listed, with the last shape set.
+    // The windows are owned and listed, with the last shape set.
     let (list, count) = server.server().window_list();
     assert_eq!(count as usize, created.len());
     let owners: Vec<_> = list["windows"]
@@ -252,136 +251,80 @@ fn calculators_recorded_window_setup_builds_its_windows() {
         list["windows"][0]["number"], main["number"],
         "the ordered-in window is the front one: {list}"
     );
-    // Disconnecting the socket takes the windows away, as for socket windows.
+    // Disconnecting takes the windows away.
     let _ = server.disconnect(client);
     assert_eq!(server.server().window_list().1, 0);
 }
 
 #[test]
-fn a_mach_window_and_a_socket_window_stack_and_list_together() {
-    use sugarplum_mig::window::{CreateWindow, SetWindowLevel};
-    use sugarplum_models::{OrderPlace, WindowLevel};
+fn the_windows_of_two_apps_stack_and_list_together() {
+    use sugarplum_mig::window::{MoveWindowOnMatchingDisplayChangedSeed, SetWindowLevel};
+    use sugarplum_models::{DisplayChangedSeed, WindowLevel};
     let mut server = server();
-    let mach = connect(&mut server, 500, "com.apple.calculator");
-    // The socket client.
-    let socket = server.connect().unwrap();
-    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
-        server.handle(
-            socket,
-            Header {
-                pid: Pid(600),
-                seq: Seq(1),
-            },
-            message,
-            &[],
-        )
+    let (first, below) = shaped_client(&mut server, 500, 232, 321);
+    let (second, above) = shaped_client(&mut server, 600, 300, 200);
+    let moved = MoveWindowOnMatchingDisplayChangedSeed {
+        wid: below,
+        point: DesktopPoint::new(50, 60),
+        seed: DisplayChangedSeed(4),
     };
-    let _ = hello(&mut server, ClientMessage::Connect);
-    let fx = hello(
-        &mut server,
-        ClientMessage::Create {
-            wid: WindowId::NONE,
-            rect: DesktopRect::new(200, 100, 300, 200),
-            backing_type: BackingType::Buffered,
-        },
+    assert_eq!(status(&mut server, first, 500, &moved), 0);
+    order(&mut server, first, 500, below, OrderPlace::Above);
+    order(&mut server, second, 600, above, OrderPlace::Above);
+    let listed = |server: &MachWindowServer<NoPixels>| {
+        let (list, count) = server.server().window_list();
+        let windows = list["windows"].as_array().unwrap().clone();
+        assert_eq!(count as usize, windows.len());
+        windows
+    };
+    let owners = |server: &MachWindowServer<NoPixels>| -> Vec<_> {
+        let pid = |window: &serde_json::Value| window["owner_pid"].as_u64().unwrap();
+        listed(server).iter().map(pid).collect()
+    };
+    for (pid, wid) in [(500, below), (600, above)] {
+        server.mark_presented((Pid(pid), wid));
+    }
+    assert_eq!(owners(&server), [600, 500]);
+    let level = SetWindowLevel {
+        wid: below,
+        level: WindowLevel::Floating,
+    };
+    assert_eq!(status(&mut server, first, 500, &level), 0);
+    assert_eq!(owners(&server), [500, 600]);
+    let front = &listed(&server)[0];
+    assert_eq!(
+        ["x", "y", "w", "h"].map(|side| front["bounds"][side].as_i64().unwrap()),
+        [50, 60, 232, 321]
     );
-    assert!(!fx.deliveries.is_empty());
-    // The Mach client creates a window and shapes it.
+    assert_eq!(front["level"], 3);
+}
+
+#[test]
+fn a_connection_holds_a_bounded_number_of_windows() {
+    use sugarplum_mig::window::{CreateWindow, TerminateWindow};
+    use sugarplum_windowserver_mach::limits::MAX_WINDOWS_PER_CONNECTION;
+    let mut server = server();
+    let (client, wid) = client_with_window(&mut server, 2400);
     let create = CreateWindow {
         backing: BackingType::Buffered,
-        shape: window_region(0, 0).cast_unit(),
-        flags: 0,
+        shape: window_region(1, 1).cast_unit(),
+        flags: 0x94,
         tags: WindowTags::default(),
         extra: 0,
     };
-    let created = reply(&send(
-        &mut server,
-        mach,
-        500,
-        2,
-        PortKind::Connection,
-        &RequestMessage::encode(&create),
-    ));
-    let wid = WindowId(u32::from_le_bytes(
-        Message::parse(&created).unwrap().body[8..12]
-            .try_into()
-            .unwrap(),
-    ));
-    let shape = sugarplum_mig::window::ShapeWindow {
-        wid,
-        shape: window_region(232, 321),
-        mode: 1,
-        flag: false,
-    };
+    for _ in 1..MAX_WINDOWS_PER_CONNECTION {
+        assert_eq!(status(&mut server, client, 2400, &create), 0);
+    }
+    assert_eq!(status(&mut server, client, 2400, &create), 1000);
+    // Another connection of the process has windows of its own, and a window that goes makes room.
+    let (sibling, _) = client_with_window(&mut server, 2400);
+    assert_eq!(status(&mut server, sibling, 2400, &create), 0);
     assert_eq!(
-        retcode(&reply(&send(
-            &mut server,
-            mach,
-            500,
-            3,
-            PortKind::Connection,
-            &RequestMessage::encode(&shape)
-        ))),
+        status(&mut server, client, 2400, &TerminateWindow { wid }),
         0
     );
-    let moved = sugarplum_mig::window::MoveWindowOnMatchingDisplayChangedSeed {
-        wid,
-        point: DesktopPoint::new(50, 60),
-        seed: sugarplum_models::DisplayChangedSeed(4),
-    };
-    let _ = send(
-        &mut server,
-        mach,
-        500,
-        0,
-        PortKind::Connection,
-        &RequestMessage::encode(&moved),
-    );
-    let level = SetWindowLevel {
-        wid,
-        level: WindowLevel::Floating,
-    };
-    assert_eq!(
-        retcode(&reply(&send(
-            &mut server,
-            mach,
-            500,
-            4,
-            PortKind::Connection,
-            &RequestMessage::encode(&level)
-        ))),
-        0
-    );
-    let _ = server.handle(
-        mach,
-        Header {
-            pid: Pid(500),
-            seq: Seq::default(),
-        },
-        ClientMessage::Order {
-            wid,
-            place: OrderPlace::Above,
-            relative_to: WindowId::NONE,
-        },
-        &[],
-    );
-    let (list, count) = server.server().window_list();
-    assert_eq!(count, 2);
-    let windows = list["windows"].as_array().unwrap();
-    let ids: Vec<_> = windows
-        .iter()
-        .map(|w| w["owner_pid"].as_u64().unwrap())
-        .collect();
-    assert!(ids.contains(&500) && ids.contains(&600), "{ids:?}");
-    let mine = windows.iter().find(|w| w["owner_pid"] == 500).unwrap();
-    assert_eq!(
-        (
-            mine["bounds"]["x"].as_i64(),
-            mine["bounds"]["w"].as_i64(),
-            mine["level"].as_i64()
-        ),
-        (Some(50), Some(232), Some(3))
-    );
+    assert_eq!(status(&mut server, client, 2400, &create), 0);
+    assert_eq!(status(&mut server, client, 2400, &create), 1000);
 }
 
 #[test]
@@ -510,7 +453,7 @@ fn what_is_set_on_a_window_is_what_the_getters_return() {
         (mach.event_mask.bits(), mach.one_shot, mach.color_space),
         (0xee5c_ffde, true, ColorSpaceId(0x1234))
     );
-    // A title through the property route lands where the socket protocol's title does, and is listed.
+    // A title is a property, which the server acts on: the window is listed with it.
     let title = SetWindowProperty {
         wid,
         key: "kCGSWindowTitle".into(),
@@ -823,7 +766,7 @@ fn an_empty_list_of_tags_succeeds_and_changes_nothing() {
 }
 
 #[test]
-fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_socket_paths() {
+fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut() {
     use sugarplum_mig::window::{PropertyValue, SetWindowProperty, SetWindowRegionInline};
     use sugarplum_windowserver_mach::limits::{
         MAX_NAMED_REGIONS_PER_WINDOW, MAX_PROPERTIES_PER_WINDOW, MAX_PROPERTY_BYTES,
@@ -891,7 +834,7 @@ fn window_properties_regions_and_blobs_are_bounded_and_a_title_is_cut_like_the_s
         )),
         1000
     );
-    // A title longer than the socket path's text field is cut there, at a character boundary.
+    // A title longer than the server keeps is cut, at a character boundary.
     let (client, wid) = client_with_window(&mut server, 1901);
     let long = format!("{}é{}", "a".repeat(22), "b".repeat(20));
     let title = SetWindowProperty {
@@ -1015,19 +958,7 @@ fn ordered_state_movement_group_and_property_deletion_answer_as_the_recordings_s
             0
         );
     }
-    let _ = server.handle(
-        client,
-        Header {
-            pid: Pid(2300),
-            seq: Seq::default(),
-        },
-        ClientMessage::Order {
-            wid,
-            place: sugarplum_models::OrderPlace::Out,
-            relative_to: WindowId::NONE,
-        },
-        &[],
-    );
+    crate::support::order(&mut server, client, 2300, wid, OrderPlace::Out);
     assert!(
         !server.server().fading(),
         "the fade properties are back to their defaults"

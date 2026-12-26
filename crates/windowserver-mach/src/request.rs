@@ -167,9 +167,7 @@ impl<B: Backings> MachWindowServer<B> {
             rejection.error()
         })?;
         // The connection port is the client's own: only the process that bound it may use it.
-        if port == PortKind::Connection
-            && !(self.server.is_registered(client) && self.server.identify(client, pid))
-        {
+        if port == PortKind::Connection && self.server.pid_of(client) != Some(pid) {
             peer_warn!(
                 self,
                 client,
@@ -275,7 +273,6 @@ pub(crate) mod tests {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::default(),
-            keyboard_layout: "us".to_string(),
             hotkeys: false,
         };
         MachWindowServer::new(config, SessionUser::default(), NoPixels)

@@ -18,11 +18,13 @@ use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::session::{CreateApplication, SetFrontProcess, Word};
 use sugarplum_mig::shmem::GetEventShmem;
-use sugarplum_mig::window::{CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, ShapeWindow};
+use sugarplum_mig::window::{
+    CreateWindow, MoveWindowOnMatchingDisplayChangedSeed, OrderWindow, ShapeWindow,
+};
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, EvdevCode, EventType,
-    HostTime, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode, Seq,
-    WindowBox, WindowId, WindowLocal, WindowTags,
+    HostTime, OrderMode, OrderPlace, Pid, PortHandle, PortKind, ProcessSerialNumber, ReturnCode,
+    Seq, WindowBox, WindowId, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::mach::FrontAppOutcome;
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
@@ -75,7 +77,6 @@ impl Rig {
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::new(1),
-            keyboard_layout: "us".to_string(),
             hotkeys: false,
         };
         Self {
@@ -183,18 +184,16 @@ impl Rig {
             PortKind::Connection,
             &RequestMessage::encode(&moved),
         );
-        let _ = self.server.handle(
+        let order = OrderWindow {
+            wid,
+            mode: OrderMode::Place(OrderPlace::Above),
+            relative: WindowId::NONE,
+        };
+        let _ = self.send(
             app.client,
-            Header {
-                pid: Pid(app.pid),
-                seq: Seq::default(),
-            },
-            ClientMessage::Order {
-                wid,
-                place: OrderPlace::Above,
-                relative_to: WindowId::NONE,
-            },
-            &[],
+            app.pid,
+            PortKind::Connection,
+            &RequestMessage::encode(&order),
         );
         // A window is on screen once its first frame was presented.
         self.server.mark_presented((Pid(app.pid), wid));
@@ -350,12 +349,10 @@ fn a_click_is_queued_in_order_with_one_wake_and_fetched_on_request() {
         1,
         "the first record wakes the client"
     );
-    assert!(
-        first.deliveries.iter().all(|d| !matches!(
-            d.message,
-            ServerMessage::Input(_) | ServerMessage::InputState { .. }
-        )),
-        "a Mach client is sent no input messages: {:?}",
+    assert_eq!(
+        first.deliveries.len(),
+        1,
+        "the wake is all it is sent: {:?}",
         first.deliveries
     );
     let down = rig.input(
@@ -1005,67 +1002,6 @@ fn a_connection_that_closes_loses_its_queue_and_another_connection_never_sees_it
 }
 
 #[test]
-fn a_socket_client_still_gets_messages_and_a_mach_client_only_records() {
-    let mut rig = Rig::new();
-    let mach = rig.app(980, 0x33033);
-    let socket = rig.server.connect().unwrap();
-    let who = Header {
-        pid: Pid(500),
-        seq: Seq(1),
-    };
-    let _ = rig.server.handle(socket, who, ClientMessage::Connect, &[]);
-    // A modifier changes: the socket client is told the state, and no message but the wake is for the Mach client.
-    let fx = rig.input(
-        Input::Key {
-            code: EvdevCode(42).xkb(),
-            down: true,
-        },
-        1000 * MS,
-    );
-    assert!(
-        fx.deliveries
-            .iter()
-            .any(|d| d.to == socket && matches!(d.message, ServerMessage::InputState { .. })),
-        "{:?}",
-        fx.deliveries
-    );
-    assert!(
-        fx.deliveries
-            .iter()
-            .all(|d| d.to != mach.client || matches!(d.message, ServerMessage::InputState { .. })),
-        "{:?}",
-        fx.deliveries
-    );
-    // Activation reaches the Mach client as a wake, and the socket client's own messages are what they were.
-    let front = SetFrontProcess {
-        psn: ProcessSerialNumber {
-            high: 0,
-            low: 0x33033,
-        },
-        options: Word(0),
-        window: Word(0),
-    };
-    let fx = rig.send(
-        mach.client,
-        980,
-        PortKind::Connection,
-        &RequestMessage::encode(&front),
-    );
-    assert_eq!(wakes(&fx, mach.client), 1);
-    assert!(
-        fx.deliveries
-            .iter()
-            .filter(|d| d.to == mach.client)
-            .all(|d| matches!(
-                d.message,
-                ServerMessage::MachWake { .. } | ServerMessage::MachReply { .. }
-            )),
-        "{:?}",
-        fx.deliveries
-    );
-}
-
-#[test]
 fn activation_queues_the_activation_event_and_deactivation_the_process_event() {
     let mut rig = Rig::new();
     let first = rig.app(980, 0x33033);
@@ -1168,18 +1104,13 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
     // The wake goes to the receiving connection's own event port: two connections of one process each have their own.
     let mut rig = Rig::new();
     let first = rig.app(980, 0x33033);
-    let socket = rig.server.connect().unwrap();
+    let newer = rig.server.connect().unwrap();
     let new = NewConnectionPort {
         event_port: PortHandle(9),
         bundle: "com.apple.calculator".into(),
         flags: ClientFlags([0, 0, 1]),
     };
-    let _ = rig.send(
-        socket,
-        980,
-        PortKind::Session,
-        &RequestMessage::encode(&new),
-    );
+    let _ = rig.send(newer, 980, PortKind::Session, &RequestMessage::encode(&new));
     let front = SetFrontProcess {
         psn: ProcessSerialNumber {
             high: 0,
@@ -1208,9 +1139,7 @@ fn keys_use_the_connection_of_the_active_process_and_the_oldest_of_its_connectio
         "the oldest connection of the process gets keys, on its own port"
     );
     assert!(
-        fx.deliveries
-            .iter()
-            .all(|d| d.to != socket || matches!(d.message, ServerMessage::InputState { .. })),
+        fx.deliveries.iter().all(|d| d.to != newer),
         "the newer connection gets no key"
     );
 }
@@ -1321,34 +1250,12 @@ fn an_app_hears_of_its_activation_after_launch_services_has() {
 }
 
 #[test]
-fn a_socket_app_is_not_reported_to_launch_services_and_ends_the_wait_of_the_one_before() {
+fn an_app_with_no_serial_number_is_not_reported_and_ends_the_wait_of_the_one_before() {
     let mut rig = Rig::new();
     let relay = relay(&mut rig);
-    let mach = rig.app(980, 0x33033);
-    let socket = rig.server.connect().unwrap();
-    let who = Header {
-        pid: Pid(500),
-        seq: Seq(1),
-    };
-    let _ = rig.server.handle(socket, who, ClientMessage::Connect, &[]);
-    let _ = set_front(&mut rig, &mach, 0x33033);
-    let activate = ClientMessage::ActivatePid {
-        target: Pid(500),
-        options: sugarplum_models::FrontOptions::empty(),
-    };
-    let fx = rig.server.handle(socket, who, activate, &[]);
-    assert!(reports(&fx).is_empty(), "{:?}", fx.deliveries);
-    let told = fx.deliveries.iter().any(|d| {
-        d.to == socket && matches!(d.message, ServerMessage::AppActivate { active: true })
-    });
-    assert!(told, "{:?}", fx.deliveries);
-    assert_eq!(wakes(&fx, mach.client), 1);
-    assert!(!rig.server.awaits_front_report());
-    assert_eq!(
-        types(&rig.fetch(&mach).0),
-        [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
-    );
-    // An app that registered no serial number cannot be reported, and does not wait.
+    let first = rig.app(980, 0x33033);
+    let _ = set_front(&mut rig, &first, 0x33033);
+    assert!(rig.server.awaits_front_report());
     let nameless = rig.server.connect().unwrap();
     let new = RequestMessage::encode(&NewConnectionPort {
         event_port: EVENT_PORT,
@@ -1363,8 +1270,13 @@ fn a_socket_app_is_not_reported_to_launch_services_and_ends_the_wait_of_the_one_
     };
     let front = RequestMessage::encode(&front);
     let fx = rig.send(nameless, 982, PortKind::Connection, &front);
-    assert!(reports(&fx).is_empty());
-    assert_eq!(wakes(&fx, nameless), 1);
+    assert!(reports(&fx).is_empty(), "{:?}", fx.deliveries);
+    assert_eq!((wakes(&fx, first.client), wakes(&fx, nameless)), (1, 1));
+    assert!(!rig.server.awaits_front_report());
+    assert_eq!(
+        types(&rig.fetch(&first).0),
+        [EventType::KIT_DEFINED, EventType::PROCESS_DEACTIVATED]
+    );
     assert_eq!(rig.server.server().pid_of(relay), None);
 }
 

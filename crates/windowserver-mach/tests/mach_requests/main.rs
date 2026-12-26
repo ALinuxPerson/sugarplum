@@ -13,4 +13,5 @@ mod spaces;
 mod status_bar;
 mod support;
 mod surface;
+mod tools;
 mod window;

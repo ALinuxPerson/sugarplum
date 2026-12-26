@@ -44,7 +44,7 @@ Releases a window: it leaves the screen, and what the server keeps for it goes.
 
 - The status is 0 also for a window that does not exist or that the sender may not release; then nothing happens. [binary]
 
-Our server: answered. Releases a window of the sender's as the socket protocol's `Release` does, with its state page, backing and structural regions, and tells the process's presenter that it is gone.
+Our server: answered. Releases a window of the sender's, with its state page, backing and structural regions, and tells the process's presenter that it is gone.
 
 ### GetWindowOwner
 
@@ -664,7 +664,7 @@ Orders one window in or out. Calculator closes a menu with it.
 - If the connection has a certain transaction open, the order is put in it instead. [binary]
 - Before it orders a menu out, the app sets the window's properties `FadeOnOrderOut` and `FadeDuration`, and orders the window out twice about 240 ms apart. [mac]
 
-Our server: answered, by the same code as TransactionCommitAsync and the socket protocol's `Order`. Only the owner may order a window, a mode that does not exist gets 1001, and an ordered-out window fades if its properties ask for it. An order is never put in an open transaction.
+Our server: answered, by the same code as TransactionCommitAsync. Only the owner may order a window, a mode that does not exist gets 1001, and an ordered-out window fades if its properties ask for it. An order is never put in an open transaction.
 
 ### DoDeferredOrdering
 
@@ -717,7 +717,7 @@ Applies a list of operations on windows as one step ([how AppKit uses it](../../
 - A packed `f32` or `f64` is a packed integer if it is whole. Otherwise it is the tag 0x48 or 0x88 and then the number's own 4 or 8 bytes, least significant first. [binary] In the samples 283 is `20 01 1b`, and the largest `f32` is `48 ff ff 7f 7f`. [mac]
 - A text is one byte for its encoding, a `u32` count of units and the units: 1 is UTF-16, whose unit is 2 bytes, 2 is UTF-8, and 0 is no text, without a count. Any other first byte, a count of 0 or a text that is cut short ends the list. [binary] Every sample is UTF-8. [mac]
 
-Our server: answered. Applies the operations below as one step, by the same code as the socket protocol's `Transaction`. An operation on a window that the sender may not change or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
+Our server: answered. Applies the operations below as one step. An operation on a window that the sender may not change or with a mode that does not exist is skipped. Any other opcode cannot be skipped, because its operands are not known: the list ends there, with one warning in the log for each opcode. A packed integer of more than 8 bytes ends the list too.
 
 | Opcode | Operation | Operands |
 | --- | --- | --- |

@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use rustc_hash::FxHashSet;
 use sugarplum_models::{ConnectionId, Pid};
 
 use crate::WindowKey;
@@ -8,35 +7,11 @@ use crate::WindowKey;
 /// The first connection ID handed out.
 const FIRST_CONNECTION: ConnectionId = ConnectionId(0x10001);
 
-/// Who removes the buffer files a connection's windows are drawn into, once the windows are gone.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum BufferOwner {
-    /// The client: the server only drops its mapping ([`Backings::unmap`](crate::Backings::unmap)).
-    #[default]
-    Client,
-    /// The server, at once ([`Backings::discard`](crate::Backings::discard)): what draws into them on the client's side
-    /// learns only later that a window is gone.
-    Server,
-}
-
-/// One client socket.
-#[derive(Default)]
-struct Client {
-    registered: bool,
-    pid: Option<Pid>,
-    /// Set when it registers.
-    buffers: BufferOwner,
-}
-
-/// The connected clients and what is remembered about their processes.
+/// The connected clients.
 pub(crate) struct Sessions {
-    /// In connection order, which is ID order.
-    clients: BTreeMap<ConnectionId, Client>,
+    /// The process of each, once it is registered, in connection order, which is ID order.
+    clients: BTreeMap<ConnectionId, Option<Pid>>,
     next: ConnectionId,
-    /// Apps that never own the menu bar.
-    ui_elements: FxHashSet<Pid>,
-    /// Apps already told the keyboard layout.
-    layout_sent: FxHashSet<Pid>,
     /// The front app: it has the menu bar and, unless [`Sessions::key_focus`] or
     /// [`KeyFocusStack`](crate::key_focus::KeyFocusStack) says otherwise, the keyboard.
     pub active: Option<Pid>,
@@ -54,8 +29,6 @@ impl Default for Sessions {
         Self {
             clients: BTreeMap::new(),
             next: FIRST_CONNECTION,
-            ui_elements: FxHashSet::default(),
-            layout_sent: FxHashSet::default(),
             active: None,
             key_focus: None,
             pending_click: None,
@@ -67,95 +40,39 @@ impl Sessions {
     pub fn connect(&mut self) -> Option<ConnectionId> {
         let id = self.next;
         self.next = ConnectionId(id.0.checked_add(1)?);
-        self.clients.insert(id, Client::default());
+        self.clients.insert(id, None);
         Some(id)
     }
 
-    /// Remove a client and return its process, if it named one.
+    /// Remove a client and return its process, if it has one.
     pub fn disconnect(&mut self, id: ConnectionId) -> Option<Pid> {
-        self.clients.remove(&id)?.pid
+        self.clients.remove(&id)?
     }
 
-    pub fn identify(&mut self, id: ConnectionId, pid: Pid) -> bool {
-        pid != Pid::default()
-            && self
-                .clients
-                .get_mut(&id)
-                .is_some_and(|client| *client.pid.get_or_insert(pid) == pid)
-    }
-
-    pub fn contains(&self, id: ConnectionId) -> bool {
-        self.clients.contains_key(&id)
-    }
-
-    /// Mark a client as taking part in the session. What it said about its buffers the first time stays.
-    pub fn register(&mut self, id: ConnectionId, buffers: BufferOwner) {
-        if let Some(client) = self.clients.get_mut(&id)
-            && !client.registered
-        {
-            client.registered = true;
-            client.buffers = buffers;
+    /// Give a client its process. `false` if that is none, or if the client has one or does not exist.
+    pub fn register(&mut self, id: ConnectionId, pid: Pid) -> bool {
+        match self.clients.get_mut(&id) {
+            Some(client @ None) if pid != Pid::default() => {
+                *client = Some(pid);
+                true
+            }
+            _ => false,
         }
-    }
-
-    /// Who removes the buffer files of a client's windows.
-    pub fn buffers_of(&self, id: ConnectionId) -> BufferOwner {
-        self.clients
-            .get(&id)
-            .map_or_else(BufferOwner::default, |client| client.buffers)
-    }
-
-    pub fn is_registered(&self, id: ConnectionId) -> bool {
-        self.clients
-            .get(&id)
-            .is_some_and(|client| client.registered)
-    }
-
-    /// Every registered client with the process it named, in connection order.
-    pub fn registered(&self) -> impl Iterator<Item = (ConnectionId, Pid)> {
-        self.clients
-            .iter()
-            .filter(|(_, client)| client.registered)
-            .filter_map(|(&id, client)| Some((id, client.pid?)))
     }
 
     /// The oldest connection of a process, which gets its events.
     pub fn client_for(&self, pid: Pid) -> Option<ConnectionId> {
         self.clients
             .iter()
-            .find(|(_, client)| client.pid == Some(pid))
+            .find(|&(_, &client)| client == Some(pid))
             .map(|(&id, _)| id)
     }
 
-    /// The process a connection named.
     pub fn pid_of(&self, id: ConnectionId) -> Option<Pid> {
-        self.clients.get(&id)?.pid
+        *self.clients.get(&id)?
     }
 
     pub fn is_connected(&self, pid: Pid) -> bool {
         self.client_for(pid).is_some()
-    }
-
-    pub fn set_ui_element(&mut self, pid: Pid, ui_element: bool) {
-        if ui_element {
-            self.ui_elements.insert(pid);
-        } else {
-            self.ui_elements.remove(&pid);
-        }
-    }
-
-    pub fn is_ui_element(&self, pid: Pid) -> bool {
-        self.ui_elements.contains(&pid)
-    }
-
-    /// `true` the first time, when the layout still has to be sent.
-    pub fn needs_layout(&mut self, pid: Pid) -> bool {
-        self.layout_sent.insert(pid)
-    }
-
-    /// Forget a process whose last socket closed.
-    pub fn forget(&mut self, pid: Pid) {
-        self.ui_elements.remove(&pid);
-        self.layout_sent.remove(&pid);
     }
 }

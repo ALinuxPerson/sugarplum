@@ -1,5 +1,5 @@
-//! The half of WindowServer that Apple's SkyLight talks to, with no I/O: [`MachWindowServer`], which wraps the state machine
-//! both protocols share ([`sugarplum_windowserver_base::WindowServer`]) with what only Mach clients have.
+//! The half of WindowServer that Apple's SkyLight talks to, with no I/O: [`MachWindowServer`], which wraps the session's
+//! state machine ([`sugarplum_windowserver_base::WindowServer`]) with what Mach clients ask for and are told.
 //!
 //! The modules that answer requests are named after the modules of [`sugarplum_mig`] that the requests are typed in, so the
 //! handler of a request of `sugarplum_mig::window` is in `window`:
@@ -18,9 +18,9 @@
 //! - `backing`: the memory a client draws a window into.
 //!
 //! The rest belongs to no group of routines: `server` is [`MachWindowServer`] itself, `outgoing` is what its calls return,
-//! `events` tells Apple's clients what happened and `socket` the others, `memory` keeps the relay's memory objects, `presenter` takes the frames of an app's readback library, `front_report` tells
-//! LaunchServices which app is in front, and [`limits`] bounds what a client can make the server hold. What a key types is
-//! [`sugarplum_keyboard`]'s business.
+//! `events` tells the clients what happened, `memory` keeps the relay's memory objects, `presenter` takes the frames of an
+//! app's readback library, `front_report` tells LaunchServices which app is in front, `tools` answers the harness's tools, and
+//! [`limits`] bounds what a client can make the server hold. What a key types is [`sugarplum_keyboard`]'s business.
 
 #![forbid(unsafe_code)]
 
@@ -49,10 +49,10 @@ mod request;
 mod server;
 mod session;
 mod shmem;
-mod socket;
 mod spaces;
 mod status_bar;
 mod surface;
+mod tools;
 mod transaction;
 mod window;
 
@@ -60,4 +60,5 @@ pub use connection::{Application, MachConnection, StructuralRegion};
 pub use front_report::FRONT_REPORT_TIMEOUT;
 pub use outgoing::{Delivery, Outgoing};
 pub use server::MachWindowServer;
+pub use tools::{ScreenshotRequest, WindowListRequest};
 pub use window::MachWindow;

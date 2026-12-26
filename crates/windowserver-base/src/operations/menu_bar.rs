@@ -42,8 +42,28 @@ impl<B: Backings> WindowServer<B> {
         registration: StatusItemRegistration,
         fx: &mut Effects,
     ) {
-        if self.may_change_window(client, key.0, key.1) {
-            self.add_status_item(key, registration, false, fx);
+        let (pid, wid) = key;
+        if !self.may_change_window(client, pid, wid) {
+            return;
+        }
+        let new = match self.status_items.register(key, registration) {
+            Registered::New => true,
+            Registered::Updated => false,
+            Registered::Refused => {
+                tracing::debug!(
+                    pid = pid.0,
+                    wid = wid.0,
+                    priority = registration.priority.0,
+                    "a status item cannot change its priority"
+                );
+                return;
+            }
+        };
+        fx.redraw = true;
+        self.change_level(key, WindowLevel::Status);
+        self.layout_status(new.then_some(key), fx);
+        if new {
+            self.order_window(key, OrderPlace::Above, WindowId::NONE, fx);
         }
     }
 
@@ -55,58 +75,20 @@ impl<B: Backings> WindowServer<B> {
         key: WindowKey,
         fx: &mut Effects,
     ) {
-        if self.may_change_window(client, key.0, key.1) && self.status_items.contains(key) {
-            self.remove_status_item(key, fx);
+        if !self.may_change_window(client, key.0, key.1) || !self.status_items.contains(key) {
+            return;
         }
-    }
-
-    /// How a status item asked to be placed, or `None` for a window that is not one.
-    pub fn status_item(&self, key: WindowKey) -> Option<StatusItemRegistration> {
-        self.status_items.get(key).map(|item| item.registration)
-    }
-
-    /// Make the window a status item and order it in, or change how it is one. With `answer`, its app is told its frame and it
-    /// is ordered in again even if it was one already.
-    pub(crate) fn add_status_item(
-        &mut self,
-        key: WindowKey,
-        registration: StatusItemRegistration,
-        answer: bool,
-        fx: &mut Effects,
-    ) {
-        let (pid, wid) = key;
-        let mut tell = answer;
-        if self.windows.contains(key) {
-            match self.status_items.register(key, registration) {
-                Registered::New => tell = true,
-                Registered::Updated => {}
-                Registered::Refused => {
-                    tracing::debug!(
-                        pid = pid.0,
-                        wid = wid.0,
-                        priority = registration.priority.0,
-                        "a status item cannot change its priority"
-                    );
-                    return;
-                }
-            }
-        }
-        fx.redraw = true;
-        self.change_level(key, WindowLevel::Status);
-        self.layout_status(tell.then_some(key), fx);
-        if tell {
-            self.order_window(key, OrderPlace::Above, WindowId::NONE, fx);
-        }
-    }
-
-    /// The window is a status item no more: order it out.
-    pub(crate) fn remove_status_item(&mut self, key: WindowKey, fx: &mut Effects) {
         self.status_items.remove(key);
         if let Some(win) = self.windows.get_mut(key) {
             win.status_hidden = false;
         }
         self.layout_status(None, fx);
         self.order_window(key, OrderPlace::Out, WindowId::NONE, fx);
+    }
+
+    /// How a status item asked to be placed, or `None` for a window that is not one.
+    pub fn status_item(&self, key: WindowKey) -> Option<StatusItemRegistration> {
+        self.status_items.get(key).map(|item| item.registration)
     }
 
     /// Place the status items right to left from the top right corner, and tell the apps whose item

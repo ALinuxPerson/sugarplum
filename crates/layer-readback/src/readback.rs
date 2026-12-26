@@ -315,7 +315,7 @@ pub(crate) fn buffer_for(
 }
 
 /// `SLSCreateLayerContext`: with null out pointers (QuartzCore's probe) fail, so QuartzCore keeps its context local;
-/// otherwise give the context a fresh id and no port, as the Rust overlay does.
+/// otherwise give the context a fresh id and no port.
 ///
 /// Apple's call only writes its two out parameters, never reads them, and neither does this: the id is always one the
 /// library made, whatever the memory held. Checked in the disassembly of Big Sur `20G1443`'s SkyLight: the arguments

@@ -10,11 +10,8 @@ pub trait Backings {
     fn map(&mut self, key: WindowKey);
     /// Drop a mapping, once the window is resized or destroyed.
     fn unmap(&mut self, key: WindowKey);
-    /// Drop a mapping because its window is gone, and with it the window's buffer file, which is the server's to remove
-    /// ([`BufferOwner::Server`](crate::BufferOwner::Server)). The default only drops the mapping.
-    ///
-    /// Windows of clients that own their files never come here: SkyLight's overlay and the server both leave those files
-    /// alone, and that stays so.
+    /// Drop a mapping because its window is gone, and with it the window's buffer file: what draws into it on the client's side
+    /// learns only later that the window is gone. The default only drops the mapping.
     fn discard(&mut self, key: WindowKey) {
         self.unmap(key);
     }

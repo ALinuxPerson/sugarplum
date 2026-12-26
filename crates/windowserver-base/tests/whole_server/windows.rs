@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use sugarplum_models::{
-    BackingType, DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize,
-    TransformPlacement, WindowId, WindowLevel, WindowPoint, WindowTags,
+    DesktopPoint, DesktopSize, HostTime, OrderPlace, PixelScale, PixelSize, TransformPlacement,
+    WindowId, WindowLevel, WindowPoint, WindowTags,
 };
 use sugarplum_windowserver_base::{
     Effects, Event, HitStart, WindowHit, WindowKey, WindowTransform,
@@ -53,8 +53,7 @@ fn a_window_keeps_what_is_set_on_it_and_a_status_item_its_place_and_level() {
     let owner = connect(&mut server, 10);
     let mut fx = Effects::default();
     let off_screen = rect(-1, 800, 50, 40);
-    let backing = BackingType::Other(3);
-    let wid = server.create_window(owner.id, owner.pid, off_screen, backing, &mut fx);
+    let wid = server.create_window(owner.id, owner.pid, off_screen, &mut fx);
     let window = (owner.pid, wid.unwrap());
     let rect_of = |server: &Server| server.window(window).unwrap().rect();
     assert_eq!(rect_of(&server), rect(120, 120, 50, 40));
@@ -150,17 +149,26 @@ fn a_change_of_a_window_that_is_gone_does_nothing() {
 }
 
 #[test]
-fn a_client_cannot_hold_more_than_its_window_limit() {
+fn the_window_list_has_the_windows_of_all_front_to_back() {
     let mut server = server();
-    let app = connect(&mut server, 10);
-    for _ in 0..64 {
-        create(&mut server, app, 1, 1);
-    }
-    let mut fx = Effects::default();
-    let (bounds, backing) = (rect(0, 0, 1, 1), BackingType::Retained);
-    let refused = server.create_window(app.id, app.pid, bounds, backing, &mut fx);
-    assert_eq!(refused, None);
-    assert!(!fx.redraw && fx.events.is_empty());
+    let (a, b) = (connect(&mut server, 10), connect(&mut server, 20));
+    let bounds = rect(200, 100, 100, 50);
+    let back = add_window(&mut server, a, "Back", WindowLevel::Normal, bounds);
+    let front = add_window(&mut server, b, "Front", WindowLevel::Normal, bounds);
+    let out = add_window(&mut server, b, "Out", WindowLevel::Normal, bounds);
+    let _ = order(&mut server, out, OrderPlace::Out);
+    let (list, count) = server.window_list();
+    assert_eq!((&list["count"], count), (&3.into(), 3));
+    let listed: Vec<_> = list["windows"].as_array().unwrap().iter().collect();
+    let numbers: Vec<_> = listed.iter().map(|win| &win["number"]).collect();
+    assert_eq!(numbers, [front.1.0, back.1.0, out.1.0]);
+    let on_screen: Vec<_> = listed.iter().map(|win| &win["onscreen"]).collect();
+    assert_eq!(on_screen, [true, true, false]);
+    assert_eq!(
+        (&listed[1]["title"], &listed[1]["owner_pid"]),
+        (&"Back".into(), &10.into())
+    );
+    assert_eq!(server.connection_windows(b.id), 2);
 }
 
 #[test]
@@ -429,7 +437,7 @@ fn a_window_snaps_to_the_windows_that_can_be_seen_up_to_its_level_and_to_the_doc
     let frame = vec![255; 1280 * 100 * 4];
     server.backings().staged.borrow_mut().insert(key, frame);
     flush(&mut server, key, 1280, 100);
-    assert_eq!(server.dock_bounds().rect, dock_at);
+    assert_eq!(server.dock_bounds(), dock_at);
     assert_eq!(snapping(&server).last(), Some(&dock_at));
     assert_eq!(snapping(&server).len(), 4);
 }

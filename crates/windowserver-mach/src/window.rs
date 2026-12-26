@@ -37,6 +37,7 @@ use sugarplum_models::{
 };
 use sugarplum_windowserver_base::{Backings, Window, WindowKey, WindowTransform};
 
+use crate::limits::MAX_WINDOWS_PER_CONNECTION;
 use crate::request::{Answer, Outcome, reply, words};
 use crate::{MachWindowServer, Outgoing};
 
@@ -133,7 +134,7 @@ impl<B: Backings> MachWindowServer<B> {
                 event_time_ns = request.event_time.as_nanos(),
                 event_number = request.event_number,
                 activation_number = request.activation_number,
-                "deferred ordering over Mach"
+                "deferred ordering"
             );
         }
         // The status of a request that names no window of this server: nothing changes.
@@ -412,7 +413,7 @@ impl<B: Backings> MachWindowServer<B> {
             // Provisional: all ones in 2 of 2 replies, which reads as "no managed display".
             W::ManagedDisplay(_) => words::<CopyManagedDisplayForWindow, _>([u32::MAX; 4]),
             W::MoveOnSeed(request) => {
-                // As the overlay's SLSMoveWindowOnMatchingDisplayChangedSeed: move, and only while the seed is current.
+                // A seed that is not the current one is of a display configuration that the client has not caught up with.
                 let seeds = self.display_description.seeds(self.server.display());
                 if request.seed == seeds.changed {
                     self.change(fx, |server, effects| {
@@ -465,7 +466,7 @@ impl<B: Backings> MachWindowServer<B> {
                 });
                 reply(done::<DeleteWindowRegion>())
             }
-            // As the overlay's SLSOrderFrontConditionally: order the window in front whatever the event time, which is 0
+            // The window is ordered in front whatever the event time, which is 0
             // at launch (docs/internals/events-and-menus.md); whether WindowServer skips
             // a stale one is not established.
             W::OrderFront(_) => {
@@ -567,16 +568,20 @@ impl<B: Backings> MachWindowServer<B> {
         request: CreateWindow,
         fx: &mut Outgoing,
     ) -> Answer {
-        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0); like the overlay's
-        // `SLSNewWindow`, which takes the bounds of its region as the frame, it is read as desktop points.
+        // The initial shape's unit is not established by the recordings (empty, 1x1 or 1280x24, at 0 0). Its bounds are read as
+        // the frame in desktop points.
         let rect = request
             .shape
             .cast_unit::<Desktop>()
             .bounds()
             .map_or_else(DesktopRect::default, DesktopRect::from_box);
-        let created = self.change(fx, |server, effects| {
-            server.create_window_ordered_out(client, pid, rect, request.backing, effects)
-        });
+        let created = if self.server.connection_windows(client) < MAX_WINDOWS_PER_CONNECTION {
+            self.change(fx, |server, effects| {
+                server.create_window_ordered_out(client, pid, rect, effects)
+            })
+        } else {
+            None
+        };
         let Some(wid) = created else {
             return reply(status_reply(CreateWindow::ID, ReturnCode::CG_FAILURE));
         };
@@ -654,10 +659,7 @@ impl<B: Backings> MachWindowServer<B> {
                 self.server.set_fade_on_order_out(key, fades);
             }
             ("FadeDuration", PropertyValue::Real(seconds)) => {
-                // Over a minute is not a fade; clamp so the conversion is exact. A NaN becomes 0.
-                let millis = (seconds * 1000.0).round().clamp(0.0, 60_000.0);
-                self.server
-                    .set_fade_duration(key, Duration::from_millis(millis as u64));
+                self.server.set_fade_duration(key, fade_duration(*seconds));
             }
             _ => {}
         }
@@ -905,4 +907,35 @@ fn request_id(call: &WindowCall) -> sugarplum_models::MessageId {
     // The request's header says it; every typed request encodes with its own id.
     sugarplum_mig::message::Message::parse(&call.encode())
         .map_or(sugarplum_models::MessageId(0), |message| message.header.id)
+}
+
+/// How long a fade of so many seconds lasts, in whole milliseconds. Over a minute is not a fade, and a NaN is no time.
+fn fade_duration(seconds: f64) -> Duration {
+    let millis = (seconds * 1000.0).round().clamp(0.0, 60_000.0);
+    Duration::from_millis(millis as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fade_lasts_whole_milliseconds_up_to_a_minute() {
+        for (seconds, millis) in [
+            (0.236, 236),
+            (0.2364, 236),
+            (0.2366, 237),
+            (-1.0, 0),
+            (f64::NAN, 0),
+            (f64::NEG_INFINITY, 0),
+            (60.001, 60_000),
+            (f64::INFINITY, 60_000),
+        ] {
+            assert_eq!(
+                fade_duration(seconds),
+                Duration::from_millis(millis),
+                "{seconds}"
+            );
+        }
+    }
 }

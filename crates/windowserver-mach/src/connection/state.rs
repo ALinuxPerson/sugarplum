@@ -132,10 +132,10 @@ impl MachConnection {
     }
 }
 
-/// What is kept for one connection of either protocol.
+/// What is kept for one connection: an app's, the relay's control socket, a presenter's or a tool's.
 #[derive(Default)]
 struct Client {
-    /// The process, once it has connected over Mach.
+    /// The process, once it has connected (`NewConnectionPort`).
     pid: Option<Pid>,
     /// What a Mach client said about itself, once it has connected.
     mach: Option<MachConnection>,
@@ -145,7 +145,7 @@ struct Client {
     warned: FxHashSet<&'static str>,
 }
 
-/// The open connections. Only those that connected over Mach (`NewConnectionPort`) have a [`MachConnection`].
+/// The open connections. Only those of apps (`NewConnectionPort`) have a [`MachConnection`].
 #[derive(Default)]
 pub(crate) struct Clients {
     /// In connection order, which is ID order.
@@ -181,7 +181,7 @@ impl Clients {
         self.clients.get(&id)?.mach.as_ref()
     }
 
-    /// The process serial number of the application a process registered over Mach.
+    /// The process serial number of the application a process registered.
     pub fn psn_of(&self, pid: Pid) -> Option<ProcessSerialNumber> {
         self.clients.values().find_map(|client| {
             let app = client.mach.as_ref()?.application.as_ref()?;
@@ -270,17 +270,10 @@ impl Clients {
             .is_none_or(|client| client.warned.insert(kind))
     }
 
-    /// Whether a process has a connection that connected over Mach (`NewConnectionPort`).
+    /// Whether a process has a connection (`NewConnectionPort`).
     pub fn has_mach_connection(&self, pid: Pid) -> bool {
         self.clients
             .values()
             .any(|client| client.pid == Some(pid) && client.mach.is_some())
-    }
-
-    /// Whether `id` is a connection that connected over Mach.
-    pub fn is_mach(&self, id: ConnectionId) -> bool {
-        self.clients
-            .get(&id)
-            .is_some_and(|client| client.mach.is_some())
     }
 }

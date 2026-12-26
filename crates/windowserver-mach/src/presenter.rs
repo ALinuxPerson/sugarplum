@@ -1,22 +1,22 @@
-//! Presenters: a process's readback library, which publishes frames of its Mach connection's windows on a socket of its own
+//! Presenters: a process's readback library, which publishes frames of the process's windows on a socket of its own
 //! (`ClientMessage::Present`).
 
 use sugarplum_models::{ConnectionId, Pid, Seq};
 use sugarplum_protocol::{ClientMessage, Connected, Header, Reply, ServerMessage};
-use sugarplum_windowserver_base::{Backings, Window};
+use sugarplum_windowserver_base::Backings;
 
 use crate::{MachWindowServer, Outgoing};
 
 impl<B: Backings> MachWindowServer<B> {
     /// Make `client` the presenter of process `pid`'s windows. Refused (and the connection left as it is) unless the
-    /// process has a Mach connection, `client` is neither registered as an app nor already a presenter (a presenter
+    /// process has a connection, `client` is neither registered as an app nor already a presenter (a presenter
     /// is bound once, to one pid), and no other connection presents for that process.
     pub(crate) fn attach_presenter(&mut self, client: ConnectionId, header: Header) -> Outgoing {
         let pid = header.pid;
         let mut fx = Outgoing::default();
         if pid != Pid::default()
-            && self.clients.has_mach_connection(pid)
-            && !self.server.is_registered(client)
+            && self.server.is_connected(pid)
+            && self.server.pid_of(client).is_none()
             && !self.presenters.contains_key(&client)
             && !self
                 .presenters
@@ -25,7 +25,7 @@ impl<B: Backings> MachWindowServer<B> {
         {
             tracing::info!(cid = client.0, pid = pid.0, "presenter attached");
             self.presenters.insert(client, pid);
-            // The presenter is told the session's display as a connecting socket is, in answer to its hello: the display's
+            // The answer to its hello has the session's display, whose
             // scale decides the backing size a frame must have. It is sent nothing else but frame acknowledgements.
             if header.seq != Seq::default() {
                 let connected = Connected {
@@ -73,7 +73,7 @@ impl<B: Backings> MachWindowServer<B> {
             && header.pid == presenting
         {
             let key = (presenting, wid);
-            let Some(owner) = self.server.window(key).map(Window::owner) else {
+            if self.server.window(key).is_none() {
                 // Answered, not ignored: the presenter cannot see a window go, and without the answer it would send the same
                 // frame for ever.
                 tracing::debug!(
@@ -83,38 +83,35 @@ impl<B: Backings> MachWindowServer<B> {
                 );
                 fx.send(client, presenting, ServerMessage::WindowGone { wid });
                 return fx;
-            };
-            // The window belongs to a Mach connection of the same process, never to a socket-path connection.
-            if self.server.pid_of(owner) == Some(presenting) && self.clients.is_mach(owner) {
-                tracing::debug!(
-                    pid = presenting.0,
-                    wid = wid.0,
-                    width = size.width,
-                    height = size.height,
-                    stride = %stride,
+            }
+            tracing::debug!(
+                pid = presenting.0,
+                wid = wid.0,
+                width = size.width,
+                height = size.height,
+                stride = %stride,
+                generation,
+                frame,
+                buffer = %sugarplum_models::paths::backing(presenting, wid).into_path_buf().display(),
+                "presenter frame for a window of its process"
+            );
+            if self
+                .server
+                .flush_window(key, size, stride, generation, frame)
+            {
+                fx.redraw = true;
+                self.client_backing_presented(key);
+                // The presenter can stop sending it.
+                let accepted = ServerMessage::FrameAccepted {
+                    wid,
                     generation,
                     frame,
-                    buffer = %sugarplum_models::paths::backing(presenting, wid).into_path_buf().display(),
-                    "presenter frame for a window of its process"
-                );
-                if self
-                    .server
-                    .flush_window(key, size, stride, generation, frame)
-                {
-                    fx.redraw = true;
-                    self.client_backing_presented(key);
-                    // The presenter can stop sending it.
-                    let accepted = ServerMessage::FrameAccepted {
-                        wid,
-                        generation,
-                        frame,
-                    };
-                    fx.send(client, presenting, accepted);
-                } else {
-                    tracing::debug!(pid = presenting.0, "presenter frame refused");
-                }
-                return fx;
+                };
+                fx.send(client, presenting, accepted);
+            } else {
+                tracing::debug!(pid = presenting.0, "presenter frame refused");
             }
+            return fx;
         }
         peer_warn!(
             self,

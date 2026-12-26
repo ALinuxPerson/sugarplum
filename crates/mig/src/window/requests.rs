@@ -724,7 +724,7 @@ request! {
     /// - **Samples:** 76, all with seed 4. The points include `171 157` and `840 60`: after the move to the second the
     ///   window's bounds are `840 60 232 321`.
     ///
-    /// The window moves to the point when the seed matches. The overlay's function moves it whatever the seed.
+    /// The window moves to the point when the seed matches.
     #[derive(Copy, Eq)]
     MoveWindowOnMatchingDisplayChangedSeed = 29207 {
         /// The window.
@@ -890,7 +890,7 @@ request! {
     /// - **Samples:** 20. The high word of the serial number is 0 and the low word is the app's own (`0x2f02f` is
     ///   TextEdit's). The time is 0 at launch (`docs/internals/events-and-menus.md`).
     ///
-    /// The overlay orders the window in front whatever the time; so does the server.
+    /// The server orders the window in front whatever the time.
     #[derive(Copy, Eq)]
     OrderFrontConditionally = 29369 {
         /// The sender's process serial number.

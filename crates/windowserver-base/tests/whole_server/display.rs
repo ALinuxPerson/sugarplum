@@ -49,7 +49,7 @@ fn a_dock_whose_buffer_is_shorter_than_its_frame_has_no_pixels() {
         server.backings().staged.borrow_mut().insert(window, pixels);
         flush(&mut server, window, 100, 100);
         let bounds = server.dock_bounds();
-        (server.window_at(DesktopPoint::new(50, 10)), bounds.rect)
+        (server.window_at(DesktopPoint::new(50, 10)), bounds)
     };
     let frame = 100 * 100 * 4;
     assert_eq!(present(frame), (Some(window), square));
@@ -70,12 +70,12 @@ fn the_dock_is_where_its_visible_pixels_on_the_display_are() {
     assert_eq!(server.display(), display);
 
     let query = |server: &Server| {
-        let bounds = server.dock_bounds();
+        let place = server.dock_place();
         assert_eq!(
-            (bounds.orientation, bounds.reason),
+            (place.orientation, place.reason),
             (DockOrientation::Bottom, DockReason::NONE)
         );
-        bounds.rect
+        server.dock_bounds()
     };
     assert_eq!(query(&server), rect(0, 900, 1440, 0));
     let bounds = rect(30, 896, 10, 6);
@@ -192,5 +192,5 @@ fn retina_dock_uses_backing_pixels_for_hit_testing_and_bounds() {
         .borrow_mut()
         .insert(bounded, padded);
     server.flush_window(bounded, PixelSize::new(20, 12), Stride(stride as u32), 1, 2);
-    assert_eq!(server.dock_bounds().rect, rect(30, 896, 6, 4));
+    assert_eq!(server.dock_bounds(), rect(30, 896, 6, 4));
 }

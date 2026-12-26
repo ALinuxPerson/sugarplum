@@ -71,8 +71,6 @@ reply! {
     ///
     /// - **Layout:** 40 bytes: a status and the theme number.
     /// - **Samples:** 74, and the theme is 0 (light) in all.
-    ///
-    /// The Rust overlay's `SLSAppearanceThemeForEnvironment` answers 0 too.
     GetAppearanceThemeReply for GetAppearanceTheme, 40 bytes
     status body {
         /// The theme.
@@ -99,8 +97,6 @@ reply! {
     ///
     /// - **Layout:** 40 bytes: a status and a boolean.
     /// - **Samples:** 11, and the boolean is false in all: the reference VM has no GPU.
-    ///
-    /// The Rust overlay's `SLSServerMightHaveAcceleration` answers 0.
     ServerMightHaveAccelerationReply for ServerMightHaveAcceleration, 40 bytes
     status body {
         /// Whether it may.
@@ -113,8 +109,6 @@ reply! {
     ///
     /// - **Layout:** 44 bytes: a status and the mode as a `u64`.
     /// - **Samples:** 35, and the mode is 1 in all.
-    ///
-    /// The Rust overlay's `SLSGetSpaceManagementMode` returns the same `u64`, from `protocol::spaces::MANAGEMENT_MODE`.
     GetSpaceManagementModeReply for GetSpaceManagementMode, 44 bytes
     status body {
         /// The mode.
@@ -125,7 +119,7 @@ reply! {
 /// The reply to [`GetDockRectWithReason`](super::GetDockRectWithReason): where the Dock is and why.
 ///
 /// - **Layout:** 60 bytes: a status, the rectangle as four `f32` (x, y, width, height), the reason and the orientation.
-///   The order of the last two is the one the overlay's `SLSGetDockRectWithOrientation` documents.
+///   The client's `SLSGetDockRectWithOrientation` returns the last two in the same order.
 /// - **Samples:** 34. The reason is 5 in all, and the orientation is 2 (the bottom) in the 17 that were decoded.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct GetDockRectWithReasonReply {

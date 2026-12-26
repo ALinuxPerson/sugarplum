@@ -20,16 +20,18 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::menu_bar::{MenuBar, MenuBarAttributes, MenuBarImage, SetMenuBars};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::session::{SetFrontProcess, Word};
 use sugarplum_mig::window::{
     CreateWindow, DoDeferredOrdering, GetWindowHasAlpha, MoveWindowOnMatchingDisplayChangedSeed,
-    SetWindowHasAlpha, SetWindowListTags, SetWindowResolution, ShapeWindow, WindowIsOrderedIn,
+    OrderWindow, SetWindowHasAlpha, SetWindowLevel, SetWindowListTags, SetWindowResolution,
+    ShapeWindow, TerminateWindow,
 };
 use sugarplum_models::{
-    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize,
+    BackingType, ColorSpaceId, ConnectionId, DesktopLength, DesktopPoint, DesktopSize,
     DisplayChangedSeed, DisplayId, DisplayScale, EvdevCode, EventType, HostTime, MemoryAccess,
-    MenuBarRect, MenuBarTitle, OrderPlace, Pid, PixelScale, PixelSize, PortHandle, PortKind,
-    ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId, WindowLevel,
-    WindowLocal, WindowTags,
+    MenuBarRect, MenuBarTitle, OrderMode, OrderPlace, Pid, PixelScale, PixelSize, PortHandle,
+    PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey, WindowBox, WindowId,
+    WindowLevel, WindowLocal, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
@@ -72,7 +74,6 @@ fn server_at(scale: u32) -> Server {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(scale),
-        keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     MachWindowServer::new(config, SessionUser::default(), Pixels::default())
@@ -232,7 +233,7 @@ fn window_with_flags(
     wid
 }
 
-/// A message of the socket protocol, from a Mach client's socket.
+/// A message that is no Mach request, such as a presenter's frame.
 fn socket_message(server: &mut Server, client: Client, message: ClientMessage) -> Outgoing {
     server.handle(
         client.id,
@@ -254,22 +255,23 @@ fn order_against(
     client: Client,
     wid: WindowId,
     place: OrderPlace,
-    relative_to: WindowId,
+    relative: WindowId,
 ) {
-    let message = ClientMessage::Order {
+    let request = OrderWindow {
         wid,
-        place,
-        relative_to,
+        mode: OrderMode::Place(place),
+        relative,
     };
-    let _ = socket_message(server, client, message);
+    let _ = tell(server, client, &request);
 }
 
 fn activate(server: &mut Server, client: Client) {
-    let message = ClientMessage::ActivatePid {
-        target: client.pid,
-        options: sugarplum_models::FrontOptions::empty(),
+    let request = SetFrontProcess {
+        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        options: Word(0),
+        window: Word(0),
     };
-    let _ = socket_message(server, client, message);
+    let _ = tell(server, client, &request);
     assert_eq!(server.server().active_pid(), Some(client.pid));
 }
 
@@ -756,7 +758,7 @@ fn a_backing_over_the_limit_of_a_window_or_a_connection_is_refused() {
     assert!(port(&mut server, full[0]));
     let small = window(&mut server, client, 1, 1);
     assert!(!port(&mut server, small), "64 MiB are held");
-    let _ = socket_message(&mut server, client, ClientMessage::Release { wid: full[0] });
+    let _ = tell(&mut server, client, &TerminateWindow { wid: full[0] });
     assert!(port(&mut server, small));
 }
 
@@ -775,7 +777,7 @@ fn a_released_window_and_a_closed_connection_free_the_backing() {
     }
     let _ = flush(&mut server, client, wid, None);
     let _ = answer(&mut server, client, sent.remove(0), 0x11);
-    let fx = socket_message(&mut server, client, ClientMessage::Release { wid });
+    let fx = tell(&mut server, client, &TerminateWindow { wid });
     // The page that `CreateWindow` answered with goes too.
     let gone = destroyed(&fx);
     assert_eq!((gone.len(), &gone[1..]), (3, &[info, pixels][..]));
@@ -850,50 +852,9 @@ fn on_screen_windows_are_counted_for_a_connection_or_all_and_any_client_may_ask(
     }
     order(&mut server, first, windows[2], OrderPlace::Out);
     order(&mut server, second, other, OrderPlace::Above);
-    // A socket-path window that nobody ordered is on screen once it has a frame.
-    let plain = socket(&mut server, 300);
-    let header = Header {
-        pid: plain.pid,
-        seq: Seq(1),
-    };
-    let _ = server.handle(plain.id, header, ClientMessage::Connect, &[]);
-    // Ids are handed out in turn; the server gives a socket window the next one.
-    let wid = WindowId(other.0 + 1);
-    let create = ClientMessage::Create {
-        wid: WindowId::NONE,
-        rect: DesktopRect::new(0, 0, 10, 4),
-        backing_type: BackingType::Buffered,
-    };
-    let fx = server.handle(plain.id, header, create, &[]);
-    assert!(
-        server.server().window((plain.pid, wid)).is_some(),
-        "{:?}",
-        fx.deliveries
-    );
-    let ordered_in = |server: &mut Server| {
-        let reply = reply(&call(server, second, &WindowIsOrderedIn { wid }));
-        value(&reply)
-    };
-    assert_eq!(
-        (count(&mut server, plain.id), ordered_in(&mut server)),
-        (0, 0)
-    );
-    let flushed = ClientMessage::Flush {
-        wid,
-        size: PixelSize::new(10, 4),
-        stride: Stride(40),
-        generation: 1,
-        frame: 1,
-    };
-    let _ = socket_message(&mut server, plain, flushed);
-    assert_eq!(
-        (count(&mut server, plain.id), ordered_in(&mut server)),
-        (1, 1)
-    );
-
     assert_eq!(count(&mut server, first.id), 2);
     assert_eq!(count(&mut server, second.id), 1);
-    assert_eq!(count(&mut server, ConnectionId(0)), 4);
+    assert_eq!(count(&mut server, ConnectionId(0)), 3);
     assert_eq!(count(&mut server, ConnectionId(9999)), 0);
 }
 
@@ -954,7 +915,7 @@ fn the_window_list_is_the_counted_windows_front_to_back_with_or_without_a_frame(
         [(); 6].map(|()| window(&mut server, first, 10, 4));
     let other = window(&mut server, second, 10, 4);
     for (wid, level) in [(dock, WindowLevel::Dock), (menu, WindowLevel::PopUpMenu)] {
-        let _ = socket_message(&mut server, first, ClientMessage::Level { wid, level });
+        let _ = tell(&mut server, first, &SetWindowLevel { wid, level });
     }
     for wid in [menu, dock, parent, sibling, out] {
         order(&mut server, first, wid, OrderPlace::Above);

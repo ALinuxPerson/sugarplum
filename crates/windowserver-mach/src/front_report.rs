@@ -3,8 +3,8 @@
 //! On Big Sur WindowServer tells it whenever the front process changes (`_CPXSetFrontProcess` and `_SetFrontProcessRec` call
 //! `_LSSetFrontApplication`), and the apps rely on it: HIToolbox takes a press on the menu bar for one only in the app that
 //! LaunchServices has in front, and AppKit asks who owns the bar while it handles its activation. Our server runs outside
-//! Darling and cannot call LaunchServices, so the relay does it ([`ServerMessage::MachFrontApp`]). An app on the socket
-//! protocol tells LaunchServices itself and is not reported.
+//! Darling and cannot call LaunchServices, so the relay does it ([`ServerMessage::MachFrontApp`]). An app that has
+//! not registered an application has no serial number to name it by, and is not reported.
 //!
 //! The app must not hear of its activation before LaunchServices has, so its activation record is held until the relay has
 //! answered, or for [`FRONT_REPORT_TIMEOUT`] at most. Everything queued for the app after it, such as the click that

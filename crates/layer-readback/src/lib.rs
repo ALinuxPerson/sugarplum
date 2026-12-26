@@ -2,7 +2,7 @@
 //!
 //! Under Apple's SkyLight an app's windows live in WindowServer over Mach, but its pixels do not: Apple's QuartzCore
 //! sends layer trees to `com.apple.CARenderServer`, which this project does not provide. Two SkyLight calls are taken
-//! over on the client side, as the Rust overlay's `SLSCreateLayerContext` and `SLSSetWindowLayerContext` do, and the
+//! over on the client side, `SLSCreateLayerContext` and `SLSSetWindowLayerContext`, and the
 //! layers are drawn with `renderInContext:` into the window's shared buffer, which a **presenter** connection tells
 //! the compositor about (`ClientMessage::Present`, then `Flush`). Nothing else of SkyLight is replaced: the
 //! connection, windows, ordering and events stay Apple's, over Mach.

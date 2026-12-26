@@ -220,7 +220,7 @@ impl Recipient {
     /// The event for a pointer action, and what lets a newer move replace it.
     fn mouse(&self, input: &InputEvent, window_height: u32) -> (EventRecord, Option<Motion>) {
         let snapshot = input.snapshot;
-        // As the Rust overlay names them: a move with a button held is a drag of the lowest held button.
+        // A move with a button held is a drag of the lowest held button.
         let (kind, down, click, button_number) = match input.action {
             InputAction::Button { button, down } => (
                 EventType::button(button, down),
@@ -330,8 +330,8 @@ impl Recipient {
     }
 
     /// The app became active: the AppKit-defined event of subtype 1 that the first activation of TextEdit received in
-    /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which is also what the Rust
-    /// overlay sends as `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
+    /// `goal27-mig-paired-3` (flags 64, no window, the receiver's own connection as owner), which AppKit has as
+    /// `NSApplicationActivated`. Big Sur's other recorded shape for the same moment is the type 20
     /// process event, which is [`Self::process_event`] with type 20 and the same reason.
     fn activated(&self) -> EventRecord {
         let mut event = self.base(
@@ -722,7 +722,7 @@ mod tests {
     #[test]
     fn the_button_number_follows_the_button_and_is_zero_for_moves_and_crossings() {
         let button = |button, down| InputAction::Button { button, down };
-        // Press and release name their button: Quartz's numbering, as the Rust overlay's `ButtonNumber`.
+        // Press and release name their button: Quartz's numbering.
         for (pressed, number) in [
             (MouseButton::Left, 0),
             (MouseButton::Right, 1),

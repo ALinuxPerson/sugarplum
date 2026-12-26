@@ -140,10 +140,6 @@ newtype! {
     /// surface.
     SurfaceId(u32)
 }
-newtype! {
-    /// An owner of a Space, as `SLSSpaceAddOwner` names it.
-    SpaceOwner(u32)
-}
 
 newtype! {
     /// A Mach message id (`msgh_id`): the routine a MIG request calls, or its reply's.

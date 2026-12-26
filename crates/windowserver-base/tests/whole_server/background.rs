@@ -11,9 +11,9 @@ use crate::support::{
 };
 
 /// The mask of an app that asks only for the pointer entering and leaving its shape.
-pub(crate) const CROSSINGS: EventMask = EventMask::MOUSE_ENTERED.union(EventMask::MOUSE_EXITED);
+const CROSSINGS: EventMask = EventMask::MOUSE_ENTERED.union(EventMask::MOUSE_EXITED);
 
-pub(crate) fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
+fn actions(fx: &Effects, to: ConnectionId) -> Vec<(InputAction, WindowId)> {
     inputs(fx)
         .into_iter()
         .filter(|&(recipient, _)| recipient == to)

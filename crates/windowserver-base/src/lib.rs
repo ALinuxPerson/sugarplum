@@ -16,8 +16,6 @@ mod key_focus;
 mod menu_bar;
 mod operations;
 mod pointer;
-mod requests;
-mod screenshot;
 mod sessions;
 mod spaces;
 mod stacking;
@@ -38,12 +36,10 @@ pub use input::{HitStart, Hotkey, Input, InputAction, InputEvent, WindowHit, is_
 pub use key_focus::{KeyFocusEvent, KeyFocusHolder, KeyFocusNotice};
 pub use menu_bar::MenuBarView;
 pub use operations::DockPlace;
-pub use screenshot::ScreenshotRequest;
-pub use sessions::BufferOwner;
+pub use spaces::{ManagedDisplay, SpaceRecord};
 pub use surfaces::{Surface, SurfaceContent, SurfaceState};
 pub use transform::{TransformError, WindowTransform};
 pub use window::{Window, WindowKey};
-pub use window_list::WindowListRequest;
 
 use background::Background;
 use groups::OrderingGroups;
@@ -67,8 +63,6 @@ pub struct Config {
     pub desktop: DesktopSize,
     /// Backing pixels per desktop point.
     pub scale: DisplayScale,
-    /// The XKB layout announced to apps.
-    pub keyboard_layout: String,
     /// Report Ctrl+Alt+F1..F12 and Ctrl+Alt+Backspace as [`Hotkey`]s instead of
     /// forwarding them.
     pub hotkeys: bool,
@@ -243,14 +237,12 @@ impl<B: Backings> WindowServer<B> {
 
     /// A Space's name, empty if it was given none, or `None` if there is no such Space.
     pub fn space_name(&self, space: SpaceId) -> Option<&str> {
-        self.spaces.name(space).ok().map(Option::unwrap_or_default)
+        self.spaces.name(space)
     }
 
     /// The Space a display shows, or `None` if there is no such display. [`DisplayUuid::MAIN`] is the one display too.
     pub fn current_space(&self, display: DisplayUuid) -> Option<SpaceId> {
-        self.spaces
-            .is_display(display)
-            .then(|| self.spaces.current())
+        self.spaces.is_display(display).then_some(SpaceId::USER)
     }
 
     /// The window that has a role on a display.
@@ -397,53 +389,30 @@ impl<B: Backings> WindowServer<B> {
             .map(Window::key)
     }
 
-    /// Add a client socket. `None` once connection IDs run out.
+    /// Add a connection. `None` once connection IDs run out.
     pub fn connect(&mut self) -> Option<ConnectionId> {
         self.sessions.connect()
     }
 
-    /// Bind a client to the process named in its first frame. `false` for a
-    /// frame that names no process or another one, which must be ignored.
-    pub fn identify(&mut self, client: ConnectionId, pid: Pid) -> bool {
-        self.sessions.identify(client, pid)
-    }
-
-    /// Whether a client socket has named this process and not yet closed.
+    /// Whether a process has a connection that has not closed.
     pub fn is_connected(&self, pid: Pid) -> bool {
         self.sessions.is_connected(pid)
     }
 
-    /// The process a connection named.
+    /// The process a connection is of, or `None` for one that has not been [registered](Self::register).
     pub fn pid_of(&self, client: ConnectionId) -> Option<Pid> {
         self.sessions.pid_of(client)
     }
 
-    /// Whether a connection takes part in the session ([`WindowServer::register`]).
-    pub fn is_registered(&self, client: ConnectionId) -> bool {
-        self.sessions.is_registered(client)
-    }
-
-    /// The connections that take part in the session with the process each named, in connection order.
-    pub fn registered(&self) -> impl Iterator<Item = (ConnectionId, Pid)> {
-        self.sessions.registered()
-    }
-
-    /// Register a client: bind it to the process it names, as every message does, and mark it as taking part
-    /// in the session. Every protocol's handshake does exactly this and differs only in `buffers`, which the
-    /// first registration decides. `false` if the client names another process than before, in which case
-    /// nothing changed.
-    pub fn register(&mut self, client: ConnectionId, pid: Pid, buffers: BufferOwner) -> bool {
-        if !self.identify(client, pid) {
-            return false;
-        }
-        self.sessions.register(client, buffers);
-        true
+    /// Make a connection one of a process. `false`, changing nothing, if `pid` is none or if the connection is one of a process
+    /// already.
+    pub fn register(&mut self, client: ConnectionId, pid: Pid) -> bool {
+        self.sessions.register(client, pid)
     }
 
     /// Remove a client and its windows.
     pub fn disconnect(&mut self, client: ConnectionId) -> Effects {
         let mut fx = Effects::default();
-        let buffers = self.sessions.buffers_of(client);
         let Some(pid) = self.sessions.disconnect(client) else {
             return fx;
         };
@@ -466,7 +435,7 @@ impl<B: Backings> WindowServer<B> {
         for &key in &released {
             self.spaces.forget_window(key.1);
             self.groups.detach_all(key);
-            self.drop_buffer(key, buffers);
+            self.backings.discard(key);
             fx.events.push(Event::WindowReleased { key, owner: client });
         }
         if !released.is_empty() {
@@ -478,7 +447,6 @@ impl<B: Backings> WindowServer<B> {
             self.layout_status(None, &mut fx);
         }
         if !self.sessions.is_connected(pid) {
-            self.sessions.forget(pid);
             fx.events.push(Event::ProcessLeft(pid));
             if self.sessions.active == Some(pid) {
                 self.sessions.active = None;
@@ -493,14 +461,6 @@ impl<B: Backings> WindowServer<B> {
         fx
     }
 
-    /// Drop the pixels of a window that is gone, and its buffer file if that is the server's to remove.
-    fn drop_buffer(&mut self, key: WindowKey, buffers: BufferOwner) {
-        match buffers {
-            BufferOwner::Client => self.backings.unmap(key),
-            BufferOwner::Server => self.backings.discard(key),
-        }
-    }
-
     /// Give an app the menu bar and keyboard. `false` if it already had them.
     fn activate(&mut self, pid: Pid, fx: &mut Effects) -> bool {
         if self.sessions.active == Some(pid) {
@@ -510,9 +470,8 @@ impl<B: Backings> WindowServer<B> {
         self.sessions.key_focus = None;
         tracing::info!(pid = pid.0, ?previous, "app activated");
         self.key_focus_front_changed(fx);
-        // The bar follows the front app unless it is a UI element, which never owns it.
-        if !self.sessions.is_ui_element(pid)
-            && let Some(client) = self.sessions.client_for(pid)
+        // The bar follows the front app.
+        if let Some(client) = self.sessions.client_for(pid)
             && self.menu_bars.set_owner(client)
         {
             tracing::debug!(pid = pid.0, cid = client.0, "menu bar owner");

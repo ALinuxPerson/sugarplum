@@ -10,11 +10,6 @@ workspace = true
 [dependencies]
 sugarplum-models.workspace = true
 
-bitflags.workspace = true
-color.workspace = true
 num_enum.workspace = true
-serde.workspace = true
-serde_json.workspace = true
 thiserror.workspace = true
-uuid.workspace = true
 zerocopy.workspace = true

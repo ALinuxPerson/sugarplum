@@ -7,15 +7,17 @@ use sugarplum_mig::connection::{
 };
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::window::TerminateWindow;
 use sugarplum_models::{
-    ConnectionId, DesktopSize, Pid, PortHandle, PortKind, Seq, SymbolicHotKey, UpdateSeed, WindowId,
+    ConnectionId, DesktopSize, Pid, PortHandle, PortKind, SymbolicHotKey, UpdateSeed, WindowId,
 };
-use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
+use sugarplum_protocol::ServerMessage;
 use sugarplum_windowserver_base::Config;
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing, limits};
 
 use crate::support::{
-    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, window_region, word,
+    NoPixels, ask, client_with_window, connect, reply, retcode, send, server, status,
+    window_region, word,
 };
 
 #[test]
@@ -26,7 +28,6 @@ fn the_session_dictionary_is_built_from_the_servers_user_and_the_requests_ids() 
         let config = Config {
             desktop: DesktopSize::new(1280, 800),
             scale: sugarplum_models::DisplayScale::new(1),
-            keyboard_layout: "us".to_string(),
             hotkeys: false,
         };
         let user = SessionUser {
@@ -158,15 +159,10 @@ fn structural_regions_need_a_reserved_id_and_the_senders_window_and_die_with_the
             .structural_regions()
             .all(|(_, region)| region.owner == client)
     );
-    // A region goes with its window (released through the connection's own socket) and the rest with the connection.
-    let _ = server.handle(
-        client,
-        Header {
-            pid: Pid(1700),
-            seq: Seq::default(),
-        },
-        ClientMessage::Release { wid },
-        &[],
+    // A region goes with its window and the rest with the connection.
+    assert_eq!(
+        status(&mut server, client, 1700, &TerminateWindow { wid }),
+        0
     );
     assert_eq!(count(&server), 1, "only the window 0 region is left");
     let _ = server.disconnect(client);

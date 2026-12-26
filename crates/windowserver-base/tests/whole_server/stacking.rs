@@ -106,7 +106,7 @@ fn stack(server: &Server) -> Vec<WindowKey> {
 
 /// A document, its save sheet and the sheet's second window (all of A, attached as AppKit does), and a
 /// window of B on top of them.
-pub(crate) fn sheet_setup() -> (Server, Client, Client, [WindowKey; 3], WindowKey) {
+fn sheet_setup() -> (Server, Client, Client, [WindowKey; 3], WindowKey) {
     let mut server = server();
     let a = connect(&mut server, 10);
     let b = connect(&mut server, 20);

@@ -1,8 +1,8 @@
 //! A window's life: how it is created, placed, titled, tagged and released.
 
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, PixelSize,
-    WindowId, WindowLevel, WindowRole, WindowTags,
+    ConnectionId, DesktopPoint, DesktopRect, DesktopSize, DisplayUuid, Pid, PixelSize, WindowId,
+    WindowLevel, WindowRole, WindowTags,
 };
 
 use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
@@ -10,10 +10,10 @@ use crate::{Backings, Effects, Event, Window, WindowKey, WindowServer};
 /// Where a new window goes on an axis if the app asks for a spot off screen.
 const OFF_SCREEN_PLACEMENT: i32 = 120;
 
-/// The bytes of a window title, as the socket path carries them (a frame's text field).
-const MAX_TITLE_BYTES: usize = sugarplum_protocol::Frame::TEXT_MAX;
+/// The most bytes of a window title that are kept.
+const MAX_TITLE_BYTES: usize = 23;
 
-/// A title cut to what the socket path carries ([`MAX_TITLE_BYTES`]), at a character boundary.
+/// A title cut to [`MAX_TITLE_BYTES`], at a character boundary.
 fn truncated_title(mut title: String) -> String {
     if title.len() > MAX_TITLE_BYTES {
         let mut end = MAX_TITLE_BYTES;
@@ -27,17 +27,16 @@ fn truncated_title(mut title: String) -> String {
 
 impl<B: Backings> WindowServer<B> {
     /// Create a window for `client` where it asks for it, or at 120, 120 if that is off screen, on top of the windows of the
-    /// default level. The window is on screen from its first frame, unless it is ordered out before. `None` if the client has
-    /// the most windows it may.
+    /// default level. The window is on screen from its first frame, unless it is ordered out before. `None` once
+    /// window numbers run out.
     pub fn create_window(
         &mut self,
         client: ConnectionId,
         pid: Pid,
         rect: DesktopRect,
-        backing_type: BackingType,
         fx: &mut Effects,
     ) -> Option<WindowId> {
-        let wid = self.windows.allocate(client)?;
+        let wid = self.windows.allocate()?;
         let key = (pid, wid);
         // The stack takes a window that is not recorded yet for one of the default level, which it will have.
         self.stacking.push(key, &self.windows);
@@ -58,11 +57,6 @@ impl<B: Backings> WindowServer<B> {
             ),
             size: rect.size,
         };
-        win.backing_type = if backing_type == BackingType::Retained {
-            BackingType::Buffered
-        } else {
-            backing_type
-        };
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
@@ -81,10 +75,9 @@ impl<B: Backings> WindowServer<B> {
         client: ConnectionId,
         pid: Pid,
         rect: DesktopRect,
-        backing_type: BackingType,
         fx: &mut Effects,
     ) -> Option<WindowId> {
-        let wid = self.create_window(client, pid, rect, backing_type, fx)?;
+        let wid = self.create_window(client, pid, rect, fx)?;
         if let Some(win) = self.windows.get_mut((pid, wid)) {
             win.ordered = Some(false);
         }
@@ -94,38 +87,26 @@ impl<B: Backings> WindowServer<B> {
     /// Give a window another size where it is. A new size drops its pixels, and the menu bar is laid out again if the window is
     /// a status item.
     pub fn resize_window(&mut self, key: WindowKey, size: DesktopSize, fx: &mut Effects) {
-        if let Some(origin) = self.windows.get(key).map(|win| win.rect.origin) {
-            self.shape_window(key, DesktopRect { origin, size }, fx);
-        }
-    }
-
-    /// Give a window a new frame. A new size drops its pixels. A status item stays in its place in the menu bar, which is laid
-    /// out again if the item has another size.
-    pub(crate) fn shape_window(&mut self, key: WindowKey, mut rect: DesktopRect, fx: &mut Effects) {
         let (pid, wid) = key;
-        let status = self.status_items.contains(key);
         let Some(win) = self.windows.get_mut(key) else {
             return;
         };
         let pixels_before = win.pixel_size();
-        let resized = win.rect.size != rect.size;
+        let resized = win.rect.size != size;
         if resized {
             win.backing_size = PixelSize::default();
             self.backings.unmap(key);
         }
-        if status {
-            rect.origin = win.rect.origin;
-        }
-        win.rect = rect;
+        win.rect.size = size;
         tracing::info!(
             pid = pid.0,
             wid = wid.0,
-            pos = %format_args!("({},{})", rect.origin.x, rect.origin.y),
-            size = %format_args!("{}x{}", rect.size.width, rect.size.height),
+            pos = %format_args!("({},{})", win.rect.origin.x, win.rect.origin.y),
+            size = %format_args!("{}x{}", size.width, size.height),
             "window shaped"
         );
         fx.redraw = true;
-        if status && resized {
+        if resized && self.status_items.contains(key) {
             self.layout_status(Some(key), fx);
         }
         self.report_new_size(key, pixels_before, fx);
@@ -176,6 +157,14 @@ impl<B: Backings> WindowServer<B> {
         }
     }
 
+    /// How many windows a connection has.
+    pub fn connection_windows(&self, client: ConnectionId) -> usize {
+        self.windows
+            .iter()
+            .filter(|win| win.owner == client)
+            .count()
+    }
+
     /// Set the bits of `mask` in a window's tags, or clear them.
     pub fn set_window_tags(&mut self, key: WindowKey, mask: WindowTags, clear: bool) {
         let (pid, wid) = key;
@@ -222,7 +211,7 @@ impl<B: Backings> WindowServer<B> {
                 owner: win.owner,
             });
             self.spaces.forget_window(wid);
-            self.drop_buffer(key, self.sessions.buffers_of(win.owner));
+            self.backings.discard(key);
         }
         if status {
             self.status_items.remove(key);

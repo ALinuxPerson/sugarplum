@@ -5,7 +5,7 @@
 //! first word is a generation, mapped read-only, and the pixels, mapped read-write. The client compares the generation on
 //! every lock of the backing and asks for the pixels again when it changed, which is how a resize reaches it. A flush is
 //! answered by reading the flushed rows out of the pixel object; they are kept in the window's [`Backings`] and published
-//! as a frame, the same way a `Flush` of the socket path is.
+//! as a frame, as one that a presenter sends is.
 
 use std::ops::Range;
 

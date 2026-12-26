@@ -1,9 +1,8 @@
 //! What a call of the server leads to outside of it.
 
 use sugarplum_models::{ConnectionId, DesktopRect, Pid, PixelSize};
-use sugarplum_protocol::ServerMessage;
 
-use crate::{InputEvent, KeyFocusNotice, ScreenshotRequest, WindowKey, WindowListRequest};
+use crate::{InputEvent, KeyFocusNotice, WindowKey};
 
 /// Something that a client is to be told, or that a layer around the server may keep state of its own for. [`Effects`]
 /// has them in the order they happened.
@@ -69,21 +68,4 @@ pub enum Event {
     },
     /// The last connection of a process closed.
     ProcessLeft(Pid),
-    /// A message of the socket protocol for a connection, with the bytes that follow its frame.
-    Message {
-        /// The receiving connection.
-        to: ConnectionId,
-        /// The process the message is addressed to.
-        pid: Pid,
-        /// The message.
-        message: ServerMessage,
-        /// The bytes that follow its frame, usually none.
-        payload: Vec<u8>,
-    },
-    /// A screenshot to take, then answer with
-    /// [`WindowServer::complete_screenshot`](crate::WindowServer::complete_screenshot).
-    Screenshot(ScreenshotRequest),
-    /// A window list to write to a file, then answer with
-    /// [`WindowServer::complete_window_list`](crate::WindowServer::complete_window_list).
-    WindowList(WindowListRequest),
 }

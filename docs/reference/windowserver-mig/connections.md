@@ -420,7 +420,7 @@ Gets whether an app has stopped taking its events.
 - Status 1001 for a psn with no application that is connected. That is the answer in all 34 samples and in 20 of the 24, where loginwindow asks just before the process sends its [CreateApplication](#createapplication). [mac]
 - Dock asks about two other apps as it starts, and gets status 0. [mac]
 
-Our server: answered. Every application of a Mach client is responsive. A client of the socket protocol gets status 1001.
+Our server: answered. Every application is responsive.
 
 ### AppShowHideOp
 

@@ -5,9 +5,10 @@ use sugarplum_mig::connection::{GetPortStreamOutofline, SessionUser};
 use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
+use sugarplum_mig::window::{OrderWindow, TerminateWindow};
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopSize, MessageId, Pid, PortHandle, PortKind, Seq, Stride,
-    WindowId, WindowTags,
+    BackingType, ConnectionId, DesktopSize, MessageId, OrderMode, OrderPlace, Pid, PortHandle,
+    PortKind, Seq, Stride, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
@@ -38,7 +39,6 @@ pub(crate) fn server() -> MachWindowServer<NoPixels> {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(1),
-        keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     MachWindowServer::new(config, SessionUser::default(), NoPixels::default())
@@ -199,6 +199,40 @@ pub(crate) fn flush<B: Backings>(
         },
         message,
         &[],
+    );
+}
+
+/// Release a window, without asking for the reply.
+pub(crate) fn release(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    wid: WindowId,
+) -> Outgoing {
+    let request = TerminateWindow { wid }.encode();
+    send(server, client, pid, 0, PortKind::Connection, &request)
+}
+
+/// Order a window with no other to place it against, without asking for the reply.
+pub(crate) fn order(
+    server: &mut MachWindowServer<NoPixels>,
+    client: ConnectionId,
+    pid: u32,
+    wid: WindowId,
+    place: OrderPlace,
+) {
+    let request = OrderWindow {
+        wid,
+        mode: OrderMode::Place(place),
+        relative: WindowId::NONE,
+    };
+    let _ = send(
+        server,
+        client,
+        pid,
+        0,
+        PortKind::Connection,
+        &request.encode(),
     );
 }
 

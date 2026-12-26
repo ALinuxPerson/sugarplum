@@ -2,7 +2,9 @@
 
 use sugarplum_models::{ConnectionId, Pid};
 use sugarplum_protocol::ServerMessage;
-use sugarplum_windowserver_base::{Hotkey, ScreenshotRequest, WindowListRequest};
+use sugarplum_windowserver_base::Hotkey;
+
+use crate::{ScreenshotRequest, WindowListRequest};
 
 /// A message to put on a client's socket.
 #[derive(Debug)]
@@ -23,11 +25,9 @@ pub struct Delivery {
 pub struct Outgoing {
     /// Messages to send, in order.
     pub deliveries: Vec<Delivery>,
-    /// Screenshots to take, then answer with
-    /// [`MachWindowServer::complete_screenshot`](crate::MachWindowServer::complete_screenshot).
+    /// Screenshots to take, then to send the [answer](ScreenshotRequest::answer) of.
     pub screenshots: Vec<ScreenshotRequest>,
-    /// Window lists to write to files, then answer with
-    /// [`MachWindowServer::complete_window_list`](crate::MachWindowServer::complete_window_list).
+    /// Window lists to write to files, then to send the [answer](WindowListRequest::answer) of.
     pub window_lists: Vec<WindowListRequest>,
     /// What is on screen changed.
     pub redraw: bool,

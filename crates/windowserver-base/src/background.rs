@@ -49,10 +49,10 @@ impl Shape {
     }
 }
 
-/// Every app's background event shapes, by connection and `cid`.
+/// Every app's background event shapes, by connection.
 #[derive(Debug, Default)]
 pub(crate) struct Background {
-    shapes: BTreeMap<(ConnectionId, ConnectionId), Shape>,
+    shapes: BTreeMap<ConnectionId, Shape>,
     /// Which apps were sent each button's press and for which window, so its release reaches them
     /// wherever the pointer has gone.
     pressed: Vec<(MouseButton, ConnectionId, Option<Target>)>,
@@ -60,7 +60,7 @@ pub(crate) struct Background {
 
 impl Background {
     pub fn remove_client(&mut self, client: ConnectionId) {
-        self.shapes.retain(|&(owner, _), _| owner != client);
+        self.shapes.remove(&client);
         self.pressed.retain(|&(_, owner, _)| owner != client);
     }
 }
@@ -90,14 +90,6 @@ const fn event_type(action: InputAction, pressed: Option<MouseButton>) -> Option
 }
 
 impl<B: Backings> WindowServer<B> {
-    /// The mask `client` last set for `cid`, empty if it set none.
-    pub(crate) fn background_mask(&self, client: ConnectionId, cid: ConnectionId) -> EventMask {
-        self.background
-            .shapes
-            .get(&(client, cid))
-            .map_or(EventMask::empty(), |shape| shape.mask)
-    }
-
     /// Set, replace or (with an empty `mask`) clear an app's background events.
     /// With no `rects`, the region already set stays, and an app with none gets the whole screen.
     ///
@@ -106,23 +98,21 @@ impl<B: Backings> WindowServer<B> {
     pub fn set_background(
         &mut self,
         client: ConnectionId,
-        cid: ConnectionId,
         mask: EventMask,
         rects: Option<Vec<DesktopRect>>,
         fx: &mut Effects,
     ) {
         tracing::debug!(
-            client = client.0,
-            cid = cid.0,
+            cid = client.0,
             mask = mask.bits(),
             rects = rects.as_ref().map(Vec::len),
             "background events"
         );
         if mask.is_empty() {
-            self.background.shapes.remove(&(client, cid));
+            self.background.shapes.remove(&client);
             return;
         }
-        let old = self.background.shapes.remove(&(client, cid));
+        let old = self.background.shapes.remove(&client);
         let was = old.as_ref().is_some_and(|shape| shape.inside);
         let mut shape = Shape {
             mask,
@@ -142,7 +132,7 @@ impl<B: Backings> WindowServer<B> {
         let transition = (shape.inside != was).then_some(action);
         let wanted = transition
             .is_some_and(|action| event_type(action, None).is_some_and(|event| shape.wants(event)));
-        self.background.shapes.insert((client, cid), shape);
+        self.background.shapes.insert(client, shape);
         if let (true, Some(action)) = (wanted, transition) {
             let under = self.target_at(self.pointer.position);
             self.send_background(client, action, under, fx);
@@ -163,7 +153,7 @@ impl<B: Backings> WindowServer<B> {
         let owner = self.owner_of(target);
         let pressed = self.pointer.snapshot(None).first_pressed();
         let mut events: Vec<(ConnectionId, InputAction, Option<Target>)> = Vec::new();
-        for (&(client, _), shape) in &mut self.background.shapes {
+        for (&client, shape) in &mut self.background.shapes {
             let inside = shape.contains(position);
             if inside != shape.inside {
                 shape.inside = inside;
@@ -179,9 +169,6 @@ impl<B: Backings> WindowServer<B> {
             if inside
                 && owner != Some(client)
                 && event_type(InputAction::Motion, pressed).is_some_and(|event| shape.wants(event))
-                && !events
-                    .iter()
-                    .any(|&(other, action, _)| other == client && action == InputAction::Motion)
             {
                 let menu = match shape.region {
                     Region::Screen => open_menu_window(&self.stacking, &self.windows, client),
@@ -205,10 +192,8 @@ impl<B: Backings> WindowServer<B> {
     /// `target` as usual: no such region or menu, or the menu is the target.
     pub(crate) fn open_menu_motion_target(&self, target: Option<Target>) -> Option<WindowKey> {
         let client = self.owner_of(target)?;
-        let wants = self.background.shapes.iter().any(|(&(owner, _), shape)| {
-            owner == client
-                && matches!(shape.region, Region::Screen)
-                && shape.wants(EventType::MOUSE_MOVED)
+        let wants = self.background.shapes.get(&client).is_some_and(|shape| {
+            matches!(shape.region, Region::Screen) && shape.wants(EventType::MOUSE_MOVED)
         });
         let menu = open_menu_window(&self.stacking, &self.windows, client)?;
         (wants && Some(Target::Window(menu)) != target).then_some(menu)
@@ -230,7 +215,7 @@ impl<B: Backings> WindowServer<B> {
             _ => (MouseButton::Left, true),
         };
         let mut sent: Vec<(ConnectionId, Option<Target>)> = Vec::new();
-        for (&(client, _), shape) in &self.background.shapes {
+        for (&client, shape) in &self.background.shapes {
             let tag = if down {
                 shape.inside.then_some(target)
             } else {
@@ -242,7 +227,6 @@ impl<B: Backings> WindowServer<B> {
             };
             if let Some(tag) = tag
                 && owner != Some(client)
-                && !sent.iter().any(|&(other, _)| other == client)
                 && event_type(action, None).is_some_and(|event| shape.wants(event))
             {
                 sent.push((client, tag));

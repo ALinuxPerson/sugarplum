@@ -7,6 +7,9 @@
 //! --nocapture` with `SUGARPLUM_HARNESS_MIG_RECORDINGS` set prints it again (the "observed maxima" lines). They are the
 //! server's own choice, not Apple's: Big Sur's stubs bound only a request's size (`config/skylight-mig/20G1443.tsv`).
 
+/// Windows one connection may hold (`CreateWindow`). Not measured, so it may be less than ten times what a client of Apple's
+/// makes; Calculator makes 7.
+pub const MAX_WINDOWS_PER_CONNECTION: usize = 64;
 /// Properties on one window (`SetWindowProperty`, by key). Observed: 3.
 pub const MAX_PROPERTIES_PER_WINDOW: usize = 256;
 /// Properties on all of one connection's windows together. Observed: 12.

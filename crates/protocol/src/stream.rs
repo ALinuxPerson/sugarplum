@@ -1,6 +1,6 @@
 //! Cutting a byte stream into frames and their payloads, without doing the I/O.
 
-use crate::spaces::MAX_PAYLOAD_LEN;
+use crate::mach::MAX_PAYLOAD_LEN;
 use crate::{Decode, DecodeError, FRAME_LEN, Frame};
 
 /// A message that may be followed by payload bytes on the stream.
@@ -8,11 +8,6 @@ pub trait Message: Decode {
     /// How many bytes follow the frame.
     fn payload_len(&self) -> usize {
         0
-    }
-
-    /// The longest payload this message may announce. A longer one cannot be trusted.
-    fn max_payload_len(&self) -> usize {
-        MAX_PAYLOAD_LEN
     }
 }
 
@@ -62,10 +57,7 @@ impl FrameDecoder {
         let frame = Frame::from(*bytes);
         let message = M::decode(&frame);
         let length = message.as_ref().map_or(0, Message::payload_len);
-        let limit = message
-            .as_ref()
-            .map_or(MAX_PAYLOAD_LEN, Message::max_payload_len);
-        if length > limit {
+        if length > MAX_PAYLOAD_LEN {
             return Err(PayloadTooLarge(length));
         }
         let Some(payload) = rest.get(..length) else {

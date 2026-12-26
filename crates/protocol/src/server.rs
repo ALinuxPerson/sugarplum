@@ -1,90 +1,18 @@
-//! Messages from WindowServer to apps.
-
-mod raw;
+//! Messages from WindowServer.
 
 use sugarplum_models::{
-    ConnectionId, DesktopPoint, EvdevCode, InputSnapshot, MemoryAccess, Modifiers, MouseButton,
-    MouseButtons, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId, WindowPoint,
-    XkbKeycode,
+    MemoryAccess, PortHandle, ProcessSerialNumber, ScreenshotError, Seq, WindowId,
 };
 
 use crate::frame::opcode;
-use crate::{Decode, DecodeError, Encode, Frame, Geometry, Message, Opcode, Reply, mach, spaces};
-use raw::InputWords;
-
-/// A keyboard or pointer event for a window.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InputEvent {
-    /// The window the event is for. [`WindowId::NONE`] for an event no window is under.
-    pub wid: WindowId,
-    /// The connection that owns `wid`; the default for [`WindowId::NONE`].
-    pub owner: ConnectionId,
-    /// Pointer position on the desktop.
-    pub position: DesktopPoint,
-    /// Pointer position relative to the origin of `wid`; the same numbers as `position` for
-    /// [`WindowId::NONE`] and [`WindowId::MENU_BAR`], whose corner is the desktop's.
-    pub window_position: WindowPoint,
-    /// The session's modifiers after this event.
-    pub modifiers: Modifiers,
-    /// What happened.
-    pub action: InputAction,
-    /// The pointer's buttons after this event.
-    pub snapshot: InputSnapshot,
-}
-
-/// What an [`InputEvent`] reports.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InputAction {
-    /// A key went down or up.
-    Key {
-        /// The key.
-        code: XkbKeycode,
-        /// Down rather than up.
-        down: bool,
-    },
-    /// A pointer button went down or up.
-    Button {
-        /// The button.
-        button: MouseButton,
-        /// Down rather than up.
-        down: bool,
-    },
-    /// The pointer moved.
-    Motion,
-    /// The pointer entered the shape of the app's background events.
-    Entered,
-    /// The pointer left the shape of the app's background events.
-    Exited,
-}
+use crate::{Decode, DecodeError, Encode, Frame, Message, Opcode, Reply};
 
 /// A message from WindowServer to a client. The recipient's pid is in the
 /// frame's [`Header`](crate::Header).
 #[derive(Clone, Debug)]
 pub enum ServerMessage {
-    /// The answer to a request.
+    /// The answer to a [`ClientMessage::Present`](crate::ClientMessage::Present).
     Reply(Reply),
-    /// A successful `Move` or `Shape` reply with a [`Geometry`] body. Clients
-    /// apply it before handling later events.
-    FrameReply(Reply),
-    /// The answer to a Spaces request, followed on the socket by `len` bytes of
-    /// JSON.
-    SpacesReply {
-        /// The request.
-        seq: Seq,
-        /// Whether it succeeded.
-        status: Result<(), spaces::Error>,
-        /// The payload's length.
-        len: u32,
-    },
-    /// The answer to [`ClientMessage::CopyOrderingGroup`](crate::ClientMessage::CopyOrderingGroup),
-    /// followed on the socket by `len` bytes: the window IDs attached under the window, in group
-    /// order, as little-endian `u32`s.
-    OrderingGroup {
-        /// The request.
-        seq: Seq,
-        /// The payload's length.
-        len: u32,
-    },
     /// The answer to a [`ClientMessage::MachRequest`](crate::ClientMessage::MachRequest), followed on the
     /// socket by `len` bytes: a reply message and its out-of-line blob, see [`mach`](crate::mach).
     MachReply {
@@ -175,28 +103,6 @@ pub enum ServerMessage {
         /// The window.
         wid: WindowId,
     },
-    /// Where a registered status item now is.
-    StatusFrame(Geometry),
-    /// Keyboard or pointer input.
-    Input(InputEvent),
-    /// The pointer's pressed buttons and the session's modifiers, sent to every client when either
-    /// changes and once after it connects, ahead of the input event that changed them.
-    InputState {
-        /// The pressed buttons.
-        buttons: MouseButtons,
-        /// The session's modifiers as input events carry them.
-        modifiers: Modifiers,
-    },
-    /// The app gained or lost activation.
-    AppActivate {
-        /// Gained rather than lost.
-        active: bool,
-    },
-    /// The session's keyboard layout.
-    KeyboardLayout {
-        /// At most 23 bytes are carried.
-        name: String,
-    },
     /// Answers [`ClientMessage::Screenshot`](crate::ClientMessage::Screenshot).
     Screenshot {
         /// The request.
@@ -222,28 +128,11 @@ pub enum ServerMessage {
 impl Encode for ServerMessage {
     fn encode_into(&self, frame: &mut Frame) {
         let op = match *self {
-            Self::Reply(Reply(reply)) | Self::FrameReply(Reply(reply)) => {
+            Self::Reply(Reply(reply)) => {
                 let pid = frame.pid;
                 *frame = reply;
                 frame.pid = pid;
-                if matches!(self, Self::Reply(_)) {
-                    Opcode::Reply
-                } else {
-                    Opcode::ReplyFrame
-                }
-            }
-            Self::SpacesReply { seq, status, len } => {
-                frame.seq.set(seq.0);
-                frame
-                    .arg0
-                    .set(status.map_or_else(|error| error.into(), |()| 0));
-                frame.w.set(len);
-                Opcode::SpacesReply
-            }
-            Self::OrderingGroup { seq, len } => {
-                frame.seq.set(seq.0);
-                frame.w.set(len);
-                Opcode::OrderingGroup
+                Opcode::Reply
             }
             Self::MachReply { token, len } => {
                 frame.seq.set(token.0);
@@ -314,40 +203,6 @@ impl Encode for ServerMessage {
                 frame.wid.set(wid.0);
                 Opcode::WindowGone
             }
-            Self::StatusFrame(geometry) => {
-                geometry.encode_into(frame);
-                Opcode::StatusFrame
-            }
-            Self::Input(event) => {
-                frame.wid.set(event.wid.0);
-                frame.x.set(event.position.x);
-                frame.y.set(event.position.y);
-                event.snapshot.encode_into(frame);
-                let (op, code, down) = match event.action {
-                    InputAction::Key { code, down } => (Opcode::KeyboardKey, code.into(), down),
-                    InputAction::Button { button, down } => {
-                        (Opcode::PointerButton, button.evdev().into(), down)
-                    }
-                    InputAction::Motion => (Opcode::PointerMotion, 0, false),
-                    InputAction::Entered => (Opcode::PointerEntered, 0, false),
-                    InputAction::Exited => (Opcode::PointerExited, 0, false),
-                };
-                InputWords::new(event, code, down).store(frame);
-                op
-            }
-            Self::InputState { buttons, modifiers } => {
-                frame.w.set(modifiers.bits());
-                frame.h.set(buttons.bits());
-                Opcode::InputState
-            }
-            Self::AppActivate { active } => {
-                frame.arg0.set(active.into());
-                Opcode::AppActivate
-            }
-            Self::KeyboardLayout { ref name } => {
-                frame.set_text(name);
-                Opcode::KeyboardLayout
-            }
             Self::Screenshot {
                 seq,
                 result,
@@ -375,36 +230,9 @@ impl Decode for ServerMessage {
     fn decode(frame: &Frame) -> Result<Self, DecodeError> {
         let op = opcode(frame)?;
         let arg0 = frame.arg0.get();
-        let down = arg0 != 0;
         let seq = Seq(frame.seq.get());
-        let input = |action| {
-            let words = InputWords::load(frame);
-            Ok::<_, DecodeError>(Self::Input(InputEvent {
-                wid: WindowId(frame.wid.get()),
-                owner: words.owner,
-                position: DesktopPoint::new(frame.x.get(), frame.y.get()),
-                window_position: words.window_position,
-                modifiers: words.modifiers,
-                action,
-                snapshot: InputSnapshot::decode(frame)?,
-            }))
-        };
         Ok(match op {
             Opcode::Reply => Self::Reply(Reply(*frame)),
-            Opcode::ReplyFrame => Self::FrameReply(Reply(*frame)),
-            Opcode::OrderingGroup => Self::OrderingGroup {
-                seq,
-                len: frame.w.get(),
-            },
-            Opcode::SpacesReply => Self::SpacesReply {
-                seq,
-                status: if arg0 == 0 {
-                    Ok(())
-                } else {
-                    Err(spaces::Error::from(arg0))
-                },
-                len: frame.w.get(),
-            },
             Opcode::MachReply => Self::MachReply {
                 token: seq,
                 len: frame.w.get(),
@@ -454,35 +282,6 @@ impl Decode for ServerMessage {
             Opcode::WindowGone => Self::WindowGone {
                 wid: WindowId(frame.wid.get()),
             },
-            Opcode::StatusFrame => Self::StatusFrame(Geometry::decode(frame)?),
-            Opcode::KeyboardKey => {
-                let words = InputWords::load(frame);
-                input(InputAction::Key {
-                    code: XkbKeycode(words.code),
-                    down: words.down,
-                })?
-            }
-            Opcode::PointerButton => {
-                let words = InputWords::load(frame);
-                let (code, down) = (words.code, words.down);
-                let button =
-                    MouseButton::from_evdev(EvdevCode(code)).ok_or(DecodeError::Value {
-                        field: "button",
-                        value: code.into(),
-                    })?;
-                input(InputAction::Button { button, down })?
-            }
-            Opcode::PointerMotion => input(InputAction::Motion)?,
-            Opcode::PointerEntered => input(InputAction::Entered)?,
-            Opcode::PointerExited => input(InputAction::Exited)?,
-            Opcode::InputState => Self::InputState {
-                buttons: MouseButtons::from_bits_retain(frame.h.get()),
-                modifiers: Modifiers::from_bits_retain(frame.w.get()),
-            },
-            Opcode::AppActivate => Self::AppActivate { active: down },
-            Opcode::KeyboardLayout => Self::KeyboardLayout {
-                name: frame.text_str(),
-            },
             Opcode::Screenshot => Self::Screenshot {
                 seq,
                 result: if arg0 == 0 {
@@ -512,40 +311,11 @@ impl Decode for ServerMessage {
                 },
                 count: frame.w.get(),
             },
-            Opcode::Create
-            | Opcode::Shape
-            | Opcode::Move
-            | Opcode::Order
-            | Opcode::Title
+            Opcode::Present
             | Opcode::Flush
-            | Opcode::Release
-            | Opcode::Level
-            | Opcode::ActivatePid
-            | Opcode::AppPolicy
-            | Opcode::StatusItem
-            | Opcode::Connect
-            | Opcode::WindowBounds
-            | Opcode::WindowAt
-            | Opcode::WindowMetadata
-            | Opcode::WindowOpacity
-            | Opcode::WindowResolution
-            | Opcode::WindowTags
-            | Opcode::Spaces
-            | Opcode::PointerState
-            | Opcode::DockBounds
-            | Opcode::BackgroundEvents
-            | Opcode::BackgroundMask
-            | Opcode::WindowFade
-            | Opcode::MenuBars
-            | Opcode::DeferredOrdering
-            | Opcode::Transaction
-            | Opcode::AddToOrderingGroup
-            | Opcode::RemoveFromOrderingGroup
             | Opcode::MachRequest
             | Opcode::MachMemoryData
-            | Opcode::MachFrontAppReported
-            | Opcode::Present
-            | Opcode::CopyOrderingGroup => return Err(DecodeError::Direction(op)),
+            | Opcode::MachFrontAppReported => return Err(DecodeError::Direction(op)),
         })
     }
 }
@@ -553,18 +323,8 @@ impl Decode for ServerMessage {
 impl Message for ServerMessage {
     fn payload_len(&self) -> usize {
         match *self {
-            Self::SpacesReply { len, .. }
-            | Self::OrderingGroup { len, .. }
-            | Self::MachMemoryWrite { len, .. }
-            | Self::MachReply { len, .. } => len as usize,
+            Self::MachMemoryWrite { len, .. } | Self::MachReply { len, .. } => len as usize,
             _ => 0,
-        }
-    }
-
-    fn max_payload_len(&self) -> usize {
-        match self {
-            Self::MachReply { .. } | Self::MachMemoryWrite { .. } => mach::MAX_PAYLOAD_LEN,
-            _ => spaces::MAX_PAYLOAD_LEN,
         }
     }
 }

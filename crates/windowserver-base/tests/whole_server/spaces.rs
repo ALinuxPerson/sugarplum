@@ -9,12 +9,7 @@ fn a_connections_space_is_there_for_all_until_the_connection_closes() {
     let mut server = server();
     let maker = connect(&mut server, 10);
     let all = SpaceMask::ALL;
-    let made = server.create_connection_space(
-        maker.id,
-        SpaceType::Fullscreen,
-        "Full".to_string(),
-        &[maker.pid],
-    );
+    let made = server.create_connection_space(maker.id, SpaceType::Fullscreen, "Full".to_string());
     let space = made.expect("a Space");
     assert_eq!(server.space_type(space), Some(SpaceType::Fullscreen));
     assert_eq!(server.space_name(space), Some("Full"));

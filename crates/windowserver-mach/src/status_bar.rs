@@ -83,9 +83,6 @@ impl<B: Backings> MachWindowServer<B> {
         shown: bool,
         fx: &mut Outgoing,
     ) {
-        if !self.clients.is_mach(owner) {
-            return;
-        }
         let sequence = self.session.next_notification();
         let notification = NotificationRecord::status_item(wid, shown, sequence);
         self.queue_notification_for(owner, pid, notification, &mut fx.deliveries);

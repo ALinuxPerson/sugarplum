@@ -121,66 +121,8 @@ impl From<Pid> for Header {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive)]
 #[repr(u32)]
 pub enum Opcode {
-    /// Make a window.
-    Create = 1,
-    /// Change a window's bounds.
-    Shape = 2,
-    /// Change a window's origin.
-    Move = 3,
-    /// Change a window's stacking position.
-    Order = 4,
-    /// Name a window.
-    Title = 5,
     /// Publish a window's pixels.
     Flush = 6,
-    /// Destroy a window.
-    Release = 7,
-    /// Set a window's level.
-    Level = 8,
-    /// Make an app the front app.
-    ActivatePid = 9,
-    /// Say whether the app is a regular one that can own the menu bar.
-    AppPolicy = 10,
-    /// Register or remove a menu-bar status window.
-    StatusItem = 11,
-    /// Register the socket.
-    Connect = 12,
-    /// Query a window's bounds.
-    WindowBounds = 13,
-    /// Query the window under a point.
-    WindowAt = 14,
-    /// Query a window's attributes.
-    WindowMetadata = 15,
-    /// Set a window's opacity.
-    WindowOpacity = 16,
-    /// Set a window's resolution.
-    WindowResolution = 17,
-    /// Set or clear window tags.
-    WindowTags = 18,
-    /// A Spaces request.
-    Spaces = 19,
-    /// Query the pointer.
-    PointerState = 20,
-    /// Query the Dock's bounds.
-    DockBounds = 21,
-    /// Set an app's background event mask and shape.
-    BackgroundEvents = 22,
-    /// Query an app's background event mask.
-    BackgroundMask = 23,
-    /// Set a window's fade on order-out.
-    WindowFade = 24,
-    /// Describe the app's menu bar.
-    MenuBars = 25,
-    /// Complete the click activation WindowServer deferred.
-    DeferredOrdering = 26,
-    /// Apply a transaction's operations as one step.
-    Transaction = 27,
-    /// Attach a window to another's ordering group.
-    AddToOrderingGroup = 28,
-    /// Take a window out of its ordering group.
-    RemoveFromOrderingGroup = 29,
-    /// Query the windows attached under a window.
-    CopyOrderingGroup = 30,
     /// A Mach message the relay received for WindowServer, followed by its payload (see [`mach`](crate::mach)).
     MachRequest = 31,
     /// What the relay read from one of its memory objects, followed by the bytes.
@@ -190,36 +132,12 @@ pub enum Opcode {
     /// What became of a front app report, see
     /// [`ClientMessage::MachFrontAppReported`](crate::ClientMessage::MachFrontAppReported).
     MachFrontAppReported = 34,
-    /// The pointer moved.
-    PointerMotion = 100,
-    /// A pointer button changed.
-    PointerButton = 101,
-    /// A key changed.
-    KeyboardKey = 102,
-    /// The app gained or lost activation.
-    AppActivate = 103,
-    /// The session's keyboard layout.
-    KeyboardLayout = 104,
     /// A screenshot request, and its answer.
     Screenshot = 105,
-    /// A status item's new place.
-    StatusFrame = 106,
     /// The answer to a request.
     Reply = 107,
-    /// The answer to a move or shape.
-    ReplyFrame = 108,
-    /// The answer to a Spaces request.
-    SpacesReply = 109,
-    /// The pointer entered a background event shape.
-    PointerEntered = 110,
-    /// The pointer left a background event shape.
-    PointerExited = 111,
-    /// The pointer's pressed buttons and the session's modifiers changed.
-    InputState = 112,
     /// A debug request for the window list, and its answer.
     WindowList = 113,
-    /// The answer to an ordering group query.
-    OrderingGroup = 114,
     /// The answer to a Mach request, followed by its payload.
     MachReply = 115,
     /// Make a memory object in the relay.

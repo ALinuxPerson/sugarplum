@@ -22,8 +22,7 @@ use sugarplum_models::{
     ConnectionId, DisplayUuid, Pid, ReturnCode, SpaceId, SpaceMask, WindowId, WindowLevel,
     WindowTags,
 };
-use sugarplum_protocol::spaces::SpaceRecord;
-use sugarplum_windowserver_base::{Backings, Window};
+use sugarplum_windowserver_base::{Backings, SpaceRecord, Window};
 
 use crate::MachWindowServer;
 use crate::limits::{MAX_PROPERTY_BYTES, MAX_SPACES_PER_CONNECTION};
@@ -162,7 +161,7 @@ impl<B: Backings> MachWindowServer<B> {
         let space = match kind {
             NewSpaceType::Known(kind) if allowed => self
                 .server
-                .create_connection_space(client, kind, identifier, &pids),
+                .create_connection_space(client, kind, identifier),
             _ => None,
         };
         let Some(space) = space else {
@@ -178,6 +177,11 @@ impl<B: Backings> MachWindowServer<B> {
             );
             return status_reply(SpaceCreate::ID, ReturnCode::CG_FAILURE);
         };
+        tracing::debug!(
+            space = space.0,
+            ?pids,
+            "nothing is done for the processes a Space is for"
+        );
         ReplyMessage::encode(&SpaceCreateReply { space })
     }
 
@@ -187,7 +191,8 @@ impl<B: Backings> MachWindowServer<B> {
         let managed = |space: &SpaceRecord| ManagedSpace {
             id: space.id,
             kind: space.kind,
-            uuid: space.uuid,
+            // The first user Space has none, and nothing asks for a connection's.
+            uuid: None,
         };
         let spaces: Vec<_> = display.spaces.iter().map(managed).collect();
         ReplyMessage::encode(&ArrayReply::<CopyManagedDisplaySpaces>::new(

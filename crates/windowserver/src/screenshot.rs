@@ -8,7 +8,7 @@ use smithay::backend::renderer::gles::{GlesRenderer, GlesTarget, GlesTexture};
 use smithay::backend::renderer::{Bind, ExportMem, Frame, Offscreen, Renderer, TextureFilter};
 use smithay::utils::{Buffer, Physical, Rectangle, Size, Transform};
 use sugarplum_models::{DesktopPoint, ScreenshotError};
-use sugarplum_windowserver_base::ScreenshotRequest;
+use sugarplum_windowserver_mach::ScreenshotRequest;
 
 use crate::compositor::{Compositor, Mappings};
 use crate::scene::{self, Layout, Scene, physical_size};

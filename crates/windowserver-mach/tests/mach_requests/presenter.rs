@@ -6,15 +6,15 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::Message;
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopPoint, DesktopRect, DesktopSize, HostTime, Pid, PixelScale,
-    PortHandle, PortKind, Seq, Stride, WindowId, WindowTags,
+    BackingType, ConnectionId, DesktopPoint, DesktopSize, HostTime, Pid, PixelScale, PortHandle,
+    PortKind, Seq, Stride, WindowId, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, WindowKey};
 use sugarplum_windowserver_mach::{MachWindowServer, Outgoing};
 
 use crate::support::{
-    NoPixels, client_with_window, connect, flush, presenter, reply, retcode, send, server,
+    NoPixels, client_with_window, connect, flush, presenter, release, reply, retcode, send, server,
     shaped_client, window_region,
 };
 
@@ -70,15 +70,7 @@ fn a_presenter_publishes_frames_of_its_own_process_windows_and_no_others() {
     );
     // Nor can it name a window of its own pid that it does not have, or send anything but frames.
     flush(&mut server, presenting, 1000, WindowId(9999), 10, 10);
-    let fx = server.handle(
-        presenting,
-        Header {
-            pid: Pid(1000),
-            seq: Seq::default(),
-        },
-        ClientMessage::Release { wid },
-        &[],
-    );
+    let fx = release(&mut server, presenting, 1000, wid);
     assert!(fx.deliveries.is_empty());
     assert!(
         server.server().window((Pid(1000), wid)).is_some(),
@@ -192,7 +184,6 @@ fn a_frame_reaches_the_screen_only_at_the_backing_size_the_server_expects() {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: sugarplum_models::DisplayScale::new(2),
-        keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     let mut server = MachWindowServer::new(config, SessionUser::default(), files.clone());
@@ -436,54 +427,6 @@ fn flush_with_stride(
 }
 
 #[test]
-fn a_presenter_never_flushes_a_window_of_a_socket_path_connection() {
-    // A socket-path client of the same process owns a window. Before the Mach-connection test a flush of it passed the
-    // owner check (`pid_of(owner) == presenting`) and was accepted, so the backing assertion below failed.
-    let mut server = server();
-    let _mach = connect(&mut server, 1200, "com.apple.calculator");
-    let socket = server.connect().unwrap();
-    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
-        server.handle(
-            socket,
-            Header {
-                pid: Pid(1200),
-                seq: Seq(1),
-            },
-            message,
-            &[],
-        )
-    };
-    let _ = hello(&mut server, ClientMessage::Connect);
-    let _ = hello(
-        &mut server,
-        ClientMessage::Create {
-            wid: WindowId::NONE,
-            rect: DesktopRect::new(0, 0, 300, 200),
-            backing_type: BackingType::Buffered,
-        },
-    );
-    let (_, socket_window) = server.server().window_list().0["windows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| (0, WindowId(w["number"].as_u64().unwrap() as u32)))
-        .next()
-        .unwrap();
-    let presenting = presenter(&mut server, 1200);
-    assert!(server.is_presenter(presenting));
-    flush(&mut server, presenting, 1200, socket_window, 300, 200);
-    assert_eq!(
-        server
-            .server()
-            .window((Pid(1200), socket_window))
-            .unwrap()
-            .backing_size(),
-        sugarplum_models::PixelSize::default(),
-        "a presenter's frame for a socket-path window is refused"
-    );
-}
-
-#[test]
 fn a_presenter_is_bound_once_and_there_is_one_per_process() {
     // Before: a second `Present` from a presenter re-bound it to the pid in the new header, and a second socket could
     // present for the same pid; both assertions on `is_presenter` and the other process's window failed.
@@ -639,23 +582,6 @@ fn gone_to(fx: &Outgoing, presenter: ConnectionId) -> Vec<Result<WindowId, Strin
         .collect()
 }
 
-fn release(
-    server: &mut MachWindowServer<NoPixels>,
-    from: ConnectionId,
-    pid: u32,
-    wid: WindowId,
-) -> Outgoing {
-    server.handle(
-        from,
-        Header {
-            pid: Pid(pid),
-            seq: Seq::default(),
-        },
-        ClientMessage::Release { wid },
-        &[],
-    )
-}
-
 #[test]
 fn a_released_mach_window_is_told_to_its_presenter_and_its_file_discarded() {
     // Before: nothing told the presenter, and the file was only unmapped: the assertions on the presenter's deliveries and
@@ -738,7 +664,7 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
         gone_to(&send_flush(&mut server, 1720, unknown), presenting),
         [Ok(unknown)]
     );
-    // A window the app released over Mach is unknown from then on (here by the socket's own release).
+    // A window the app released is unknown from then on.
     let _ = release(&mut server, client, 1720, wid);
     assert_eq!(
         gone_to(&send_flush(&mut server, 1720, wid), presenting),
@@ -749,42 +675,10 @@ fn a_flush_for_a_window_the_server_does_not_have_is_answered_with_window_gone() 
 }
 
 #[test]
-fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
-    // A socket-path client of the same process owns a window; its release, its disconnect and a flush that is refused
-    // for another reason send the presenter nothing, and the file is unmapped, not discarded, as it always was.
+fn a_refused_frame_is_not_answered() {
     let mut server = server();
-    let (mach, mach_window) = shaped_client(&mut server, 1730, 100, 100);
-    let socket = server.connect().unwrap();
-    let hello = |server: &mut MachWindowServer<NoPixels>, message| {
-        server.handle(
-            socket,
-            Header {
-                pid: Pid(1730),
-                seq: Seq(1),
-            },
-            message,
-            &[],
-        )
-    };
-    let _ = hello(&mut server, ClientMessage::Connect);
-    let _ = hello(
-        &mut server,
-        ClientMessage::Create {
-            wid: WindowId::NONE,
-            rect: DesktopRect::new(0, 0, 300, 200),
-            backing_type: BackingType::Buffered,
-        },
-    );
-    let socket_window = server.server().window_list().0["windows"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|w| WindowId(w["number"].as_u64().unwrap() as u32))
-        .find(|&wid| wid != mach_window)
-        .unwrap();
+    let (_, wid) = shaped_client(&mut server, 1730, 100, 100);
     let presenting = presenter(&mut server, 1730);
-    server.server().backings().0.borrow_mut().clear();
-    // A frame of the wrong size for the Mach window is refused, and a refusal is not an answer.
     let fx = server.handle(
         presenting,
         Header {
@@ -792,7 +686,7 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
             seq: Seq::default(),
         },
         ClientMessage::Flush {
-            wid: mach_window,
+            wid,
             size: sugarplum_models::PixelSize::new(7, 7),
             stride: Stride(28),
             generation: 1,
@@ -801,40 +695,4 @@ fn a_presenter_is_told_nothing_about_windows_that_are_not_a_mach_connections() {
         &[],
     );
     assert!(presenter_deliveries(&fx, presenting).is_empty());
-    // A flush of the socket window is refused for its owner, and the window exists, so it is not "gone" either.
-    let fx = server.handle(
-        presenting,
-        Header {
-            pid: Pid(1730),
-            seq: Seq::default(),
-        },
-        ClientMessage::Flush {
-            wid: socket_window,
-            size: sugarplum_models::PixelSize::new(300, 200),
-            stride: Stride(1200),
-            generation: 1,
-            frame: 1,
-        },
-        &[],
-    );
-    assert!(presenter_deliveries(&fx, presenting).is_empty());
-    let fx = server.handle(
-        socket,
-        Header {
-            pid: Pid(1730),
-            seq: Seq::default(),
-        },
-        ClientMessage::Release { wid: socket_window },
-        &[],
-    );
-    assert!(presenter_deliveries(&fx, presenting).is_empty());
-    let fx = server.disconnect(socket);
-    assert!(presenter_deliveries(&fx, presenting).is_empty());
-    assert_eq!(
-        server.server().backings().0.borrow().as_slice(),
-        [("unmap", (Pid(1730), socket_window))]
-    );
-    // And a process with no presenter has nobody to tell.
-    let fx = server.disconnect(mach);
-    assert_eq!(gone_to(&fx, presenting), [Ok(mach_window)]);
 }

@@ -3,8 +3,6 @@
 use num_enum::{IntoPrimitive, TryFromPrimitive};
 use serde::{Deserialize, Serialize};
 
-use crate::id::newtype;
-
 /// A `CGSSpaceType`.
 #[derive(
     Clone, Copy, Debug, PartialEq, Eq, IntoPrimitive, TryFromPrimitive, Serialize, Deserialize,
@@ -21,11 +19,6 @@ pub enum SpaceType {
     Connection = 3,
     /// A fullscreen app's Space.
     Fullscreen = 4,
-}
-
-newtype! {
-    /// A Space's absolute level. Not a window level.
-    SpaceLevel(i32)
 }
 
 bitflags::bitflags! {

@@ -19,8 +19,7 @@
 
 use sugarplum_models::ReturnCode;
 
-/// The longest payload of a Mach request or reply. Other messages keep
-/// [`spaces::MAX_PAYLOAD_LEN`](crate::spaces::MAX_PAYLOAD_LEN).
+/// The longest payload of a message. Only those about Mach messages and memory objects have one.
 pub const MAX_PAYLOAD_LEN: usize = 16 * 1024 * 1024;
 
 /// What became of a front app report ([`ServerMessage::MachFrontApp`](crate::ServerMessage::MachFrontApp)).

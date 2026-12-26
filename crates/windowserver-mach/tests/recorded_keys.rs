@@ -100,7 +100,6 @@ mod imp {
                 Config {
                     desktop: DesktopSize::new(1280, 800),
                     scale: DisplayScale::new(1),
-                    keyboard_layout: "us".to_owned(),
                     hotkeys: false,
                 },
                 SessionUser::default(),

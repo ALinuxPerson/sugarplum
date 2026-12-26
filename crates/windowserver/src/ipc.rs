@@ -12,9 +12,7 @@ use std::path::{Path, PathBuf};
 
 use rustix::event::epoll::{self, CreateFlags, EventData, EventFlags};
 use sugarplum_models::{ConnectionId, PortHandle};
-use sugarplum_protocol::{
-    ClientMessage, Encode, FRAME_LEN, FrameDecoder, InputAction, InputEvent, MAGIC, ServerMessage,
-};
+use sugarplum_protocol::{ClientMessage, Encode, FRAME_LEN, FrameDecoder, MAGIC, ServerMessage};
 use sugarplum_windowserver_base::Backings;
 use sugarplum_windowserver_mach::{Delivery, MachWindowServer, Outgoing};
 
@@ -33,31 +31,23 @@ impl Transport for UnixStream {
     }
 }
 
-/// A message that a newer one of the same kind replaces while it is the last unsent one.
+/// The part of a memory object that a message writes. While the message is the last unsent one, a newer write to the same
+/// part replaces it: the pointer's position is written for each motion.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Replaceable {
-    /// Pointer motion.
-    Motion,
-    /// A write to this part of a memory object. The pointer's position in the scoreboard is one for each motion.
-    MemoryWrite {
-        handle: PortHandle,
-        offset: u32,
-        len: u32,
-    },
+struct MemoryPart {
+    handle: PortHandle,
+    offset: u32,
+    len: u32,
 }
 
-impl Replaceable {
-    const fn of(message: &ServerMessage) -> Option<Self> {
+impl MemoryPart {
+    const fn written_by(message: &ServerMessage) -> Option<Self> {
         match *message {
-            ServerMessage::Input(InputEvent {
-                action: InputAction::Motion,
-                ..
-            }) => Some(Self::Motion),
             ServerMessage::MachMemoryWrite {
                 handle,
                 offset,
                 len,
-            } => Some(Self::MemoryWrite {
+            } => Some(Self {
                 handle,
                 offset,
                 len,
@@ -70,7 +60,7 @@ impl Replaceable {
 struct Unsent {
     frame: [u8; FRAME_LEN],
     payload: Vec<u8>,
-    replaceable: Option<Replaceable>,
+    writes: Option<MemoryPart>,
 }
 
 struct Client<T> {
@@ -84,12 +74,12 @@ struct Client<T> {
 
 impl<T: Transport> Client<T> {
     fn queue(&mut self, delivery: Delivery) {
-        let replaceable = Replaceable::of(&delivery.message);
+        let writes = MemoryPart::written_by(&delivery.message);
         let frame = delivery.message.encode(delivery.pid.into()).into();
-        if replaceable.is_some()
+        if writes.is_some()
             && self.outgoing.len() > usize::from(self.written != 0)
             && let Some(last) = self.outgoing.back_mut()
-            && last.replaceable == replaceable
+            && last.writes == writes
         {
             last.frame = frame;
             last.payload = delivery.payload;
@@ -102,7 +92,7 @@ impl<T: Transport> Client<T> {
         self.outgoing.push_back(Unsent {
             frame,
             payload: delivery.payload,
-            replaceable,
+            writes,
         });
     }
 
@@ -160,8 +150,8 @@ impl<T: Transport> Clients<T> {
         tracing::info!("client connected (total={})", self.map.len());
     }
 
-    /// Queue a message. Replies are written at once, events on the next flush, so
-    /// that newer pointer motion can still replace older.
+    /// Queue a message. Answers are written at once and the rest on the next flush, so
+    /// that a newer pointer position can still replace an older one.
     pub fn deliver(&mut self, delivery: Delivery) {
         let Some(client) = self.map.get_mut(&delivery.to) else {
             return;
@@ -169,8 +159,6 @@ impl<T: Transport> Clients<T> {
         let reply = matches!(
             delivery.message,
             ServerMessage::Reply(_)
-                | ServerMessage::FrameReply(_)
-                | ServerMessage::SpacesReply { .. }
                 | ServerMessage::MachReply { .. }
                 | ServerMessage::Screenshot { .. }
                 | ServerMessage::WindowList { .. }
@@ -204,9 +192,6 @@ impl<T: Transport> Clients<T> {
         let mut closed = Vec::new();
         let mut buffer = [0u8; 4096];
         for (&id, client) in &mut self.map {
-            // A socket that has sent `Present` is a presenter from that packet on, whether or not the server has handled it yet
-            // (its packets of the same read batch are only handled after this loop): no pid is bound to it.
-            let mut presenting = server.is_presenter(id);
             let mut disconnected = client.flush().is_err();
             while !disconnected {
                 match client.stream.read(&mut buffer) {
@@ -223,22 +208,17 @@ impl<T: Transport> Clients<T> {
                                     break;
                                 }
                             };
-                            let header = packet.frame.header();
-                            // A relay forwards other processes' Mach requests on its sockets, so their
-                            // pids are checked per request (in `MachWindowServer::handle`), not bound here.
-                            let forwarded = matches!(
-                                packet.message,
-                                Ok(ClientMessage::MachRequest { .. }
-                                    | ClientMessage::MachMemoryData { .. }
-                                    | ClientMessage::MachFrontAppReported { .. }
-                                    | ClientMessage::Present)
-                            ) || presenting;
-                            presenting |= matches!(packet.message, Ok(ClientMessage::Present));
-                            if packet.frame.magic.get() == MAGIC
-                                && (forwarded || server.identify(id, header.pid))
-                                && let Ok(message) = packet.message
-                            {
-                                messages.push((id, header, message, packet.payload));
+                            if packet.frame.magic.get() != MAGIC {
+                                continue;
+                            }
+                            match packet.message {
+                                Ok(message) => {
+                                    let header = packet.frame.header();
+                                    messages.push((id, header, message, packet.payload));
+                                }
+                                Err(error) => {
+                                    tracing::debug!(client = id.0, %error, "message dropped");
+                                }
                             }
                         }
                     }
@@ -392,17 +372,77 @@ mod tests {
 
     use rustix::event::{PollFd, PollFlags, Timespec, poll};
     use sugarplum_mig::connection::SessionUser;
-    use sugarplum_mig::routine::RequestMessage;
-    use sugarplum_models::PortKind;
-    use sugarplum_models::{
-        BackingType, DesktopPoint, DesktopRect, DesktopSize, HostTime, Pid, PixelSize, Seq,
-        SpaceId, SpaceMask, WindowId, WindowTags,
+    use sugarplum_mig::formats::region::Region;
+    use sugarplum_mig::handshake::{
+        ClientFlags, GetSessionPort, GetSessionPortReply, NewConnectionPort,
     };
-    use sugarplum_protocol::{Decode, Frame, Header, spaces};
+    use sugarplum_mig::message::Message;
+    use sugarplum_mig::routine::{ReplyMessage, RequestMessage};
+    use sugarplum_mig::shmem::GetEventShmem;
+    use sugarplum_mig::window::{CreateWindow, OrderWindow};
+    use sugarplum_models::{
+        BackingType, DesktopPoint, DesktopSize, DisplayScale, HostTime, OrderMode, OrderPlace, Pid,
+        PixelSize, PortKind, ScreenshotError, ScreenshotFlags, Seq, Stride, WindowBox, WindowId,
+        WindowTags,
+    };
+    use sugarplum_protocol::Header;
     use sugarplum_windowserver_base::{Config, Input, WindowKey};
 
     use super::*;
     use crate::compositor::Mappings;
+
+    /// A message as a client writes it, with the bytes that follow it.
+    fn encoded(pid: u32, seq: u32, message: &ClientMessage, payload: &[u8]) -> Vec<u8> {
+        let header = Header {
+            pid: Pid(pid),
+            seq: Seq(seq),
+        };
+        let frame: [u8; FRAME_LEN] = message.encode(header).into();
+        [&frame, payload].concat()
+    }
+
+    /// The messages in what the server wrote, with the bytes that follow each.
+    fn decoded(bytes: &[u8]) -> Vec<(ServerMessage, Vec<u8>)> {
+        let mut decoder = FrameDecoder::default();
+        decoder.push(bytes);
+        std::iter::from_fn(|| decoder.next_packet::<ServerMessage>().unwrap())
+            .map(|packet| (packet.message.unwrap(), packet.payload))
+            .collect()
+    }
+
+    /// A Mach request as the relay forwards it.
+    fn mach_request(pid: u32, token: u32, port: PortKind, request: &[u8]) -> Vec<u8> {
+        let message = ClientMessage::MachRequest {
+            port,
+            msgh_id: Message::parse(request).unwrap().header.id,
+            len: request.len() as u32,
+        };
+        encoded(pid, token, &message, request)
+    }
+
+    /// A request that is answered on any connection.
+    fn get_session_port(pid: u32, token: u32) -> Vec<u8> {
+        let request = RequestMessage::encode(&GetSessionPort);
+        mach_request(pid, token, PortKind::Service, &request)
+    }
+
+    fn new_connection_port(pid: u32, token: u32) -> Vec<u8> {
+        let request = NewConnectionPort {
+            event_port: PortHandle(7),
+            bundle: "com.apple.calculator".into(),
+            flags: ClientFlags([0, 0, 1]),
+        };
+        mach_request(pid, token, PortKind::Session, &request.encode())
+    }
+
+    /// A request that is refused at once, on any connection.
+    fn bad_screenshot(seq: u32) -> Vec<u8> {
+        let message = ClientMessage::Screenshot {
+            name: "../a.png".into(),
+            flags: ScreenshotFlags::empty(),
+        };
+        encoded(10, seq, &message, &[])
+    }
 
     #[derive(Default)]
     struct Buffers {
@@ -413,7 +453,7 @@ mod tests {
         closed: bool,
     }
 
-    /// One end of a connection, shared with the test playing the app.
+    /// One end of a connection, shared with the test playing the client.
     #[derive(Clone, Default)]
     struct Pipe(Rc<RefCell<Buffers>>);
 
@@ -454,25 +494,44 @@ mod tests {
     }
 
     impl Pipe {
-        fn send(&self, pid: u32, seq: u32, message: &ClientMessage) {
-            let header = Header {
-                pid: Pid(pid),
-                seq: Seq(seq),
-            };
-            let frame: [u8; FRAME_LEN] = message.encode(header).into();
-            self.0.borrow_mut().incoming.extend(frame);
+        fn write_in(&self, bytes: &[u8]) {
+            self.0.borrow_mut().incoming.extend(bytes);
         }
 
-        /// The frames written so far, taking them off the pipe.
-        fn received(&self) -> Vec<ServerMessage> {
-            let bytes = std::mem::take(&mut self.0.borrow_mut().outgoing);
-            bytes
-                .as_chunks::<FRAME_LEN>()
-                .0
-                .iter()
-                .map(|&chunk| {
-                    let frame = Frame::from(chunk);
-                    ServerMessage::decode(&frame).unwrap()
+        fn set_room(&self, room: usize) {
+            self.0.borrow_mut().room = room;
+        }
+
+        fn hang_up(&self) {
+            self.0.borrow_mut().closed = true;
+        }
+
+        /// What has been written so far, taking it off the pipe.
+        fn received(&self) -> Vec<(ServerMessage, Vec<u8>)> {
+            decoded(&std::mem::take(&mut self.0.borrow_mut().outgoing))
+        }
+
+        /// The Mach replies among what has been written, by token.
+        fn mach_replies(&self) -> Vec<(Seq, Vec<u8>)> {
+            self.received()
+                .into_iter()
+                .filter_map(|(message, payload)| match message {
+                    ServerMessage::MachReply { token, .. } => Some((token, payload)),
+                    _ => None,
+                })
+                .collect()
+        }
+
+        /// The pointer positions among what has been written.
+        fn positions(&self) -> Vec<[f32; 2]> {
+            self.received()
+                .into_iter()
+                .filter_map(|(message, payload)| match message {
+                    ServerMessage::MachMemoryWrite { offset: 0, .. } => {
+                        let (x, y) = payload.split_first_chunk().unwrap();
+                        Some([*x, y.try_into().unwrap()].map(f32::from_le_bytes))
+                    }
+                    _ => None,
                 })
                 .collect()
         }
@@ -487,8 +546,7 @@ mod tests {
         fn new() -> Self {
             let config = Config {
                 desktop: DesktopSize::new(1280, 800),
-                scale: sugarplum_models::DisplayScale::default(),
-                keyboard_layout: "us".to_string(),
+                scale: DisplayScale::default(),
                 hotkeys: false,
             };
             Self {
@@ -497,21 +555,36 @@ mod tests {
             }
         }
 
-        /// A registered client that reads everything it is sent.
-        fn connect(&mut self, pid: u32) -> Pipe {
+        /// A connection that reads everything it is sent.
+        fn connect(&mut self) -> (ConnectionId, Pipe) {
+            let id = self.server.connect().unwrap();
             let pipe = Pipe::default();
-            pipe.0.borrow_mut().room = usize::MAX;
-            self.clients
-                .add(self.server.connect().unwrap(), pipe.clone());
-            pipe.send(pid, 1, &ClientMessage::Connect);
+            pipe.set_room(usize::MAX);
+            self.clients.add(id, pipe.clone());
+            (id, pipe)
+        }
+
+        /// The connection of an app.
+        fn app(&mut self, pid: u32) -> (ConnectionId, Pipe) {
+            let (id, pipe) = self.connect();
+            pipe.write_in(&new_connection_port(pid, 1));
             self.poll();
-            assert!(matches!(pipe.received()[..], [ServerMessage::Reply(_)]));
-            // The input state a client starts with follows the reply on the next poll.
+            let replies = pipe.mach_replies();
+            assert_eq!(replies.len(), 1);
+            let reply = Message::parse(&replies[0].1).unwrap();
+            assert_eq!(reply.body[8..12], id.0.to_le_bytes());
+            (id, pipe)
+        }
+
+        /// The connection the pointer's position is written to.
+        fn pointer_watcher(&mut self) -> Pipe {
+            let (_, pipe) = self.connect();
+            let request = RequestMessage::encode(&GetEventShmem);
+            pipe.write_in(&mach_request(40, 1, PortKind::Session, &request));
             self.poll();
-            assert!(matches!(
-                pipe.received()[..],
-                [ServerMessage::InputState { .. }]
-            ));
+            // What a new memory object starts with goes out on the next poll.
+            self.poll();
+            pipe.received();
             pipe
         }
 
@@ -526,241 +599,163 @@ mod tests {
             }
         }
 
-        /// Give `pid` a visible window covering the top left of the desktop.
-        fn window(&mut self, pipe: &Pipe, pid: u32) -> WindowKey {
-            let wid = WindowId(100);
-            let create = ClientMessage::Create {
-                wid: WindowId::NONE,
-                rect: DesktopRect::new(0, 0, 100, 100),
-                backing_type: BackingType::Buffered,
+        fn motion(&mut self, x: i32) {
+            self.input(Input::Motion(DesktopPoint::new(x, 50)));
+        }
+
+        /// Give an app a window that is on screen and has a frame.
+        fn window(&mut self, app: &Pipe, pid: u32) -> WindowKey {
+            let bounds = WindowBox::new(euclid::point2(0, 0), euclid::point2(100, 100));
+            let create = CreateWindow {
+                backing: BackingType::Buffered,
+                shape: Region::from_box(bounds).cast_unit(),
+                flags: 0,
+                tags: WindowTags::default(),
+                extra: 0,
             };
-            pipe.send(pid, 2, &create);
-            let flush = ClientMessage::Flush {
+            app.write_in(&mach_request(
+                pid,
+                2,
+                PortKind::Connection,
+                &create.encode(),
+            ));
+            self.poll();
+            let created = app.mach_replies().remove(0).1;
+            let body = Message::parse(&created).unwrap().body;
+            let wid = WindowId(u32::from_le_bytes(body[8..12].try_into().unwrap()));
+            let order = OrderWindow {
                 wid,
-                size: PixelSize::new(100, 100),
-                stride: sugarplum_models::Stride(0),
-                generation: 1,
-                frame: 1,
+                mode: OrderMode::Place(OrderPlace::Above),
+                relative: WindowId::NONE,
             };
-            pipe.send(pid, 0, &flush);
-            // Ownership is checked as each message is handled, so one poll does both.
+            app.write_in(&mach_request(pid, 0, PortKind::Connection, &order.encode()));
+            self.poll();
+            let (_, presenter) = self.connect();
+            presenter.write_in(&encoded(pid, 1, &ClientMessage::Present, &[]));
+            presenter.write_in(&encoded(pid, 0, &frame(wid), &[]));
             self.poll();
             let key = (Pid(pid), wid);
             self.server.mark_presented(key);
-            // Setting up queued events, which the next poll writes out.
+            // Whatever that queued goes out on the next poll.
             self.poll();
-            pipe.received();
+            app.received();
             key
         }
     }
 
-    #[test]
-    fn a_spaces_payload_may_arrive_in_pieces() {
-        let mut harness = Harness::new();
-        let pipe = harness.connect(10);
-        let payload =
-            spaces::encode(&spaces::Request::List(SpaceMask::from_bits_retain(7))).unwrap();
-        let header = ClientMessage::Spaces {
-            len: payload.len() as u32,
-        };
-        pipe.send(10, 43, &header);
-        let split = payload.len() / 2;
-        pipe.0.borrow_mut().incoming.extend(&payload[..split]);
-        harness.poll();
-        assert!(pipe.0.borrow().outgoing.is_empty());
-
-        pipe.0.borrow_mut().incoming.extend(&payload[split..]);
-        harness.poll();
-        let bytes = std::mem::take(&mut pipe.0.borrow_mut().outgoing);
-        let (frame, payload) = bytes.split_first_chunk::<FRAME_LEN>().unwrap();
-        let ServerMessage::SpacesReply { status, len, .. } =
-            ServerMessage::decode(&Frame::from(*frame)).unwrap()
-        else {
-            panic!("expected a Spaces reply");
-        };
-        assert_eq!((status, len as usize), (Ok(()), payload.len()));
-        let ids: Vec<SpaceId> = spaces::decode(payload).unwrap();
-        assert_eq!(ids, [SpaceId::USER]);
+    /// A presenter's frame.
+    const fn frame(wid: WindowId) -> ClientMessage {
+        ClientMessage::Flush {
+            wid,
+            size: PixelSize::new(100, 100),
+            stride: Stride(0),
+            generation: 1,
+            frame: 1,
+        }
     }
 
     #[test]
-    fn unsent_pointer_motion_is_replaced_by_newer_motion() {
+    fn a_payload_may_arrive_in_pieces() {
         let mut harness = Harness::new();
-        let pipe = harness.connect(10);
-        harness.window(&pipe, 10);
+        let (_, pipe) = harness.connect();
+        let request = get_session_port(10, 43);
+        let (start, rest) = request.split_at(request.len() - 5);
+        pipe.write_in(start);
+        harness.poll();
+        assert!(pipe.received().is_empty());
+        pipe.write_in(rest);
+        harness.poll();
+        let want = ReplyMessage::encode(&GetSessionPortReply);
+        assert_eq!(pipe.mach_replies(), [(Seq(43), want)]);
+    }
+
+    #[test]
+    fn an_unsent_pointer_position_is_replaced_by_a_newer_one() {
+        let mut harness = Harness::new();
+        let pipe = harness.pointer_watcher();
         for x in [10, 20, 30] {
-            harness.input(Input::Motion(DesktopPoint::new(x, 50)));
+            harness.motion(x);
         }
-        // Events wait for the next poll.
+        // Only answers are written before the next poll.
         assert!(pipe.received().is_empty());
         harness.poll();
-        let sent = pipe.received();
-        let [ServerMessage::Input(event)] = &sent[..] else {
-            panic!("expected one motion event, got {sent:?}");
-        };
-        assert_eq!(event.position, DesktopPoint::new(30, 50));
+        assert_eq!(pipe.positions(), [[30.0, 50.0]]);
     }
 
     #[test]
-    fn a_partial_write_resumes_and_its_event_is_not_replaced() {
+    fn a_partial_write_resumes_and_its_message_is_not_replaced() {
         let mut harness = Harness::new();
-        let pipe = harness.connect(10);
-        harness.window(&pipe, 10);
-        harness.input(Input::Motion(DesktopPoint::new(10, 50)));
-        pipe.0.borrow_mut().room = 7;
+        let pipe = harness.pointer_watcher();
+        harness.motion(10);
+        pipe.set_room(7);
         harness.poll();
-        harness.input(Input::Motion(DesktopPoint::new(20, 50)));
-        pipe.0.borrow_mut().room = usize::MAX;
+        harness.motion(20);
+        pipe.set_room(usize::MAX);
         harness.poll();
-        let positions: Vec<i32> = pipe
-            .received()
-            .iter()
-            .map(|message| match message {
-                ServerMessage::Input(event) => event.position.x,
-                other => panic!("unexpected {other:?}"),
-            })
-            .collect();
-        assert_eq!(positions, [10, 20]);
+        assert_eq!(pipe.positions(), [[10.0, 50.0], [20.0, 50.0]]);
     }
 
     #[test]
     fn a_client_that_stops_reading_is_disconnected_with_its_windows() {
         let mut harness = Harness::new();
-        let pipe = harness.connect(10);
+        let (id, pipe) = harness.app(10);
         let key = harness.window(&pipe, 10);
-        pipe.0.borrow_mut().room = 0;
-        for _ in 0..=QUEUE_LIMIT / 2 {
-            for down in [true, false] {
-                let code = sugarplum_models::XkbKeycode(38);
-                harness.input(Input::Key { code, down });
-            }
+        assert!(harness.server.server().window(key).is_some());
+        pipe.set_room(0);
+        for token in 0..=QUEUE_LIMIT as u32 {
+            pipe.write_in(&get_session_port(10, token + 1));
         }
+        harness.poll();
         assert!(harness.poll());
         assert!(harness.server.server().window(key).is_none());
-        assert!(harness.clients.map.is_empty());
+        assert!(!harness.clients.map.contains_key(&id));
     }
 
     #[test]
     fn a_blocked_client_is_watched_for_room_until_its_queue_drains() {
         let mut harness = Harness::new();
-        let pipe = harness.connect(10);
-        harness.window(&pipe, 10);
+        let pipe = harness.pointer_watcher();
         let mut changes = Vec::new();
-        pipe.0.borrow_mut().room = 7;
-        harness.input(Input::Motion(DesktopPoint::new(10, 50)));
+        pipe.set_room(7);
+        harness.motion(10);
         for _ in 0..2 {
             harness.clients.flush(|_, blocked| changes.push(blocked));
         }
         assert_eq!(changes, [true]);
-        pipe.0.borrow_mut().room = usize::MAX;
+        pipe.set_room(usize::MAX);
         harness.clients.flush(|_, blocked| changes.push(blocked));
         assert_eq!(changes, [true, false]);
-    }
-
-    /// A `MachRequest` frame and its payload, as the relay writes them.
-    fn mach_request(pipe: &Pipe, pid: u32, token: u32, port: PortKind, payload: &[u8]) {
-        use sugarplum_mig::message::Message;
-        let message = ClientMessage::MachRequest {
-            port,
-            msgh_id: Message::parse(payload).unwrap().header.id,
-            len: payload.len() as u32,
-        };
-        pipe.send(pid, token, &message);
-        pipe.0.borrow_mut().incoming.extend(payload);
-    }
-
-    /// The `MachReply` frames written so far, with their payloads.
-    fn mach_replies(pipe: &Pipe) -> Vec<(Seq, Vec<u8>)> {
-        let mut bytes = std::mem::take(&mut pipe.0.borrow_mut().outgoing).into_iter();
-        let mut replies = Vec::new();
-        while let Some(first) = bytes.next() {
-            let mut frame = [first; FRAME_LEN];
-            frame[1..].fill_with(|| bytes.next().unwrap());
-            // The relay's other commands (a memory object for a new window, say) go out beside the replies.
-            match ServerMessage::decode(&Frame::from(frame)).unwrap() {
-                ServerMessage::MachReply { token, len } => {
-                    replies.push((token, bytes.by_ref().take(len as usize).collect()));
-                }
-                ServerMessage::MachMemoryWrite { len, .. } => {
-                    bytes.by_ref().take(len as usize).for_each(drop);
-                }
-                _ => {}
-            }
-        }
-        replies
-    }
-
-    fn get_session_port() -> Vec<u8> {
-        RequestMessage::encode(&sugarplum_mig::handshake::GetSessionPort)
-    }
-
-    fn new_connection_port(bundle: &str) -> Vec<u8> {
-        RequestMessage::encode(&sugarplum_mig::handshake::NewConnectionPort {
-            event_port: sugarplum_models::PortHandle(7),
-            bundle: bundle.into(),
-            flags: sugarplum_mig::handshake::ClientFlags([0, 0, 1]),
-        })
     }
 
     #[test]
     fn mach_requests_are_answered_on_the_socket_that_sent_them() {
         let mut harness = Harness::new();
-        let pipe = Pipe::default();
-        pipe.0.borrow_mut().room = usize::MAX;
-        harness
-            .clients
-            .add(harness.server.connect().unwrap(), pipe.clone());
+        let (_, pipe) = harness.connect();
         // A control socket carries requests from several processes and never names one.
-        mach_request(&pipe, 40, 1, PortKind::Service, &get_session_port());
-        mach_request(&pipe, 41, 2, PortKind::Service, &get_session_port());
-        mach_request(&pipe, 41, 0, PortKind::Service, &get_session_port());
+        for (pid, token) in [(40, 1), (41, 2), (41, 0)] {
+            pipe.write_in(&get_session_port(pid, token));
+        }
         harness.poll();
-        let replies = mach_replies(&pipe);
+        let want = ReplyMessage::encode(&GetSessionPortReply);
         assert_eq!(
-            replies.iter().map(|r| r.0).collect::<Vec<_>>(),
-            [Seq(1), Seq(2)]
+            pipe.mach_replies(),
+            [(Seq(1), want.clone()), (Seq(2), want)]
         );
-        // Each reply is `GetSessionPort`'s reply, byte for byte.
-        let want = sugarplum_mig::routine::ReplyMessage::encode(
-            &sugarplum_mig::handshake::GetSessionPortReply,
-        );
-        assert!(replies.iter().all(|(_, payload)| *payload == want));
         assert_eq!(harness.server.server().visible_windows().count(), 0);
     }
 
     #[test]
     fn a_relay_that_stops_reading_keeps_its_socket_and_gets_the_last_pointer_position() {
         let mut harness = Harness::new();
-        let pipe = Pipe::default();
-        pipe.0.borrow_mut().room = usize::MAX;
-        harness
-            .clients
-            .add(harness.server.connect().unwrap(), pipe.clone());
-        let request = RequestMessage::encode(&sugarplum_mig::shmem::GetEventShmem);
-        mach_request(&pipe, 40, 1, PortKind::Session, &request);
-        harness.poll();
-        pipe.0.borrow_mut().outgoing.clear();
-        pipe.0.borrow_mut().room = 0;
+        let pipe = harness.pointer_watcher();
+        pipe.set_room(0);
         for x in 1..=2 * QUEUE_LIMIT as i32 {
-            harness.input(Input::Motion(DesktopPoint::new(x, 50)));
+            harness.motion(x);
             harness.poll();
         }
-        pipe.0.borrow_mut().room = usize::MAX;
+        pipe.set_room(usize::MAX);
         harness.poll();
-        let sent = std::mem::take(&mut pipe.0.borrow_mut().outgoing);
-        let (frame, position) = sent.split_first_chunk::<FRAME_LEN>().unwrap();
-        assert!(matches!(
-            ServerMessage::decode(&Frame::from(*frame)),
-            Ok(ServerMessage::MachMemoryWrite {
-                offset: 0,
-                len: 8,
-                ..
-            })
-        ));
-        assert_eq!(
-            position,
-            [512.0_f32, 50.0].map(f32::to_le_bytes).as_flattened()
-        );
+        assert_eq!(pipe.positions()[0], [512.0, 50.0]);
     }
 
     #[test]
@@ -769,14 +764,10 @@ mod tests {
         use sugarplum_models::{ProcessSerialNumber, ReturnCode};
         use sugarplum_protocol::mach::FrontAppOutcome;
         let mut harness = Harness::new();
-        let [control, app] = [(); 2].map(|()| {
-            let pipe = Pipe::default();
-            pipe.0.borrow_mut().room = usize::MAX;
-            harness
-                .clients
-                .add(harness.server.connect().unwrap(), pipe.clone());
-            pipe
-        });
+        let (_, control) = harness.connect();
+        control.write_in(&get_session_port(50, 1));
+        let (_, app) = harness.app(50);
+        assert_eq!(control.mach_replies().len(), 1);
         let psn = ProcessSerialNumber {
             high: 0,
             low: 0x2002,
@@ -793,36 +784,32 @@ mod tests {
             options: Word(0),
             window: Word(0),
         };
-        mach_request(&control, 50, 1, PortKind::Service, &get_session_port());
-        let new = new_connection_port("com.apple.calculator");
-        mach_request(&app, 50, 1, PortKind::Session, &new);
-        harness.poll();
-        assert_eq!(mach_replies(&control).len(), 1);
         for request in [
             RequestMessage::encode(&create),
             RequestMessage::encode(&front),
         ] {
-            mach_request(&app, 50, 2, PortKind::Connection, &request);
+            app.write_in(&mach_request(50, 2, PortKind::Connection, &request));
         }
         harness.poll();
         assert!(harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let token = match control.received()[..] {
-            [ServerMessage::MachFrontApp { psn: sent, token }] if sent == psn => token,
+            [(ServerMessage::MachFrontApp { psn: sent, token }, _)] if sent == psn => token,
             ref other => panic!("{other:?}"),
         };
-        // The three requests are answered meanwhile.
-        assert_eq!(mach_replies(&app).len(), 3);
+        // The two requests are answered meanwhile.
+        assert_eq!(app.mach_replies().len(), 2);
         // The relay names no process in its answer, and that is no reason to drop it.
         let outcome = FrontAppOutcome::Told(ReturnCode::SUCCESS);
-        control.send(0, token.0, &ClientMessage::MachFrontAppReported { outcome });
+        let report = ClientMessage::MachFrontAppReported { outcome };
+        control.write_in(&encoded(0, token.0, &report, &[]));
         harness.poll();
         assert!(!harness.server.awaits_front_report());
         harness.clients.flush(|_, _| {});
         let got = app.received();
         assert!(
             got.iter()
-                .any(|message| matches!(message, ServerMessage::MachWake { .. })),
+                .any(|(message, _)| matches!(message, ServerMessage::MachWake { .. })),
             "{got:?}"
         );
     }
@@ -830,137 +817,59 @@ mod tests {
     #[test]
     fn a_mach_client_socket_leaves_with_its_windows_when_it_closes() {
         let mut harness = Harness::new();
-        let pipe = Pipe::default();
-        pipe.0.borrow_mut().room = usize::MAX;
-        let cid = harness.server.connect().unwrap();
-        harness.clients.add(cid, pipe.clone());
-        mach_request(
-            &pipe,
-            50,
-            1,
-            PortKind::Session,
-            &new_connection_port("com.apple.calculator"),
-        );
-        harness.poll();
-        let replies = mach_replies(&pipe);
-        assert_eq!(replies.len(), 1);
-        let reply = sugarplum_mig::message::Message::parse(&replies[0].1).unwrap();
-        assert_eq!(
-            u32::from_le_bytes(reply.body[8..12].try_into().unwrap()),
-            cid.0
-        );
-        // The Mach client makes a window.
-        let create = sugarplum_mig::window::CreateWindow {
-            backing: BackingType::Buffered,
-            // The 12-byte encoded empty region, as Calculator sends it.
-            shape: sugarplum_mig::formats::region::Region::decode(&[
-                0, 0, 0, 0x80, 2, 0, 0, 0, 0xff, 0xff, 0xff, 0x7f,
-            ])
-            .unwrap(),
-            flags: 0,
-            tags: WindowTags::default(),
-            extra: 0,
-        };
-        mach_request(
-            &pipe,
-            50,
-            5,
-            PortKind::Connection,
-            &RequestMessage::encode(&create),
-        );
-        harness.poll();
-        assert_eq!(mach_replies(&pipe).len(), 1);
-        assert_eq!(
-            harness.server.server().window_list().1,
-            1,
-            "the window exists while the socket is open"
-        );
-        // The same socket then speaks the socket protocol as the same process: one session, one client.
+        let (id, pipe) = harness.app(50);
+        harness.window(&pipe, 50);
+        assert_eq!(harness.server.server().window_list().1, 1);
         assert!(harness.server.server().is_connected(Pid(50)));
-        pipe.send(50, 2, &ClientMessage::Connect);
-        // The reply is written at once, the input state that follows it on the next poll.
+        // The relay closes the socket when the client's connection port loses its senders.
+        pipe.hang_up();
         harness.poll();
+        assert!(!harness.clients.map.contains_key(&id));
+        assert!(!harness.server.server().is_connected(Pid(50)));
+        assert_eq!(harness.server.server().window_list().1, 0);
+    }
+
+    #[test]
+    fn a_presenter_and_its_frame_in_one_write_do_not_outlive_the_app() {
+        let mut harness = Harness::new();
+        let (_, app) = harness.app(60);
+        let (id, presenter) = harness.connect();
+        let both = [
+            encoded(60, 1, &ClientMessage::Present, &[]),
+            encoded(60, 0, &frame(WindowId(100)), &[]),
+        ];
+        presenter.write_in(&both.concat());
+        harness.poll();
+        assert!(harness.server.is_presenter(id));
+        app.hang_up();
+        harness.poll();
+        assert!(!harness.server.server().is_connected(Pid(60)));
+    }
+
+    #[test]
+    fn a_message_with_bad_magic_is_ignored() {
+        let mut harness = Harness::new();
+        let (_, pipe) = harness.connect();
+        let mut bad = bad_screenshot(5);
+        bad[0] ^= 0xff;
+        pipe.write_in(&bad);
+        pipe.write_in(&bad_screenshot(6));
         harness.poll();
         let got = pipe.received();
         assert!(
             matches!(
                 got[..],
-                [ServerMessage::Reply(_), ServerMessage::InputState { .. }]
+                [(
+                    ServerMessage::Screenshot {
+                        seq: Seq(6),
+                        result: Err(ScreenshotError::Name),
+                        ..
+                    },
+                    _
+                )]
             ),
             "{got:?}"
         );
-        // The relay closes the socket when the client's connection port loses its senders.
-        pipe.0.borrow_mut().closed = true;
-        harness.poll();
-        assert!(harness.clients.map.is_empty());
-        assert!(!harness.server.server().is_connected(Pid(50)));
-        assert_eq!(
-            harness.server.server().window_list().1,
-            0,
-            "the window left with the socket"
-        );
-    }
-
-    #[test]
-    fn present_and_flush_in_one_write_bind_no_pid_to_the_presenter_socket() {
-        // Before: the read loop asked `is_presenter` per packet while the server had not yet handled the `Present`, so the
-        // `Flush` behind it in the same write bound pid 60 to the presenter socket, and the app's session outlived its
-        // Mach socket.
-        let mut harness = Harness::new();
-        let app = Pipe::default();
-        app.0.borrow_mut().room = usize::MAX;
-        harness
-            .clients
-            .add(harness.server.connect().unwrap(), app.clone());
-        mach_request(
-            &app,
-            60,
-            1,
-            PortKind::Session,
-            &new_connection_port("com.apple.calculator"),
-        );
-        harness.poll();
-        let presenter = Pipe::default();
-        presenter.0.borrow_mut().room = usize::MAX;
-        let presenter_id = harness.server.connect().unwrap();
-        harness.clients.add(presenter_id, presenter.clone());
-        presenter.send(60, 1, &ClientMessage::Present);
-        presenter.send(
-            60,
-            0,
-            &ClientMessage::Flush {
-                wid: WindowId(100),
-                size: PixelSize::new(10, 10),
-                stride: sugarplum_models::Stride(40),
-                generation: 1,
-                frame: 1,
-            },
-        );
-        harness.poll();
-        assert!(harness.server.is_presenter(presenter_id));
-        app.0.borrow_mut().closed = true;
-        harness.poll();
-        assert!(
-            !harness.server.server().is_connected(Pid(60)),
-            "the app's session ends with its Mach socket; the presenter holds no pid"
-        );
-    }
-
-    #[test]
-    fn frames_with_bad_magic_or_another_pid_are_ignored() {
-        let mut harness = Harness::new();
-        let pipe = harness.connect(10);
-        pipe.send(11, 5, &ClientMessage::PointerState);
-        let mut bad: [u8; FRAME_LEN] = ClientMessage::PointerState
-            .encode(Header {
-                pid: Pid(10),
-                seq: Seq(6),
-            })
-            .into();
-        bad[0] ^= 0xff;
-        pipe.0.borrow_mut().incoming.extend(bad);
-        harness.poll();
-        assert!(pipe.received().is_empty());
     }
 
     #[test]
@@ -975,21 +884,16 @@ mod tests {
             poll(&mut fds, Some(&Timespec::default())).unwrap() == 1
         };
         assert!(!ready());
-        let mut app = UnixStream::connect(&path).unwrap();
+        let mut client = UnixStream::connect(&path).unwrap();
         assert!(ready());
-        let header = Header {
-            pid: Pid(10),
-            seq: Seq(9),
-        };
-        let request: [u8; FRAME_LEN] = ClientMessage::Connect.encode(header).into();
-        app.write_all(&request).unwrap();
+        client.write_all(&get_session_port(10, 9)).unwrap();
         let _ = ipc.poll(&mut harness.server);
         assert!(!ready());
-        let mut reply = [0; FRAME_LEN];
-        app.read_exact(&mut reply).unwrap();
+        let mut answer = [0; 4096];
+        let len = client.read(&mut answer).unwrap();
         assert!(matches!(
-            ServerMessage::decode(&Frame::from(reply)),
-            Ok(ServerMessage::Reply(_))
+            decoded(&answer[..len])[..],
+            [(ServerMessage::MachReply { token: Seq(9), .. }, _)]
         ));
         drop(ipc);
         assert!(!path.exists());

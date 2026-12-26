@@ -325,7 +325,6 @@ impl<B: Backings> MachWindowServer<B> {
             }
             C::HotKeyValue(request) => reply(self.hot_key_value(client, request.hot_key)),
             C::HotKeyValues(request) => reply(self.hot_key_values(client, request)),
-            // The Spaces model's own functions, which the socket path's Spaces requests (`List`, `ForWindows`) reach.
             C::Spaces(request) => reply(array_reply::<CopySpaces>(ids(self
                 .server
                 .spaces(request.mask)))),
@@ -467,16 +466,14 @@ impl<B: Backings> MachWindowServer<B> {
         reply(done::<SetKeyTranslationTable>())
     }
 
-    /// `SetBackgroundEventMaskAndShape`. The overlay's SLSSetBackgroundEventMask and this are one request to the server: the
-    /// mask, and a shape (an empty one keeps no area, as the socket path has it).
+    /// `SetBackgroundEventMaskAndShape`. An empty shape is no area, not the whole screen.
     fn set_background_shape(
         &mut self,
         client: ConnectionId,
         request: SetBackgroundEventMaskAndShape,
         fx: &mut Outgoing,
     ) -> Answer {
-        // The recorded shapes fit the 1280x800 display, which does not establish their unit; the socket path's
-        // `BackgroundEvents` carries desktop rectangles, and the overlay sends them, so it is read as desktop points.
+        // The recorded shapes fit the 1280x800 display, which does not establish their unit. They are read as desktop points.
         let rects: Vec<_> = request
             .shape
             .cast_unit::<Desktop>()
@@ -485,7 +482,7 @@ impl<B: Backings> MachWindowServer<B> {
             .map(DesktopRect::from_box)
             .collect();
         self.change(fx, |server, effects| {
-            server.set_background(client, client, request.mask, Some(rects), effects);
+            server.set_background(client, request.mask, Some(rects), effects);
         });
         reply(done::<SetBackgroundEventMaskAndShape>())
     }

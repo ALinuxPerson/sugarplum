@@ -1,34 +1,8 @@
-//! The debug window list: every window in stacking order, as JSON for `OP_WINDOW_LIST`.
+//! The debug window list: every window in stacking order, as JSON.
 
 use serde_json::{Value, json};
-use sugarplum_models::{Pid, Seq};
 
 use crate::{Backings, Surface, SurfaceContent, WindowServer};
-
-/// A window list request: the JSON is built, the file is the caller's to write.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WindowListRequest {
-    /// Who asked.
-    pub pid: Pid,
-    /// Their request number.
-    pub seq: Seq,
-    /// The file name to write, already checked.
-    pub name: String,
-    /// The list, as JSON text.
-    pub json: String,
-    /// How many windows it lists.
-    pub count: u32,
-}
-
-/// 1 to 23 bytes of `[A-Za-z0-9._-]`, no leading `.`, ending in `.json`.
-pub(crate) fn valid_name(name: &str) -> bool {
-    (1..=23).contains(&name.len())
-        && !name.starts_with('.')
-        && name.ends_with(".json")
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
-}
 
 impl<B: Backings> WindowServer<B> {
     /// Every window front to back, as the debug window list: `{"count", "windows": [...]}` with, per window,
@@ -93,21 +67,5 @@ impl<B: Backings> WindowServer<B> {
             .collect();
         let count = u32::try_from(windows.len()).unwrap_or(u32::MAX);
         (json!({ "count": count, "windows": windows }), count)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn accepts_plain_json_names() {
-        assert!(valid_name("w.json"));
-        assert!(valid_name("list-1_after.json"));
-        assert!(!valid_name("a.png"));
-        assert!(!valid_name(".w.json"));
-        assert!(!valid_name("../w.json"));
-        assert!(!valid_name("a b.json"));
-        assert!(!valid_name(&format!("{}.json", "a".repeat(19))));
     }
 }

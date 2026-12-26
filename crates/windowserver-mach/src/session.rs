@@ -27,7 +27,6 @@ use sugarplum_mig::session::{
 use sugarplum_models::{
     AppearanceTheme, ConnectionId, FrontOptions, Pid, PortHandle, ProcessSerialNumber, ReturnCode,
 };
-use sugarplum_protocol::spaces::MANAGEMENT_MODE;
 use sugarplum_windowserver_base::{Backings, DockPlace};
 
 use crate::request::{Answer, done, reply};
@@ -206,7 +205,7 @@ impl<B: Backings> MachWindowServer<B> {
     }
 
     /// `EventAppUnresponsiveStatus`: every app that is connected takes its events, as far as this server knows. Status 1001
-    /// for a process that has registered no application over Mach, which is also what a client of the socket protocol gets.
+    /// for a process that has registered no application.
     pub(super) fn unresponsive_status(&self, ask: EventAppUnresponsiveStatus) -> Answer {
         reply(if self.clients.application(ask.psn).is_some() {
             ReplyMessage::encode(&EventAppUnresponsiveStatusReply::default())
@@ -338,10 +337,10 @@ pub(super) fn menu_bar_autohide() -> Answer {
     reply(bool_reply::<GetMenuBarAutohideEnabled>(false))
 }
 
-/// `GetSpaceManagementMode`.
+/// `GetSpaceManagementMode`: the mode is 1 in every recording.
 pub(super) fn space_management_mode() -> Answer {
     reply(ReplyMessage::encode(&GetSpaceManagementModeReply {
-        mode: u64::from(MANAGEMENT_MODE),
+        mode: 1,
     }))
 }
 
@@ -446,7 +445,6 @@ mod tests {
         let config = Config {
             desktop: DesktopSize::new(1440, 900),
             scale: DisplayScale::new(2),
-            keyboard_layout: "us".to_string(),
             hotkeys: false,
         };
         let first = server.server.display();
@@ -716,7 +714,7 @@ mod tests {
         use sugarplum_mig::session::{GetDockRectWithReason, GetSpaceManagementMode};
         let mut server = server();
         let client = mach_client(&mut server, 30);
-        let dock = server.server().dock_bounds();
+        let dock = server.server().dock_place();
         let reply = call(
             &mut server,
             client,
@@ -725,7 +723,7 @@ mod tests {
             &RequestMessage::encode(&GetDockRectWithReason),
         );
         let expected = ReplyMessage::encode(&GetDockRectWithReasonReply {
-            rect: euclid::Rect::new(dock.rect.origin.to_f32(), dock.rect.size.to_f32()),
+            rect: dock.rect,
             reason: dock.reason,
             orientation: dock.orientation,
         });

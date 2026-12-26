@@ -18,6 +18,7 @@ use sugarplum_mig::handshake::{ClientFlags, NewConnectionPort};
 use sugarplum_mig::message::{Descriptor, Message};
 use sugarplum_mig::routine::RequestMessage;
 use sugarplum_mig::session::display_state::DisplayUnit;
+use sugarplum_mig::session::{SetFrontProcess, SetUniversalOwner, Word};
 use sugarplum_mig::spaces::{
     CopyWindowsWithOptionsAndTags, DisplayIdentifier, GetRevealedMenuBarBounds,
     ManagedDisplayCurrentSpaceAllowsWindow, ManagedDisplayGetCurrentSpace,
@@ -35,8 +36,8 @@ use sugarplum_mig::window::{
 use sugarplum_models::{
     BackingType, ConnectionId, DesktopPoint, DesktopSize, DisplayChangedSeed, DisplayId,
     DisplayScale, DisplayUuid, EventFlags, HostTime, MessageId, OrderMode, OrderPlace, Pid,
-    PixelSize, PortHandle, PortKind, Seq, SpaceId, Stride, SymbolicHotKey, TransformPlacement,
-    VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
+    PixelSize, PortHandle, PortKind, ProcessSerialNumber, Seq, SpaceId, Stride, SymbolicHotKey,
+    TransformPlacement, VirtualKeycode, WindowBox, WindowId, WindowLevel, WindowRole, WindowTags,
 };
 use sugarplum_protocol::{ClientMessage, Header, ServerMessage};
 use sugarplum_windowserver_base::{Backings, Config, Input, WindowKey};
@@ -63,7 +64,6 @@ fn server() -> Server {
     let config = Config {
         desktop: DesktopSize::new(1280, 800),
         scale: DisplayScale::new(1),
-        keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     MachWindowServer::new(config, SessionUser::default(), NoPixels)
@@ -124,11 +124,12 @@ fn presenter(server: &mut Server, client: Client) -> Client {
 
 /// Make `client`'s process the front app.
 fn activate(server: &mut Server, client: Client) {
-    let activate = ClientMessage::ActivatePid {
-        target: client.pid,
-        options: sugarplum_models::FrontOptions::empty(),
+    let front = SetFrontProcess {
+        psn: ProcessSerialNumber::CURRENT_PROCESS,
+        options: Word(0),
+        window: Word(0),
     };
-    let _ = socket_message(server, client, activate);
+    assert_eq!(status(&call(server, client, &front)), 0);
 }
 
 fn reply(fx: &Outgoing) -> Vec<u8> {
@@ -585,10 +586,13 @@ fn only_a_windows_owner_orders_it_and_only_in_a_mode_that_exists() {
 fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     let mut server = server();
     let app = connect(&mut server, 100);
+    // Another connection of the same process: its window is not the first one's.
+    let sibling = connect(&mut server, 100);
     let other = connect(&mut server, 200);
     let app_presents = presenter(&mut server, app);
     let other_presents = presenter(&mut server, other);
     let mine = window(&mut server, app, app_presents, (0, 100), (10, 10));
+    let siblings = window(&mut server, sibling, app_presents, (0, 100), (10, 10));
     let theirs = window(&mut server, other, other_presents, (0, 100), (10, 10));
     let show = |wid, mode: i32| Operation::Order {
         wid,
@@ -602,19 +606,25 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     let list = OperationList::write(&[
         show(theirs, 1),
         level(theirs),
+        show(siblings, 1),
+        level(siblings),
         show(mine, 5),
         level(WindowId(9999)),
         level(mine),
     ]);
     commit(&mut server, app, list);
     let levels = |server: &Server| {
-        [(app, mine), (other, theirs)]
+        [(app, mine), (sibling, siblings), (other, theirs)]
             .map(|(client, wid)| server.server().window((client.pid, wid)).unwrap().level())
     };
     assert_eq!(on_screen(&server), []);
     assert_eq!(
         levels(&server),
-        [WindowLevel::Floating, WindowLevel::Normal]
+        [
+            WindowLevel::Floating,
+            WindowLevel::Normal,
+            WindowLevel::Normal
+        ]
     );
     // What comes before an opcode that is not read is applied, and what comes after is not.
     let mut list = OperationList::write(&[show(mine, 1)]);
@@ -623,6 +633,19 @@ fn a_transaction_skips_what_it_may_not_do_and_stops_at_what_it_cannot_read() {
     list.extend(OperationList::write(&[show(mine, 0)]));
     commit(&mut server, app, list);
     assert_eq!(on_screen(&server), [mine]);
+    // The universal owner may change the windows of its process's other connections.
+    assert_eq!(status(&call(&mut server, app, &SetUniversalOwner)), 0);
+    let list = OperationList::write(&[level(siblings), show(siblings, 1), level(theirs)]);
+    commit(&mut server, app, list);
+    assert_eq!(on_screen(&server), [mine, siblings]);
+    assert_eq!(
+        levels(&server),
+        [
+            WindowLevel::Floating,
+            WindowLevel::Floating,
+            WindowLevel::Normal
+        ]
+    );
 }
 
 #[test]
@@ -1361,7 +1384,8 @@ fn a_display_has_one_desktop_window_until_it_goes() {
     assert_eq!(desktop(&server), Some(wid));
 
     // The role goes with the window: when it is released, and when its client leaves.
-    let _ = socket_message(&mut server, other, ClientMessage::Release { wid });
+    let end = TerminateWindow { wid };
+    assert_eq!(status(&call(&mut server, other, &end)), 0);
     assert_eq!(desktop(&server), None);
     let (wid, _) = create(&mut server, finder);
     set(&mut server, finder, &main, role, wid);

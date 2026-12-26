@@ -109,7 +109,7 @@ pub mod mach_relay {
 pub mod windowserver {
     use super::{OsString, PathBuf, path};
 
-    /// The keyboard layout WindowServer announces. Clap reads it, so it has no
+    /// The session's keyboard layout, which WindowServer checks and logs. Clap reads it, so it has no
     /// function here.
     pub const KEYBOARD_LAYOUT: &str = "SUGARPLUM_WINDOWSERVER_KEYBOARD_LAYOUT";
 

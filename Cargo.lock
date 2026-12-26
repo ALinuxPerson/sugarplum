@@ -1853,14 +1853,9 @@ dependencies = [
 name = "sugarplum-protocol"
 version = "0.1.0"
 dependencies = [
- "bitflags",
- "color",
  "num_enum",
- "serde",
- "serde_json",
  "sugarplum-models",
  "thiserror 2.0.21",
- "uuid",
  "zerocopy",
 ]
 
@@ -1918,10 +1913,8 @@ dependencies = [
  "serde_json",
  "sugarplum-keyboard",
  "sugarplum-models",
- "sugarplum-protocol",
  "thiserror 2.0.21",
  "tracing",
- "uuid",
 ]
 
 [[package]]

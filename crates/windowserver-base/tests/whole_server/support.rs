@@ -5,12 +5,12 @@ use std::cell::RefCell;
 use color::Rgba8;
 use rustc_hash::FxHashMap;
 use sugarplum_models::{
-    BackingType, ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize, DisplayScale,
-    EvdevCode, EventMask, FrontOptions, HostTime, MenuBarRecord, MenuBarRect, MouseButton,
-    OrderPlace, Pid, PixelSize, StatusItemRegistration, Stride, WindowId, WindowLevel, XkbKeycode,
+    ConnectionId, DesktopLength, DesktopPoint, DesktopRect, DesktopSize, DisplayScale, EvdevCode,
+    EventMask, FrontOptions, HostTime, MenuBarRecord, MenuBarRect, MouseButton, OrderPlace, Pid,
+    PixelSize, StatusItemRegistration, Stride, WindowId, WindowLevel, XkbKeycode,
 };
 use sugarplum_windowserver_base::{
-    Backings, BufferOwner, Config, Effects, Event, Input, InputEvent, WindowKey, WindowServer,
+    Backings, Config, Effects, Event, Input, InputEvent, WindowKey, WindowServer,
 };
 
 /// A time that only matters by its order among a test's others: `nanos` nanoseconds on the host's clock.
@@ -50,7 +50,6 @@ pub(crate) fn server_with_scale(width: u32, height: u32, scale: u32) -> Server {
     let config = Config {
         desktop: DesktopSize::new(width, height),
         scale: DisplayScale::new(scale),
-        keyboard_layout: "us".to_string(),
         hotkeys: false,
     };
     WindowServer::new(config, Memory::default())
@@ -64,7 +63,7 @@ pub(crate) fn server() -> Server {
     server_with_size(1280, 800)
 }
 
-/// A client socket and the process behind it.
+/// A connection and its process.
 #[derive(Clone, Copy)]
 pub(crate) struct Client {
     pub(crate) id: ConnectionId,
@@ -87,7 +86,7 @@ pub(crate) fn act(server: &mut Server, call: impl FnOnce(&mut Server, &mut Effec
 
 pub(crate) fn connect(server: &mut Server, pid: u32) -> Client {
     let client = open(server, pid);
-    assert!(server.register(client.id, client.pid, BufferOwner::Client));
+    assert!(server.register(client.id, client.pid));
     client
 }
 
@@ -98,13 +97,7 @@ pub(crate) const fn rect(x: i32, y: i32, width: u32, height: u32) -> DesktopRect
 pub(crate) fn create(server: &mut Server, client: Client, width: u32, height: u32) -> WindowKey {
     let mut fx = Effects::default();
     let bounds = rect(0, 0, width, height);
-    let wid = server.create_window(
-        client.id,
-        client.pid,
-        bounds,
-        BackingType::Retained,
-        &mut fx,
-    );
+    let wid = server.create_window(client.id, client.pid, bounds, &mut fx);
     (client.pid, wid.expect("created"))
 }
 
@@ -215,7 +208,7 @@ pub(crate) fn set_background(
 ) -> Effects {
     act(server, |server, fx| {
         let rects = rects.map(<[_]>::to_vec);
-        server.set_background(client.id, client.id, mask, rects, fx);
+        server.set_background(client.id, mask, rects, fx);
     })
 }
 

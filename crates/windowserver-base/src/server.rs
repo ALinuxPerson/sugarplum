@@ -1,15 +1,12 @@
 //! The server: its state, what the compositor calls when a client connects, sends something or leaves and when there is
 //! input, and how what happened becomes messages.
 
-use std::collections::BTreeSet;
-
 use rustc_hash::FxHashSet;
 use sugarplum_ipc::{ClientMessage, ServerMessage};
 use sugarplum_keyboard::KeyTranslation;
 use sugarplum_models::{
     ConnectionId, DesktopPoint, DesktopSize, DisplayConfig, DisplayScale, DisplayUuid, HostTime,
-    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, SymbolicHotKey, WindowId,
-    WindowRole,
+    Pid, RefreshRate, SpaceId, SpaceMask, SpaceType, StructuralRegionId, WindowId, WindowRole,
 };
 use sugarplum_skylight_protocol::connection::{ServiceRequestId, SessionUser};
 use sugarplum_skylight_protocol::transaction::Opcode;
@@ -17,9 +14,11 @@ use sugarplum_skylight_protocol::transaction::Opcode;
 use crate::background::Background;
 use crate::color_spaces::ColorSpaces;
 use crate::connection::Connections;
+use crate::cursors::Cursors;
 use crate::display_description::DisplayDescription;
 use crate::focus::Focus;
 use crate::front_report::FrontReports;
+use crate::hot_keys::HotKeys;
 use crate::input::{Keyboard, Target};
 use crate::memory::Memory;
 use crate::menu_bar::{self, MenuBars};
@@ -97,8 +96,10 @@ pub struct WindowServer<B> {
     pub(crate) structural_regions: StructuralRegions,
     /// What keys type in the clients' events.
     pub(crate) key_translation: KeyTranslation,
-    /// The symbolic hot keys that a client turned off, for the whole session. Nothing here presses one yet.
-    pub(crate) disabled_hot_keys: BTreeSet<SymbolicHotKey>,
+    /// The symbolic hot keys that are off, and the special keys that processes hold.
+    pub(crate) hot_keys: HotKeys,
+    /// The cursors clients registered, for the whole session.
+    pub(crate) cursors: Cursors,
     /// What LaunchServices is told about the front app, through the relay.
     pub(crate) front_reports: FrontReports,
     /// The next number for a show or hide request queued for an application.
@@ -134,7 +135,8 @@ impl<B: Backings> WindowServer<B> {
             color_spaces: ColorSpaces::default(),
             structural_regions: StructuralRegions::default(),
             key_translation: KeyTranslation::default(),
-            disabled_hot_keys: BTreeSet::new(),
+            hot_keys: HotKeys::default(),
+            cursors: Cursors::default(),
             front_reports: FrontReports::default(),
             next_service_request: ServiceRequestId(1),
             unread_opcodes: FxHashSet::default(),
@@ -204,6 +206,7 @@ impl<B: Backings> WindowServer<B> {
             self.client_backing_presenter_left(presenting);
         }
         self.structural_regions.forget_connection(client);
+        self.hot_keys.forget_connection(client);
         self.session.forget(client);
         self.remove_connection(client, &mut fx);
         self.tell_clients(&mut fx);

@@ -25,11 +25,7 @@ impl Handler for SetSymbolicHotKeyEnabled {
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
-        let changed = if enabled {
-            cx.server.disabled_hot_keys.remove(&hot_key)
-        } else {
-            cx.server.disabled_hot_keys.insert(hot_key)
-        };
+        let changed = cx.server.hot_keys.set_enabled(hot_key, enabled);
         tracing::debug!(
             hot_key = hot_key.0,
             enabled,
@@ -80,7 +76,7 @@ impl Handler for GetSymbolicHotKeyValuesAndStates {
             .hot_keys
             .iter()
             .map(|&hot_key| {
-                let enabled = cx.server.symbolic_hot_key_enabled(hot_key);
+                let enabled = cx.server.hot_keys.is_enabled(hot_key);
                 cx.server
                     .symbolic_hot_key(hot_key)
                     .map(|representation| HotKeyState {
@@ -160,24 +156,20 @@ impl Handler for RegisterForKey {
         if cx.server.connections.application(psn).is_none() {
             return Err(Reason::NoProcess(psn).with(ReturnCode::PROC_NOT_FOUND));
         }
-        let holder = cx.server.session.special_keys.get(&key);
-        let holder = holder.map(|&(psn, _)| psn);
         if !register {
-            if holder != Some(psn) {
+            if !cx.server.hot_keys.remove_special(key, psn) {
                 return Err(
                     Reason::SpecialKeyNotHeld { key, psn }.with(ReturnCode::CG_INVALID_OPERATION)
                 );
             }
-            cx.server.session.special_keys.remove(&key);
             return Ok(());
         }
         if cx.server.application_of(cx.client) != Some(psn) {
             return Err(Reason::OtherProcess(psn).with(ReturnCode::CG_INVALID_OPERATION));
         }
-        if let Some(holder) = holder.filter(|&holder| holder != psn) {
-            return Err(Reason::SpecialKeyTaken { key, holder }.with(ReturnCode::CG_NONE_AVAILABLE));
-        }
-        cx.server.session.special_keys.insert(key, (psn, cx.client));
-        Ok(())
+        let registered = cx.server.hot_keys.register_special(key, psn, cx.client);
+        registered.map_err(|holder| {
+            Reason::SpecialKeyTaken { key, holder }.with(ReturnCode::CG_NONE_AVAILABLE)
+        })
     }
 }

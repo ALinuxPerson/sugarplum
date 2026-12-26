@@ -25,7 +25,7 @@ impl Handler for RegisterCursorImages {
             ..
         } = self;
         let (names, max) = if for_session {
-            (&mut cx.server.session.cursors, MAX_SESSION_CURSORS)
+            (&mut cx.server.cursors.names, MAX_SESSION_CURSORS)
         } else {
             (&mut cx.app()?.cursors, MAX_CURSORS_PER_CONNECTION)
         };
@@ -44,11 +44,10 @@ impl Handler for RegisterCursorImages {
         }
         if make_current {
             cx.app()?.current_cursor = Some(name).filter(|name| !name.is_empty());
-            let seed = &mut cx.server.session.cursor_seed;
-            seed.0 = seed.0.wrapping_add(1);
+            cx.server.cursors.count_taken();
         }
         Ok(RegisterCursorImagesReply {
-            seed: cx.server.session.cursor_seed,
+            seed: cx.server.cursors.seed,
         })
     }
 }

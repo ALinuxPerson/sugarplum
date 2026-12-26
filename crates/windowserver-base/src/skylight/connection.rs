@@ -117,7 +117,7 @@ impl Handler for IsSymbolicHotKeyEnabled {
     const OUTCOME: Outcome = Outcome::Answered;
 
     fn answer<B: Backings>(self, cx: &mut Cx<'_, B>) -> Answer<Self> {
-        let enabled = cx.server.symbolic_hot_key_enabled(self.hot_key);
+        let enabled = cx.server.hot_keys.is_enabled(self.hot_key);
         Ok(WordsReply::new([u32::from(enabled)]))
     }
 }

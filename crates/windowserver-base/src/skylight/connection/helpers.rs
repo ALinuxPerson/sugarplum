@@ -1,15 +1,14 @@
 //! What the connection-level routines use to answer, and what tells those concerned of a change of the key focus.
 
 use sugarplum_models::{
-    ConnectionId, DisplayId, EventFlags, ProcessSerialNumber, ReturnCode, SpaceId,
-    StructuralRegionId, SymbolicHotKey, VirtualKeycode,
+    ConnectionId, DisplayId, ProcessSerialNumber, ReturnCode, SpaceId, StructuralRegionId,
+    SymbolicHotKey,
 };
 use sugarplum_skylight_protocol::connection::event_stream::ProcessNotification;
-use sugarplum_skylight_protocol::connection::{
-    HotKeyRepresentation, HotKeyTrigger, KeyEquivalent, LAST_SYMBOLIC_HOT_KEY,
-};
+use sugarplum_skylight_protocol::connection::{HotKeyRepresentation, LAST_SYMBOLIC_HOT_KEY};
 use sugarplum_skylight_protocol::session::display_state::DisplayRecord;
 
+use crate::hot_keys::default_hot_key;
 use crate::skylight::refusal::{Reason, Refusal};
 use crate::skylight::session::system_state;
 use crate::structural_regions::StructuralRegion;
@@ -17,14 +16,6 @@ use crate::{
     AppConnection, Backings, KeyFocusEvent, KeyFocusHolder, KeyFocusNotice, Outgoing, Window,
     WindowServer,
 };
-
-/// The cursor names registered before any client registers one: the ones the recordings asked about and always found (16 and
-/// 4 replies). `com.apple.cursor.34`, found in 1 of 4, is not among them: TextEdit registers it itself where it is not found
-/// (`RegisterCursorImages`), and the one time it was found is in the recording made minutes after another TextEdit had.
-const SYSTEM_CURSORS: [&str; 2] = [
-    "com.apple.coregraphics.Arrow",
-    "com.apple.coregraphics.IBeam",
-];
 
 impl<B: Backings> WindowServer<B> {
     /// The windows of the connection `cid`, or all of them for 0, that are ordered in or that are not, front to back.
@@ -47,9 +38,7 @@ impl<B: Backings> WindowServer<B> {
     /// Whether a connection can use a cursor by this name: one of its own, of the session's or of the system's.
     pub(super) fn knows_cursor(&self, client: ConnectionId, name: &str) -> bool {
         let own = self.connections.app(client).map(|app| &app.cursors);
-        own.is_some_and(|own| own.contains(name))
-            || self.session.cursors.contains(name)
-            || SYSTEM_CURSORS.contains(&name)
+        own.is_some_and(|own| own.contains(name)) || self.cursors.knows(name)
     }
 
     /// What `GetDisplaySystemState` says of a display, or `None` if there is no such one.
@@ -66,52 +55,11 @@ impl<B: Backings> WindowServer<B> {
         &self,
         hot_key: SymbolicHotKey,
     ) -> Result<HotKeyRepresentation, Refusal> {
-        /// What a symbolic hot key is pressed with before anyone changes it: an entry of the defaults table in Apple's
-        /// server. Only those a recorded client asks about are here. Nothing in this server changes one.
-        const fn default_hot_key(hot_key: SymbolicHotKey) -> Option<HotKeyRepresentation> {
-            const fn key(character: u16, key_code: u16, modifiers: u32) -> HotKeyTrigger {
-                HotKeyTrigger::Key(KeyEquivalent {
-                    character,
-                    key_code: VirtualKeycode(key_code),
-                    modifiers: EventFlags::from_bits_retain(modifiers),
-                })
-            }
-            const ANY: u16 = KeyEquivalent::ANY_CHARACTER;
-            let trigger = match hot_key.0 {
-                0x07 => key(ANY, 0x78, 0x84_0000),
-                0x09 => key(ANY, 0x76, 0x84_0000),
-                0x0a => key(ANY, 0x60, 0x84_0000),
-                0x0b => key(ANY, 0x61, 0x84_0000),
-                0x0d => key(ANY, 0x62, 0x84_0000),
-                0x1b => key(0x60, 0x32, 0x10_0000),
-                0x32 => key(0x20, 0x31, 0x14_0000),
-                0x33 => key(0x27, 0x32, 0x18_0000),
-                0x34 => key(0x64, 0x02, 0x18_0000),
-                0x3c => key(0x20, 0x31, 0x4_0000),
-                0x3d => key(0x20, 0x31, 0xc_0000),
-                0x5f => key(ANY, 0x68, 0),
-                0x60 => key(ANY, 0x66, 0),
-                0x61 => key(0xf746, 0x72, 0x80_0000),
-                0x62 => key(0x2f, 0x2c, 0x12_0000),
-                0xa4 => HotKeyTrigger::Modifiers {
-                    up: EventFlags::from_bits_retain(0x1e_0000),
-                    down: EventFlags::SECONDARY_FN,
-                },
-                _ => return None,
-            };
-            Some(HotKeyRepresentation { trigger, flags: 8 })
-        }
-
         if hot_key > LAST_SYMBOLIC_HOT_KEY {
             return Err(Reason::NoSymbolicHotKey(hot_key).with(ReturnCode::CG_RANGE_CHECK));
         }
         default_hot_key(hot_key)
             .ok_or(Reason::HotKeyWithoutDefault(hot_key).with(ReturnCode::CG_FAILURE))
-    }
-
-    /// Whether a symbolic hot key is on: every one the server knows of, until a client turns it off.
-    pub(super) fn symbolic_hot_key_enabled(&self, hot_key: SymbolicHotKey) -> bool {
-        hot_key <= LAST_SYMBOLIC_HOT_KEY && !self.disabled_hot_keys.contains(&hot_key)
     }
 
     /// Change a structural region the client added.
